@@ -1981,5 +1981,8 @@ let sighted t (Protocol.Widget_id name) ~patience =
 
 let reaches t (Protocol.Widget_id name) =
   match Option.map (fun entry -> entry.built) (Hashtbl.find_opt t.entries name) with
-  | Some (Running running) -> ( match Manifest.account running.manifest with No_account -> Display.Sent | See_account | Sign_in_account -> Display.Withheld)
+  | Some (Running running) -> (
+      match (Manifest.people running.manifest, Manifest.account running.manifest) with
+      | (No_people | See_people), No_account -> Display.Sent
+      | Invite_people, _ | _, (See_account | Sign_in_account) -> Display.Withheld)
   | Some (Waiting _ | Broken) | None -> Display.Sent

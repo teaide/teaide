@@ -121,8 +121,8 @@ val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `
 val present : t -> Yojson.Safe.t -> unit
 val poke : t -> unit
 
-(** Whether a widget's frames may reach someone other than the owner: a widget with an account right is the owner's own
-    sheet (Your devices), withheld from guests and members; any other is sent. *)
+(** Whether a widget's frames may reach someone other than the owner: a widget with an account right or the right to invite
+    people is the owner's own sheet (Your devices, People with its fresh link), withheld from guests and members; any other is sent. *)
 val reaches : t -> Protocol.widget_id -> Display.reach
 
 val drop : t -> widget:Protocol.widget_id -> unit

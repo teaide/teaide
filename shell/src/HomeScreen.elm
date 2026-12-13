@@ -51,6 +51,8 @@ view :
         , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
         , nudge : Maybe { about : String, glyph : String, question : String, said : String, primary : Ui.Os.Action msg, secondary : Ui.Os.Action msg }
         , account : { marker : Html msg, sheet : Maybe { badge : Ui.Os.Badge, heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
+        , people : { marker : Html msg, sheet : Maybe { heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
+        , chat : Maybe String
         }
     -> { screen : List (Html msg), system : Html msg }
 view config drawn =
@@ -377,19 +379,54 @@ view config drawn =
         banner =
             Maybe.map (\( notice, behind ) -> Ui.Os.banner notice behind) front
 
+        sheetLayer found close =
+            Maybe.withDefault (Ui.Os.widgetSheet { heading = found.heading, close = close, body = found.body })
+                (Maybe.map (\asks -> Ui.Os.sheet { label = "▲ Needs you · system", heading = found.heading, close = asks.dismiss, body = found.body, presses = asks.answers }) found.asks)
+
         accountSheet =
             case ( drawn.app, session.account, drawn.account.sheet ) of
                 ( Nothing, Start.Unfolded, Just found ) ->
-                    [ Maybe.withDefault (Ui.Os.widgetSheet { heading = found.heading, close = event (Start.Accounted Start.Folded), body = found.body })
-                        (Maybe.map (\asks -> Ui.Os.sheet { label = "▲ Needs you · system", heading = found.heading, close = asks.dismiss, body = found.body, presses = asks.answers }) found.asks)
-                    ]
+                    [ sheetLayer found (event (Start.Accounted Start.Folded)) ]
 
                 _ ->
                     []
 
+        chatting =
+            Maybe.andThen
+                (\app ->
+                    if app.key == "view:threads" then
+                        Just app.key
+
+                    else
+                        Nothing
+                )
+                drawn.app
+
+        peopleLayer =
+            Maybe.withDefault []
+                (Maybe.map
+                    (\_ ->
+                        drawn.people.marker
+                            :: (case ( session.share, drawn.people.sheet ) of
+                                    ( Start.Unfolded, Just found ) ->
+                                        [ sheetLayer found (event (Start.Shared Start.Folded)) ]
+
+                                    _ ->
+                                        []
+                               )
+                    )
+                    chatting
+                )
+
         system =
             Ui.Os.system shown
-                (accountSheet
+                (Ui.Os.presence
+                    { screen = Maybe.withDefault (Maybe.withDefault "home" (Maybe.map .key drawn.app)) (Maybe.map (\_ -> "chats") chatting)
+                    , item = Maybe.andThen (\_ -> drawn.chat) chatting
+                    , onGathered = \gathering -> event (Start.Gathered gathering)
+                    }
+                    :: peopleLayer
+                    ++ accountSheet
                     ++ island
                     ++ (case ( drawn.app, session.island, steered ) of
                             ( Just _, Start.Unfolded, lead :: rest ) ->
@@ -527,6 +564,24 @@ view config drawn =
                                             )
                                         )
                                 }
+                , share =
+                    Maybe.andThen
+                        (\_ ->
+                            Maybe.map
+                                (\_ ->
+                                    { people =
+                                        case session.here.others of
+                                            [] ->
+                                                []
+
+                                            others ->
+                                                Maybe.withDefault [] (Maybe.map List.singleton session.here.you) ++ List.map .person others
+                                    , onShare = event (Start.Shared Start.Unfolded)
+                                    }
+                                )
+                                drawn.people.sheet
+                        )
+                        chatting
                 , history = drawn.history
                 , onHome = event Start.WentHome
                 , onSwitch = event (Start.Switched 1)

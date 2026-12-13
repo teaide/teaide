@@ -4970,6 +4970,12 @@ startEvent event model =
 
                     Start.Accounted fold ->
                         ( with { session | account = fold }, Cmd.none )
+
+                    Start.Shared fold ->
+                        ( with { session | share = fold }, Cmd.none )
+
+                    Start.Gathered gathering ->
+                        ( with { session | here = gathering }, Cmd.none )
             )
             (startNow model)
         )
@@ -7100,10 +7106,27 @@ packView model name toasting =
                                                                             (Maybe.map Just (Maybe.andThen (\link -> if link.app == key then Just Start.WentBackToChat else Nothing) model.modelLink))
                                                             }
                                             , screen = model.screen
+                                            , chat = Chats.shownKey model.chats
                                             , chats =
                                                 if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
                                                         { chats = model.chats
+                                                        , present = model.start.here.others
+                                                        , share =
+                                                            Maybe.andThen
+                                                                (\hosted ->
+                                                                    Maybe.andThen
+                                                                        (\sheet ->
+                                                                            case sheet.opener of
+                                                                                Widget.OpenedByShare ->
+                                                                                    Just (FromStart (Start.Shared Start.Unfolded))
+
+                                                                                _ ->
+                                                                                    Nothing
+                                                                        )
+                                                                        (Widget.sheetOf (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted))
+                                                                )
+                                                                (Dict.get "Share" model.board.hosted)
                                                         , chosen = \session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))
                                                         , files = \diff -> Maybe.withDefault [] (Maybe.map .hunks (Dict.get (Protocol.diffIdToString diff) model.board.diffs))
                                                         , device = deviceOf model

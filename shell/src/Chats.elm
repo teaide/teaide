@@ -1,4 +1,4 @@
-module Chats exposing (Chat, Event(..), Model, Refusal(..), Route(..), WorkspaceFeedback(..), actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, view, wrote)
+module Chats exposing (Chat, Event(..), Model, Refusal(..), Route(..), WorkspaceFeedback(..), actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -15,6 +15,7 @@ import Surface
 import Trail
 import Ui.Chat
 import Ui.Editor
+import Ui.Os
 import Unified
 
 
@@ -388,6 +389,16 @@ selectedChat model =
                         (Maybe.map (Just << .title) shown.thread)
             in
             Maybe.map (\words -> { session = shown.session, title = words }) title
+
+        _ ->
+            Nothing
+
+
+shownKey : Model -> Maybe String
+shownKey model =
+    case model.pane of
+        Showing shown ->
+            Just (chatKey shown)
 
         _ ->
             Nothing
@@ -1392,6 +1403,8 @@ view :
     (Event -> msg)
     ->
         { chats : Model
+        , present : List Ui.Os.Present
+        , share : Maybe msg
         , home : List String
         , modelChip : Maybe SessionRef -> Html msg
         , modelPicker : Html msg
@@ -2240,6 +2253,17 @@ view event drawn =
                 _ ->
                     []
 
+        viewersOf chat =
+            List.filterMap
+                (\present ->
+                    if present.item == Just chat then
+                        Just present.person
+
+                    else
+                        Nothing
+                )
+                drawn.present
+
         pickedSession =
             case model.pane of
                 Showing shown ->
@@ -2278,7 +2302,7 @@ view event drawn =
                                 chat =
                                     { project = Maybe.withDefault projects.this (Maybe.map .project row.place), session = row.session }
                             in
-                            { key = chatKey chat, title = row.title, standing = standing row.state, place = placeOf row.place, mark = mark row, onPick = event (Picked chat) }
+                            { key = chatKey chat, title = row.title, standing = standing row.state, place = placeOf row.place, mark = mark row, viewers = viewersOf (chatKey chat), onPick = event (Picked chat) }
                     in
                     List.filterMap
                         (\project ->
@@ -2324,6 +2348,8 @@ view event drawn =
         , thread =
             Ui.Chat.thread
                 { title = title
+                , viewing = Maybe.withDefault [] (Maybe.map (\shown -> viewersOf (chatKey shown)) showing)
+                , share = drawn.share
                 , onChanges = Maybe.map (\_ -> event (Surfaced Surface.ToChanges)) showing
                 , onBack = event Back
                 , onToggle = event TogglePanel

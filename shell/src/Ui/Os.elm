@@ -7,6 +7,13 @@ module Ui.Os exposing
     , Card
     , Caution(..)
     , Cell(..)
+    , Choice(..)
+    , Chooser(..)
+    , Colour(..)
+    , FaceSize(..)
+    , Gathering
+    , Person
+    , Present
     , Held(..)
     , Here(..)
     , Hue(..)
@@ -48,6 +55,13 @@ module Ui.Os exposing
     , dock
     , dots
     , entry
+    , colour
+    , person
+    , choice
+    , pair
+    , linkField
+    , hereNow
+    , presence
     , fact
     , first
     , glyph
@@ -213,12 +227,66 @@ type Badge
     | Worded String
 
 
-{-| What leads a row of a widget's sheet list: a person's face by their name, a glyph, or nothing.
+{-| What leads a row of a widget's sheet list: a person's face by their name, a person's face on their colour, a glyph, or nothing.
 -}
 type Leader
     = Faced String
+    | Personed Person
     | Glyphed String
     | Unled
+
+
+{-| A person's colour, one of the Carbon tag colours a person is given; their face is drawn in its board ink.
+-}
+type Colour
+    = Purple
+    | Teal
+    | Cyan
+    | Magenta
+    | Green
+    | Blue
+    | Red
+    | Gray
+
+
+{-| A person as a face: their name (its first letter is the face) and their colour.
+-}
+type alias Person =
+    { name : String, colour : Colour }
+
+
+{-| How big a face is: 24 px beside words, 20 px in a chat's header and its row in the list.
+-}
+type FaceSize
+    = Face24
+    | Face20
+
+
+{-| Someone else here now: their face and the item they look at, if any.
+-}
+type alias Present =
+    { person : Person, item : Maybe String }
+
+
+{-| Who is here now, as the presence element tells: you, once the relay has said who you are, and the others.
+-}
+type alias Gathering =
+    { you : Maybe Person, others : List Present }
+
+
+{-| How a sheet's choice of one of several is drawn: a content switcher, a dropdown, or radio buttons in a row.
+-}
+type Chooser
+    = Switcher
+    | Dropdown
+    | Radios
+
+
+{-| An option of a sheet's choice that is not picked: one to pick, with what picking it does, or one drawn disabled.
+-}
+type Choice msg
+    = Choosable { label : String, onPick : msg }
+    | Unavailable String
 
 
 {-| What a phone's own screen asks for in a field: a name, or a one-time code in mono.
@@ -618,6 +686,108 @@ top bar =
 face : String -> Html msg
 face name =
     Html.span [ class "hs-face", attribute "role" "img", attribute "aria-label" name ] [ Html.text (String.left 1 (String.toUpper name)) ]
+
+
+colour : String -> Colour
+colour name =
+    case name of
+        "purple" ->
+            Purple
+
+        "teal" ->
+            Teal
+
+        "cyan" ->
+            Cyan
+
+        "magenta" ->
+            Magenta
+
+        "green" ->
+            Green
+
+        "blue" ->
+            Blue
+
+        "red" ->
+            Red
+
+        _ ->
+            Gray
+
+
+person : FaceSize -> Person -> Html msg
+person size someone =
+    Html.span
+        [ class
+            (case size of
+                Face24 ->
+                    "hs-face"
+
+                Face20 ->
+                    "hs-face hs-face-small"
+            )
+        , attribute "data-ink"
+            (case someone.colour of
+                Purple ->
+                    "purple"
+
+                Teal ->
+                    "teal"
+
+                Cyan ->
+                    "cyan"
+
+                Magenta ->
+                    "magenta"
+
+                Green ->
+                    "green"
+
+                Blue ->
+                    "blue"
+
+                Red ->
+                    "red"
+
+                Gray ->
+                    "gray"
+            )
+        , attribute "role" "img"
+        , attribute "aria-label" someone.name
+        ]
+        [ Html.text (String.left 1 (String.toUpper (String.trim someone.name))) ]
+
+
+presence : { screen : String, item : Maybe String, onGathered : Gathering -> msg } -> Html msg
+presence here =
+    let
+        present =
+            Json.Decode.map4
+                (\who name ink item -> ( who, { person = { name = name, colour = colour ink }, item = item } ))
+                (Json.Decode.field "me" Json.Decode.bool)
+                (Json.Decode.field "name" Json.Decode.string)
+                (Json.Decode.oneOf [ Json.Decode.field "colour" Json.Decode.string, Json.Decode.succeed "gray" ])
+                (Json.Decode.oneOf [ Json.Decode.at [ "here", "item" ] (Json.Decode.map (\item -> if String.isEmpty item then Nothing else Just item) Json.Decode.string), Json.Decode.succeed Nothing ])
+    in
+    Html.node "x-presence"
+        [ attribute "screen" here.screen
+        , attribute "item" (Maybe.withDefault "" here.item)
+        , Html.Events.on "presence"
+            (Json.Decode.field "detail"
+                (Json.Decode.list present
+                    |> Json.Decode.map
+                        (\all ->
+                            let
+                                ( yours, theirs ) =
+                                    List.partition Tuple.first all
+                            in
+                            here.onGathered { you = Maybe.map (Tuple.second >> .person) (List.head yours), others = List.map Tuple.second theirs }
+                        )
+                )
+            )
+        ]
+        []
 
 
 account : { badge : Badge, onOpen : msg } -> Html msg
@@ -1112,7 +1282,7 @@ switcher shown =
         )
 
 
-appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg } -> Html msg
+appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Person, onShare : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg } -> Html msg
 appBar bar =
     let
         step glyph named direction shown =
@@ -1139,8 +1309,21 @@ appBar bar =
             )
         , Html.h1 [ class "hs-appbar-title" ] [ Html.text bar.title ]
         , Html.span [ class "hs-appbar-trail" ]
-            (Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
-                [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
+            (Maybe.withDefault []
+                (Maybe.map
+                    (\share ->
+                        (if List.isEmpty share.people then
+                            []
+
+                         else
+                            [ Html.span [ class "hs-people", attribute "role" "group", attribute "aria-label" (String.join ", " (List.map .name share.people) ++ " here now") ] (List.map (person Face24) share.people) ]
+                        )
+                            ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-share" "", tapped share.onShare ] [ glyph "share", Html.text "Share" ] ]
+                    )
+                    bar.share
+                )
+                ++ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
+                    [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
                 :: Maybe.withDefault []
                     (Maybe.map
                         (\working ->
@@ -1381,6 +1564,9 @@ listing lines =
                                 Faced name ->
                                     [ face name ]
 
+                                Personed someone ->
+                                    [ person Face24 someone ]
+
                                 Glyphed name ->
                                     [ glyph name ]
 
@@ -1457,8 +1643,8 @@ scan shown =
 entry : { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg, slot : String } -> Html msg
 entry field =
     Html.label [ class "hs-entry" ]
-        [ Html.span [ class "hs-entry-label" ] [ Html.text field.label ]
-        , Html.input
+        (Html.span [ class "hs-entry-label" ] [ Html.text field.label ]
+            :: Html.input
             [ class "hs-entry-input"
             , id field.slot
             , attribute "type" "text"
@@ -1478,8 +1664,150 @@ entry field =
                 )
             ]
             []
-        , Html.span [ class "hs-helper" ] [ Html.text field.helper ]
+            :: (if String.isEmpty field.helper then
+                    []
+
+                else
+                    [ Html.span [ class "hs-helper" ] [ Html.text field.helper ] ]
+               )
+        )
+
+
+{-| An option of a sheet's choice as drawn: the picked one, or another.
+-}
+type Offering msg
+    = Picked { label : String, onPick : msg }
+    | Other (Choice msg)
+
+
+choice : { chooser : Chooser, label : String, before : List (Choice msg), picked : { label : String, onPick : msg }, after : List (Choice msg), helper : String } -> Html msg
+choice shown =
+    let
+        options =
+            List.map Other shown.before ++ Picked shown.picked :: List.map Other shown.after
+
+        labelOf option =
+            case option of
+                Picked picked ->
+                    picked.label
+
+                Other (Choosable offered) ->
+                    offered.label
+
+                Other (Unavailable label) ->
+                    label
+
+        checked option =
+            case option of
+                Picked _ ->
+                    attribute "aria-checked" "true"
+
+                Other _ ->
+                    attribute "aria-checked" "false"
+
+        pressing option =
+            case option of
+                Picked picked ->
+                    [ tapped picked.onPick ]
+
+                Other (Choosable offered) ->
+                    [ tapped offered.onPick ]
+
+                Other (Unavailable _) ->
+                    [ attribute "disabled" "" ]
+
+        group kind body =
+            Html.div [ class kind, attribute "role" "radiogroup", attribute "aria-label" shown.label ] body
+
+        control =
+            case shown.chooser of
+                Switcher ->
+                    group "hs-cs"
+                        (List.map
+                            (\option -> Html.button ([ attribute "type" "button", attribute "role" "radio", checked option, attribute "data-pick" (labelOf option) ] ++ pressing option) [ Html.text (labelOf option) ])
+                            options
+                        )
+
+                Radios ->
+                    group "hs-radios"
+                        (List.map
+                            (\option ->
+                                Html.button ([ class "hs-radio", attribute "type" "button", attribute "role" "radio", checked option, attribute "data-pick" (labelOf option) ] ++ pressing option)
+                                    [ Html.span [ class "hs-radio-dot", attribute "aria-hidden" "true" ] [], Html.text (labelOf option) ]
+                            )
+                            options
+                        )
+
+                Dropdown ->
+                    Html.span [ class "hs-select-wrap" ]
+                        [ Html.select
+                            [ class "hs-select"
+                            , attribute "aria-label" shown.label
+                            , Html.Events.on "change"
+                                (Json.Decode.at [ "target", "selectedIndex" ] Json.Decode.int
+                                    |> Json.Decode.andThen
+                                        (\index ->
+                                            case List.head (List.drop index options) of
+                                                Just (Picked picked) ->
+                                                    Json.Decode.succeed picked.onPick
+
+                                                Just (Other (Choosable offered)) ->
+                                                    Json.Decode.succeed offered.onPick
+
+                                                _ ->
+                                                    Json.Decode.fail "not an option to pick"
+                                        )
+                                )
+                            ]
+                            (List.map
+                                (\option ->
+                                    Html.option
+                                        (case option of
+                                            Picked _ ->
+                                                [ Html.Attributes.selected True ]
+
+                                            Other (Choosable _) ->
+                                                [ Html.Attributes.selected False ]
+
+                                            Other (Unavailable _) ->
+                                                [ Html.Attributes.selected False, Html.Attributes.disabled True ]
+                                        )
+                                        [ Html.text (labelOf option) ]
+                                )
+                                options
+                            )
+                        , glyph "chevron--down"
+                        ]
+    in
+    Html.div [ class "hs-choice" ]
+        (Html.span [ class "hs-choice-label" ] [ Html.text shown.label ]
+            :: control
+            :: (if String.isEmpty shown.helper then
+                    []
+
+                else
+                    [ Html.span [ class "hs-helper" ] [ Html.text shown.helper ] ]
+               )
+        )
+
+
+pair : Html msg -> Html msg -> Html msg
+pair wide narrow =
+    Html.div [ class "hs-pair" ] [ wide, narrow ]
+
+
+linkField : { label : String, link : String } -> Html msg
+linkField shown =
+    Html.div [ class "hs-link", attribute "role" "group", attribute "aria-label" shown.label ]
+        [ Html.input [ class "hs-link-text", attribute "type" "text", attribute "readonly" "", attribute "aria-label" shown.label, property "value" (Json.Encode.string shown.link) ] []
+        , Html.button [ class "hs-press hs-press-lead hs-link-copy", attribute "type" "button", attribute "data-copy" shown.link ]
+            [ glyph "copy", Html.span [ class "hs-copy-word" ] [ Html.text "Copy" ], Html.span [ class "hs-copied-word" ] [ Html.text "Copied" ] ]
         ]
+
+
+hereNow : List { person : Person, words : String } -> Html msg
+hereNow people =
+    Html.div [ class "hs-here-now" ] (List.map (\each -> Html.span [] [ person Face24 each.person, Html.text each.words ]) people)
 
 
 caution : Caution -> String -> Html msg

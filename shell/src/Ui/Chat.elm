@@ -104,10 +104,10 @@ type Mark
     | Plain
 
 
-{-| A chat in the list: its key, its title, where it runs, how it stands, its model's mark, and what picking it does.
+{-| A chat in the list: its key, its title, where it runs, how it stands, its model's mark, the others looking at it now, and what picking it does.
 -}
 type alias Row msg =
-    { key : String, title : String, place : Place, standing : Standing, mark : Mark, onPick : msg }
+    { key : String, title : String, place : Place, standing : Standing, mark : Mark, viewers : List Ui.Os.Person, onPick : msg }
 
 
 {-| A button of a card: its words and what pressing it does.
@@ -381,8 +381,8 @@ list shown =
                 , attribute "data-standing" standing
                 , Html.Events.onClick row.onPick
                 ]
-                [ Html.span [ class "ch-row-title" ] [ mark, Html.span [] [ Html.text row.title ] ]
-                , Html.span [ class "ch-row-word" ]
+                ([ Html.span [ class "ch-row-title" ] [ mark, Html.span [] [ Html.text row.title ] ]
+                 , Html.span [ class "ch-row-word" ]
                     (Html.text
                         (case row.place of
                             Unfiled ->
@@ -393,7 +393,15 @@ list shown =
                         )
                         :: status
                     )
-                ]
+                 ]
+                    ++ (case row.viewers of
+                            [] ->
+                                []
+
+                            viewers ->
+                                [ Html.span [ class "ch-row-people", attribute "aria-label" (String.join ", " (List.map .name viewers) ++ " looking") ] (List.map (Ui.Os.person Ui.Os.Face20) viewers) ]
+                       )
+                )
 
         folder found =
             Html.section [ attribute "data-project" found.workspace.project ]
@@ -469,7 +477,7 @@ cover shown =
         ]
 
 
-thread : { title : String, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, share : Maybe msg, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         button kind choice =
@@ -833,8 +841,10 @@ thread shown =
                 )
         )
         [ Html.div [ class "ch-head" ]
-            [ Html.div []
-                [ Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ] ]
+            ([ Html.div [ class "ch-head-lead" ]
+                (Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ]
+                    :: Maybe.withDefault [] (Maybe.map (\share -> [ Html.button [ class "ch-share", attribute "type" "button", attribute "aria-label" "Share", attribute "data-share" "", Html.Events.onClick share ] [ Ui.Os.glyph "share" ] ]) shown.share)
+                )
             , Html.div [ class "ch-title" ]
                 [ Html.h1 [] [ Html.text shown.title ]
                 , Html.span [ class "ch-workspace" ]
@@ -864,30 +874,53 @@ thread shown =
                             [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" "neutral" ] [], Html.text "Not in a project yet" ]
                     )
                 ]
-            , Html.button
-                [ class "ch-back ch-panel-toggle"
-                , attribute "type" "button"
-                , attribute "aria-expanded"
-                    (case shown.panel of
-                        PanelOpen ->
-                            "true"
-
-                        PanelClosed ->
-                            "false"
-                    )
-                , Html.Events.onClick shown.onToggle
-                ]
-                [ Ui.Os.glyph "open-panel--left"
-                , Html.text
-                    (case shown.panel of
-                        PanelOpen ->
-                            "Hide panel"
-
-                        PanelClosed ->
-                            "Show panel"
-                    )
-                ]
             ]
+                ++ (case shown.viewing of
+                        [] ->
+                            []
+
+                        first :: rest ->
+                            [ Html.p [ class "ch-here", attribute "data-viewing" "" ]
+                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest))
+                                , Html.text
+                                    (case rest of
+                                        [] ->
+                                            first.name ++ " is viewing"
+
+                                        [ second ] ->
+                                            first.name ++ " and " ++ second.name ++ " are viewing"
+
+                                        more ->
+                                            first.name ++ " and " ++ String.fromInt (List.length more) ++ " others are viewing"
+                                    )
+                                ]
+                            ]
+                   )
+                ++ [ Html.button
+                       [ class "ch-back ch-panel-toggle"
+                       , attribute "type" "button"
+                       , attribute "aria-expanded"
+                           (case shown.panel of
+                               PanelOpen ->
+                                   "true"
+
+                               PanelClosed ->
+                                   "false"
+                           )
+                       , Html.Events.onClick shown.onToggle
+                       ]
+                       [ Ui.Os.glyph "open-panel--left"
+                       , Html.text
+                           (case shown.panel of
+                               PanelOpen ->
+                                   "Hide panel"
+
+                               PanelClosed ->
+                                   "Show panel"
+                           )
+                       ]
+                   ]
+            )
         , Html.div [ class "ch-scroll" ]
             [ Html.div [ class "ch-thread" ]
                 (List.map
