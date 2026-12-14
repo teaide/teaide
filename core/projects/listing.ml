@@ -1,4 +1,9 @@
+open Jsonkit.Primitives
+
 type error = Unwritable of { path : string; report : string }
+
+(** A project's chats as the file keeps them. *)
+type listed = { project : Protocol.chat_project; chats : Protocol.chat_row list } [@@deriving json]
 
 let folder home = List.fold_left Filename.concat home [ "chats"; "projects" ]
 
@@ -13,7 +18,7 @@ let write ~home (project : Protocol.chat_project) rows =
     made (Filename.dirname path);
     Out_channel.with_open_bin (path ^ ".part") (fun channel ->
         Out_channel.output_string channel
-          (Yojson.Safe.to_string (`Assoc [ ("project", Protocol.chat_project_to_json project); ("chats", `List (List.map Protocol.chat_row_to_json rows)) ])));
+          (Yojson.Basic.to_string (listed_to_json { project; chats = rows })));
     Sys.rename (path ^ ".part") path
   with
   | () -> Ok ()
@@ -21,18 +26,17 @@ let write ~home (project : Protocol.chat_project) rows =
 
 let read ~home =
   let parsed path =
-    match Yojson.Safe.from_file path with
-    | exception (Sys_error _ | Yojson.Json_error _) -> None
-    | json -> (
-        let open Yojson.Safe.Util in
-        let rows =
-          match member "chats" json with
-          | `List rows -> List.fold_right (fun row kept -> Option.bind kept (fun kept -> Option.map (fun row -> row :: kept) (Result.to_option (Protocol.chat_row_parsed row)))) rows (Some [])
-          | _ -> None
-        in
-        match (Result.to_option (Protocol.chat_project_parsed (member "project" json)), rows) with
-        | Some project, Some rows -> Some (project, rows)
-        | None, _ | _, None -> None)
+    match In_channel.with_open_bin path In_channel.input_all with
+    | exception Sys_error _ -> None
+    | text -> (
+        match Yojson.Safe.from_string text with
+        | exception Yojson.Json_error _ -> None
+        | json ->
+            Option.map
+              (fun found ->
+                let { project; chats } = Older.document ~printed:`On_a_line ~path ~was:text found in
+                (project, chats))
+              (Result.to_option (Older.read (Derived.read listed_of_json) ~convert:(Older.value Older.listing) json)))
   in
   match Sys.readdir (folder home) with
   | exception Sys_error _ -> []

@@ -99,7 +99,7 @@ const connect = (backoff, standing) => {
     if (kind === "invite.minted") session.minted = payload;
     if (kind === "member.admitted") session.member = payload;
     if (kind === "problem") session.problems = [payload.problem, ...session.problems].slice(0, 3);
-    if (kind === "conversation.started" || (kind === "problem" && conversational.has(payload.problem.tag)))
+    if (kind === "conversation.started" || (kind === "problem" && conversational.has(constructorOf(payload.problem))))
       window.dispatchEvent(new CustomEvent("teaide-feed-reply", { detail: { kind, payload } }));
   };
   socket.onopen = () => {
@@ -124,6 +124,8 @@ const send = (kind, payload) => {
   if (feed !== null && feed.readyState === WebSocket.OPEN) feed.send(JSON.stringify({ kind, payload }));
 };
 
+export const constructorOf = (variant) => (typeof variant === "string" ? variant : variant[0]);
+
 const conversational = new Set([
   "conversation_not_found",
   "conversation_gone",
@@ -141,10 +143,10 @@ const conversational = new Set([
 
 window.addEventListener("teaide-feed-send", (event) => send(event.detail.kind, event.detail.payload));
 
-export const comment = (target, text) => {
-  if (target.tag === "file") send("comment.on_file", { room: target.room, anchor: target.anchor, head: target.head, quote: target.quote, text });
-  if (target.tag === "widget") send("comment.on_widget", { widget: target.widget, text });
-  if (target.tag === "node") send("comment.on_node", { node: target.node, text });
+export const comment = ([kind, about], text) => {
+  if (kind === "file") send("comment.on_file", { room: about.room, anchor: about.anchor, head: about.head, quote: about.quote, text });
+  if (kind === "widget") send("comment.on_widget", { widget: about.widget, text });
+  if (kind === "node") send("comment.on_node", { node: about.node, text });
 };
 
 export const reply = (thread, text) => send("comment.reply", { thread, text });
@@ -180,7 +182,7 @@ window.addEventListener("teaide-follow", (event) => {
 
 export const threadsWhere = (matches) => [...session.threads.values()].filter((thread) => matches(thread.target));
 
-export const personOf = (id) => session.people.get(id) ?? { person: id, name: id, colour: "gray", role: { tag: "guest" } };
+export const personOf = (id) => session.people.get(id) ?? { person: id, name: id, colour: "gray", role: "guest" };
 
 const rooms = new Map();
 

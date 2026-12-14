@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type credential = Anonymous | Bearer of string | Unset of string | Oauth of Oauth.client
 type token = { variable : string; value : string }
 type piece = Text of string | Secret of string
@@ -9,13 +11,14 @@ type transport =
   | Openapi of { spec : string; base : string option; token : token option }
 
 type error =
-  | Unset_variables of string list
-  | Unknown_transport of string
-  | Unknown_auth of string
-  | No_transport
-  | No_list
-  | Unknown_integration of string
-  | Unknown_use of string
+  | Unset_variables of string list [@name "unset_variables"]
+  | Unknown_transport of string [@name "unknown_transport"]
+  | Unknown_auth of string [@name "unknown_auth"]
+  | No_transport [@name "no_transport"]
+  | No_list [@name "no_list"]
+  | Unknown_integration of string [@name "unknown_integration"]
+  | Unknown_use of string [@name "unknown_use"]
+[@@deriving to_json] [@@compact_variants]
 
 type use = Demo of (transport, [ `Config of error ]) result | Live of (transport, [ `Config of error ]) result | Off
 type live = { needs : string list; reach : string; docs : string }
@@ -28,17 +31,6 @@ type t = {
   sides : [ `Demo | `Live ] list;
   live : live;
 }
-
-let json_of_error error =
-  let tagged tag fields = `Assoc (("error", `String tag) :: fields) in
-  match error with
-  | Unset_variables names -> tagged "unset_variables" [ ("variables", `List (List.map (fun name -> `String name) names)) ]
-  | Unknown_transport kind -> tagged "unknown_transport" [ ("transport", `String kind) ]
-  | Unknown_auth kind -> tagged "unknown_auth" [ ("auth", `String kind) ]
-  | No_transport -> tagged "no_transport" []
-  | No_list -> tagged "no_list" []
-  | Unknown_integration name -> tagged "unknown_integration" [ ("name", `String name) ]
-  | Unknown_use word -> tagged "unknown_use" [ ("use", `String word) ]
 
 let member key json = match json with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null
 let text key json = match member key json with `String text -> text | _ -> ""

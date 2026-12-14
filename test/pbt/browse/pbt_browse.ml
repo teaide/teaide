@@ -71,7 +71,7 @@ let () =
           && List.for_all inside taken
           && List.for_all (fun element -> List.exists (fun (top : Browse.Region.element) -> top.path = element.Browse.Region.path || above top.path element.path) taken) within);
       Test.make ~name:"a hand's queue keeps all it did: the whole distance scrolled, every press, key and word in order, and the last place before each" ~count:(Pbt.count 500)
-        ~print:Print.(list (fun input -> Yojson.Safe.to_string (Protocol.browser_input_to_json input)))
+        ~print:Print.(list (fun input -> Yojson.Basic.to_string (Protocol.browser_input_to_json input)))
         Gen.(
           let at = map float_of_int (int_range 0 900) in
           list_size (int_range 0 60)

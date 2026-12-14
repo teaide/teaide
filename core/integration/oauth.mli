@@ -49,4 +49,5 @@ val refreshed : grant -> (grant, [> `Oauth of error | `Http of Http.error ]) res
 val grant_of_json : Yojson.Safe.t -> grant option
 val json_of_grant : grant -> Yojson.Safe.t
 val json_of_discovery : discovery -> Yojson.Safe.t
-val json_of_error : error -> Yojson.Safe.t
+val error_to_json : error -> Yojson.Basic.t
+val challenge_to_json : challenge -> Yojson.Basic.t

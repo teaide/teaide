@@ -11,8 +11,7 @@ let shuffled = function
 let fault_text (`Protocol fault) =
   match (fault : Protocol.fault) with
   | Unknown_kind { kind } -> "unknown kind " ^ kind
-  | Mismatch { expected; got } -> "expected " ^ expected ^ ", got " ^ got
-  | Unknown_tag { variant; given } -> "unknown tag " ^ given ^ " of " ^ variant
+  | Misshapen { report } -> report
 
 let decoded name decode encode =
   Result.fold ~error:(fun fault -> Test.fail_reportf "%s: %s" name (fault_text fault)) ~ok:(fun value -> encode value) decode
@@ -45,6 +44,26 @@ let () =
           let json = command message in
           decoded "reply" (Protocol.reply_parsed json) (fun reply ->
               Yojson.Safe.equal (Protocol.inbound_to_json (Replied reply)) (`Assoc [ ("reply", json) ])));
+      Test.make ~name:"an event and any named type written before 2026-12-14 read as today's, byte for byte, and today's stay as they are" ~count
+        ~print:(fun ((event, _), (_, value)) -> print event ^ " " ^ Yojson.Safe.to_string value)
+        Gen.(
+          pair
+            (oneof_list Schema.protocol.events >>= fun (message : Schema.message) -> map (fun event -> (event, message.fields)) (Arbitrary.message [ message ]))
+            (oneof_list
+               (List.map (fun (record : Schema.record) : Schema.ty -> Record record.name) Schema.protocol.records
+               @ List.map (fun (variant : Schema.variant) : Schema.ty -> Variant variant.name) Schema.protocol.variants)
+            >>= fun ty -> map (fun value -> (ty, value)) (Arbitrary.value ty)))
+        (fun (((kind, payload), fields), (ty, value)) ->
+          let today = event (kind, payload) in
+          let before =
+            event (kind, `Assoc (List.map (fun (field : Schema.field) -> (field.name, Arbitrary.tagged field.ty (Yojson.Safe.Util.member field.name payload))) fields))
+          in
+          let same one other = String.equal (Yojson.Safe.to_string one) (Yojson.Safe.to_string other) in
+          same (Older.event before) today
+          && same (Older.event today) today
+          && same (Older.value ty (Arbitrary.tagged ty value)) value
+          && same (Older.value ty value) value
+          && same (Older.before ty value) (Arbitrary.tagged ty value));
       Test.make ~name:"the order of payload fields does not matter" ~count ~print (Arbitrary.message Schema.protocol.events) (fun (kind, payload) ->
           decoded "event" (Protocol.event_parsed (event (kind, shuffled payload))) (fun event' ->
               Yojson.Safe.equal (Protocol.event_to_json event') (event (kind, payload))));
@@ -53,7 +72,7 @@ let () =
           ||
           match Protocol.event_parsed (event (kind, `Assoc [])) with
           | Error (`Protocol (Unknown_kind { kind = refused })) -> refused = kind
-          | Ok _ | Error (`Protocol (Mismatch _ | Unknown_tag _)) -> false);
+          | Ok _ | Error (`Protocol (Misshapen _)) -> false);
       Test.make ~name:"a payload field of the wrong type is refused, never accepted" ~count ~print (Arbitrary.message Schema.protocol.events)
         (fun (kind, payload) ->
           match payload with

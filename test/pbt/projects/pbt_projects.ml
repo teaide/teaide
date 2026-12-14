@@ -150,12 +150,12 @@ let verdict =
 
 let journalled =
   let text = Gen.(oneof [ string; string_printable; oneof_list [ ""; "\xd0\xb2\xd0\xb5\xd1\x82\xd0\xba\xd0\xb0"; "a\"b\\c\n" ] ]) in
-  Test.make ~name:"a worktree's record is written byte for byte as before jsonkit, and what was written before reads the same" ~count:(Pbt.count 1000)
+  Test.make ~name:"a worktree's record is written key for key, and what was written reads the same" ~count:(Pbt.count 1000)
     Gen.(pair (quad text text text text) session)
     (fun ((path, branch, base, project), chat) ->
       let before : Yojson.Safe.t =
         `Assoc
-          [ ("path", `String path); ("branch", `String branch); ("base", `String base); ("project", `String project); ("chat", Protocol.session_ref_to_json chat) ]
+          [ ("path", `String path); ("branch", `String branch); ("base", `String base); ("project", `String project); ("chat", (Protocol.session_ref_to_json chat :> Yojson.Safe.t)) ]
       in
       match Derived.read Projects.Ownership.made_of_json before with
       | Error (`Derived _) -> Test.fail_report "a record written before does not read"
@@ -252,7 +252,7 @@ let entry =
     [
       map2 (fun chat path -> Projects.Places.Checked_out { chat; path }) chat (oneof_list [ "/w/a"; "/w/b c" ]);
       map2 (fun chat filing -> Projects.Places.Filed { chat; filing }) chat filing;
-      map3 (fun chat text attachments -> Projects.Places.Held { chat; message = { text; attachments } }) chat Pbt.utf8 attachments;
+      map3 (fun chat text attachments -> Projects.Places.Held { chat; text; attachments }) chat Pbt.utf8 attachments;
       map (fun chat -> Projects.Places.Released { chat }) chat;
       map (fun path -> Projects.Places.Retired { path }) (oneof_list [ "/w/a"; "/w/b c" ]);
     ]
@@ -261,7 +261,7 @@ let places =
   Test.make ~name:"the places journal reads back what was written, and the latest line about a chat holds" ~count:(Pbt.count 300)
     Gen.(list_size (int_range 0 25) entry)
     (fun entries ->
-      let back = List.filter_map (fun entry -> Projects.Places.entry_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Projects.Places.entry_to_json entry)))) entries in
+      let back = List.map (fun entry -> Projects.Places.entry_of_json (Yojson.Basic.from_string (Yojson.Basic.to_string (Projects.Places.entry_to_json entry)))) entries in
       let t = List.fold_left Projects.Places.add Projects.Places.empty back in
       let chats =
         List.sort_uniq compare
@@ -277,7 +277,7 @@ let places =
            (fun chat ->
              let filing = last (function Projects.Places.Filed found when found.chat = chat -> Some found.filing | _ -> None) in
              let held =
-               Option.join (last (function Projects.Places.Held found when found.chat = chat -> Some (Some found.message) | Released sent when sent.chat = chat -> Some None | _ -> None))
+               Option.join (last (function Projects.Places.Held { chat = waits; text; attachments } when waits = chat -> Some (Some { Projects.Places.text; attachments }) | Released sent when sent.chat = chat -> Some None | _ -> None))
              in
              Projects.Places.checkout t chat = last (function Projects.Places.Checked_out found when found.chat = chat -> Some found.path | _ -> None)
              && Projects.Places.filing t chat = filing
@@ -400,8 +400,8 @@ let protocol =
     | `Event body ->
         let event : Protocol.event = { seq = 7; ts = 1.5; session = Session_id "s1"; body } in
         Protocol.event_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event))) = Ok event
-    | `Row row -> Protocol.chat_row_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_row_to_json row))) = Ok row
-    | `Thread thread -> Protocol.chat_thread_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_thread_to_json thread))) = Ok thread)
+    | `Row row -> Protocol.chat_row_parsed (Yojson.Safe.from_string (Yojson.Basic.to_string (Protocol.chat_row_to_json row))) = Ok row
+    | `Thread thread -> Protocol.chat_thread_parsed (Yojson.Safe.from_string (Yojson.Basic.to_string (Protocol.chat_thread_to_json thread))) = Ok thread)
 
 let runs_in =
   let checkout path kind = Projects.Checkout.of_porcelain (Printf.sprintf "worktree %s\nHEAD %s\nbranch refs/heads/%s\n\n" path (String.make 40 '1') kind) in
@@ -455,14 +455,13 @@ let carried =
           files
       in
       let here = { Projects.Places.project = "/r/.git"; session = Thread_session { conversation = Conversation_id "01JD0000000000000000000000" } } in
-      let message : Projects.Places.message = { text; attachments = List.map fst attachments } in
-      (match Projects.Places.append ~home (Held { chat = here; message }) with Ok () -> () | Error (`Places _) -> Test.fail_report "unwritten");
+      (match Projects.Places.append ~home (Held { chat = here; text; attachments = List.map fst attachments }) with Ok () -> () | Error (`Places _) -> Test.fail_report "unwritten");
       let held = Projects.Places.held (Projects.Places.read ~home) here in
       List.iter
         (fun (attachment : Protocol.chat_attachment) ->
           match Attachments.carried ~from ~into attachment with Ok () -> () | Error (`Attachment error) -> Test.fail_report (Attachments.explained error))
         (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held);
-      held = Some message
+      held = Some { Projects.Places.text; attachments = List.map fst attachments }
       && List.for_all
            (fun ((attachment : Protocol.chat_attachment), bytes) ->
              match Attachments.found ~folder:into attachment.file with
@@ -546,7 +545,7 @@ let window =
     ~print:(fun (this, own, listed, journal) ->
       Printf.sprintf "this %s, own %d, listed %s, journal %s" this (List.length own)
         (String.concat "; " (List.map (fun (key, rows) -> Printf.sprintf "%s:%d" key (List.length rows)) listed))
-        (String.concat "; " (List.map (fun entry -> Yojson.Safe.to_string (Projects.Places.entry_to_json entry)) journal)))
+        (String.concat "; " (List.map (fun entry -> Yojson.Basic.to_string (Projects.Places.entry_to_json entry)) journal)))
     scene
     (fun (this, own, listed, journal) ->
       let places = List.fold_left Projects.Places.add Projects.Places.empty journal in

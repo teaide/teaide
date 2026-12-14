@@ -2136,10 +2136,10 @@ update msg model =
                             )
                             (Decode.oneOf
                                 [ Decode.field "undo"
-                                    (Decode.field "tag" Decode.string
+                                    (Protocol.constructorDecoder
                                         |> Decode.andThen
-                                            (\tag ->
-                                                case tag of
+                                            (\constructor ->
+                                                case constructor of
                                                     "model" ->
                                                         Decode.succeed (Just "the model")
 
@@ -7925,21 +7925,21 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     let
         heard =
-            Decode.field "tag" Decode.string
+            Protocol.constructorDecoder
                 |> Decode.andThen
-                    (\tag ->
-                        case tag of
+                    (\constructor ->
+                        case constructor of
                             "attention" ->
-                                Decode.map (\state -> Attended (Notices.attention state)) (Decode.field "state" Decode.string)
+                                Decode.index 1 (Decode.map (\state -> Attended (Notices.attention state)) Decode.string)
 
                             "permission" ->
-                                Decode.map (\state -> Permitted (Notices.permission state)) (Decode.field "state" Decode.string)
+                                Decode.index 1 (Decode.map (\state -> Permitted (Notices.permission state)) Decode.string)
 
                             "notified" ->
-                                Decode.map Clicked (Decode.field "target" Notices.decodeTarget)
+                                Decode.index 1 (Decode.map Clicked Notices.decodeTarget)
 
                             "code-span" ->
-                                Decode.map SpanPicked (Decode.field "text" Decode.string)
+                                Decode.index 1 (Decode.map SpanPicked Decode.string)
 
                             other ->
                                 Decode.fail other
@@ -8238,10 +8238,10 @@ hotkey keyboard overlay bound =
 
 frame : Decode.Decoder Socket
 frame =
-    Decode.field "tag" Decode.string
+    Protocol.constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "open" ->
                         Decode.succeed Opened
 
@@ -8249,16 +8249,16 @@ frame =
                         Decode.succeed Dropped
 
                     "frame" ->
-                        Decode.map Received (Decode.field "frame" Protocol.inboundDecoder)
+                        Decode.index 1 (Decode.map Received Protocol.inboundDecoder)
 
                     "frames" ->
                         Decode.map Displayed
-                            (Decode.field "frames"
+                            (Decode.index 1
                                 (Decode.list (Decode.map2 Board.Frame (Decode.field "surface" (Decode.map Protocol.WidgetId Decode.string)) (Decode.field "tree" Decode.value)))
                             )
 
                     _ ->
-                        Decode.fail ("unknown tag " ++ tag)
+                        Decode.fail ("unknown message " ++ constructor)
             )
 
 
@@ -9465,10 +9465,10 @@ drawn drawing scope hosted =
                             (Result.withDefault []
                                 (Decode.decodeValue
                                     (Decode.list
-                                        (Decode.map4 (\name title tag modes -> { name = name, title = title, tag = tag, modes = modes })
+                                        (Decode.map4 (\name title link modes -> { name = name, title = title, link = link, modes = modes })
                                             (Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed "" ])
                                             (Decode.oneOf [ Decode.field "title" Decode.string, Decode.succeed "" ])
-                                            (Decode.oneOf [ Decode.at [ "link", "tag" ] Decode.string, Decode.succeed "" ])
+                                            (Decode.oneOf [ Decode.field "link" Protocol.constructorDecoder, Decode.succeed "" ])
                                             (Decode.oneOf [ Decode.field "modes" (Decode.list Decode.string), Decode.succeed [] ])
                                         )
                                     )
@@ -9480,7 +9480,7 @@ drawn drawing scope hosted =
                 turnOn =
                     case found of
                         Just entry ->
-                            if entry.tag == "off" then
+                            if entry.link == "off" then
                                 Commanded
                                     (IntegrationUse
                                         { integration = entry.name
@@ -9500,7 +9500,7 @@ drawn drawing scope hosted =
                             Acted (Widget.InOrder [ Widget.ShowView "integrations", Widget.Choose "IdeIntegrations/integration" integration ])
 
                 why =
-                    case ( hosted.late, Maybe.map .tag found ) of
+                    case ( hosted.late, Maybe.map .link found ) of
                         ( _, Just "off" ) ->
                             integration ++ " is off in this project, so " ++ hosted.title ++ " cannot draw. Turn it on and it draws once " ++ integration ++ " connects."
 

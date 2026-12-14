@@ -1,5 +1,5 @@
 (library
  (name projects)
  (public_name teaide.projects)
- (libraries derived integration protocol plan jsonkit yojson lwt lwt.unix unix)
+ (libraries derived older integration protocol plan jsonkit yojson lwt lwt.unix unix)
  (preprocess (pps jsonkit.ppx)))

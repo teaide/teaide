@@ -4,6 +4,7 @@ module Outage exposing (shown)
 -}
 
 import Json.Decode as Decode
+import Protocol
 import Widget exposing (Direction(..), Support(..), Widget(..))
 
 
@@ -31,12 +32,12 @@ shown catalog sources keep =
 
         problem error =
             let
-                text key =
-                    Decode.decodeValue (Decode.field key Decode.string) error
+                carried decoder =
+                    Decode.decodeValue (Decode.index 1 (Decode.index 1 decoder)) error
             in
-            case ( text "error", Decode.decodeValue (Decode.field "code" Decode.int) error, text "said" ) of
-                ( Ok "exited", Ok code, printed ) ->
-                    case Result.withDefault "" printed of
+            case ( Decode.decodeValue (Decode.index 1 Protocol.constructorDecoder) error, carried (Decode.field "code" Decode.int) ) of
+                ( Ok "exited", Ok code ) ->
+                    case Result.withDefault "" (carried (Decode.field "said" Decode.string)) of
                         "" ->
                             "Its server exited with code " ++ String.fromInt code ++ "."
 
@@ -53,45 +54,47 @@ shown catalog sources keep =
                                             "."
                                    )
 
-                ( Ok "missing_program", _, _ ) ->
-                    "Its program is not installed: " ++ Result.withDefault "" (text "program")
+                ( Ok "missing_program", _ ) ->
+                    "Its program is not installed: " ++ Result.withDefault "" (carried Decode.string)
 
-                ( Ok "closed", _, _ ) ->
+                ( Ok "closed", _ ) ->
                     "Its server closed the connection."
 
-                ( Ok "silent", _, _ ) ->
+                ( Ok "silent", _ ) ->
                     "Its server did not answer within 30 seconds."
 
-                ( Ok code, _, _ ) ->
+                ( Ok code, _ ) ->
                     "It failed: " ++ String.replace "_" " " code ++ "."
 
-                ( Err _, _, _ ) ->
+                ( Err _, _ ) ->
                     "It failed."
 
         reason =
-            Decode.field "tag" Decode.string
+            Protocol.constructorDecoder
                 |> Decode.andThen
-                    (\tag ->
-                        case tag of
+                    (\constructor ->
+                        case constructor of
                             "off" ->
                                 Decode.succeed Off
 
                             "needs_secrets" ->
-                                Decode.map Secrets (Decode.field "variables" (Decode.list Decode.string))
+                                Decode.index 1 (Decode.map Secrets (Decode.field "variables" (Decode.list Decode.string)))
 
                             "needs_auth" ->
-                                Decode.map SignIn (Decode.field "url" Decode.string)
+                                Decode.index 1 (Decode.map SignIn (Decode.field "url" Decode.string))
 
                             "authorizing" ->
-                                Decode.map SignIn (Decode.field "url" Decode.string)
+                                Decode.index 1 (Decode.map SignIn (Decode.field "url" Decode.string))
 
                             "failed" ->
-                                Decode.map (\error -> Broken (problem error)) (Decode.field "error" Decode.value)
+                                Decode.index 1 (Decode.map (\error -> Broken (problem error)) (Decode.field "error" Decode.value))
 
                             "restarting" ->
-                                Decode.map2 (\error retryIn -> Again { said = problem error, seconds = ceiling retryIn })
-                                    (Decode.field "error" Decode.value)
-                                    (Decode.field "retry_in" Decode.float)
+                                Decode.index 1
+                                    (Decode.map2 (\error retryIn -> Again { said = problem error, seconds = ceiling retryIn })
+                                        (Decode.field "error" Decode.value)
+                                        (Decode.field "retry_in" Decode.float)
+                                    )
 
                             other ->
                                 Decode.fail other

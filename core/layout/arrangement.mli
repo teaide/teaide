@@ -20,10 +20,10 @@ type routed =
 val no_sheets : sheets
 val route : layout:string -> Protocol.layout_change -> routed
 val loaded : sheets -> documents option -> Protocol.reply
-val sheets_json : sheets -> Yojson.Safe.t
-val sheets_of_json : Yojson.Safe.t -> (sheets, [> `Protocol of Protocol.fault ]) result
-val documents_json : documents -> Yojson.Safe.t
-val documents_of_json : Yojson.Safe.t -> (documents, [> `Protocol of Protocol.fault ]) result
+val sheets_to_protocol : sheets -> Protocol.layout_sheet list
+val sheets_of_protocol : Protocol.layout_sheet list -> sheets
+val documents_to_protocol : documents -> Protocol.tab_documents
+val documents_of_protocol : Protocol.tab_documents -> documents
 val equal_sheets : sheets -> sheets -> bool
 val picks : sheets -> layout:string -> (string * string) list
 val rebuilt : sheets -> layout:string -> Protocol.layout_change list

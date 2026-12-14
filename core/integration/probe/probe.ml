@@ -1,7 +1,7 @@
 let () =
   let shown json = print_endline (Yojson.Safe.pretty_to_string json) in
   let failed (error : Integration.Hub.error) =
-    prerr_endline (Yojson.Safe.to_string (Integration.Hub.json_of_error error));
+    prerr_endline (Yojson.Basic.to_string (Integration.Hub.error_to_json error));
     exit 1
   in
   let tools (tools : Integration.Client.tool list) =

@@ -317,7 +317,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
              (Yojson.Safe.to_string json))
           (fun () -> Lwt_io.flush output)
       in
-      let refusal problem = `Assoc [ ("problem", Protocol.problem_to_json problem) ] in
+      let refusal problem = `Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ] in
       let cookie (request : Request.t) =
         Option.bind (List.assoc_opt "cookie" request.headers) (fun header ->
             List.find_map
@@ -574,7 +574,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                           ("device", `String id);
                           ("name", `String (Collab.Person.Name.to_string device.name));
                           ("push", Option.fold ~none:`Null ~some:(fun _ -> `String "/push-key") notifier);
-                          ("reach", Yojson.Safe.Util.member "tag" (Protocol.reach_to_json reached));
+                          ("reach", `String (Protocol.reach_name reached));
                         ])
                 | Some (Devices.Registry.Revoked device) -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
                 | None -> answer output "401 Unauthorized" (refusal Device_unpaired))
@@ -913,7 +913,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                         call with
                         arguments =
                           `Assoc
-                            (( "caller", Protocol.steerer_to_json speaker )
+                            (( "caller", (Protocol.steerer_to_json speaker :> Yojson.Safe.t) )
                             :: List.remove_assoc "caller" fields);
                       }))
           | (Protocol.Browser_look _ | Browser_fit _ | Browser_open _ | Browser_go _ | Browser_pick _ | Browser_hover _ | Browser_copy _ | Browser_logs), _, _ ->
@@ -1109,7 +1109,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           tools = held_tools (commands.mcp.tools ());
           calls =
             (fun ~client entry arguments ->
-              let refused problem = Lwt.return_error (`Assoc [ ("problem", Protocol.problem_to_json problem) ]) in
+              let refused problem = Lwt.return_error (`Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ]) in
               match commands.mcp.placed entry.call with
               | None -> refused (Protocol.Wrong_channel { kind = "tool.call" })
               | Some { integration; tool; access } -> (
@@ -1119,8 +1119,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                   let acts =
                     acting ~local principal (function
                       | Protocol.Replied (Tool_answered { call = id; result }) when id = call -> Lwt.return (settle (Ok result))
-                      | Protocol.Replied (Tool_refused { call = id; problem }) when id = call -> Lwt.return (settle (Error (`Assoc [ ("problem", Protocol.problem_to_json problem) ])))
-                      | Protocol.Replied (Problem { problem }) -> Lwt.return (settle (Error (`Assoc [ ("problem", Protocol.problem_to_json problem) ])))
+                      | Protocol.Replied (Tool_refused { call = id; problem }) when id = call -> Lwt.return (settle (Error (`Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ])))
+                      | Protocol.Replied (Problem { problem }) -> Lwt.return (settle (Error (`Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ])))
                       | Protocol.Replied _ | Logged _ -> Lwt.return_unit)
                   in
                   let command = Protocol.Tool_call { call; integration; tool; arguments } in

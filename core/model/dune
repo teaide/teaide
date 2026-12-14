@@ -1,4 +1,4 @@
 (library
  (name model)
  (public_name teaide.model)
- (libraries protocol trust dictation sessions telemetry design native_session runtimes base64 yojson lwt lwt.unix unix curl teagent.llm streaming claude))
+ (libraries protocol older trust dictation sessions telemetry design native_session runtimes base64 yojson lwt lwt.unix unix curl teagent.llm streaming claude))

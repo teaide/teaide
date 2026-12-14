@@ -99,66 +99,70 @@ heard =
                 _ ->
                     Unsupported reason
     in
-    Decode.field "tag" Decode.string
+    Protocol.constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "device" ->
-                        Decode.field "state" Decode.string
-                            |> Decode.andThen
-                                (\state ->
-                                    case state of
-                                        "paired" ->
-                                            Decode.map3 (\device name pushed -> Standing (Paired { device = device, name = name, pushing = pushed }))
-                                                (Decode.field "device" Decode.string)
-                                                (Decode.field "name" Decode.string)
-                                                (Decode.map3 pushing (Decode.oneOf [ Decode.field "push" Decode.string, Decode.succeed "off" ]) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]) note)
+                        Decode.index 1
+                            (Decode.field "state" Decode.string
+                                |> Decode.andThen
+                                    (\state ->
+                                        case state of
+                                            "paired" ->
+                                                Decode.map3 (\device name pushed -> Standing (Paired { device = device, name = name, pushing = pushed }))
+                                                    (Decode.field "device" Decode.string)
+                                                    (Decode.field "name" Decode.string)
+                                                    (Decode.map3 pushing (Decode.oneOf [ Decode.field "push" Decode.string, Decode.succeed "off" ]) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]) note)
 
-                                        "refused" ->
-                                            Decode.map PairRefused (Decode.field "problem" Protocol.problemDecoder)
+                                            "refused" ->
+                                                Decode.map PairRefused (Decode.field "problem" Protocol.problemDecoder)
 
-                                        "checking" ->
-                                            Decode.succeed (Standing Checking)
+                                            "checking" ->
+                                                Decode.succeed (Standing Checking)
 
-                                        _ ->
-                                            Decode.map5
-                                                (\code name was secure said ->
-                                                    let
-                                                        over =
-                                                            if secure then
-                                                                OverTailscale
+                                            _ ->
+                                                Decode.map5
+                                                    (\code name was secure said ->
+                                                        let
+                                                            over =
+                                                                if secure then
+                                                                    OverTailscale
 
-                                                            else
-                                                                OverWifi
-                                                    in
-                                                    Standing
-                                                        (Unpaired
-                                                            (case ( said, code ) of
-                                                                ( Just (CredentialRevoked _), _ ) ->
-                                                                    Disconnected { was = was, name = name, over = over }
+                                                                else
+                                                                    OverWifi
+                                                        in
+                                                        Standing
+                                                            (Unpaired
+                                                                (case ( said, code ) of
+                                                                    ( Just (CredentialRevoked _), _ ) ->
+                                                                        Disconnected { was = was, name = name, over = over }
 
-                                                                ( _, "" ) ->
-                                                                    Asked { stage = Coding, code = "", name = name, step = Maybe.withDefault Typing (Maybe.map Refused said), over = over }
+                                                                    ( _, "" ) ->
+                                                                        Asked { stage = Coding, code = "", name = name, step = Maybe.withDefault Typing (Maybe.map Refused said), over = over }
 
-                                                                _ ->
-                                                                    Asked { stage = Naming, code = code, name = name, step = Maybe.withDefault Typing (Maybe.map Refused said), over = over }
+                                                                    _ ->
+                                                                        Asked { stage = Naming, code = code, name = name, step = Maybe.withDefault Typing (Maybe.map Refused said), over = over }
+                                                                )
                                                             )
-                                                        )
-                                                )
-                                                (Decode.oneOf [ Decode.field "code" Decode.string, Decode.succeed "" ])
-                                                (Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed "" ])
-                                                (Decode.oneOf [ Decode.field "was" Decode.string, Decode.succeed "" ])
-                                                (Decode.oneOf [ Decode.field "secure" Decode.bool, Decode.succeed False ])
-                                                problem
-                                )
+                                                    )
+                                                    (Decode.oneOf [ Decode.field "code" Decode.string, Decode.succeed "" ])
+                                                    (Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed "" ])
+                                                    (Decode.oneOf [ Decode.field "was" Decode.string, Decode.succeed "" ])
+                                                    (Decode.oneOf [ Decode.field "secure" Decode.bool, Decode.succeed False ])
+                                                    problem
+                                    )
+                            )
 
                     "push" ->
-                        Decode.map2 Pushed
-                            (Decode.map3 pushing (Decode.field "state" Decode.string) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]) note)
-                            (Decode.oneOf [ Decode.field "subscription" (Decode.map Just Decode.value), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2 Pushed
+                                (Decode.map3 pushing (Decode.field "state" Decode.string) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]) note)
+                                (Decode.oneOf [ Decode.field "subscription" (Decode.map Just Decode.value), Decode.succeed Nothing ])
+                            )
 
                     "pages" ->
-                        Decode.field "value" Decode.string
+                        Decode.index 1 Decode.string
                             |> Decode.andThen
                                 (\pages ->
                                     case pages of

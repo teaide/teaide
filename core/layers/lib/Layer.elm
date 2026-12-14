@@ -142,19 +142,22 @@ unknown =
 listen : (Core -> msg) -> Sub msg
 listen toMsg =
     let
+        constructor =
+            Decode.oneOf [ Decode.string, Decode.index 0 Decode.string ]
+
         scope =
-            Decode.field "tag" Decode.string
+            constructor
                 |> Decode.andThen
-                    (\tag ->
-                        case tag of
+                    (\word ->
+                        case word of
                             "org" ->
                                 Decode.succeed Org
 
                             "team" ->
-                                Decode.map Team (Decode.field "name" Decode.string)
+                                Decode.index 1 (Decode.map Team (Decode.field "name" Decode.string))
 
                             "role" ->
-                                Decode.map Role (Decode.field "name" Decode.string)
+                                Decode.index 1 (Decode.map Role (Decode.field "name" Decode.string))
 
                             "project" ->
                                 Decode.succeed Project
@@ -170,21 +173,21 @@ listen toMsg =
                     )
 
         state =
-            Decode.field "tag" Decode.string
+            constructor
                 |> Decode.andThen
-                    (\tag ->
-                        case tag of
+                    (\word ->
+                        case word of
                             "kept" ->
-                                Decode.map Kept (Decode.field "report" Decode.string)
+                                Decode.index 1 (Decode.map Kept (Decode.field "report" Decode.string))
 
                             "safe" ->
                                 Decode.succeed (Off SafeMode)
 
                             "broken" ->
-                                Decode.map (\report -> Off (Broken report)) (Decode.field "report" Decode.string)
+                                Decode.index 1 (Decode.map (\report -> Off (Broken report)) (Decode.field "report" Decode.string))
 
                             "above" ->
-                                Decode.map (\path -> Off (Above path)) (Decode.field "path" Decode.string)
+                                Decode.index 1 (Decode.map (\path -> Off (Above path)) (Decode.field "path" Decode.string))
 
                             _ ->
                                 Decode.succeed On

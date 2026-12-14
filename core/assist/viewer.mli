@@ -6,4 +6,4 @@ type t = private { mode : Protocol.command_mode; muted : Protocol.notice_kind li
 val fold : viewer:string -> Protocol.event list -> t
 val wanted : t -> Protocol.notice_kind -> Protocol.notify
 val unread : t -> Notice.t list -> Notice.t list
-val json : t -> Yojson.Safe.t
+val to_json : t -> Yojson.Basic.t

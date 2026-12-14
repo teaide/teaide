@@ -6,11 +6,9 @@ let rec flat : Yojson.Safe.t -> string = function
   | `Bool true -> "yes"
   | `Bool false -> "no"
   | `Null -> "none"
+  | `List [ `String case; `Assoc fields ] -> String.concat " " (case :: List.map (fun (_, value) -> flat value) fields)
   | `List items -> String.concat ", " (List.map flat items)
-  | `Assoc fields -> (
-      match List.assoc_opt "tag" fields with
-      | Some tag -> String.concat " " (flat tag :: List.map (fun (_, value) -> flat value) (List.remove_assoc "tag" fields))
-      | None -> "{" ^ String.concat ", " (List.map (fun (key, value) -> key ^ ": " ^ flat value) fields) ^ "}")
+  | `Assoc fields -> "{" ^ String.concat ", " (List.map (fun (key, value) -> key ^ ": " ^ flat value) fields) ^ "}"
 
 let details = function
   | `Assoc fields -> String.concat "\n" (List.filter_map (fun (key, value) -> match value with `Null -> None | _ -> Some (key ^ ": " ^ flat value)) fields)

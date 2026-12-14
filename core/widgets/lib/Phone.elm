@@ -28,6 +28,7 @@ press it. The switch is the person's, for every project: one core holds the addr
 -}
 
 import Agent exposing (Task)
+import Feed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
@@ -136,7 +137,7 @@ pair =
                                     (Decode.field "qr" Decode.string)
                                     (Decode.field "link" Decode.string)
                                     (Decode.field "lifetime" Decode.int)
-                                    (Decode.field "reach" (Decode.field "tag" (Decode.map reached Decode.string)))
+                                    (Decode.field "reach" (Decode.map reached Feed.constructor))
                                 )
 
                         else
@@ -178,18 +179,14 @@ wifi switch =
             , ( "payload"
               , Encode.object
                     [ ( "switch"
-                      , Encode.object
-                            [ ( "tag"
-                              , Encode.string
-                                    (case switch of
-                                        TurnOn ->
-                                            "on"
+                      , Encode.string
+                            (case switch of
+                                TurnOn ->
+                                    "on"
 
-                                        TurnOff ->
-                                            "off"
-                                    )
-                              )
-                            ]
+                                TurnOff ->
+                                    "off"
+                            )
                       )
                     ]
               )
@@ -200,8 +197,8 @@ wifi switch =
 
 
 reached : String -> Reach
-reached tag =
-    case tag of
+reached word =
+    case word of
         "lan" ->
             SameWifi
 

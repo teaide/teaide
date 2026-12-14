@@ -37,7 +37,7 @@ let rec block indent (json : Yojson.Safe.t) =
 let parsed text =
   match Integration.Yaml.parse text with
   | Ok json -> json
-  | Error (`Yaml error) -> Test.fail_reportf "%s" (Yojson.Safe.to_string (Integration.Yaml.json_of_error error))
+  | Error (`Yaml error) -> Test.fail_reportf "%s" (Yojson.Basic.to_string (Integration.Yaml.error_to_json error))
 
 let elm_upper name =
   name <> ""

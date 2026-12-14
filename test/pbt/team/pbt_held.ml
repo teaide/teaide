@@ -267,7 +267,7 @@ let narrowed =
       let model, _ = oracle key acts in
       let held = Team.Sight.seen (room key) (events acts) in
       let row goal : Protocol.chat_row = { session = Goal_session { goal = Goal_id goal }; title = goal; state = Chat_idle; last_model = None; place = None; filing = None } in
-      let window = `Assoc [ ("chats", `List (List.map (fun goal -> Protocol.chat_row_to_json (row goal)) goals)) ] in
+      let window = `Assoc [ ("chats", `List (List.map (fun goal -> (Protocol.chat_row_to_json (row goal) :> Yojson.Safe.t)) goals)) ] in
       let source = "mcp:agents/window?{}" in
       let tree : Protocol.chat_tree =
         {
@@ -301,7 +301,7 @@ let narrowed =
           let pins = List.mapi (fun at goal -> pinned (at + 1) (Goal_session { goal = Goal_id goal })) goals in
           Team.Asks.reply held ~called:(fun _ -> None) (Browser_pinned_all { project = None; pins })
           = Some (Browser_pinned_all { project = None; pins = List.filter (fun (known : Protocol.page_pinned) -> known.pin.session = Goal_session { goal = Goal_id "g1" }) pins }))
-      && kept_paths (Team.Asks.narrowed held Chat_tree (Protocol.chat_tree_to_json tree)) = List.filter (fun path -> List.mem path model.touched) files)
+      && kept_paths (Team.Asks.narrowed held Chat_tree (Protocol.chat_tree_to_json tree :> Yojson.Safe.t)) = List.filter (fun path -> List.mem path model.touched) files)
 
 let crew_hers =
   Test.make ~name:"the agents in Here now are the chat's model, then models its own agents ran on, once each; a guest held to it sees the same and no other chat's"

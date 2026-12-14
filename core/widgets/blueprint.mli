@@ -27,4 +27,4 @@ val written :
   order ->
   (Protocol.widget_id, [> `Blueprint of rejection | `Hub of Integration.Hub.missing ]) result Lwt.t
 
-val replied : (Protocol.widget_id, [< `Blueprint of rejection | `Hub of Integration.Hub.missing ]) result -> Protocol.reply
+val problem : [< `Blueprint of rejection | `Hub of Integration.Hub.missing ] -> Protocol.problem

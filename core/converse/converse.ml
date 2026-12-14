@@ -357,7 +357,7 @@ let described (conversation : Chat.Conversation.t) =
     [ ("worktree", `String place.worktree); ("branch", Option.fold ~none:`Null ~some:(fun name -> `String name) place.branch) ]
   in
   [
-    ("starter", Chat.Author.to_json conversation.starter);
+    ("starter", (Chat.Author.to_json conversation.starter :> Yojson.Safe.t));
     ( "origin",
       Option.fold ~none:`Null
         ~some:(fun (origin : Chat.Conversation.origin) -> `Assoc (("project", `String (Chat.Ulid.to_string origin.project)) :: place origin.place))
@@ -419,7 +419,7 @@ let listed t { query; listing; worktree; branch; limit } =
          ("title", `String c.title);
          ("started", `String (time c.started.time));
          ("updated", `String (time c.updated.time));
-         ("authors", `List (List.map Chat.Author.to_json c.authors));
+         ("authors", `List (List.map Chat.Author.to_json c.authors :> Yojson.Safe.t list));
          ("turns", `Int (List.length c.turns));
          ( "preview",
            `String (Option.fold ~none:"" ~some:(fun turn -> fst (Assist.Clip.cut ~room:140 (String.trim (text turn)))) (List.nth_opt (List.rev c.turns) 0)) );
@@ -502,7 +502,7 @@ let shown t conversation =
         `Assoc
           ([
              ("id", ulid turn.id);
-             ("author", Chat.Author.to_json turn.author);
+             ("author", (Chat.Author.to_json turn.author :> Yojson.Safe.t));
              ("time", `String (time turn.stamp.time));
              ("quoted", Option.fold ~none:`Null ~some:ulid turn.quoted);
            ]
@@ -512,7 +512,7 @@ let shown t conversation =
               [
                 ("kind", `String "said");
                 ("text", `String text);
-                ("context", `List (List.map Protocol.context_item_to_json context));
+                ("context", `List (List.map Protocol.context_item_to_json context :> Yojson.Safe.t list));
                 ("steps", `List (Option.value ~default:[] (steps turn)));
               ]
           | Answered { reply_to; text; sources; tokens } ->
@@ -520,12 +520,12 @@ let shown t conversation =
                 ("kind", `String "answered");
                 ("text", `String text);
                 ("reply_to", ulid reply_to);
-                ("sources", `List (List.map Protocol.citation_to_json sources));
+                ("sources", `List (List.map Protocol.citation_to_json sources :> Yojson.Safe.t list));
                 ("tokens", `Int tokens);
               ]
-          | Unanswered { reply_to; fault } -> [ ("kind", `String "unanswered"); ("reply_to", ulid reply_to); ("fault", Protocol.question_fault_to_json fault) ]
-          | Moved { into; kind; by } -> [ ("kind", `String "moved"); ("into", `String into); ("project_kind", Protocol.project_kind_to_json kind); ("by", Protocol.chat_mover_to_json by) ]
-          | Acted action -> [ ("kind", `String "acted"); ("action", Protocol.chat_action_to_json action) ])
+          | Unanswered { reply_to; fault } -> [ ("kind", `String "unanswered"); ("reply_to", ulid reply_to); ("fault", (Protocol.question_fault_to_json fault :> Yojson.Safe.t)) ]
+          | Moved { into; kind; by } -> [ ("kind", `String "moved"); ("into", `String into); ("project_kind", (Protocol.project_kind_to_json kind :> Yojson.Safe.t)); ("by", (Protocol.chat_mover_to_json by :> Yojson.Safe.t)) ]
+          | Acted action -> [ ("kind", `String "acted"); ("action", (Protocol.chat_action_to_json action :> Yojson.Safe.t)) ])
       in
       `Assoc
         ([
@@ -533,7 +533,7 @@ let shown t conversation =
            ("title", `String c.title);
            ("started", `String (time c.started.time));
            ("updated", `String (time c.updated.time));
-           ("authors", `List (List.map Chat.Author.to_json c.authors));
+           ("authors", `List (List.map Chat.Author.to_json c.authors :> Yojson.Safe.t list));
            ("turns", `List (List.map turn c.turns));
            ("pending", Option.value ~default:`Null pending);
            ( "fork",
@@ -630,7 +630,7 @@ let chat_rows t =
   Result.iter_error
     (fun (`Listing (Projects.Listing.Unwritable { path; report })) -> prerr_endline ("teaide: the chat list for other windows is not written, " ^ path ^ ": " ^ report))
     (Projects.Listing.write ~home:t.machine.data project rows);
-  `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json rows)) ]
+  `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json rows :> Yojson.Safe.t list)) ]
 
 let destination t conversation = Chats.destination (chats t) conversation
 
@@ -660,22 +660,19 @@ let chat t (session : Protocol.session_ref) =
   Result.map
     (fun (thread : Protocol.chat_thread) ->
       let where, filing, _ = place session in
-      Protocol.chat_thread_to_json { thread with place = Some where; filing })
+      (Protocol.chat_thread_to_json { thread with place = Some where; filing } :> Yojson.Safe.t))
     (thread_of t session)
 
 let changes t (session : Protocol.session_ref) =
   Result.map
     (fun thread ->
-      Protocol.chat_changes_to_json
-        {
-          session;
-          files = changed t thread;
-          review =
-            Sessions.Oversight.review
-              (Sessions.Settings.defaults ~project:t.project ~person:t.machine.config).edits
-              (Sessions.Oversight.of_events session (Log.since t.log 0))
-              (Sessions.Oversight.person ~config:t.machine.config);
-        })
+      let review =
+        Sessions.Oversight.review
+          (Sessions.Settings.defaults ~project:t.project ~person:t.machine.config).edits
+          (Sessions.Oversight.of_events session (Log.since t.log 0))
+          (Sessions.Oversight.person ~config:t.machine.config)
+      in
+      (Protocol.chat_changes_to_json { session; files = changed t thread; review } :> Yojson.Safe.t))
     (thread_of t session)
 
 let edits_chosen t (session : Protocol.session_ref) (choice : Protocol.edits_choice) =
@@ -775,7 +772,7 @@ let started_core t ~name folder =
   let classified error =
     let detail = match error with `Client (Integration.Client.Tool_failed { error; _ }) -> Some error | _ -> None in
     let field key = Option.bind detail (fun json -> Yojson.Safe.Util.(to_string_option (member key json))) in
-    let report = Option.value (field "report") ~default:(Yojson.Safe.pretty_to_string (Integration.Hub.json_of_error error)) in
+    let report = Option.value (field "report") ~default:(Yojson.Basic.pretty_to_string (Integration.Hub.error_to_json error)) in
     match (field "code", field "report") with
     | Some "core_failed", Some "it did not start" -> unopened Protocol.Core_late report
     | Some "core_failed", _ -> unopened Protocol.Core_stopped report
@@ -931,7 +928,7 @@ let begun t ~author ~attachments (place : Protocol.new_chat_place) text =
       match
         Result.bind
           (Result.map_error unwritable (Chat.Store.record t.store (placed t ~author id @ [ event t ~author id (Titled title) ])))
-          (fun () -> noted t [ Held { chat = chat_of t session; message = { text; attachments } }; Filed { chat = chat_of t session; filing = Filing_kept } ])
+          (fun () -> noted t [ Held { chat = chat_of t session; text; attachments }; Filed { chat = chat_of t session; filing = Filing_kept } ])
       with
       | Error problem -> Lwt.return_error problem
       | Ok () -> (
@@ -1095,7 +1092,7 @@ let handed t (moving : Agents.moving) =
       Lwt.map
         (Result.fold
            ~ok:(fun () -> Ok (Agents.Moved_into (Projects.Project.name destination)))
-           ~error:(function Protocol.Chat_place_refused { report; _ } -> Error report | problem -> Error (Yojson.Safe.to_string (Protocol.problem_to_json problem))))
+           ~error:(function Protocol.Chat_place_refused { report; _ } -> Error report | problem -> Error (Yojson.Basic.to_string (Protocol.problem_to_json problem))))
         (moved t (Thread_session { conversation = moving.thread }) ~into:(Projects.Project.folder destination)
            ~arrival:
              (Brought
@@ -1120,7 +1117,7 @@ let branched t ({ thread; worktree = { base; name } } : Agents.branching) =
         | After_chat -> Projects.Ownership.named t.this (Result.fold ~ok:(fun (conversation : Chat.Conversation.t) -> conversation.title) ~error:(fun _ -> "") (found t thread))
       in
       Lwt.map
-        (Result.map_error (function Protocol.Chat_place_refused { report; _ } -> report | problem -> Yojson.Safe.to_string (Protocol.problem_to_json problem)))
+        (Result.map_error (function Protocol.Chat_place_refused { report; _ } -> report | problem -> Yojson.Basic.to_string (Protocol.problem_to_json problem)))
         (worktree_made t session ~base branch)
 
 let window t =
@@ -1131,7 +1128,8 @@ let window t =
       ( "chats",
         `List
           (List.map Protocol.chat_row_to_json
-             (Projects.Window.merged ~this ~own listed ~known:(this :: List.map fst listed) (Projects.Places.read ~home:t.machine.data))) );
+             (Projects.Window.merged ~this ~own listed ~known:(this :: List.map fst listed) (Projects.Places.read ~home:t.machine.data))
+            :> Yojson.Safe.t list) );
     ]
 
 let reach t key =
@@ -1160,7 +1158,7 @@ let projects t =
   let+ described = known t in
   `Assoc
     [
-      ("projects", `List (List.map Protocol.chat_project_to_json described));
+      ("projects", `List (List.map Protocol.chat_project_to_json described :> Yojson.Safe.t list));
       ("this", `String (Projects.Project.key t.this));
       ("home", `String (Option.value ~default:"" (Sys.getenv_opt "HOME")));
     ]

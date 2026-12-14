@@ -126,8 +126,12 @@ let sheets =
       && ids (ledger (read mixed)) = ids (Work.Ledger.union (ledger one) (ledger other)))
 
 let json =
-  Test.make ~name:"every event reads back from its JSON" ~count:(Pbt.count 300) run (fun script ->
-      List.for_all (fun event -> Work.Event.of_json (Work.Event.to_json event) = Ok event) (simulated script))
+  Test.make ~name:"every event reads back from its JSON, also from the form before 2026-12-14" ~count:(Pbt.count 300) run (fun script ->
+      List.for_all
+        (fun event ->
+          let written = Work.Event.to_json event in
+          Work.Event.of_json written = Ok event && Yojson.Safe.equal (Older.value Older.work_event (Older.before Older.work_event written)) written)
+        (simulated script))
 
 let site = "https://dream-team.atlassian.net"
 
@@ -197,6 +201,46 @@ let jira_ids =
           && ids (Work.Ledger.union whole (ledger again.events)) = ids whole
           && List.length (Work.Ledger.boards whole) = 1
       | Error _, _ | _, Error _ -> false)
+
+let jira_kept =
+  Test.make ~name:"a Jira import gives its events the ids it gave them when variants were written the other way" ~count:1 (Gen.pure ()) (fun () ->
+      let exported : Yojson.Safe.t =
+        `Assoc
+          [
+            ("key", `String "DRM-1");
+            ("self", `String (site ^ "/rest/api/3/issue/10001"));
+            ( "fields",
+              `Assoc
+                [
+                  ("summary", `String "Route ids");
+                  ("status", `Assoc [ ("name", `String "In Progress"); ("statusCategory", `Assoc [ ("key", `String "indeterminate") ]) ]);
+                  ("labels", `List [ `String "backend" ]);
+                  ("created", `String "2026-11-20T08:00:00.000Z");
+                  ("updated", `String "2026-11-21T08:00:00.000Z");
+                  ("assignee", `Null);
+                  ("project", `Assoc [ ("key", `String "DRM"); ("name", `String "Dream web") ]);
+                  ("parent", `Assoc [ ("key", `String "DRM-9") ]);
+                  ("issuelinks", `List [ `Assoc [ ("type", `Assoc [ ("name", `String "Causes") ]); ("outwardIssue", `Assoc [ ("key", `String "OPS-7") ]) ] ]);
+                  ( "comment",
+                    `Assoc
+                      [
+                        ( "comments",
+                          `List [ `Assoc [ ("author", `Assoc [ ("displayName", `String "Maya Chen") ]); ("body", `String "done"); ("created", `String "2026-11-20T08:00:00.000Z") ] ] );
+                      ] );
+                ] );
+          ]
+      in
+      let before =
+        [
+          "01M7VZGC00A62FW8V2H91667J1"; "01M7VZGC0017Q7EYMF5SP8B8M2"; "01M7YHX300PCY7Y4ZPERDHSCMA"; "01M7YHX300YF960KC59SGC9HT4"; "01M7YHX300K12244N4Y9AHZWYS";
+          "01M7YHX300PBNMCT60MCRQHM9X"; "01M7YHX300JB86DXV7B4YEMNWH"; "01M7VZGC00TKJSFYX7WYPGR1E9"; "01M7VZGC00C10DZB3AWP79HBSJ"; "01M7VZGC00DSNZGH2WP4KMSDGX";
+        ]
+      in
+      match imported [ ("DRM-1", exported) ] with
+      | Error (`Jira _) -> false
+      | Ok { events; _ } ->
+          let given = List.map (fun (event : Work.Event.t) -> Chat.Ulid.to_string event.id) events in
+          List.filteri (fun at _ -> at < List.length before) given = before || Test.fail_reportf "%s" (String.concat " " given))
 
 let jira_links =
   Test.make ~name:"a Jira import keeps every link: native between exported issues, to Jira otherwise" ~count:(Pbt.count 300) export (fun exported ->
@@ -300,4 +344,4 @@ let notion =
                generated
       | Error _, _ | _, Error _ -> false)
 
-let () = Pbt.run [ converge; union_laws; registers; sheets; json; jira_ids; jira_links; notion ]
+let () = Pbt.run [ converge; union_laws; registers; sheets; json; jira_ids; jira_kept; jira_links; notion ]

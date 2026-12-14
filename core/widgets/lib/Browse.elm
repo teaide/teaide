@@ -19,6 +19,7 @@ It needs `"browse": "acts"` in app.json's rights.modules, and `"listen": "reads"
 -}
 
 import Agent exposing (Task)
+import Feed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
@@ -206,9 +207,9 @@ replied kind decoder answer =
             Agent.fail (Failed ("no " ++ kind ++ " came back"))
 
 
-tag : String -> List ( String, Encode.Value ) -> Encode.Value
-tag word fields =
-    Encode.object (( "tag", Encode.string word ) :: fields)
+carrying : String -> List ( String, Encode.Value ) -> Encode.Value
+carrying word fields =
+    Encode.list identity [ Encode.string word, Encode.object fields ]
 
 
 boxValue : Box -> Encode.Value
@@ -235,15 +236,15 @@ look : Int -> Task Problem Frame
 look after =
     let
         driver =
-            Decode.field "tag" Decode.string
+            Feed.constructor
                 |> Decode.andThen
                     (\word ->
                         case word of
                             "agent" ->
-                                Decode.map AgentDrives (Decode.field "agent" Decode.string)
+                                Decode.index 1 (Decode.map AgentDrives (Decode.field "agent" Decode.string))
 
                             "person" ->
-                                Decode.map PersonDrives (Decode.field "by" (Decode.map2 (\person name -> { person = person, name = name }) (Decode.field "person" Decode.string) (Decode.field "name" Decode.string)))
+                                Decode.index 1 (Decode.map PersonDrives (Decode.field "by" (Decode.map2 (\person name -> { person = person, name = name }) (Decode.field "person" Decode.string) (Decode.field "name" Decode.string))))
 
                             _ ->
                                 Decode.succeed Nobody
@@ -286,10 +287,10 @@ input : Input -> Task Problem ()
 input given =
     let
         point word x y =
-            tag word [ ( "x", Encode.float x ), ( "y", Encode.float y ) ]
+            carrying word [ ( "x", Encode.float x ), ( "y", Encode.float y ) ]
 
         edit word =
-            tag "edit" [ ( "edit", tag word [] ) ]
+            carrying "edit" [ ( "edit", Encode.string word ) ]
 
         value =
             case given of
@@ -303,13 +304,13 @@ input given =
                     point "move" x y
 
                 Wheel x y dx dy ->
-                    tag "wheel" [ ( "x", Encode.float x ), ( "y", Encode.float y ), ( "dx", Encode.float dx ), ( "dy", Encode.float dy ) ]
+                    carrying "wheel" [ ( "x", Encode.float x ), ( "y", Encode.float y ), ( "dx", Encode.float dx ), ( "dy", Encode.float dy ) ]
 
                 Text text ->
-                    tag "text" [ ( "text", Encode.string text ) ]
+                    carrying "text" [ ( "text", Encode.string text ) ]
 
                 Key key ->
-                    tag "key" [ ( "key", Encode.string key ) ]
+                    carrying "key" [ ( "key", Encode.string key ) ]
 
                 SelectAll ->
                     edit "select_all"
@@ -337,7 +338,7 @@ go where_ =
                 Reload ->
                     "reload"
     in
-    (Elm.Kernel.Agent.call "browse.go" (Encode.object [ ( "kind", Encode.string "browser.go" ), ( "payload", Encode.object [ ( "go", tag named [] ) ] ) ]) |> Agent.mapErr problem)
+    (Elm.Kernel.Agent.call "browse.go" (Encode.object [ ( "kind", Encode.string "browser.go" ), ( "payload", Encode.object [ ( "go", Encode.string named ) ] ) ]) |> Agent.mapErr problem)
         |> Agent.map (\_ -> ())
 
 
@@ -352,7 +353,7 @@ copy take =
                 Cut ->
                     "cut"
     in
-    (Elm.Kernel.Agent.call "browse.copy" (Encode.object [ ( "kind", Encode.string "browser.copy" ), ( "payload", Encode.object [ ( "take", tag named [] ) ] ) ]) |> Agent.mapErr problem)
+    (Elm.Kernel.Agent.call "browse.copy" (Encode.object [ ( "kind", Encode.string "browser.copy" ), ( "payload", Encode.object [ ( "take", Encode.string named ) ] ) ]) |> Agent.mapErr problem)
         |> Agent.andThen (replied "browser.copied" (Decode.field "text" Decode.string))
 
 
@@ -367,13 +368,13 @@ hover x y aim =
         aimed =
             case aim of
                 Pointing ->
-                    tag "pointing" []
+                    Encode.string "pointing"
 
                 Picking ->
-                    tag "picking" []
+                    Encode.string "picking"
 
                 Banding box ->
-                    tag "banding" [ ( "box", boxValue box ) ]
+                    carrying "banding" [ ( "box", boxValue box ) ]
     in
     (Elm.Kernel.Agent.call "browse.hover" (Encode.object [ ( "kind", Encode.string "browser.hover" ), ( "payload", Encode.object [ ( "x", Encode.float x ), ( "y", Encode.float y ), ( "aim", aimed ) ] ) ]) |> Agent.mapErr problem)
         |> Agent.andThen (replied "browser.hit" (maybeField "outline" outlineDecoder))
@@ -385,23 +386,23 @@ pick at =
         aimed =
             case at of
                 AtPoint x y ->
-                    tag "point" [ ( "x", Encode.float x ), ( "y", Encode.float y ) ]
+                    carrying "point" [ ( "x", Encode.float x ), ( "y", Encode.float y ) ]
 
                 AtRegion box ->
-                    tag "region" [ ( "box", boxValue box ) ]
+                    carrying "region" [ ( "box", boxValue box ) ]
 
                 AtNode node ->
-                    tag "node" [ ( "node", Encode.int node ) ]
+                    carrying "node" [ ( "node", Encode.int node ) ]
 
         target =
-            Decode.field "tag" Decode.string
+            Feed.constructor
                 |> Decode.andThen
                     (\word ->
                         if word == "region" then
-                            Decode.map Region (Decode.field "count" Decode.int)
+                            Decode.index 1 (Decode.map Region (Decode.field "count" Decode.int))
 
                         else
-                            Decode.map Element (Decode.field "node" Decode.int)
+                            Decode.index 1 (Decode.map Element (Decode.field "node" Decode.int))
                     )
 
         picked =
@@ -425,13 +426,13 @@ pin chat words parts addressed =
         session =
             case chat of
                 Thread conversation ->
-                    tag "thread" [ ( "conversation", Encode.string conversation ) ]
+                    carrying "thread" [ ( "conversation", Encode.string conversation ) ]
 
                 Goal goal ->
-                    tag "goal" [ ( "goal", Encode.string goal ) ]
+                    carrying "goal" [ ( "goal", Encode.string goal ) ]
 
         part given =
-            tag
+            Encode.string
                 (case given of
                     SelectorPart ->
                         "selector"
@@ -448,7 +449,6 @@ pin chat words parts addressed =
                     SourcePart ->
                         "source"
                 )
-                []
     in
     Elm.Kernel.Agent.call "browse.pin"
         (Encode.object

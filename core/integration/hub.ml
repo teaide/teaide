@@ -1,27 +1,45 @@
-type error =
-  [ `Config of Config.error
-  | `Client of Client.error
-  | `Http of Http.error
-  | `Oauth of Oauth.error
-  | `Keychain of Keychain.error
-  | `Openapi of Openapi.error
-  | `Yaml of Yaml.error
-  | `Hub of problem ]
+open Jsonkit.Primitives
 
-and problem =
-  | Unknown_integration of string
-  | Unavailable of string
-  | Needs_login of { integration : string; url : string }
-  | Needs_secrets of { integration : string; variables : string list }
-  | Not_waiting of string
-  | Unknown_call of string
-  | Bad_argument of string
-  | Not_built of string
-  | Not_listening
-  | Not_opened of int
-  | Unwritable of string
-  | Crashed of string
-  | Not_needed of { integration : string; variable : string }
+type problem =
+  | Unknown_integration of string [@name "unknown_integration"]
+  | Unavailable of string [@name "unavailable"]
+  | Needs_login of { integration : string; url : string } [@name "needs_login"]
+  | Needs_secrets of { integration : string; variables : string list } [@name "needs_secrets"]
+  | Not_waiting of string [@name "not_waiting"]
+  | Unknown_call of string [@name "unknown_call"]
+  | Bad_argument of string [@name "bad_argument"]
+  | Not_built of string [@name "not_built"]
+  | Not_listening [@name "not_listening"]
+  | Not_opened of int [@name "not_opened"]
+  | Unwritable of string [@name "unwritable"]
+  | Crashed of string [@name "crashed"]
+  | Not_needed of { integration : string; variable : string } [@name "not_needed"]
+[@@deriving to_json] [@@compact_variants]
+
+type error =
+  [ `Config of Config.error [@name "config"]
+  | `Client of Client.error [@name "client"]
+  | `Http of Http.error [@name "http"]
+  | `Oauth of Oauth.error [@name "oauth"]
+  | `Keychain of Keychain.error [@name "keychain"]
+  | `Openapi of Openapi.error [@name "openapi"]
+  | `Yaml of Yaml.error [@name "yaml"]
+  | `Hub of problem [@name "hub"] ]
+[@@deriving to_json] [@@compact_variants]
+
+(** An integration as its source [integrations] gives it to a widget. *)
+module Summary = struct
+  type link =
+    | Off [@name "off"]
+    | Starting [@name "starting"]
+    | Needs_secrets of { variables : string list } [@name "needs_secrets"]
+    | Needs_auth of { url : string } [@name "needs_auth"]
+    | Authorizing of { url : string } [@name "authorizing"]
+    | Ready [@name "ready"]
+    | Failed of { error : error } [@name "failed"]
+    | Restarting of { error : error; tries : int; retry_in : float } [@name "restarting"]
+  [@@deriving to_json] [@@compact_variants]
+end
 
 (** What a connected integration offers. *)
 type service =
@@ -111,38 +129,6 @@ type t = {
   listening : string Lwt.u;
 }
 
-let json_of_error (error : error) =
-  let within name = function `Assoc fields -> `Assoc (("in", `String name) :: fields) | other -> other in
-  let strings names = `List (List.map (fun name -> `String name) names) in
-  match error with
-  | `Config error -> within "config" (Config.json_of_error error)
-  | `Client error -> within "client" (Client.json_of_error error)
-  | `Http error -> within "http" (Http.json_of_error error)
-  | `Oauth error -> within "oauth" (Oauth.json_of_error error)
-  | `Keychain error -> within "keychain" (Keychain.json_of_error error)
-  | `Openapi error -> within "openapi" (Openapi.json_of_error error)
-  | `Yaml error -> within "yaml" (Yaml.json_of_error error)
-  | `Hub problem ->
-      within "hub"
-        (`Assoc
-          (match problem with
-          | Unknown_integration name -> [ ("error", `String "unknown_integration"); ("integration", `String name) ]
-          | Unavailable name -> [ ("error", `String "unavailable"); ("integration", `String name) ]
-          | Needs_login { integration; url } ->
-              [ ("error", `String "needs_login"); ("integration", `String integration); ("url", `String url) ]
-          | Needs_secrets { integration; variables } ->
-              [ ("error", `String "needs_secrets"); ("integration", `String integration); ("variables", strings variables) ]
-          | Not_waiting name -> [ ("error", `String "not_waiting"); ("integration", `String name) ]
-          | Unknown_call name -> [ ("error", `String "unknown_call"); ("call", `String name) ]
-          | Bad_argument name -> [ ("error", `String "bad_argument"); ("call", `String name) ]
-          | Not_built reason -> [ ("error", `String "not_built"); ("reason", `String reason) ]
-          | Not_listening -> [ ("error", `String "not_listening") ]
-          | Not_opened code -> [ ("error", `String "not_opened"); ("code", `Int code) ]
-          | Unwritable reason -> [ ("error", `String "unwritable"); ("reason", `String reason) ]
-          | Crashed reason -> [ ("error", `String "crashed"); ("reason", `String reason) ]
-          | Not_needed { integration; variable } ->
-              [ ("error", `String "not_needed"); ("integration", `String integration); ("variable", `String variable) ]))
-
 let problem ~integration ~tool (error : error) : Protocol.problem =
   match error with
   | `Hub (Unknown_integration integration) -> Integration_unknown { integration }
@@ -158,7 +144,7 @@ let problem ~integration ~tool (error : error) : Protocol.problem =
       Result.value ~default:(Protocol.Tool_failed { integration; tool; report = text }) (Protocol.problem_parsed problem)
   | `Client (Client.Tool_failed { error = `Null; text }) -> Tool_failed { integration; tool; report = text }
   | `Client (Client.Tool_failed { error; _ }) -> Tool_failed { integration; tool; report = Yojson.Safe.to_string error }
-  | other -> Tool_failed { integration; tool; report = Yojson.Safe.to_string (json_of_error other) }
+  | other -> Tool_failed { integration; tool; report = Yojson.Basic.to_string (error_to_json other) }
 
 let near executable =
   let rec build dir =
@@ -201,7 +187,7 @@ let called client ~integration ~tool ~cause arguments =
     ("integration.call " ^ integration ^ "." ^ tool)
     (("teaide.cause", `String cause) :: attributes)
     (fun span ->
-      Lwt.map (Telemetry.Span.outcome span (fun error -> Yojson.Safe.to_string (json_of_error error))) (Client.call client tool arguments))
+      Lwt.map (Telemetry.Span.outcome span (fun error -> Yojson.Basic.to_string (error_to_json error))) (Client.call client tool arguments))
 
 let fetch t name (source : source) =
   let kept value =
@@ -226,7 +212,7 @@ let fetch t name (source : source) =
                        match error with
                        | `Client (Client.Tool_failed { error = `Null; text }) -> `String text
                        | `Client (Client.Tool_failed { error; _ }) -> error
-                       | other -> json_of_error other );
+                       | other -> (error_to_json other :> Yojson.Safe.t) );
                    ])
                result))
         (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
@@ -733,7 +719,7 @@ let callback t query =
               page (entry.config.title ^ " is connected to TeaIDE. You can close this tab.")
           | Error error ->
               relinked t entry (Failed error);
-              page (entry.config.title ^ " was not connected: " ^ Yojson.Safe.to_string (json_of_error error)))
+              page (entry.config.title ^ " was not connected: " ^ Yojson.Basic.to_string (error_to_json error)))
         (Lwt_result.bind (Oauth.finish answer) (fun grant ->
              Keychain.store ("oauth:" ^ server) (Yojson.Safe.to_string (Oauth.json_of_grant grant))))
 
@@ -749,7 +735,7 @@ let absent t ~module_name:imported =
       | Ready _ -> None
       | Starting | Restarting _ | Needs_secrets _ | Needs_auth _ | Authorizing _ -> Some (Connecting title)
       | Off -> Some (Switched_off title)
-      | Failed error -> Some (Unlinked { title; report = Yojson.Safe.to_string (json_of_error error) }))
+      | Failed error -> Some (Unlinked { title; report = Yojson.Basic.to_string (error_to_json error) }))
 
 let generation t = !(t.generation)
 
@@ -778,8 +764,6 @@ let read t names =
     `List
       (List.map
          (fun entry ->
-           let url login = [ ("url", `String (Oauth.url login)) ] in
-           let tag name fields = `Assoc (("tag", `String name) :: fields) in
            `Assoc
              [
                ("name", `String entry.config.name);
@@ -798,16 +782,18 @@ let read t names =
                       entry.config.sides
                    @ match entry.link with Ready { service = Core _; _ } -> [] | _ -> [ `String "off" ]) );
                ( "link",
-                 match entry.link with
-                 | Off -> tag "off" []
-                 | Starting -> tag "starting" []
-                 | Needs_secrets names -> tag "needs_secrets" [ ("variables", `List (List.map (fun name -> `String name) names)) ]
-                 | Needs_auth { login; _ } -> tag "needs_auth" (url login)
-                 | Authorizing { login; _ } -> tag "authorizing" (url login)
-                 | Ready _ -> tag "ready" []
-                 | Failed error -> tag "failed" [ ("error", json_of_error error) ]
-                 | Restarting { error; tries; retry_in } ->
-                     tag "restarting" [ ("error", json_of_error error); ("tries", `Int tries); ("retry_in", `Float retry_in) ] );
+                 let link : Summary.link =
+                   match entry.link with
+                   | Off -> Off
+                   | Starting -> Starting
+                   | Needs_secrets variables -> Needs_secrets { variables }
+                   | Needs_auth { login; _ } -> Needs_auth { url = Oauth.url login }
+                   | Authorizing { login; _ } -> Authorizing { url = Oauth.url login }
+                   | Ready _ -> Ready
+                   | Failed error -> Failed { error }
+                   | Restarting { error; tries; retry_in } -> Restarting { error; tries; retry_in }
+                 in
+                 (Summary.link_to_json link :> Yojson.Safe.t) );
                ("module", `String (module_name entry.config.name));
                ("notes", `List (List.map (fun note -> `String note) entry.notes));
                ("needs", `List (List.map (fun need -> `String need) entry.config.live.needs));
@@ -924,7 +910,7 @@ let keep_secret t ~integration ~variable value =
 
 let answer t ~name argument =
   let plain = snd (Value.plain argument) in
-  let refused (error : error) = Value.V_string (Yojson.Safe.to_string (json_of_error error)) in
+  let refused (error : error) = Value.V_string (Yojson.Basic.to_string (error_to_json error)) in
   let done_ task = Some (Lwt.map (Result.fold ~ok:(fun () -> Ok Value.V_unit) ~error:(fun error -> Error (refused error))) task) in
   let text key = match plain with Value.V_record fields -> ( match List.assoc_opt key fields with Some (Value.V_string text) -> Some text | _ -> None) | _ -> None in
   let entry name = List.find_opt (fun entry -> entry.config.name = name) t.entries in
@@ -1010,7 +996,7 @@ let untrusted t =
 
 let bound t ~name argument =
   let side entry = match entry.config.use with Demo _ -> `Demo | Live _ | Off -> `Live in
-  let refused (error : error) = Value.V_string (Yojson.Safe.to_string (json_of_error error)) in
+  let refused (error : error) = Value.V_string (Yojson.Basic.to_string (error_to_json error)) in
   match String.split_on_char '.' name with
   | [ "api"; module_called; key ] ->
       List.find_map

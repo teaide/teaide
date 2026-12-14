@@ -8,6 +8,10 @@ val path : project:string -> string
 
 val read : string -> (t, [> `Journal of error ]) result
 val of_lines : string list -> t
+
+(** The same journal with its lines as they were written before 2026-12-14; a pack made then holds the digests of those. *)
+val before : t -> t
+
 val events : t -> Protocol.event list
 
 val line : t -> int -> string option

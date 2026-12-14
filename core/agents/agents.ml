@@ -472,7 +472,7 @@ let arrange t (arranging : arranging) ~goal ~audience (said, ops) =
       ops
   in
   let summary = String.concat " " (List.filter (fun part -> part <> "") [ String.trim said; Option.value ~default:"" listed ]) in
-  append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_json sheets; audience });
+  append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_to_protocol sheets; audience });
   summary
 
 let configured t goal = Sessions.Settings.of_events (Sessions.Settings.defaults ~project:t.project ~person:t.person) goal (Log.since t.log 0)
@@ -539,7 +539,7 @@ let symbolized t =
               Code.Symbols.collected index ~ask:(fun ~tool arguments ->
                   Lwt_preemptive.run_in_main (fun () ->
                       Lwt.map
-                        (Result.map_error (fun error -> Yojson.Safe.to_string (Integration.Hub.json_of_error error)))
+                        (Result.map_error (fun error -> Yojson.Basic.to_string (Integration.Hub.error_to_json error)))
                         (Integration.Hub.call t.hub ~integration:"lsp" ~tool arguments)))
             in
             let now = (Code.Index.hash index, List.length (List.filter (fun (entry : Code.Index.entry) -> Option.is_some entry.served) (Code.Index.entries index))) in
@@ -639,7 +639,7 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
             | "" -> ()
             | step -> acted (Protocol.Action_browsed { step; url = text "url"; output = (let output = text "output" in String.sub output 0 (min (String.length output) 1_200)) }));
             Ok (Value.V_json json)
-        | Error error -> Error (Device.refused ~name (Yojson.Safe.to_string (Integration.Hub.json_of_error error))))
+        | Error error -> Error (Device.refused ~name (Yojson.Basic.to_string (Integration.Hub.error_to_json error))))
       (Integration.Hub.call t.hub ~integration:"browser" ~tool:bound.tool arguments)
   in
   match Capability.read ~integration:bound.integration ~tool:bound.tool bound.arguments with
@@ -2373,12 +2373,12 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
           "You arrange the person's TeaIDE, the IDE they work in, as their words ask. You change nothing else.";
           "Answer with one ```json block and nothing after it: {\"say\": \"one short sentence, in the person's language, of what changed\", \"ops\": [operations, in order]}.";
           "The operations:";
-          "{\"op\": \"place\", \"view\": \"<a view>\", \"dock\": \"left\" | \"right\" | \"bottom\", \"layout\": \"<a layout>\"} puts a view into a dock and shows the dock; layout is optional, the layout shown by default.";
-          "{\"op\": \"show\" | \"hide\", \"dock\": \"left\" | \"right\" | \"bottom\" | \"code\", \"layout\": \"<a layout>\"} shows or hides a dock (code is the code panel beside the agents).";
-          "{\"op\": \"switch\", \"layout\": \"<a layout>\"} shows another layout.";
-          "{\"op\": \"save\", \"name\": \"<a new name>\", \"from\": \"<a layout>\"} saves a layout of the person's own under that name, from the layout shown by default, and shows it; place and hide after it change the new one.";
-          "{\"op\": \"delete\", \"name\": \"<one of the person's layouts>\"} deletes it.";
-          "{\"op\": \"list\"} when they ask which layouts there are.";
+          "[\"place\", {\"view\": \"<a view>\", \"dock\": \"left\" | \"right\" | \"bottom\", \"layout\": \"<a layout>\"}] puts a view into a dock and shows the dock; layout is optional, the layout shown by default.";
+          "[\"show\" | \"hide\", {\"dock\": \"left\" | \"right\" | \"bottom\" | \"code\", \"layout\": \"<a layout>\"}] shows or hides a dock (code is the code panel beside the agents).";
+          "[\"switch\", {\"layout\": \"<a layout>\"}] shows another layout.";
+          "[\"save\", {\"name\": \"<a new name>\", \"from\": \"<a layout>\"}] saves a layout of the person's own under that name, from the layout shown by default, and shows it; place and hide after it change the new one.";
+          "[\"delete\", {\"name\": \"<one of the person's layouts>\"}] deletes it.";
+          "\"list\" when they ask which layouts there are.";
           "The layout shown now: " ^ shown ^ ". The pack's layouts: " ^ String.concat ", " pack_layouts ^ ". The person's own: " ^ yours ^ ".";
           "Views: explorer (the files), search, scm (source control), outline, terminal, problems, project-problems, test-runs (the latest tests), output, \
            timeline, threads (Ask threads), agent (the agents' conversation), evidence (an agent's evidence), diff (the change to review), widgets, \
@@ -3276,7 +3276,7 @@ let session t goal =
                         ])
                     (Sessions.Standing.turns session)) );
              ("settings", Sessions.Settings.json (configured t goal));
-             ("undo", Option.fold ~none:`Null ~some:Protocol.session_setting_to_json (Sessions.Settings.newest goal events));
+             ("undo", Option.fold ~none:`Null ~some:(fun setting -> (Protocol.session_setting_to_json setting :> Yojson.Safe.t)) (Sessions.Settings.newest goal events));
            ])
        (Sessions.Standing.of_events goal events))
 
@@ -3297,9 +3297,7 @@ let unarrange t goal =
   | Some (ops, before) -> (
       let* { layouts; person; first; _ } = t.arranged in
       let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
-      match Layout.Arrangement.sheets_of_json before with
-      | Error _ -> Lwt.return_error (Protocol.Tool_failed { integration = "agents"; tool = "undo_arrangement"; report = "the arrangement before it does not read" })
-      | Ok before ->
+      let before = Layout.Arrangement.sheets_of_protocol before in
           let after = Layout.Store.sheets layouts viewer in
           let touched = Layout.Arranging.changes before ~fallback:first ops in
           let restored = Layout.Arrangement.restoring ~before ~after in
@@ -3943,7 +3941,7 @@ let lane t (lane : lane) =
             match committed with
             | Error (`Tools (Tools.Not_found why | Denied why | Conflict why | Unavailable why)) -> Lwt.return_error (`String why)
             | Ok () ->
-                Lwt.map (Result.map_error Integration.Hub.json_of_error)
+                Lwt.map (Result.map_error (fun error -> (Integration.Hub.error_to_json error :> Yojson.Safe.t)))
                   (terminal "start_process" (`Assoc (ordered @ match Yojson.Safe.Util.member "port" arguments with `Int port -> [ ("port", `Int port) ] | _ -> [])))
           in
           match started with
@@ -4076,7 +4074,7 @@ let lane t (lane : lane) =
             [ { Llm.role = User; parts = [ Text (String.concat "\n\n" [ lane.briefing; "Message: " ^ lane.text ]) ] } ]
         in
         match replied with
-        | Error (`Model fault) -> Lwt.return_error (Yojson.Safe.to_string (Protocol.model_fault_to_json fault))
+        | Error (`Model fault) -> Lwt.return_error (Yojson.Basic.to_string (Protocol.model_fault_to_json fault))
         | Error (`Killed why) -> Lwt.return_error why
         | Ok (reply : Llm.reply) -> committed !overlay reply.text)
       (fun () ->

@@ -14,3 +14,6 @@ val of_string : string -> (t, [> `Ulid of refusal ]) result
 val to_string : t -> string
 val time : t -> int
 val compare : t -> t -> int
+val to_json : t -> Yojson.Basic.t
+val of_json : Yojson.Basic.t -> t
+val t_jsonschema : Yojson.Basic.t

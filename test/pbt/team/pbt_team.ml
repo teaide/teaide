@@ -357,7 +357,7 @@ let scopes =
       in
       Team.Invite.Scope.of_string (Team.Invite.Scope.to_string scope) = Ok scope
       && Team.Invite.Scope.of_protocol (Team.Invite.Scope.to_protocol scope) = Ok scope
-      && Result.bind (Protocol.invite_scope_parsed (Protocol.invite_scope_to_json (Team.Invite.Scope.to_protocol scope))) Team.Invite.Scope.of_protocol = Ok scope
+      && Result.bind (Protocol.invite_scope_parsed (Protocol.invite_scope_to_json (Team.Invite.Scope.to_protocol scope) :> Yojson.Safe.t)) Team.Invite.Scope.of_protocol = Ok scope
       && List.map (fun (invite : Team.Invite.t) -> invite.scope) (Team.Invite.invites (Result.get_ok (Team.Invite.of_json (Team.Invite.to_json book)))) = [ scope ]
       && (match Team.Invite.Scope.of_string noise with
          | Ok Project -> noise = "project"

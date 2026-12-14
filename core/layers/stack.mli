@@ -108,4 +108,4 @@ val states : t -> Protocol.stack_mode -> ('a, 'f) outcome -> report:('f -> strin
 val context : t -> Protocol.stack_mode -> (layer * state) list -> Yojson.Safe.t
 
 val to_json : t -> Yojson.Safe.t
-val of_json : Yojson.Safe.t -> t option
+val of_json : Yojson.Safe.t -> (t, [> `Derived of Derived.fault ]) result

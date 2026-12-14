@@ -1,12 +1,12 @@
+open Jsonkit.Primitives
+
 type response = { status : int; headers : (string * string) list; body : string }
-type error = Unreachable of string
+type error = Unreachable of string [@name "unreachable"] [@@deriving to_json] [@@compact_variants]
 
 (** Whether the reader of a stream still wants it. *)
 type flow = Flowing | Stopping
 
 type stream = { finished : (response, [ `Http of error ]) result Lwt.t; flow : flow Atomic.t }
-
-let json_of_error (Unreachable reason) = `Assoc [ ("error", `String "unreachable"); ("reason", `String reason) ]
 
 let exchange ~headers ?body meth url receive configure =
   let handle = Curl.init () and lines = ref [] in

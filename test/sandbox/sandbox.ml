@@ -307,12 +307,12 @@ let () =
                 secret =
                   (fun ~integration ~variable value ->
                     Lwt.map
-                      (Result.map_error (fun error -> Protocol.Secret_refused { integration; variable; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                      (Result.map_error (fun error -> Protocol.Secret_refused { integration; variable; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) }))
                       (Integration.Hub.keep_secret hub ~integration ~variable value));
                 use =
                   (fun ~integration side ->
                     Lwt.map
-                      (Result.map_error (fun error -> Protocol.Integration_unchanged { integration; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                      (Result.map_error (fun error -> Protocol.Integration_unchanged { integration; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) }))
                       (Integration.Hub.choose hub ~integration side));
               })
            (fun started ->

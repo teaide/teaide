@@ -19,11 +19,11 @@ const commenting = (room, path) => {
   };
   const encoded = (index, assoc) => btoa(String.fromCharCode(...Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(room.text, index, assoc))));
   const spans = () =>
-    threadsWhere((target) => target.tag === "file" && target.room === room.name)
+    threadsWhere(([kind, about]) => kind === "file" && about.room === room.name)
       .filter((thread) => thread.resolved === null)
       .flatMap((thread) => {
-        const from = absolute(thread.target.anchor);
-        const to = absolute(thread.target.head);
+        const from = absolute(thread.target[1].anchor);
+        const to = absolute(thread.target[1].head);
         if (from === null || to === null || to <= from) return [];
         const colour = hex(personOf(thread.comments[0].author).colour);
         return [
@@ -83,15 +83,15 @@ const commenting = (room, path) => {
           button.addEventListener("mousedown", (event) => event.preventDefault());
           button.addEventListener("click", () => {
             const { from, to } = view.state.selection.main;
-            const target = { tag: "file", path, room: room.name, anchor: encoded(from, 0), head: encoded(to, -1), quote: view.state.sliceDoc(from, to).slice(0, 2000) };
+            const about = { path, room: room.name, anchor: encoded(from, 0), head: encoded(to, -1), quote: view.state.sliceDoc(from, to).slice(0, 2000) };
             const compose = {
               label: "Comment on the selection",
               send: (text) => {
-                comment(target, text);
+                comment(["file", about], text);
                 view.dispatch({ effects: opened.of(null) });
               },
             };
-            view.dispatch({ effects: opened.of(panel(view, threadsView({ matches: () => false, quote: target.quote, compose }))) });
+            view.dispatch({ effects: opened.of(panel(view, threadsView({ matches: () => false, quote: about.quote, compose }))) });
           });
           return { dom: el("div", { class: "cm-teaide-ask" }, [button]) };
         },

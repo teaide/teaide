@@ -15,7 +15,7 @@ let of_lines lines =
        (fun line ->
          match Yojson.Safe.from_string line with
          | exception Yojson.Json_error _ -> None
-         | json -> Option.map (fun event -> (event, line)) (Result.to_option (Protocol.event_parsed json)))
+         | json -> Option.map (fun event -> (Older.found event, line)) (Result.to_option (Older.read Protocol.event_parsed ~convert:Older.event json)))
        lines)
 
 let read file =
@@ -24,6 +24,11 @@ let read file =
   | text ->
       let ended = match String.rindex_opt text '\n' with Some at -> String.sub text 0 at | None -> "" in
       Ok (of_lines (List.filter (fun line -> line <> "") (String.split_on_char '\n' ended)))
+
+let before t =
+  let lines = Hashtbl.copy t.lines in
+  Hashtbl.filter_map_inplace (fun _ line -> Some (Yojson.Safe.to_string (Older.event_before (Yojson.Safe.from_string line)))) lines;
+  { t with lines }
 
 let events t = t.events
 let line t seq = Hashtbl.find_opt t.lines seq

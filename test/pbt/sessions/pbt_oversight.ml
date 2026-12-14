@@ -6,7 +6,7 @@ let sessions = Protocol.[ Goal_session { goal = Goal_id "g1" }; Thread_session {
 type step = Chose of int * Protocol.edits_choice | Unrelated of int
 
 let print_step = function
-  | Chose (at, choice) -> Printf.sprintf "chose %d %s" at (Yojson.Safe.to_string (Protocol.edits_choice_to_json choice))
+  | Chose (at, choice) -> Printf.sprintf "chose %d %s" at (Yojson.Basic.to_string (Protocol.edits_choice_to_json choice))
   | Unrelated n -> Printf.sprintf "unrelated %d" n
 
 let step =

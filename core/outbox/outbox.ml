@@ -1,4 +1,16 @@
+open Jsonkit.Primitives
+
 type failure = Unsubscribed | Undelivered of string
+
+(** A push's message, as the service worker reads it. *)
+type payload = {
+  title : string;
+  body : string;
+  tag : string;
+  target : Assist.Notice.Shown.target option;
+  seq : int option; [@option] [@drop_default]
+}
+[@@deriving to_json]
 
 type t = {
   log : Log.t;
@@ -80,36 +92,33 @@ let deliver t device ~urgency payload =
           | Error (`Delivery (Push.Delivery.Unreachable reason)) -> Error (`Outbox (Undelivered reason))
           | Error (`Message (Push.Message.Too_long length)) -> Error (`Outbox (Undelivered (Printf.sprintf "%d bytes do not fit one message" length))))
         (Lwt.bind (Push.Keys.get t.keys) (function
-           | Ok (keys, _) -> Push.Delivery.send keys ~subject:t.subject ~urgency ~ttl:86_400 subscription (Yojson.Safe.to_string payload)
+           | Ok (keys, _) -> Push.Delivery.send keys ~subject:t.subject ~urgency ~ttl:86_400 subscription (Yojson.Basic.to_string (payload_to_json payload))
            | Error (`Keys (Push.Keys.Unreadable reason | Unwritable reason)) -> Lwt.return_error (`Delivery (Push.Delivery.Unreachable ("the push key: " ^ reason)))
            | Error (`Keychain error) ->
-               Lwt.return_error (`Delivery (Push.Delivery.Unreachable ("the Keychain: " ^ Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))))))
+               Lwt.return_error (`Delivery (Push.Delivery.Unreachable ("the Keychain: " ^ Yojson.Basic.to_string (Integration.Keychain.error_to_json error)))))))
     (List.assoc_opt device t.subscriptions)
 
 let test t ~device =
   deliver t device ~urgency:Push.Delivery.Normal
-    (`Assoc [ ("title", `String "TeaIDE"); ("body", `String "Notifications reach this device."); ("tag", `String "teaide-test"); ("target", `Null) ])
+    { title = "TeaIDE"; body = "Notifications reach this device."; tag = "teaide-test"; target = None; seq = None }
 
 let run t =
   let pushed : Protocol.notice_kind list = [ About_question; About_consent; About_diff; About_conflict; About_failure; About_goal_end; About_answer ] in
-  let message events (notice : Assist.Notice.t) =
-    let json = match Assist.Notice.json events [ notice ] with `List [ json ] -> json | _ -> `Null in
-    let at fields =
-      List.fold_left (fun json name -> match json with `Assoc pairs -> Option.value ~default:`Null (List.assoc_opt name pairs) | _ -> `Null) json fields
-    in
-    let text fields = match at fields with `String said -> Some (List.hd (String.split_on_char '\n' said)) | _ -> None in
+  let message (notice : Assist.Notice.Shown.t) =
+    let first_line text = List.hd (String.split_on_char '\n' text) in
+    let words name = String.map (function '_' -> ' ' | c -> c) name in
     let detail =
-      match (at [ "detail" ], text [ "detail"; "integration" ], text [ "detail"; "tool" ], text [ "detail"; "tag" ]) with
-      | `String said, _, _, _ -> List.hd (String.split_on_char '\n' said)
-      | `Assoc _, Some integration, Some tool, _ -> "Allow " ^ integration ^ "." ^ tool ^ "?"
-      | `Assoc _, _, _, Some tag -> tag
-      | `List files, _, _, _ -> "In " ^ String.concat ", " (List.filter_map (function `String file -> Some file | _ -> None) files)
-      | _ -> ""
+      match notice.detail with
+      | Said said -> first_line said
+      | Called { integration; tool } -> "Allow " ^ integration ^ "." ^ tool ^ "?"
+      | In_files files -> "In " ^ String.concat ", " files
+      | Goal_ending ending -> Protocol.goal_ending_name ending
+      | Faulted fault -> Protocol.agent_fault_name fault
     in
     let title, urgency =
-      match Assist.Notice.kind notice.about with
+      match notice.kind with
       | About_question -> ("An agent asks you", Push.Delivery.High)
-      | About_consent -> (Option.value ~default:"Your consent is asked" (text [ "said" ]), Push.Delivery.High)
+      | About_consent -> (Option.fold ~none:"Your consent is asked" ~some:first_line notice.said, Push.Delivery.High)
       | About_diff -> ("A diff to review", Push.Delivery.High)
       | About_conflict -> ("A merge conflict", Push.Delivery.High)
       | About_finish -> ("An agent finished", Push.Delivery.Normal)
@@ -118,38 +127,29 @@ let run t =
       | About_answer -> ("Your question is answered", Push.Delivery.Normal)
     in
     let body =
-      match (Assist.Notice.kind notice.about, text [ "agent"; "task" ], text [ "goal"; "text" ]) with
-      | About_goal_end, _, Some goal -> goal ^ " · " ^ String.map (function '_' -> ' ' | c -> c) detail
-      | _, Some task, _ -> detail ^ " · " ^ task
+      match (notice.kind, Option.bind notice.agent (fun agent -> agent.task), Option.bind notice.goal (fun goal -> goal.text)) with
+      | About_goal_end, _, Some goal -> first_line goal ^ " · " ^ words detail
+      | _, Some task, _ -> detail ^ " · " ^ first_line task
       | _ -> detail
     in
     let clipped = if String.length body > 300 then String.sub body 0 297 ^ "..." else body in
-    ( `Assoc
-        [
-          ("title", `String title);
-          ("body", `String clipped);
-          ("tag", `String (Printf.sprintf "teaide-%d" notice.seq));
-          ("target", at [ "target" ]);
-          ("seq", `Int notice.seq);
-        ],
-      urgency )
+    ({ title; body = clipped; tag = Printf.sprintf "teaide-%d" notice.seq; target = Some notice.target; seq = Some notice.seq }, urgency)
   in
   let rec follow seq =
     Lwt.bind (Log.after t.log seq) (fun events ->
         List.iter (fun (event : Protocol.event) -> match event.body with Device_revoked { device; _ } -> drop t device Revoked | _ -> ()) events;
         let all = Log.since t.log 0 in
-        let fresh = List.rev (List.filter (fun (notice : Assist.Notice.t) -> notice.seq > seq) (Assist.Notice.feed all)) in
+        let fresh = Assist.Notice.shown all (List.rev (List.filter (fun (notice : Assist.Notice.t) -> notice.seq > seq) (Assist.Notice.feed all))) in
         let sends =
           List.concat_map
-            (fun (notice : Assist.Notice.t) ->
-              let kind = Assist.Notice.kind notice.about in
+            (fun (notice : Assist.Notice.Shown.t) ->
               List.filter_map
                 (fun (Protocol.Device_id id as device, _) ->
-                  match (List.mem kind pushed, Assist.Viewer.wanted (Assist.Viewer.fold ~viewer:("device:" ^ id) all) kind) with
+                  match (List.mem notice.kind pushed, Assist.Viewer.wanted (Assist.Viewer.fold ~viewer:("device:" ^ id) all) notice.kind) with
                   | true, Notify_on ->
                       Some
                         (fun () ->
-                          let payload, urgency = message all notice in
+                          let payload, urgency = message notice in
                           Lwt.map ignore (deliver t device ~urgency payload))
                   | _ -> None)
                 t.subscriptions)

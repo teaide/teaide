@@ -1,4 +1,4 @@
 (library
  (name trust)
  (public_name teaide.trust)
- (libraries unix yojson digestif claude tuning shell_reach))
+ (libraries protocol older unix yojson digestif claude tuning shell_reach))

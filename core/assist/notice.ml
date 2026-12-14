@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type about =
   | Asked of { decision : Protocol.decision_id; agent : Protocol.agent_id; question : string }
   | Consent of { consent : Protocol.consent_id; asker : Protocol.asker; call : Protocol.consent_call; said : string option }
@@ -49,7 +51,43 @@ let feed events =
               | _ -> None))
           events))
 
-let json events notices =
+module Shown = struct
+  type target_kind =
+    | To_decision [@name "decision"]
+    | To_consent [@name "consent"]
+    | To_diff [@name "diff"]
+    | To_conflict [@name "conflict"]
+    | To_agent [@name "agent"]
+    | To_goal [@name "goal"]
+    | To_question [@name "question"]
+  [@@deriving to_json] [@@compact_variants]
+
+  type target = { kind : target_kind; id : string } [@@deriving to_json]
+  type agent = { id : Protocol.agent_id; task : string option } [@@deriving to_json]
+  type goal = { id : Protocol.goal_id; text : string option } [@@deriving to_json]
+
+  type detail =
+    | Said of string [@name "said"]
+    | Called of { integration : string; tool : string } [@name "called"]
+    | In_files of string list [@name "files"]
+    | Goal_ending of Protocol.goal_ending [@name "ended"]
+    | Faulted of Protocol.agent_fault [@name "faulted"]
+  [@@deriving to_json] [@@compact_variants]
+
+  type t = {
+    seq : int;
+    time : string;
+    kind : Protocol.notice_kind;
+    target : target;
+    agent : agent option;
+    goal : goal option;
+    detail : detail;
+    said : string option;
+  }
+  [@@deriving to_json]
+end
+
+let shown events notices =
   let goals = Hashtbl.create 16 and agents = Hashtbl.create 32 in
   List.iter
     (fun (event : Protocol.event) ->
@@ -58,53 +96,37 @@ let json events notices =
       | Agent_spawned { agent; goal; task; _ } -> Hashtbl.replace agents agent (goal, task)
       | _ -> ())
     events;
-  let notice { seq; time; about } =
-    let goal_json (Protocol.Goal_id id as goal) = `Assoc [ ("id", `String id); ("text", Option.fold ~none:`Null ~some:(fun text -> `String text) (Hashtbl.find_opt goals goal)) ] in
-    let agent_json (Protocol.Agent_id id as agent) =
-      `Assoc [ ("id", `String id); ("task", Option.fold ~none:`Null ~some:(fun (_, task) -> `String task) (Hashtbl.find_opt agents agent)) ]
-    in
-    let owner agent = Option.fold ~none:`Null ~some:(fun (goal, _) -> goal_json goal) (Hashtbl.find_opt agents agent) in
-    let target kind id = `Assoc [ ("kind", `String kind); ("id", `String id) ] in
-    let stamp =
+  let notice { seq; time; about } : Shown.t =
+    let goal_shown id = Some { Shown.id; text = Hashtbl.find_opt goals id } in
+    let agent_shown id = Some { Shown.id; task = Option.map snd (Hashtbl.find_opt agents id) } in
+    let owner agent = Option.bind (Hashtbl.find_opt agents agent) (fun (goal, _) -> goal_shown goal) in
+    let time =
       let t = Unix.gmtime time in
       Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
     in
-    let target, agent, goal, detail =
-      match about with
-      | Asked { decision = Decision_id id; agent; question } -> (target "decision" id, agent_json agent, owner agent, `String question)
-      | Consent { consent = Consent_id id; asker; call; _ } ->
-          ( target "consent" id,
-            (match asker with For_agent agent -> agent_json agent | For_widget _ | For_review _ | For_teaide -> `Null),
-            (match asker with For_agent agent -> owner agent | For_widget _ | For_review _ | For_teaide -> `Null),
-            match call with
-            | Integration_call { integration; tool; _ } -> `Assoc [ ("integration", `String integration); ("tool", `String tool) ]
-            | Command_call { title; _ } -> `String ("Run " ^ title)
-            | Teagent_question { question } -> `String question
-            | App_rights { title; _ } -> `String ("Rights for " ^ title)
-            | Toolchain_switch { switch; _ } -> `String ("Use opam switch " ^ switch)
-            | App_install { title; step = Fresh_install; _ } -> `String ("Install " ^ title)
-            | App_install { title; step = Grown_rights _; _ } -> `String ("Update " ^ title) )
-      | Staged { diff = Diff_id id; agent; claim } -> (target "diff" id, agent_json agent, owner agent, `String claim)
-      | Clashed { diff = Diff_id id; goal; files } -> (target "conflict" id, `Null, goal_json goal, `List (List.map (fun file -> `String file) files))
-      | Finished { agent = Agent_id id as agent; summary } -> (target "agent" id, agent_json agent, owner agent, `String summary)
-      | Broke { agent = Agent_id id as agent; fault } ->
-          ( target "agent" id,
-            agent_json agent,
-            owner agent,
-            match fault with `Reason reason -> `String reason | `Fault fault -> Protocol.agent_fault_to_json fault )
-      | Ended { goal = Goal_id id as goal; ending } -> (target "goal" id, `Null, goal_json goal, Protocol.goal_ending_to_json ending)
-      | Answered { question = Question_id id; text } -> (target "question" id, `Null, `Null, `String text)
+    let shown on id ?agent ?goal ?said detail =
+      let owned = Option.fold ~none:(Option.bind agent owner) ~some:goal_shown goal in
+      { Shown.seq; time; kind = kind about; target = { kind = on; id }; agent = Option.bind agent agent_shown; goal = owned; detail; said }
     in
-    `Assoc
-      [
-        ("seq", `Int seq);
-        ("time", `String stamp);
-        ("kind", Yojson.Safe.Util.member "tag" (Protocol.notice_kind_to_json (kind about)));
-        ("target", target);
-        ("agent", agent);
-        ("goal", goal);
-        ("detail", detail);
-        ("said", match about with Consent { said = Some said; _ } -> `String said | Consent { said = None; _ } | Asked _ | Staged _ | Clashed _ | Finished _ | Broke _ | Ended _ | Answered _ -> `Null);
-      ]
+    match about with
+    | Asked { decision = Decision_id id; agent; question } -> shown To_decision id ~agent (Said question)
+    | Consent { consent = Consent_id id; asker; call; said } ->
+        shown To_consent id ?said
+          ?agent:(match asker with For_agent agent -> Some agent | For_widget _ | For_review _ | For_teaide -> None)
+          (match call with
+          | Integration_call { integration; tool; _ } -> Called { integration; tool }
+          | Command_call { title; _ } -> Said ("Run " ^ title)
+          | Teagent_question { question } -> Said question
+          | App_rights { title; _ } -> Said ("Rights for " ^ title)
+          | Toolchain_switch { switch; _ } -> Said ("Use opam switch " ^ switch)
+          | App_install { title; step = Fresh_install; _ } -> Said ("Install " ^ title)
+          | App_install { title; step = Grown_rights _; _ } -> Said ("Update " ^ title))
+    | Staged { diff = Diff_id id; agent; claim } -> shown To_diff id ~agent (Said claim)
+    | Clashed { diff = Diff_id id; goal; files } -> shown To_conflict id ~goal (In_files files)
+    | Finished { agent = Agent_id id as agent; summary } -> shown To_agent id ~agent (Said summary)
+    | Broke { agent = Agent_id id as agent; fault } ->
+        shown To_agent id ~agent (match fault with `Reason reason -> Said reason | `Fault fault -> Faulted fault)
+    | Ended { goal = Goal_id id as goal; ending } -> shown To_goal id ~goal (Goal_ending ending)
+    | Answered { question = Question_id id; text } -> shown To_question id (Said text)
   in
-  `List (List.map notice notices)
+  List.map notice notices

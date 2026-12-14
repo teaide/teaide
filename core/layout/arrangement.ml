@@ -104,7 +104,7 @@ let route ~layout (change : Protocol.layout_change) =
       in
       Documents { groups; focused = max 0 (min focused (List.length groups - 1)) }
 
-let protocol_of_sheets sheets =
+let sheets_to_protocol sheets =
   List.map
     (fun (name, sheet) : Protocol.layout_sheet ->
       {
@@ -125,16 +125,11 @@ let protocol_of_sheets sheets =
       })
     (Names.bindings sheets)
 
-let loaded sheets documents =
-  Protocol.Arrangement_loaded
-    {
-      sheets = protocol_of_sheets sheets;
-      documents = Option.map (fun (documents : documents) : Protocol.tab_documents -> { groups = documents.groups; focused = documents.focused }) documents;
-    }
+let documents_to_protocol (documents : documents) : Protocol.tab_documents = { groups = documents.groups; focused = documents.focused }
+let documents_of_protocol (documents : Protocol.tab_documents) = { groups = documents.groups; focused = documents.focused }
+let loaded sheets documents = Protocol.Arrangement_loaded { sheets = sheets_to_protocol sheets; documents = Option.map documents_to_protocol documents }
 
-let sheets_json sheets = `List (List.map Protocol.layout_sheet_to_json (protocol_of_sheets sheets))
-
-let sheets_of_json json =
+let sheets_of_protocol sheets =
   let sheet_of_protocol (sheet : Protocol.layout_sheet) =
     ( sheet.name,
       {
@@ -153,23 +148,11 @@ let sheets_of_json json =
         home = sheet.home;
       } )
   in
-  match json with
-  | `List items ->
-      List.fold_left
-        (fun found item -> Result.bind found (fun sheets -> Result.map (fun sheet -> sheet :: sheets) (Protocol.layout_sheet_parsed item)))
-        (Ok []) items
-      |> Result.map
-           (List.fold_left
-              (fun found sheet ->
-                let name, kept = sheet_of_protocol sheet in
-                Names.add name kept found)
-              Names.empty)
-  | other -> Error (`Protocol (Protocol.Mismatch { expected = "a list of sheets"; got = Yojson.Safe.to_string other }))
-
-let documents_json (documents : documents) = Protocol.tab_documents_to_json { groups = documents.groups; focused = documents.focused }
-
-let documents_of_json json =
-  Result.map (fun (read : Protocol.tab_documents) -> { groups = read.groups; focused = read.focused }) (Protocol.tab_documents_parsed json)
+  List.fold_left
+    (fun found sheet ->
+      let name, kept = sheet_of_protocol sheet in
+      Names.add name kept found)
+    Names.empty sheets
 
 let equal_sheets =
   Names.equal (fun a b ->

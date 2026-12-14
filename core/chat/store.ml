@@ -38,6 +38,10 @@ let record t events =
           Lwt_condition.broadcast t.grew ();
           Ok ())
 
+let converted json = Older.value Older.chat_event json
+
+let today text = Option.value ~default:text (Older.lines Event.of_json ~convert:converted text)
+
 let inbox home = List.fold_left Filename.concat home [ ".teaide"; "chat"; "inbox" ]
 
 let delivered t =
@@ -51,7 +55,7 @@ let delivered t =
               match In_channel.with_open_bin path In_channel.input_all with
               | exception Sys_error report -> Error (`Store (Unreadable { path; report }))
               | text ->
-                  let events, _ = Sheet.read text in
+                  let events, _ = Sheet.read (today text) in
                   let before = Dynarray.length t.arrived in
                   Result.bind (record t events) (fun () ->
                       match Sys.remove path with
@@ -90,7 +94,7 @@ let import t =
                   match In_channel.with_open_bin path In_channel.input_all with
                   | exception Sys_error report -> Error (`Store (Unreadable { path; report }))
                   | text ->
-                      let events, _ = Sheet.read text in
+                      let events, _ = Sheet.read (today text) in
                       let before = Dynarray.length t.arrived in
                       Result.map
                         (fun () ->
@@ -117,7 +121,7 @@ let open_ ~home =
       match Unix.truncate journal (String.length complete) with () -> Ok () | exception Unix.Unix_error (_, _, report) -> unwritable journal report
     else Ok ()
   in
-  let events, _ = Sheet.read complete in
+  let events, _ = Sheet.read (Older.journal ~path:journal Event.of_json ~convert:converted complete) in
   let ledger = List.fold_left (fun ledger event -> Ledger.add event ledger) Ledger.empty events in
   let arrived = Dynarray.of_list (Ledger.events ledger) in
   let t =

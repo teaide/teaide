@@ -95,12 +95,12 @@ let kept ~making store =
                 Lwt.map
                   (function
                     | Ok () -> Ok (key, In_keychain)
-                    | Error (`Keychain error) -> Error (`Key (Unwritable (Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))))
+                    | Error (`Keychain error) -> Error (`Key (Unwritable (Yojson.Basic.to_string (Integration.Keychain.error_to_json error)))))
                   (Integration.Keychain.store account (Secret.written key)))
         | Error (`Keychain (Integration.Keychain.Missing place)) -> instead ("this machine has no login keychain at " ^ place)
         | Error (`Keychain (Integration.Keychain.Unavailable why)) -> instead ("the security tool did not start: " ^ why)
         | Error (`Keychain Integration.Keychain.Turned_off) -> instead "TEAIDE_KEYCHAIN is off"
-        | Error (`Keychain error) -> Lwt.return_error (`Key (Unreadable (Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))))
+        | Error (`Keychain error) -> Lwt.return_error (`Key (Unreadable (Yojson.Basic.to_string (Integration.Keychain.error_to_json error)))))
 
 let made store = kept ~making:`Making store
 let loaded store = kept ~making:`Loading store

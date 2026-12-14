@@ -43,13 +43,14 @@ let ending_of failure =
   | "tool_refused" -> (
       let problem = member "problem" failure in
       let inner =
-        match (member "tag" problem, member "report" problem) with
-        | `String "tool_failed", `String report -> (
+        match Protocol.problem_parsed problem with
+        | Ok (Tool_failed { report; _ }) -> (
             match Yojson.Safe.from_string report with
-            | json -> (match (member "code" json, member "error" json) with `String code, _ | _, `String code -> code | _ -> "tool_failed")
-            | exception Yojson.Json_error _ -> "tool_failed")
-        | `String tag, _ -> tag
-        | _ -> text_of (member "code" problem)
+            | `Assoc fields -> ( match List.assoc_opt "code" fields with Some (`String code) -> code | Some _ | None -> "tool_failed")
+            | `List [ `String _; (`String code | `List (`String code :: _)) ] -> code
+            | _ | (exception Yojson.Json_error _) -> "tool_failed")
+        | Ok problem -> Protocol.problem_name problem
+        | Error (`Protocol _) -> text_of (member "code" problem)
       in
       match inner with
       | "unknown_goal" | "unknown_schedule" | "goal_not_running" | "agent_not_running" | "decision_not_found" | "consent_not_found" -> Not_found

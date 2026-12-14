@@ -69,7 +69,7 @@ export const attach = (canvas) => {
     const wanted = new Set();
     for (const node of graph.getNodes()) {
       const id = `${here}/${node.id}`;
-      const open = threadsWhere((target) => target.tag === "node" && target.node === id).filter((thread) => thread.resolved === null).length;
+      const open = threadsWhere(([kind, about]) => kind === "node" && about.node === id).filter((thread) => thread.resolved === null).length;
       if (open === 0 && hovered !== node.id) continue;
       wanted.add(node.id);
       const note = notes.get(node.id) ?? el("cds-button", { size: "sm", kind: "tertiary", class: "collab-note", "data-node": id });
@@ -82,8 +82,8 @@ export const attach = (canvas) => {
           openThreads({
             label: "Comments on the canvas",
             heading: host.querySelector(`:scope > [slot="node-${CSS.escape(node.id)}"]`)?.innerText.trim().split("\n")[0] ?? node.id,
-            matches: (thread) => thread.target.tag === "node" && thread.target.node === id,
-            compose: { label: "New comment", send: (text) => comment({ tag: "node", node: id }, text) },
+            matches: ({ target: [kind, about] }) => kind === "node" && about.node === id,
+            compose: { label: "New comment", send: (text) => comment(["node", { node: id }], text) },
           }),
         );
       }

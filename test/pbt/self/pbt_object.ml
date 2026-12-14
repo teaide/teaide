@@ -144,7 +144,7 @@ let () =
           let uri = Self.Ref.to_uri (Option.get (Self.Ref.make File said.file)) in
           let goal = Protocol.Goal_id "g1" in
           let named =
-            Protocol.Goal_arranged { goal; ops = [ Open_object { ref = uri } ]; said = ""; before = `Null; audience = None }
+            Protocol.Goal_arranged { goal; ops = [ Open_object { ref = uri } ]; said = ""; before = []; audience = None }
           in
           let map =
             Self.Catalogue.of_live

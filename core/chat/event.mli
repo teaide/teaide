@@ -41,17 +41,17 @@ type t = { id : Ulid.t; conversation : Ulid.t; stamp : Stamp.t; author : Author.
 type reach = Published | Local
 
 type refusal =
-  | Not_object
-  | Missing of string  (** A field that is absent or of another type. *)
-  | Bad_id of { field : string; refusal : Ulid.refusal }
-  | Bad_author of Author.refusal
-  | Bad_part of { field : string; fault : Protocol.fault }
+  | Misread of Derived.fault  (** A line that is no event. *)
   | Bad_place of string  (** A worktree path that is empty or absolute. *)
-  | Unknown_change of string
-  | Bad_session  (** A runtime session that names no runtime, id or mark. *)
+  | Bad_session  (** A turn answered in a runtime's session that names no turn. *)
 
 val place : worktree:string -> branch:string option -> (place, [> `Event of refusal ]) result
 val compare : t -> t -> int
 val reach : t -> reach
 val to_json : t -> Yojson.Safe.t
 val of_json : Yojson.Safe.t -> (t, [> `Event of refusal ]) result
+
+(** A line of the journal: its schema tells a constructor's name and an id from a person's words. *)
+module Line : sig
+  val t_jsonschema : Yojson.Basic.t
+end

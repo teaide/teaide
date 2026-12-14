@@ -149,9 +149,9 @@ let answer resources person session message =
                                     (fun reply -> match Protocol.inbound_to_json (Replied reply) with `Assoc [ ("reply", json) ] -> json | json -> json)
                                     replies) );
                            ])
-                       (Result.map_error (fun problem -> `Assoc [ ("problem", Protocol.problem_to_json problem) ]) ran))
+                       (Result.map_error (fun problem -> `Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ]) ran))
               | None, Error (`Protocol fault) ->
-                  tool_result (Error (`Assoc [ ("refused", `String ("the arguments are no " ^ tool.call.kind)); ("fault", Protocol.fault_to_json fault) ]))
+                  tool_result (Error (`Assoc [ ("refused", `String ("the arguments are no " ^ tool.call.kind)); ("fault", (Protocol.fault_to_json fault :> Yojson.Safe.t)) ]))
               | None, Ok _ -> tool_result (Error (`Assoc [ ("refused", `String ("the arguments are no " ^ tool.call.kind)) ])))
           | None, Ok (entry, arguments) -> Lwt.bind (person.calls ~client:session.client entry arguments) tool_result
           | None, Error _ -> failed (-32602) ("TeaIDE has no tool " ^ name ^ "."))

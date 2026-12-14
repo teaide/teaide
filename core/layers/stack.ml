@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type layer = { scope : Protocol.layer_scope; path : string; module_name : string; source : string }
 type viewer = Owner | Member of { handle : string; layer : string option }
 
@@ -20,6 +22,28 @@ type error =
 
 type state = On | Kept of string | Broken of string | Above of string | Safe_mode
 type culprit = Starter_broke | Layer_broke of int
+
+(** What every program of a stack is told. *)
+module Told = struct
+  type state =
+    | On [@name "on"]
+    | Kept of { report : string } [@name "kept"]
+    | Broken of { report : string } [@name "broken"]
+    | Above of { path : string } [@name "above"]
+    | Safe [@name "safe"]
+  [@@deriving to_json] [@@compact_variants]
+
+  type layer = { scope : Protocol.layer_scope; path : string; state : state } [@@deriving to_json]
+  type setting = { key : string; value : Derived.Foreign.t } [@@deriving to_json]
+  type t = { mode : Protocol.stack_mode; stack : layer list; settings : setting list } [@@deriving to_json]
+end
+
+(** The last good stack as its file keeps it. *)
+module File = struct
+  type layer = { scope : Protocol.layer_scope; path : string; module_name : string; [@key "module"] source : string } [@@deriving json]
+  type viewer = { handle : string; layer : string option [@option] } [@@deriving json]
+  type t = { pack : string; starter : layer; layers : layer list; helpers : layer list; viewer : viewer option [@option] [@drop_default] } [@@deriving json]
+end
 
 type ('a, 'f) outcome =
   | Built of 'a
@@ -284,52 +308,36 @@ let states (t : t) (mode : Protocol.stack_mode) outcome ~report =
   (t.starter, starter)
   :: List.mapi (fun index each -> (each, match mode with Safe_stack -> Safe_mode | Full_stack -> layer index each)) t.layers
 
-let context (t : t) (mode : Protocol.stack_mode) states =
-  `Assoc
-    [
-      ("mode", `String (match mode with Full_stack -> "full" | Safe_stack -> "safe"));
-      ( "stack",
-        `List
-          (List.map
-             (fun (layer, state) ->
-               `Assoc
-                 [
-                   ("scope", Protocol.layer_scope_to_json layer.scope);
-                   ("path", `String layer.path);
-                   ( "state",
-                     `Assoc
-                       (match state with
-                       | On -> [ ("tag", `String "on") ]
-                       | Kept report -> [ ("tag", `String "kept"); ("report", `String report) ]
-                       | Broken report -> [ ("tag", `String "broken"); ("report", `String report) ]
-                       | Above path -> [ ("tag", `String "above"); ("path", `String path) ]
-                       | Safe_mode -> [ ("tag", `String "safe") ]) );
-                 ])
-             states) );
-      ("settings", `List (List.map (fun (key, value) -> `Assoc [ ("key", `String key); ("value", value) ]) (Settings.resolved ~locks:t.locks t.settings)));
-    ]
+let context (t : t) mode states =
+  let stack =
+    List.map
+      (fun ((layer : layer), (state : state)) ->
+        {
+          Told.scope = layer.scope;
+          path = layer.path;
+          state = (match state with On -> On | Kept report -> Kept { report } | Broken report -> Broken { report } | Above path -> Above { path } | Safe_mode -> Safe);
+        })
+      states
+  in
+  let settings = List.map (fun (key, value) -> { Told.key; value = Derived.Foreign.taken value }) (Settings.resolved ~locks:t.locks t.settings) in
+  (Told.to_json { mode; stack; settings } :> Yojson.Safe.t)
 
 let to_json (t : t) =
-  let layer layer = `Assoc [ ("scope", Protocol.layer_scope_to_json layer.scope); ("path", `String layer.path); ("module", `String layer.module_name); ("source", `String layer.source) ] in
-  `Assoc
-    ([ ("pack", `String t.pack); ("starter", layer t.starter); ("layers", `List (List.map layer t.layers)); ("helpers", `List (List.map layer t.helpers)) ]
-    @ match t.viewer with Owner -> [] | Member { handle; layer } -> [ ("viewer", `Assoc [ ("handle", `String handle); ("layer", Option.fold ~none:`Null ~some:(fun layer -> `String layer) layer) ]) ])
+  let kept (layer : layer) = { File.scope = layer.scope; path = layer.path; module_name = layer.module_name; source = layer.source } in
+  let viewer = match t.viewer with Owner -> None | Member { handle; layer } -> Some { File.handle; layer } in
+  (File.to_json { pack = t.pack; starter = kept t.starter; layers = List.map kept t.layers; helpers = List.map kept t.helpers; viewer } :> Yojson.Safe.t)
 
 let of_json json =
-  let open Yojson.Safe.Util in
-  let layer json =
-    match (Protocol.layer_scope_parsed (member "scope" json), member "path" json, member "module" json, member "source" json) with
-    | Ok scope, `String path, `String module_name, `String source -> Some { scope; path; module_name; source }
-    | _ -> None
-  in
-  let layers key = match member key json with `List items -> List.fold_right (fun item rest -> Option.bind rest (fun rest -> Option.map (fun layer -> layer :: rest) (layer item))) items (Some []) | _ -> None in
-  match (member "pack" json, layer (member "starter" json), layers "layers", layers "helpers") with
-  | `String pack, Some starter, Some layers, Some helpers ->
-      let viewer =
-        match member "viewer" json with
-        | `Assoc _ as viewer -> ( match member "handle" viewer with `String handle -> Member { handle; layer = to_string_option (member "layer" viewer) } | _ -> Owner)
-        | _ -> Owner
-      in
-      Some { pack; viewer; starter; layers; helpers; settings = Settings.empty; locks = Settings.empty }
-  | _ -> None
-  | exception Type_error _ -> None
+  let layer (kept : File.layer) = { scope = kept.scope; path = kept.path; module_name = kept.module_name; source = kept.source } in
+  Result.map
+    (fun { File.pack; starter; layers; helpers; viewer } ->
+      {
+        pack;
+        viewer = Option.fold ~none:Owner ~some:(fun { File.handle; layer } -> Member { handle; layer }) viewer;
+        starter = layer starter;
+        layers = List.map layer layers;
+        helpers = List.map layer helpers;
+        settings = Settings.empty;
+        locks = Settings.empty;
+      })
+    (Derived.read File.of_json json)

@@ -25,9 +25,9 @@
               "name": "Guest",
               "link": "http://127.0.0.1:7777/?token=0123456789abcdef.secret",
               "invite": "0123456789abcdef",
-              "role": { "tag": "member" },
+              "role": "member",
               "expires": 1800086400,
-              "scope": { "tag": "project" }
+              "scope": "project"
             }
           }
         ]

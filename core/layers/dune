@@ -1,7 +1,10 @@
 (library
  (name layers)
  (public_name teaide.layers)
- (libraries protocol log layout lwt yojson unix))
+ (libraries derived protocol log layout jsonkit lwt yojson unix)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) stack))))
 
 (rule
  (targets library.ml)

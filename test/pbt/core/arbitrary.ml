@@ -19,12 +19,11 @@ let rec value (ty : Schema.ty) : Yojson.Safe.t Gen.t =
       let variant = List.find (fun (variant : Schema.variant) -> variant.name = name) Schema.protocol.variants in
       oneof_list variant.cases
       >>= fun case ->
-      let tag = ("tag", `String case.tag) in
+      let carrying payload = `List [ `String case.tag; payload ] in
       (match case.carries with
-       | Bare -> pure [ tag ]
-       | Value carried -> map (fun json -> [ tag; ("value", json) ]) (value carried)
-       | Fields (first, rest) -> map (List.cons tag) (fields (first :: rest)))
-      |> map (fun members -> `Assoc members)
+       | Bare -> pure (`String case.tag)
+       | Value carried -> map carrying (value carried)
+       | Fields (first, rest) -> map (fun members -> carrying (`Assoc members)) (fields (first :: rest)))
 
 let message (messages : Schema.message list) =
   let open Gen in
@@ -34,6 +33,27 @@ let message (messages : Schema.message list) =
     (fun payload -> (message.kind, `Assoc payload))
     (flatten_list
        (List.map (fun (field : Schema.field) -> map (fun json -> (field.name, json)) (value field.ty)) message.fields))
+
+let rec tagged (ty : Schema.ty) (json : Yojson.Safe.t) : Yojson.Safe.t =
+  let members (fields : Schema.field list) json =
+    List.map (fun (field : Schema.field) -> (field.name, tagged field.ty (Yojson.Safe.Util.member field.name json))) fields
+  in
+  match (ty, json) with
+  | Option _, `Null | (String | Int | Float | Id _ | Json), _ -> json
+  | Option inner, _ -> tagged inner json
+  | List inner, _ -> `List (List.map (tagged inner) (Yojson.Safe.Util.to_list json))
+  | Record name, _ ->
+      `Assoc (members (List.find (fun (record : Schema.record) -> record.name = name) Schema.protocol.records).fields json)
+  | Variant name, _ ->
+      let tag, payload = match json with `List [ `String tag; payload ] -> (tag, payload) | _ -> (Yojson.Safe.Util.to_string json, `Null) in
+      let variant = List.find (fun (variant : Schema.variant) -> variant.name = name) Schema.protocol.variants in
+      `Assoc
+        (("tag", `String tag)
+        ::
+        (match (List.find (fun (case : Schema.case) -> case.tag = tag) variant.cases).carries with
+        | Bare -> []
+        | Value carried -> [ ("value", tagged carried payload) ]
+        | Fields (first, rest) -> members (first :: rest) payload))
 
 let body =
   Gen.map

@@ -147,8 +147,8 @@ let print_saids saids =
     (List.map
        (function
          | Landed s -> Printf.sprintf "landed %s %s %s %s" (match s.pull with Pull_id id -> id) s.updated s.revision s.title
-         | Ruled (Pull_id id, ruled) -> Printf.sprintf "ruled %s %s %s" id ruled.revision (Yojson.Safe.to_string (Protocol.pull_ruling_to_json ruled.ruling))
-         | Ended (Pull_id id, ending) -> Printf.sprintf "ended %s %s" id (Yojson.Safe.to_string (Protocol.pull_ending_to_json ending)))
+         | Ruled (Pull_id id, ruled) -> Printf.sprintf "ruled %s %s %s" id ruled.revision (Yojson.Basic.to_string (Protocol.pull_ruling_to_json ruled.ruling))
+         | Ended (Pull_id id, ending) -> Printf.sprintf "ended %s %s" id (Yojson.Basic.to_string (Protocol.pull_ending_to_json ending)))
        saids)
 
 let answers =
@@ -260,7 +260,7 @@ let tests =
             parsed.number = number && parsed.title = title && parsed.author = author && parsed.revision = sha
             && parsed.pull = Inbox.Snapshot.key ~repository:"o/r" number
             && List.map (fun (file : Protocol.pull_file) -> file.path) parsed.files = paths
-            && Protocol.pull_snapshot_parsed (Protocol.pull_snapshot_to_json parsed) = Ok parsed
+            && Protocol.pull_snapshot_parsed (Protocol.pull_snapshot_to_json parsed :> Yojson.Safe.t) = Ok parsed
             && Protocol.event_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event))) = Ok event
             && List.map (fun (item : Inbox.Queue.item) -> item.snapshot) (Inbox.Queue.items (Inbox.Queue.of_events [ event ])) = [ parsed ]);
     Test.make ~name:"queue items deduplicate: any refresh order, and any repeat, lands on the same queue" ~count ~print:(fun (a, _) -> print_saids a)
@@ -298,7 +298,7 @@ let tests =
         && (standing <> Some All || List.mem "all" words)
         && (vendor <> Some Other_bot || List.mem "other_bot" words));
     Test.make ~name:"a ruling maps to exactly one GitHub review, and the review maps back to it" ~count
-      ~print:(fun (s, r, _) -> Printf.sprintf "%d %s %s" s.Protocol.number s.revision (Yojson.Safe.to_string (Protocol.pull_ruling_to_json r)))
+      ~print:(fun (s, r, _) -> Printf.sprintf "%d %s %s" s.Protocol.number s.revision (Yojson.Basic.to_string (Protocol.pull_ruling_to_json r)))
       Gen.(
         let ruling = oneof [ pure Protocol.Approve_pull; map (fun note -> Protocol.Ask_changes { note }) Pbt.utf8; map (fun note -> Protocol.Comment_pull { note }) Pbt.utf8 ] in
         triple snapshot ruling ruling)

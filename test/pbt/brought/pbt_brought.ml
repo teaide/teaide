@@ -41,7 +41,7 @@ let requests_rank = function Brought.Terms.Not_taken -> 0 | Ask_me -> 1 | Reques
 
 let print_case (rules, (guest : Brought.Rights.guest), (terms : Brought.Terms.t)) =
   Printf.sprintf "%s · %s · spend %d"
-    (Yojson.Safe.to_string (Protocol.room_agents_to_json (Brought.Rules.to_protocol rules)))
+    (Yojson.Basic.to_string (Protocol.room_agents_to_json (Brought.Rules.to_protocol rules)))
     (Team.Role.to_string guest.role)
     (terms.spend :> int)
 
@@ -70,7 +70,7 @@ let up secrets =
     oneof
       [
         map3 (fun device author email -> Brought.Wire.Offer { device; author; email; offers = [ { runtime = Runtime_codex; login = Some author; skills = [ email ]; instructions = Some [ "AGENTS.md" ] } ] }) text text text;
-        map2 (fun tool arguments -> Brought.Wire.Mcp { call = 1; message = `Assoc [ ("method", `String "tools/call"); ("params", `Assoc [ ("name", `String tool); ("arguments", arguments) ]) ] }) text json;
+        map2 (fun tool arguments -> Brought.Wire.Mcp { call = 1; message = Derived.Foreign.taken (`Assoc [ ("method", `String "tools/call"); ("params", `Assoc [ ("name", `String tool); ("arguments", arguments) ]) ]) }) text json;
         map (fun text -> Brought.Wire.Replied { turn = 1; text }) text;
         map (fun why -> Brought.Wire.Turn_failed { turn = 2; why }) text;
         map (fun model -> Brought.Wire.Brought { runtime = Runtime_codex; model; terms = { sight = Sight_this_chat; requests = Requests_ask_me; skills = Skills_off; spend = 5; joining = Some Joining_from_now }; shared = [ model ] }) text;
@@ -117,10 +117,10 @@ let () =
               placed.agent = agent && placed.lane = lane
               && String.starts_with ~prefix:(lane ^ "/") (Brought.Placement.absolute placed)
               && not (List.mem ".." (String.split_on_char '/' placed.path)));
-      Test.make ~name:"no message up the relay carries a credential of her device" ~count:(Pbt.count 3000) ~print:(fun (_, message) -> Yojson.Safe.to_string (Brought.Wire.up_to_json message))
+      Test.make ~name:"no message up the relay carries a credential of her device" ~count:(Pbt.count 3000) ~print:(fun (_, message) -> Yojson.Basic.to_string (Brought.Wire.up_to_json message))
         Gen.(list_size (int_range 1 3) secret >>= fun secrets -> map (fun message -> (secrets, message)) (up secrets))
         (fun (secrets, message) ->
           match Brought.Wire.Outbound.of_up (Brought.Wire.Secrets.of_list secrets) message with
-          | Error (`Wire Carries_credential) -> List.exists (contains (Yojson.Safe.to_string (Brought.Wire.up_to_json message))) secrets
-          | Ok sealed -> not (List.exists (contains (sealed :> string)) secrets) && Brought.Wire.up_of_json (Yojson.Safe.from_string (sealed :> string)) <> None);
+          | Error (`Wire Carries_credential) -> List.exists (contains (Yojson.Basic.to_string (Brought.Wire.up_to_json message))) secrets
+          | Ok sealed -> not (List.exists (contains (sealed :> string)) secrets) && Result.is_ok (Derived.parsed Brought.Wire.up_of_json (sealed :> string)));
     ]

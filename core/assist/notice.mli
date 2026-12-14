@@ -18,4 +18,35 @@ type t = private { seq : int; time : float; about : about }
 val kind : about -> Protocol.notice_kind
 val kinds : Protocol.notice_kind list
 val feed : Protocol.event list -> t list
-val json : Protocol.event list -> t list -> Yojson.Safe.t
+
+(** Notices as the shell, a push and a tool's answer carry them. *)
+module Shown : sig
+  type target_kind = To_decision | To_consent | To_diff | To_conflict | To_agent | To_goal | To_question
+  type target = { kind : target_kind; id : string }
+  type agent = { id : Protocol.agent_id; task : string option }
+  type goal = { id : Protocol.goal_id; text : string option }
+
+  (** What a notice says beside its kind. *)
+  type detail =
+    | Said of string
+    | Called of { integration : string; tool : string }
+    | In_files of string list
+    | Goal_ending of Protocol.goal_ending
+    | Faulted of Protocol.agent_fault
+
+  type t = {
+    seq : int;
+    time : string;
+    kind : Protocol.notice_kind;
+    target : target;
+    agent : agent option;
+    goal : goal option;
+    detail : detail;
+    said : string option;
+  }
+
+  val target_to_json : target -> Yojson.Basic.t
+  val to_json : t -> Yojson.Basic.t
+end
+
+val shown : Protocol.event list -> t list -> Shown.t list

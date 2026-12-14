@@ -39,7 +39,7 @@ let all =
               "2. Loop: listen {after: cursor, conversation: \"" ^ conversation
               ^ "\", kinds: [\"room.said\", \"room.spoke\", \"room.claimed\", \"room.joined\", \"room.owner_asked\"], wait: 30}.";
               "3. room__read {thread: \"" ^ conversation ^ "\"} reads earlier messages; room__plan, room__claim and room__give change the plan.";
-              "4. Speak with chat__say {text, session: {tag: \"thread\", conversation: \"" ^ conversation ^ "\"}}; address an agent with `addressed`.";
+              "4. Speak with chat__say {text, session: [\"thread\", {conversation: \"" ^ conversation ^ "\"}]}; address an agent with `addressed`.";
             ]);
     };
     {
@@ -58,7 +58,7 @@ let all =
               "Ask in conversation " ^ conversation ^ ": " ^ given "question" "<question>" arguments;
               "";
               "1. listen {kinds: [\"chat.appeared\"], wait: 0} to learn the current cursor.";
-              "2. chat__say {text: <the question>, session: {tag: \"thread\", conversation: \"" ^ conversation ^ "\"}}.";
+              "2. chat__say {text: <the question>, session: [\"thread\", {conversation: \"" ^ conversation ^ "\"}]}.";
               "3. Loop listen {after: cursor, conversation: \"" ^ conversation
               ^ "\", wait: 60} until a message by the person comes; their words are the answer. Never assume one.";
               "Calls that need the person's yes (running code, a changing tool) raise a card on their page and wait for it.";
@@ -79,9 +79,9 @@ let all =
             [
               "Share the room of " ^ conversation ^ " with " ^ given "person" "<person>" arguments ^ ".";
               "";
-              "1. brought__rule {conversation: \"" ^ conversation ^ "\", agents: {tag: \"bring_own\", …}} lets people bring their own agents (room_agents in the API reference).";
-              "2. people__invite {name, role: {tag: \"member\"}, scope: {tag: \"chat\", chat: \"thread:" ^ conversation
-              ^ "\"}} answers an invite link held to that chat; give it to the person.";
+              "1. brought__rule {conversation: \"" ^ conversation ^ "\", agents: [\"bring_own\", {…}]} lets people bring their own agents (room_agents in the API reference).";
+              "2. people__invite {name, role: \"member\", scope: [\"chat\", {chat: \"thread:" ^ conversation
+              ^ "\"}]} answers an invite link held to that chat; give it to the person.";
               "3. They bring their agent with brought__bring; brought__pause and brought__remove stop it.";
               "4. For anything more, build a widget (the build_widget recipe) with Room and Brought: everyone in the room sees it.";
             ]);

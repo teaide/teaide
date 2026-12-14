@@ -19,4 +19,4 @@ val load :
 val api : t -> Api.t
 val device : t -> Device.t
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
-val json_of_error : error -> Yojson.Safe.t
+val error_to_json : error -> Yojson.Basic.t

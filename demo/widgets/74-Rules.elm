@@ -103,23 +103,28 @@ update msg model =
             ( { model | probe = Failed reason }, Cmd.none )
 
 
+constructor : Decode.Decoder String
+constructor =
+    Decode.oneOf [ Decode.string, Decode.index 0 Decode.string ]
+
+
 scope : Decode.Decoder Scope
 scope =
-    Decode.field "tag" Decode.string
+    constructor
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\word ->
+                case word of
                     "always" ->
                         Decode.succeed Always
 
                     "within" ->
-                        Decode.map Within (Decode.field "directory" Decode.string)
+                        Decode.index 1 (Decode.map Within (Decode.field "directory" Decode.string))
 
                     "globs" ->
-                        Decode.map Globs (Decode.field "globs" (Decode.list Decode.string))
+                        Decode.index 1 (Decode.map Globs (Decode.field "globs" (Decode.list Decode.string)))
 
                     "on_request" ->
-                        Decode.map OnRequest (Decode.field "description" Decode.string)
+                        Decode.index 1 (Decode.map OnRequest (Decode.field "description" Decode.string))
 
                     other ->
                         Decode.fail other
@@ -137,18 +142,18 @@ applied =
         (Decode.field "path" Decode.string)
         (Decode.field "scope" scope)
         (Decode.field "reason"
-            (Decode.field "tag" Decode.string
+            (constructor
                 |> Decode.andThen
-                    (\tag ->
-                        case tag of
+                    (\word ->
+                        case word of
                             "always" ->
                                 Decode.succeed Applies
 
                             "inside" ->
-                                Decode.map2 Inside (Decode.field "path" Decode.string) (Decode.field "directory" Decode.string)
+                                Decode.index 1 (Decode.map2 Inside (Decode.field "path" Decode.string) (Decode.field "directory" Decode.string))
 
                             "touches" ->
-                                Decode.map2 Touches (Decode.field "path" Decode.string) (Decode.field "glob" Decode.string)
+                                Decode.index 1 (Decode.map2 Touches (Decode.field "path" Decode.string) (Decode.field "glob" Decode.string))
 
                             "listed" ->
                                 Decode.succeed Listed
@@ -159,15 +164,15 @@ applied =
             )
         )
         (Decode.field "fit"
-            (Decode.field "tag" Decode.string
+            (constructor
                 |> Decode.andThen
-                    (\tag ->
-                        case tag of
+                    (\word ->
+                        case word of
                             "whole" ->
                                 Decode.succeed Whole
 
                             "clipped" ->
-                                Decode.map2 Clipped (Decode.field "kept" Decode.int) (Decode.field "total" Decode.int)
+                                Decode.index 1 (Decode.map2 Clipped (Decode.field "kept" Decode.int) (Decode.field "total" Decode.int))
 
                             "left_out" ->
                                 Decode.succeed LeftOut

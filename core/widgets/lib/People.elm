@@ -34,6 +34,7 @@ never open for them.
 -}
 
 import Agent exposing (Task)
+import Feed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
@@ -215,7 +216,7 @@ invite order =
                                     (Decode.field "person" Decode.string)
                                     (Decode.field "name" Decode.string)
                                     (Decode.field "link" Decode.string)
-                                    (Decode.at [ "role", "tag" ] (Decode.map role Decode.string))
+                                    (Decode.field "role" (Decode.map role Feed.constructor))
                                     (Decode.field "expires" Decode.int)
                                     (Decode.oneOf [ Decode.field "scope" scoped, Decode.succeed ThisProject ])
                                 )
@@ -224,9 +225,6 @@ invite order =
                             Decode.fail kind
                     )
 
-        tag word =
-            Encode.object [ ( "tag", Encode.string word ) ]
-
         command =
             Encode.object
                 [ ( "kind", Encode.string "person.invite" )
@@ -234,7 +232,7 @@ invite order =
                   , Encode.object
                         [ ( "name", Encode.string order.name )
                         , ( "role"
-                          , tag
+                          , Encode.string
                                 (case order.role of
                                     Watch ->
                                         "guest"
@@ -253,10 +251,10 @@ invite order =
                         , ( "scope"
                           , case order.scope of
                                 ThisProject ->
-                                    tag "project"
+                                    Encode.string "project"
 
                                 ThisChat chat ->
-                                    Encode.object [ ( "tag", Encode.string "chat" ), ( "chat", Encode.string chat ) ]
+                                    Encode.list identity [ Encode.string "chat", Encode.object [ ( "chat", Encode.string chat ) ] ]
                           )
                         ]
                   )
@@ -323,14 +321,14 @@ secrets toMsg =
                     "a password or key"
 
         found =
-            Decode.field "tag" Decode.string
+            Feed.constructor
                 |> Decode.andThen
-                    (\tag ->
-                        if tag == "chat" then
-                            Decode.map InChat (Decode.field "step" Decode.string)
+                    (\word ->
+                        if word == "chat" then
+                            Decode.index 1 (Decode.map InChat (Decode.field "step" Decode.string))
 
                         else
-                            Decode.map InFile (Decode.field "path" Decode.string)
+                            Decode.index 1 (Decode.map InFile (Decode.field "path" Decode.string))
                     )
 
         listed =
@@ -347,7 +345,7 @@ secrets toMsg =
                                     at
                         }
                     )
-                    (Decode.at [ "kind", "tag" ] Decode.string)
+                    (Decode.field "kind" Feed.constructor)
                     (Decode.field "place" found)
                 )
 
@@ -388,11 +386,11 @@ role word =
 
 scoped : Decode.Decoder Scope
 scoped =
-    Decode.field "tag" Decode.string
+    Feed.constructor
         |> Decode.andThen
-            (\tag ->
-                if tag == "chat" then
-                    Decode.map ThisChat (Decode.field "chat" Decode.string)
+            (\word ->
+                if word == "chat" then
+                    Decode.index 1 (Decode.map ThisChat (Decode.field "chat" Decode.string))
 
                 else
                     Decode.succeed ThisProject

@@ -1,4 +1,5 @@
 (library
  (name assist)
  (public_name teaide.assist)
- (libraries protocol log integration lwt lwt.unix unix yojson teagent.api))
+ (libraries protocol log integration lwt lwt.unix unix yojson teagent.api jsonkit)
+ (preprocess (pps jsonkit.ppx)))

@@ -40,4 +40,4 @@ val call : t -> string -> Yojson.Safe.t -> (Yojson.Safe.t, [> `Client of error |
 val close : t -> unit Lwt.t
 
 val ended : t -> error Lwt.t
-val json_of_error : error -> Yojson.Safe.t
+val error_to_json : error -> Yojson.Basic.t

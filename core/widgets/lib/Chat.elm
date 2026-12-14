@@ -19,6 +19,7 @@ Skip that sends `skipped`. The agents keep working underneath. A view without `C
 
 -}
 
+import Feed
 import Json.Decode as Decode
 import Live
 import Widget exposing (Widget)
@@ -98,10 +99,10 @@ opened : (Maybe Subject -> msg) -> Sub msg
 opened toMsg =
     let
         text name =
-            Decode.field name Decode.string
+            Decode.index 1 (Decode.field name Decode.string)
 
         subject =
-            Decode.field "tag" Decode.string
+            Feed.constructor
                 |> Decode.andThen
                     (\kind ->
                         case kind of
@@ -111,13 +112,13 @@ opened toMsg =
                                     (text "path")
                                     (text "before")
                                     (text "after")
-                                    (Decode.at [ "standing", "tag" ] Decode.string)
+                                    (Decode.index 1 (Decode.field "standing" Feed.constructor))
 
                             "file.read" ->
                                 Decode.map3 (\checkout path line -> FileRead { checkout = checkout, path = path, line = line })
                                     (text "checkout")
                                     (text "path")
-                                    (Decode.field "line" (Decode.nullable Decode.int))
+                                    (Decode.index 1 (Decode.field "line" (Decode.nullable Decode.int)))
 
                             "changes" ->
                                 Decode.succeed Changes
@@ -126,7 +127,7 @@ opened toMsg =
                                 Decode.map (\url -> Link { url = url }) (text "url")
 
                             "command.ran" ->
-                                Decode.map2 (\command outcome -> CommandRan { command = command, outcome = outcome }) (text "command") (Decode.at [ "outcome", "tag" ] Decode.string)
+                                Decode.map2 (\command outcome -> CommandRan { command = command, outcome = outcome }) (text "command") (Decode.index 1 (Decode.field "outcome" Feed.constructor))
 
                             _ ->
                                 Decode.fail ("not a subject: " ++ kind)

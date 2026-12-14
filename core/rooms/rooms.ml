@@ -24,7 +24,7 @@ type t = {
 type calling = { caller : Protocol.steerer } [@@deriving of_json]
 
 (** A problem as the wire tells it. *)
-type refusal = { problem : Derived.Foreign.t } [@@deriving to_json]
+type refusal = { problem : Protocol.problem } [@@deriving to_json]
 type heard = Not_a_room | Taken of (unit, Protocol.problem) result Lwt.t
 
 let hops_allowed = 6
@@ -78,7 +78,7 @@ let explained (problem : Protocol.problem) =
   | Room_agent_unknown { agent } -> Printf.sprintf "room_agent_unknown: no agent called %s works in this room" agent
   | Room_not_a_builder { agent } -> Printf.sprintf "room_not_a_builder: %s does not take plan tasks here" agent
   | Room_hops_spent { hops } -> Printf.sprintf "room_hops_spent: this message passed %d agents already; answer the person instead" hops
-  | other -> Yojson.Safe.to_string (Protocol.problem_to_json other)
+  | other -> Yojson.Basic.to_string (Protocol.problem_to_json other)
 
 let said t conversation (room : Lanes.Room.t) =
   let chat = keyed conversation in
@@ -224,7 +224,7 @@ and turn t conversation key message =
                    "You work for %s in your own lane: a git worktree on the branch %s, made from the room's branch %s. Change files only here; when \
                     your turn ends TeaIDE commits what you changed as a checkpoint and merges it into %s definition by definition."
                    agent.owner.name (Lanes.Repo.lane_branch lane) room.branch room.branch;
-                 Printf.sprintf "Your roles here: %s." (String.concat ", " (List.map (fun role -> Yojson.Safe.Util.(to_string (member "tag" (Protocol.room_role_to_json role)))) (effective agent)));
+                 Printf.sprintf "Your roles here: %s." (String.concat ", " (List.map Protocol.room_role_name (effective agent)));
                  "Others in the room: "
                  ^ String.concat "; "
                      (List.filter_map (fun (other : Protocol.room_agent) -> if other.key = key then None else Some (who other)) room.agents)
@@ -499,7 +499,7 @@ let changed t conversation ~by change =
        (called t conversation (Party_person { by }) ~hops:0 call))
 
 let host t hub =
-  let refused problem = Error (refusal_to_json { problem = Foreign (Yojson.Safe.to_basic (Protocol.problem_to_json problem)) } :> Yojson.Safe.t) in
+  let refused problem = Error (refusal_to_json { problem } :> Yojson.Safe.t) in
   let serve call ~given =
     Lwt.return
       (match (Lanes.Room_call.thread call, Derived.read calling_of_json given) with

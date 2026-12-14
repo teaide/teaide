@@ -53,22 +53,25 @@ let open_ ~dir =
                      | false, true -> (
                          match Yojson.Safe.from_string text with
                          | exception Yojson.Json_error report -> Error (Set_aside_not_json { report }, None)
-                         | json -> (
-                             match Protocol.event_parsed json with
-                             | Ok event -> Ok event
-                             | Error (`Protocol fault) ->
-                                 Error
-                                   ( Set_aside_not_event { report = Yojson.Safe.to_string (Protocol.fault_to_json fault) },
-                                     Some json )))
+                         | json ->
+                             Result.map_error
+                               (fun (`Protocol fault) ->
+                                 let report = match (fault : Protocol.fault) with Unknown_kind { kind } -> "unknown kind " ^ kind | Misshapen { report } -> report in
+                                 (Protocol.Set_aside_not_event { report }, Some json))
+                               (Older.read Protocol.event_parsed ~convert:Older.event json))
                    in
                    let field json name = Option.bind json (function `Assoc fields -> List.assoc_opt name fields | _ -> None) in
                    let named json name = Option.bind (field json name) (function `String text -> Some text | _ -> None) in
                    match parsed with
-                   | Ok event when event.seq = expected ->
-                       Dynarray.add_last events event;
-                       Ok (text :: kept, strays, mended)
-                   | Ok event when event.seq >= 1 && event.seq < expected -> Ok (kept, line :: strays, mended)
-                   | Ok event -> Error (`Log (Out_of_order { line; seq = event.seq }))
+                   | Ok found when (Older.found found).Protocol.seq = expected -> (
+                       Dynarray.add_last events (Older.found found);
+                       match found with
+                       | Current _ -> Ok (text :: kept, strays, mended)
+                       | Converted { json; value = _ } -> Ok (Yojson.Safe.to_string json :: kept, strays, `Converted))
+                   | Ok found -> (
+                       match (Older.found found).seq with
+                       | seq when seq >= 1 && seq < expected -> Ok (kept, line :: strays, mended)
+                       | seq -> Error (`Log (Out_of_order { line; seq })))
                    | Error (_, json) when Option.fold ~none:false ~some:(fun seq -> seq >= 1 && seq < expected) (Option.bind (field json "seq") (function `Int seq -> Some seq | _ -> None)) ->
                        Ok (kept, line :: strays, mended)
                    | Error (reason, json) ->
@@ -83,26 +86,29 @@ let open_ ~dir =
                            ~reason text
                        in
                        Dynarray.add_last events event;
-                       Ok (Yojson.Safe.to_string (Protocol.event_to_json event) :: kept, strays, `Rewritten)))
+                       Ok (Yojson.Safe.to_string (Protocol.event_to_json event) :: kept, strays, match mended with `Converted -> `Converted | `Kept | `Rewritten -> `Rewritten)))
              (Ok ([], [], `Kept))
       in
       Result.bind loaded (fun (kept, strays, rewritten) ->
           match
             let rewrite () =
-              let fresh = path ^ ".part" in
-              Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel ->
-                  List.iter (fun line -> Out_channel.output_string channel (line ^ "\n")) (List.rev kept));
-              Sys.rename fresh path
+              let lines = String.concat "" (List.rev_map (fun line -> line ^ "\n") kept) in
+              match rewritten with
+              | `Converted -> Result.iter_error (fun (`Older report) -> raise (Sys_error report)) (Older.replace ~path ~was:text lines)
+              | `Kept | `Rewritten ->
+                  let fresh = path ^ ".part" in
+                  Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel -> Out_channel.output_string channel lines);
+                  Sys.rename fresh path
             in
             let mended =
               match (strays, rewritten) with
               | [], `Kept ->
                   if String.length complete < String.length text then Unix.truncate path (String.length complete);
                   None
-              | [], `Rewritten ->
+              | [], (`Rewritten | `Converted) ->
                   rewrite ();
                   None
-              | _ :: _, (`Kept | `Rewritten) ->
+              | _ :: _, (`Kept | `Rewritten | `Converted) ->
                   let backup = Printf.sprintf "%s.%d.bak" path (int_of_float (Unix.gettimeofday () *. 1000.)) in
                   Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_excl; Open_binary ] 0o600 backup (fun channel -> Out_channel.output_string channel text);
                   rewrite ();

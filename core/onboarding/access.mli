@@ -14,10 +14,8 @@ type state = Waiting | Granted of { by : string } | Refused of { by : string; no
 
 type request = { id : Chat.Ulid.t; person : string; capability : string; reason : string; asked : Chat.Stamp.t; state : state }
 
-(** Why a line is not an access event. *)
-type refusal = Not_object | Missing of string | Bad_id of string | Unknown_change of string
-
-type error = Unreadable of refusal | Unwritable of { path : string; report : string }
+(** A line is no access event, or a sheet could not be written. *)
+type error = Unreadable of Derived.fault | Unwritable of { path : string; report : string }
 
 val requests : event list -> request list
 val compare : event -> event -> int

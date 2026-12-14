@@ -50,4 +50,4 @@ type t = {
 val parse : lookup:(string -> string option) -> Yojson.Safe.t -> (t list, [> `Config of error ]) result
 val choice : string -> ([ `Demo | `Live | `Off ], [> `Config of error ]) result
 val chosen : name:string -> [ `Demo | `Live | `Off ] -> Yojson.Safe.t -> (Yojson.Safe.t, [> `Config of error ]) result
-val json_of_error : error -> Yojson.Safe.t
+val error_to_json : error -> Yojson.Basic.t

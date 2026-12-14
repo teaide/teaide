@@ -236,7 +236,7 @@ let () =
           in
           let map =
             Self.Catalogue.of_live
-              (logged (live.bodies @ List.map (fun (goal, _, op) -> Protocol.Goal_arranged { goal; ops = [ op ]; said = ""; before = `Null; audience = None }) arranged))
+              (logged (live.bodies @ List.map (fun (goal, _, op) -> Protocol.Goal_arranged { goal; ops = [ op ]; said = ""; before = []; audience = None }) arranged))
               { live.seen with focus }
           in
           let within = Protocol.Goal_id "r1" in
@@ -294,7 +294,7 @@ let () =
           in
           let goal = Protocol.Goal_id "g7" in
           let named =
-            mapped { bodies = widgets @ [ Goal_arranged { goal; ops = [ Place_view { view; dock = Right_dock; layout = None } ]; said = ""; before = `Null; audience = None } ]; seen = Self.Catalogue.unseen }
+            mapped { bodies = widgets @ [ Goal_arranged { goal; ops = [ Place_view { view; dock = Right_dock; layout = None } ]; said = ""; before = []; audience = None } ]; seen = Self.Catalogue.unseen }
           in
           (match Self.Summoning.read named ~within:(Some goal) "hide it" with Some (Summoned { ops = [ Hide_dock { dock = hidden; _ } ]; _ }) -> Some hidden = dock | _ -> false)
           && (match Self.Summoning.read named ~within:(Some goal) "put it on the left" with

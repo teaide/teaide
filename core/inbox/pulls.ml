@@ -23,7 +23,7 @@ let create log ~session hub = { log; session; hub; lock = Lwt_mutex.create (); r
 
 let read (t : t) ~tool arguments =
   Lwt.map
-    (Result.map_error (fun error -> `Pulls (Unreachable { tool = "github." ^ tool; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) })))
+    (Result.map_error (fun error -> `Pulls (Unreachable { tool = "github." ^ tool; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })))
     (Integration.Hub.call t.hub ~integration:"github" ~tool (`Assoc arguments))
 
 let ( let** ) = Lwt_result.bind
@@ -61,7 +61,7 @@ let refresh (t : t) =
              (fun remotes ->
                Result.bind
                  (Result.map_error
-                    (fun error -> `Pulls (Unreachable { tool = "git.git_remotes"; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                    (fun error -> `Pulls (Unreachable { tool = "git.git_remotes"; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) }))
                     remotes)
                  (fun answer ->
                    Option.to_result ~none:(`Pulls No_repository)
@@ -199,7 +199,7 @@ let rule (t : t) ~by ~name ~identity pull ruling =
                 | Token token -> Integration.Hub.call_as t.hub ~integration:"github" ~secret:("GITHUB_PERSONAL_ACCESS_TOKEN", token) ~tool:Write.tool arguments
               in
               match written with
-              | Error error -> Lwt.return_error (Protocol.Pull_unwritten { pull; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) })
+              | Error error -> Lwt.return_error (Protocol.Pull_unwritten { pull; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })
               | Ok answer ->
                   let review =
                     (match member "id" answer with `Int id -> string_of_int id | `String id -> id | _ -> Option.value ~default:"" (to_string_option (member "state" answer)))

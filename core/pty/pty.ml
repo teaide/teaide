@@ -14,7 +14,7 @@ let route hub ~path ~query =
         | Ok answer -> Ok answer
         | Error (`Client (Integration.Client.Tool_failed { error = `Assoc fields; _ })) ->
             Error (Refused (match List.assoc_opt "code" fields with Some (`String code) -> code | Some _ | None -> "tool_failed"))
-        | Error other -> Error (Unreachable (Integration.Hub.json_of_error other)))
+        | Error other -> Error (Unreachable (Integration.Hub.error_to_json other :> Yojson.Safe.t)))
       (Integration.Hub.call hub ~integration:"terminal" ~tool arguments)
   in
   let serve target socket =

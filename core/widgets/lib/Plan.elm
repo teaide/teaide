@@ -14,6 +14,7 @@ answers the task's number and its lease. Changing the plan needs the Steer right
 -}
 
 import Agent exposing (Task)
+import Feed
 import Json.Decode as Decode
 import Json.Encode as Encode
 
@@ -59,11 +60,11 @@ read : String -> Task Problem Plan
 read conversation =
     let
         claim =
-            Decode.field "tag" Decode.string
+            Feed.constructor
                 |> Decode.andThen
-                    (\tag ->
-                        if tag == "held" then
-                            Decode.map2 (\agent lease -> Held { agent = agent, lease = lease }) (Decode.field "agent" Decode.string) (Decode.field "lease" Decode.int)
+                    (\word ->
+                        if word == "held" then
+                            Decode.index 1 (Decode.map2 (\agent lease -> Held { agent = agent, lease = lease }) (Decode.field "agent" Decode.string) (Decode.field "lease" Decode.int))
 
                         else
                             Decode.succeed Open

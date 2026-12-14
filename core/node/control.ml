@@ -15,7 +15,7 @@ type envelope = { id : string; host : string option; request : request }
 type answer = { answered : string; outcome : (Yojson.Safe.t, Yojson.Safe.t) result }
 type error = Malformed of string
 
-let version = 2
+let version = 3
 let failure code fields = `Assoc (("code", `String code) :: fields)
 let code json = match json with `Assoc fields -> ( match List.assoc_opt "code" fields with Some (`String code) -> code | _ -> "failed") | _ -> "failed"
 let optional = Option.fold ~none:`Null ~some:(fun text -> `String text)

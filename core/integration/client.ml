@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type value = Plain of string | Hidden of string
 
 type endpoint =
@@ -9,17 +11,18 @@ type access = Reads | Changes
 type tool = { name : string; about : string; access : access; schema : Yojson.Safe.t; answer : Schema.t option }
 
 type error =
-  | Missing_program of string
-  | Closed
-  | Silent
-  | Unauthorized of Oauth.challenge
-  | Forbidden
-  | Status of int
-  | Malformed
-  | Server of { code : int; message : string }
-  | No_endpoint
-  | Tool_failed of { text : string; error : Yojson.Safe.t }
-  | Exited of { code : int; said : string }
+  | Missing_program of string [@name "missing_program"]
+  | Closed [@name "closed"]
+  | Silent [@name "silent"]
+  | Unauthorized of Oauth.challenge [@name "unauthorized"]
+  | Forbidden [@name "forbidden"]
+  | Status of int [@name "status"]
+  | Malformed [@name "malformed"]
+  | Server of { code : int; message : string } [@name "server"]
+  | No_endpoint [@name "no_endpoint"]
+  | Tool_failed of { text : string; error : Protocol.Json.t [@key "detail"] } [@name "tool_failed"]
+  | Exited of { code : int; said : string } [@name "exited"]
+[@@deriving to_json] [@@compact_variants]
 
 (** Answers awaited, by request id. *)
 type waiting = (int, Yojson.Safe.t Lwt.u) Hashtbl.t
@@ -31,26 +34,6 @@ type channel =
   | Stream of { stream : Http.stream; post : string; bearer : string option; waiting : waiting }
 
 type t = { channel : channel; next : int ref }
-
-let json_of_error error =
-  let tagged tag fields = `Assoc (("error", `String tag) :: fields) in
-  match error with
-  | Missing_program program -> tagged "missing_program" [ ("program", `String program) ]
-  | Closed -> tagged "closed" []
-  | Silent -> tagged "silent" []
-  | Unauthorized { metadata; scope } ->
-      tagged "unauthorized"
-        [
-          ("resource_metadata", Option.fold ~none:`Null ~some:(fun url -> `String url) metadata);
-          ("scope", Option.fold ~none:`Null ~some:(fun scope -> `String scope) scope);
-        ]
-  | Forbidden -> tagged "forbidden" []
-  | Status status -> tagged "status" [ ("status", `Int status) ]
-  | Malformed -> tagged "malformed" []
-  | Server { code; message } -> tagged "server" [ ("code", `Int code); ("message", `String message) ]
-  | No_endpoint -> tagged "no_endpoint" []
-  | Tool_failed { text; error } -> tagged "tool_failed" [ ("text", `String text); ("detail", error) ]
-  | Exited { code; said } -> tagged "exited" [ ("code", `Int code); ("said", `String said) ]
 
 let field key = function `Assoc fields -> List.assoc_opt key fields | _ -> None
 let authorization bearer = Option.fold ~none:[] ~some:(fun token -> [ "Authorization: Bearer " ^ token ]) bearer

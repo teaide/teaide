@@ -153,131 +153,155 @@
       "conversation": "01M7WM3HR0BMEDFPR4R979Z10S",
       "time": 1795183200000,
       "count": 0,
-      "author": {
-       "tag": "person",
-       "key": "01M1E34QM00H3FVA2XPV2SHMNZ:p1",
-       "name": "Maya Chen",
-       "colour": "teal"
-      },
-      "change": {
-       "tag": "placed",
-       "project": "01EZWAC69RAQW89XW0XE9DEH54",
-       "worktree": ".",
-       "branch": "master"
-      }
+      "author": [
+       "person",
+       {
+        "key": "01M1E34QM00H3FVA2XPV2SHMNZ:p1",
+        "name": "Maya Chen",
+        "colour": "teal"
+       }
+      ],
+      "change": [
+       "placed",
+       {
+        "project": "01EZWAC69RAQW89XW0XE9DEH54",
+        "worktree": ".",
+        "branch": "master"
+       }
+      ]
      },
      {
       "id": "01M7WM4F1GRXEYHGDQREQ54MG9",
       "conversation": "01M7WM3HR0BMEDFPR4R979Z10S",
       "time": 1795183230000,
       "count": 0,
-      "author": {
-       "tag": "person",
-       "key": "01M1E34QM00H3FVA2XPV2SHMNZ:p1",
-       "name": "Maya Chen",
-       "colour": "teal"
-      },
-      "change": {
-       "tag": "said",
-       "text": "Where do new routes of dream-web go first, and how should a handler read its path parameters?",
-       "context": []
-      }
+      "author": [
+       "person",
+       {
+        "key": "01M1E34QM00H3FVA2XPV2SHMNZ:p1",
+        "name": "Maya Chen",
+        "colour": "teal"
+       }
+      ],
+      "change": [
+       "said",
+       {
+        "text": "Where do new routes of dream-web go first, and how should a handler read its path parameters?",
+        "context": []
+       }
+      ]
      },
      {
       "id": "01M7WM5P3GYNFZ2VV6YGSP09KB",
       "conversation": "01M7WM3HR0BMEDFPR4R979Z10S",
       "time": 1795183270000,
       "count": 0,
-      "author": {
-       "tag": "assistant",
-       "model": "claude-opus-5-5"
-      },
-      "change": {
-       "tag": "answered",
-       "text": "New routes are tried in `example/3-router` first: `router.ml` mounts them with `Dream.router [ ... ]` (example/3-router/router.ml:4), and a handler reads a path parameter it declared, such as `:word`, with `Dream.param request \"word\"` (example/3-router/router.ml:12).\n\n`Dream.param` raises `Failure` when the route does not declare the name it reads (src/server/router.ml:257), so a handler must only read what its pattern declares, and must check the value itself: the router does not parse it.",
-       "reply_to": "01M7WM4F1GRXEYHGDQREQ54MG9",
-       "sources": [
-        {
-         "path": "example/3-router/router.ml",
-         "line": 12
-        },
-        {
-         "path": "src/server/router.ml",
-         "line": 257
-        }
-       ],
-       "tokens": 4800
-      }
+      "author": [
+       "assistant",
+       {
+        "model": "claude-opus-5-5"
+       }
+      ],
+      "change": [
+       "answered",
+       {
+        "text": "New routes are tried in `example/3-router` first: `router.ml` mounts them with `Dream.router [ ... ]` (example/3-router/router.ml:4), and a handler reads a path parameter it declared, such as `:word`, with `Dream.param request \"word\"` (example/3-router/router.ml:12).\n\n`Dream.param` raises `Failure` when the route does not declare the name it reads (src/server/router.ml:257), so a handler must only read what its pattern declares, and must check the value itself: the router does not parse it.",
+        "reply_to": "01M7WM4F1GRXEYHGDQREQ54MG9",
+        "sources": [
+         {
+          "path": "example/3-router/router.ml",
+          "line": 12
+         },
+         {
+          "path": "src/server/router.ml",
+          "line": 257
+         }
+        ],
+        "tokens": 4800
+       }
+      ]
      },
      {
       "id": "01M7WM91H0QVMRQW90X28670KN",
       "conversation": "01M7WM3HR0BMEDFPR4R979Z10S",
       "time": 1795183380000,
       "count": 0,
-      "author": {
-       "tag": "person",
-       "key": "01M3VB29M024MTQ61NJSM0SSZY:p1",
-       "name": "Ravi Patel",
-       "colour": "purple"
-      },
-      "change": {
-       "tag": "said",
-       "text": "So for a numeric id we parse it ourselves and answer 400 when it is not a number?",
-       "context": []
-      }
+      "author": [
+       "person",
+       {
+        "key": "01M3VB29M024MTQ61NJSM0SSZY:p1",
+        "name": "Ravi Patel",
+        "colour": "purple"
+       }
+      ],
+      "change": [
+       "said",
+       {
+        "text": "So for a numeric id we parse it ourselves and answer 400 when it is not a number?",
+        "context": []
+       }
+      ]
      },
      {
       "id": "01M7WMA8K05GX44JEQE1R0B1J9",
       "conversation": "01M7WM3HR0BMEDFPR4R979Z10S",
       "time": 1795183420000,
       "count": 0,
-      "author": {
-       "tag": "assistant",
-       "model": "claude-opus-5-5"
-      },
-      "change": {
-       "tag": "answered",
-       "text": "Yes. Read it with `int_of_string_opt (Dream.param request \"id\")`, and on `None` answer with `Dream.html`, passing `~status` the variant Bad_Request; a `Failure` that escapes the handler becomes a 500 and a Sentry issue (DREAM-41 is exactly that). Test both cases with `Dream.test` in an expect test.",
-       "reply_to": "01M7WM91H0QVMRQW90X28670KN",
-       "sources": [
-        {
-         "path": "example/3-router/router.ml",
-         "line": 12
-        }
-       ],
-       "tokens": 4100
-      }
+      "author": [
+       "assistant",
+       {
+        "model": "claude-opus-5-5"
+       }
+      ],
+      "change": [
+       "answered",
+       {
+        "text": "Yes. Read it with `int_of_string_opt (Dream.param request \"id\")`, and on `None` answer with `Dream.html`, passing `~status` the variant Bad_Request; a `Failure` that escapes the handler becomes a 500 and a Sentry issue (DREAM-41 is exactly that). Test both cases with `Dream.test` in an expect test.",
+        "reply_to": "01M7WM91H0QVMRQW90X28670KN",
+        "sources": [
+         {
+          "path": "example/3-router/router.ml",
+          "line": 12
+         }
+        ],
+        "tokens": 4100
+       }
+      ]
      },
      {
       "id": "01M7WMCPQ07B5GP1PXGTK2VBGD",
       "conversation": "01M7WM3HR0BMEDFPR4R979Z10S",
       "time": 1795183500000,
       "count": 0,
-      "author": {
-       "tag": "person",
-       "key": "01M1E34QM00H3FVA2XPV2SHMNZ:p1",
-       "name": "Maya Chen",
-       "colour": "teal"
-      },
-      "change": {
-       "tag": "titled",
-       "title": "Adding a route to dream-web"
-      }
+      "author": [
+       "person",
+       {
+        "key": "01M1E34QM00H3FVA2XPV2SHMNZ:p1",
+        "name": "Maya Chen",
+        "colour": "teal"
+       }
+      ],
+      "change": [
+       "titled",
+       {
+        "title": "Adding a route to dream-web"
+       }
+      ]
      },
      {
       "id": "01M7WMCQP8MK96GT01FG6CZZHE",
       "conversation": "01M7WM3HR0BMEDFPR4R979Z10S",
       "time": 1795183501000,
       "count": 0,
-      "author": {
-       "tag": "person",
-       "key": "01M1E34QM00H3FVA2XPV2SHMNZ:p1",
-       "name": "Maya Chen",
-       "colour": "teal"
-      },
-      "change": {
-       "tag": "shared"
-      }
+      "author": [
+       "person",
+       {
+        "key": "01M1E34QM00H3FVA2XPV2SHMNZ:p1",
+        "name": "Maya Chen",
+        "colour": "teal"
+       }
+      ],
+      "change": "shared"
      }
     ]
    }

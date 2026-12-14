@@ -37,7 +37,7 @@ let paired = false;
 let socket = null;
 const channel = TeaideDisplay.create({
   send: (command) => socket !== null && socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(command)),
-  deliver: (frames) => tell({ tag: "frames", frames }),
+  deliver: (frames) => tell(["frames", frames]),
 });
 TeaideDisplay.channel = channel;
 const launcher = params.get("launcher") === "1";
@@ -46,7 +46,7 @@ const app = Dartea.Main.init({
   flags: { homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), alone: params.get("alone") ?? "", pages: pocketed.matches ? "pocketed" : "whole", session, offset: String(-new Date().getTimezoneOffset()) },
 });
 const tell = (message) => app.ports.inbound.send(message);
-const attended = () => tell({ tag: "attention", state: attention() });
+const attended = () => tell(["attention", attention()]);
 document.addEventListener("visibilitychange", attended);
 window.addEventListener("focus", attended);
 window.addEventListener("blur", attended);
@@ -60,14 +60,14 @@ window.addEventListener("focus", () => {
   touched = Date.now();
   active();
 });
-pocketed.addEventListener("change", () => tell({ tag: "pages", value: pocketed.matches ? "pocketed" : "whole" }));
+pocketed.addEventListener("change", () => tell(["pages", pocketed.matches ? "pocketed" : "whole"]));
 window.addEventListener("hashchange", () => {
   if (session === "device" && !paired && location.hash.startsWith("#pair=")) unpaired({ code: offered() });
 });
 
 // What a phone that still has to pair is told: the name it suggests, whether it came over HTTPS, and the name it had
 // when it was last paired (its Revoked screen names it).
-const unpaired = (extra) => tell({ tag: "device", state: "unpaired", name: deviceName(), secure: location.protocol === "https:", was: localStorage.getItem("teaide-paired-name") ?? "", ...extra });
+const unpaired = (extra) => tell(["device", { state: "unpaired", name: deviceName(), secure: location.protocol === "https:", was: localStorage.getItem("teaide-paired-name") ?? "", ...extra }]);
 const deviceName = () => {
   const agent = navigator.userAgent;
   if (/iPhone/.test(agent)) return "iPhone";
@@ -122,11 +122,11 @@ const check = async () => {
     pushSource = found.push ?? null;
     if (window.isSecureContext && "serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => null);
     localStorage.setItem("teaide-paired-name", found.name);
-    tell({ tag: "device", state: "paired", device: found.device, name: found.name, ...(await pushState()) });
+    tell(["device", { state: "paired", device: found.device, name: found.name, ...(await pushState()) }]);
     window.dispatchEvent(new CustomEvent("teaide-device-paired", { detail: { device: found.device } }));
     open();
   } else if (found.state === "unpaired") {
-    const refused = found.problem && found.problem.tag !== "device_unpaired" ? { problem: found.problem } : {};
+    const refused = found.problem && found.problem !== "device_unpaired" ? { problem: found.problem } : {};
     unpaired({ code: pairing, ...refused });
   } else setTimeout(check, 2000);
 };
@@ -135,7 +135,7 @@ const check = async () => {
 // palette on it among the language server's symbols.
 document.addEventListener("click", (event) => {
   const span = event.target.closest?.(".wb-view code.w-md-code");
-  if (span) tell({ tag: "code-span", text: span.textContent });
+  if (span) tell(["code-span", span.textContent]);
 });
 
 // An object a view presents (Widget.presenting): the context menu is its own menu of Open, Ask about it and Start a
@@ -150,7 +150,7 @@ document.addEventListener("contextmenu", (event) => {
 });
 
 navigator.serviceWorker?.addEventListener("message", (event) => {
-  if (event.data?.type === "open" && event.data.target) tell({ tag: "notified", target: event.data.target });
+  if (event.data?.type === "open" && event.data.target) tell(["notified", event.data.target]);
 });
 
 let commandOrigin = null;
@@ -162,7 +162,7 @@ app.ports.browser.subscribe(async (order) => {
     history.replaceState(null, "", url);
   } else if (order.action === "permission" && "Notification" in window) {
     const state = await Notification.requestPermission();
-    tell({ tag: "permission", state });
+    tell(["permission", state]);
   } else if (order.action === "open" && /^https?:\/\//.test(order.url)) {
     window.open(order.url, "_blank", "noopener");
   } else if (order.action === "field") {
@@ -221,7 +221,7 @@ app.ports.browser.subscribe(async (order) => {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {
       window.focus();
-      tell({ tag: "notified", target: order.target });
+      tell(["notified", order.target]);
       shown.close?.();
     };
   } else if (order.action === "terminal") {
@@ -251,20 +251,20 @@ app.ports.browser.subscribe(async (order) => {
       check();
     } else {
       const body = answer === null ? {} : await answer.json().catch(() => ({}));
-      tell({ tag: "device", state: "refused", problem: body.problem ?? { tag: "device_unpaired" } });
+      tell(["device", { state: "refused", problem: body.problem ?? "device_unpaired" }]);
     }
   } else if (order.action === "push-on") {
     const blocker = pushBlocker();
-    if (blocker !== null) return tell({ tag: "push", state: "unsupported", reason: blocker });
-    tell({ tag: "push", state: "asking" });
+    if (blocker !== null) return tell(["push", { state: "unsupported", reason: blocker }]);
+    tell(["push", { state: "asking" }]);
     const granted = await Notification.requestPermission();
-    if (granted !== "granted") return tell({ tag: "push", state: granted === "denied" ? "blocked" : "off" });
+    if (granted !== "granted") return tell(["push", { state: granted === "denied" ? "blocked" : "off" }]);
     const key = await pushKey();
-    if (typeof key.key !== "string") return tell({ tag: "push", state: "unsupported", reason: key.reason });
+    if (typeof key.key !== "string") return tell(["push", { state: "unsupported", reason: key.reason }]);
     const registration = await navigator.serviceWorker.ready;
     const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key.key) }).catch(() => null);
-    if (made === null) tell({ tag: "push", state: "unsupported", reason: "The browser's push service did not answer; try again later." });
-    else tell({ tag: "push", state: "on", subscription: made.toJSON(), ...(key.note ? { note: key.note } : {}) });
+    if (made === null) tell(["push", { state: "unsupported", reason: "The browser's push service did not answer; try again later." }]);
+    else tell(["push", { state: "on", subscription: made.toJSON(), ...(key.note ? { note: key.note } : {}) }]);
   } else if (order.action === "feed") {
     window.dispatchEvent(new CustomEvent("teaide-feed-send", { detail: order.command }));
   } else if (order.action === "download") {
@@ -277,24 +277,24 @@ app.ports.browser.subscribe(async (order) => {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 });
-window.addEventListener("teaide-feed-reply", (event) => app.ports.inbound.send({ tag: "frame", frame: { reply: event.detail } }));
+window.addEventListener("teaide-feed-reply", (event) => tell(["frame", { reply: event.detail }]));
 const open = () => {
   socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token ?? "")}`);
   socket.onopen = async () => {
-    tell({ tag: "open" });
+    tell("open");
     channel.opened();
     active();
     if (session === "device") {
       const known = await subscription().catch(() => null);
-      if (known) tell({ tag: "push", state: "on", subscription: known.toJSON() });
+      if (known) tell(["push", { state: "on", subscription: known.toJSON() }]);
     }
   };
   socket.onmessage = (message) => {
     const frame = JSON.parse(message.data);
     if (frame.reply?.kind === "display.frame") channel.received(frame.reply.payload);
-    else tell({ tag: "frame", frame });
+    else tell(["frame", frame]);
   };
-  socket.onclose = () => tell({ tag: "closed" });
+  socket.onclose = () => tell("closed");
 };
 
 app.ports.outbound.subscribe((command) => {

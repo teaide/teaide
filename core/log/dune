@@ -1,4 +1,4 @@
 (library
  (name log)
  (public_name teaide.log)
- (libraries protocol yojson lwt unix))
+ (libraries older protocol yojson lwt unix))

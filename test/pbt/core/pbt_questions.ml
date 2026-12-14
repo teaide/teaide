@@ -97,5 +97,5 @@ let () =
                    (Log.since log before)
               || Test.fail_report "the chat got a turn or a goal began"
           | Ok (Followed _ | Interjected _ | Started _ | Changed _ | Asked _ | Elsewhere _) -> Test.fail_report "the question did not go to Ask"
-          | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem)));
+          | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem)));
     ]

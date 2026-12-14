@@ -237,6 +237,13 @@ let () =
           let events = simulated script in
           let read, damage = Chat.Sheet.read (Chat.Sheet.write (events @ List.rev events)) in
           damage = [] && written read = written (List.sort_uniq Chat.Event.compare events));
+      Test.make ~name:"an event reads the same from the form it had before 2026-12-14" ~count:(Pbt.count 300) ~print:print_run run (fun script ->
+          List.for_all
+            (fun event ->
+              let written = Chat.Event.to_json event in
+              let converted = Older.value Older.chat_event (Older.before Older.chat_event written) in
+              Yojson.Safe.equal converted written && Result.map Chat.Event.to_json (Chat.Event.of_json converted) = Ok written)
+            (simulated script));
       Test.make ~name:"git's union merge of two sheets, or a conflicted merge, reads back as the CRDT merge" ~count:(Pbt.count 60) ~print:(fun (script, _) -> print_run script)
         Gen.(pair run (list_size (int_range 0 40) (int_range 0 2)))
         (fun (script, sides) ->
@@ -316,6 +323,40 @@ let () =
                   && List.for_all
                        (fun line -> line = "" || List.for_all (fun text -> not (contains (unbroken text) plain)) (leaves (Yojson.Safe.from_string line)))
                        (String.split_on_char '\n' sheet));
+      Test.make ~name:"a secret that is also a constructor's name leaves every text of an event, or the event is refused where the constructor stands" ~count:(Pbt.count 200)
+        ~print:Print.(triple string string string)
+        Gen.(triple Pbt.utf8 (oneof_list [ "answered"; "worktree_made"; "selection"; "unanswered"; "person_stopped" ]) Pbt.utf8)
+        (fun (before, secret, after) ->
+          let reply_to = ulid 1 "bbbbbbbbbb" in
+          let turned turn : Chat.Event.t =
+            { id = ulid 1 "aaaaaaaaaa"; conversation = conversations.(0); stamp = Chat.Stamp.zero; author = person 0; change = Turn { turn; quoted = Some reply_to } }
+          in
+          let told (turn : Chat.Event.turn) =
+            match turn with
+            | Said { text; context = [ { source = Of_selection { path; _ }; _ } ] } -> Some [ text; path ]
+            | Answered { text; sources = [ { path; _ } ]; _ } -> Some [ text; path ]
+            | Acted (Action_worktree_made { branch; base; path }) -> Some [ branch; base; path ]
+            | Unanswered { fault = Ask_stopped { cause = Person_stopped }; _ } -> Some []
+            | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> None
+          in
+          let turns text : Chat.Event.turn list =
+            [
+              Said { text; context = [ { source = Of_selection { path = text; first = 1; last = 2 }; fit = Whole; bytes = 3 } ] };
+              Answered { reply_to; text; sources = [ { path = text; line = None } ]; tokens = 1 };
+              Acted (Action_worktree_made { branch = text; base = text; path = text });
+              Unanswered { reply_to; fault = Ask_stopped { cause = Person_stopped } };
+            ]
+          in
+          List.for_all2
+            (fun turn bare ->
+              match Chat.Redaction.published (Option.to_list (Chat.Redaction.secret secret)) (turned turn) with
+              | Ok { change = Turn { turn; quoted = Some quoted }; _ } ->
+                  Chat.Ulid.compare quoted reply_to = 0
+                  && Option.fold ~none:false ~some:(List.for_all (fun text -> (not (contains text secret)) && contains text "[redacted]")) (told turn)
+              | Ok _ -> Test.fail_report "the turn became another"
+              | Error (`Redaction _) -> contains (Yojson.Safe.to_string (Chat.Event.to_json (turned bare))) secret || Test.fail_report "refused")
+            (turns (before ^ secret ^ after))
+            (turns ""));
       Test.make ~name:"an event that still holds something shaped like a token is refused" ~count:(Pbt.count 200)
         Gen.(pair Pbt.utf8 (string_size ~gen:(char_range 'a' 'z') (int_range 36 40)))
         (fun (around, tail) ->

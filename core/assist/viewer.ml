@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = { mode : Protocol.command_mode; muted : Protocol.notice_kind list; seen : int }
 
 let fold ~viewer events =
@@ -21,15 +23,9 @@ let unread t notices =
     (fun (notice : Notice.t) -> notice.seq > t.seen && wanted t (Notice.kind notice.about) = Notify_on)
     notices
 
-let json t =
-  let tag json = Yojson.Safe.Util.member "tag" json in
-  `Assoc
-    [
-      ("mode", tag (Protocol.command_mode_to_json t.mode));
-      ( "notify",
-        `List
-          (List.map
-             (fun kind -> `Assoc [ ("kind", tag (Protocol.notice_kind_to_json kind)); ("choice", tag (Protocol.notify_to_json (wanted t kind))) ])
-             Notice.kinds) );
-      ("seen", `Int t.seen);
-    ]
+module Shown = struct
+  type notify = { kind : Protocol.notice_kind; choice : Protocol.notify } [@@deriving to_json]
+  type t = { mode : Protocol.command_mode; notify : notify list; seen : int } [@@deriving to_json]
+end
+
+let to_json t = Shown.to_json { mode = t.mode; notify = List.map (fun kind -> { Shown.kind; choice = wanted t kind }) Notice.kinds; seen = t.seen }

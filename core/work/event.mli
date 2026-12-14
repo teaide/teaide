@@ -45,12 +45,7 @@ type change =
 
 type t = { id : Chat.Ulid.t; subject : Chat.Ulid.t; stamp : Chat.Stamp.t; author : Chat.Author.t; change : change }
 
-type refusal =
-  | Not_object
-  | Missing of string  (** A field that is absent or of another type. *)
-  | Bad_id of { field : string; refusal : Chat.Ulid.refusal }
-  | Bad_author of Chat.Author.refusal
-  | Unknown_tag of { field : string; tag : string }
+type refusal = Misread of Derived.fault  (** A line that is no event. *)
 
 val category_of_string : string -> category
 val category_to_string : category -> string

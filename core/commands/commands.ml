@@ -367,7 +367,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
               | Protocol.Consent_answered answered when answered.consent = consent -> `Settles
               | _ -> `Other) )
       with
-      | None, _ -> problem (Command_unreadable { fault = Unknown_tag { variant = "grant"; given = grant } })
+      | None, _ -> problem (Command_unreadable { fault = Misshapen { report = Printf.sprintf "unknown grant %S" grant } })
       | Some grant, Open () -> append (Consent_answered { consent; grant; by = Some by })
       | Some _, Closed Settled -> problem (Consent_settled { consent })
       | Some _, Closed Missing -> problem (Consent_not_found { consent }))
@@ -391,7 +391,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
               | Protocol.Merge_resolved resolved when resolved.diff = diff -> `Settles
               | _ -> `Other) )
       with
-      | None, _ -> problem (Command_unreadable { fault = Unknown_tag { variant = "side"; given = side } })
+      | None, _ -> problem (Command_unreadable { fault = Misshapen { report = Printf.sprintf "unknown side %S" side } })
       | Some side, Open () -> append (Merge_resolved { diff; side })
       | Some _, Closed Settled -> problem (Conflict_settled { diff })
       | Some _, Closed Missing -> problem (Conflict_not_found { diff }))

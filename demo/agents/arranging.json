@@ -10,7 +10,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"The explorer is in the right dock now.\", \"ops\": [{\"op\": \"place\", \"view\": \"explorer\", \"dock\": \"right\"}]}",
+      "{\"say\": \"The explorer is in the right dock now.\", \"ops\": [[\"place\", {\"view\": \"explorer\", \"dock\": \"right\"}]]}",
       "```"
      ],
      "input": 1800,
@@ -24,7 +24,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"The bottom panel is hidden.\", \"ops\": [{\"op\": \"hide\", \"dock\": \"bottom\"}]}",
+      "{\"say\": \"The bottom panel is hidden.\", \"ops\": [[\"hide\", {\"dock\": \"bottom\"}]]}",
       "```"
      ],
      "input": 1800,
@@ -38,7 +38,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"Sentry issues sit beside the diff on Diff.\", \"ops\": [{\"op\": \"switch\", \"layout\": \"Diff\"}, {\"op\": \"place\", \"view\": \"widget:SentryIssues\", \"dock\": \"right\", \"layout\": \"Diff\"}]}",
+      "{\"say\": \"Sentry issues sit beside the diff on Diff.\", \"ops\": [[\"switch\", {\"layout\": \"Diff\"}], [\"place\", {\"view\": \"widget:SentryIssues\", \"dock\": \"right\", \"layout\": \"Diff\"}]]}",
       "```"
      ],
      "input": 1900,
@@ -52,7 +52,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"Review desk: the diff in the middle, the agents on the left, the tests below.\", \"ops\": [{\"op\": \"save\", \"name\": \"Review desk\", \"from\": \"Diff\"}, {\"op\": \"place\", \"view\": \"agent\", \"dock\": \"left\"}, {\"op\": \"place\", \"view\": \"test-runs\", \"dock\": \"bottom\"}]}",
+      "{\"say\": \"Review desk: the diff in the middle, the agents on the left, the tests below.\", \"ops\": [[\"save\", {\"name\": \"Review desk\", \"from\": \"Diff\"}], [\"place\", {\"view\": \"agent\", \"dock\": \"left\"}], [\"place\", {\"view\": \"test-runs\", \"dock\": \"bottom\"}]]}",
       "```"
      ],
      "input": 2000,
@@ -66,7 +66,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"Saved as Отладка.\", \"ops\": [{\"op\": \"save\", \"name\": \"Отладка\"}]}",
+      "{\"say\": \"Saved as Отладка.\", \"ops\": [[\"save\", {\"name\": \"Отладка\"}]]}",
       "```"
      ],
      "input": 1800,
@@ -80,7 +80,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"\", \"ops\": [{\"op\": \"list\"}]}",
+      "{\"say\": \"\", \"ops\": [\"list\"]}",
       "```"
      ],
      "input": 1700,
@@ -94,7 +94,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"Отладка is deleted.\", \"ops\": [{\"op\": \"delete\", \"name\": \"Отладка\"}]}",
+      "{\"say\": \"Отладка is deleted.\", \"ops\": [[\"delete\", {\"name\": \"Отладка\"}]]}",
       "```"
      ],
      "input": 1700,
@@ -108,7 +108,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"Live tiles it is.\", \"ops\": [{\"op\": \"workspace\", \"pack\": \"tiles\"}]}",
+      "{\"say\": \"Live tiles it is.\", \"ops\": [[\"workspace\", {\"pack\": \"tiles\"}]]}",
       "```"
      ],
      "input": 1700,
@@ -122,7 +122,7 @@
     {
      "reply": [
       "```json",
-      "{\"say\": \"Snake is in the left dock.\", \"ops\": [{\"op\": \"place\", \"view\": \"widget:Snake\", \"dock\": \"left\"}]}",
+      "{\"say\": \"Snake is in the left dock.\", \"ops\": [[\"place\", {\"view\": \"widget:Snake\", \"dock\": \"left\"}]]}",
       "```"
      ],
      "input": 1800,

@@ -59,7 +59,7 @@ globalThis.TeaideDisplay = (() => {
       reporting = false;
       for (const [surface, count] of mounted) {
         const sight = count > 0 ? "shown" : "hidden";
-        if ((reported.get(surface) ?? "hidden") !== sight) send({ kind: "surface.visibility", payload: { surface, visibility: { tag: sight } } });
+        if ((reported.get(surface) ?? "hidden") !== sight) send({ kind: "surface.visibility", payload: { surface, visibility: sight } });
         reported.set(surface, sight);
         if (count <= 0) mounted.delete(surface);
       }

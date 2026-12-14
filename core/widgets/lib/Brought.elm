@@ -21,6 +21,7 @@ through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules
 -}
 
 import Agent exposing (Task)
+import Feed
 import Json.Decode as Decode
 import Json.Encode as Encode
 
@@ -137,57 +138,54 @@ type Problem
 rule : String -> Room -> Task Problem ()
 rule conversation room =
     let
-        tag word fields =
-            Encode.object (( "tag", Encode.string word ) :: fields)
-
         agents =
             case room of
                 RoomAgentOnly ->
-                    tag "room_agent_only" []
+                    Encode.string "room_agent_only"
 
                 BringOwn rules ->
-                    tag "bring_own"
-                        [ ( "rules"
-                          , Encode.object
-                                [ ( "running"
-                                  , tag
-                                        (case rules.running of
-                                            AsksMe ->
-                                                "asks_me"
+                    Encode.list identity
+                        [ Encode.string "bring_own"
+                        , Encode.object
+                            [ ( "rules"
+                              , Encode.object
+                                    [ ( "running"
+                                      , Encode.string
+                                            (case rules.running of
+                                                AsksMe ->
+                                                    "asks_me"
 
-                                            AsksItsOwner ->
-                                                "asks_its_owner"
+                                                AsksItsOwner ->
+                                                    "asks_its_owner"
 
-                                            AllowedInItsLane ->
-                                                "allowed_in_lane"
-                                        )
-                                        []
-                                  )
-                                , ( "project_skills"
-                                  , tag
-                                        (case rules.projectSkills of
-                                            ProjectSkillsOn ->
-                                                "on"
+                                                AllowedInItsLane ->
+                                                    "allowed_in_lane"
+                                            )
+                                      )
+                                    , ( "project_skills"
+                                      , Encode.string
+                                            (case rules.projectSkills of
+                                                ProjectSkillsOn ->
+                                                    "on"
 
-                                            ProjectSkillsOff ->
-                                                "off"
-                                        )
-                                        []
-                                  )
-                                , ( "own_skills"
-                                  , tag
-                                        (case rules.ownSkills of
-                                            OwnSkillsAllowed ->
-                                                "allowed"
+                                                ProjectSkillsOff ->
+                                                    "off"
+                                            )
+                                      )
+                                    , ( "own_skills"
+                                      , Encode.string
+                                            (case rules.ownSkills of
+                                                OwnSkillsAllowed ->
+                                                    "allowed"
 
-                                            OwnSkillsNotHere ->
-                                                "not_here"
-                                        )
-                                        []
-                                  )
-                                , ( "cap", Maybe.withDefault Encode.null (Maybe.map Encode.int rules.cap) )
-                                ]
-                          )
+                                                OwnSkillsNotHere ->
+                                                    "not_here"
+                                            )
+                                      )
+                                    , ( "cap", Maybe.withDefault Encode.null (Maybe.map Encode.int rules.cap) )
+                                    ]
+                              )
+                            ]
                         ]
     in
     Elm.Kernel.Agent.call "brought.rule"
@@ -199,26 +197,26 @@ rule conversation room =
 offers : String -> Task Problem Offered
 offers conversation =
     let
-        tagged cases =
-            Decode.field "tag" Decode.string
+        named cases =
+            Feed.constructor
                 |> Decode.andThen (\word -> Maybe.withDefault (Decode.fail word) (Maybe.map Decode.succeed (List.head (List.filterMap (\( name, value ) -> if name == word then Just value else Nothing) cases))))
 
         runtime =
-            tagged [ ( "codex", Codex ), ( "claude_code", ClaudeCode ) ]
+            named [ ( "codex", Codex ), ( "claude_code", ClaudeCode ) ]
 
         rules =
             Decode.map4 (\running projectSkills ownSkills cap -> { running = running, projectSkills = projectSkills, ownSkills = ownSkills, cap = cap })
-                (Decode.field "running" (tagged [ ( "asks_me", AsksMe ), ( "asks_its_owner", AsksItsOwner ), ( "allowed_in_lane", AllowedInItsLane ) ]))
-                (Decode.field "project_skills" (tagged [ ( "on", ProjectSkillsOn ), ( "off", ProjectSkillsOff ) ]))
-                (Decode.field "own_skills" (tagged [ ( "allowed", OwnSkillsAllowed ), ( "not_here", OwnSkillsNotHere ) ]))
+                (Decode.field "running" (named [ ( "asks_me", AsksMe ), ( "asks_its_owner", AsksItsOwner ), ( "allowed_in_lane", AllowedInItsLane ) ]))
+                (Decode.field "project_skills" (named [ ( "on", ProjectSkillsOn ), ( "off", ProjectSkillsOff ) ]))
+                (Decode.field "own_skills" (named [ ( "allowed", OwnSkillsAllowed ), ( "not_here", OwnSkillsNotHere ) ]))
                 (Decode.oneOf [ Decode.field "cap" (Decode.nullable Decode.int), Decode.succeed Nothing ])
 
         room =
-            Decode.field "tag" Decode.string
+            Feed.constructor
                 |> Decode.andThen
                     (\word ->
                         if word == "bring_own" then
-                            Decode.map BringOwn (Decode.field "rules" rules)
+                            Decode.index 1 (Decode.map BringOwn (Decode.field "rules" rules))
 
                         else
                             Decode.succeed RoomAgentOnly
@@ -261,10 +259,6 @@ offers conversation =
 
 bring : String -> Runtime -> Terms -> Task Problem ()
 bring conversation runtime terms =
-    let
-        tag word =
-            Encode.object [ ( "tag", Encode.string word ) ]
-    in
     Elm.Kernel.Agent.call "brought.bring"
         (Encode.object
             [ ( "kind", Encode.string "room.bring" )
@@ -272,7 +266,7 @@ bring conversation runtime terms =
               , Encode.object
                     [ ( "conversation", Encode.string conversation )
                     , ( "runtime"
-                      , tag
+                      , Encode.string
                             (case runtime of
                                 Codex ->
                                     "codex"
@@ -284,7 +278,7 @@ bring conversation runtime terms =
                     , ( "terms"
                       , Encode.object
                             [ ( "sight"
-                              , tag
+                              , Encode.string
                                     (case terms.sight of
                                         ThisChat ->
                                             "this_chat"
@@ -294,7 +288,7 @@ bring conversation runtime terms =
                                     )
                               )
                             , ( "requests"
-                              , tag
+                              , Encode.string
                                     (case terms.requests of
                                         AskMe ->
                                             "ask_me"
@@ -307,7 +301,7 @@ bring conversation runtime terms =
                                     )
                               )
                             , ( "skills"
-                              , tag
+                              , Encode.string
                                     (case terms.skills of
                                         UsedNotShown ->
                                             "used_not_shown"
@@ -340,18 +334,14 @@ pause conversation agent state =
                     [ ( "conversation", Encode.string conversation )
                     , ( "agent", Encode.string agent )
                     , ( "state"
-                      , Encode.object
-                            [ ( "tag"
-                              , Encode.string
-                                    (case state of
-                                        Working ->
-                                            "working"
+                      , Encode.string
+                            (case state of
+                                Working ->
+                                    "working"
 
-                                        Paused ->
-                                            "paused"
-                                    )
-                              )
-                            ]
+                                Paused ->
+                                    "paused"
+                            )
                       )
                     ]
               )
@@ -403,7 +393,7 @@ ask conversation agent text =
             , ( "payload"
               , Encode.object
                     [ ( "text", Encode.string text )
-                    , ( "session", Encode.object [ ( "tag", Encode.string "thread" ), ( "conversation", Encode.string conversation ) ] )
+                    , ( "session", Encode.list identity [ Encode.string "thread", Encode.object [ ( "conversation", Encode.string conversation ) ] ] )
                     , ( "addressed", Encode.string agent )
                     ]
               )
@@ -424,21 +414,17 @@ answer conversation agent ask given =
                     , ( "agent", Encode.string agent )
                     , ( "ask", Encode.int ask )
                     , ( "answer"
-                      , Encode.object
-                            [ ( "tag"
-                              , Encode.string
-                                    (case given of
-                                        Yes ->
-                                            "yes"
+                      , Encode.string
+                            (case given of
+                                Yes ->
+                                    "yes"
 
-                                        No ->
-                                            "no"
+                                No ->
+                                    "no"
 
-                                        Always ->
-                                            "always"
-                                    )
-                              )
-                            ]
+                                Always ->
+                                    "always"
+                            )
                       )
                     ]
               )

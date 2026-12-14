@@ -563,7 +563,7 @@ let host hub ~project ~room =
   let threading { thread; project; host } ~given:_ =
     let asked = `Assoc [ ("thread", `String (Derived.Words.said thread)) ] in
     beyond ~project ~host ~integration:"agents" ~tool:"thread" asked ~here:(fun () ->
-        Lwt.map (Result.map_error Integration.Hub.json_of_error) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked))
+        Lwt.map (Result.map_error (fun error -> (Integration.Hub.error_to_json error :> Yojson.Safe.t))) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked))
   in
   let connecting { target; accept_new; remote_home } ~given:_ =
     match (Target.parse (Derived.Words.said target), Option.map Remote_home.parse (Derived.Words.spoken remote_home)) with

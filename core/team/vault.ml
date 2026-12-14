@@ -12,7 +12,7 @@ let find t account =
   match t with
   | Keychain ->
       Lwt.map
-        (Result.map_error (fun (`Keychain error) -> `Vault (Unavailable (Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))))
+        (Result.map_error (fun (`Keychain error) -> `Vault (Unavailable (Yojson.Basic.to_string (Integration.Keychain.error_to_json error)))))
         (Integration.Keychain.find ("team:" ^ account))
   | Folder folder -> (
       match In_channel.with_open_bin (file folder account) In_channel.input_all with
@@ -23,7 +23,7 @@ let store t account secret =
   match t with
   | Keychain ->
       Lwt.map
-        (Result.map_error (fun (`Keychain error) -> `Vault (Unavailable (Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))))
+        (Result.map_error (fun (`Keychain error) -> `Vault (Unavailable (Yojson.Basic.to_string (Integration.Keychain.error_to_json error)))))
         (Integration.Keychain.store ("team:" ^ account) secret)
   | Folder folder -> (
       let rec made dir =

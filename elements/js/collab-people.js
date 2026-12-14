@@ -44,15 +44,14 @@ export const notes = (host) => {
   const root = host.attachShadow({ mode: "open" });
   let button = null;
   let target = null;
+  const named = ([kind, about]) => (kind === "widget" ? about.widget : about.node);
   const matches = (thread) =>
-    target !== null &&
-    thread.target.tag === target.tag &&
-    (target.tag === "widget" ? thread.target.widget === target.widget : thread.target.node === target.node);
+    target !== null && thread.target[0] === target[0] && named(thread.target) === named(target);
   const opened = () => {
     if (target === null) return;
     openThreads({
       label: "Comments",
-      heading: target.tag === "widget" ? target.widget : target.node,
+      heading: named(target),
       matches,
       compose: { label: "New comment", send: (text) => comment(target, text) },
     });

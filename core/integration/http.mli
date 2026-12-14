@@ -20,4 +20,4 @@ val stream : headers:string list -> string -> (string -> unit) -> stream
 val finished : stream -> (response, [> `Http of error ]) result Lwt.t
 val stop : stream -> unit
 val form : (string * string) list -> string
-val json_of_error : error -> Yojson.Safe.t
+val error_to_json : error -> Yojson.Basic.t

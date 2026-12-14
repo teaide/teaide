@@ -16,7 +16,9 @@ let refresh t =
             t.seen <- Files.add name (st_mtime, st_size) t.seen;
             match In_channel.with_open_bin path In_channel.input_all with
             | exception Sys_error _ -> []
-            | text -> Ledger.unknown t.ledger (fst (Sheet.read ~of_json:Event.of_json text))))
+            | text ->
+                let today = Option.value ~default:text (Older.lines Event.of_json ~convert:(fun json -> Older.value Older.work_event json) text) in
+                Ledger.unknown t.ledger (fst (Sheet.read ~of_json:Event.of_json today))))
       (List.sort compare names)
   in
   t.ledger <- List.fold_left (fun ledger event -> Ledger.add event ledger) t.ledger fresh;

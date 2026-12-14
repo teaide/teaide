@@ -68,10 +68,10 @@ command kind chat fields =
         session =
             case chat of
                 Goal goal ->
-                    Encode.object [ ( "tag", Encode.string "goal" ), ( "goal", Encode.string goal ) ]
+                    Encode.list identity [ Encode.string "goal", Encode.object [ ( "goal", Encode.string goal ) ] ]
 
                 Thread conversation ->
-                    Encode.object [ ( "tag", Encode.string "thread" ), ( "conversation", Encode.string conversation ) ]
+                    Encode.list identity [ Encode.string "thread", Encode.object [ ( "conversation", Encode.string conversation ) ] ]
     in
     Encode.object [ ( "kind", Encode.string kind ), ( "payload", Encode.object (( "session", session ) :: fields) ) ]
 

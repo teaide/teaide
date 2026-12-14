@@ -158,7 +158,7 @@ let resolve ~project ~hub ~recall log items =
     | Ok { tool = { access = Reads; _ }; _ } ->
         Lwt.map
           (Result.map_error (fun error ->
-               `Context (Refused { index; integration; tool; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) })))
+               `Context (Refused { index; integration; tool; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })))
           (Integration.Hub.call hub ~integration ~tool arguments)
   in
   let strings key json = match Yojson.Safe.Util.member key json with `List lines -> List.filter_map Yojson.Safe.Util.to_string_option lines | _ -> [] in
@@ -263,22 +263,27 @@ let prompt resolved =
         (("<context>"
          :: List.map
               (fun { item; text; fit } ->
-                let tagged =
-                  match Protocol.context_source_to_json (source item) with
-                  | `Assoc fields ->
-                      List.filter_map
-                        (fun (key, value) ->
-                          match (key, value) with
-                          | "tag", `String kind -> Some ("kind", kind)
-                          | _, `String text -> Some (key, text)
-                          | _, `Int n -> Some (key, string_of_int n)
-                          | _ -> None)
-                        fields
-                  | _ -> []
+                let kind, fields =
+                  let lines first last = [ ("first", string_of_int first); ("last", string_of_int last) ] in
+                  match item with
+                  | File { path } -> ("file", [ ("path", path) ])
+                  | Lines { path; first; last } -> ("lines", ("path", path) :: lines first last)
+                  | Selection { path; first; last; _ } -> ("selection", ("path", path) :: lines first last)
+                  | Symbol { name; path; line } -> ("symbol", [ ("name", name); ("path", path); ("line", string_of_int line) ])
+                  | Terminal { terminal } -> ("terminal", [ ("terminal", terminal) ])
+                  | Output { terminal; _ } -> ("output", [ ("terminal", terminal) ])
+                  | Commit { hash } -> ("commit", [ ("hash", hash) ])
+                  | Diff { path } -> ("diff", [ ("path", path) ])
+                  | Problem { path; line; message } -> ("problem", [ ("path", path); ("line", string_of_int line); ("message", message) ])
+                  | Url { url } -> ("url", [ ("url", url) ])
+                  | Tool { integration; tool; _ } -> ("result", [ ("integration", integration); ("tool", tool) ])
+                  | Goal { goal = Goal_id goal } -> ("goal", [ ("goal", goal) ])
+                  | Conversation { conversation = Conversation_id conversation } -> ("conversation", [ ("conversation", conversation) ])
+                  | Attachment { file; name; media } -> ("attachment", [ ("file", file); ("name", name); ("media", media) ])
                 in
                 let clipped = match fit with Protocol.Clipped { kept; total } -> [ ("clipped", Printf.sprintf "%d of %d bytes" kept total) ] | Whole | Left_out -> [] in
                 Printf.sprintf "<item %s>\n%s\n</item>"
-                  (String.concat " " (List.map (fun (key, value) -> Printf.sprintf "%s=\"%s\"" key (quoted value)) (tagged @ clipped)))
+                  (String.concat " " (List.map (fun (key, value) -> Printf.sprintf "%s=\"%s\"" key (quoted value)) ((("kind", kind) :: fields) @ clipped)))
                   text)
               shown)
         @ [ "</context>" ])

@@ -1,9 +1,7 @@
-type error = Unclosed of int | Unexpected of int | Unknown_alias of string
+open Jsonkit.Primitives
 
-let json_of_error = function
-  | Unclosed line -> `Assoc [ ("error", `String "unclosed"); ("line", `Int line) ]
-  | Unexpected line -> `Assoc [ ("error", `String "unexpected"); ("line", `Int line) ]
-  | Unknown_alias name -> `Assoc [ ("error", `String "unknown_alias"); ("alias", `String name) ]
+type error = Unclosed of int [@name "unclosed"] | Unexpected of int [@name "unexpected"] | Unknown_alias of string [@name "unknown_alias"]
+[@@deriving to_json] [@@compact_variants]
 
 let parse text =
   let exception Stopped of error in

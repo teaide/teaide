@@ -15,6 +15,9 @@ module Id : sig
   val fresh : unit -> t
 
   val equal : t -> t -> bool
+  val to_json : t -> Yojson.Basic.t
+  val of_json : Yojson.Basic.t -> t
+  val t_jsonschema : Yojson.Basic.t
 end
 
 (** Where a turn left a session: the runtime, the session, and the runtime's mark of the turn's last answer (Claude
@@ -38,7 +41,6 @@ val forked : parent:place -> Id.t -> (Id.t, [> `Native_session of refusal ]) res
 (** A fresh id for a fork TeaIDE names itself (Claude Code's [--fork-session --session-id]): never the parent's. *)
 val fresh_fork : parent:place -> Id.t
 
-val runtime_to_string : runtime -> string
-val runtime_of_string : string -> runtime option
-val place_to_json : place -> (string * Yojson.Safe.t) list
-val place_of_json : (string * Yojson.Safe.t) list -> place option
+val runtime_to_json : runtime -> Yojson.Basic.t
+val runtime_of_json : Yojson.Basic.t -> runtime
+val runtime_jsonschema : Yojson.Basic.t

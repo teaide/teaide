@@ -29,3 +29,11 @@ let of_string text =
 let to_string t = t
 let time t = String.fold_left (fun value c -> (value lsl 5) lor String.index alphabet c) 0 (String.sub t 0 10)
 let compare = String.compare
+let to_json t = `String t
+
+let of_json json =
+  match json with
+  | `String text -> Result.fold ~ok:Fun.id ~error:(fun (`Ulid _) -> Jsonkit.of_json_error ~json "expected a ULID") (of_string text)
+  | _ -> Jsonkit.of_json_error ~json "expected a ULID"
+
+let t_jsonschema = `Assoc [ ("type", `String "string"); ("format", `String "ulid") ]

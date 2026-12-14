@@ -86,19 +86,21 @@ let () =
       expect "reply survives JSON" (Ok reply)
         (match Protocol.inbound_to_json (Replied reply) with
         | `Assoc [ ("reply", json) ] -> Protocol.reply_parsed json
-        | json -> Error (`Protocol (Protocol.Mismatch { expected = "reply"; got = Yojson.Safe.to_string json }))))
+        | json -> Error (`Protocol (Protocol.Misshapen { report = Yojson.Safe.to_string json }))))
     [
       Protocol.Problem { problem = File_too_large { path = "big.bin"; size = 3_000_000 } };
-      Problem { problem = Command_unreadable { fault = Unknown_tag { variant = "author"; given = "robot" } } };
+      Problem { problem = Command_unreadable { fault = Unknown_kind { kind = "agent.danced" } } };
       Problem { problem = Widget_build_failed { widget = Widget_id "Board"; attempts = 3; failure = Compile_failed { report = "TYPE MISMATCH" } } };
       Problem { problem = Model_not_configured { setup = Key_missing { variable = "ANTHROPIC_API_KEY" } } };
       Problem { problem = Router_not_connected };
       Info { info = Widget_created { widget = Widget_id "Board" } };
       Tool_refused { call = "c1"; problem = Integration_unavailable { integration = "jira" } };
     ];
-  expect "a payload of the wrong shape is a typed mismatch"
-    (Error (`Protocol (Protocol.Mismatch { expected = "int"; got = "\"x\"" })))
-    (Protocol.command_parsed (`Assoc [ ("kind", `String "log.since"); ("payload", `Assoc [ ("seq", `String "x") ]) ]));
+  check "a payload of the wrong shape is refused in words that name the message"
+    (match Protocol.command_parsed (`Assoc [ ("kind", `String "log.since"); ("payload", `Assoc [ ("seq", `String "x") ]) ]) with
+    | Error (`Protocol (Misshapen { report = "log.since: expected int but got string: \"x\"" })) -> Ok ()
+    | Error (`Protocol (Misshapen { report })) -> Error report
+    | Error (`Protocol (Unknown_kind _)) | Ok _ -> Error "taken otherwise");
   expect "unknown kind is refused"
     (Error (`Protocol (Protocol.Unknown_kind { kind = "agent.danced" })))
     (Protocol.event_parsed

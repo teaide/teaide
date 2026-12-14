@@ -75,7 +75,8 @@ let import json =
           let target key : Event.target = if exported key then Native (subject ~site key) else Foreign (origin key) in
           let stamp time count = Option.get (Chat.Stamp.make ~time:(max 0 time) ~count) in
           let event ~subject:about ~seed ~time ~count ?(author = importer) change : Event.t =
-            { id = derived ~time (seed ^ "/" ^ Yojson.Safe.to_string (Event.to_json { id = about; subject = about; stamp = stamp 0 0; author; change }));
+            let written = Event.to_json { id = about; subject = about; stamp = stamp 0 0; author; change } in
+            { id = derived ~time (seed ^ "/" ^ Yojson.Safe.to_string (Older.before Older.work_event written));
               subject = about; stamp = stamp time count; author; change }
           in
           let relation name : Event.relation =

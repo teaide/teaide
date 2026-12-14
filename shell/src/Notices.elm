@@ -30,7 +30,7 @@ type Detail
     = Said String
     | Called { integration : String, tool : String }
     | Files (List String)
-    | Tagged String
+    | Named String
 
 
 {-| A notice as the core sent it; `said` names the real asker of a consent and its call, as the card at the control says it.
@@ -164,13 +164,24 @@ decodeFeed : Decode.Decoder (List Notice)
 decodeFeed =
     let
         detail =
-            Decode.oneOf
-                [ Decode.map Said Decode.string
-                , Decode.map2 (\integration tool -> Called { integration = integration, tool = tool }) (Decode.field "integration" Decode.string) (Decode.field "tool" Decode.string)
-                , Decode.map Files (Decode.list Decode.string)
-                , Decode.map Tagged (Decode.field "tag" Decode.string)
-                , Decode.succeed (Tagged "")
-                ]
+            Protocol.constructorDecoder
+                |> Decode.andThen
+                    (\constructor ->
+                        Decode.index 1
+                            (case constructor of
+                                "said" ->
+                                    Decode.map Said Decode.string
+
+                                "called" ->
+                                    Decode.map2 (\integration tool -> Called { integration = integration, tool = tool }) (Decode.field "integration" Decode.string) (Decode.field "tool" Decode.string)
+
+                                "files" ->
+                                    Decode.map Files (Decode.list Decode.string)
+
+                                _ ->
+                                    Decode.map Named Protocol.constructorDecoder
+                            )
+                    )
     in
     Decode.field "notifications"
         (Decode.list
@@ -351,8 +362,8 @@ body notice =
                 Files files ->
                     "In " ++ String.join ", " files
 
-                Tagged tag ->
-                    String.replace "_" " " tag
+                Named word ->
+                    String.replace "_" " " word
     in
     case ( notice.kind, notice.agent, notice.goal ) of
         ( AboutGoalEnd, _, Just goal ) ->

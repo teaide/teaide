@@ -1,49 +1,26 @@
-let rec ty : Schema.ty -> string = function
+(** The interface names the types alone; the structure also says how each is written. *)
+type side = Interface | Structure
+
+let rec ty side : Schema.ty -> string = function
   | String -> "string"
   | Int -> "int"
   | Float -> "float"
-  | Option inner -> ty inner ^ " option"
-  | List inner -> ty inner ^ " list"
+  | Option inner -> ty side inner ^ " option"
+  | List inner -> ty side inner ^ " list"
   | Id id -> Names.ocaml_id id
   | Record name | Variant name -> name
-  | Json -> "Yojson.Safe.t"
+  | Json -> ( match side with Interface -> "Yojson.Safe.t" | Structure -> "Json.t")
 
-let rec encoder : Schema.ty -> string = function
-  | String -> "(fun value -> `String value)"
-  | Int -> "(fun value -> `Int value)"
-  | Float -> "(fun value -> `Float value)"
-  | Option inner -> Printf.sprintf "(Option.fold ~none:`Null ~some:%s)" (encoder inner)
-  | List inner -> Printf.sprintf "(fun values -> `List (List.map %s values))" (encoder inner)
-  | Id id -> Printf.sprintf "(fun (%s value) -> `String value)" (Names.ocaml_id_constructor id)
-  | Record name | Variant name -> name ^ "_to_json"
-  | Json -> "standard"
-
-let rec decoder : Schema.ty -> string = function
-  | String -> "string"
-  | Int -> "int"
-  | Float -> "float"
-  | Option inner -> Printf.sprintf "(option %s)" (decoder inner)
-  | List inner -> Printf.sprintf "(list %s)" (decoder inner)
-  | Record name | Variant name -> name ^ "_parsed"
-  | Json -> "(fun json -> Ok json)"
-  | Id id ->
-      Printf.sprintf "(fun json -> Result.map (fun value -> %s value) (string json))"
-        (Names.ocaml_id_constructor id)
-
-let fields_type (fields : Schema.field list) =
-  String.concat "; " (List.map (fun (field : Schema.field) -> field.name ^ " : " ^ ty field.ty) fields)
-
-let constructor (message : Schema.message) =
-  match message.fields with
-  | [] -> Printf.sprintf "  | %s" (Names.ocaml_constructor message.kind)
-  | fields -> Printf.sprintf "  | %s of { %s }" (Names.ocaml_constructor message.kind) (fields_type fields)
-
-let case_constructor (case : Schema.case) = String.capitalize_ascii case.constructor
-
-let rec refers : Schema.ty -> bool = function
-  | Record _ | Variant _ -> true
-  | Option inner | List inner -> refers inner
-  | String | Int | Float | Id _ | Json -> false
+let record_type side (fields : Schema.field list) =
+  Printf.sprintf "{ %s }"
+    (String.concat "; "
+       (List.map
+          (fun (field : Schema.field) ->
+            Printf.sprintf "%s : %s%s" field.name (ty side field.ty)
+              (match (side, field.ty) with
+              | Structure, Option _ -> " [@option]"
+              | Interface, _ | Structure, (String | Int | Float | List _ | Id _ | Record _ | Variant _ | Json) -> ""))
+          fields))
 
 (** A record or a variant of the schema, emitted once every type it names is. *)
 type declared = Declared_record of Schema.record | Declared_variant of Schema.variant
@@ -76,73 +53,77 @@ let ordered (schema : Schema.t) =
   in
   emit [] (List.map (fun record -> Declared_record record) schema.records @ List.map (fun variant -> Declared_variant variant) schema.variants)
 
-let types (schema : Schema.t) =
+let types (schema : Schema.t) side =
+  let cases derivers name constructors =
+    let written (constructor, carried, tag) =
+      Printf.sprintf "  | %s%s%s" constructor
+        (Option.fold ~none:"" ~some:(fun carried -> " of " ^ carried) carried)
+        (match side with Interface -> "" | Structure -> Printf.sprintf " [@name %S]" tag)
+    in
+    Printf.sprintf "\ntype %s =\n%s%s" name
+      (String.concat "\n" (List.map written constructors))
+      (match side with Interface -> "" | Structure -> Printf.sprintf "\n[@@deriving %s] [@@compact_variants]" derivers)
+  in
+  let messages name given =
+    cases "json" name
+      (List.map
+         (fun (message : Schema.message) ->
+           ( Names.ocaml_constructor message.kind,
+             (match message.fields with [] -> None | fields -> Some (record_type side fields)),
+             message.kind ))
+         given)
+  in
+  let id kind =
+    let name = Names.ocaml_id kind and constructor = Names.ocaml_id_constructor kind in
+    Printf.sprintf "type %s = %s of string [@@unboxed]" name constructor
+    ^
+    match side with
+    | Interface -> ""
+    | Structure ->
+        Printf.sprintf
+          "\nlet %s_to_json (%s id) = string_to_json id\nlet %s_of_json json = %s (string_of_json json)\nlet %s_jsonschema = `Assoc [ (\"type\", `String \"string\"); (\"description\", `String \"The id of a %s.\") ]\n"
+          name constructor name constructor name kind
+  in
+  let declared = function
+    | Declared_record record ->
+        Printf.sprintf "\ntype %s = %s%s" record.name (record_type side record.fields)
+          (match side with Interface -> "" | Structure -> " [@@deriving json, jsonschema]")
+    | Declared_variant variant ->
+        cases "json, jsonschema" variant.name
+          (List.map
+             (fun (case : Schema.case) ->
+               ( String.capitalize_ascii case.constructor,
+                 (match case.carries with
+                 | Bare -> None
+                 | Value carried -> Some (ty side carried)
+                 | Fields (first, rest) -> Some (record_type side (first :: rest))),
+                 case.tag ))
+             variant.cases)
+  in
   String.concat "\n"
-    (List.map
-       (fun id ->
-         Printf.sprintf "type %s = %s of string [@@unboxed]" (Names.ocaml_id id)
-           (Names.ocaml_id_constructor id))
-       schema.ids
-    @ List.map
-        (function
-          | Declared_record record -> Printf.sprintf "\ntype %s = { %s }" record.name (fields_type record.fields)
-          | Declared_variant variant ->
-          Printf.sprintf "\ntype %s = %s" variant.name
-            (String.concat " | "
-               (List.map
-                  (fun (case : Schema.case) ->
-                    match case.carries with
-                    | Bare -> case_constructor case
-                    | Value carried -> case_constructor case ^ " of " ^ ty carried
-                    | Fields (first, rest) ->
-                        Printf.sprintf "%s of { %s }" (case_constructor case) (fields_type (first :: rest)))
-                  variant.cases)))
-        (ordered schema)
+    (List.map id schema.ids
+    @ List.map declared (ordered schema)
     @ [
-        "";
-        "type body =";
-        String.concat "\n" (List.map constructor schema.events);
-        "";
-        "type event = { seq : int; ts : float; session : session_id; body : body }";
-        "";
-        "type command =";
-        String.concat "\n" (List.map constructor (List.map Schema.message_of_command schema.commands));
-        "";
-        "type reply =";
-        String.concat "\n" (List.map constructor schema.replies);
-        "";
-        "(** A frame from the core: a logged event, or a reply to one client that is not logged. *)";
-        "type inbound = Logged of event | Replied of reply";
-        "";
+        messages "body" schema.events;
+        "\ntype event = { seq : int; ts : float; session : session_id; body : body }";
+        messages "command" (List.map Schema.message_of_command schema.commands);
+        messages "reply" schema.replies;
+        "\n(** A frame from the core: a logged event, or a reply to one client that is not logged. *)";
+        "type inbound = Logged of event | Replied of reply\n";
       ])
 
-(** Whether a type of the schema carries JSON of any shape, which only [Yojson.Safe] holds without loss. *)
-type carrying = Plain | Any_json
+let signature (schema : Schema.t) =
+  {|(** Any JSON, as a field passes it on: a number JSON cannot write becomes [null]. *)
+module Json : sig
+  type t = Yojson.Safe.t
 
-let carrying (schema : Schema.t) name =
-  let rec carried : Schema.ty -> carrying = function
-    | Json -> Any_json
-    | String | Int | Float | Id _ -> Plain
-    | Option inner | List inner -> carried inner
-    | Record name | Variant name -> named name
-  and fields given = if List.exists (fun (field : Schema.field) -> carried field.ty = Any_json) given then Any_json else Plain
-  and named name =
-    match List.find_opt (fun (record : Schema.record) -> record.name = name) schema.records with
-    | Some record -> fields record.fields
-    | None ->
-        Option.fold ~none:Plain
-          ~some:(fun (variant : Schema.variant) ->
-            fields
-              (List.concat_map
-                 (fun (case : Schema.case) ->
-                   match case.carries with Bare -> [] | Value ty -> [ { Schema.name = "value"; ty } ] | Fields (first, rest) -> first :: rest)
-                 variant.cases))
-          (List.find_opt (fun (variant : Schema.variant) -> variant.name = name) schema.variants)
-  in
-  named name
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
+end
 
-let signature schema =
-  types schema
+|}
+  ^ types schema Interface
   ^ {|
 val event_to_json : event -> Yojson.Safe.t
 val event_parsed : Yojson.Safe.t -> (event, [> `Protocol of fault ]) result
@@ -151,199 +132,133 @@ val command_parsed : Yojson.Safe.t -> (command, [> `Protocol of fault ]) result
 val inbound_to_json : inbound -> Yojson.Safe.t
 val reply_parsed : Yojson.Safe.t -> (reply, [> `Protocol of fault ]) result
 
-(** Each type's [_parsed] answers a [result]; its [_to_json] and [_of_json] are what [[@@deriving json]] calls for a
-    field of that type, so [_of_json] raises [Jsonkit.Of_json_error]. *)
+(** The JSON Schema of every command's payload, by the command's kind. *)
+val command_payloads : (string * Yojson.Basic.t) list
+
+(** Each type's [_parsed] answers a [result]; its [_to_json], [_of_json] and [_jsonschema] are what [[@@deriving json,
+    jsonschema]] calls for a field of that type, so [_of_json] raises [Jsonkit.Of_json_error]. A variant's [_name] is the
+    word its constructor is written with. *)
 
 |}
   ^ String.concat ""
       (List.map
-         (fun name ->
-           Printf.sprintf "val %s_to_json : %s -> %s\nval %s_parsed : Yojson.Safe.t -> (%s, [> `Protocol of fault ]) result\nval %s_of_json : Yojson.Basic.t -> %s\n" name name
-             (match carrying schema name with
-             | Any_json -> "Yojson.Safe.t"
-             | Plain -> "([> `Null | `Int of int | `Float of float | `String of string | `List of 'json list | `Assoc of (string * 'json) list ] as 'json)")
-             name name name name)
-         (List.map (fun (variant : Schema.variant) -> variant.name) schema.Schema.variants
-         @ List.map (fun (record : Schema.record) -> record.name) schema.records))
+         (fun kind ->
+           let name = Names.ocaml_id kind in
+           Printf.sprintf "val %s_to_json : %s -> Yojson.Basic.t\nval %s_of_json : Yojson.Basic.t -> %s\nval %s_jsonschema : Yojson.Basic.t\n" name name
+             name name name)
+         schema.ids
+      @ List.map
+          (fun name ->
+            Printf.sprintf
+              "val %s_to_json : %s -> Yojson.Basic.t\nval %s_parsed : Yojson.Safe.t -> (%s, [> `Protocol of fault ]) result\nval %s_of_json : Yojson.Basic.t -> %s\nval %s_jsonschema : Yojson.Basic.t\n"
+              name name name name name name name)
+          (List.map (fun (variant : Schema.variant) -> variant.name) schema.variants
+          @ List.map (fun (record : Schema.record) -> record.name) schema.records)
+      @ List.map (fun (variant : Schema.variant) -> Printf.sprintf "val %s_name : %s -> string\n" variant.name variant.name) schema.variants)
 
-let to_json name (messages : Schema.message list) =
-  Printf.sprintf "let %s = function\n%s\n" name
-    (String.concat "\n"
-       (List.map
-          (fun (message : Schema.message) ->
-            Printf.sprintf "  | %s%s ->\n      (%S, `Assoc [ %s ])"
-              (Names.ocaml_constructor message.kind)
-              (match message.fields with
-              | [] -> ""
-              | fields -> Printf.sprintf " { %s }" (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) fields)))
-              message.kind
-              (String.concat "; "
-                 (List.map
-                    (fun (field : Schema.field) ->
-                      Printf.sprintf "(%S, %s %s)" field.name (encoder field.ty) field.name)
-                    message.fields)))
-          messages))
-
-let bound (fields : Schema.field list) build =
-  List.fold_right
-    (fun (field : Schema.field) inner ->
-      Printf.sprintf "Result.bind (%s (field %S fields)) (fun %s ->\n      %s)" (decoder field.ty)
-        field.name field.name inner)
-    fields build
-
-let of_json name (messages : Schema.message list) =
-  let case (message : Schema.message) =
-    match message.fields with
-    | [] -> Printf.sprintf "  | %S, `Assoc _ ->\n      Ok %s" message.kind (Names.ocaml_constructor message.kind)
-    | fields ->
-        Printf.sprintf "  | %S, `Assoc fields ->\n      %s" message.kind
-          (bound fields
-             (Printf.sprintf "Ok (%s { %s })"
-                (Names.ocaml_constructor message.kind)
-                (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) fields))))
+let structure (schema : Schema.t) =
+  let shape name (messages : Schema.message list) =
+    let bare, carrying = List.partition (fun (message : Schema.message) -> List.is_empty message.fields) messages in
+    let kinds shape = function
+      | [] -> ""
+      | messages ->
+          Printf.sprintf "  | %s -> Some %s\n" (String.concat " | " (List.map (fun (message : Schema.message) -> Printf.sprintf "%S" message.kind) messages)) shape
+    in
+    Printf.sprintf "let %s_shape = function\n%s%s  | _ -> None\n" name (kinds "Bare" bare) (kinds "Carrying" carrying)
   in
-  Printf.sprintf
-    "let %s kind payload =\n  match (kind, payload) with\n%s\n  | kind, json when List.mem kind [ %s ] -> mismatch kind json\n  | kind, _ -> Error (`Protocol (Unknown_kind { kind }))\n"
-    name
-    (String.concat "\n" (List.map case messages))
-    (String.concat "; " (List.map (fun (message : Schema.message) -> Printf.sprintf "%S" message.kind) messages))
-
-let derived name = Printf.sprintf "\nlet %s_of_json (json : Yojson.Basic.t) = derived %S (%s_parsed (json :> Yojson.Safe.t))\n" name name name
-
-let record_codecs (record : Schema.record) =
-  let names = String.concat "; " (List.map (fun (field : Schema.field) -> field.name) record.fields) in
-  Printf.sprintf
-    "let %s_to_json ({ %s } : %s) =\n  `Assoc [ %s ]\n\nlet %s_parsed = function\n  | `Assoc fields ->\n      %s\n  | json -> mismatch %S json\n%s"
-    record.name names record.name
-    (String.concat "; "
-       (List.map
-          (fun (field : Schema.field) -> Printf.sprintf "(%S, %s %s)" field.name (encoder field.ty) field.name)
-          record.fields))
-    record.name
-    (bound record.fields (Printf.sprintf "Ok ({ %s } : %s)" names record.name))
-    record.name (derived record.name)
-
-let variant_codecs (variant : Schema.variant) =
-  let encoded (case : Schema.case) =
-    match case.carries with
-    | Bare -> Printf.sprintf "  | %s -> `Assoc [ (\"tag\", `String %S) ]" (case_constructor case) case.tag
-    | Value carried ->
-        Printf.sprintf "  | %s value -> `Assoc [ (\"tag\", `String %S); (\"value\", %s value) ]" (case_constructor case)
-          case.tag (encoder carried)
-    | Fields (first, rest) ->
-        let fields = first :: rest in
-        if List.exists (fun (field : Schema.field) -> field.name = "tag") fields then
-          failwith (variant.name ^ "." ^ case.tag ^ ": a field cannot be named tag");
-        Printf.sprintf "  | %s { %s } -> `Assoc [ (\"tag\", `String %S); %s ]" (case_constructor case)
-          (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) fields))
-          case.tag
-          (String.concat "; "
-             (List.map
-                (fun (field : Schema.field) -> Printf.sprintf "(%S, %s %s)" field.name (encoder field.ty) field.name)
-                fields))
-  in
-  let decoded (case : Schema.case) =
-    match case.carries with
-    | Bare -> Printf.sprintf "        | %S -> Ok %s" case.tag (case_constructor case)
-    | Value carried ->
-        Printf.sprintf "        | %S -> Result.map (fun value -> %s value) (%s (field \"value\" fields))" case.tag
-          (case_constructor case) (decoder carried)
-    | Fields (first, rest) ->
-        let fields = first :: rest in
-        Printf.sprintf "        | %S ->\n            %s" case.tag
-          (bound fields
-             (Printf.sprintf "Ok (%s { %s })" (case_constructor case)
-                (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) fields))))
-  in
-  Printf.sprintf
-    "let %s_to_json = function\n%s\n\nlet %s_parsed = function\n  | `Assoc fields ->\n      Result.bind (string (field \"tag\" fields)) (function\n%s\n        | given -> Error (`Protocol (Unknown_tag { variant = %S; given })))\n  | json -> mismatch %S json\n%s"
-    variant.name
-    (String.concat "\n" (List.map encoded variant.cases))
-    variant.name
-    (String.concat "\n" (List.map decoded variant.cases))
-    variant.name variant.name (derived variant.name)
-
-let structure schema =
+  let commands = List.map (fun (command : Schema.command) -> (String.lowercase_ascii (Names.ocaml_constructor command.kind), command)) schema.commands in
   String.concat "\n"
     [
-      types schema;
-      {|let field name fields = Option.value ~default:`Null (List.assoc_opt name fields)
+      {|open Jsonkit.Primitives
 
-let mismatch expected json = Error (`Protocol (Mismatch { expected; got = Yojson.Safe.to_string json }))
+module Json = struct
+  type t = Yojson.Safe.t
 
-let string = function `String value -> Ok value | json -> mismatch "string" json
-let int = function `Int value -> Ok value | json -> mismatch "int" json
+  let of_json json = (json : Yojson.Basic.t :> t)
 
-let float = function
-  | `Float value -> Ok value
-  | `Int value -> Ok (Float.of_int value)
-  | json -> mismatch "float" json
+  let rec to_json : t -> Yojson.Basic.t = function
+    | `Float number when not (Float.is_finite number) -> `Null
+    | `Intlit digits -> `Float (float_of_string digits)
+    | `List items -> `List (List.map to_json items)
+    | `Assoc members -> `Assoc (List.map (fun (key, value) -> (key, to_json value)) members)
+    | (`Null | `Bool _ | `Int _ | `Float _ | `String _) as plain -> plain
 
-let rec standard : Yojson.Safe.t -> Yojson.Safe.t = function
-  | `Float number when not (Float.is_finite number) -> `Null
-  | `List items -> `List (List.map standard items)
-  | `Assoc members -> `Assoc (List.map (fun (key, value) -> (key, standard value)) members)
-  | (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _) as json -> json
-
-let derived expected = function Ok value -> value | Error (`Protocol _) -> Jsonkit.of_json_msg_error ("expected " ^ expected)
-
-let option decode = function `Null -> Ok None | json -> Result.map Option.some (decode json)
-
-let list decode = function
-  | `List items ->
-      List.fold_right
-        (fun item rest -> Result.bind (decode item) (fun value -> Result.map (List.cons value) rest))
-        items (Ok [])
-  | json -> mismatch "list" json
+  let t_jsonschema = `Assoc [ ("description", `String "Any JSON.") ]
+end
 |};
-      String.concat "\n" (List.map (function Declared_record record -> record_codecs record | Declared_variant variant -> variant_codecs variant) (ordered schema));
-      to_json "body_to_json" schema.events;
-      to_json "command_body_to_json" (List.map Schema.message_of_command schema.commands);
-      to_json "reply_to_json" schema.replies;
-      of_json "body_of_json" schema.events;
-      of_json "command_of_json_by_kind" (List.map Schema.message_of_command schema.commands);
-      of_json "reply_of_json_by_kind" schema.replies;
-      {|let event_to_json { seq; ts; session = Session_id session; body } =
-  let kind, payload = body_to_json body in
-  `Assoc
-    [
-      ("seq", `Int seq);
-      ("ts", `Float ts);
-      ("session", `String session);
-      ("kind", `String kind);
-      ("payload", payload);
-    ]
+      types schema Structure;
+      "(** The payload of each command as a record, for its schema alone. *)\nmodule Payload = struct\n  [@@@warning \"-unused-field\"]\n";
+      String.concat "\n"
+        (List.filter_map
+           (fun (name, (command : Schema.command)) ->
+             match command.fields with
+             | [] -> None
+             | fields -> Some (Printf.sprintf "  type %s = %s [@@deriving jsonschema]" name (record_type Structure fields)))
+           commands);
+      "end\n";
+      Printf.sprintf "let command_payloads =\n  [\n%s\n  ]\n"
+        (String.concat "\n"
+           (List.map
+              (fun (name, (command : Schema.command)) ->
+                Printf.sprintf "    (%S, %s);" command.kind
+                  (match command.fields with
+                  | [] -> {|`Assoc [ ("type", `String "object"); ("properties", `Assoc []) ]|}
+                  | _ :: _ -> Printf.sprintf "Payload.%s_jsonschema" name))
+              commands));
+      "(** Whether a message of a kind carries a payload. *)\ntype shape = Bare | Carrying\n";
+      shape "body" schema.events;
+      shape "command" (List.map Schema.message_of_command schema.commands);
+      shape "reply" schema.replies;
+      {|type logged = { seq : int; ts : float; session : session_id; kind : string; payload : Jsonkit.t } [@@deriving json]
+type message = { kind : string; payload : Jsonkit.t } [@@deriving json]
+type frame = { event : logged option; [@option] [@drop_default] reply : message option [@option] [@drop_default] } [@@deriving to_json]
 
-let event_parsed = function
-  | `Assoc fields ->
-      Result.bind (int (field "seq" fields)) (fun seq ->
-          Result.bind (float (field "ts" fields)) (fun ts ->
-              Result.bind (string (field "session" fields)) (fun session ->
-                  Result.bind (string (field "kind" fields)) (fun kind ->
-                      Result.map
-                        (fun body -> { seq; ts; session = Session_id session; body })
-                        (body_of_json kind (field "payload" fields))))))
-  | json -> mismatch "event" json
+(** A message as its type is written: the kind as the constructor, the payload as what it carries. *)
+type routed = Routed of Jsonkit.unknown_variant_case [@catch_all] [@@deriving json] [@@compact_variants]
 
-let command_to_json command =
-  let kind, payload = command_body_to_json command in
-  `Assoc [ ("kind", `String kind); ("payload", payload) ]
+let message_of json =
+  let (Routed { tag; payload }) = routed_of_json json in
+  { kind = tag; payload = (match payload with Some [ fields ] -> fields | Some _ | None -> `Assoc []) }
 
-let command_parsed = function
-  | `Assoc fields ->
-      Result.bind (string (field "kind" fields)) (fun kind ->
-          command_of_json_by_kind kind (field "payload" fields))
-  | json -> mismatch "command" json
+let read ~about of_json json =
+  match of_json json with
+  | value -> Ok value
+  | exception Jsonkit.Of_json_error (Json_error report | Unexpected_variant report) -> Error (`Protocol (Misshapen { report = about ^ report }))
 
-let reply_parsed = function
-  | `Assoc fields ->
-      Result.bind (string (field "kind" fields)) (fun kind -> reply_of_json_by_kind kind (field "payload" fields))
-  | json -> mismatch "reply" json
+let routed of_json shape { kind; payload } =
+  let given carried = read ~about:(kind ^ ": ") of_json (routed_to_json (Routed { tag = kind; payload = carried })) in
+  match (shape kind, payload) with
+  | None, _ -> Error (`Protocol (Unknown_kind { kind }))
+  | Some Bare, `Assoc _ -> given None
+  | Some Carrying, `Assoc _ -> given (Some [ payload ])
+  | Some (Bare | Carrying), _ -> Error (`Protocol (Misshapen { report = kind ^ ": the payload is not an object" }))
 
-let inbound_to_json = function
-  | Logged event -> `Assoc [ ("event", event_to_json event) ]
-  | Replied reply ->
-      let kind, payload = reply_to_json reply in
-      `Assoc [ ("reply", `Assoc [ ("kind", `String kind); ("payload", payload) ]) ]
+let logged { seq; ts; session; body } =
+  let { kind; payload } = message_of (body_to_json body) in
+  { seq; ts; session; kind; payload }
+
+let event_to_json event = Json.of_json (logged_to_json (logged event))
+
+let event_parsed json =
+  Result.bind (read ~about:"event: " logged_of_json (Json.to_json json)) (fun ({ seq; ts; session; kind; payload } : logged) ->
+      Result.map (fun body -> { seq; ts; session; body }) (routed body_of_json body_shape { kind; payload }))
+
+let command_to_json command = Json.of_json (message_to_json (message_of (command_to_json command)))
+let command_parsed json = Result.bind (read ~about:"command: " message_of_json (Json.to_json json)) (routed command_of_json command_shape)
+let reply_parsed json = Result.bind (read ~about:"reply: " message_of_json (Json.to_json json)) (routed reply_of_json reply_shape)
+
+let inbound_to_json inbound =
+  Json.of_json
+    (frame_to_json
+       (match inbound with
+       | Logged event -> { event = Some (logged event); reply = None }
+       | Replied reply -> { event = None; reply = Some (message_of (reply_to_json reply)) }))
 |};
+      String.concat ""
+        (List.map
+           (fun declared ->
+             let name = match declared with Declared_record record -> record.name | Declared_variant variant -> variant.name in
+             Printf.sprintf "let %s_parsed json = read ~about:\"%s: \" %s_of_json (Json.to_json json)\n" name name name)
+           (ordered schema)
+        @ List.map (fun (variant : Schema.variant) -> Printf.sprintf "let %s_name value = (message_of (%s_to_json value)).kind\n" variant.name variant.name) schema.variants);
     ]

@@ -416,30 +416,30 @@ let () =
                   Seen.read seen ~host ~hub ~machines ~store ~sheets:(Layout.Store.sheets layouts { person = (Collab.Relay.owner collab).id; device = "agents"; form = Desktop_form }));
             };
           Result.iter_error
-            (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
+            (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Basic.to_string (Protocol.problem_to_json problem)))
             (Converse.migrate converse ~asker:owner);
           Result.iter_error
             (fun (`Hub problem) ->
-              prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+              prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Roster.host log ~session ~project:root_dir ~skills agents converse ~owner ~members hub);
           Result.iter_error
             (fun (`Hub problem) ->
-              prerr_endline ("teaide: the design integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+              prerr_endline ("teaide: the design integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Studio.host studio hub);
           Result.iter_error
             (fun (`Hub problem) ->
-              prerr_endline ("teaide: the code integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+              prerr_endline ("teaide: the code integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Agents.host agents);
           Result.iter_error
-            (fun (`Hub problem) -> prerr_endline ("teaide: the room integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (fun (`Hub problem) -> prerr_endline ("teaide: the room integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Rooms.host rooms hub);
           Result.iter_error
             (fun (`Hub problem) ->
-              prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+              prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Node.Served.host hub ~project:root_dir ~room);
           Result.iter_error
             (fun (`Hub problem) ->
-              prerr_endline ("teaide: the web integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+              prerr_endline ("teaide: the web integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Web.host hub (Web.backend ()));
           let browser =
             Browse.Page.create
@@ -450,25 +450,25 @@ let () =
           in
           Result.iter_error
             (fun (`Hub problem) ->
-              prerr_endline ("teaide: the browser integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+              prerr_endline ("teaide: the browser integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Browse.Tools.host hub browser);
           Result.iter_error
             (fun (`Hub problem) ->
-              prerr_endline ("teaide: the machines integrations did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+              prerr_endline ("teaide: the machines integrations did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Machines.Registry.host machines hub);
           Result.iter_error
             (fun (`Hub problem) ->
-              prerr_endline ("teaide: the layout integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+              prerr_endline ("teaide: the layout integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Layout.Store.host layouts ~owner:(Collab.Relay.owner collab).id hub);
           Result.iter_error
-            (fun (`Hub problem) -> prerr_endline ("teaide: the os integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (fun (`Hub problem) -> prerr_endline ("teaide: the os integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Widgets.Proposals.host host log ~session hub);
           Result.iter_error
-            (fun (`Hub problem) -> prerr_endline ("teaide: the apps integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (fun (`Hub problem) -> prerr_endline ("teaide: the apps integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Widgets.Scaffold.host hub ~within:(Filename.concat config "widgets") ~author:(Team.Handle.to_string (Team.Door.owner door).profile.handle)
                ~checked:(fun folder -> Widgets.Host.checked host ~folder));
           Result.iter_error
-            (fun (`Hub problem) -> prerr_endline ("teaide: the store integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (fun (`Hub problem) -> prerr_endline ("teaide: the store integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Store.Service.host store hub);
           let onboarding =
             match Onboarding.Host.start log ~session ~config ~owner hub with
@@ -478,7 +478,7 @@ let () =
                 prerr_endline ("teaide: the profile is not read, so onboarding is off: " ^ report);
                 None
             | Error (`Hub problem) ->
-                prerr_endline ("teaide: the work and onboarding integrations did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem)));
+                prerr_endline ("teaide: the work and onboarding integrations did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem)));
                 None
           in
           let answer ~by access verdict ~note =
@@ -486,7 +486,7 @@ let () =
           in
           let pulls = Inbox.Pulls.create log ~session hub in
           Result.iter_error
-            (fun (`Hub problem) -> prerr_endline ("teaide: the queue integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (fun (`Hub problem) -> prerr_endline ("teaide: the queue integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Inbox.Pulls.host pulls);
           let settle proposal verdict =
             let settled = match verdict with `Accept -> Layers.Proposal.accept log ~session ~within:[ config; List.fold_left Filename.concat root_dir [ ".teaide"; "workspace" ] ] proposal | `Decline -> Layers.Proposal.decline log ~session proposal in
@@ -726,7 +726,7 @@ let () =
                     (Converse.unstarted converse session held
                        (match problem with
                        | Model_not_configured _ -> "There is no model to answer with here yet. Choose one with the model chip, then send it again."
-                       | other -> Yojson.Safe.to_string (Protocol.problem_to_json other)))
+                       | other -> Yojson.Basic.to_string (Protocol.problem_to_json other)))
                     (fun () -> reply refused)
               | answered -> reply answered)
           in
@@ -942,7 +942,7 @@ let () =
                           | Ok (key, Instead_of_keychain { path; reason }) ->
                               Ok { Listener.key; note = Some (Printf.sprintf "The push key is kept in %s (only you can read it), because %s." path reason) }
                           | Error (`Keys (Push.Keys.Unreadable reason | Unwritable reason)) -> Error ("The push key: " ^ reason)
-                          | Error (`Keychain error) -> Error ("The Keychain: " ^ Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))
+                          | Error (`Keychain error) -> Error ("The Keychain: " ^ Yojson.Basic.to_string (Integration.Keychain.error_to_json error)))
                         (Outbox.key outbox));
                   subscribe =
                     (fun ~device json ->
@@ -1046,13 +1046,13 @@ let () =
                       (fun ~integration ~variable value ->
                         Lwt.map
                           (Result.map_error (fun error ->
-                               Protocol.Secret_refused { integration; variable; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                               Protocol.Secret_refused { integration; variable; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) }))
                           (Integration.Hub.keep_secret hub ~integration ~variable value));
                     use =
                       (fun ~integration side ->
                         Lwt.map
                           (Result.map_error (fun error ->
-                               Protocol.Integration_unchanged { integration; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                               Protocol.Integration_unchanged { integration; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) }))
                           (Integration.Hub.choose hub ~integration side));
                   })
                (fun started ->
@@ -1072,7 +1072,7 @@ let () =
                      let person = Team.Door.owner door in
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
                      Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~work:(fun working ->
-                         Lwt.map (Result.map_error (fun problem -> Yojson.Safe.to_string (Protocol.problem_to_json problem))) (Converse.worked converse ~by working));
+                         Lwt.map (Result.map_error (fun problem -> Yojson.Basic.to_string (Protocol.problem_to_json problem))) (Converse.worked converse ~by working));
                      Converse.watch converse ~owner ~arrived:(released ~by ~reply:(fun _ -> Lwt.return_unit)));
                  Lwt.async (fun () -> Seen.watch seen hub);
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;

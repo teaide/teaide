@@ -62,11 +62,11 @@ let () =
   in
   let outcome =
     match Agents.ask agents ~where:Core_folder ~thread:None ~recalled:"" ~context:[] question with
-    | Error problem -> Error ("not asked: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem))
+    | Error problem -> Error ("not asked: " ^ Yojson.Basic.to_string (Protocol.problem_to_json problem))
     | Ok (_, answered) -> (
         match Lwt_main.run (Lwt.pick [ Lwt.map Option.some answered; Lwt.map (fun () -> None) (Lwt_unix.sleep 90.) ]) with
         | None -> Error "still working after 90 seconds"
-        | Some (Error fault) -> Error ("unanswered: " ^ Yojson.Safe.to_string (Protocol.question_fault_to_json fault))
+        | Some (Error fault) -> Error ("unanswered: " ^ Yojson.Basic.to_string (Protocol.question_fault_to_json fault))
         | Some (Ok { answer = said; _ }) when String.trim said = answer -> Ok ()
         | Some (Ok { answer = said; _ }) -> Error ("answered " ^ said))
   in

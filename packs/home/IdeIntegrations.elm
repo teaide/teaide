@@ -162,6 +162,11 @@ update msg model =
             ( { model | category = picked }, Cmd.none )
 
 
+constructor : Decode.Decoder String
+constructor =
+    Decode.oneOf [ Decode.string, Decode.index 0 Decode.string ]
+
+
 catalog : Decode.Value -> Catalog
 catalog value =
     let
@@ -185,10 +190,10 @@ catalog value =
             Decode.map2 (|>) (Decode.field name decoder)
 
         link =
-            Decode.field "tag" Decode.string
+            constructor
                 |> Decode.andThen
-                    (\tag ->
-                        case tag of
+                    (\name ->
+                        case name of
                             "starting" ->
                                 Decode.succeed Starting
 
@@ -196,22 +201,24 @@ catalog value =
                                 Decode.succeed Ready
 
                             "needs_secrets" ->
-                                Decode.map NeedsSecrets (Decode.field "variables" (Decode.list Decode.string))
+                                Decode.index 1 (Decode.map NeedsSecrets (Decode.field "variables" (Decode.list Decode.string)))
 
                             "needs_auth" ->
-                                Decode.map NeedsAuth (Decode.field "url" Decode.string)
+                                Decode.index 1 (Decode.map NeedsAuth (Decode.field "url" Decode.string))
 
                             "authorizing" ->
-                                Decode.map Authorizing (Decode.field "url" Decode.string)
+                                Decode.index 1 (Decode.map Authorizing (Decode.field "url" Decode.string))
 
                             "failed" ->
-                                Decode.map Broken (Decode.field "error" Decode.value)
+                                Decode.index 1 (Decode.map Broken (Decode.field "error" Decode.value))
 
                             "restarting" ->
-                                Decode.map3 (\error tries retryIn -> Restarting { error = error, tries = tries, retryIn = retryIn })
-                                    (Decode.field "error" Decode.value)
-                                    (Decode.field "tries" Decode.int)
-                                    (Decode.field "retry_in" Decode.float)
+                                Decode.index 1
+                                    (Decode.map3 (\error tries retryIn -> Restarting { error = error, tries = tries, retryIn = retryIn })
+                                        (Decode.field "error" Decode.value)
+                                        (Decode.field "tries" Decode.int)
+                                        (Decode.field "retry_in" Decode.float)
+                                    )
 
                             "off" ->
                                 Decode.succeed Disabled
@@ -300,13 +307,13 @@ view model =
 
         problem error =
             let
-                text key =
-                    Decode.decodeValue (Decode.field key Decode.string) error
+                kind =
+                    Decode.decodeValue (Decode.index 1 constructor) error
 
-                number key =
-                    Decode.decodeValue (Decode.field key Decode.int) error
+                carried decoder =
+                    Decode.decodeValue (Decode.index 1 (Decode.index 1 decoder)) error
             in
-            case ( text "error", number "code", text "said" ) of
+            case ( kind, carried (Decode.field "code" Decode.int), carried (Decode.field "said" Decode.string) ) of
                 ( Ok "exited", Ok code, Ok "" ) ->
                     "Its server exited with code " ++ String.fromInt code ++ " and said nothing."
 
@@ -314,7 +321,7 @@ view model =
                     "Its server exited with code " ++ String.fromInt code ++ ": " ++ said
 
                 ( Ok "missing_program", _, _ ) ->
-                    "Its program is not installed: " ++ Result.withDefault "" (text "program")
+                    "Its program is not installed: " ++ Result.withDefault "" (carried Decode.string)
 
                 ( Ok "closed", _, _ ) ->
                     "Its server closed the connection."
@@ -323,7 +330,7 @@ view model =
                     "Its server did not answer within 30 seconds."
 
                 _ ->
-                    Result.withDefault "" (text "in") ++ ": " ++ Result.withDefault "" (text "error") ++ " " ++ Encode.encode 0 error
+                    Result.withDefault "" (Decode.decodeValue constructor error) ++ ": " ++ Result.withDefault "" kind ++ " " ++ Encode.encode 0 error
 
         secrets integration variables =
             List.map

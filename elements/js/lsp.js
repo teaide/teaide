@@ -186,8 +186,8 @@ export const assist = (editor, host, documents) => {
   const passing = new Set(["server_timeout", "server_unready", "server_stopped", "silent"]);
   const code = (problem) => {
     try {
-      const report = JSON.parse(problem?.report ?? "null");
-      return report?.code ?? report?.error ?? null;
+      const report = JSON.parse(problem[1].report);
+      return Array.isArray(report) ? [report[1]].flat()[0] : (report.code ?? null);
     } catch {
       return null;
     }

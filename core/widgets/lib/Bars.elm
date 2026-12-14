@@ -7,6 +7,7 @@ app out of the bar on every device and `Bars.InBar` puts it back. `Bars.placed` 
 -}
 
 import Agent exposing (Task)
+import Feed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Live
@@ -22,7 +23,7 @@ type Place
 place : String -> Place -> Task String ()
 place app standing =
     let
-        tag =
+        place_ =
             case standing of
                 InBar ->
                     "in_bar"
@@ -33,7 +34,7 @@ place app standing =
     Elm.Kernel.Agent.call "bars.place"
         (Encode.object
             [ ( "kind", Encode.string "bar.place" )
-            , ( "payload", Encode.object [ ( "app", Encode.string app ), ( "standing", Encode.object [ ( "tag", Encode.string tag ) ] ) ] )
+            , ( "payload", Encode.object [ ( "app", Encode.string app ), ( "standing", Encode.string place_ ) ] )
             ]
         )
         |> Agent.map (\_ -> ())
@@ -43,10 +44,10 @@ placed : (List { app : String, place : Place } -> msg) -> Sub msg
 placed toMsg =
     let
         standing =
-            Decode.at [ "payload", "standing", "tag" ] Decode.string
+            Decode.at [ "payload", "standing" ] Feed.constructor
                 |> Decode.andThen
-                    (\tag ->
-                        case tag of
+                    (\word ->
+                        case word of
                             "in_bar" ->
                                 Decode.succeed InBar
 
@@ -54,7 +55,7 @@ placed toMsg =
                                 Decode.succeed OutOfBar
 
                             _ ->
-                                Decode.fail ("not a place: " ++ tag)
+                                Decode.fail ("not a place: " ++ word)
                     )
 
         step =

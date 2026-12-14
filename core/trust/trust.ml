@@ -129,24 +129,24 @@ let runs project =
         | (Some _ | None), _ ->
             let managed =
               match member "profiles" json with
-              | `List profiles -> List.filter_map (fun profile -> text "tag" profile) profiles
+              | `List profiles ->
+                  List.filter_map
+                    (fun profile -> Result.to_option (Protocol.configured_model_parsed (Older.value (Variant "configured_model") profile)))
+                    profiles
               | _ -> []
             in
             let codex =
-              if text "provider" json = Some "codex" || List.mem "codex_model" managed then Some "Codex CLI for model calls, with read-only sandboxing" else None
+              if text "provider" json = Some "codex" || List.exists (function Protocol.Codex_model _ -> true | _ -> false) managed then Some "Codex CLI for model calls, with read-only sandboxing" else None
             in
             let claude =
-              if text "provider" json = Some "claude" || List.mem "claude_model" managed then Some "Claude Code for model calls, isolated from the project" else None
+              if text "provider" json = Some "claude" || List.exists (function Protocol.Claude_model _ -> true | _ -> false) managed then Some "Claude Code for model calls, isolated from the project" else None
             in
             let endpoint =
               Option.map
                 (fun base_url -> "the OpenAI-compatible endpoint " ^ base_url ^ " for model calls, sent the project's text")
                 (match text "provider" json with
                 | Some "openai" -> text "base_url" json
-                | Some _ | None ->
-                    List.find_map
-                      (fun profile -> match text "tag" profile with Some "openai_model" -> text "base_url" profile | Some _ | None -> None)
-                      (match member "profiles" json with `List profiles -> profiles | _ -> []))
+                | Some _ | None -> List.find_map (function Protocol.Openai_model { base_url; _ } -> Some base_url | _ -> None) managed)
             in
             match List.filter_map Fun.id [ codex; claude; endpoint ] with [] -> None | programs -> Some (String.concat "; " programs))
   in

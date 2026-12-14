@@ -261,21 +261,12 @@ let written hub ~project ~layer ~names order =
             (named name plan.fallback))
         (Integration.Hub.tool hub ~integration ~tool)
 
-let replied result =
-  Result.fold
-    ~ok:(fun widget -> Protocol.Info { info = Widget_created { widget } })
-    ~error:(fun error ->
-      Protocol.Problem
-        {
-          problem =
-            (match error with
-            | `Blueprint (Name_invalid name) -> Widget_name_invalid { name }
-            | `Blueprint (Name_reserved name) -> Widget_name_reserved { name }
-            | `Blueprint (Exists widget) -> Widget_exists { widget }
-            | `Blueprint (Unwritable widget) -> Widget_unwritable { widget }
-            | `Blueprint (No_source source) -> Source_unknown { source }
-            | `Hub (Integration.Hub.No_integration integration) -> Integration_unknown { integration }
-            | `Hub (Integration.Hub.Not_connected integration) -> Integration_unavailable { integration }
-            | `Hub (Integration.Hub.No_tool { integration; tool }) -> Tool_unknown { integration; tool });
-        })
-    result
+let problem : _ -> Protocol.problem = function
+  | `Blueprint (Name_invalid name) -> Widget_name_invalid { name }
+  | `Blueprint (Name_reserved name) -> Widget_name_reserved { name }
+  | `Blueprint (Exists widget) -> Widget_exists { widget }
+  | `Blueprint (Unwritable widget) -> Widget_unwritable { widget }
+  | `Blueprint (No_source source) -> Source_unknown { source }
+  | `Hub (Integration.Hub.No_integration integration) -> Integration_unknown { integration }
+  | `Hub (Integration.Hub.Not_connected integration) -> Integration_unavailable { integration }
+  | `Hub (Integration.Hub.No_tool { integration; tool }) -> Tool_unknown { integration; tool }

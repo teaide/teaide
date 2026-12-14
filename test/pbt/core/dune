@@ -1,5 +1,3 @@
-(copy_files# ../../../protocol/schema/schema.ml)
-
 (tests
  (names pbt_protocol pbt_mcp pbt_log pbt_egress pbt_course pbt_plan pbt_summon pbt_meter pbt_widget_calls pbt_withheld pbt_manifest pbt_canvas pbt_journal pbt_notes pbt_clock pbt_aim pbt_questions pbt_contained pbt_shell_reach pbt_shell_grant pbt_project_command pbt_listing)
- (libraries mcp_api team machines pbt protocol log staging consent agents widgets toolchain skills studio integration lwt unix yojson qcheck-core plan route layout self teagent.handler teagent.os teagent.value teagent.device teagent.api servers model teagent.job teagent.server teagent.llm teagent.tools teagent.lang teagent.interp teagent.live teagent.canvas dartea display lwt.unix teagent.scheme shell_reach shell_grant project_command trust capability web))
+ (libraries older protocol_schema mcp_api team machines pbt protocol log staging consent agents widgets toolchain skills studio integration lwt unix yojson qcheck-core plan route layout self teagent.handler teagent.os teagent.value teagent.device teagent.api servers model teagent.job teagent.server teagent.llm teagent.tools teagent.lang teagent.interp teagent.live teagent.canvas dartea display lwt.unix teagent.scheme shell_reach shell_grant project_command trust capability web))

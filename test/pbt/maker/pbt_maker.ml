@@ -461,7 +461,7 @@ let () =
             | Maker.Ended (Ok (Made { checked = Left findings; _ })) -> List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Must_fix && finding.check = Behaviour) findings
             | Ended (Ok (Made { checked = Clean | Unchecked _; _ })) -> []
             | Ended (Ok (Needs what)) -> Test.fail_reportf "it asked for %s" what
-            | Ended (Error problem) -> Test.fail_reportf "the making failed: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
+            | Ended (Error problem) -> Test.fail_reportf "the making failed: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem))
             | Stopped | Cut _ -> Test.fail_report "the making was cut"
           in
           match (played `Unkeyed, played `Keyed) with

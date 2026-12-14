@@ -171,7 +171,7 @@ let () =
           | [ { origin = Agent_written { author = writer; above; _ }; _ } ] ->
               List.map (fun (known : Evidence.Record.writer) -> Protocol.Agent_id known.agent) (writer :: above) = List.map agent (climbed [] author)
           | _ -> false);
-      Test.make ~name:"an exported pack verifies against its journal, also from its HTML, and one changed byte in a cited line fails it"
+      Test.make ~name:"an exported pack verifies against its journal, also from its HTML and when it was made before variants had today's form, and one changed byte in a cited line fails it"
         ~count:(Pbt.count 150)
         ~print:(fun (goals, (pick, offset)) -> Printf.sprintf "pick %d, offset %d
 %s" pick offset (print goals))
@@ -195,8 +195,12 @@ let () =
                     String.mapi (fun i c -> match i = where with true -> (match c with 'a' -> 'b' | '0' -> '1' | _ -> 'a') | false -> c) line)
               lines
           in
+          let earlier =
+            let lines = List.map (fun line -> Yojson.Safe.to_string (Older.event_before (Yojson.Safe.from_string line))) lines in
+            Evidence.Pack.to_json (Evidence.Pack.make ~folder:"/tmp/project" ~generated:1_765_000_000. whole everything (Evidence.Journal.of_lines lines))
+          in
           match
-            ( Evidence.Pack.verify reread journal,
+            ( Result.bind (Evidence.Pack.verify reread journal) (fun _ -> Evidence.Pack.verify earlier journal),
               Evidence.Pack.verify html journal,
               Evidence.Pack.verify reread (Evidence.Journal.of_lines tampered) )
           with

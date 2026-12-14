@@ -32,14 +32,6 @@ type setting = {
 val setting_of_json : Yojson.Basic.t -> setting
 val setting_to_json : setting -> Yojson.Basic.t
 
-(** A kind of notice, by its word. *)
-module Notice : sig
-  type t = One of Protocol.notice_kind
-
-  val of_json : Yojson.Basic.t -> t
-  val to_json : t -> Yojson.Basic.t
-end
-
 val host :
   Log.t ->
   session:Protocol.session_id ->

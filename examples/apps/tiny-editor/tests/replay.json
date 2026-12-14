@@ -5,14 +5,16 @@
     {
       "feed": {
         "source": "chat.opened",
-        "data": {
-          "tag": "file.changed",
-          "checkout": "/work/alpha",
-          "path": "src/marker.ml",
-          "before": "let marker = 41\n",
-          "after": "(* Raised by the chat. *)\nlet marker = 42\n",
-          "standing": { "tag": "undecided" }
-        }
+        "data": [
+          "file.changed",
+          {
+            "checkout": "/work/alpha",
+            "path": "src/marker.ml",
+            "before": "let marker = 41\n",
+            "after": "(* Raised by the chat. *)\nlet marker = 42\n",
+            "standing": "undecided"
+          }
+        ]
       }
     },
     { "shows": "src/marker.ml" },

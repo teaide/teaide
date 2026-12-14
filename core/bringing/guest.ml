@@ -112,7 +112,7 @@ let run ~project ~author ~answers ~say ~relayed link =
                 let call = !calls in
                 Hashtbl.replace pending call answered;
                 let started = Unix.gettimeofday () in
-                let* () = up (Mcp { call; message }) in
+                let* () = up (Mcp { call; message = Derived.Foreign.taken message }) in
                 let+ answer = answer in
                 relayed
                   {
@@ -145,7 +145,7 @@ let run ~project ~author ~answers ~say ~relayed link =
                 | Ok answer ->
                     let* () = up (Spent { tokens = answer.reply.usage.input + answer.reply.usage.output; cost = answer.cost }) in
                     up (Replied { turn; text = answer.reply.text })
-                | Error (`Model fault) -> up (Turn_failed { turn; why = Yojson.Safe.to_string (Protocol.model_fault_to_json fault) })
+                | Error (`Model fault) -> up (Turn_failed { turn; why = Yojson.Basic.to_string (Protocol.model_fault_to_json fault) })
               in
               let* () =
                 up
@@ -164,10 +164,10 @@ let run ~project ~author ~answers ~say ~relayed link =
               say "Linked to the room. Bring your agent from the room's page; this terminal keeps it running.";
               let rec served () =
                 let* frame = Link.receive link in
-                match Option.map (fun text -> try Brought.Wire.down_of_json (Yojson.Safe.from_string text) with Yojson.Json_error _ -> None) frame with
+                match Option.map (Derived.parsed Brought.Wire.down_of_json) frame with
                 | None -> Lwt.return_ok ()
-                | Some None -> served ()
-                | Some (Some down) -> (
+                | Some (Error (`Derived _)) -> served ()
+                | Some (Ok down) -> (
                     match down with
                     | Welcome { owner; room = _ } ->
                         say ("Linked to " ^ owner ^ "'s room.");
@@ -198,7 +198,7 @@ let run ~project ~author ~answers ~say ~relayed link =
                         | None -> Lwt.async (fun () -> up (Turn_failed { turn; why = "No agent of hers is brought." })));
                         served ()
                     | Mcp_answer { call; answer } ->
-                        Option.iter (fun waiting -> Lwt.wakeup_later waiting answer) (Hashtbl.find_opt pending call);
+                        Option.iter (fun waiting -> Lwt.wakeup_later waiting (Option.map Derived.Foreign.given answer)) (Hashtbl.find_opt pending call);
                         Hashtbl.remove pending call;
                         served ()
                     | Pause_asked state ->

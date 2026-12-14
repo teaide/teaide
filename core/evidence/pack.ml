@@ -124,61 +124,66 @@ let member name = function `Assoc fields -> Option.value ~default:`Null (List.as
 let folder json = match member "folder" (member "project" json) with `String folder -> Some folder | _ -> None
 
 let verify json journal =
-  let text name = function `String text -> Ok text | _ -> Error (Not_a_pack ("no " ^ name)) in
-  let number name = function `Int number -> Ok number | _ -> Error (Not_a_pack ("no " ^ name)) in
-  let ( let* ) = Result.bind in
-  let read =
-    let* () = match member "schema" json with `String given when String.equal given schema -> Ok () | _ -> Error (Not_a_pack ("the schema is not " ^ schema)) in
-    let* folder = text "project folder" (member "folder" (member "project" json)) in
-    let* generated = number "generated time" (member "ts" (member "generated" json)) in
-    let* last = number "journal length" (member "events" (member "journal" json)) in
-    let scoped = member "scope" json in
-    let* scope =
-      match (Period.of_json (member "period" scoped), member "change" scoped) with
-      | Some period, _ -> Ok (Period period)
-      | None, `String change -> Ok (Change change)
-      | None, _ -> Error (Not_a_pack "no scope")
-    in
-    let* authors = match member "authors" (member "filters" json) with `String "any" -> Ok Any_author | `String "agents" -> Ok Agents_only | _ -> Error (Not_a_pack "no authors filter") in
-    let* standing = match member "standing" (member "filters" json) with `String "any" -> Ok Any_standing | `String "merged" -> Ok Merged_only | _ -> Error (Not_a_pack "no standing filter") in
-    let* given = match member "changes" json with `List entries -> Ok entries | _ -> Error (Not_a_pack "no changes") in
-    Ok (make ~folder ~generated:(float_of_int generated) scope { authors; standing } (Journal.upto journal last), given)
-  in
-  match read with
-  | Error failure -> Error (`Verify [ failure ])
-  | Ok (rebuilt, given) -> (
-      let id entry = match member "change" entry with `String change -> change | _ -> "" in
-      let same a b = String.equal (Yojson.Safe.to_string a) (Yojson.Safe.to_string b) in
-      let fresh = List.map (fun entry -> (entry.record.change, entry_json entry)) rebuilt.entries in
-      let entries =
-        List.concat_map
-          (fun entry ->
-            let change = id entry in
-            match List.assoc_opt change fresh with
-            | None -> [ Record_extra change ]
-            | Some built when same built entry -> []
-            | Some _ -> (
-                let changed =
-                  List.filter_map
-                    (fun link ->
-                      match (member "seq" link, member "sha256" link) with
-                      | `Int seq, `String digest ->
-                          Option.fold
-                            ~none:(Some (Event_changed { seq; change }))
-                            ~some:(fun (found : Chain.link) -> match String.equal found.digest digest with true -> None | false -> Some (Event_changed { seq; change }))
-                            (Chain.link journal seq)
-                      | _ -> Some (Not_a_pack ("a citation of " ^ change)))
-                    (match member "cites" entry with `List links -> links | _ -> [])
-                in
-                match changed with [] -> [ Record_differs change ] | changed -> changed))
-          given
+  let against journal =
+    let text name = function `String text -> Ok text | _ -> Error (Not_a_pack ("no " ^ name)) in
+    let number name = function `Int number -> Ok number | _ -> Error (Not_a_pack ("no " ^ name)) in
+    let ( let* ) = Result.bind in
+    let read =
+      let* () = match member "schema" json with `String given when String.equal given schema -> Ok () | _ -> Error (Not_a_pack ("the schema is not " ^ schema)) in
+      let* folder = text "project folder" (member "folder" (member "project" json)) in
+      let* generated = number "generated time" (member "ts" (member "generated" json)) in
+      let* last = number "journal length" (member "events" (member "journal" json)) in
+      let scoped = member "scope" json in
+      let* scope =
+        match (Period.of_json (member "period" scoped), member "change" scoped) with
+        | Some period, _ -> Ok (Period period)
+        | None, `String change -> Ok (Change change)
+        | None, _ -> Error (Not_a_pack "no scope")
       in
-      let missing = List.filter_map (fun (change, _) -> match List.exists (fun entry -> String.equal (id entry) change) given with true -> None | false -> Some (Record_missing change)) fresh in
-      let summary = match same (summary_json rebuilt.summary) (member "summary" json) with true -> [] | false -> [ Summary_differs ] in
-      let head = match member "head" (member "chain" json) with `String head when String.equal head rebuilt.head -> [] | _ -> [ Head_differs ] in
-      match entries @ missing @ summary @ head with
-      | [] -> Ok { changes = List.length rebuilt.entries; cited = List.fold_left (fun total entry -> total + List.length entry.links) 0 rebuilt.entries; head = rebuilt.head }
-      | failures -> Error (`Verify failures))
+      let* authors = match member "authors" (member "filters" json) with `String "any" -> Ok Any_author | `String "agents" -> Ok Agents_only | _ -> Error (Not_a_pack "no authors filter") in
+      let* standing = match member "standing" (member "filters" json) with `String "any" -> Ok Any_standing | `String "merged" -> Ok Merged_only | _ -> Error (Not_a_pack "no standing filter") in
+      let* given = match member "changes" json with `List entries -> Ok entries | _ -> Error (Not_a_pack "no changes") in
+      Ok (make ~folder ~generated:(float_of_int generated) scope { authors; standing } (Journal.upto journal last), given)
+    in
+    match read with
+    | Error failure -> Error (`Verify [ failure ])
+    | Ok (rebuilt, given) -> (
+        let id entry = match member "change" entry with `String change -> change | _ -> "" in
+        let same a b = String.equal (Yojson.Safe.to_string a) (Yojson.Safe.to_string b) in
+        let fresh = List.map (fun entry -> (entry.record.change, entry_json entry)) rebuilt.entries in
+        let entries =
+          List.concat_map
+            (fun entry ->
+              let change = id entry in
+              match List.assoc_opt change fresh with
+              | None -> [ Record_extra change ]
+              | Some built when same built entry -> []
+              | Some _ -> (
+                  let changed =
+                    List.filter_map
+                      (fun link ->
+                        match (member "seq" link, member "sha256" link) with
+                        | `Int seq, `String digest ->
+                            Option.fold
+                              ~none:(Some (Event_changed { seq; change }))
+                              ~some:(fun (found : Chain.link) -> match String.equal found.digest digest with true -> None | false -> Some (Event_changed { seq; change }))
+                              (Chain.link journal seq)
+                        | _ -> Some (Not_a_pack ("a citation of " ^ change)))
+                      (match member "cites" entry with `List links -> links | _ -> [])
+                  in
+                  match changed with [] -> [ Record_differs change ] | changed -> changed))
+            given
+        in
+        let missing = List.filter_map (fun (change, _) -> match List.exists (fun entry -> String.equal (id entry) change) given with true -> None | false -> Some (Record_missing change)) fresh in
+        let summary = match same (summary_json rebuilt.summary) (member "summary" json) with true -> [] | false -> [ Summary_differs ] in
+        let head = match member "head" (member "chain" json) with `String head when String.equal head rebuilt.head -> [] | _ -> [ Head_differs ] in
+        match entries @ missing @ summary @ head with
+        | [] -> Ok { changes = List.length rebuilt.entries; cited = List.fold_left (fun total entry -> total + List.length entry.links) 0 rebuilt.entries; head = rebuilt.head }
+        | failures -> Error (`Verify failures))
+  in
+  Result.fold ~ok:Result.ok
+    ~error:(fun failures -> Result.map_error (fun _ -> failures) (against (Journal.before journal)))
+    (against journal)
 
 let explained = function
   | Not_a_pack what -> "this is not an evidence pack: " ^ what

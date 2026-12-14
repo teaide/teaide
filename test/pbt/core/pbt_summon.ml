@@ -132,5 +132,5 @@ let () =
               && (not (followed_chat ()) || Test.fail_report "the chat's agent was sent the words")
           | Some _, _, Ok (`Other _) -> Test.fail_report "the words were not a summon here: another chat was offered or a setting changed"
           | Some _, _, Ok (`Arranged _ | `Followed _) -> Test.fail_report "the summon went to the wrong place"
-          | Some _, _, Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem)));
+          | Some _, _, Error problem -> Test.fail_reportf "refused: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem)));
     ]

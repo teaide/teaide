@@ -55,7 +55,7 @@ let page =
     @ List.map (fun (event : Schema.message) -> Printf.sprintf "- `%s`: %s" event.kind (fields event.fields)) Schema.protocol.events
     @ [ ""; "## Records"; "" ]
     @ List.map (fun (record : Schema.record) -> Printf.sprintf "- `%s`: %s" record.name (fields record.fields)) Schema.protocol.records
-    @ [ ""; "## Variants"; ""; "A variant is a JSON object with its case in `tag` and the case's fields beside it (or its one value in `value`)."; "" ]
+    @ [ ""; "## Variants"; ""; "A variant is written as its case's name, `\"quiet\"`; with fields, as `[\"cover\", {\"seconds\": 20}]`; with one value, as `[\"text\", \"...\"]`."; "" ]
     @ List.map
         (fun (variant : Schema.variant) ->
           Printf.sprintf "- `%s`: %s" variant.name

@@ -22,4 +22,4 @@
   teagent.value)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) refusal))))
+   ((pps jsonkit.ppx) client config http hub keychain oauth openapi refusal yaml))))

@@ -67,13 +67,6 @@ module Subject = Derived.One_of (struct
   let to_string kind = Chat_api.Subject.kind_to_string kind
 end)
 
-module Notice = Derived.One_of (struct
-  type t = Protocol.notice_kind
-
-  let all = Assist.Notice.kinds
-  let to_string kind = Yojson.Safe.Util.(to_string (member "tag" (Protocol.notice_kind_to_json kind)))
-end)
-
 (** Who calls a tool, as the core adds it. *)
 type calling = { caller : Protocol.steerer } [@@deriving of_json]
 
@@ -214,7 +207,7 @@ type choice = On [@name "on"] | Off [@name "off"] [@@deriving json, jsonschema] 
 
 type notifying = {
   viewer : string; [@description "The viewer's id, which the shell keeps per browser."]
-  kind : Notice.t; [@description "The kind of notice."]
+  kind : Protocol.notice_kind; [@description "The kind of notice."]
   choice : choice; [@description "on or off."]
 }
 [@@deriving json, jsonschema]
@@ -368,7 +361,7 @@ type project_rule = { path : string; scope : Protocol.rule_scope; bytes : int } 
 type rules_of_path = { path : string; rules : path_rule list } [@@deriving to_json]
 type rules_of_goal = { goal : string; rules : agent_rule list } [@@deriving to_json]
 type rules_of_project = { rules : project_rule list } [@@deriving to_json]
-type notifications = { notifications : Derived.Foreign.t; unread : int; seen : int } [@@deriving to_json]
+type notifications = { notifications : Assist.Notice.Shown.t list; unread : int; seen : int } [@@deriving to_json]
 type seen = { seen : int } [@@deriving to_json]
 type chosen_mode = { mode : mode } [@@deriving to_json]
 type sessions = { sessions : Derived.Foreign.t list } [@@deriving to_json]
@@ -405,7 +398,8 @@ type schedules = { schedules : schedule_row list } [@@deriving to_json]
 type ran = { schedule : string; goal : string } [@@deriving to_json]
 
 let problem refused =
-  match Protocol.problem_to_json refused with `Assoc (("tag", tag) :: fields) -> `Assoc (("code", tag) :: fields) | other -> other
+  let fields = match Protocol.problem_to_json refused with `List [ _; `Assoc fields ] -> fields | _ -> [] in
+  ((`Assoc (("code", `String (Protocol.problem_name refused)) :: fields) : Yojson.Basic.t) :> Yojson.Safe.t)
 
 let host log ~session ~project ~skills agents converse ~owner ~members hub =
   let foreign json = Derived.Foreign.Foreign (Yojson.Safe.to_basic json) in
@@ -619,8 +613,8 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
         (fun (key, value) ->
           match (key, value) with
           | ("agent" | "goal" | "diff" | "decision" | "consent" | "schedule"), `String id -> Some (key, id)
-          | "asker", `Assoc [ ("tag", `String "agent"); ("value", `String id) ] -> Some ("agent", id)
-          | "firing", `Assoc [ ("tag", `String "started"); ("goal", `String id) ] -> Some ("goal", id)
+          | "asker", `List [ `String "agent"; `String id ] -> Some ("agent", id)
+          | "firing", `List [ `String "started"; `Assoc [ ("goal", `String id) ] ] -> Some ("goal", id)
           | _ -> None)
         (match payload with `Assoc fields -> fields | _ -> [])
     in
@@ -724,7 +718,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
           | Ok (thread : Protocol.chat_thread) ->
               let checkout = Option.fold ~none:"" ~some:(fun (place : Protocol.chat_location) -> place.checkout.path) thread.place in
               Option.fold ~none:(sampled rest)
-                ~some:(fun subject -> Lwt.return_ok (Protocol.chat_subject_to_json subject))
+                ~some:(fun subject -> Lwt.return_ok (Protocol.chat_subject_to_json subject :> Yojson.Safe.t))
                 (List.find_opt
                    (fun subject -> Chat_api.Subject.kind subject = kind)
                    (List.concat_map (Chat_api.Subject.of_entry ~checkout ~changes) (List.rev thread.entries))))
@@ -732,7 +726,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
     sampled sessions
   in
   let filed ({ goal; thread; path } : of_chat_file) ~given:_ =
-    checked { goal; thread } (fun files -> Lwt.return (answering (fun file -> Ok (Protocol.chat_file_to_json file)) (Chat_files.read files path)))
+    checked { goal; thread } (fun files -> Lwt.return (answering (fun file -> Ok (Protocol.chat_file_to_json file :> Yojson.Safe.t)) (Chat_files.read files path)))
   in
   let searched ({ goal; thread; query; limit } : searching) ~given:_ =
     checked { goal; thread } (fun files ->
@@ -743,7 +737,8 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
                  {
                    hits = List.map (fun (hit : Code.Search.hit) : Protocol.chat_hit -> { file = hit.path; line = hit.line; snippet = hit.snippet }) searched.hits;
                    more = searched.more;
-                 }))
+                 }
+                :> Yojson.Safe.t))
           (Agents.found agents ~root:(Chat_files.root files) ~staged:(Chat_files.staged files)
              { query = Code.Search.query query; glob = None; limit = max 1 (min 200 (Option.value ~default:40 limit)) }))
   in
@@ -833,10 +828,10 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
     Lwt.return
       (ok
          (notifications_to_json
-            { notifications = foreign (Assist.Notice.json events feed); unread = List.length (Assist.Viewer.unread state feed); seen = state.seen }))
+            { notifications = Assist.Notice.shown events feed; unread = List.length (Assist.Viewer.unread state feed); seen = state.seen }))
   in
-  let viewing viewer = Lwt.return_ok (Assist.Viewer.json (Assist.Viewer.fold ~viewer (Log.since log 0))) in
-  let notifying { viewer; kind = One kind; choice } ~given:_ =
+  let viewing viewer = Lwt.return_ok (Assist.Viewer.to_json (Assist.Viewer.fold ~viewer (Log.since log 0)) :> Yojson.Safe.t) in
+  let notifying { viewer; kind; choice } ~given:_ =
     ignore (Log.append log ~session (Viewer_set { viewer; setting = Set_notify { kind; choice = (match choice with On -> Notify_on | Off -> Notify_off) } }));
     viewing viewer
   in
@@ -1003,7 +998,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       Integration.Hub.typed ~name:"chat_tree"
         ~about:
           "Every file of the checkout one chat works in, as git sees it, with the files its agents added, and their folders: each with its path, name, depth and kind, a folder right before what it holds."
-        Reads of_chat (fun chat ~given:_ -> checked chat (fun files -> Lwt.return_ok (Protocol.chat_tree_to_json (Chat_files.tree files))));
+        Reads of_chat (fun chat ~given:_ -> checked chat (fun files -> Lwt.return_ok (Protocol.chat_tree_to_json (Chat_files.tree files) :> Yojson.Safe.t)));
       Integration.Hub.typed ~name:"chat_subjects"
         ~about:
           "The Chat API's subjects (docs/apps.md, llms.txt § Chat API): what each chat line is about, as a widget that claims it in app.json receives it, with each field and the line that carries it."

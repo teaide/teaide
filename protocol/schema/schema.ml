@@ -21,11 +21,11 @@ type command = { kind : string; about : string; fields : field list }
 (** A named record used inside payloads. *)
 type record = { name : string; fields : field list }
 
-(** What one case of a variant carries beside its tag. *)
+(** What one case of a variant carries; every variant is written in jsonkit's compact form. *)
 type carried =
-  | Bare  (** Nothing. *)
-  | Value of ty  (** One value, under ["value"]. *)
-  | Fields of field * field list  (** An inline record, its fields beside ["tag"]. *)
+  | Bare  (** Nothing: [tag]. *)
+  | Value of ty  (** One value: [[tag, value]]. *)
+  | Fields of field * field list  (** An inline record: [[tag, {fields}]]. *)
 
 (** One case of a variant: its wire tag, its constructor name, and what it carries. *)
 type case = { tag : string; constructor : string; carries : carried }
@@ -482,8 +482,7 @@ let protocol =
           cases =
             [
               case "unknown_kind" [ field "kind" String ];
-              case "mismatch" [ field "expected" String; field "got" String ];
-              case "unknown_tag" [ field "variant" String; field "given" String ];
+              case "misshapen" [ field "report" String ];
             ];
         };
         {
@@ -2019,7 +2018,7 @@ let protocol =
               field "goal" (Id "goal");
               field "ops" (List (Variant "arrangement_op"));
               field "said" String;
-              field "before" Json;
+              field "before" (List (Record "layout_sheet"));
               field "audience" (Option (Variant "audience"));
             ];
         };

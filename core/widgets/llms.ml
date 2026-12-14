@@ -203,13 +203,13 @@ let page =
          [
            "A person's chats expose what each line is about as a typed subject, and a widget's app.json claims what it does with them. Nothing is granted by default: the claims are lines of the app's consent card, which TeaIDE shows in the chat thread, and the person can take the access away again in Settings, Chats.";
            "";
-           "Subjects (the `tag` of the JSON a widget receives):";
+           "Subjects. A widget receives one as its name, `\"changes\"`, or as its name and fields, `[\"link\", { \"url\": \"...\" }]` (`Feed.constructor` reads the name, `Json.Decode.index 1` the fields):";
            "";
-           "- `file.changed`: `checkout`, `path`, `before`, `after` (the file's text), `standing` (`{ \"tag\": \"undecided\" | \"accepted\" | \"discarded\" }`). An Edited line.";
+           "- `file.changed`: `checkout`, `path`, `before`, `after` (the file's text), `standing` (`\"undecided\"`, `\"accepted\"` or `\"discarded\"`). An Edited line.";
            "- `file.read`: `checkout`, `path`, `line` (or null). A Read line.";
            "- `changes`: `chat`. The chat's whole set of changes.";
            "- `link`: `url`. A link in the chat's words.";
-           "- `command.ran`: `command`, `outcome` (`{ \"tag\": \"done\", \"seconds\": 1.2 }` or `{ \"tag\": \"failed\", \"code\": 2 }`). A Ran line.";
+           "- `command.ran`: `command`, `outcome` (`[\"done\", { \"seconds\": 1.2 }]` or `[\"failed\", { \"code\": 2 }]`). A Ran line.";
            "";
            "The `chat` section of app.json, every field optional:";
          ];
@@ -242,7 +242,7 @@ let page =
            "";
            "In a replay test, feed the countdown: `{ \"feed\": { \"source\": \"bar.countdown:1:1200\", \"data\": { \"state\": \"over\" } } }`.";
            "";
-           "Two tools of the `agents` integration help write and test one, for any model and over MCP (`agents__chat_subjects`, `agents__chat_sample`): `agents.chat_subjects` lists the subjects and their fields, and `agents.chat_sample` (`{ \"subject\": \"file.changed\" }`) gives a real one from the person's chats, for a replay step. In a replay test, feed `chat` or `chat.opened` like any source: `{ \"feed\": { \"source\": \"chat.opened\", \"data\": { \"tag\": \"file.changed\", ... } } }`. Eye Break and Tiny Editor below are complete examples.";
+           "Two tools of the `agents` integration help write and test one, for any model and over MCP (`agents__chat_subjects`, `agents__chat_sample`): `agents.chat_subjects` lists the subjects and their fields, and `agents.chat_sample` (`{ \"subject\": \"file.changed\" }`) gives a real one from the person's chats, for a replay step. In a replay test, feed `chat` or `chat.opened` like any source: `{ \"feed\": { \"source\": \"chat.opened\", \"data\": [\"file.changed\", { ... }] } }`. Eye Break and Tiny Editor below are complete examples.";
          ];
        "## The modules an app imports";
      ]

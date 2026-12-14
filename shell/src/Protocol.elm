@@ -5,6 +5,11 @@ module Protocol exposing (..)
 import Json.Decode as Decode
 import Json.Encode as Encode
 
+{-| The name of the constructor a value is written with: `"quiet"`, or the first of `["cover", {…}]`. -}
+constructorDecoder : Decode.Decoder String
+constructorDecoder =
+    Decode.oneOf [ Decode.string, Decode.index 0 Decode.string ]
+
 type SessionId
     = SessionId String
 
@@ -1085,21 +1090,21 @@ type Author
 
 authorDecoder : Decode.Decoder Author
 authorDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "agent" ->
-                        Decode.map ByAgent (Decode.field "value" (Decode.map AgentId Decode.string))
+                        Decode.map ByAgent (Decode.index 1 (Decode.map AgentId Decode.string))
 
                     "person" ->
                         Decode.succeed ByPerson
 
                     "widget" ->
-                        Decode.map ByWidget (Decode.field "value" (Decode.map WidgetId Decode.string))
+                        Decode.map ByWidget (Decode.index 1 (Decode.map WidgetId Decode.string))
 
                     _ ->
-                        Decode.fail ("unknown author " ++ tag)
+                        Decode.fail ("unknown author " ++ constructor)
             )
 
 type Role
@@ -1108,10 +1113,10 @@ type Role
 
 roleDecoder : Decode.Decoder Role
 roleDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "owner" ->
                         Decode.succeed Owner
 
@@ -1119,7 +1124,7 @@ roleDecoder =
                         Decode.succeed Guest
 
                     _ ->
-                        Decode.fail ("unknown role " ++ tag)
+                        Decode.fail ("unknown role " ++ constructor)
             )
 
 type TeamRole
@@ -1130,10 +1135,10 @@ type TeamRole
 
 teamRoleDecoder : Decode.Decoder TeamRole
 teamRoleDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "guest" ->
                         Decode.succeed RoleGuest
 
@@ -1147,7 +1152,7 @@ teamRoleDecoder =
                         Decode.succeed RoleApprover
 
                     _ ->
-                        Decode.fail ("unknown team_role " ++ tag)
+                        Decode.fail ("unknown team_role " ++ constructor)
             )
 
 type Seat
@@ -1157,10 +1162,10 @@ type Seat
 
 seatDecoder : Decode.Decoder Seat
 seatDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "full" ->
                         Decode.succeed SeatFull
 
@@ -1171,7 +1176,7 @@ seatDecoder =
                         Decode.succeed SeatGuest
 
                     _ ->
-                        Decode.fail ("unknown seat " ++ tag)
+                        Decode.fail ("unknown seat " ++ constructor)
             )
 
 type ReviewItem
@@ -1182,33 +1187,41 @@ type ReviewItem
 
 reviewItemDecoder : Decode.Decoder ReviewItem
 reviewItemDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "diff" ->
-                        Decode.map
-                            (\diff -> ItemDiff { diff = diff })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\diff -> ItemDiff { diff = diff })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            )
 
                     "layer" ->
-                        Decode.map
-                            (\proposal -> ItemLayer { proposal = proposal })
-                            (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\proposal -> ItemLayer { proposal = proposal })
+                                (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+                            )
 
                     "access" ->
-                        Decode.map
-                            (\access -> ItemAccess { access = access })
-                            (Decode.field "access" (Decode.map AccessId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\access -> ItemAccess { access = access })
+                                (Decode.field "access" (Decode.map AccessId Decode.string))
+                            )
 
                     "pull" ->
-                        Decode.map2
-                            (\pull revision -> ItemPull { pull = pull, revision = revision })
-                            (Decode.field "pull" (Decode.map PullId Decode.string))
-                            (Decode.field "revision" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\pull revision -> ItemPull { pull = pull, revision = revision })
+                                (Decode.field "pull" (Decode.map PullId Decode.string))
+                                (Decode.field "revision" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown review_item " ++ tag)
+                        Decode.fail ("unknown review_item " ++ constructor)
             )
 
 type Verdict
@@ -1217,20 +1230,22 @@ type Verdict
 
 verdictDecoder : Decode.Decoder Verdict
 verdictDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "approve" ->
                         Decode.succeed VerdictApprove
 
                     "ask_changes" ->
-                        Decode.map
-                            (\note -> VerdictChanges { note = note })
-                            (Decode.field "note" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\note -> VerdictChanges { note = note })
+                                (Decode.field "note" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown verdict " ++ tag)
+                        Decode.fail ("unknown verdict " ++ constructor)
             )
 
 type ReviewStanding
@@ -1240,29 +1255,35 @@ type ReviewStanding
 
 reviewStandingDecoder : Decode.Decoder ReviewStanding
 reviewStandingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "approved" ->
-                        Decode.map
-                            (\by -> StandingApproved { by = by })
-                            (Decode.field "by" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\by -> StandingApproved { by = by })
+                                (Decode.field "by" (Decode.list Decode.string))
+                            )
 
                     "changes_asked" ->
-                        Decode.map
-                            (\by -> StandingChanges { by = by })
-                            (Decode.field "by" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\by -> StandingChanges { by = by })
+                                (Decode.field "by" (Decode.list Decode.string))
+                            )
 
                     "waiting" ->
-                        Decode.map3
-                            (\have need owners -> StandingWaiting { have = have, need = need, owners = owners })
-                            (Decode.field "have" (Decode.list Decode.string))
-                            (Decode.field "need" Decode.int)
-                            (Decode.field "owners" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map3
+                                (\have need owners -> StandingWaiting { have = have, need = need, owners = owners })
+                                (Decode.field "have" (Decode.list Decode.string))
+                                (Decode.field "need" Decode.int)
+                                (Decode.field "owners" (Decode.list Decode.string))
+                            )
 
                     _ ->
-                        Decode.fail ("unknown review_standing " ++ tag)
+                        Decode.fail ("unknown review_standing " ++ constructor)
             )
 
 type Entry
@@ -1272,25 +1293,29 @@ type Entry
 
 entryDecoder : Decode.Decoder Entry
 entryDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "launch" ->
                         Decode.succeed EnteredLaunch
 
                     "invite" ->
-                        Decode.map
-                            (\invite -> EnteredInvite { invite = invite })
-                            (Decode.field "invite" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\invite -> EnteredInvite { invite = invite })
+                                (Decode.field "invite" Decode.string)
+                            )
 
                     "sso" ->
-                        Decode.map
-                            (\issuer -> EnteredSso { issuer = issuer })
-                            (Decode.field "issuer" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\issuer -> EnteredSso { issuer = issuer })
+                                (Decode.field "issuer" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown entry " ++ tag)
+                        Decode.fail ("unknown entry " ++ constructor)
             )
 
 type AccessAnswer
@@ -1299,10 +1324,10 @@ type AccessAnswer
 
 accessAnswerDecoder : Decode.Decoder AccessAnswer
 accessAnswerDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "allow" ->
                         Decode.succeed AllowAccess
 
@@ -1310,7 +1335,7 @@ accessAnswerDecoder =
                         Decode.succeed DenyAccess
 
                     _ ->
-                        Decode.fail ("unknown access_answer " ++ tag)
+                        Decode.fail ("unknown access_answer " ++ constructor)
             )
 
 type Reach
@@ -1320,10 +1345,10 @@ type Reach
 
 reachDecoder : Decode.Decoder Reach
 reachDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "remote" ->
                         Decode.succeed Remote
 
@@ -1334,7 +1359,7 @@ reachDecoder =
                         Decode.succeed Local
 
                     _ ->
-                        Decode.fail ("unknown reach " ++ tag)
+                        Decode.fail ("unknown reach " ++ constructor)
             )
 
 type WifiSwitch
@@ -1343,10 +1368,10 @@ type WifiSwitch
 
 wifiSwitchDecoder : Decode.Decoder WifiSwitch
 wifiSwitchDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "on" ->
                         Decode.succeed WifiOn
 
@@ -1354,7 +1379,7 @@ wifiSwitchDecoder =
                         Decode.succeed WifiOff
 
                     _ ->
-                        Decode.fail ("unknown wifi_switch " ++ tag)
+                        Decode.fail ("unknown wifi_switch " ++ constructor)
             )
 
 type TypingState
@@ -1363,20 +1388,22 @@ type TypingState
 
 typingStateDecoder : Decode.Decoder TypingState
 typingStateDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "typing" ->
-                        Decode.map
-                            (\item -> TypingIn { item = item })
-                            (Decode.field "item" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\item -> TypingIn { item = item })
+                                (Decode.field "item" Decode.string)
+                            )
 
                     "stopped" ->
                         Decode.succeed TypingStopped
 
                     _ ->
-                        Decode.fail ("unknown typing_state " ++ tag)
+                        Decode.fail ("unknown typing_state " ++ constructor)
             )
 
 type InviteScope
@@ -1385,20 +1412,22 @@ type InviteScope
 
 inviteScopeDecoder : Decode.Decoder InviteScope
 inviteScopeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "project" ->
                         Decode.succeed ScopeProject
 
                     "chat" ->
-                        Decode.map
-                            (\chat -> ScopeChat { chat = chat })
-                            (Decode.field "chat" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\chat -> ScopeChat { chat = chat })
+                                (Decode.field "chat" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown invite_scope " ++ tag)
+                        Decode.fail ("unknown invite_scope " ++ constructor)
             )
 
 type SecretKind
@@ -1419,10 +1448,10 @@ type SecretKind
 
 secretKindDecoder : Decode.Decoder SecretKind
 secretKindDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "github_token" ->
                         Decode.succeed SecretGithubToken
 
@@ -1466,7 +1495,7 @@ secretKindDecoder =
                         Decode.succeed SecretSecretsFile
 
                     _ ->
-                        Decode.fail ("unknown secret_kind " ++ tag)
+                        Decode.fail ("unknown secret_kind " ++ constructor)
             )
 
 type SecretPlace
@@ -1475,22 +1504,26 @@ type SecretPlace
 
 secretPlaceDecoder : Decode.Decoder SecretPlace
 secretPlaceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "file" ->
-                        Decode.map
-                            (\path -> SecretInFile { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> SecretInFile { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "chat" ->
-                        Decode.map
-                            (\step -> SecretInChat { step = step })
-                            (Decode.field "step" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\step -> SecretInChat { step = step })
+                                (Decode.field "step" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown secret_place " ++ tag)
+                        Decode.fail ("unknown secret_place " ++ constructor)
             )
 
 type BeyondChat
@@ -1501,28 +1534,32 @@ type BeyondChat
 
 beyondChatDecoder : Decode.Decoder BeyondChat
 beyondChatDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "chat" ->
                         Decode.succeed BeyondOtherChat
 
                     "file" ->
-                        Decode.map
-                            (\path -> BeyondFile { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> BeyondFile { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "terminal" ->
                         Decode.succeed BeyondTerminal
 
                     "kind" ->
-                        Decode.map
-                            (\kind -> BeyondKind { kind = kind })
-                            (Decode.field "kind" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\kind -> BeyondKind { kind = kind })
+                                (Decode.field "kind" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown beyond_chat " ++ tag)
+                        Decode.fail ("unknown beyond_chat " ++ constructor)
             )
 
 type Revoker
@@ -1531,10 +1568,10 @@ type Revoker
 
 revokerDecoder : Decode.Decoder Revoker
 revokerDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "by_owner" ->
                         Decode.succeed ByOwner
 
@@ -1542,7 +1579,7 @@ revokerDecoder =
                         Decode.succeed ByDevice
 
                     _ ->
-                        Decode.fail ("unknown revoker " ++ tag)
+                        Decode.fail ("unknown revoker " ++ constructor)
             )
 
 type PushEnding
@@ -1552,10 +1589,10 @@ type PushEnding
 
 pushEndingDecoder : Decode.Decoder PushEnding
 pushEndingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "turned_off" ->
                         Decode.succeed TurnedOff
 
@@ -1566,7 +1603,7 @@ pushEndingDecoder =
                         Decode.succeed Revoked
 
                     _ ->
-                        Decode.fail ("unknown push_ending " ++ tag)
+                        Decode.fail ("unknown push_ending " ++ constructor)
             )
 
 type SubscriptionRefusal
@@ -1578,22 +1615,26 @@ type SubscriptionRefusal
 
 subscriptionRefusalDecoder : Decode.Decoder SubscriptionRefusal
 subscriptionRefusalDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "not_json" ->
                         Decode.succeed NotJson
 
                     "not_https" ->
-                        Decode.map
-                            (\endpoint -> NotHttps { endpoint = endpoint })
-                            (Decode.field "endpoint" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\endpoint -> NotHttps { endpoint = endpoint })
+                                (Decode.field "endpoint" Decode.string)
+                            )
 
                     "unknown_service" ->
-                        Decode.map
-                            (\host -> UnknownService { host = host })
-                            (Decode.field "host" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\host -> UnknownService { host = host })
+                                (Decode.field "host" Decode.string)
+                            )
 
                     "bad_key" ->
                         Decode.succeed BadKey
@@ -1602,7 +1643,7 @@ subscriptionRefusalDecoder =
                         Decode.succeed BadSecret
 
                     _ ->
-                        Decode.fail ("unknown subscription_refusal " ++ tag)
+                        Decode.fail ("unknown subscription_refusal " ++ constructor)
             )
 
 type FileAccess
@@ -1611,10 +1652,10 @@ type FileAccess
 
 fileAccessDecoder : Decode.Decoder FileAccess
 fileAccessDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "writable" ->
                         Decode.succeed Writable
 
@@ -1622,7 +1663,7 @@ fileAccessDecoder =
                         Decode.succeed ReadOnly
 
                     _ ->
-                        Decode.fail ("unknown file_access " ++ tag)
+                        Decode.fail ("unknown file_access " ++ constructor)
             )
 
 type Baseline
@@ -1632,10 +1673,10 @@ type Baseline
 
 baselineDecoder : Decode.Decoder Baseline
 baselineDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "head" ->
                         Decode.succeed Head
 
@@ -1643,12 +1684,14 @@ baselineDecoder =
                         Decode.succeed Index
 
                     "commit" ->
-                        Decode.map
-                            (\hash -> Commit { hash = hash })
-                            (Decode.field "hash" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\hash -> Commit { hash = hash })
+                                (Decode.field "hash" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown baseline " ++ tag)
+                        Decode.fail ("unknown baseline " ++ constructor)
             )
 
 type ProviderAction
@@ -1656,15 +1699,15 @@ type ProviderAction
 
 providerActionDecoder : Decode.Decoder ProviderAction
 providerActionDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "review_working_tree" ->
                         Decode.succeed ReviewWorkingTree
 
                     _ ->
-                        Decode.fail ("unknown provider_action " ++ tag)
+                        Decode.fail ("unknown provider_action " ++ constructor)
             )
 
 type Target
@@ -1674,63 +1717,65 @@ type Target
 
 targetDecoder : Decode.Decoder Target
 targetDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "file" ->
-                        Decode.map5
-                            (\path room anchor head quote -> InFile { path = path, room = room, anchor = anchor, head = head, quote = quote })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "room" Decode.string)
-                            (Decode.field "anchor" Decode.string)
-                            (Decode.field "head" Decode.string)
-                            (Decode.field "quote" Decode.string)
+                        Decode.index 1
+                            (Decode.map5
+                                (\path room anchor head quote -> InFile { path = path, room = room, anchor = anchor, head = head, quote = quote })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "room" Decode.string)
+                                (Decode.field "anchor" Decode.string)
+                                (Decode.field "head" Decode.string)
+                                (Decode.field "quote" Decode.string)
+                            )
 
                     "widget" ->
-                        Decode.map
-                            (\widget -> OnWidget { widget = widget })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> OnWidget { widget = widget })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            )
 
                     "node" ->
-                        Decode.map
-                            (\node -> OnNode { node = node })
-                            (Decode.field "node" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\node -> OnNode { node = node })
+                                (Decode.field "node" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown target " ++ tag)
+                        Decode.fail ("unknown target " ++ constructor)
             )
 
 type Fault
     = UnknownKind { kind : String }
-    | Mismatch { expected : String, got : String }
-    | UnknownTag { variant : String, given : String }
+    | Misshapen { report : String }
 
 faultDecoder : Decode.Decoder Fault
 faultDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "unknown_kind" ->
-                        Decode.map
-                            (\kind -> UnknownKind { kind = kind })
-                            (Decode.field "kind" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\kind -> UnknownKind { kind = kind })
+                                (Decode.field "kind" Decode.string)
+                            )
 
-                    "mismatch" ->
-                        Decode.map2
-                            (\expected got -> Mismatch { expected = expected, got = got })
-                            (Decode.field "expected" Decode.string)
-                            (Decode.field "got" Decode.string)
-
-                    "unknown_tag" ->
-                        Decode.map2
-                            (\variant given -> UnknownTag { variant = variant, given = given })
-                            (Decode.field "variant" Decode.string)
-                            (Decode.field "given" Decode.string)
+                    "misshapen" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> Misshapen { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown fault " ++ tag)
+                        Decode.fail ("unknown fault " ++ constructor)
             )
 
 type WidgetFailure
@@ -1755,14 +1800,16 @@ type WidgetFailure
 
 widgetFailureDecoder : Decode.Decoder WidgetFailure
 widgetFailureDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "compile_failed" ->
-                        Decode.map
-                            (\report -> CompileFailed { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> CompileFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "name_taken" ->
                         Decode.succeed NameTaken
@@ -1771,30 +1818,40 @@ widgetFailureDecoder =
                         Decode.succeed BudgetExhausted
 
                     "crashed" ->
-                        Decode.map
-                            (\report -> Crashed { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> Crashed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "interpreter_stuck" ->
-                        Decode.map
-                            (\report -> InterpreterStuck { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> InterpreterStuck { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "too_large" ->
-                        Decode.map
-                            (\report -> TooLarge { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> TooLarge { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "undeclared" ->
-                        Decode.map2
-                            (\moduleName name -> Undeclared { moduleName = moduleName, name = name })
-                            (Decode.field "module_name" Decode.string)
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\moduleName name -> Undeclared { moduleName = moduleName, name = name })
+                                (Decode.field "module_name" Decode.string)
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "misshaped" ->
-                        Decode.map
-                            (\report -> Misshaped { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> Misshaped { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "task_failed" ->
                         Decode.succeed TaskFailed
@@ -1815,31 +1872,39 @@ widgetFailureDecoder =
                         Decode.succeed RestlessSubscriptions
 
                     "app_unreadable" ->
-                        Decode.map
-                            (\report -> AppUnreadable { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> AppUnreadable { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "right_missing" ->
-                        Decode.map2
-                            (\moduleName right -> RightMissing { moduleName = moduleName, right = right })
-                            (Decode.field "module_name" Decode.string)
-                            (Decode.field "right" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\moduleName right -> RightMissing { moduleName = moduleName, right = right })
+                                (Decode.field "module_name" Decode.string)
+                                (Decode.field "right" Decode.string)
+                            )
 
                     "integration_off" ->
-                        Decode.map2
-                            (\moduleName integration -> IntegrationOff { moduleName = moduleName, integration = integration })
-                            (Decode.field "module_name" Decode.string)
-                            (Decode.field "integration" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\moduleName integration -> IntegrationOff { moduleName = moduleName, integration = integration })
+                                (Decode.field "module_name" Decode.string)
+                                (Decode.field "integration" Decode.string)
+                            )
 
                     "integration_failed" ->
-                        Decode.map3
-                            (\moduleName integration report -> IntegrationFailed { moduleName = moduleName, integration = integration, report = report })
-                            (Decode.field "module_name" Decode.string)
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\moduleName integration report -> IntegrationFailed { moduleName = moduleName, integration = integration, report = report })
+                                (Decode.field "module_name" Decode.string)
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown widget_failure " ++ tag)
+                        Decode.fail ("unknown widget_failure " ++ constructor)
             )
 
 type ConfiguredModel
@@ -1851,39 +1916,49 @@ type ConfiguredModel
 
 configuredModelDecoder : Decode.Decoder ConfiguredModel
 configuredModelDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "codex_model" ->
-                        Decode.map2
-                            (\model effort -> CodexModel { model = model, effort = effort })
-                            (Decode.field "model" Decode.string)
-                            (Decode.field "effort" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\model effort -> CodexModel { model = model, effort = effort })
+                                (Decode.field "model" Decode.string)
+                                (Decode.field "effort" Decode.string)
+                            )
 
                     "claude_model" ->
-                        Decode.map
-                            (\model -> ClaudeModel { model = model })
-                            (Decode.field "model" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\model -> ClaudeModel { model = model })
+                                (Decode.field "model" Decode.string)
+                            )
 
                     "anthropic_model" ->
-                        Decode.map
-                            (\model -> AnthropicModel { model = model })
-                            (Decode.field "model" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\model -> AnthropicModel { model = model })
+                                (Decode.field "model" Decode.string)
+                            )
 
                     "openai_model" ->
-                        Decode.map2
-                            (\baseUrl model -> OpenaiModel { baseUrl = baseUrl, model = model })
-                            (Decode.field "base_url" Decode.string)
-                            (Decode.field "model" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\baseUrl model -> OpenaiModel { baseUrl = baseUrl, model = model })
+                                (Decode.field "base_url" Decode.string)
+                                (Decode.field "model" Decode.string)
+                            )
 
                     "replay_model" ->
-                        Decode.map
-                            (\script -> ReplayModel { script = script })
-                            (Decode.field "script" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\script -> ReplayModel { script = script })
+                                (Decode.field "script" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown configured_model " ++ tag)
+                        Decode.fail ("unknown configured_model " ++ constructor)
             )
 
 type ModelKey
@@ -1892,10 +1967,10 @@ type ModelKey
 
 modelKeyDecoder : Decode.Decoder ModelKey
 modelKeyDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "key_available" ->
                         Decode.succeed KeyAvailable
 
@@ -1903,7 +1978,7 @@ modelKeyDecoder =
                         Decode.succeed KeyRequired
 
                     _ ->
-                        Decode.fail ("unknown model_key " ++ tag)
+                        Decode.fail ("unknown model_key " ++ constructor)
             )
 
 type ModelSetup
@@ -1917,41 +1992,49 @@ type ModelSetup
 
 modelSetupDecoder : Decode.Decoder ModelSetup
 modelSetupDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "setup_missing" ->
-                        Decode.map
-                            (\path -> SetupMissing { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> SetupMissing { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "setup_unreadable" ->
-                        Decode.map
-                            (\report -> SetupUnreadable { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> SetupUnreadable { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "provider_missing" ->
                         Decode.succeed ProviderMissing
 
                     "provider_unknown" ->
-                        Decode.map
-                            (\provider -> ProviderUnknown { provider = provider })
-                            (Decode.field "provider" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\provider -> ProviderUnknown { provider = provider })
+                                (Decode.field "provider" Decode.string)
+                            )
 
                     "command_missing" ->
                         Decode.succeed CommandMissing
 
                     "key_missing" ->
-                        Decode.map
-                            (\variable -> KeyMissing { variable = variable })
-                            (Decode.field "variable" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\variable -> KeyMissing { variable = variable })
+                                (Decode.field "variable" Decode.string)
+                            )
 
                     "setup_untrusted" ->
                         Decode.succeed SetupUntrusted
 
                     _ ->
-                        Decode.fail ("unknown model_setup " ++ tag)
+                        Decode.fail ("unknown model_setup " ++ constructor)
             )
 
 type ModelFault
@@ -1966,54 +2049,68 @@ type ModelFault
 
 modelFaultDecoder : Decode.Decoder ModelFault
 modelFaultDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "command_exited" ->
-                        Decode.map2
-                            (\command code -> CommandExited { command = command, code = code })
-                            (Decode.field "command" Decode.string)
-                            (Decode.field "code" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\command code -> CommandExited { command = command, code = code })
+                                (Decode.field "command" Decode.string)
+                                (Decode.field "code" Decode.int)
+                            )
 
                     "command_killed" ->
-                        Decode.map2
-                            (\command signal -> CommandKilled { command = command, signal = signal })
-                            (Decode.field "command" Decode.string)
-                            (Decode.field "signal" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\command signal -> CommandKilled { command = command, signal = signal })
+                                (Decode.field "command" Decode.string)
+                                (Decode.field "signal" Decode.int)
+                            )
 
                     "request_failed" ->
-                        Decode.map
-                            (\report -> RequestFailed { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> RequestFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "answer_garbled" ->
-                        Decode.map
-                            (\report -> AnswerGarbled { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> AnswerGarbled { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "api_refused" ->
-                        Decode.map2
-                            (\code message -> ApiRefused { code = code, message = message })
-                            (Decode.field "code" Decode.string)
-                            (Decode.field "message" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\code message -> ApiRefused { code = code, message = message })
+                                (Decode.field "code" Decode.string)
+                                (Decode.field "message" Decode.string)
+                            )
 
                     "replay_unmatched" ->
-                        Decode.map
-                            (\cue -> ReplayUnmatched { cue = cue })
-                            (Decode.field "cue" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\cue -> ReplayUnmatched { cue = cue })
+                                (Decode.field "cue" Decode.string)
+                            )
 
                     "replay_exhausted" ->
-                        Decode.map2
-                            (\cue turn -> ReplayExhausted { cue = cue, turn = turn })
-                            (Decode.field "cue" Decode.string)
-                            (Decode.field "turn" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\cue turn -> ReplayExhausted { cue = cue, turn = turn })
+                                (Decode.field "cue" Decode.string)
+                                (Decode.field "turn" Decode.int)
+                            )
 
                     "replay_for_agents_only" ->
                         Decode.succeed ReplayForAgentsOnly
 
                     _ ->
-                        Decode.fail ("unknown model_fault " ++ tag)
+                        Decode.fail ("unknown model_fault " ++ constructor)
             )
 
 type Asker
@@ -2024,24 +2121,24 @@ type Asker
 
 askerDecoder : Decode.Decoder Asker
 askerDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "agent" ->
-                        Decode.map ForAgent (Decode.field "value" (Decode.map AgentId Decode.string))
+                        Decode.map ForAgent (Decode.index 1 (Decode.map AgentId Decode.string))
 
                     "widget" ->
-                        Decode.map ForWidget (Decode.field "value" (Decode.map WidgetId Decode.string))
+                        Decode.map ForWidget (Decode.index 1 (Decode.map WidgetId Decode.string))
 
                     "review" ->
-                        Decode.map ForReview (Decode.field "value" (Decode.map PullId Decode.string))
+                        Decode.map ForReview (Decode.index 1 (Decode.map PullId Decode.string))
 
                     "teaide" ->
                         Decode.succeed ForTeaide
 
                     _ ->
-                        Decode.fail ("unknown asker " ++ tag)
+                        Decode.fail ("unknown asker " ++ constructor)
             )
 
 type ConsentCall
@@ -2054,65 +2151,77 @@ type ConsentCall
 
 consentCallDecoder : Decode.Decoder ConsentCall
 consentCallDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "integration_call" ->
-                        Decode.map3
-                            (\integration tool arguments -> IntegrationCall { integration = integration, tool = tool, arguments = arguments })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "tool" Decode.string)
-                            (Decode.field "arguments" Decode.value)
+                        Decode.index 1
+                            (Decode.map3
+                                (\integration tool arguments -> IntegrationCall { integration = integration, tool = tool, arguments = arguments })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "tool" Decode.string)
+                                (Decode.field "arguments" Decode.value)
+                            )
 
                     "command_call" ->
-                        Decode.map7
-                            (\command title choices input reach shape arguments -> CommandCall { command = command, title = title, choices = choices, input = input, reach = reach, shape = shape, arguments = arguments })
-                            (Decode.field "command" Decode.string)
-                            (Decode.field "title" Decode.string)
-                            (Decode.field "choices" (Decode.list Decode.string))
-                            (Decode.oneOf [ Decode.field "input" (Decode.nullable Decode.string), Decode.succeed Nothing ])
-                            (Decode.field "reach" callReachDecoder)
-                            (Decode.field "shape" Decode.string)
-                            (Decode.field "arguments" Decode.value)
+                        Decode.index 1
+                            (Decode.map7
+                                (\command title choices input reach shape arguments -> CommandCall { command = command, title = title, choices = choices, input = input, reach = reach, shape = shape, arguments = arguments })
+                                (Decode.field "command" Decode.string)
+                                (Decode.field "title" Decode.string)
+                                (Decode.field "choices" (Decode.list Decode.string))
+                                (Decode.oneOf [ Decode.field "input" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                                (Decode.field "reach" callReachDecoder)
+                                (Decode.field "shape" Decode.string)
+                                (Decode.field "arguments" Decode.value)
+                            )
 
                     "teagent_question" ->
-                        Decode.map
-                            (\question -> TeagentQuestion { question = question })
-                            (Decode.field "question" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\question -> TeagentQuestion { question = question })
+                                (Decode.field "question" Decode.string)
+                            )
 
                     "app_rights" ->
-                        Decode.map7
-                            (\app title version author standing reach rights -> AppRights { app = app, title = title, version = version, author = author, standing = standing, reach = reach, rights = rights })
-                            (Decode.field "app" Decode.string)
-                            (Decode.field "title" Decode.string)
-                            (Decode.field "version" Decode.string)
-                            (Decode.field "author" Decode.string)
-                            (Decode.field "standing" authorStandingDecoder)
-                            (Decode.oneOf [ Decode.field "reach" (Decode.nullable barReachDecoder), Decode.succeed Nothing ])
-                            (Decode.field "rights" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map7
+                                (\app title version author standing reach rights -> AppRights { app = app, title = title, version = version, author = author, standing = standing, reach = reach, rights = rights })
+                                (Decode.field "app" Decode.string)
+                                (Decode.field "title" Decode.string)
+                                (Decode.field "version" Decode.string)
+                                (Decode.field "author" Decode.string)
+                                (Decode.field "standing" authorStandingDecoder)
+                                (Decode.oneOf [ Decode.field "reach" (Decode.nullable barReachDecoder), Decode.succeed Nothing ])
+                                (Decode.field "rights" (Decode.list Decode.string))
+                            )
 
                     "toolchain_switch" ->
-                        Decode.map3
-                            (\switch ocaml server -> ToolchainSwitch { switch = switch, ocaml = ocaml, server = server })
-                            (Decode.field "switch" Decode.string)
-                            (Decode.field "ocaml" Decode.string)
-                            (Decode.field "server" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\switch ocaml server -> ToolchainSwitch { switch = switch, ocaml = ocaml, server = server })
+                                (Decode.field "switch" Decode.string)
+                                (Decode.field "ocaml" Decode.string)
+                                (Decode.field "server" Decode.string)
+                            )
 
                     "app_install" ->
-                        Decode.map8
-                            (\app title version author seal source step rights -> AppInstall { app = app, title = title, version = version, author = author, seal = seal, source = source, step = step, rights = rights })
-                            (Decode.field "app" Decode.string)
-                            (Decode.field "title" Decode.string)
-                            (Decode.field "version" Decode.string)
-                            (Decode.field "author" Decode.string)
-                            (Decode.field "seal" appSealDecoder)
-                            (Decode.field "source" Decode.string)
-                            (Decode.field "step" installStepDecoder)
-                            (Decode.field "rights" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map8
+                                (\app title version author seal source step rights -> AppInstall { app = app, title = title, version = version, author = author, seal = seal, source = source, step = step, rights = rights })
+                                (Decode.field "app" Decode.string)
+                                (Decode.field "title" Decode.string)
+                                (Decode.field "version" Decode.string)
+                                (Decode.field "author" Decode.string)
+                                (Decode.field "seal" appSealDecoder)
+                                (Decode.field "source" Decode.string)
+                                (Decode.field "step" installStepDecoder)
+                                (Decode.field "rights" (Decode.list Decode.string))
+                            )
 
                     _ ->
-                        Decode.fail ("unknown consent_call " ++ tag)
+                        Decode.fail ("unknown consent_call " ++ constructor)
             )
 
 type AuthorStanding
@@ -2121,10 +2230,10 @@ type AuthorStanding
 
 authorStandingDecoder : Decode.Decoder AuthorStanding
 authorStandingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "known" ->
                         Decode.succeed KnownAuthor
 
@@ -2132,7 +2241,7 @@ authorStandingDecoder =
                         Decode.succeed UnknownAuthor
 
                     _ ->
-                        Decode.fail ("unknown author_standing " ++ tag)
+                        Decode.fail ("unknown author_standing " ++ constructor)
             )
 
 type AppSeal
@@ -2142,27 +2251,31 @@ type AppSeal
 
 appSealDecoder : Decode.Decoder AppSeal
 appSealDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "verified" ->
-                        Decode.map2
-                            (\author key -> SealVerified { author = author, key = key })
-                            (Decode.field "author" Decode.string)
-                            (Decode.field "key" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\author key -> SealVerified { author = author, key = key })
+                                (Decode.field "author" Decode.string)
+                                (Decode.field "key" Decode.string)
+                            )
 
                     "unknown_author" ->
-                        Decode.map2
-                            (\author key -> SealUnknown { author = author, key = key })
-                            (Decode.field "author" Decode.string)
-                            (Decode.field "key" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\author key -> SealUnknown { author = author, key = key })
+                                (Decode.field "author" Decode.string)
+                                (Decode.field "key" Decode.string)
+                            )
 
                     "unsigned" ->
                         Decode.succeed SealNone
 
                     _ ->
-                        Decode.fail ("unknown app_seal " ++ tag)
+                        Decode.fail ("unknown app_seal " ++ constructor)
             )
 
 type InstallStep
@@ -2171,20 +2284,22 @@ type InstallStep
 
 installStepDecoder : Decode.Decoder InstallStep
 installStepDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "fresh" ->
                         Decode.succeed FreshInstall
 
                     "grown" ->
-                        Decode.map
-                            (\from -> GrownRights { from = from })
-                            (Decode.field "from" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\from -> GrownRights { from = from })
+                                (Decode.field "from" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown install_step " ++ tag)
+                        Decode.fail ("unknown install_step " ++ constructor)
             )
 
 type AppData
@@ -2193,10 +2308,10 @@ type AppData
 
 appDataDecoder : Decode.Decoder AppData
 appDataDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "kept" ->
                         Decode.succeed DataKept
 
@@ -2204,7 +2319,7 @@ appDataDecoder =
                         Decode.succeed DataDeleted
 
                     _ ->
-                        Decode.fail ("unknown app_data " ++ tag)
+                        Decode.fail ("unknown app_data " ++ constructor)
             )
 
 type StoreView
@@ -2214,26 +2329,30 @@ type StoreView
 
 storeViewDecoder : Decode.Decoder StoreView
 storeViewDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "browse" ->
-                        Decode.map2
-                            (\search kind -> StoreBrowse { search = search, kind = kind })
-                            (Decode.field "search" Decode.string)
-                            (Decode.oneOf [ Decode.field "kind" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2
+                                (\search kind -> StoreBrowse { search = search, kind = kind })
+                                (Decode.field "search" Decode.string)
+                                (Decode.oneOf [ Decode.field "kind" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "app" ->
-                        Decode.map
-                            (\app -> StoreAppPage { app = app })
-                            (Decode.field "app" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\app -> StoreAppPage { app = app })
+                                (Decode.field "app" Decode.string)
+                            )
 
                     "installed" ->
                         Decode.succeed StoreInstalledApps
 
                     _ ->
-                        Decode.fail ("unknown store_view " ++ tag)
+                        Decode.fail ("unknown store_view " ++ constructor)
             )
 
 type Grant
@@ -2244,10 +2363,10 @@ type Grant
 
 grantDecoder : Decode.Decoder Grant
 grantDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "once" ->
                         Decode.succeed Once
 
@@ -2261,7 +2380,7 @@ grantDecoder =
                         Decode.succeed GrantRevoked
 
                     _ ->
-                        Decode.fail ("unknown grant " ++ tag)
+                        Decode.fail ("unknown grant " ++ constructor)
             )
 
 type ShellGrant
@@ -2270,22 +2389,26 @@ type ShellGrant
 
 shellGrantDecoder : Decode.Decoder ShellGrant
 shellGrantDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "programs" ->
-                        Decode.map
-                            (\programs -> ShellPrograms { programs = programs })
-                            (Decode.field "programs" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\programs -> ShellPrograms { programs = programs })
+                                (Decode.field "programs" (Decode.list Decode.string))
+                            )
 
                     "command" ->
-                        Decode.map
-                            (\command -> ShellCommand { command = command })
-                            (Decode.field "command" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\command -> ShellCommand { command = command })
+                                (Decode.field "command" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown shell_grant " ++ tag)
+                        Decode.fail ("unknown shell_grant " ++ constructor)
             )
 
 type EvidenceScope
@@ -2296,10 +2419,10 @@ type EvidenceScope
 
 evidenceScopeDecoder : Decode.Decoder EvidenceScope
 evidenceScopeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "this_month" ->
                         Decode.succeed EvidenceThisMonth
 
@@ -2307,18 +2430,22 @@ evidenceScopeDecoder =
                         Decode.succeed EvidenceLastMonth
 
                     "period" ->
-                        Decode.map2
-                            (\from until -> EvidencePeriod { from = from, until = until })
-                            (Decode.field "from" Decode.string)
-                            (Decode.field "until" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\from until -> EvidencePeriod { from = from, until = until })
+                                (Decode.field "from" Decode.string)
+                                (Decode.field "until" Decode.string)
+                            )
 
                     "change" ->
-                        Decode.map
-                            (\diff -> EvidenceChange { diff = diff })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\diff -> EvidenceChange { diff = diff })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            )
 
                     _ ->
-                        Decode.fail ("unknown evidence_scope " ++ tag)
+                        Decode.fail ("unknown evidence_scope " ++ constructor)
             )
 
 type CallReach
@@ -2327,10 +2454,10 @@ type CallReach
 
 callReachDecoder : Decode.Decoder CallReach
 callReachDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "reads" ->
                         Decode.succeed CallReads
 
@@ -2338,7 +2465,7 @@ callReachDecoder =
                         Decode.succeed CallChanges
 
                     _ ->
-                        Decode.fail ("unknown call_reach " ++ tag)
+                        Decode.fail ("unknown call_reach " ++ constructor)
             )
 
 type MachineAccess
@@ -2347,10 +2474,10 @@ type MachineAccess
 
 machineAccessDecoder : Decode.Decoder MachineAccess
 machineAccessDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "reads" ->
                         Decode.succeed MachineReads
 
@@ -2358,7 +2485,7 @@ machineAccessDecoder =
                         Decode.succeed MachineWrites
 
                     _ ->
-                        Decode.fail ("unknown machine_access " ++ tag)
+                        Decode.fail ("unknown machine_access " ++ constructor)
             )
 
 type Elsewhere
@@ -2366,17 +2493,19 @@ type Elsewhere
 
 elsewhereDecoder : Decode.Decoder Elsewhere
 elsewhereDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "machine_form" ->
-                        Decode.map
-                            (\choice -> MachineForm { choice = choice })
-                            (Decode.field "choice" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\choice -> MachineForm { choice = choice })
+                                (Decode.field "choice" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown elsewhere " ++ tag)
+                        Decode.fail ("unknown elsewhere " ++ constructor)
             )
 
 type Side
@@ -2385,10 +2514,10 @@ type Side
 
 sideDecoder : Decode.Decoder Side
 sideDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "theirs" ->
                         Decode.succeed Theirs
 
@@ -2396,7 +2525,7 @@ sideDecoder =
                         Decode.succeed Ours
 
                     _ ->
-                        Decode.fail ("unknown side " ++ tag)
+                        Decode.fail ("unknown side " ++ constructor)
             )
 
 type StopCause
@@ -2406,10 +2535,10 @@ type StopCause
 
 stopCauseDecoder : Decode.Decoder StopCause
 stopCauseDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "person_stopped" ->
                         Decode.succeed PersonStopped
 
@@ -2420,7 +2549,7 @@ stopCauseDecoder =
                         Decode.succeed CoreRestarted
 
                     _ ->
-                        Decode.fail ("unknown stop_cause " ++ tag)
+                        Decode.fail ("unknown stop_cause " ++ constructor)
             )
 
 type UnopenedCause
@@ -2433,10 +2562,10 @@ type UnopenedCause
 
 unopenedCauseDecoder : Decode.Decoder UnopenedCause
 unopenedCauseDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "core_stopped" ->
                         Decode.succeed CoreStopped
 
@@ -2456,7 +2585,7 @@ unopenedCauseDecoder =
                         Decode.succeed OpenFailed
 
                     _ ->
-                        Decode.fail ("unknown unopened_cause " ++ tag)
+                        Decode.fail ("unknown unopened_cause " ++ constructor)
             )
 
 type AgentNote
@@ -2466,28 +2595,34 @@ type AgentNote
 
 agentNoteDecoder : Decode.Decoder AgentNote
 agentNoteDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "dotted" ->
-                        Decode.map
-                            (\path -> NoteDotted { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> NoteDotted { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "ignored" ->
-                        Decode.map
-                            (\path -> NoteIgnored { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> NoteIgnored { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "cut" ->
-                        Decode.map2
-                            (\glob why -> NoteCut { glob = glob, why = why })
-                            (Decode.field "glob" Decode.string)
-                            (Decode.field "why" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\glob why -> NoteCut { glob = glob, why = why })
+                                (Decode.field "glob" Decode.string)
+                                (Decode.field "why" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown agent_note " ++ tag)
+                        Decode.fail ("unknown agent_note " ++ constructor)
             )
 
 type TokenCount
@@ -2496,10 +2631,10 @@ type TokenCount
 
 tokenCountDecoder : Decode.Decoder TokenCount
 tokenCountDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "reported" ->
                         Decode.succeed TokensReported
 
@@ -2507,7 +2642,7 @@ tokenCountDecoder =
                         Decode.succeed TokensEstimated
 
                     _ ->
-                        Decode.fail ("unknown token_count " ++ tag)
+                        Decode.fail ("unknown token_count " ++ constructor)
             )
 
 type TurnStep
@@ -2520,10 +2655,10 @@ type TurnStep
 
 turnStepDecoder : Decode.Decoder TurnStep
 turnStepDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "planner" ->
                         Decode.succeed PlannerTurn
 
@@ -2543,7 +2678,7 @@ turnStepDecoder =
                         Decode.succeed QuestionTurn
 
                     _ ->
-                        Decode.fail ("unknown turn_step " ++ tag)
+                        Decode.fail ("unknown turn_step " ++ constructor)
             )
 
 type AgentWait
@@ -2553,23 +2688,25 @@ type AgentWait
 
 agentWaitDecoder : Decode.Decoder AgentWait
 agentWaitDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "awaiting_model" ->
                         Decode.succeed AwaitingModel
 
                     "awaiting_tool" ->
-                        Decode.map
-                            (\tool -> AwaitingTool { tool = tool })
-                            (Decode.field "tool" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\tool -> AwaitingTool { tool = tool })
+                                (Decode.field "tool" Decode.string)
+                            )
 
                     "own_work" ->
                         Decode.succeed OwnWork
 
                     _ ->
-                        Decode.fail ("unknown agent_wait " ++ tag)
+                        Decode.fail ("unknown agent_wait " ++ constructor)
             )
 
 type AgentFault
@@ -2584,19 +2721,23 @@ type AgentFault
 
 agentFaultDecoder : Decode.Decoder AgentFault
 agentFaultDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "program_never_compiled" ->
-                        Decode.map
-                            (\report -> ProgramNeverCompiled { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> ProgramNeverCompiled { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "model_unreachable" ->
-                        Decode.map
-                            (\fault -> ModelUnreachable { fault = fault })
-                            (Decode.field "fault" modelFaultDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\fault -> ModelUnreachable { fault = fault })
+                                (Decode.field "fault" modelFaultDecoder)
+                            )
 
                     "programs_exhausted" ->
                         Decode.succeed ProgramsExhausted
@@ -2605,27 +2746,35 @@ agentFaultDecoder =
                         Decode.succeed ReplyMissing
 
                     "hole_open" ->
-                        Decode.map
-                            (\question -> HoleOpen { question = question })
-                            (Decode.field "question" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\question -> HoleOpen { question = question })
+                                (Decode.field "question" Decode.string)
+                            )
 
                     "merge_failed" ->
-                        Decode.map
-                            (\report -> MergeFailed { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> MergeFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "returned_too_often" ->
-                        Decode.map
-                            (\times -> ReturnedTooOften { times = times })
-                            (Decode.field "times" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\times -> ReturnedTooOften { times = times })
+                                (Decode.field "times" Decode.int)
+                            )
 
                     "run_broke" ->
-                        Decode.map
-                            (\report -> RunBroke { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> RunBroke { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown agent_fault " ++ tag)
+                        Decode.fail ("unknown agent_fault " ++ constructor)
             )
 
 type GoalEnding
@@ -2641,24 +2790,28 @@ type GoalEnding
 
 goalEndingDecoder : Decode.Decoder GoalEnding
 goalEndingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "completed" ->
-                        Decode.map
-                            (\merged -> Completed { merged = merged })
-                            (Decode.field "merged" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\merged -> Completed { merged = merged })
+                                (Decode.field "merged" Decode.int)
+                            )
 
                     "stopped" ->
                         Decode.succeed Stopped
 
                     "over_budget" ->
-                        Decode.map3
-                            (\spent budget over -> OverBudget { spent = spent, budget = budget, over = over })
-                            (Decode.field "spent" Decode.int)
-                            (Decode.field "budget" Decode.int)
-                            (Decode.oneOf [ Decode.field "over" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map3
+                                (\spent budget over -> OverBudget { spent = spent, budget = budget, over = over })
+                                (Decode.field "spent" Decode.int)
+                                (Decode.field "budget" Decode.int)
+                                (Decode.oneOf [ Decode.field "over" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                            )
 
                     "plan_failed" ->
                         Decode.succeed PlanFailed
@@ -2667,28 +2820,36 @@ goalEndingDecoder =
                         Decode.succeed PlanEmpty
 
                     "isolation_failed" ->
-                        Decode.map
-                            (\report -> IsolationFailed { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> IsolationFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "no_work" ->
-                        Decode.map
-                            (\reason -> NoWork { reason = reason })
-                            (Decode.field "reason" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\reason -> NoWork { reason = reason })
+                                (Decode.field "reason" Decode.string)
+                            )
 
                     "plan_unreadable" ->
-                        Decode.map
-                            (\report -> PlanUnreadable { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> PlanUnreadable { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "toolchain_missing" ->
-                        Decode.map2
-                            (\switch missing -> ToolchainMissing { switch = switch, missing = missing })
-                            (Decode.field "switch" Decode.string)
-                            (Decode.field "missing" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map2
+                                (\switch missing -> ToolchainMissing { switch = switch, missing = missing })
+                                (Decode.field "switch" Decode.string)
+                                (Decode.field "missing" (Decode.list Decode.string))
+                            )
 
                     _ ->
-                        Decode.fail ("unknown goal_ending " ++ tag)
+                        Decode.fail ("unknown goal_ending " ++ constructor)
             )
 
 type WorkspacePlace
@@ -2697,10 +2858,10 @@ type WorkspacePlace
 
 workspacePlaceDecoder : Decode.Decoder WorkspacePlace
 workspacePlaceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "personal" ->
                         Decode.succeed Personal
 
@@ -2708,7 +2869,7 @@ workspacePlaceDecoder =
                         Decode.succeed Shared
 
                     _ ->
-                        Decode.fail ("unknown workspace_place " ++ tag)
+                        Decode.fail ("unknown workspace_place " ++ constructor)
             )
 
 type IntegrationSide
@@ -2718,10 +2879,10 @@ type IntegrationSide
 
 integrationSideDecoder : Decode.Decoder IntegrationSide
 integrationSideDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "demo" ->
                         Decode.succeed DemoSide
 
@@ -2732,7 +2893,7 @@ integrationSideDecoder =
                         Decode.succeed OffSide
 
                     _ ->
-                        Decode.fail ("unknown integration_side " ++ tag)
+                        Decode.fail ("unknown integration_side " ++ constructor)
             )
 
 type WorkspaceSurface
@@ -2742,10 +2903,10 @@ type WorkspaceSurface
 
 workspaceSurfaceDecoder : Decode.Decoder WorkspaceSurface
 workspaceSurfaceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "widget" ->
                         Decode.succeed Widget
 
@@ -2756,7 +2917,7 @@ workspaceSurfaceDecoder =
                         Decode.succeed Arrangement
 
                     _ ->
-                        Decode.fail ("unknown workspace_surface " ++ tag)
+                        Decode.fail ("unknown workspace_surface " ++ constructor)
             )
 
 type InterjectionSource
@@ -2765,20 +2926,22 @@ type InterjectionSource
 
 interjectionSourceDecoder : Decode.Decoder InterjectionSource
 interjectionSourceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "said" ->
                         Decode.succeed Spoken
 
                     "comment" ->
-                        Decode.map
-                            (\comment -> FromComment { comment = comment })
-                            (Decode.field "comment" (Decode.map CommentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\comment -> FromComment { comment = comment })
+                                (Decode.field "comment" (Decode.map CommentId Decode.string))
+                            )
 
                     _ ->
-                        Decode.fail ("unknown interjection_source " ++ tag)
+                        Decode.fail ("unknown interjection_source " ++ constructor)
             )
 
 type Audience
@@ -2787,22 +2950,26 @@ type Audience
 
 audienceDecoder : Decode.Decoder Audience
 audienceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "speaker" ->
-                        Decode.map
-                            (\by -> ToSpeaker { by = by })
-                            (Decode.field "by" steererDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\by -> ToSpeaker { by = by })
+                                (Decode.field "by" steererDecoder)
+                            )
 
                     "everyone" ->
-                        Decode.map
-                            (\by -> ToEveryone { by = by })
-                            (Decode.field "by" steererDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\by -> ToEveryone { by = by })
+                                (Decode.field "by" steererDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown audience " ++ tag)
+                        Decode.fail ("unknown audience " ++ constructor)
             )
 
 type LetInBy
@@ -2811,20 +2978,22 @@ type LetInBy
 
 letInByDecoder : Decode.Decoder LetInBy
 letInByDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "wheel" ->
-                        Decode.map
-                            (\holder -> ByWheel { holder = holder })
-                            (Decode.field "holder" steererDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\holder -> ByWheel { holder = holder })
+                                (Decode.field "holder" steererDecoder)
+                            )
 
                     "policy" ->
                         Decode.succeed ByPolicy
 
                     _ ->
-                        Decode.fail ("unknown let_in_by " ++ tag)
+                        Decode.fail ("unknown let_in_by " ++ constructor)
             )
 
 type FollowTarget
@@ -2834,26 +3003,30 @@ type FollowTarget
 
 followTargetDecoder : Decode.Decoder FollowTarget
 followTargetDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "goal" ->
                         Decode.succeed ToGoal
 
                     "agent" ->
-                        Decode.map
-                            (\agent -> ToAgent { agent = agent })
-                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> ToAgent { agent = agent })
+                                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                            )
 
                     "handoff" ->
-                        Decode.map2
-                            (\from model -> HandedOff { from = from, model = model })
-                            (Decode.field "from" (Decode.map AgentId Decode.string))
-                            (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2
+                                (\from model -> HandedOff { from = from, model = model })
+                                (Decode.field "from" (Decode.map AgentId Decode.string))
+                                (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     _ ->
-                        Decode.fail ("unknown follow_target " ++ tag)
+                        Decode.fail ("unknown follow_target " ++ constructor)
             )
 
 type SessionSetting
@@ -2864,33 +3037,41 @@ type SessionSetting
 
 sessionSettingDecoder : Decode.Decoder SessionSetting
 sessionSettingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "model" ->
-                        Decode.map
-                            (\model -> UsesModel { model = model })
-                            (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map
+                                (\model -> UsesModel { model = model })
+                                (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "budget" ->
-                        Decode.map
-                            (\budget -> SpendsUpTo { budget = budget })
-                            (Decode.field "budget" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\budget -> SpendsUpTo { budget = budget })
+                                (Decode.field "budget" Decode.int)
+                            )
 
                     "autonomy" ->
-                        Decode.map2
-                            (\commands tools -> RunsFreely { commands = commands, tools = tools })
-                            (Decode.field "commands" (Decode.list Decode.string))
-                            (Decode.field "tools" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map2
+                                (\commands tools -> RunsFreely { commands = commands, tools = tools })
+                                (Decode.field "commands" (Decode.list Decode.string))
+                                (Decode.field "tools" (Decode.list Decode.string))
+                            )
 
                     "place" ->
-                        Decode.map
-                            (\place -> LandsIn { place = place })
-                            (Decode.field "place" workspacePlaceDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\place -> LandsIn { place = place })
+                                (Decode.field "place" workspacePlaceDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown session_setting " ++ tag)
+                        Decode.fail ("unknown session_setting " ++ constructor)
             )
 
 type SessionRef
@@ -2899,22 +3080,26 @@ type SessionRef
 
 sessionRefDecoder : Decode.Decoder SessionRef
 sessionRefDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "goal" ->
-                        Decode.map
-                            (\goal -> GoalSession { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> GoalSession { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "thread" ->
-                        Decode.map
-                            (\conversation -> ThreadSession { conversation = conversation })
-                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\conversation -> ThreadSession { conversation = conversation })
+                                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                            )
 
                     _ ->
-                        Decode.fail ("unknown session_ref " ++ tag)
+                        Decode.fail ("unknown session_ref " ++ constructor)
             )
 
 type SessionPin
@@ -2923,10 +3108,10 @@ type SessionPin
 
 sessionPinDecoder : Decode.Decoder SessionPin
 sessionPinDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "pinned" ->
                         Decode.succeed PinnedSession
 
@@ -2934,7 +3119,7 @@ sessionPinDecoder =
                         Decode.succeed UnpinnedSession
 
                     _ ->
-                        Decode.fail ("unknown session_pin " ++ tag)
+                        Decode.fail ("unknown session_pin " ++ constructor)
             )
 
 type ChatDelivery
@@ -2946,10 +3131,10 @@ type ChatDelivery
 
 chatDeliveryDecoder : Decode.Decoder ChatDelivery
 chatDeliveryDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "after_turn" ->
                         Decode.succeed AfterTurn
 
@@ -2957,22 +3142,28 @@ chatDeliveryDecoder =
                         Decode.succeed SendNow
 
                     "send_queued" ->
-                        Decode.map
-                            (\number -> SendQueued { number = number })
-                            (Decode.oneOf [ Decode.field "number" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map
+                                (\number -> SendQueued { number = number })
+                                (Decode.oneOf [ Decode.field "number" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                            )
 
                     "raise_queued" ->
-                        Decode.map
-                            (\number -> RaiseQueued { number = number })
-                            (Decode.field "number" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\number -> RaiseQueued { number = number })
+                                (Decode.field "number" Decode.int)
+                            )
 
                     "remove_queued" ->
-                        Decode.map
-                            (\number -> RemoveQueued { number = number })
-                            (Decode.field "number" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\number -> RemoveQueued { number = number })
+                                (Decode.field "number" Decode.int)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown chat_delivery " ++ tag)
+                        Decode.fail ("unknown chat_delivery " ++ constructor)
             )
 
 type CheckoutHead
@@ -2982,25 +3173,29 @@ type CheckoutHead
 
 checkoutHeadDecoder : Decode.Decoder CheckoutHead
 checkoutHeadDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "branch" ->
-                        Decode.map
-                            (\name -> HeadBranch { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> HeadBranch { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "detached" ->
-                        Decode.map
-                            (\commit -> HeadDetached { commit = commit })
-                            (Decode.field "commit" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\commit -> HeadDetached { commit = commit })
+                                (Decode.field "commit" Decode.string)
+                            )
 
                     "unversioned" ->
                         Decode.succeed HeadUnversioned
 
                     _ ->
-                        Decode.fail ("unknown checkout_head " ++ tag)
+                        Decode.fail ("unknown checkout_head " ++ constructor)
             )
 
 type CheckoutKind
@@ -3009,10 +3204,10 @@ type CheckoutKind
 
 checkoutKindDecoder : Decode.Decoder CheckoutKind
 checkoutKindDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "main_folder" ->
                         Decode.succeed MainFolder
 
@@ -3020,7 +3215,7 @@ checkoutKindDecoder =
                         Decode.succeed LinkedWorktree
 
                     _ ->
-                        Decode.fail ("unknown checkout_kind " ++ tag)
+                        Decode.fail ("unknown checkout_kind " ++ constructor)
             )
 
 type CheckoutOwner
@@ -3029,22 +3224,24 @@ type CheckoutOwner
 
 checkoutOwnerDecoder : Decode.Decoder CheckoutOwner
 checkoutOwnerDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "persons" ->
                         Decode.succeed PersonsCheckout
 
                     "made_for" ->
-                        Decode.map3
-                            (\chat base branch -> MadeForChat { chat = chat, base = base, branch = branch })
-                            (Decode.field "chat" sessionRefDecoder)
-                            (Decode.field "base" Decode.string)
-                            (Decode.field "branch" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\chat base branch -> MadeForChat { chat = chat, base = base, branch = branch })
+                                (Decode.field "chat" sessionRefDecoder)
+                                (Decode.field "base" Decode.string)
+                                (Decode.field "branch" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown checkout_owner " ++ tag)
+                        Decode.fail ("unknown checkout_owner " ++ constructor)
             )
 
 type ProjectKind
@@ -3054,14 +3251,16 @@ type ProjectKind
 
 projectKindDecoder : Decode.Decoder ProjectKind
 projectKindDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "repository" ->
-                        Decode.map
-                            (\common -> RepositoryProject { common = common })
-                            (Decode.field "common" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\common -> RepositoryProject { common = common })
+                                (Decode.field "common" Decode.string)
+                            )
 
                     "folder" ->
                         Decode.succeed FolderProject
@@ -3070,7 +3269,7 @@ projectKindDecoder =
                         Decode.succeed GeneralProject
 
                     _ ->
-                        Decode.fail ("unknown project_kind " ++ tag)
+                        Decode.fail ("unknown project_kind " ++ constructor)
             )
 
 type ChatMover
@@ -3079,10 +3278,10 @@ type ChatMover
 
 chatMoverDecoder : Decode.Decoder ChatMover
 chatMoverDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "model" ->
                         Decode.succeed MovedByModel
 
@@ -3090,7 +3289,7 @@ chatMoverDecoder =
                         Decode.succeed MovedByPerson
 
                     _ ->
-                        Decode.fail ("unknown chat_mover " ++ tag)
+                        Decode.fail ("unknown chat_mover " ++ constructor)
             )
 
 type SubjectKind
@@ -3102,10 +3301,10 @@ type SubjectKind
 
 subjectKindDecoder : Decode.Decoder SubjectKind
 subjectKindDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "file.changed" ->
                         Decode.succeed SubjectFileChanged
 
@@ -3122,7 +3321,7 @@ subjectKindDecoder =
                         Decode.succeed SubjectCommandRan
 
                     _ ->
-                        Decode.fail ("unknown subject_kind " ++ tag)
+                        Decode.fail ("unknown subject_kind " ++ constructor)
             )
 
 type ChatSubject
@@ -3134,44 +3333,54 @@ type ChatSubject
 
 chatSubjectDecoder : Decode.Decoder ChatSubject
 chatSubjectDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "file.changed" ->
-                        Decode.map5
-                            (\checkout path before after standing -> FileChangedSubject { checkout = checkout, path = path, before = before, after = after, standing = standing })
-                            (Decode.field "checkout" Decode.string)
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "before" Decode.string)
-                            (Decode.field "after" Decode.string)
-                            (Decode.field "standing" changeStandingDecoder)
+                        Decode.index 1
+                            (Decode.map5
+                                (\checkout path before after standing -> FileChangedSubject { checkout = checkout, path = path, before = before, after = after, standing = standing })
+                                (Decode.field "checkout" Decode.string)
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "before" Decode.string)
+                                (Decode.field "after" Decode.string)
+                                (Decode.field "standing" changeStandingDecoder)
+                            )
 
                     "file.read" ->
-                        Decode.map3
-                            (\checkout path line -> FileReadSubject { checkout = checkout, path = path, line = line })
-                            (Decode.field "checkout" Decode.string)
-                            (Decode.field "path" Decode.string)
-                            (Decode.oneOf [ Decode.field "line" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map3
+                                (\checkout path line -> FileReadSubject { checkout = checkout, path = path, line = line })
+                                (Decode.field "checkout" Decode.string)
+                                (Decode.field "path" Decode.string)
+                                (Decode.oneOf [ Decode.field "line" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                            )
 
                     "changes" ->
-                        Decode.map
-                            (\chat -> ChangesSubject { chat = chat })
-                            (Decode.field "chat" sessionRefDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\chat -> ChangesSubject { chat = chat })
+                                (Decode.field "chat" sessionRefDecoder)
+                            )
 
                     "link" ->
-                        Decode.map
-                            (\url -> LinkSubject { url = url })
-                            (Decode.field "url" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\url -> LinkSubject { url = url })
+                                (Decode.field "url" Decode.string)
+                            )
 
                     "command.ran" ->
-                        Decode.map2
-                            (\command outcome -> CommandRanSubject { command = command, outcome = outcome })
-                            (Decode.field "command" Decode.string)
-                            (Decode.field "outcome" ranOutcomeDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\command outcome -> CommandRanSubject { command = command, outcome = outcome })
+                                (Decode.field "command" Decode.string)
+                                (Decode.field "outcome" ranOutcomeDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown chat_subject " ++ tag)
+                        Decode.fail ("unknown chat_subject " ++ constructor)
             )
 
 type ChatPlace
@@ -3183,10 +3392,10 @@ type ChatPlace
 
 chatPlaceDecoder : Decode.Decoder ChatPlace
 chatPlaceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "inline" ->
                         Decode.succeed AppearsInline
 
@@ -3194,9 +3403,11 @@ chatPlaceDecoder =
                         Decode.succeed AppearsBanner
 
                     "cover" ->
-                        Decode.map
-                            (\seconds -> AppearsCover { seconds = seconds })
-                            (Decode.field "seconds" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\seconds -> AppearsCover { seconds = seconds })
+                                (Decode.field "seconds" Decode.int)
+                            )
 
                     "bar" ->
                         Decode.succeed AppearsInBar
@@ -3205,7 +3416,7 @@ chatPlaceDecoder =
                         Decode.succeed AppearsAbove
 
                     _ ->
-                        Decode.fail ("unknown chat_place " ++ tag)
+                        Decode.fail ("unknown chat_place " ++ constructor)
             )
 
 type BarReach
@@ -3214,10 +3425,10 @@ type BarReach
 
 barReachDecoder : Decode.Decoder BarReach
 barReachDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "in_bar_only" ->
                         Decode.succeed InBarOnly
 
@@ -3225,7 +3436,7 @@ barReachDecoder =
                         Decode.succeed AboveApps
 
                     _ ->
-                        Decode.fail ("unknown bar_reach " ++ tag)
+                        Decode.fail ("unknown bar_reach " ++ constructor)
             )
 
 type BarStanding
@@ -3234,10 +3445,10 @@ type BarStanding
 
 barStandingDecoder : Decode.Decoder BarStanding
 barStandingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "in_bar" ->
                         Decode.succeed InBar
 
@@ -3245,7 +3456,7 @@ barStandingDecoder =
                         Decode.succeed OutOfBar
 
                     _ ->
-                        Decode.fail ("unknown bar_standing " ++ tag)
+                        Decode.fail ("unknown bar_standing " ++ constructor)
             )
 
 type ChatHistory
@@ -3254,10 +3465,10 @@ type ChatHistory
 
 chatHistoryDecoder : Decode.Decoder ChatHistory
 chatHistoryDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "fresh" ->
                         Decode.succeed FreshChat
 
@@ -3265,7 +3476,7 @@ chatHistoryDecoder =
                         Decode.succeed SpokenChat
 
                     _ ->
-                        Decode.fail ("unknown chat_history " ++ tag)
+                        Decode.fail ("unknown chat_history " ++ constructor)
             )
 
 type ChatFiling
@@ -3275,27 +3486,31 @@ type ChatFiling
 
 chatFilingDecoder : Decode.Decoder ChatFiling
 chatFilingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "kept" ->
                         Decode.succeed FilingKept
 
                     "arrived" ->
-                        Decode.map3
-                            (\from fromKind by -> FilingArrived { from = from, fromKind = fromKind, by = by })
-                            (Decode.field "from" Decode.string)
-                            (Decode.field "from_kind" projectKindDecoder)
-                            (Decode.field "by" chatMoverDecoder)
+                        Decode.index 1
+                            (Decode.map3
+                                (\from fromKind by -> FilingArrived { from = from, fromKind = fromKind, by = by })
+                                (Decode.field "from" Decode.string)
+                                (Decode.field "from_kind" projectKindDecoder)
+                                (Decode.field "by" chatMoverDecoder)
+                            )
 
                     "left" ->
-                        Decode.map
-                            (\into -> FilingLeft { into = into })
-                            (Decode.field "into" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\into -> FilingLeft { into = into })
+                                (Decode.field "into" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown chat_filing " ++ tag)
+                        Decode.fail ("unknown chat_filing " ++ constructor)
             )
 
 type RunReply
@@ -3304,10 +3519,10 @@ type RunReply
 
 runReplyDecoder : Decode.Decoder RunReply
 runReplyDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "allowed" ->
                         Decode.succeed RunAllowed
 
@@ -3315,7 +3530,7 @@ runReplyDecoder =
                         Decode.succeed RunNotNow
 
                     _ ->
-                        Decode.fail ("unknown run_reply " ++ tag)
+                        Decode.fail ("unknown run_reply " ++ constructor)
             )
 
 type TurnCapability
@@ -3324,20 +3539,22 @@ type TurnCapability
 
 turnCapabilityDecoder : Decode.Decoder TurnCapability
 turnCapabilityDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "web" ->
                         Decode.succeed CapabilityWeb
 
                     "browser" ->
-                        Decode.map
-                            (\origin -> CapabilityBrowser { origin = origin })
-                            (Decode.field "origin" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\origin -> CapabilityBrowser { origin = origin })
+                                (Decode.field "origin" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown turn_capability " ++ tag)
+                        Decode.fail ("unknown turn_capability " ++ constructor)
             )
 
 type CapabilityReply
@@ -3347,10 +3564,10 @@ type CapabilityReply
 
 capabilityReplyDecoder : Decode.Decoder CapabilityReply
 capabilityReplyDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "once" ->
                         Decode.succeed CapabilityOnce
 
@@ -3361,7 +3578,7 @@ capabilityReplyDecoder =
                         Decode.succeed CapabilityNotNow
 
                     _ ->
-                        Decode.fail ("unknown capability_reply " ++ tag)
+                        Decode.fail ("unknown capability_reply " ++ constructor)
             )
 
 type CapabilityAsker
@@ -3371,29 +3588,35 @@ type CapabilityAsker
 
 capabilityAskerDecoder : Decode.Decoder CapabilityAsker
 capabilityAskerDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "agent" ->
-                        Decode.map
-                            (\agent -> AskedByAgent { agent = agent })
-                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> AskedByAgent { agent = agent })
+                                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                            )
 
                     "question" ->
-                        Decode.map
-                            (\question -> AskedByQuestion { question = question })
-                            (Decode.field "question" (Decode.map QuestionId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\question -> AskedByQuestion { question = question })
+                                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                            )
 
                     "room" ->
-                        Decode.map3
-                            (\conversation agent name -> AskedByRoom { conversation = conversation, agent = agent, name = name })
-                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
-                            (Decode.field "agent" Decode.string)
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\conversation agent name -> AskedByRoom { conversation = conversation, agent = agent, name = name })
+                                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                                (Decode.field "agent" Decode.string)
+                                (Decode.field "name" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown capability_asker " ++ tag)
+                        Decode.fail ("unknown capability_asker " ++ constructor)
             )
 
 type NewChatPlace
@@ -3402,20 +3625,22 @@ type NewChatPlace
 
 newChatPlaceDecoder : Decode.Decoder NewChatPlace
 newChatPlaceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "general" ->
                         Decode.succeed NewInGeneral
 
                     "in_project" ->
-                        Decode.map
-                            (\folder -> NewInProject { folder = folder })
-                            (Decode.field "folder" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\folder -> NewInProject { folder = folder })
+                                (Decode.field "folder" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown new_chat_place " ++ tag)
+                        Decode.fail ("unknown new_chat_place " ++ constructor)
             )
 
 type PlaceChange
@@ -3426,31 +3651,37 @@ type PlaceChange
 
 placeChangeDecoder : Decode.Decoder PlaceChange
 placeChangeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "checkout" ->
-                        Decode.map
-                            (\path -> ChangeCheckout { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> ChangeCheckout { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "new_worktree" ->
-                        Decode.map2
-                            (\name base -> ChangeNewWorktree { name = name, base = base })
-                            (Decode.field "name" Decode.string)
-                            (Decode.field "base" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\name base -> ChangeNewWorktree { name = name, base = base })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "base" Decode.string)
+                            )
 
                     "move" ->
-                        Decode.map
-                            (\folder -> ChangeMove { folder = folder })
-                            (Decode.field "folder" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\folder -> ChangeMove { folder = folder })
+                                (Decode.field "folder" Decode.string)
+                            )
 
                     "keep_general" ->
                         Decode.succeed ChangeKeepGeneral
 
                     _ ->
-                        Decode.fail ("unknown place_change " ++ tag)
+                        Decode.fail ("unknown place_change " ++ constructor)
             )
 
 type WorktreeWork
@@ -3459,10 +3690,10 @@ type WorktreeWork
 
 worktreeWorkDecoder : Decode.Decoder WorktreeWork
 worktreeWorkDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "merged" ->
                         Decode.succeed WorkMerged
 
@@ -3470,7 +3701,7 @@ worktreeWorkDecoder =
                         Decode.succeed WorkDiscarded
 
                     _ ->
-                        Decode.fail ("unknown worktree_work " ++ tag)
+                        Decode.fail ("unknown worktree_work " ++ constructor)
             )
 
 type DictationStage
@@ -3479,10 +3710,10 @@ type DictationStage
 
 dictationStageDecoder : Decode.Decoder DictationStage
 dictationStageDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "partial" ->
                         Decode.succeed DictationPartial
 
@@ -3490,7 +3721,7 @@ dictationStageDecoder =
                         Decode.succeed DictationWhole
 
                     _ ->
-                        Decode.fail ("unknown dictation_stage " ++ tag)
+                        Decode.fail ("unknown dictation_stage " ++ constructor)
             )
 
 type DictationMissing
@@ -3499,10 +3730,10 @@ type DictationMissing
 
 dictationMissingDecoder : Decode.Decoder DictationMissing
 dictationMissingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "program" ->
                         Decode.succeed MissingProgram
 
@@ -3510,7 +3741,7 @@ dictationMissingDecoder =
                         Decode.succeed MissingModel
 
                     _ ->
-                        Decode.fail ("unknown dictation_missing " ++ tag)
+                        Decode.fail ("unknown dictation_missing " ++ constructor)
             )
 
 type DictationStep
@@ -3521,29 +3752,33 @@ type DictationStep
 
 dictationStepDecoder : Decode.Decoder DictationStep
 dictationStepDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "start" ->
                         Decode.succeed TakeStart
 
                     "chunk" ->
-                        Decode.map2
-                            (\number pcm -> TakeChunk { number = number, pcm = pcm })
-                            (Decode.field "number" Decode.int)
-                            (Decode.field "pcm" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\number pcm -> TakeChunk { number = number, pcm = pcm })
+                                (Decode.field "number" Decode.int)
+                                (Decode.field "pcm" Decode.string)
+                            )
 
                     "finish" ->
-                        Decode.map
-                            (\chunks -> TakeFinish { chunks = chunks })
-                            (Decode.field "chunks" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\chunks -> TakeFinish { chunks = chunks })
+                                (Decode.field "chunks" Decode.int)
+                            )
 
                     "cancel" ->
                         Decode.succeed TakeCancel
 
                     _ ->
-                        Decode.fail ("unknown dictation_step " ++ tag)
+                        Decode.fail ("unknown dictation_step " ++ constructor)
             )
 
 type DictationOffer
@@ -3553,10 +3788,10 @@ type DictationOffer
 
 dictationOfferDecoder : Decode.Decoder DictationOffer
 dictationOfferDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "cloud" ->
                         Decode.succeed OfferCloud
 
@@ -3564,12 +3799,14 @@ dictationOfferDecoder =
                         Decode.succeed OfferOnDevice
 
                     "nothing" ->
-                        Decode.map
-                            (\missing -> OfferNothing { missing = missing })
-                            (Decode.field "missing" dictationMissingDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\missing -> OfferNothing { missing = missing })
+                                (Decode.field "missing" dictationMissingDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown dictation_offer " ++ tag)
+                        Decode.fail ("unknown dictation_offer " ++ constructor)
             )
 
 type DictationSetting
@@ -3578,22 +3815,24 @@ type DictationSetting
 
 dictationSettingDecoder : Decode.Decoder DictationSetting
 dictationSettingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "cloud" ->
-                        Decode.map3
-                            (\baseUrl model key -> DictationCloud { baseUrl = baseUrl, model = model, key = key })
-                            (Decode.field "base_url" Decode.string)
-                            (Decode.field "model" Decode.string)
-                            (Decode.field "key" modelKeyDecoder)
+                        Decode.index 1
+                            (Decode.map3
+                                (\baseUrl model key -> DictationCloud { baseUrl = baseUrl, model = model, key = key })
+                                (Decode.field "base_url" Decode.string)
+                                (Decode.field "model" Decode.string)
+                                (Decode.field "key" modelKeyDecoder)
+                            )
 
                     "on_device" ->
                         Decode.succeed DictationOnDevice
 
                     _ ->
-                        Decode.fail ("unknown dictation_setting " ++ tag)
+                        Decode.fail ("unknown dictation_setting " ++ constructor)
             )
 
 type PlaceRefusal
@@ -3610,14 +3849,16 @@ type PlaceRefusal
 
 placeRefusalDecoder : Decode.Decoder PlaceRefusal
 placeRefusalDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "unknown_checkout" ->
-                        Decode.map
-                            (\path -> UnknownCheckout { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> UnknownCheckout { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "goal_stays" ->
                         Decode.succeed GoalStays
@@ -3626,14 +3867,18 @@ placeRefusalDecoder =
                         Decode.succeed NotFiledByModel
 
                     "bad_branch" ->
-                        Decode.map
-                            (\name -> BadBranchName { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> BadBranchName { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "git_failed" ->
-                        Decode.map
-                            (\report -> PlaceGitFailed { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> PlaceGitFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "persons_worktree" ->
                         Decode.succeed PersonsWorktree
@@ -3642,23 +3887,29 @@ placeRefusalDecoder =
                         Decode.succeed WorkOpen
 
                     "has_changes" ->
-                        Decode.map
-                            (\files -> HasChanges { files = files })
-                            (Decode.field "files" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\files -> HasChanges { files = files })
+                                (Decode.field "files" Decode.int)
+                            )
 
                     "unknown_folder" ->
-                        Decode.map
-                            (\path -> UnknownFolder { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> UnknownFolder { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "unwritable" ->
-                        Decode.map2
-                            (\path report -> PlacesUnwritable { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> PlacesUnwritable { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown place_refusal " ++ tag)
+                        Decode.fail ("unknown place_refusal " ++ constructor)
             )
 
 type ChatState
@@ -3672,38 +3923,46 @@ type ChatState
 
 chatStateDecoder : Decode.Decoder ChatState
 chatStateDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "needs_you" ->
-                        Decode.map3
-                            (\decision question options -> ChatNeedsYou { decision = decision, question = question, options = options })
-                            (Decode.field "decision" (Decode.map DecisionId Decode.string))
-                            (Decode.field "question" Decode.string)
-                            (Decode.field "options" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map3
+                                (\decision question options -> ChatNeedsYou { decision = decision, question = question, options = options })
+                                (Decode.field "decision" (Decode.map DecisionId Decode.string))
+                                (Decode.field "question" Decode.string)
+                                (Decode.field "options" (Decode.list Decode.string))
+                            )
 
                     "needs_run" ->
-                        Decode.map3
-                            (\ask commands folder -> ChatNeedsRun { ask = ask, commands = commands, folder = folder })
-                            (Decode.field "ask" (Decode.map DecisionId Decode.string))
-                            (Decode.field "commands" (Decode.list Decode.string))
-                            (Decode.field "folder" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\ask commands folder -> ChatNeedsRun { ask = ask, commands = commands, folder = folder })
+                                (Decode.field "ask" (Decode.map DecisionId Decode.string))
+                                (Decode.field "commands" (Decode.list Decode.string))
+                                (Decode.field "folder" Decode.string)
+                            )
 
                     "needs_capability" ->
-                        Decode.map4
-                            (\ask capability why asker -> ChatNeedsCapability { ask = ask, capability = capability, why = why, asker = asker })
-                            (Decode.field "ask" (Decode.map DecisionId Decode.string))
-                            (Decode.field "capability" turnCapabilityDecoder)
-                            (Decode.field "why" Decode.string)
-                            (Decode.oneOf [ Decode.field "asker" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map4
+                                (\ask capability why asker -> ChatNeedsCapability { ask = ask, capability = capability, why = why, asker = asker })
+                                (Decode.field "ask" (Decode.map DecisionId Decode.string))
+                                (Decode.field "capability" turnCapabilityDecoder)
+                                (Decode.field "why" Decode.string)
+                                (Decode.oneOf [ Decode.field "asker" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "working" ->
-                        Decode.map3
-                            (\step question goal -> ChatWorking { step = step, question = question, goal = goal })
-                            (Decode.oneOf [ Decode.field "step" (Decode.nullable Decode.string), Decode.succeed Nothing ])
-                            (Decode.oneOf [ Decode.field "question" (Decode.nullable (Decode.map QuestionId Decode.string)), Decode.succeed Nothing ])
-                            (Decode.oneOf [ Decode.field "goal" (Decode.nullable (Decode.map GoalId Decode.string)), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map3
+                                (\step question goal -> ChatWorking { step = step, question = question, goal = goal })
+                                (Decode.oneOf [ Decode.field "step" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                                (Decode.oneOf [ Decode.field "question" (Decode.nullable (Decode.map QuestionId Decode.string)), Decode.succeed Nothing ])
+                                (Decode.oneOf [ Decode.field "goal" (Decode.nullable (Decode.map GoalId Decode.string)), Decode.succeed Nothing ])
+                            )
 
                     "done" ->
                         Decode.succeed ChatDone
@@ -3715,7 +3974,7 @@ chatStateDecoder =
                         Decode.succeed ChatIdle
 
                     _ ->
-                        Decode.fail ("unknown chat_state " ++ tag)
+                        Decode.fail ("unknown chat_state " ++ constructor)
             )
 
 type ChatEntry
@@ -3738,115 +3997,145 @@ type ChatEntry
 
 chatEntryDecoder : Decode.Decoder ChatEntry
 chatEntryDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "said" ->
-                        Decode.map3
-                            (\text attachments by -> ChatSaid { text = text, attachments = attachments, by = by })
-                            (Decode.field "text" Decode.string)
-                            (Decode.oneOf [ Decode.field "attachments" (Decode.nullable (Decode.list chatAttachmentDecoder)), Decode.succeed Nothing ])
-                            (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map3
+                                (\text attachments by -> ChatSaid { text = text, attachments = attachments, by = by })
+                                (Decode.field "text" Decode.string)
+                                (Decode.oneOf [ Decode.field "attachments" (Decode.nullable (Decode.list chatAttachmentDecoder)), Decode.succeed Nothing ])
+                                (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
+                            )
 
                     "answered" ->
-                        Decode.map
-                            (\text -> ChatAnswered { text = text })
-                            (Decode.field "text" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\text -> ChatAnswered { text = text })
+                                (Decode.field "text" Decode.string)
+                            )
 
                     "acted" ->
-                        Decode.map
-                            (\action -> ChatActed { action = action })
-                            (Decode.field "action" chatActionDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\action -> ChatActed { action = action })
+                                (Decode.field "action" chatActionDecoder)
+                            )
 
                     "unanswered" ->
-                        Decode.map
-                            (\fault -> ChatUnanswered { fault = fault })
-                            (Decode.field "fault" questionFaultDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\fault -> ChatUnanswered { fault = fault })
+                                (Decode.field "fault" questionFaultDecoder)
+                            )
 
                     "failed" ->
-                        Decode.map
-                            (\reason -> ChatFailedReply { reason = reason })
-                            (Decode.field "reason" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\reason -> ChatFailedReply { reason = reason })
+                                (Decode.field "reason" Decode.string)
+                            )
 
                     "workspaces" ->
-                        Decode.map3
-                            (\project choices direct -> ChatWorkspaces { project = project, choices = choices, direct = direct })
-                            (Decode.field "project" Decode.string)
-                            (Decode.field "choices" (Decode.list workspaceChoiceDecoder))
-                            (Decode.oneOf [ Decode.field "direct" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map3
+                                (\project choices direct -> ChatWorkspaces { project = project, choices = choices, direct = direct })
+                                (Decode.field "project" Decode.string)
+                                (Decode.field "choices" (Decode.list workspaceChoiceDecoder))
+                                (Decode.oneOf [ Decode.field "direct" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "edited" ->
-                        Decode.map
-                            (\diff -> ChatEdited { diff = diff })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\diff -> ChatEdited { diff = diff })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            )
 
                     "made" ->
-                        Decode.map2
-                            (\widget title -> ChatMade { widget = widget, title = title })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                            (Decode.oneOf [ Decode.field "title" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2
+                                (\widget title -> ChatMade { widget = widget, title = title })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                                (Decode.oneOf [ Decode.field "title" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "offered" ->
-                        Decode.map
-                            (\text -> ChatOffered { text = text })
-                            (Decode.field "text" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\text -> ChatOffered { text = text })
+                                (Decode.field "text" Decode.string)
+                            )
 
                     "moved" ->
-                        Decode.map3
-                            (\into kind by -> ChatMovedLine { into = into, kind = kind, by = by })
-                            (Decode.field "into" Decode.string)
-                            (Decode.field "kind" projectKindDecoder)
-                            (Decode.field "by" chatMoverDecoder)
+                        Decode.index 1
+                            (Decode.map3
+                                (\into kind by -> ChatMovedLine { into = into, kind = kind, by = by })
+                                (Decode.field "into" Decode.string)
+                                (Decode.field "kind" projectKindDecoder)
+                                (Decode.field "by" chatMoverDecoder)
+                            )
 
                     "agent_said" ->
-                        Decode.map3
-                            (\agent answering text -> ChatAgentSaid { agent = agent, answering = answering, text = text })
-                            (Decode.field "agent" Decode.string)
-                            (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
-                            (Decode.field "text" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\agent answering text -> ChatAgentSaid { agent = agent, answering = answering, text = text })
+                                (Decode.field "agent" Decode.string)
+                                (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
+                                (Decode.field "text" Decode.string)
+                            )
 
                     "agent_acted" ->
-                        Decode.map3
-                            (\agent answering action -> ChatAgentActed { agent = agent, answering = answering, action = action })
-                            (Decode.field "agent" Decode.string)
-                            (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
-                            (Decode.field "action" chatActionDecoder)
+                        Decode.index 1
+                            (Decode.map3
+                                (\agent answering action -> ChatAgentActed { agent = agent, answering = answering, action = action })
+                                (Decode.field "agent" Decode.string)
+                                (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
+                                (Decode.field "action" chatActionDecoder)
+                            )
 
                     "agent_edited" ->
-                        Decode.map5
-                            (\agent answering path added removed -> ChatAgentEdited { agent = agent, answering = answering, path = path, added = added, removed = removed })
-                            (Decode.field "agent" Decode.string)
-                            (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "added" Decode.int)
-                            (Decode.field "removed" Decode.int)
+                        Decode.index 1
+                            (Decode.map5
+                                (\agent answering path added removed -> ChatAgentEdited { agent = agent, answering = answering, path = path, added = added, removed = removed })
+                                (Decode.field "agent" Decode.string)
+                                (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "added" Decode.int)
+                                (Decode.field "removed" Decode.int)
+                            )
 
                     "gave" ->
-                        Decode.map5
-                            (\by task agent before lease -> ChatGave { by = by, task = task, agent = agent, before = before, lease = lease })
-                            (Decode.field "by" steererDecoder)
-                            (Decode.field "task" Decode.int)
-                            (Decode.field "agent" Decode.string)
-                            (Decode.oneOf [ Decode.field "before" (Decode.nullable Decode.int), Decode.succeed Nothing ])
-                            (Decode.field "lease" Decode.int)
+                        Decode.index 1
+                            (Decode.map5
+                                (\by task agent before lease -> ChatGave { by = by, task = task, agent = agent, before = before, lease = lease })
+                                (Decode.field "by" steererDecoder)
+                                (Decode.field "task" Decode.int)
+                                (Decode.field "agent" Decode.string)
+                                (Decode.oneOf [ Decode.field "before" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                                (Decode.field "lease" Decode.int)
+                            )
 
                     "planned" ->
                         Decode.succeed ChatPlanned
 
                     "checkpoint" ->
-                        Decode.map7
-                            (\agent number commit files turn outcome git -> ChatCheckpoint { agent = agent, number = number, commit = commit, files = files, turn = turn, outcome = outcome, git = git })
-                            (Decode.field "agent" Decode.string)
-                            (Decode.field "number" Decode.int)
-                            (Decode.field "commit" Decode.string)
-                            (Decode.field "files" Decode.int)
-                            (Decode.field "turn" Decode.int)
-                            (Decode.field "outcome" checkpointOutcomeDecoder)
-                            (Decode.field "git" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map7
+                                (\agent number commit files turn outcome git -> ChatCheckpoint { agent = agent, number = number, commit = commit, files = files, turn = turn, outcome = outcome, git = git })
+                                (Decode.field "agent" Decode.string)
+                                (Decode.field "number" Decode.int)
+                                (Decode.field "commit" Decode.string)
+                                (Decode.field "files" Decode.int)
+                                (Decode.field "turn" Decode.int)
+                                (Decode.field "outcome" checkpointOutcomeDecoder)
+                                (Decode.field "git" (Decode.list Decode.string))
+                            )
 
                     _ ->
-                        Decode.fail ("unknown chat_entry " ++ tag)
+                        Decode.fail ("unknown chat_entry " ++ constructor)
             )
 
 type BroughtRunning
@@ -3856,10 +4145,10 @@ type BroughtRunning
 
 broughtRunningDecoder : Decode.Decoder BroughtRunning
 broughtRunningDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "asks_me" ->
                         Decode.succeed RunningAsksMe
 
@@ -3870,7 +4159,7 @@ broughtRunningDecoder =
                         Decode.succeed RunningAllowedInLane
 
                     _ ->
-                        Decode.fail ("unknown brought_running " ++ tag)
+                        Decode.fail ("unknown brought_running " ++ constructor)
             )
 
 type ProjectSkills
@@ -3879,10 +4168,10 @@ type ProjectSkills
 
 projectSkillsDecoder : Decode.Decoder ProjectSkills
 projectSkillsDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "on" ->
                         Decode.succeed ProjectSkillsOn
 
@@ -3890,7 +4179,7 @@ projectSkillsDecoder =
                         Decode.succeed ProjectSkillsOff
 
                     _ ->
-                        Decode.fail ("unknown project_skills " ++ tag)
+                        Decode.fail ("unknown project_skills " ++ constructor)
             )
 
 type OwnSkills
@@ -3899,10 +4188,10 @@ type OwnSkills
 
 ownSkillsDecoder : Decode.Decoder OwnSkills
 ownSkillsDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "allowed" ->
                         Decode.succeed OwnSkillsAllowed
 
@@ -3910,7 +4199,7 @@ ownSkillsDecoder =
                         Decode.succeed OwnSkillsNotHere
 
                     _ ->
-                        Decode.fail ("unknown own_skills " ++ tag)
+                        Decode.fail ("unknown own_skills " ++ constructor)
             )
 
 type RoomAgents
@@ -3919,20 +4208,22 @@ type RoomAgents
 
 roomAgentsDecoder : Decode.Decoder RoomAgents
 roomAgentsDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "room_agent_only" ->
                         Decode.succeed RoomAgentOnly
 
                     "bring_own" ->
-                        Decode.map
-                            (\rules -> BringOwn { rules = rules })
-                            (Decode.field "rules" broughtRulesDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\rules -> BringOwn { rules = rules })
+                                (Decode.field "rules" broughtRulesDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown room_agents " ++ tag)
+                        Decode.fail ("unknown room_agents " ++ constructor)
             )
 
 type BroughtSight
@@ -3941,10 +4232,10 @@ type BroughtSight
 
 broughtSightDecoder : Decode.Decoder BroughtSight
 broughtSightDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "this_chat" ->
                         Decode.succeed SightThisChat
 
@@ -3952,7 +4243,7 @@ broughtSightDecoder =
                         Decode.succeed SightEveryChat
 
                     _ ->
-                        Decode.fail ("unknown brought_sight " ++ tag)
+                        Decode.fail ("unknown brought_sight " ++ constructor)
             )
 
 type BroughtRequests
@@ -3962,10 +4253,10 @@ type BroughtRequests
 
 broughtRequestsDecoder : Decode.Decoder BroughtRequests
 broughtRequestsDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "ask_me" ->
                         Decode.succeed RequestsAskMe
 
@@ -3976,7 +4267,7 @@ broughtRequestsDecoder =
                         Decode.succeed RequestsNotTaken
 
                     _ ->
-                        Decode.fail ("unknown brought_requests " ++ tag)
+                        Decode.fail ("unknown brought_requests " ++ constructor)
             )
 
 type BroughtSkills
@@ -3986,10 +4277,10 @@ type BroughtSkills
 
 broughtSkillsDecoder : Decode.Decoder BroughtSkills
 broughtSkillsDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "used_not_shown" ->
                         Decode.succeed SkillsUsedNotShown
 
@@ -4000,7 +4291,7 @@ broughtSkillsDecoder =
                         Decode.succeed SkillsOff
 
                     _ ->
-                        Decode.fail ("unknown brought_skills " ++ tag)
+                        Decode.fail ("unknown brought_skills " ++ constructor)
             )
 
 type BroughtJoining
@@ -4010,10 +4301,10 @@ type BroughtJoining
 
 broughtJoiningDecoder : Decode.Decoder BroughtJoining
 broughtJoiningDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "summary" ->
                         Decode.succeed JoiningSummary
 
@@ -4024,7 +4315,7 @@ broughtJoiningDecoder =
                         Decode.succeed JoiningFromNow
 
                     _ ->
-                        Decode.fail ("unknown brought_joining " ++ tag)
+                        Decode.fail ("unknown brought_joining " ++ constructor)
             )
 
 type OwnerAbout
@@ -4033,23 +4324,27 @@ type OwnerAbout
 
 ownerAboutDecoder : Decode.Decoder OwnerAbout
 ownerAboutDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "running" ->
-                        Decode.map
-                            (\command -> AboutRunning { command = command })
-                            (Decode.field "command" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\command -> AboutRunning { command = command })
+                                (Decode.field "command" Decode.string)
+                            )
 
                     "request" ->
-                        Decode.map2
-                            (\from text -> AboutRequest { from = from, text = text })
-                            (Decode.field "from" Decode.string)
-                            (Decode.field "text" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\from text -> AboutRequest { from = from, text = text })
+                                (Decode.field "from" Decode.string)
+                                (Decode.field "text" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown owner_about " ++ tag)
+                        Decode.fail ("unknown owner_about " ++ constructor)
             )
 
 type OwnerAnswer
@@ -4059,10 +4354,10 @@ type OwnerAnswer
 
 ownerAnswerDecoder : Decode.Decoder OwnerAnswer
 ownerAnswerDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "yes" ->
                         Decode.succeed OwnerYes
 
@@ -4073,7 +4368,7 @@ ownerAnswerDecoder =
                         Decode.succeed OwnerAlways
 
                     _ ->
-                        Decode.fail ("unknown owner_answer " ++ tag)
+                        Decode.fail ("unknown owner_answer " ++ constructor)
             )
 
 type BroughtRuntime
@@ -4082,10 +4377,10 @@ type BroughtRuntime
 
 broughtRuntimeDecoder : Decode.Decoder BroughtRuntime
 broughtRuntimeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "codex" ->
                         Decode.succeed RuntimeCodex
 
@@ -4093,7 +4388,7 @@ broughtRuntimeDecoder =
                         Decode.succeed RuntimeClaudeCode
 
                     _ ->
-                        Decode.fail ("unknown brought_runtime " ++ tag)
+                        Decode.fail ("unknown brought_runtime " ++ constructor)
             )
 
 type BroughtState
@@ -4102,10 +4397,10 @@ type BroughtState
 
 broughtStateDecoder : Decode.Decoder BroughtState
 broughtStateDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "working" ->
                         Decode.succeed BroughtWorking
 
@@ -4113,7 +4408,7 @@ broughtStateDecoder =
                         Decode.succeed BroughtPaused
 
                     _ ->
-                        Decode.fail ("unknown brought_state " ++ tag)
+                        Decode.fail ("unknown brought_state " ++ constructor)
             )
 
 type RoomRole
@@ -4124,10 +4419,10 @@ type RoomRole
 
 roomRoleDecoder : Decode.Decoder RoomRole
 roomRoleDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "builder" ->
                         Decode.succeed RoomBuilder
 
@@ -4141,7 +4436,7 @@ roomRoleDecoder =
                         Decode.succeed RoomTester
 
                     _ ->
-                        Decode.fail ("unknown room_role " ++ tag)
+                        Decode.fail ("unknown room_role " ++ constructor)
             )
 
 type RoomClaim
@@ -4150,22 +4445,24 @@ type RoomClaim
 
 roomClaimDecoder : Decode.Decoder RoomClaim
 roomClaimDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "open" ->
                         Decode.succeed ClaimOpen
 
                     "held" ->
-                        Decode.map3
-                            (\agent holds lease -> ClaimHeld { agent = agent, holds = holds, lease = lease })
-                            (Decode.field "agent" Decode.string)
-                            (Decode.field "holds" (Decode.list Decode.string))
-                            (Decode.field "lease" Decode.int)
+                        Decode.index 1
+                            (Decode.map3
+                                (\agent holds lease -> ClaimHeld { agent = agent, holds = holds, lease = lease })
+                                (Decode.field "agent" Decode.string)
+                                (Decode.field "holds" (Decode.list Decode.string))
+                                (Decode.field "lease" Decode.int)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown room_claim " ++ tag)
+                        Decode.fail ("unknown room_claim " ++ constructor)
             )
 
 type RoomParty
@@ -4174,22 +4471,26 @@ type RoomParty
 
 roomPartyDecoder : Decode.Decoder RoomParty
 roomPartyDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "person" ->
-                        Decode.map
-                            (\by -> PartyPerson { by = by })
-                            (Decode.field "by" steererDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\by -> PartyPerson { by = by })
+                                (Decode.field "by" steererDecoder)
+                            )
 
                     "agent" ->
-                        Decode.map
-                            (\agent -> PartyAgent { agent = agent })
-                            (Decode.field "agent" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> PartyAgent { agent = agent })
+                                (Decode.field "agent" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown room_party " ++ tag)
+                        Decode.fail ("unknown room_party " ++ constructor)
             )
 
 type CheckpointOutcome
@@ -4199,31 +4500,37 @@ type CheckpointOutcome
 
 checkpointOutcomeDecoder : Decode.Decoder CheckpointOutcome
 checkpointOutcomeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "merged" ->
-                        Decode.map3
-                            (\head definitions rebased -> CheckpointMerged { head = head, definitions = definitions, rebased = rebased })
-                            (Decode.field "head" Decode.string)
-                            (Decode.field "definitions" (Decode.list roomDefinitionDecoder))
-                            (Decode.field "rebased" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map3
+                                (\head definitions rebased -> CheckpointMerged { head = head, definitions = definitions, rebased = rebased })
+                                (Decode.field "head" Decode.string)
+                                (Decode.field "definitions" (Decode.list roomDefinitionDecoder))
+                                (Decode.field "rebased" (Decode.list Decode.string))
+                            )
 
                     "conflicted" ->
-                        Decode.map
-                            (\files -> CheckpointConflicted { files = files })
-                            (Decode.field "files" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\files -> CheckpointConflicted { files = files })
+                                (Decode.field "files" (Decode.list Decode.string))
+                            )
 
                     "claimed" ->
-                        Decode.map3
-                            (\held by lease -> CheckpointClaimed { held = held, by = by, lease = lease })
-                            (Decode.field "held" (Decode.list Decode.string))
-                            (Decode.field "by" Decode.string)
-                            (Decode.field "lease" Decode.int)
+                        Decode.index 1
+                            (Decode.map3
+                                (\held by lease -> CheckpointClaimed { held = held, by = by, lease = lease })
+                                (Decode.field "held" (Decode.list Decode.string))
+                                (Decode.field "by" Decode.string)
+                                (Decode.field "lease" Decode.int)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown checkpoint_outcome " ++ tag)
+                        Decode.fail ("unknown checkpoint_outcome " ++ constructor)
             )
 
 type RanOutcome
@@ -4232,22 +4539,26 @@ type RanOutcome
 
 ranOutcomeDecoder : Decode.Decoder RanOutcome
 ranOutcomeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "done" ->
-                        Decode.map
-                            (\seconds -> RanDone { seconds = seconds })
-                            (Decode.field "seconds" Decode.float)
+                        Decode.index 1
+                            (Decode.map
+                                (\seconds -> RanDone { seconds = seconds })
+                                (Decode.field "seconds" Decode.float)
+                            )
 
                     "failed" ->
-                        Decode.map
-                            (\code -> RanFailed { code = code })
-                            (Decode.field "code" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\code -> RanFailed { code = code })
+                                (Decode.field "code" Decode.int)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown ran_outcome " ++ tag)
+                        Decode.fail ("unknown ran_outcome " ++ constructor)
             )
 
 type CallOutcome
@@ -4256,10 +4567,10 @@ type CallOutcome
 
 callOutcomeDecoder : Decode.Decoder CallOutcome
 callOutcomeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "answered" ->
                         Decode.succeed CallAnswered
 
@@ -4267,7 +4578,7 @@ callOutcomeDecoder =
                         Decode.succeed CallFailed
 
                     _ ->
-                        Decode.fail ("unknown call_outcome " ++ tag)
+                        Decode.fail ("unknown call_outcome " ++ constructor)
             )
 
 type ChatAction
@@ -4288,103 +4599,131 @@ type ChatAction
 
 chatActionDecoder : Decode.Decoder ChatAction
 chatActionDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "read" ->
-                        Decode.map2
-                            (\path lines -> ActionRead { path = path, lines = lines })
-                            (Decode.field "path" Decode.string)
-                            (Decode.oneOf [ Decode.field "lines" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2
+                                (\path lines -> ActionRead { path = path, lines = lines })
+                                (Decode.field "path" Decode.string)
+                                (Decode.oneOf [ Decode.field "lines" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                            )
 
                     "searched" ->
-                        Decode.map2
-                            (\pattern matches -> ActionSearched { pattern = pattern, matches = matches })
-                            (Decode.field "pattern" Decode.string)
-                            (Decode.field "matches" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\pattern matches -> ActionSearched { pattern = pattern, matches = matches })
+                                (Decode.field "pattern" Decode.string)
+                                (Decode.field "matches" Decode.int)
+                            )
 
                     "ran" ->
-                        Decode.map3
-                            (\command outcome output -> ActionRan { command = command, outcome = outcome, output = output })
-                            (Decode.field "command" Decode.string)
-                            (Decode.field "outcome" ranOutcomeDecoder)
-                            (Decode.field "output" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\command outcome output -> ActionRan { command = command, outcome = outcome, output = output })
+                                (Decode.field "command" Decode.string)
+                                (Decode.field "outcome" ranOutcomeDecoder)
+                                (Decode.field "output" Decode.string)
+                            )
 
                     "looked" ->
-                        Decode.map3
-                            (\name within found -> ActionLooked { name = name, within = within, found = found })
-                            (Decode.field "name" Decode.string)
-                            (Decode.field "within" (Decode.list Decode.string))
-                            (Decode.field "found" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map3
+                                (\name within found -> ActionLooked { name = name, within = within, found = found })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "within" (Decode.list Decode.string))
+                                (Decode.field "found" (Decode.list Decode.string))
+                            )
 
                     "listed" ->
-                        Decode.map2
-                            (\path folders -> ActionListed { path = path, folders = folders })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "folders" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path folders -> ActionListed { path = path, folders = folders })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "folders" Decode.int)
+                            )
 
                     "cloned" ->
-                        Decode.map2
-                            (\url folder -> ActionCloned { url = url, folder = folder })
-                            (Decode.field "url" Decode.string)
-                            (Decode.field "folder" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\url folder -> ActionCloned { url = url, folder = folder })
+                                (Decode.field "url" Decode.string)
+                                (Decode.field "folder" Decode.string)
+                            )
 
                     "opened" ->
-                        Decode.map
-                            (\folder -> ActionOpened { folder = folder })
-                            (Decode.field "folder" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\folder -> ActionOpened { folder = folder })
+                                (Decode.field "folder" Decode.string)
+                            )
 
                     "worktree_made" ->
-                        Decode.map3
-                            (\branch base path -> ActionWorktreeMade { branch = branch, base = base, path = path })
-                            (Decode.field "branch" Decode.string)
-                            (Decode.field "base" Decode.string)
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\branch base path -> ActionWorktreeMade { branch = branch, base = base, path = path })
+                                (Decode.field "branch" Decode.string)
+                                (Decode.field "base" Decode.string)
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "called" ->
-                        Decode.map3
-                            (\call outcome output -> ActionCalled { call = call, outcome = outcome, output = output })
-                            (Decode.field "call" Decode.string)
-                            (Decode.field "outcome" callOutcomeDecoder)
-                            (Decode.field "output" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\call outcome output -> ActionCalled { call = call, outcome = outcome, output = output })
+                                (Decode.field "call" Decode.string)
+                                (Decode.field "outcome" callOutcomeDecoder)
+                                (Decode.field "output" Decode.string)
+                            )
 
                     "failed" ->
-                        Decode.map2
-                            (\why unwritten -> ActionFailed { why = why, unwritten = unwritten })
-                            (Decode.field "why" Decode.string)
-                            (Decode.field "unwritten" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map2
+                                (\why unwritten -> ActionFailed { why = why, unwritten = unwritten })
+                                (Decode.field "why" Decode.string)
+                                (Decode.field "unwritten" (Decode.list Decode.string))
+                            )
 
                     "web_searched" ->
-                        Decode.map3
-                            (\query results output -> ActionWebSearched { query = query, results = results, output = output })
-                            (Decode.field "query" Decode.string)
-                            (Decode.field "results" Decode.int)
-                            (Decode.field "output" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\query results output -> ActionWebSearched { query = query, results = results, output = output })
+                                (Decode.field "query" Decode.string)
+                                (Decode.field "results" Decode.int)
+                                (Decode.field "output" Decode.string)
+                            )
 
                     "web_read" ->
-                        Decode.map3
-                            (\url words output -> ActionWebRead { url = url, words = words, output = output })
-                            (Decode.field "url" Decode.string)
-                            (Decode.field "words" Decode.int)
-                            (Decode.field "output" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\url words output -> ActionWebRead { url = url, words = words, output = output })
+                                (Decode.field "url" Decode.string)
+                                (Decode.field "words" Decode.int)
+                                (Decode.field "output" Decode.string)
+                            )
 
                     "browsed" ->
-                        Decode.map3
-                            (\step url output -> ActionBrowsed { step = step, url = url, output = output })
-                            (Decode.field "step" Decode.string)
-                            (Decode.field "url" Decode.string)
-                            (Decode.field "output" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\step url output -> ActionBrowsed { step = step, url = url, output = output })
+                                (Decode.field "step" Decode.string)
+                                (Decode.field "url" Decode.string)
+                                (Decode.field "output" Decode.string)
+                            )
 
                     "served" ->
-                        Decode.map3
-                            (\name command url -> ActionServed { name = name, command = command, url = url })
-                            (Decode.field "name" Decode.string)
-                            (Decode.field "command" Decode.string)
-                            (Decode.oneOf [ Decode.field "url" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map3
+                                (\name command url -> ActionServed { name = name, command = command, url = url })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "command" Decode.string)
+                                (Decode.oneOf [ Decode.field "url" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     _ ->
-                        Decode.fail ("unknown chat_action " ++ tag)
+                        Decode.fail ("unknown chat_action " ++ constructor)
             )
 
 type DockSide
@@ -4395,10 +4734,10 @@ type DockSide
 
 dockSideDecoder : Decode.Decoder DockSide
 dockSideDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "left" ->
                         Decode.succeed LeftDock
 
@@ -4412,7 +4751,7 @@ dockSideDecoder =
                         Decode.succeed CodeDock
 
                     _ ->
-                        Decode.fail ("unknown dock_side " ++ tag)
+                        Decode.fail ("unknown dock_side " ++ constructor)
             )
 
 type ArrangementOp
@@ -4428,60 +4767,76 @@ type ArrangementOp
 
 arrangementOpDecoder : Decode.Decoder ArrangementOp
 arrangementOpDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "place" ->
-                        Decode.map3
-                            (\view dock layout -> PlaceView { view = view, dock = dock, layout = layout })
-                            (Decode.field "view" Decode.string)
-                            (Decode.field "dock" dockSideDecoder)
-                            (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map3
+                                (\view dock layout -> PlaceView { view = view, dock = dock, layout = layout })
+                                (Decode.field "view" Decode.string)
+                                (Decode.field "dock" dockSideDecoder)
+                                (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "show" ->
-                        Decode.map2
-                            (\dock layout -> ShowDock { dock = dock, layout = layout })
-                            (Decode.field "dock" dockSideDecoder)
-                            (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2
+                                (\dock layout -> ShowDock { dock = dock, layout = layout })
+                                (Decode.field "dock" dockSideDecoder)
+                                (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "hide" ->
-                        Decode.map2
-                            (\dock layout -> HideDock { dock = dock, layout = layout })
-                            (Decode.field "dock" dockSideDecoder)
-                            (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2
+                                (\dock layout -> HideDock { dock = dock, layout = layout })
+                                (Decode.field "dock" dockSideDecoder)
+                                (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "switch" ->
-                        Decode.map
-                            (\layout -> SwitchLayout { layout = layout })
-                            (Decode.field "layout" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\layout -> SwitchLayout { layout = layout })
+                                (Decode.field "layout" Decode.string)
+                            )
 
                     "save" ->
-                        Decode.map2
-                            (\name from -> SaveLayout { name = name, from = from })
-                            (Decode.field "name" Decode.string)
-                            (Decode.oneOf [ Decode.field "from" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2
+                                (\name from -> SaveLayout { name = name, from = from })
+                                (Decode.field "name" Decode.string)
+                                (Decode.oneOf [ Decode.field "from" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
 
                     "delete" ->
-                        Decode.map
-                            (\name -> DeleteLayout { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> DeleteLayout { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "list" ->
                         Decode.succeed ListLayouts
 
                     "workspace" ->
-                        Decode.map
-                            (\pack -> SwitchWorkspace { pack = pack })
-                            (Decode.field "pack" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\pack -> SwitchWorkspace { pack = pack })
+                                (Decode.field "pack" Decode.string)
+                            )
 
                     "open" ->
-                        Decode.map
-                            (\ref -> OpenObject { ref = ref })
-                            (Decode.field "ref" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\ref -> OpenObject { ref = ref })
+                                (Decode.field "ref" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown arrangement_op " ++ tag)
+                        Decode.fail ("unknown arrangement_op " ++ constructor)
             )
 
 type GoalTarget
@@ -4490,21 +4845,23 @@ type GoalTarget
 
 goalTargetDecoder : Decode.Decoder GoalTarget
 goalTargetDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "workspace" ->
-                        Decode.map2
-                            (\place surface -> Workspace { place = place, surface = surface })
-                            (Decode.field "place" workspacePlaceDecoder)
-                            (Decode.field "surface" workspaceSurfaceDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\place surface -> Workspace { place = place, surface = surface })
+                                (Decode.field "place" workspacePlaceDecoder)
+                                (Decode.field "surface" workspaceSurfaceDecoder)
+                            )
 
                     "project" ->
                         Decode.succeed Project
 
                     _ ->
-                        Decode.fail ("unknown goal_target " ++ tag)
+                        Decode.fail ("unknown goal_target " ++ constructor)
             )
 
 type Routing
@@ -4514,10 +4871,10 @@ type Routing
 
 routingDecoder : Decode.Decoder Routing
 routingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "hints" ->
                         Decode.succeed Hints
 
@@ -4528,7 +4885,7 @@ routingDecoder =
                         Decode.succeed Person
 
                     _ ->
-                        Decode.fail ("unknown routing " ++ tag)
+                        Decode.fail ("unknown routing " ++ constructor)
             )
 
 type WidgetAim
@@ -4537,20 +4894,22 @@ type WidgetAim
 
 widgetAimDecoder : Decode.Decoder WidgetAim
 widgetAimDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "new" ->
                         Decode.succeed AimsNew
 
                     "change" ->
-                        Decode.map
-                            (\widget -> AimsChange { widget = widget })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> AimsChange { widget = widget })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            )
 
                     _ ->
-                        Decode.fail ("unknown widget_aim " ++ tag)
+                        Decode.fail ("unknown widget_aim " ++ constructor)
             )
 
 type AimedBy
@@ -4559,10 +4918,10 @@ type AimedBy
 
 aimedByDecoder : Decode.Decoder AimedBy
 aimedByDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "words" ->
                         Decode.succeed AimedByWords
 
@@ -4570,7 +4929,7 @@ aimedByDecoder =
                         Decode.succeed AimedByModel
 
                     _ ->
-                        Decode.fail ("unknown aimed_by " ++ tag)
+                        Decode.fail ("unknown aimed_by " ++ constructor)
             )
 
 type AgentRole
@@ -4578,15 +4937,15 @@ type AgentRole
 
 agentRoleDecoder : Decode.Decoder AgentRole
 agentRoleDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "widget_maker" ->
                         Decode.succeed WidgetMaker
 
                     _ ->
-                        Decode.fail ("unknown agent_role " ++ tag)
+                        Decode.fail ("unknown agent_role " ++ constructor)
             )
 
 type Unshown
@@ -4595,10 +4954,10 @@ type Unshown
 
 unshownDecoder : Decode.Decoder Unshown
 unshownDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "binary" ->
                         Decode.succeed UnshownBinary
 
@@ -4606,7 +4965,7 @@ unshownDecoder =
                         Decode.succeed UnshownTooLarge
 
                     _ ->
-                        Decode.fail ("unknown unshown " ++ tag)
+                        Decode.fail ("unknown unshown " ++ constructor)
             )
 
 type SetAside
@@ -4617,10 +4976,10 @@ type SetAside
 
 setAsideDecoder : Decode.Decoder SetAside
 setAsideDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "too_large" ->
                         Decode.succeed SetAsideTooLarge
 
@@ -4628,17 +4987,21 @@ setAsideDecoder =
                         Decode.succeed SetAsideNotUtf8
 
                     "not_json" ->
-                        Decode.map
-                            (\report -> SetAsideNotJson { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> SetAsideNotJson { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "not_event" ->
-                        Decode.map
-                            (\report -> SetAsideNotEvent { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> SetAsideNotEvent { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown set_aside " ++ tag)
+                        Decode.fail ("unknown set_aside " ++ constructor)
             )
 
 type Problem
@@ -4802,347 +5165,465 @@ type Problem
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "command_not_json" ->
-                        Decode.map
-                            (\report -> CommandNotJson { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> CommandNotJson { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "command_unreadable" ->
-                        Decode.map
-                            (\fault -> CommandUnreadable { fault = fault })
-                            (Decode.field "fault" faultDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\fault -> CommandUnreadable { fault = fault })
+                                (Decode.field "fault" faultDecoder)
+                            )
 
                     "frame_unsendable" ->
-                        Decode.map3
-                            (\kind seq bytes -> FrameUnsendable { kind = kind, seq = seq, bytes = bytes })
-                            (Decode.field "kind" Decode.string)
-                            (Decode.oneOf [ Decode.field "seq" (Decode.nullable Decode.int), Decode.succeed Nothing ])
-                            (Decode.field "bytes" Decode.int)
+                        Decode.index 1
+                            (Decode.map3
+                                (\kind seq bytes -> FrameUnsendable { kind = kind, seq = seq, bytes = bytes })
+                                (Decode.field "kind" Decode.string)
+                                (Decode.oneOf [ Decode.field "seq" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                                (Decode.field "bytes" Decode.int)
+                            )
 
                     "router_not_connected" ->
                         Decode.succeed RouterNotConnected
 
                     "diff_not_found" ->
-                        Decode.map
-                            (\diff -> DiffNotFound { diff = diff })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\diff -> DiffNotFound { diff = diff })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            )
 
                     "diff_settled" ->
-                        Decode.map
-                            (\diff -> DiffSettled { diff = diff })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\diff -> DiffSettled { diff = diff })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            )
 
                     "diff_outdated" ->
-                        Decode.map2
-                            (\diff path -> DiffOutdated { diff = diff, path = path })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\diff path -> DiffOutdated { diff = diff, path = path })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "diff_file_unknown" ->
-                        Decode.map2
-                            (\diff file -> DiffFileUnknown { diff = diff, file = file })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
-                            (Decode.field "file" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\diff file -> DiffFileUnknown { diff = diff, file = file })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                                (Decode.field "file" Decode.string)
+                            )
 
                     "diff_file_decided" ->
-                        Decode.map2
-                            (\diff file -> DiffFileDecided { diff = diff, file = file })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
-                            (Decode.field "file" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\diff file -> DiffFileDecided { diff = diff, file = file })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                                (Decode.field "file" Decode.string)
+                            )
 
                     "diff_on_disk" ->
-                        Decode.map
-                            (\diff -> DiffOnDisk { diff = diff })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\diff -> DiffOnDisk { diff = diff })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            )
 
                     "discard_outdated" ->
-                        Decode.map2
-                            (\diff path -> DiscardOutdated { diff = diff, path = path })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\diff path -> DiscardOutdated { diff = diff, path = path })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "decision_not_found" ->
-                        Decode.map
-                            (\decision -> DecisionNotFound { decision = decision })
-                            (Decode.field "decision" (Decode.map DecisionId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\decision -> DecisionNotFound { decision = decision })
+                                (Decode.field "decision" (Decode.map DecisionId Decode.string))
+                            )
 
                     "decision_settled" ->
-                        Decode.map
-                            (\decision -> DecisionSettled { decision = decision })
-                            (Decode.field "decision" (Decode.map DecisionId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\decision -> DecisionSettled { decision = decision })
+                                (Decode.field "decision" (Decode.map DecisionId Decode.string))
+                            )
 
                     "path_outside" ->
-                        Decode.map
-                            (\path -> PathOutside { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> PathOutside { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "file_missing" ->
-                        Decode.map
-                            (\path -> FileMissing { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> FileMissing { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "file_binary" ->
-                        Decode.map
-                            (\path -> FileBinary { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> FileBinary { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "file_too_large" ->
-                        Decode.map2
-                            (\path size -> FileTooLarge { path = path, size = size })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "size" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path size -> FileTooLarge { path = path, size = size })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "size" Decode.int)
+                            )
 
                     "file_changed" ->
-                        Decode.map
-                            (\path -> FileChanged { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> FileChanged { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "checkout_gone" ->
-                        Decode.map
-                            (\path -> CheckoutGone { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> CheckoutGone { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "no_changes" ->
-                        Decode.map
-                            (\path -> NoChanges { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> NoChanges { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "stale_lease" ->
-                        Decode.map3
-                            (\task seen current -> StaleLease { task = task, seen = seen, current = current })
-                            (Decode.field "task" Decode.int)
-                            (Decode.field "seen" Decode.int)
-                            (Decode.field "current" Decode.int)
+                        Decode.index 1
+                            (Decode.map3
+                                (\task seen current -> StaleLease { task = task, seen = seen, current = current })
+                                (Decode.field "task" Decode.int)
+                                (Decode.field "seen" Decode.int)
+                                (Decode.field "current" Decode.int)
+                            )
 
                     "room_not_found" ->
-                        Decode.map
-                            (\conversation -> RoomNotFound { conversation = conversation })
-                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\conversation -> RoomNotFound { conversation = conversation })
+                                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                            )
 
                     "room_task_not_found" ->
-                        Decode.map
-                            (\task -> RoomTaskNotFound { task = task })
-                            (Decode.field "task" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\task -> RoomTaskNotFound { task = task })
+                                (Decode.field "task" Decode.int)
+                            )
 
                     "room_task_held" ->
-                        Decode.map2
-                            (\task agent -> RoomTaskHeld { task = task, agent = agent })
-                            (Decode.field "task" Decode.int)
-                            (Decode.field "agent" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\task agent -> RoomTaskHeld { task = task, agent = agent })
+                                (Decode.field "task" Decode.int)
+                                (Decode.field "agent" Decode.string)
+                            )
 
                     "room_task_untitled" ->
                         Decode.succeed RoomTaskUntitled
 
                     "room_agent_unknown" ->
-                        Decode.map
-                            (\agent -> RoomAgentUnknown { agent = agent })
-                            (Decode.field "agent" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> RoomAgentUnknown { agent = agent })
+                                (Decode.field "agent" Decode.string)
+                            )
 
                     "room_not_a_builder" ->
-                        Decode.map
-                            (\agent -> RoomNotABuilder { agent = agent })
-                            (Decode.field "agent" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> RoomNotABuilder { agent = agent })
+                                (Decode.field "agent" Decode.string)
+                            )
 
                     "room_roles_not_yours" ->
-                        Decode.map2
-                            (\agent owner -> RoomRolesNotYours { agent = agent, owner = owner })
-                            (Decode.field "agent" Decode.string)
-                            (Decode.field "owner" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\agent owner -> RoomRolesNotYours { agent = agent, owner = owner })
+                                (Decode.field "agent" Decode.string)
+                                (Decode.field "owner" Decode.string)
+                            )
 
                     "room_owner_only" ->
                         Decode.succeed RoomOwnerOnly
 
                     "room_bring_refused" ->
-                        Decode.map
-                            (\report -> RoomBringRefused { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> RoomBringRefused { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "room_hops_spent" ->
-                        Decode.map
-                            (\hops -> RoomHopsSpent { hops = hops })
-                            (Decode.field "hops" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\hops -> RoomHopsSpent { hops = hops })
+                                (Decode.field "hops" Decode.int)
+                            )
 
                     "widget_rejected_event" ->
-                        Decode.map2
-                            (\widget failure -> WidgetRejectedEvent { widget = widget, failure = failure })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                            (Decode.field "failure" widgetFailureDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\widget failure -> WidgetRejectedEvent { widget = widget, failure = failure })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                                (Decode.field "failure" widgetFailureDecoder)
+                            )
 
                     "widget_path_unreadable" ->
-                        Decode.map
-                            (\widget -> WidgetPathUnreadable { widget = widget })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> WidgetPathUnreadable { widget = widget })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            )
 
                     "widget_not_running" ->
-                        Decode.map
-                            (\widget -> WidgetNotRunning { widget = widget })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> WidgetNotRunning { widget = widget })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            )
 
                     "integration_unknown" ->
-                        Decode.map
-                            (\integration -> IntegrationUnknown { integration = integration })
-                            (Decode.field "integration" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\integration -> IntegrationUnknown { integration = integration })
+                                (Decode.field "integration" Decode.string)
+                            )
 
                     "integration_unavailable" ->
-                        Decode.map
-                            (\integration -> IntegrationUnavailable { integration = integration })
-                            (Decode.field "integration" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\integration -> IntegrationUnavailable { integration = integration })
+                                (Decode.field "integration" Decode.string)
+                            )
 
                     "integration_needs_login" ->
-                        Decode.map2
-                            (\integration url -> IntegrationNeedsLogin { integration = integration, url = url })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "url" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\integration url -> IntegrationNeedsLogin { integration = integration, url = url })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "url" Decode.string)
+                            )
 
                     "integration_needs_secrets" ->
-                        Decode.map2
-                            (\integration variables -> IntegrationNeedsSecrets { integration = integration, variables = variables })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "variables" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map2
+                                (\integration variables -> IntegrationNeedsSecrets { integration = integration, variables = variables })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "variables" (Decode.list Decode.string))
+                            )
 
                     "secret_refused" ->
-                        Decode.map3
-                            (\integration variable report -> SecretRefused { integration = integration, variable = variable, report = report })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "variable" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\integration variable report -> SecretRefused { integration = integration, variable = variable, report = report })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "variable" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "integration_unchanged" ->
-                        Decode.map2
-                            (\integration report -> IntegrationUnchanged { integration = integration, report = report })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\integration report -> IntegrationUnchanged { integration = integration, report = report })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "widget_unrestorable" ->
-                        Decode.map2
-                            (\widget report -> WidgetUnrestorable { widget = widget, report = report })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\widget report -> WidgetUnrestorable { widget = widget, report = report })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "tool_failed" ->
-                        Decode.map3
-                            (\integration tool report -> ToolFailed { integration = integration, tool = tool, report = report })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "tool" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\integration tool report -> ToolFailed { integration = integration, tool = tool, report = report })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "tool" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "model_not_configured" ->
-                        Decode.map
-                            (\setup -> ModelNotConfigured { setup = setup })
-                            (Decode.field "setup" modelSetupDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\setup -> ModelNotConfigured { setup = setup })
+                                (Decode.field "setup" modelSetupDecoder)
+                            )
 
                     "model_failed" ->
-                        Decode.map
-                            (\fault -> ModelFailed { fault = fault })
-                            (Decode.field "fault" modelFaultDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\fault -> ModelFailed { fault = fault })
+                                (Decode.field "fault" modelFaultDecoder)
+                            )
 
                     "model_sent_no_module" ->
-                        Decode.map
-                            (\attempts -> ModelSentNoModule { attempts = attempts })
-                            (Decode.field "attempts" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\attempts -> ModelSentNoModule { attempts = attempts })
+                                (Decode.field "attempts" Decode.int)
+                            )
 
                     "widget_unanswered" ->
-                        Decode.map2
-                            (\widget seconds -> WidgetUnanswered { widget = widget, seconds = seconds })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                            (Decode.field "seconds" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\widget seconds -> WidgetUnanswered { widget = widget, seconds = seconds })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                                (Decode.field "seconds" Decode.int)
+                            )
 
                     "widget_build_failed" ->
-                        Decode.map3
-                            (\widget attempts failure -> WidgetBuildFailed { widget = widget, attempts = attempts, failure = failure })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                            (Decode.field "attempts" Decode.int)
-                            (Decode.field "failure" widgetFailureDecoder)
+                        Decode.index 1
+                            (Decode.map3
+                                (\widget attempts failure -> WidgetBuildFailed { widget = widget, attempts = attempts, failure = failure })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                                (Decode.field "attempts" Decode.int)
+                                (Decode.field "failure" widgetFailureDecoder)
+                            )
 
                     "widget_name_invalid" ->
-                        Decode.map
-                            (\name -> WidgetNameInvalid { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> WidgetNameInvalid { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "widget_name_reserved" ->
-                        Decode.map
-                            (\name -> WidgetNameReserved { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> WidgetNameReserved { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "widget_exists" ->
-                        Decode.map
-                            (\widget -> WidgetExists { widget = widget })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> WidgetExists { widget = widget })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            )
 
                     "widget_unwritable" ->
-                        Decode.map
-                            (\widget -> WidgetUnwritable { widget = widget })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> WidgetUnwritable { widget = widget })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            )
 
                     "tool_unknown" ->
-                        Decode.map2
-                            (\integration tool -> ToolUnknown { integration = integration, tool = tool })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "tool" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\integration tool -> ToolUnknown { integration = integration, tool = tool })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "tool" Decode.string)
+                            )
 
                     "source_unknown" ->
-                        Decode.map
-                            (\source -> SourceUnknown { source = source })
-                            (Decode.field "source" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\source -> SourceUnknown { source = source })
+                                (Decode.field "source" Decode.string)
+                            )
 
                     "wrong_channel" ->
-                        Decode.map
-                            (\kind -> WrongChannel { kind = kind })
-                            (Decode.field "kind" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\kind -> WrongChannel { kind = kind })
+                                (Decode.field "kind" Decode.string)
+                            )
 
                     "comment_empty" ->
                         Decode.succeed CommentEmpty
 
                     "comment_too_long" ->
-                        Decode.map
-                            (\length -> CommentTooLong { length = length })
-                            (Decode.field "length" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\length -> CommentTooLong { length = length })
+                                (Decode.field "length" Decode.int)
+                            )
 
                     "thread_not_found" ->
-                        Decode.map
-                            (\thread -> ThreadNotFound { thread = thread })
-                            (Decode.field "thread" (Decode.map CommentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\thread -> ThreadNotFound { thread = thread })
+                                (Decode.field "thread" (Decode.map CommentId Decode.string))
+                            )
 
                     "thread_closed" ->
-                        Decode.map
-                            (\thread -> ThreadClosed { thread = thread })
-                            (Decode.field "thread" (Decode.map CommentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\thread -> ThreadClosed { thread = thread })
+                                (Decode.field "thread" (Decode.map CommentId Decode.string))
+                            )
 
                     "room_invalid" ->
-                        Decode.map
-                            (\room -> RoomInvalid { room = room })
-                            (Decode.field "room" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\room -> RoomInvalid { room = room })
+                                (Decode.field "room" Decode.string)
+                            )
 
                     "target_invalid" ->
-                        Decode.map
-                            (\target -> TargetInvalid { target = target })
-                            (Decode.field "target" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\target -> TargetInvalid { target = target })
+                                (Decode.field "target" Decode.string)
+                            )
 
                     "name_empty" ->
                         Decode.succeed NameEmpty
 
                     "name_too_long" ->
-                        Decode.map
-                            (\name -> NameTooLong { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> NameTooLong { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "name_not_text" ->
-                        Decode.map
-                            (\name -> NameNotText { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> NameNotText { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "owner_only" ->
                         Decode.succeed OwnerOnly
 
                     "trust_unsaved" ->
-                        Decode.map2
-                            (\path report -> TrustUnsaved { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> TrustUnsaved { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "pairing_code_unknown" ->
                         Decode.succeed PairingCodeUnknown
@@ -5157,36 +5638,46 @@ problemDecoder =
                         Decode.succeed PairingLocked
 
                     "pairing_unsaved" ->
-                        Decode.map
-                            (\report -> PairingUnsaved { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> PairingUnsaved { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "device_unpaired" ->
                         Decode.succeed DeviceUnpaired
 
                     "credential_revoked" ->
-                        Decode.map
-                            (\device -> CredentialRevoked { device = device })
-                            (Decode.field "device" (Decode.map DeviceId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\device -> CredentialRevoked { device = device })
+                                (Decode.field "device" (Decode.map DeviceId Decode.string))
+                            )
 
                     "device_unknown" ->
-                        Decode.map
-                            (\device -> DeviceUnknown { device = device })
-                            (Decode.field "device" (Decode.map DeviceId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\device -> DeviceUnknown { device = device })
+                                (Decode.field "device" (Decode.map DeviceId Decode.string))
+                            )
 
                     "device_only" ->
                         Decode.succeed DeviceOnly
 
                     "wifi_unavailable" ->
-                        Decode.map
-                            (\report -> WifiUnavailable { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> WifiUnavailable { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "wifi_unsaved" ->
-                        Decode.map2
-                            (\path report -> WifiUnsaved { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> WifiUnsaved { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "cloud_unconfigured" ->
                         Decode.succeed CloudUnconfigured
@@ -5198,412 +5689,560 @@ problemDecoder =
                         Decode.succeed CloudSignedOut
 
                     "cloud_unreachable" ->
-                        Decode.map
-                            (\report -> CloudUnreachable { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> CloudUnreachable { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "cloud_refused" ->
-                        Decode.map
-                            (\code -> CloudRefused { code = code })
-                            (Decode.field "code" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\code -> CloudRefused { code = code })
+                                (Decode.field "code" Decode.string)
+                            )
 
                     "cloud_device_unknown" ->
-                        Decode.map
-                            (\device -> CloudDeviceUnknown { device = device })
-                            (Decode.field "device" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\device -> CloudDeviceUnknown { device = device })
+                                (Decode.field "device" Decode.string)
+                            )
 
                     "push_subscription_refused" ->
-                        Decode.map
-                            (\refusal -> PushSubscriptionRefused { refusal = refusal })
-                            (Decode.field "refusal" subscriptionRefusalDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\refusal -> PushSubscriptionRefused { refusal = refusal })
+                                (Decode.field "refusal" subscriptionRefusalDecoder)
+                            )
 
                     "push_unavailable" ->
-                        Decode.map
-                            (\report -> PushUnavailable { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> PushUnavailable { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "push_failed" ->
-                        Decode.map2
-                            (\device report -> PushFailed { device = device, report = report })
-                            (Decode.field "device" (Decode.map DeviceId Decode.string))
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\device report -> PushFailed { device = device, report = report })
+                                (Decode.field "device" (Decode.map DeviceId Decode.string))
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "version_conflict" ->
-                        Decode.map2
-                            (\path version -> VersionConflict { path = path, version = version })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "version" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path version -> VersionConflict { path = path, version = version })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "version" Decode.string)
+                            )
 
                     "view_failed" ->
-                        Decode.map2
-                            (\call failure -> ViewFailed { call = call, failure = failure })
-                            (Decode.field "call" Decode.string)
-                            (Decode.field "failure" widgetFailureDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\call failure -> ViewFailed { call = call, failure = failure })
+                                (Decode.field "call" Decode.string)
+                                (Decode.field "failure" widgetFailureDecoder)
+                            )
 
                     "consent_not_found" ->
-                        Decode.map
-                            (\consent -> ConsentNotFound { consent = consent })
-                            (Decode.field "consent" (Decode.map ConsentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\consent -> ConsentNotFound { consent = consent })
+                                (Decode.field "consent" (Decode.map ConsentId Decode.string))
+                            )
 
                     "consent_settled" ->
-                        Decode.map
-                            (\consent -> ConsentSettled { consent = consent })
-                            (Decode.field "consent" (Decode.map ConsentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\consent -> ConsentSettled { consent = consent })
+                                (Decode.field "consent" (Decode.map ConsentId Decode.string))
+                            )
 
                     "conflict_not_found" ->
-                        Decode.map
-                            (\diff -> ConflictNotFound { diff = diff })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\diff -> ConflictNotFound { diff = diff })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            )
 
                     "conflict_settled" ->
-                        Decode.map
-                            (\diff -> ConflictSettled { diff = diff })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\diff -> ConflictSettled { diff = diff })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            )
 
                     "goal_not_running" ->
-                        Decode.map
-                            (\goal -> GoalNotRunning { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> GoalNotRunning { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "goal_not_found" ->
-                        Decode.map
-                            (\goal -> GoalNotFound { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> GoalNotFound { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "goal_still_running" ->
-                        Decode.map
-                            (\goal -> GoalStillRunning { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> GoalStillRunning { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "goal_not_spent" ->
-                        Decode.map
-                            (\goal -> GoalNotSpent { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> GoalNotSpent { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "budget_below_spent" ->
-                        Decode.map3
-                            (\goal spent budget -> BudgetBelowSpent { goal = goal, spent = spent, budget = budget })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
-                            (Decode.field "spent" Decode.int)
-                            (Decode.field "budget" Decode.int)
+                        Decode.index 1
+                            (Decode.map3
+                                (\goal spent budget -> BudgetBelowSpent { goal = goal, spent = spent, budget = budget })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                                (Decode.field "spent" Decode.int)
+                                (Decode.field "budget" Decode.int)
+                            )
 
                     "agent_not_running" ->
-                        Decode.map
-                            (\agent -> AgentNotRunning { agent = agent })
-                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> AgentNotRunning { agent = agent })
+                                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                            )
 
                     "agent_not_retryable" ->
-                        Decode.map
-                            (\agent -> AgentNotRetryable { agent = agent })
-                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> AgentNotRetryable { agent = agent })
+                                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                            )
 
                     "nothing_to_rewind" ->
-                        Decode.map
-                            (\goal -> NothingToRewind { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> NothingToRewind { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "nothing_to_undo" ->
-                        Decode.map
-                            (\goal -> NothingToUndo { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> NothingToUndo { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "setting_refused" ->
-                        Decode.map2
-                            (\goal report -> SettingRefused { goal = goal, report = report })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\goal report -> SettingRefused { goal = goal, report = report })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "agent_not_found" ->
-                        Decode.map
-                            (\agent -> AgentNotFound { agent = agent })
-                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> AgentNotFound { agent = agent })
+                                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                            )
 
                     "not_at_wheel" ->
-                        Decode.map2
-                            (\goal holder -> NotAtWheel { goal = goal, holder = holder })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
-                            (Decode.oneOf [ Decode.field "holder" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
+                        Decode.index 1
+                            (Decode.map2
+                                (\goal holder -> NotAtWheel { goal = goal, holder = holder })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                                (Decode.oneOf [ Decode.field "holder" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
+                            )
 
                     "interjection_not_found" ->
-                        Decode.map
-                            (\interjection -> InterjectionNotFound { interjection = interjection })
-                            (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\interjection -> InterjectionNotFound { interjection = interjection })
+                                (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+                            )
 
                     "interjection_settled" ->
-                        Decode.map
-                            (\interjection -> InterjectionSettled { interjection = interjection })
-                            (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\interjection -> InterjectionSettled { interjection = interjection })
+                                (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+                            )
 
                     "comment_not_found" ->
-                        Decode.map
-                            (\comment -> CommentNotFound { comment = comment })
-                            (Decode.field "comment" (Decode.map CommentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\comment -> CommentNotFound { comment = comment })
+                                (Decode.field "comment" (Decode.map CommentId Decode.string))
+                            )
 
                     "comment_instructed" ->
-                        Decode.map
-                            (\comment -> CommentInstructed { comment = comment })
-                            (Decode.field "comment" (Decode.map CommentId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\comment -> CommentInstructed { comment = comment })
+                                (Decode.field "comment" (Decode.map CommentId Decode.string))
+                            )
 
                     "not_a_steerer" ->
-                        Decode.map
-                            (\person -> NotASteerer { person = person })
-                            (Decode.field "person" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\person -> NotASteerer { person = person })
+                                (Decode.field "person" Decode.string)
+                            )
 
                     "conversation_not_found" ->
-                        Decode.map
-                            (\conversation -> ConversationNotFound { conversation = conversation })
-                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\conversation -> ConversationNotFound { conversation = conversation })
+                                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                            )
 
                     "conversation_gone" ->
-                        Decode.map
-                            (\conversation -> ConversationGone { conversation = conversation })
-                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\conversation -> ConversationGone { conversation = conversation })
+                                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                            )
 
                     "turn_not_found" ->
-                        Decode.map2
-                            (\conversation turn -> TurnNotFound { conversation = conversation, turn = turn })
-                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
-                            (Decode.field "turn" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\conversation turn -> TurnNotFound { conversation = conversation, turn = turn })
+                                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                                (Decode.field "turn" Decode.string)
+                            )
 
                     "turn_empty" ->
                         Decode.succeed TurnEmpty
 
                     "chat_place_refused" ->
-                        Decode.map2
-                            (\refusal report -> ChatPlaceRefused { refusal = refusal, report = report })
-                            (Decode.field "refusal" placeRefusalDecoder)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\refusal report -> ChatPlaceRefused { refusal = refusal, report = report })
+                                (Decode.field "refusal" placeRefusalDecoder)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "dictation_unavailable" ->
-                        Decode.map
-                            (\missing -> DictationUnavailable { missing = missing })
-                            (Decode.field "missing" dictationMissingDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\missing -> DictationUnavailable { missing = missing })
+                                (Decode.field "missing" dictationMissingDecoder)
+                            )
 
                     "dictation_failed" ->
-                        Decode.map
-                            (\report -> DictationFailed { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> DictationFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "relay_refused" ->
-                        Decode.map2
-                            (\project report -> RelayRefused { project = project, report = report })
-                            (Decode.field "project" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\project report -> RelayRefused { project = project, report = report })
+                                (Decode.field "project" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "project_unopened" ->
-                        Decode.map3
-                            (\project cause report -> ProjectUnopened { project = project, cause = cause, report = report })
-                            (Decode.field "project" Decode.string)
-                            (Decode.field "cause" unopenedCauseDecoder)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\project cause report -> ProjectUnopened { project = project, cause = cause, report = report })
+                                (Decode.field "project" Decode.string)
+                                (Decode.field "cause" unopenedCauseDecoder)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "turn_too_long" ->
-                        Decode.map
-                            (\length -> TurnTooLong { length = length })
-                            (Decode.field "length" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\length -> TurnTooLong { length = length })
+                                (Decode.field "length" Decode.int)
+                            )
 
                     "attachment_refused" ->
-                        Decode.map2
-                            (\name report -> AttachmentRefused { name = name, report = report })
-                            (Decode.field "name" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\name report -> AttachmentRefused { name = name, report = report })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "correction_refused" ->
-                        Decode.map
-                            (\report -> CorrectionRefused { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> CorrectionRefused { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "question_not_running" ->
-                        Decode.map
-                            (\question -> QuestionNotRunning { question = question })
-                            (Decode.field "question" (Decode.map QuestionId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\question -> QuestionNotRunning { question = question })
+                                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                            )
 
                     "provider_action_unavailable" ->
-                        Decode.map
-                            (\action -> ProviderActionUnavailable { action = action })
-                            (Decode.field "action" providerActionDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\action -> ProviderActionUnavailable { action = action })
+                                (Decode.field "action" providerActionDecoder)
+                            )
 
                     "title_empty" ->
                         Decode.succeed TitleEmpty
 
                     "title_too_long" ->
-                        Decode.map
-                            (\length -> TitleTooLong { length = length })
-                            (Decode.field "length" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\length -> TitleTooLong { length = length })
+                                (Decode.field "length" Decode.int)
+                            )
 
                     "context_refused" ->
-                        Decode.map
-                            (\error -> ContextRefused { error = error })
-                            (Decode.field "error" Decode.value)
+                        Decode.index 1
+                            (Decode.map
+                                (\error -> ContextRefused { error = error })
+                                (Decode.field "error" Decode.value)
+                            )
 
                     "secret_left" ->
-                        Decode.map2
-                            (\conversation shape -> SecretLeft { conversation = conversation, shape = shape })
-                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
-                            (Decode.field "shape" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\conversation shape -> SecretLeft { conversation = conversation, shape = shape })
+                                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                                (Decode.field "shape" Decode.string)
+                            )
 
                     "threads_unwritable" ->
-                        Decode.map2
-                            (\path report -> ThreadsUnwritable { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> ThreadsUnwritable { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "settings_unwritable" ->
-                        Decode.map2
-                            (\path report -> SettingsUnwritable { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> SettingsUnwritable { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "layout_unreadable" ->
-                        Decode.map
-                            (\report -> LayoutUnreadable { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> LayoutUnreadable { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "layout_unsaved" ->
-                        Decode.map2
-                            (\path report -> LayoutUnsaved { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> LayoutUnsaved { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "proposal_not_found" ->
-                        Decode.map
-                            (\proposal -> ProposalNotFound { proposal = proposal })
-                            (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\proposal -> ProposalNotFound { proposal = proposal })
+                                (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+                            )
 
                     "proposal_settled" ->
-                        Decode.map
-                            (\proposal -> ProposalSettled { proposal = proposal })
-                            (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\proposal -> ProposalSettled { proposal = proposal })
+                                (Decode.field "proposal" (Decode.map ProposalId Decode.string))
+                            )
 
                     "layer_unwritten" ->
-                        Decode.map2
-                            (\path report -> LayerUnwritten { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> LayerUnwritten { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "pull_not_found" ->
-                        Decode.map
-                            (\pull -> PullNotFound { pull = pull })
-                            (Decode.field "pull" (Decode.map PullId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\pull -> PullNotFound { pull = pull })
+                                (Decode.field "pull" (Decode.map PullId Decode.string))
+                            )
 
                     "pull_settled" ->
-                        Decode.map
-                            (\pull -> PullSettled { pull = pull })
-                            (Decode.field "pull" (Decode.map PullId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\pull -> PullSettled { pull = pull })
+                                (Decode.field "pull" (Decode.map PullId Decode.string))
+                            )
 
                     "pull_declined" ->
-                        Decode.map
-                            (\pull -> PullDeclined { pull = pull })
-                            (Decode.field "pull" (Decode.map PullId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\pull -> PullDeclined { pull = pull })
+                                (Decode.field "pull" (Decode.map PullId Decode.string))
+                            )
 
                     "pull_note_empty" ->
-                        Decode.map
-                            (\pull -> PullNoteEmpty { pull = pull })
-                            (Decode.field "pull" (Decode.map PullId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\pull -> PullNoteEmpty { pull = pull })
+                                (Decode.field "pull" (Decode.map PullId Decode.string))
+                            )
 
                     "pull_unwritten" ->
-                        Decode.map2
-                            (\pull report -> PullUnwritten { pull = pull, report = report })
-                            (Decode.field "pull" (Decode.map PullId Decode.string))
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\pull report -> PullUnwritten { pull = pull, report = report })
+                                (Decode.field "pull" (Decode.map PullId Decode.string))
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "access_not_found" ->
-                        Decode.map
-                            (\access -> AccessNotFound { access = access })
-                            (Decode.field "access" (Decode.map AccessId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\access -> AccessNotFound { access = access })
+                                (Decode.field "access" (Decode.map AccessId Decode.string))
+                            )
 
                     "access_settled" ->
-                        Decode.map
-                            (\access -> AccessSettled { access = access })
-                            (Decode.field "access" (Decode.map AccessId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\access -> AccessSettled { access = access })
+                                (Decode.field "access" (Decode.map AccessId Decode.string))
+                            )
 
                     "not_an_approver" ->
-                        Decode.map
-                            (\capability -> NotAnApprover { capability = capability })
-                            (Decode.field "capability" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\capability -> NotAnApprover { capability = capability })
+                                (Decode.field "capability" Decode.string)
+                            )
 
                     "access_unwritten" ->
-                        Decode.map2
-                            (\path report -> AccessUnwritten { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> AccessUnwritten { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "not_permitted" ->
-                        Decode.map2
-                            (\right role -> NotPermitted { right = right, role = role })
-                            (Decode.field "right" Decode.string)
-                            (Decode.field "role" teamRoleDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\right role -> NotPermitted { right = right, role = role })
+                                (Decode.field "right" Decode.string)
+                                (Decode.field "role" teamRoleDecoder)
+                            )
 
                     "already_ruled" ->
-                        Decode.map
-                            (\item -> AlreadyRuled { item = item })
-                            (Decode.field "item" reviewItemDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\item -> AlreadyRuled { item = item })
+                                (Decode.field "item" reviewItemDecoder)
+                            )
 
                     "github_not_connected" ->
-                        Decode.map
-                            (\person -> GithubNotConnected { person = person })
-                            (Decode.field "person" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\person -> GithubNotConnected { person = person })
+                                (Decode.field "person" Decode.string)
+                            )
 
                     "github_token_empty" ->
                         Decode.succeed GithubTokenEmpty
 
                     "secret_unsaved" ->
-                        Decode.map
-                            (\report -> SecretUnsaved { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> SecretUnsaved { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "invite_unknown" ->
-                        Decode.map
-                            (\invite -> InviteUnknown { invite = invite })
-                            (Decode.field "invite" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\invite -> InviteUnknown { invite = invite })
+                                (Decode.field "invite" Decode.string)
+                            )
 
                     "invite_role_unknown" ->
-                        Decode.map
-                            (\role -> InviteRoleUnknown { role = role })
-                            (Decode.field "role" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\role -> InviteRoleUnknown { role = role })
+                                (Decode.field "role" Decode.string)
+                            )
 
                     "invite_role_above" ->
-                        Decode.map2
-                            (\role inviter -> InviteRoleAbove { role = role, inviter = inviter })
-                            (Decode.field "role" teamRoleDecoder)
-                            (Decode.field "inviter" teamRoleDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\role inviter -> InviteRoleAbove { role = role, inviter = inviter })
+                                (Decode.field "role" teamRoleDecoder)
+                                (Decode.field "inviter" teamRoleDecoder)
+                            )
 
                     "invite_chat_unknown" ->
-                        Decode.map
-                            (\chat -> InviteChatUnknown { chat = chat })
-                            (Decode.field "chat" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\chat -> InviteChatUnknown { chat = chat })
+                                (Decode.field "chat" Decode.string)
+                            )
 
                     "outside_chat" ->
-                        Decode.map
-                            (\beyond -> OutsideChat { beyond = beyond })
-                            (Decode.field "beyond" beyondChatDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\beyond -> OutsideChat { beyond = beyond })
+                                (Decode.field "beyond" beyondChatDecoder)
+                            )
 
                     "hidden_from_guests" ->
-                        Decode.map
-                            (\path -> HiddenFromGuests { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> HiddenFromGuests { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "admission_ended" ->
                         Decode.succeed AdmissionEnded
 
                     "roster_unwritten" ->
-                        Decode.map2
-                            (\path report -> RosterUnwritten { path = path, report = report })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path report -> RosterUnwritten { path = path, report = report })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "evidence_unexported" ->
-                        Decode.map
-                            (\report -> EvidenceUnexported { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> EvidenceUnexported { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "store_failed" ->
-                        Decode.map
-                            (\report -> StoreFailed { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> StoreFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown problem " ++ tag)
+                        Decode.fail ("unknown problem " ++ constructor)
             )
 
 type Info
@@ -5624,90 +6263,116 @@ type Info
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "edit_staged" ->
-                        Decode.map2
-                            (\diff path -> EditStaged { diff = diff, path = path })
-                            (Decode.field "diff" (Decode.map DiffId Decode.string))
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\diff path -> EditStaged { diff = diff, path = path })
+                                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "folder_trusted" ->
                         Decode.succeed FolderTrusted
 
                     "opened_externally" ->
-                        Decode.map
-                            (\path -> OpenedExternally { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> OpenedExternally { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "goal_started" ->
-                        Decode.map
-                            (\goal -> GoalStarted { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> GoalStarted { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "widget_created" ->
-                        Decode.map
-                            (\widget -> WidgetCreated { widget = widget })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> WidgetCreated { widget = widget })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            )
 
                     "push_sent" ->
-                        Decode.map
-                            (\device -> PushSent { device = device })
-                            (Decode.field "device" (Decode.map DeviceId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\device -> PushSent { device = device })
+                                (Decode.field "device" (Decode.map DeviceId Decode.string))
+                            )
 
                     "ruling_written" ->
-                        Decode.map
-                            (\pull -> RulingWritten { pull = pull })
-                            (Decode.field "pull" (Decode.map PullId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\pull -> RulingWritten { pull = pull })
+                                (Decode.field "pull" (Decode.map PullId Decode.string))
+                            )
 
                     "ruling_recorded" ->
-                        Decode.map2
-                            (\item standing -> RulingRecorded { item = item, standing = standing })
-                            (Decode.field "item" reviewItemDecoder)
-                            (Decode.field "standing" reviewStandingDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\item standing -> RulingRecorded { item = item, standing = standing })
+                                (Decode.field "item" reviewItemDecoder)
+                                (Decode.field "standing" reviewStandingDecoder)
+                            )
 
                     "github_saved" ->
-                        Decode.map
-                            (\login -> GithubSaved { login = login })
-                            (Decode.field "login" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\login -> GithubSaved { login = login })
+                                (Decode.field "login" Decode.string)
+                            )
 
                     "secret_kept" ->
-                        Decode.map2
-                            (\integration variable -> SecretKept { integration = integration, variable = variable })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "variable" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\integration variable -> SecretKept { integration = integration, variable = variable })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "variable" Decode.string)
+                            )
 
                     "integration_used" ->
-                        Decode.map2
-                            (\integration use -> IntegrationUsed { integration = integration, use = use })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "use" integrationSideDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\integration use -> IntegrationUsed { integration = integration, use = use })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "use" integrationSideDecoder)
+                            )
 
                     "widget_restored" ->
-                        Decode.map2
-                            (\widget path -> WidgetRestored { widget = widget, path = path })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\widget path -> WidgetRestored { widget = widget, path = path })
+                                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "evidence_exported" ->
-                        Decode.map5
-                            (\html json changes independent exceptions -> EvidenceExported { html = html, json = json, changes = changes, independent = independent, exceptions = exceptions })
-                            (Decode.field "html" Decode.string)
-                            (Decode.field "json" Decode.string)
-                            (Decode.field "changes" Decode.int)
-                            (Decode.field "independent" Decode.int)
-                            (Decode.field "exceptions" Decode.int)
+                        Decode.index 1
+                            (Decode.map5
+                                (\html json changes independent exceptions -> EvidenceExported { html = html, json = json, changes = changes, independent = independent, exceptions = exceptions })
+                                (Decode.field "html" Decode.string)
+                                (Decode.field "json" Decode.string)
+                                (Decode.field "changes" Decode.int)
+                                (Decode.field "independent" Decode.int)
+                                (Decode.field "exceptions" Decode.int)
+                            )
 
                     "store_opened" ->
-                        Decode.map2
-                            (\view said -> StoreOpened { view = view, said = said })
-                            (Decode.field "view" storeViewDecoder)
-                            (Decode.field "said" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\view said -> StoreOpened { view = view, said = said })
+                                (Decode.field "view" storeViewDecoder)
+                                (Decode.field "said" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown info " ++ tag)
+                        Decode.fail ("unknown info " ++ constructor)
             )
 
 type Fit
@@ -5717,24 +6382,26 @@ type Fit
 
 fitDecoder : Decode.Decoder Fit
 fitDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "whole" ->
                         Decode.succeed Whole
 
                     "clipped" ->
-                        Decode.map2
-                            (\kept total -> Clipped { kept = kept, total = total })
-                            (Decode.field "kept" Decode.int)
-                            (Decode.field "total" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\kept total -> Clipped { kept = kept, total = total })
+                                (Decode.field "kept" Decode.int)
+                                (Decode.field "total" Decode.int)
+                            )
 
                     "left_out" ->
                         Decode.succeed LeftOut
 
                     _ ->
-                        Decode.fail ("unknown fit " ++ tag)
+                        Decode.fail ("unknown fit " ++ constructor)
             )
 
 type ContextSource
@@ -5755,93 +6422,121 @@ type ContextSource
 
 contextSourceDecoder : Decode.Decoder ContextSource
 contextSourceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "file" ->
-                        Decode.map
-                            (\path -> OfFile { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> OfFile { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "lines" ->
-                        Decode.map3
-                            (\path first last -> OfLines { path = path, first = first, last = last })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "first" Decode.int)
-                            (Decode.field "last" Decode.int)
+                        Decode.index 1
+                            (Decode.map3
+                                (\path first last -> OfLines { path = path, first = first, last = last })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "first" Decode.int)
+                                (Decode.field "last" Decode.int)
+                            )
 
                     "selection" ->
-                        Decode.map3
-                            (\path first last -> OfSelection { path = path, first = first, last = last })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "first" Decode.int)
-                            (Decode.field "last" Decode.int)
+                        Decode.index 1
+                            (Decode.map3
+                                (\path first last -> OfSelection { path = path, first = first, last = last })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "first" Decode.int)
+                                (Decode.field "last" Decode.int)
+                            )
 
                     "symbol" ->
-                        Decode.map3
-                            (\name path line -> OfSymbol { name = name, path = path, line = line })
-                            (Decode.field "name" Decode.string)
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "line" Decode.int)
+                        Decode.index 1
+                            (Decode.map3
+                                (\name path line -> OfSymbol { name = name, path = path, line = line })
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "line" Decode.int)
+                            )
 
                     "terminal" ->
-                        Decode.map
-                            (\terminal -> OfTerminal { terminal = terminal })
-                            (Decode.field "terminal" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\terminal -> OfTerminal { terminal = terminal })
+                                (Decode.field "terminal" Decode.string)
+                            )
 
                     "output" ->
-                        Decode.map
-                            (\terminal -> OfOutput { terminal = terminal })
-                            (Decode.field "terminal" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\terminal -> OfOutput { terminal = terminal })
+                                (Decode.field "terminal" Decode.string)
+                            )
 
                     "commit" ->
-                        Decode.map
-                            (\hash -> OfCommit { hash = hash })
-                            (Decode.field "hash" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\hash -> OfCommit { hash = hash })
+                                (Decode.field "hash" Decode.string)
+                            )
 
                     "diff" ->
-                        Decode.map
-                            (\path -> OfDiff { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> OfDiff { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "problem" ->
-                        Decode.map3
-                            (\path line message -> OfProblem { path = path, line = line, message = message })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "line" Decode.int)
-                            (Decode.field "message" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\path line message -> OfProblem { path = path, line = line, message = message })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "line" Decode.int)
+                                (Decode.field "message" Decode.string)
+                            )
 
                     "url" ->
-                        Decode.map
-                            (\url -> OfUrl { url = url })
-                            (Decode.field "url" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\url -> OfUrl { url = url })
+                                (Decode.field "url" Decode.string)
+                            )
 
                     "result" ->
-                        Decode.map2
-                            (\integration tool -> OfTool { integration = integration, tool = tool })
-                            (Decode.field "integration" Decode.string)
-                            (Decode.field "tool" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\integration tool -> OfTool { integration = integration, tool = tool })
+                                (Decode.field "integration" Decode.string)
+                                (Decode.field "tool" Decode.string)
+                            )
 
                     "goal" ->
-                        Decode.map
-                            (\goal -> OfGoal { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> OfGoal { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "conversation" ->
-                        Decode.map
-                            (\conversation -> OfConversation { conversation = conversation })
-                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\conversation -> OfConversation { conversation = conversation })
+                                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                            )
 
                     "attachment" ->
-                        Decode.map3
-                            (\file name media -> OfAttachment { file = file, name = name, media = media })
-                            (Decode.field "file" Decode.string)
-                            (Decode.field "name" Decode.string)
-                            (Decode.field "media" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\file name media -> OfAttachment { file = file, name = name, media = media })
+                                (Decode.field "file" Decode.string)
+                                (Decode.field "name" Decode.string)
+                                (Decode.field "media" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown context_source " ++ tag)
+                        Decode.fail ("unknown context_source " ++ constructor)
             )
 
 type RuleScope
@@ -5852,30 +6547,36 @@ type RuleScope
 
 ruleScopeDecoder : Decode.Decoder RuleScope
 ruleScopeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "always" ->
                         Decode.succeed AppliesAlways
 
                     "within" ->
-                        Decode.map
-                            (\directory -> AppliesWithin { directory = directory })
-                            (Decode.field "directory" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\directory -> AppliesWithin { directory = directory })
+                                (Decode.field "directory" Decode.string)
+                            )
 
                     "globs" ->
-                        Decode.map
-                            (\globs -> AppliesToGlobs { globs = globs })
-                            (Decode.field "globs" (Decode.list Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\globs -> AppliesToGlobs { globs = globs })
+                                (Decode.field "globs" (Decode.list Decode.string))
+                            )
 
                     "on_request" ->
-                        Decode.map
-                            (\description -> AppliesOnRequest { description = description })
-                            (Decode.field "description" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\description -> AppliesOnRequest { description = description })
+                                (Decode.field "description" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown rule_scope " ++ tag)
+                        Decode.fail ("unknown rule_scope " ++ constructor)
             )
 
 type RuleReason
@@ -5886,30 +6587,34 @@ type RuleReason
 
 ruleReasonDecoder : Decode.Decoder RuleReason
 ruleReasonDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "always" ->
                         Decode.succeed BecauseAlways
 
                     "inside" ->
-                        Decode.map2
-                            (\path directory -> BecauseInside { path = path, directory = directory })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "directory" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path directory -> BecauseInside { path = path, directory = directory })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "directory" Decode.string)
+                            )
 
                     "touches" ->
-                        Decode.map2
-                            (\path glob -> BecauseTouches { path = path, glob = glob })
-                            (Decode.field "path" Decode.string)
-                            (Decode.field "glob" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\path glob -> BecauseTouches { path = path, glob = glob })
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "glob" Decode.string)
+                            )
 
                     "listed" ->
                         Decode.succeed BecauseListed
 
                     _ ->
-                        Decode.fail ("unknown rule_reason " ++ tag)
+                        Decode.fail ("unknown rule_reason " ++ constructor)
             )
 
 type QuestionFault
@@ -5925,19 +6630,23 @@ type QuestionFault
 
 questionFaultDecoder : Decode.Decoder QuestionFault
 questionFaultDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "program_never_compiled" ->
-                        Decode.map
-                            (\report -> AskNeverCompiled { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> AskNeverCompiled { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "model_unreachable" ->
-                        Decode.map
-                            (\fault -> AskUnreachable { fault = fault })
-                            (Decode.field "fault" modelFaultDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\fault -> AskUnreachable { fault = fault })
+                                (Decode.field "fault" modelFaultDecoder)
+                            )
 
                     "programs_exhausted" ->
                         Decode.succeed AskExhausted
@@ -5946,34 +6655,44 @@ questionFaultDecoder =
                         Decode.succeed AskUnanswered
 
                     "hole_open" ->
-                        Decode.map
-                            (\question -> AskHoleOpen { question = question })
-                            (Decode.field "question" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\question -> AskHoleOpen { question = question })
+                                (Decode.field "question" Decode.string)
+                            )
 
                     "stopped" ->
-                        Decode.map
-                            (\cause -> AskStopped { cause = cause })
-                            (Decode.field "cause" stopCauseDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\cause -> AskStopped { cause = cause })
+                                (Decode.field "cause" stopCauseDecoder)
+                            )
 
                     "crashed" ->
-                        Decode.map
-                            (\reason -> AskCrashed { reason = reason })
-                            (Decode.field "reason" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\reason -> AskCrashed { reason = reason })
+                                (Decode.field "reason" Decode.string)
+                            )
 
                     "not_started" ->
-                        Decode.map
-                            (\report -> AskNotStarted { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> AskNotStarted { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     "not_opened" ->
-                        Decode.map3
-                            (\project cause report -> AskNotOpened { project = project, cause = cause, report = report })
-                            (Decode.field "project" Decode.string)
-                            (Decode.field "cause" unopenedCauseDecoder)
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map3
+                                (\project cause report -> AskNotOpened { project = project, cause = cause, report = report })
+                                (Decode.field "project" Decode.string)
+                                (Decode.field "cause" unopenedCauseDecoder)
+                                (Decode.field "report" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown question_fault " ++ tag)
+                        Decode.fail ("unknown question_fault " ++ constructor)
             )
 
 type NoticeKind
@@ -5988,10 +6707,10 @@ type NoticeKind
 
 noticeKindDecoder : Decode.Decoder NoticeKind
 noticeKindDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "question" ->
                         Decode.succeed AboutQuestion
 
@@ -6017,7 +6736,7 @@ noticeKindDecoder =
                         Decode.succeed AboutAnswer
 
                     _ ->
-                        Decode.fail ("unknown notice_kind " ++ tag)
+                        Decode.fail ("unknown notice_kind " ++ constructor)
             )
 
 type Notify
@@ -6026,10 +6745,10 @@ type Notify
 
 notifyDecoder : Decode.Decoder Notify
 notifyDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "on" ->
                         Decode.succeed NotifyOn
 
@@ -6037,7 +6756,7 @@ notifyDecoder =
                         Decode.succeed NotifyOff
 
                     _ ->
-                        Decode.fail ("unknown notify " ++ tag)
+                        Decode.fail ("unknown notify " ++ constructor)
             )
 
 type CommandMode
@@ -6046,10 +6765,10 @@ type CommandMode
 
 commandModeDecoder : Decode.Decoder CommandMode
 commandModeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "goal" ->
                         Decode.succeed GoalMode
 
@@ -6057,7 +6776,7 @@ commandModeDecoder =
                         Decode.succeed AskMode
 
                     _ ->
-                        Decode.fail ("unknown command_mode " ++ tag)
+                        Decode.fail ("unknown command_mode " ++ constructor)
             )
 
 type ViewerSetting
@@ -6067,28 +6786,34 @@ type ViewerSetting
 
 viewerSettingDecoder : Decode.Decoder ViewerSetting
 viewerSettingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "notify" ->
-                        Decode.map2
-                            (\kind choice -> SetNotify { kind = kind, choice = choice })
-                            (Decode.field "kind" noticeKindDecoder)
-                            (Decode.field "choice" notifyDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\kind choice -> SetNotify { kind = kind, choice = choice })
+                                (Decode.field "kind" noticeKindDecoder)
+                                (Decode.field "choice" notifyDecoder)
+                            )
 
                     "mode" ->
-                        Decode.map
-                            (\mode -> SetMode { mode = mode })
-                            (Decode.field "mode" commandModeDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\mode -> SetMode { mode = mode })
+                                (Decode.field "mode" commandModeDecoder)
+                            )
 
                     "seen" ->
-                        Decode.map
-                            (\seq -> SetSeen { seq = seq })
-                            (Decode.field "seq" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\seq -> SetSeen { seq = seq })
+                                (Decode.field "seq" Decode.int)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown viewer_setting " ++ tag)
+                        Decode.fail ("unknown viewer_setting " ++ constructor)
             )
 
 type LayoutFold
@@ -6097,10 +6822,10 @@ type LayoutFold
 
 layoutFoldDecoder : Decode.Decoder LayoutFold
 layoutFoldDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "open" ->
                         Decode.succeed PaneOpen
 
@@ -6108,7 +6833,7 @@ layoutFoldDecoder =
                         Decode.succeed PaneShut
 
                     _ ->
-                        Decode.fail ("unknown layout_fold " ++ tag)
+                        Decode.fail ("unknown layout_fold " ++ constructor)
             )
 
 type Visibility
@@ -6117,10 +6842,10 @@ type Visibility
 
 visibilityDecoder : Decode.Decoder Visibility
 visibilityDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "shown" ->
                         Decode.succeed Shown
 
@@ -6128,7 +6853,7 @@ visibilityDecoder =
                         Decode.succeed Hidden
 
                     _ ->
-                        Decode.fail ("unknown visibility " ++ tag)
+                        Decode.fail ("unknown visibility " ++ constructor)
             )
 
 type Press
@@ -6138,10 +6863,10 @@ type Press
 
 pressDecoder : Decode.Decoder Press
 pressDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "down" ->
                         Decode.succeed PressDown
 
@@ -6152,7 +6877,7 @@ pressDecoder =
                         Decode.succeed PressMove
 
                     _ ->
-                        Decode.fail ("unknown press " ++ tag)
+                        Decode.fail ("unknown press " ++ constructor)
             )
 
 type WidgetShape
@@ -6161,20 +6886,22 @@ type WidgetShape
 
 widgetShapeDecoder : Decode.Decoder WidgetShape
 widgetShapeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "screen" ->
-                        Decode.map
-                            (\title -> ScreenShape { title = title })
-                            (Decode.field "title" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\title -> ScreenShape { title = title })
+                                (Decode.field "title" Decode.string)
+                            )
 
                     "card" ->
                         Decode.succeed CardShape
 
                     _ ->
-                        Decode.fail ("unknown widget_shape " ++ tag)
+                        Decode.fail ("unknown widget_shape " ++ constructor)
             )
 
 type WidgetPart
@@ -6184,10 +6911,10 @@ type WidgetPart
 
 widgetPartDecoder : Decode.Decoder WidgetPart
 widgetPartDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "terminal" ->
                         Decode.succeed HoldsTerminal
 
@@ -6198,7 +6925,7 @@ widgetPartDecoder =
                         Decode.succeed Embeds
 
                     _ ->
-                        Decode.fail ("unknown widget_part " ++ tag)
+                        Decode.fail ("unknown widget_part " ++ constructor)
             )
 
 type DeviceForm
@@ -6208,10 +6935,10 @@ type DeviceForm
 
 deviceFormDecoder : Decode.Decoder DeviceForm
 deviceFormDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "desktop" ->
                         Decode.succeed DesktopForm
 
@@ -6222,7 +6949,7 @@ deviceFormDecoder =
                         Decode.succeed PhoneForm
 
                     _ ->
-                        Decode.fail ("unknown device_form " ++ tag)
+                        Decode.fail ("unknown device_form " ++ constructor)
             )
 
 type FramePane
@@ -6233,10 +6960,10 @@ type FramePane
 
 framePaneDecoder : Decode.Decoder FramePane
 framePaneDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "left" ->
                         Decode.succeed LeftPane
 
@@ -6250,7 +6977,7 @@ framePaneDecoder =
                         Decode.succeed EditorsPane
 
                     _ ->
-                        Decode.fail ("unknown frame_pane " ++ tag)
+                        Decode.fail ("unknown frame_pane " ++ constructor)
             )
 
 type LayoutPlace
@@ -6259,26 +6986,30 @@ type LayoutPlace
 
 layoutPlaceDecoder : Decode.Decoder LayoutPlace
 layoutPlaceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "stacked" ->
-                        Decode.map2
-                            (\stack index -> PlacedInStack { stack = stack, index = index })
-                            (Decode.field "stack" Decode.string)
-                            (Decode.field "index" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\stack index -> PlacedInStack { stack = stack, index = index })
+                                (Decode.field "stack" Decode.string)
+                                (Decode.field "index" Decode.int)
+                            )
 
                     "floating" ->
-                        Decode.map4
-                            (\x y width height -> PlacedFloating { x = x, y = y, width = width, height = height })
-                            (Decode.field "x" Decode.int)
-                            (Decode.field "y" Decode.int)
-                            (Decode.field "width" Decode.int)
-                            (Decode.field "height" Decode.int)
+                        Decode.index 1
+                            (Decode.map4
+                                (\x y width height -> PlacedFloating { x = x, y = y, width = width, height = height })
+                                (Decode.field "x" Decode.int)
+                                (Decode.field "y" Decode.int)
+                                (Decode.field "width" Decode.int)
+                                (Decode.field "height" Decode.int)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown layout_place " ++ tag)
+                        Decode.fail ("unknown layout_place " ++ constructor)
             )
 
 type Tiler
@@ -6288,10 +7019,10 @@ type Tiler
 
 tilerDecoder : Decode.Decoder Tiler
 tilerDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "dwindle" ->
                         Decode.succeed TiledDwindle
 
@@ -6302,7 +7033,7 @@ tilerDecoder =
                         Decode.succeed TiledEven
 
                     _ ->
-                        Decode.fail ("unknown tiler " ++ tag)
+                        Decode.fail ("unknown tiler " ++ constructor)
             )
 
 type TileAxis
@@ -6311,10 +7042,10 @@ type TileAxis
 
 tileAxisDecoder : Decode.Decoder TileAxis
 tileAxisDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "across" ->
                         Decode.succeed TilesAcross
 
@@ -6322,7 +7053,7 @@ tileAxisDecoder =
                         Decode.succeed TilesDown
 
                     _ ->
-                        Decode.fail ("unknown tile_axis " ++ tag)
+                        Decode.fail ("unknown tile_axis " ++ constructor)
             )
 
 type TileZoom
@@ -6331,10 +7062,10 @@ type TileZoom
 
 tileZoomDecoder : Decode.Decoder TileZoom
 tileZoomDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "tiled" ->
                         Decode.succeed TilesLaid
 
@@ -6342,7 +7073,7 @@ tileZoomDecoder =
                         Decode.succeed TilesMonocle
 
                     _ ->
-                        Decode.fail ("unknown tile_zoom " ++ tag)
+                        Decode.fail ("unknown tile_zoom " ++ constructor)
             )
 
 type TileSize
@@ -6353,10 +7084,10 @@ type TileSize
 
 tileSizeDecoder : Decode.Decoder TileSize
 tileSizeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "small" ->
                         Decode.succeed TileSmall
 
@@ -6370,7 +7101,7 @@ tileSizeDecoder =
                         Decode.succeed TileLarge
 
                     _ ->
-                        Decode.fail ("unknown tile_size " ++ tag)
+                        Decode.fail ("unknown tile_size " ++ constructor)
             )
 
 type FileRuling
@@ -6379,10 +7110,10 @@ type FileRuling
 
 fileRulingDecoder : Decode.Decoder FileRuling
 fileRulingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "accept" ->
                         Decode.succeed FileAccept
 
@@ -6390,7 +7121,7 @@ fileRulingDecoder =
                         Decode.succeed FileDiscard
 
                     _ ->
-                        Decode.fail ("unknown file_ruling " ++ tag)
+                        Decode.fail ("unknown file_ruling " ++ constructor)
             )
 
 type EditsChoice
@@ -6400,10 +7131,10 @@ type EditsChoice
 
 editsChoiceDecoder : Decode.Decoder EditsChoice
 editsChoiceDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "review_each" ->
                         Decode.succeed EditsReviewEach
 
@@ -6414,7 +7145,7 @@ editsChoiceDecoder =
                         Decode.succeed EditsTrustAll
 
                     _ ->
-                        Decode.fail ("unknown edits_choice " ++ tag)
+                        Decode.fail ("unknown edits_choice " ++ constructor)
             )
 
 type EditsReview
@@ -6425,10 +7156,10 @@ type EditsReview
 
 editsReviewDecoder : Decode.Decoder EditsReview
 editsReviewDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "asked" ->
                         Decode.succeed EditsAsked
 
@@ -6442,7 +7173,7 @@ editsReviewDecoder =
                         Decode.succeed EditsTrustedAll
 
                     _ ->
-                        Decode.fail ("unknown edits_review " ++ tag)
+                        Decode.fail ("unknown edits_review " ++ constructor)
             )
 
 type TreeEntryKind
@@ -6451,10 +7182,10 @@ type TreeEntryKind
 
 treeEntryKindDecoder : Decode.Decoder TreeEntryKind
 treeEntryKindDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "file" ->
                         Decode.succeed TreeFile
 
@@ -6462,7 +7193,7 @@ treeEntryKindDecoder =
                         Decode.succeed TreeFolder
 
                     _ ->
-                        Decode.fail ("unknown tree_entry_kind " ++ tag)
+                        Decode.fail ("unknown tree_entry_kind " ++ constructor)
             )
 
 type ChangeStatus
@@ -6472,10 +7203,10 @@ type ChangeStatus
 
 changeStatusDecoder : Decode.Decoder ChangeStatus
 changeStatusDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "added" ->
                         Decode.succeed ChangeAdded
 
@@ -6486,7 +7217,7 @@ changeStatusDecoder =
                         Decode.succeed ChangeDeleted
 
                     _ ->
-                        Decode.fail ("unknown change_status " ++ tag)
+                        Decode.fail ("unknown change_status " ++ constructor)
             )
 
 type ChangeStanding
@@ -6496,10 +7227,10 @@ type ChangeStanding
 
 changeStandingDecoder : Decode.Decoder ChangeStanding
 changeStandingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "undecided" ->
                         Decode.succeed ChangeUndecided
 
@@ -6510,7 +7241,7 @@ changeStandingDecoder =
                         Decode.succeed ChangeDiscarded
 
                     _ ->
-                        Decode.fail ("unknown change_standing " ++ tag)
+                        Decode.fail ("unknown change_standing " ++ constructor)
             )
 
 type ViewedMark
@@ -6519,10 +7250,10 @@ type ViewedMark
 
 viewedMarkDecoder : Decode.Decoder ViewedMark
 viewedMarkDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "viewed" ->
                         Decode.succeed FileViewed
 
@@ -6530,7 +7261,7 @@ viewedMarkDecoder =
                         Decode.succeed FileUnviewed
 
                     _ ->
-                        Decode.fail ("unknown viewed_mark " ++ tag)
+                        Decode.fail ("unknown viewed_mark " ++ constructor)
             )
 
 type LayoutChange
@@ -6550,73 +7281,95 @@ type LayoutChange
 
 layoutChangeDecoder : Decode.Decoder LayoutChange
 layoutChangeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "resized" ->
-                        Decode.map2
-                            (\split sizes -> LayoutResized { split = split, sizes = sizes })
-                            (Decode.field "split" Decode.string)
-                            (Decode.field "sizes" (Decode.list paneSizeDecoder))
+                        Decode.index 1
+                            (Decode.map2
+                                (\split sizes -> LayoutResized { split = split, sizes = sizes })
+                                (Decode.field "split" Decode.string)
+                                (Decode.field "sizes" (Decode.list paneSizeDecoder))
+                            )
 
                     "folded" ->
-                        Decode.map2
-                            (\pane fold -> LayoutFolded { pane = pane, fold = fold })
-                            (Decode.field "pane" Decode.string)
-                            (Decode.field "fold" layoutFoldDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\pane fold -> LayoutFolded { pane = pane, fold = fold })
+                                (Decode.field "pane" Decode.string)
+                                (Decode.field "fold" layoutFoldDecoder)
+                            )
 
                     "picked" ->
-                        Decode.map2
-                            (\host item -> LayoutPicked { host = host, item = item })
-                            (Decode.field "host" Decode.string)
-                            (Decode.field "item" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\host item -> LayoutPicked { host = host, item = item })
+                                (Decode.field "host" Decode.string)
+                                (Decode.field "item" Decode.string)
+                            )
 
                     "arranged" ->
-                        Decode.map2
-                            (\groups focused -> LayoutArranged { groups = groups, focused = focused })
-                            (Decode.field "groups" (Decode.list tabGroupDecoder))
-                            (Decode.field "focused" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\groups focused -> LayoutArranged { groups = groups, focused = focused })
+                                (Decode.field "groups" (Decode.list tabGroupDecoder))
+                                (Decode.field "focused" Decode.int)
+                            )
 
                     "marked" ->
-                        Decode.map3
-                            (\review file mark -> LayoutMarked { review = review, file = file, mark = mark })
-                            (Decode.field "review" Decode.string)
-                            (Decode.field "file" Decode.string)
-                            (Decode.field "mark" viewedMarkDecoder)
+                        Decode.index 1
+                            (Decode.map3
+                                (\review file mark -> LayoutMarked { review = review, file = file, mark = mark })
+                                (Decode.field "review" Decode.string)
+                                (Decode.field "file" Decode.string)
+                                (Decode.field "mark" viewedMarkDecoder)
+                            )
 
                     "placed" ->
-                        Decode.map2
-                            (\view place -> LayoutPlaced { view = view, place = place })
-                            (Decode.field "view" Decode.string)
-                            (Decode.field "place" layoutPlaceDecoder)
+                        Decode.index 1
+                            (Decode.map2
+                                (\view place -> LayoutPlaced { view = view, place = place })
+                                (Decode.field "view" Decode.string)
+                                (Decode.field "place" layoutPlaceDecoder)
+                            )
 
                     "unplaced" ->
-                        Decode.map
-                            (\view -> LayoutUnplaced { view = view })
-                            (Decode.field "view" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\view -> LayoutUnplaced { view = view })
+                                (Decode.field "view" Decode.string)
+                            )
 
                     "maximized" ->
-                        Decode.map
-                            (\pane -> LayoutMaximized { pane = pane })
-                            (Decode.field "pane" framePaneDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\pane -> LayoutMaximized { pane = pane })
+                                (Decode.field "pane" framePaneDecoder)
+                            )
 
                     "tiled" ->
-                        Decode.map2
-                            (\spaces current -> LayoutTiled { spaces = spaces, current = current })
-                            (Decode.field "spaces" (Decode.list tileSpaceDecoder))
-                            (Decode.field "current" Decode.int)
+                        Decode.index 1
+                            (Decode.map2
+                                (\spaces current -> LayoutTiled { spaces = spaces, current = current })
+                                (Decode.field "spaces" (Decode.list tileSpaceDecoder))
+                                (Decode.field "current" Decode.int)
+                            )
 
                     "start" ->
-                        Decode.map
-                            (\groups -> LayoutStart { groups = groups })
-                            (Decode.field "groups" (Decode.list startGroupDecoder))
+                        Decode.index 1
+                            (Decode.map
+                                (\groups -> LayoutStart { groups = groups })
+                                (Decode.field "groups" (Decode.list startGroupDecoder))
+                            )
 
                     "home" ->
-                        Decode.map2
-                            (\hidden added -> LayoutHome { hidden = hidden, added = added })
-                            (Decode.field "hidden" (Decode.list Decode.string))
-                            (Decode.field "added" (Decode.list startTileDecoder))
+                        Decode.index 1
+                            (Decode.map2
+                                (\hidden added -> LayoutHome { hidden = hidden, added = added })
+                                (Decode.field "hidden" (Decode.list Decode.string))
+                                (Decode.field "added" (Decode.list startTileDecoder))
+                            )
 
                     "restored" ->
                         Decode.succeed LayoutRestored
@@ -6625,7 +7378,7 @@ layoutChangeDecoder =
                         Decode.succeed LayoutReset
 
                     _ ->
-                        Decode.fail ("unknown layout_change " ++ tag)
+                        Decode.fail ("unknown layout_change " ++ constructor)
             )
 
 type ConversationSetting
@@ -6640,14 +7393,16 @@ type ConversationSetting
 
 conversationSettingDecoder : Decode.Decoder ConversationSetting
 conversationSettingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "title" ->
-                        Decode.map
-                            (\title -> SetTitle { title = title })
-                            (Decode.field "title" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\title -> SetTitle { title = title })
+                                (Decode.field "title" Decode.string)
+                            )
 
                     "pin" ->
                         Decode.succeed SetPinned
@@ -6671,7 +7426,7 @@ conversationSettingDecoder =
                         Decode.succeed SetDeleted
 
                     _ ->
-                        Decode.fail ("unknown conversation_setting " ++ tag)
+                        Decode.fail ("unknown conversation_setting " ++ constructor)
             )
 
 type Firing
@@ -6680,22 +7435,26 @@ type Firing
 
 firingDecoder : Decode.Decoder Firing
 firingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "started" ->
-                        Decode.map
-                            (\goal -> Started { goal = goal })
-                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                        Decode.index 1
+                            (Decode.map
+                                (\goal -> Started { goal = goal })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            )
 
                     "refused" ->
-                        Decode.map
-                            (\problem -> Refused { problem = problem })
-                            (Decode.field "problem" problemDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\problem -> Refused { problem = problem })
+                                (Decode.field "problem" problemDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown firing " ++ tag)
+                        Decode.fail ("unknown firing " ++ constructor)
             )
 
 type LayerScope
@@ -6709,10 +7468,10 @@ type LayerScope
 
 layerScopeDecoder : Decode.Decoder LayerScope
 layerScopeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "starter" ->
                         Decode.succeed StarterScope
 
@@ -6720,14 +7479,18 @@ layerScopeDecoder =
                         Decode.succeed OrgScope
 
                     "team" ->
-                        Decode.map
-                            (\name -> TeamScope { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> TeamScope { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "role" ->
-                        Decode.map
-                            (\name -> RoleScope { name = name })
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> RoleScope { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "project" ->
                         Decode.succeed ProjectScope
@@ -6739,7 +7502,7 @@ layerScopeDecoder =
                         Decode.succeed PersonHereScope
 
                     _ ->
-                        Decode.fail ("unknown layer_scope " ++ tag)
+                        Decode.fail ("unknown layer_scope " ++ constructor)
             )
 
 type StackMode
@@ -6748,10 +7511,10 @@ type StackMode
 
 stackModeDecoder : Decode.Decoder StackMode
 stackModeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "full" ->
                         Decode.succeed FullStack
 
@@ -6759,7 +7522,7 @@ stackModeDecoder =
                         Decode.succeed SafeStack
 
                     _ ->
-                        Decode.fail ("unknown stack_mode " ++ tag)
+                        Decode.fail ("unknown stack_mode " ++ constructor)
             )
 
 type LayerFailure
@@ -6769,27 +7532,33 @@ type LayerFailure
 
 layerFailureDecoder : Decode.Decoder LayerFailure
 layerFailureDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "broken" ->
-                        Decode.map
-                            (\failure -> LayerBroken { failure = failure })
-                            (Decode.field "failure" widgetFailureDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\failure -> LayerBroken { failure = failure })
+                                (Decode.field "failure" widgetFailureDecoder)
+                            )
 
                     "binds_system_key" ->
-                        Decode.map
-                            (\chord -> LayerBindsSystemKey { chord = chord })
-                            (Decode.field "chord" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\chord -> LayerBindsSystemKey { chord = chord })
+                                (Decode.field "chord" Decode.string)
+                            )
 
                     "not_a_desktop" ->
-                        Decode.map
-                            (\report -> LayerNotADesktop { report = report })
-                            (Decode.field "report" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> LayerNotADesktop { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown layer_failure " ++ tag)
+                        Decode.fail ("unknown layer_failure " ++ constructor)
             )
 
 type Fallback
@@ -6798,10 +7567,10 @@ type Fallback
 
 fallbackDecoder : Decode.Decoder Fallback
 fallbackDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "last_good" ->
                         Decode.succeed ToLastGood
 
@@ -6809,7 +7578,7 @@ fallbackDecoder =
                         Decode.succeed ToPrefix
 
                     _ ->
-                        Decode.fail ("unknown fallback " ++ tag)
+                        Decode.fail ("unknown fallback " ++ constructor)
             )
 
 type DesktopPart
@@ -6823,10 +7592,10 @@ type DesktopPart
 
 desktopPartDecoder : Decode.Decoder DesktopPart
 desktopPartDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "status_item" ->
                         Decode.succeed PartStatus
 
@@ -6849,7 +7618,7 @@ desktopPartDecoder =
                         Decode.succeed PartRule
 
                     _ ->
-                        Decode.fail ("unknown desktop_part " ++ tag)
+                        Decode.fail ("unknown desktop_part " ++ constructor)
             )
 
 type LayerChange
@@ -6859,30 +7628,36 @@ type LayerChange
 
 layerChangeDecoder : Decode.Decoder LayerChange
 layerChangeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "adds" ->
-                        Decode.map2
-                            (\part name -> ChangeAdds { part = part, name = name })
-                            (Decode.field "part" desktopPartDecoder)
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\part name -> ChangeAdds { part = part, name = name })
+                                (Decode.field "part" desktopPartDecoder)
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "removes" ->
-                        Decode.map2
-                            (\part name -> ChangeRemoves { part = part, name = name })
-                            (Decode.field "part" desktopPartDecoder)
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\part name -> ChangeRemoves { part = part, name = name })
+                                (Decode.field "part" desktopPartDecoder)
+                                (Decode.field "name" Decode.string)
+                            )
 
                     "alters" ->
-                        Decode.map2
-                            (\part name -> ChangeAlters { part = part, name = name })
-                            (Decode.field "part" desktopPartDecoder)
-                            (Decode.field "name" Decode.string)
+                        Decode.index 1
+                            (Decode.map2
+                                (\part name -> ChangeAlters { part = part, name = name })
+                                (Decode.field "part" desktopPartDecoder)
+                                (Decode.field "name" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown layer_change " ++ tag)
+                        Decode.fail ("unknown layer_change " ++ constructor)
             )
 
 type Vendor
@@ -6896,10 +7671,10 @@ type Vendor
 
 vendorDecoder : Decode.Decoder Vendor
 vendorDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "claude_code" ->
                         Decode.succeed ClaudeCode
 
@@ -6922,7 +7697,7 @@ vendorDecoder =
                         Decode.succeed Human
 
                     _ ->
-                        Decode.fail ("unknown vendor " ++ tag)
+                        Decode.fail ("unknown vendor " ++ constructor)
             )
 
 type Signal
@@ -6935,42 +7710,54 @@ type Signal
 
 signalDecoder : Decode.Decoder Signal
 signalDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "author" ->
-                        Decode.map
-                            (\login -> ByAuthor { login = login })
-                            (Decode.field "login" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\login -> ByAuthor { login = login })
+                                (Decode.field "login" Decode.string)
+                            )
 
                     "trailer" ->
-                        Decode.map
-                            (\trailer -> ByTrailer { trailer = trailer })
-                            (Decode.field "trailer" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\trailer -> ByTrailer { trailer = trailer })
+                                (Decode.field "trailer" Decode.string)
+                            )
 
                     "marker" ->
-                        Decode.map
-                            (\marker -> ByMarker { marker = marker })
-                            (Decode.field "marker" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\marker -> ByMarker { marker = marker })
+                                (Decode.field "marker" Decode.string)
+                            )
 
                     "check" ->
-                        Decode.map
-                            (\app -> ByCheck { app = app })
-                            (Decode.field "app" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\app -> ByCheck { app = app })
+                                (Decode.field "app" Decode.string)
+                            )
 
                     "label" ->
-                        Decode.map
-                            (\label -> ByLabel { label = label })
-                            (Decode.field "label" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\label -> ByLabel { label = label })
+                                (Decode.field "label" Decode.string)
+                            )
 
                     "branch" ->
-                        Decode.map
-                            (\branch -> ByBranch { branch = branch })
-                            (Decode.field "branch" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\branch -> ByBranch { branch = branch })
+                                (Decode.field "branch" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown signal " ++ tag)
+                        Decode.fail ("unknown signal " ++ constructor)
             )
 
 type CheckState
@@ -6981,10 +7768,10 @@ type CheckState
 
 checkStateDecoder : Decode.Decoder CheckState
 checkStateDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "passed" ->
                         Decode.succeed CheckPassed
 
@@ -6998,7 +7785,7 @@ checkStateDecoder =
                         Decode.succeed CheckNeutral
 
                     _ ->
-                        Decode.fail ("unknown check_state " ++ tag)
+                        Decode.fail ("unknown check_state " ++ constructor)
             )
 
 type FileChange
@@ -7009,10 +7796,10 @@ type FileChange
 
 fileChangeDecoder : Decode.Decoder FileChange
 fileChangeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "added" ->
                         Decode.succeed FileAdded
 
@@ -7023,12 +7810,14 @@ fileChangeDecoder =
                         Decode.succeed FileRemoved
 
                     "renamed" ->
-                        Decode.map
-                            (\from -> FileRenamed { from = from })
-                            (Decode.field "from" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\from -> FileRenamed { from = from })
+                                (Decode.field "from" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown file_change " ++ tag)
+                        Decode.fail ("unknown file_change " ++ constructor)
             )
 
 type NoteState
@@ -7037,10 +7826,10 @@ type NoteState
 
 noteStateDecoder : Decode.Decoder NoteState
 noteStateDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "open" ->
                         Decode.succeed NoteOpen
 
@@ -7048,7 +7837,7 @@ noteStateDecoder =
                         Decode.succeed NoteResolved
 
                     _ ->
-                        Decode.fail ("unknown note_state " ++ tag)
+                        Decode.fail ("unknown note_state " ++ constructor)
             )
 
 type PullRuling
@@ -7058,25 +7847,29 @@ type PullRuling
 
 pullRulingDecoder : Decode.Decoder PullRuling
 pullRulingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "approve" ->
                         Decode.succeed ApprovePull
 
                     "request_changes" ->
-                        Decode.map
-                            (\note -> AskChanges { note = note })
-                            (Decode.field "note" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\note -> AskChanges { note = note })
+                                (Decode.field "note" Decode.string)
+                            )
 
                     "comment" ->
-                        Decode.map
-                            (\note -> CommentPull { note = note })
-                            (Decode.field "note" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\note -> CommentPull { note = note })
+                                (Decode.field "note" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown pull_ruling " ++ tag)
+                        Decode.fail ("unknown pull_ruling " ++ constructor)
             )
 
 type PullEnding
@@ -7085,10 +7878,10 @@ type PullEnding
 
 pullEndingDecoder : Decode.Decoder PullEnding
 pullEndingDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "merged" ->
                         Decode.succeed EndedMerged
 
@@ -7096,7 +7889,7 @@ pullEndingDecoder =
                         Decode.succeed EndedClosed
 
                     _ ->
-                        Decode.fail ("unknown pull_ending " ++ tag)
+                        Decode.fail ("unknown pull_ending " ++ constructor)
             )
 
 type Capability
@@ -7106,27 +7899,33 @@ type Capability
 
 capabilityDecoder : Decode.Decoder Capability
 capabilityDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "calls" ->
-                        Decode.map
-                            (\integration -> MayCall { integration = integration })
-                            (Decode.field "integration" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\integration -> MayCall { integration = integration })
+                                (Decode.field "integration" Decode.string)
+                            )
 
                     "places" ->
-                        Decode.map
-                            (\widget -> MayPlace { widget = widget })
-                            (Decode.field "widget" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> MayPlace { widget = widget })
+                                (Decode.field "widget" Decode.string)
+                            )
 
                     "binds" ->
-                        Decode.map
-                            (\chord -> MayBind { chord = chord })
-                            (Decode.field "chord" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\chord -> MayBind { chord = chord })
+                                (Decode.field "chord" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown capability " ++ tag)
+                        Decode.fail ("unknown capability " ++ constructor)
             )
 
 type DesignTarget
@@ -7136,27 +7935,33 @@ type DesignTarget
 
 designTargetDecoder : Decode.Decoder DesignTarget
 designTargetDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "page" ->
-                        Decode.map
-                            (\url -> ShotOfPage { url = url })
-                            (Decode.field "url" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\url -> ShotOfPage { url = url })
+                                (Decode.field "url" Decode.string)
+                            )
 
                     "file" ->
-                        Decode.map
-                            (\path -> ShotOfFile { path = path })
-                            (Decode.field "path" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\path -> ShotOfFile { path = path })
+                                (Decode.field "path" Decode.string)
+                            )
 
                     "widget" ->
-                        Decode.map
-                            (\widget -> ShotOfWidget { widget = widget })
-                            (Decode.field "widget" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\widget -> ShotOfWidget { widget = widget })
+                                (Decode.field "widget" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown design_target " ++ tag)
+                        Decode.fail ("unknown design_target " ++ constructor)
             )
 
 type DesignCheck
@@ -7181,10 +7986,10 @@ type DesignCheck
 
 designCheckDecoder : Decode.Decoder DesignCheck
 designCheckDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "contrast" ->
                         Decode.succeed DesignContrast
 
@@ -7240,7 +8045,7 @@ designCheckDecoder =
                         Decode.succeed DesignCarbon
 
                     _ ->
-                        Decode.fail ("unknown design_check " ++ tag)
+                        Decode.fail ("unknown design_check " ++ constructor)
             )
 
 type DesignSeverity
@@ -7251,10 +8056,10 @@ type DesignSeverity
 
 designSeverityDecoder : Decode.Decoder DesignSeverity
 designSeverityDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "must_fix" ->
                         Decode.succeed MustFix
 
@@ -7268,7 +8073,7 @@ designSeverityDecoder =
                         Decode.succeed VerifyYourself
 
                     _ ->
-                        Decode.fail ("unknown design_severity " ++ tag)
+                        Decode.fail ("unknown design_severity " ++ constructor)
             )
 
 type BrowserTarget
@@ -7277,22 +8082,26 @@ type BrowserTarget
 
 browserTargetDecoder : Decode.Decoder BrowserTarget
 browserTargetDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "element" ->
-                        Decode.map
-                            (\node -> BrowserElement { node = node })
-                            (Decode.field "node" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\node -> BrowserElement { node = node })
+                                (Decode.field "node" Decode.int)
+                            )
 
                     "region" ->
-                        Decode.map
-                            (\count -> BrowserRegion { count = count })
-                            (Decode.field "count" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\count -> BrowserRegion { count = count })
+                                (Decode.field "count" Decode.int)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown browser_target " ++ tag)
+                        Decode.fail ("unknown browser_target " ++ constructor)
             )
 
 type BrowserPart
@@ -7304,10 +8113,10 @@ type BrowserPart
 
 browserPartDecoder : Decode.Decoder BrowserPart
 browserPartDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "selector" ->
                         Decode.succeed PartSelector
 
@@ -7324,7 +8133,7 @@ browserPartDecoder =
                         Decode.succeed PartSource
 
                     _ ->
-                        Decode.fail ("unknown browser_part " ++ tag)
+                        Decode.fail ("unknown browser_part " ++ constructor)
             )
 
 type BrowserDriver
@@ -7334,25 +8143,29 @@ type BrowserDriver
 
 browserDriverDecoder : Decode.Decoder BrowserDriver
 browserDriverDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "nobody" ->
                         Decode.succeed NobodyDrives
 
                     "agent" ->
-                        Decode.map
-                            (\agent -> AgentDrives { agent = agent })
-                            (Decode.field "agent" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> AgentDrives { agent = agent })
+                                (Decode.field "agent" Decode.string)
+                            )
 
                     "person" ->
-                        Decode.map
-                            (\by -> PersonDrives { by = by })
-                            (Decode.field "by" steererDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\by -> PersonDrives { by = by })
+                                (Decode.field "by" steererDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown browser_driver " ++ tag)
+                        Decode.fail ("unknown browser_driver " ++ constructor)
             )
 
 type BrowserAt
@@ -7362,28 +8175,34 @@ type BrowserAt
 
 browserAtDecoder : Decode.Decoder BrowserAt
 browserAtDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "point" ->
-                        Decode.map2
-                            (\x y -> AtPoint { x = x, y = y })
-                            (Decode.field "x" Decode.float)
-                            (Decode.field "y" Decode.float)
+                        Decode.index 1
+                            (Decode.map2
+                                (\x y -> AtPoint { x = x, y = y })
+                                (Decode.field "x" Decode.float)
+                                (Decode.field "y" Decode.float)
+                            )
 
                     "region" ->
-                        Decode.map
-                            (\box -> AtRegion { box = box })
-                            (Decode.field "box" browserBoxDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\box -> AtRegion { box = box })
+                                (Decode.field "box" browserBoxDecoder)
+                            )
 
                     "node" ->
-                        Decode.map
-                            (\node -> AtNode { node = node })
-                            (Decode.field "node" Decode.int)
+                        Decode.index 1
+                            (Decode.map
+                                (\node -> AtNode { node = node })
+                                (Decode.field "node" Decode.int)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown browser_at " ++ tag)
+                        Decode.fail ("unknown browser_at " ++ constructor)
             )
 
 type BrowserAim
@@ -7393,10 +8212,10 @@ type BrowserAim
 
 browserAimDecoder : Decode.Decoder BrowserAim
 browserAimDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "pointing" ->
                         Decode.succeed AimPointing
 
@@ -7404,12 +8223,14 @@ browserAimDecoder =
                         Decode.succeed AimPicking
 
                     "banding" ->
-                        Decode.map
-                            (\box -> AimBanding { box = box })
-                            (Decode.field "box" browserBoxDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\box -> AimBanding { box = box })
+                                (Decode.field "box" browserBoxDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown browser_aim " ++ tag)
+                        Decode.fail ("unknown browser_aim " ++ constructor)
             )
 
 type BrowserInput
@@ -7423,53 +8244,67 @@ type BrowserInput
 
 browserInputDecoder : Decode.Decoder BrowserInput
 browserInputDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "down" ->
-                        Decode.map2
-                            (\x y -> InputDown { x = x, y = y })
-                            (Decode.field "x" Decode.float)
-                            (Decode.field "y" Decode.float)
+                        Decode.index 1
+                            (Decode.map2
+                                (\x y -> InputDown { x = x, y = y })
+                                (Decode.field "x" Decode.float)
+                                (Decode.field "y" Decode.float)
+                            )
 
                     "up" ->
-                        Decode.map2
-                            (\x y -> InputUp { x = x, y = y })
-                            (Decode.field "x" Decode.float)
-                            (Decode.field "y" Decode.float)
+                        Decode.index 1
+                            (Decode.map2
+                                (\x y -> InputUp { x = x, y = y })
+                                (Decode.field "x" Decode.float)
+                                (Decode.field "y" Decode.float)
+                            )
 
                     "move" ->
-                        Decode.map2
-                            (\x y -> InputMove { x = x, y = y })
-                            (Decode.field "x" Decode.float)
-                            (Decode.field "y" Decode.float)
+                        Decode.index 1
+                            (Decode.map2
+                                (\x y -> InputMove { x = x, y = y })
+                                (Decode.field "x" Decode.float)
+                                (Decode.field "y" Decode.float)
+                            )
 
                     "wheel" ->
-                        Decode.map4
-                            (\x y dx dy -> InputWheel { x = x, y = y, dx = dx, dy = dy })
-                            (Decode.field "x" Decode.float)
-                            (Decode.field "y" Decode.float)
-                            (Decode.field "dx" Decode.float)
-                            (Decode.field "dy" Decode.float)
+                        Decode.index 1
+                            (Decode.map4
+                                (\x y dx dy -> InputWheel { x = x, y = y, dx = dx, dy = dy })
+                                (Decode.field "x" Decode.float)
+                                (Decode.field "y" Decode.float)
+                                (Decode.field "dx" Decode.float)
+                                (Decode.field "dy" Decode.float)
+                            )
 
                     "text" ->
-                        Decode.map
-                            (\text -> InputText { text = text })
-                            (Decode.field "text" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\text -> InputText { text = text })
+                                (Decode.field "text" Decode.string)
+                            )
 
                     "key" ->
-                        Decode.map
-                            (\key -> InputKey { key = key })
-                            (Decode.field "key" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\key -> InputKey { key = key })
+                                (Decode.field "key" Decode.string)
+                            )
 
                     "edit" ->
-                        Decode.map
-                            (\edit -> InputEdit { edit = edit })
-                            (Decode.field "edit" browserEditDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\edit -> InputEdit { edit = edit })
+                                (Decode.field "edit" browserEditDecoder)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown browser_input " ++ tag)
+                        Decode.fail ("unknown browser_input " ++ constructor)
             )
 
 type BrowserEdit
@@ -7479,10 +8314,10 @@ type BrowserEdit
 
 browserEditDecoder : Decode.Decoder BrowserEdit
 browserEditDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "select_all" ->
                         Decode.succeed EditSelectAll
 
@@ -7493,7 +8328,7 @@ browserEditDecoder =
                         Decode.succeed EditRedo
 
                     _ ->
-                        Decode.fail ("unknown browser_edit " ++ tag)
+                        Decode.fail ("unknown browser_edit " ++ constructor)
             )
 
 type BrowserTake
@@ -7502,10 +8337,10 @@ type BrowserTake
 
 browserTakeDecoder : Decode.Decoder BrowserTake
 browserTakeDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "copy" ->
                         Decode.succeed TakeCopy
 
@@ -7513,7 +8348,7 @@ browserTakeDecoder =
                         Decode.succeed TakeCut
 
                     _ ->
-                        Decode.fail ("unknown browser_take " ++ tag)
+                        Decode.fail ("unknown browser_take " ++ constructor)
             )
 
 type BrowserGo
@@ -7523,10 +8358,10 @@ type BrowserGo
 
 browserGoDecoder : Decode.Decoder BrowserGo
 browserGoDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "back" ->
                         Decode.succeed GoBack
 
@@ -7537,7 +8372,7 @@ browserGoDecoder =
                         Decode.succeed GoReload
 
                     _ ->
-                        Decode.fail ("unknown browser_go " ++ tag)
+                        Decode.fail ("unknown browser_go " ++ constructor)
             )
 
 type PinResolver
@@ -7546,777 +8381,781 @@ type PinResolver
 
 pinResolverDecoder : Decode.Decoder PinResolver
 pinResolverDecoder =
-    Decode.field "tag" Decode.string
+    constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "person" ->
-                        Decode.map
-                            (\by -> ResolvedByPerson { by = by })
-                            (Decode.field "by" steererDecoder)
+                        Decode.index 1
+                            (Decode.map
+                                (\by -> ResolvedByPerson { by = by })
+                                (Decode.field "by" steererDecoder)
+                            )
 
                     "agent" ->
-                        Decode.map
-                            (\agent -> ResolvedByAgent { agent = agent })
-                            (Decode.field "agent" Decode.string)
+                        Decode.index 1
+                            (Decode.map
+                                (\agent -> ResolvedByAgent { agent = agent })
+                                (Decode.field "agent" Decode.string)
+                            )
 
                     _ ->
-                        Decode.fail ("unknown pin_resolver " ++ tag)
+                        Decode.fail ("unknown pin_resolver " ++ constructor)
             )
 
 encodeTeamRole : TeamRole -> Encode.Value
 encodeTeamRole value =
     case value of
         RoleGuest ->
-            Encode.object [ ( "tag", Encode.string "guest" ) ]
+            Encode.string "guest"
 
         RoleMember ->
-            Encode.object [ ( "tag", Encode.string "member" ) ]
+            Encode.string "member"
 
         RoleBuilder ->
-            Encode.object [ ( "tag", Encode.string "builder" ) ]
+            Encode.string "builder"
 
         RoleApprover ->
-            Encode.object [ ( "tag", Encode.string "approver" ) ]
+            Encode.string "approver"
 
 
 encodeAccessAnswer : AccessAnswer -> Encode.Value
 encodeAccessAnswer value =
     case value of
         AllowAccess ->
-            Encode.object [ ( "tag", Encode.string "allow" ) ]
+            Encode.string "allow"
 
         DenyAccess ->
-            Encode.object [ ( "tag", Encode.string "deny" ) ]
+            Encode.string "deny"
 
 
 encodeWifiSwitch : WifiSwitch -> Encode.Value
 encodeWifiSwitch value =
     case value of
         WifiOn ->
-            Encode.object [ ( "tag", Encode.string "on" ) ]
+            Encode.string "on"
 
         WifiOff ->
-            Encode.object [ ( "tag", Encode.string "off" ) ]
+            Encode.string "off"
 
 
 encodeTypingState : TypingState -> Encode.Value
 encodeTypingState value =
     case value of
         TypingIn fields ->
-            Encode.object [ ( "tag", Encode.string "typing" ), ( "item", Encode.string fields.item ) ]
+            Encode.list identity [ Encode.string "typing", Encode.object [ ( "item", Encode.string fields.item ) ] ]
 
         TypingStopped ->
-            Encode.object [ ( "tag", Encode.string "stopped" ) ]
+            Encode.string "stopped"
 
 
 encodeInviteScope : InviteScope -> Encode.Value
 encodeInviteScope value =
     case value of
         ScopeProject ->
-            Encode.object [ ( "tag", Encode.string "project" ) ]
+            Encode.string "project"
 
         ScopeChat fields ->
-            Encode.object [ ( "tag", Encode.string "chat" ), ( "chat", Encode.string fields.chat ) ]
+            Encode.list identity [ Encode.string "chat", Encode.object [ ( "chat", Encode.string fields.chat ) ] ]
 
 
 encodeProviderAction : ProviderAction -> Encode.Value
 encodeProviderAction value =
     case value of
         ReviewWorkingTree ->
-            Encode.object [ ( "tag", Encode.string "review_working_tree" ) ]
+            Encode.string "review_working_tree"
 
 
 encodeConfiguredModel : ConfiguredModel -> Encode.Value
 encodeConfiguredModel value =
     case value of
         CodexModel fields ->
-            Encode.object [ ( "tag", Encode.string "codex_model" ), ( "model", Encode.string fields.model ), ( "effort", Encode.string fields.effort ) ]
+            Encode.list identity [ Encode.string "codex_model", Encode.object [ ( "model", Encode.string fields.model ), ( "effort", Encode.string fields.effort ) ] ]
 
         ClaudeModel fields ->
-            Encode.object [ ( "tag", Encode.string "claude_model" ), ( "model", Encode.string fields.model ) ]
+            Encode.list identity [ Encode.string "claude_model", Encode.object [ ( "model", Encode.string fields.model ) ] ]
 
         AnthropicModel fields ->
-            Encode.object [ ( "tag", Encode.string "anthropic_model" ), ( "model", Encode.string fields.model ) ]
+            Encode.list identity [ Encode.string "anthropic_model", Encode.object [ ( "model", Encode.string fields.model ) ] ]
 
         OpenaiModel fields ->
-            Encode.object [ ( "tag", Encode.string "openai_model" ), ( "base_url", Encode.string fields.baseUrl ), ( "model", Encode.string fields.model ) ]
+            Encode.list identity [ Encode.string "openai_model", Encode.object [ ( "base_url", Encode.string fields.baseUrl ), ( "model", Encode.string fields.model ) ] ]
 
         ReplayModel fields ->
-            Encode.object [ ( "tag", Encode.string "replay_model" ), ( "script", Encode.string fields.script ) ]
+            Encode.list identity [ Encode.string "replay_model", Encode.object [ ( "script", Encode.string fields.script ) ] ]
 
 
 encodeEvidenceScope : EvidenceScope -> Encode.Value
 encodeEvidenceScope value =
     case value of
         EvidenceThisMonth ->
-            Encode.object [ ( "tag", Encode.string "this_month" ) ]
+            Encode.string "this_month"
 
         EvidenceLastMonth ->
-            Encode.object [ ( "tag", Encode.string "last_month" ) ]
+            Encode.string "last_month"
 
         EvidencePeriod fields ->
-            Encode.object [ ( "tag", Encode.string "period" ), ( "from", Encode.string fields.from ), ( "until", Encode.string fields.until ) ]
+            Encode.list identity [ Encode.string "period", Encode.object [ ( "from", Encode.string fields.from ), ( "until", Encode.string fields.until ) ] ]
 
         EvidenceChange fields ->
-            Encode.object [ ( "tag", Encode.string "change" ), ( "diff", Encode.string (diffIdToString fields.diff) ) ]
+            Encode.list identity [ Encode.string "change", Encode.object [ ( "diff", Encode.string (diffIdToString fields.diff) ) ] ]
 
 
 encodeIntegrationSide : IntegrationSide -> Encode.Value
 encodeIntegrationSide value =
     case value of
         DemoSide ->
-            Encode.object [ ( "tag", Encode.string "demo" ) ]
+            Encode.string "demo"
 
         LiveSide ->
-            Encode.object [ ( "tag", Encode.string "live" ) ]
+            Encode.string "live"
 
         OffSide ->
-            Encode.object [ ( "tag", Encode.string "off" ) ]
+            Encode.string "off"
 
 
 encodeSessionRef : SessionRef -> Encode.Value
 encodeSessionRef value =
     case value of
         GoalSession fields ->
-            Encode.object [ ( "tag", Encode.string "goal" ), ( "goal", Encode.string (goalIdToString fields.goal) ) ]
+            Encode.list identity [ Encode.string "goal", Encode.object [ ( "goal", Encode.string (goalIdToString fields.goal) ) ] ]
 
         ThreadSession fields ->
-            Encode.object [ ( "tag", Encode.string "thread" ), ( "conversation", Encode.string (conversationIdToString fields.conversation) ) ]
+            Encode.list identity [ Encode.string "thread", Encode.object [ ( "conversation", Encode.string (conversationIdToString fields.conversation) ) ] ]
 
 
 encodeChatDelivery : ChatDelivery -> Encode.Value
 encodeChatDelivery value =
     case value of
         AfterTurn ->
-            Encode.object [ ( "tag", Encode.string "after_turn" ) ]
+            Encode.string "after_turn"
 
         SendNow ->
-            Encode.object [ ( "tag", Encode.string "send_now" ) ]
+            Encode.string "send_now"
 
         SendQueued fields ->
-            Encode.object [ ( "tag", Encode.string "send_queued" ), ( "number", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.number)) ) ]
+            Encode.list identity [ Encode.string "send_queued", Encode.object [ ( "number", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.number)) ) ] ]
 
         RaiseQueued fields ->
-            Encode.object [ ( "tag", Encode.string "raise_queued" ), ( "number", Encode.int fields.number ) ]
+            Encode.list identity [ Encode.string "raise_queued", Encode.object [ ( "number", Encode.int fields.number ) ] ]
 
         RemoveQueued fields ->
-            Encode.object [ ( "tag", Encode.string "remove_queued" ), ( "number", Encode.int fields.number ) ]
+            Encode.list identity [ Encode.string "remove_queued", Encode.object [ ( "number", Encode.int fields.number ) ] ]
 
 
 encodeSubjectKind : SubjectKind -> Encode.Value
 encodeSubjectKind value =
     case value of
         SubjectFileChanged ->
-            Encode.object [ ( "tag", Encode.string "file.changed" ) ]
+            Encode.string "file.changed"
 
         SubjectFileRead ->
-            Encode.object [ ( "tag", Encode.string "file.read" ) ]
+            Encode.string "file.read"
 
         SubjectChanges ->
-            Encode.object [ ( "tag", Encode.string "changes" ) ]
+            Encode.string "changes"
 
         SubjectLink ->
-            Encode.object [ ( "tag", Encode.string "link" ) ]
+            Encode.string "link"
 
         SubjectCommandRan ->
-            Encode.object [ ( "tag", Encode.string "command.ran" ) ]
+            Encode.string "command.ran"
 
 
 encodeChatSubject : ChatSubject -> Encode.Value
 encodeChatSubject value =
     case value of
         FileChangedSubject fields ->
-            Encode.object [ ( "tag", Encode.string "file.changed" ), ( "checkout", Encode.string fields.checkout ), ( "path", Encode.string fields.path ), ( "before", Encode.string fields.before ), ( "after", Encode.string fields.after ), ( "standing", (encodeChangeStanding fields.standing) ) ]
+            Encode.list identity [ Encode.string "file.changed", Encode.object [ ( "checkout", Encode.string fields.checkout ), ( "path", Encode.string fields.path ), ( "before", Encode.string fields.before ), ( "after", Encode.string fields.after ), ( "standing", (encodeChangeStanding fields.standing) ) ] ]
 
         FileReadSubject fields ->
-            Encode.object [ ( "tag", Encode.string "file.read" ), ( "checkout", Encode.string fields.checkout ), ( "path", Encode.string fields.path ), ( "line", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.line)) ) ]
+            Encode.list identity [ Encode.string "file.read", Encode.object [ ( "checkout", Encode.string fields.checkout ), ( "path", Encode.string fields.path ), ( "line", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.line)) ) ] ]
 
         ChangesSubject fields ->
-            Encode.object [ ( "tag", Encode.string "changes" ), ( "chat", (encodeSessionRef fields.chat) ) ]
+            Encode.list identity [ Encode.string "changes", Encode.object [ ( "chat", (encodeSessionRef fields.chat) ) ] ]
 
         LinkSubject fields ->
-            Encode.object [ ( "tag", Encode.string "link" ), ( "url", Encode.string fields.url ) ]
+            Encode.list identity [ Encode.string "link", Encode.object [ ( "url", Encode.string fields.url ) ] ]
 
         CommandRanSubject fields ->
-            Encode.object [ ( "tag", Encode.string "command.ran" ), ( "command", Encode.string fields.command ), ( "outcome", (encodeRanOutcome fields.outcome) ) ]
+            Encode.list identity [ Encode.string "command.ran", Encode.object [ ( "command", Encode.string fields.command ), ( "outcome", (encodeRanOutcome fields.outcome) ) ] ]
 
 
 encodeBarStanding : BarStanding -> Encode.Value
 encodeBarStanding value =
     case value of
         InBar ->
-            Encode.object [ ( "tag", Encode.string "in_bar" ) ]
+            Encode.string "in_bar"
 
         OutOfBar ->
-            Encode.object [ ( "tag", Encode.string "out_of_bar" ) ]
+            Encode.string "out_of_bar"
 
 
 encodeRunReply : RunReply -> Encode.Value
 encodeRunReply value =
     case value of
         RunAllowed ->
-            Encode.object [ ( "tag", Encode.string "allowed" ) ]
+            Encode.string "allowed"
 
         RunNotNow ->
-            Encode.object [ ( "tag", Encode.string "not_now" ) ]
+            Encode.string "not_now"
 
 
 encodeCapabilityReply : CapabilityReply -> Encode.Value
 encodeCapabilityReply value =
     case value of
         CapabilityOnce ->
-            Encode.object [ ( "tag", Encode.string "once" ) ]
+            Encode.string "once"
 
         CapabilityAlways ->
-            Encode.object [ ( "tag", Encode.string "always" ) ]
+            Encode.string "always"
 
         CapabilityNotNow ->
-            Encode.object [ ( "tag", Encode.string "not_now" ) ]
+            Encode.string "not_now"
 
 
 encodeNewChatPlace : NewChatPlace -> Encode.Value
 encodeNewChatPlace value =
     case value of
         NewInGeneral ->
-            Encode.object [ ( "tag", Encode.string "general" ) ]
+            Encode.string "general"
 
         NewInProject fields ->
-            Encode.object [ ( "tag", Encode.string "in_project" ), ( "folder", Encode.string fields.folder ) ]
+            Encode.list identity [ Encode.string "in_project", Encode.object [ ( "folder", Encode.string fields.folder ) ] ]
 
 
 encodePlaceChange : PlaceChange -> Encode.Value
 encodePlaceChange value =
     case value of
         ChangeCheckout fields ->
-            Encode.object [ ( "tag", Encode.string "checkout" ), ( "path", Encode.string fields.path ) ]
+            Encode.list identity [ Encode.string "checkout", Encode.object [ ( "path", Encode.string fields.path ) ] ]
 
         ChangeNewWorktree fields ->
-            Encode.object [ ( "tag", Encode.string "new_worktree" ), ( "name", Encode.string fields.name ), ( "base", Encode.string fields.base ) ]
+            Encode.list identity [ Encode.string "new_worktree", Encode.object [ ( "name", Encode.string fields.name ), ( "base", Encode.string fields.base ) ] ]
 
         ChangeMove fields ->
-            Encode.object [ ( "tag", Encode.string "move" ), ( "folder", Encode.string fields.folder ) ]
+            Encode.list identity [ Encode.string "move", Encode.object [ ( "folder", Encode.string fields.folder ) ] ]
 
         ChangeKeepGeneral ->
-            Encode.object [ ( "tag", Encode.string "keep_general" ) ]
+            Encode.string "keep_general"
 
 
 encodeWorktreeWork : WorktreeWork -> Encode.Value
 encodeWorktreeWork value =
     case value of
         WorkMerged ->
-            Encode.object [ ( "tag", Encode.string "merged" ) ]
+            Encode.string "merged"
 
         WorkDiscarded ->
-            Encode.object [ ( "tag", Encode.string "discarded" ) ]
+            Encode.string "discarded"
 
 
 encodeDictationStep : DictationStep -> Encode.Value
 encodeDictationStep value =
     case value of
         TakeStart ->
-            Encode.object [ ( "tag", Encode.string "start" ) ]
+            Encode.string "start"
 
         TakeChunk fields ->
-            Encode.object [ ( "tag", Encode.string "chunk" ), ( "number", Encode.int fields.number ), ( "pcm", Encode.string fields.pcm ) ]
+            Encode.list identity [ Encode.string "chunk", Encode.object [ ( "number", Encode.int fields.number ), ( "pcm", Encode.string fields.pcm ) ] ]
 
         TakeFinish fields ->
-            Encode.object [ ( "tag", Encode.string "finish" ), ( "chunks", Encode.int fields.chunks ) ]
+            Encode.list identity [ Encode.string "finish", Encode.object [ ( "chunks", Encode.int fields.chunks ) ] ]
 
         TakeCancel ->
-            Encode.object [ ( "tag", Encode.string "cancel" ) ]
+            Encode.string "cancel"
 
 
 encodeBroughtRunning : BroughtRunning -> Encode.Value
 encodeBroughtRunning value =
     case value of
         RunningAsksMe ->
-            Encode.object [ ( "tag", Encode.string "asks_me" ) ]
+            Encode.string "asks_me"
 
         RunningAsksItsOwner ->
-            Encode.object [ ( "tag", Encode.string "asks_its_owner" ) ]
+            Encode.string "asks_its_owner"
 
         RunningAllowedInLane ->
-            Encode.object [ ( "tag", Encode.string "allowed_in_lane" ) ]
+            Encode.string "allowed_in_lane"
 
 
 encodeProjectSkills : ProjectSkills -> Encode.Value
 encodeProjectSkills value =
     case value of
         ProjectSkillsOn ->
-            Encode.object [ ( "tag", Encode.string "on" ) ]
+            Encode.string "on"
 
         ProjectSkillsOff ->
-            Encode.object [ ( "tag", Encode.string "off" ) ]
+            Encode.string "off"
 
 
 encodeOwnSkills : OwnSkills -> Encode.Value
 encodeOwnSkills value =
     case value of
         OwnSkillsAllowed ->
-            Encode.object [ ( "tag", Encode.string "allowed" ) ]
+            Encode.string "allowed"
 
         OwnSkillsNotHere ->
-            Encode.object [ ( "tag", Encode.string "not_here" ) ]
+            Encode.string "not_here"
 
 
 encodeRoomAgents : RoomAgents -> Encode.Value
 encodeRoomAgents value =
     case value of
         RoomAgentOnly ->
-            Encode.object [ ( "tag", Encode.string "room_agent_only" ) ]
+            Encode.string "room_agent_only"
 
         BringOwn fields ->
-            Encode.object [ ( "tag", Encode.string "bring_own" ), ( "rules", (encodeBroughtRules fields.rules) ) ]
+            Encode.list identity [ Encode.string "bring_own", Encode.object [ ( "rules", (encodeBroughtRules fields.rules) ) ] ]
 
 
 encodeBroughtSight : BroughtSight -> Encode.Value
 encodeBroughtSight value =
     case value of
         SightThisChat ->
-            Encode.object [ ( "tag", Encode.string "this_chat" ) ]
+            Encode.string "this_chat"
 
         SightEveryChat ->
-            Encode.object [ ( "tag", Encode.string "every_chat" ) ]
+            Encode.string "every_chat"
 
 
 encodeBroughtRequests : BroughtRequests -> Encode.Value
 encodeBroughtRequests value =
     case value of
         RequestsAskMe ->
-            Encode.object [ ( "tag", Encode.string "ask_me" ) ]
+            Encode.string "ask_me"
 
         RequestsAllowed ->
-            Encode.object [ ( "tag", Encode.string "allowed" ) ]
+            Encode.string "allowed"
 
         RequestsNotTaken ->
-            Encode.object [ ( "tag", Encode.string "not_taken" ) ]
+            Encode.string "not_taken"
 
 
 encodeBroughtSkills : BroughtSkills -> Encode.Value
 encodeBroughtSkills value =
     case value of
         SkillsUsedNotShown ->
-            Encode.object [ ( "tag", Encode.string "used_not_shown" ) ]
+            Encode.string "used_not_shown"
 
         SkillsShared ->
-            Encode.object [ ( "tag", Encode.string "shared" ) ]
+            Encode.string "shared"
 
         SkillsOff ->
-            Encode.object [ ( "tag", Encode.string "off" ) ]
+            Encode.string "off"
 
 
 encodeBroughtJoining : BroughtJoining -> Encode.Value
 encodeBroughtJoining value =
     case value of
         JoiningSummary ->
-            Encode.object [ ( "tag", Encode.string "summary" ) ]
+            Encode.string "summary"
 
         JoiningWholeChat ->
-            Encode.object [ ( "tag", Encode.string "whole_chat" ) ]
+            Encode.string "whole_chat"
 
         JoiningFromNow ->
-            Encode.object [ ( "tag", Encode.string "from_now" ) ]
+            Encode.string "from_now"
 
 
 encodeOwnerAnswer : OwnerAnswer -> Encode.Value
 encodeOwnerAnswer value =
     case value of
         OwnerYes ->
-            Encode.object [ ( "tag", Encode.string "yes" ) ]
+            Encode.string "yes"
 
         OwnerNo ->
-            Encode.object [ ( "tag", Encode.string "no" ) ]
+            Encode.string "no"
 
         OwnerAlways ->
-            Encode.object [ ( "tag", Encode.string "always" ) ]
+            Encode.string "always"
 
 
 encodeBroughtRuntime : BroughtRuntime -> Encode.Value
 encodeBroughtRuntime value =
     case value of
         RuntimeCodex ->
-            Encode.object [ ( "tag", Encode.string "codex" ) ]
+            Encode.string "codex"
 
         RuntimeClaudeCode ->
-            Encode.object [ ( "tag", Encode.string "claude_code" ) ]
+            Encode.string "claude_code"
 
 
 encodeBroughtState : BroughtState -> Encode.Value
 encodeBroughtState value =
     case value of
         BroughtWorking ->
-            Encode.object [ ( "tag", Encode.string "working" ) ]
+            Encode.string "working"
 
         BroughtPaused ->
-            Encode.object [ ( "tag", Encode.string "paused" ) ]
+            Encode.string "paused"
 
 
 encodeRanOutcome : RanOutcome -> Encode.Value
 encodeRanOutcome value =
     case value of
         RanDone fields ->
-            Encode.object [ ( "tag", Encode.string "done" ), ( "seconds", Encode.float fields.seconds ) ]
+            Encode.list identity [ Encode.string "done", Encode.object [ ( "seconds", Encode.float fields.seconds ) ] ]
 
         RanFailed fields ->
-            Encode.object [ ( "tag", Encode.string "failed" ), ( "code", Encode.int fields.code ) ]
+            Encode.list identity [ Encode.string "failed", Encode.object [ ( "code", Encode.int fields.code ) ] ]
 
 
 encodeLayoutFold : LayoutFold -> Encode.Value
 encodeLayoutFold value =
     case value of
         PaneOpen ->
-            Encode.object [ ( "tag", Encode.string "open" ) ]
+            Encode.string "open"
 
         PaneShut ->
-            Encode.object [ ( "tag", Encode.string "shut" ) ]
+            Encode.string "shut"
 
 
 encodeVisibility : Visibility -> Encode.Value
 encodeVisibility value =
     case value of
         Shown ->
-            Encode.object [ ( "tag", Encode.string "shown" ) ]
+            Encode.string "shown"
 
         Hidden ->
-            Encode.object [ ( "tag", Encode.string "hidden" ) ]
+            Encode.string "hidden"
 
 
 encodePress : Press -> Encode.Value
 encodePress value =
     case value of
         PressDown ->
-            Encode.object [ ( "tag", Encode.string "down" ) ]
+            Encode.string "down"
 
         PressUp ->
-            Encode.object [ ( "tag", Encode.string "up" ) ]
+            Encode.string "up"
 
         PressMove ->
-            Encode.object [ ( "tag", Encode.string "move" ) ]
+            Encode.string "move"
 
 
 encodeDeviceForm : DeviceForm -> Encode.Value
 encodeDeviceForm value =
     case value of
         DesktopForm ->
-            Encode.object [ ( "tag", Encode.string "desktop" ) ]
+            Encode.string "desktop"
 
         TabletForm ->
-            Encode.object [ ( "tag", Encode.string "tablet" ) ]
+            Encode.string "tablet"
 
         PhoneForm ->
-            Encode.object [ ( "tag", Encode.string "phone" ) ]
+            Encode.string "phone"
 
 
 encodeFramePane : FramePane -> Encode.Value
 encodeFramePane value =
     case value of
         LeftPane ->
-            Encode.object [ ( "tag", Encode.string "left" ) ]
+            Encode.string "left"
 
         RightPane ->
-            Encode.object [ ( "tag", Encode.string "right" ) ]
+            Encode.string "right"
 
         BottomPane ->
-            Encode.object [ ( "tag", Encode.string "bottom" ) ]
+            Encode.string "bottom"
 
         EditorsPane ->
-            Encode.object [ ( "tag", Encode.string "editors" ) ]
+            Encode.string "editors"
 
 
 encodeLayoutPlace : LayoutPlace -> Encode.Value
 encodeLayoutPlace value =
     case value of
         PlacedInStack fields ->
-            Encode.object [ ( "tag", Encode.string "stacked" ), ( "stack", Encode.string fields.stack ), ( "index", Encode.int fields.index ) ]
+            Encode.list identity [ Encode.string "stacked", Encode.object [ ( "stack", Encode.string fields.stack ), ( "index", Encode.int fields.index ) ] ]
 
         PlacedFloating fields ->
-            Encode.object [ ( "tag", Encode.string "floating" ), ( "x", Encode.int fields.x ), ( "y", Encode.int fields.y ), ( "width", Encode.int fields.width ), ( "height", Encode.int fields.height ) ]
+            Encode.list identity [ Encode.string "floating", Encode.object [ ( "x", Encode.int fields.x ), ( "y", Encode.int fields.y ), ( "width", Encode.int fields.width ), ( "height", Encode.int fields.height ) ] ]
 
 
 encodeTiler : Tiler -> Encode.Value
 encodeTiler value =
     case value of
         TiledDwindle ->
-            Encode.object [ ( "tag", Encode.string "dwindle" ) ]
+            Encode.string "dwindle"
 
         TiledMaster ->
-            Encode.object [ ( "tag", Encode.string "master" ) ]
+            Encode.string "master"
 
         TiledEven ->
-            Encode.object [ ( "tag", Encode.string "even" ) ]
+            Encode.string "even"
 
 
 encodeTileAxis : TileAxis -> Encode.Value
 encodeTileAxis value =
     case value of
         TilesAcross ->
-            Encode.object [ ( "tag", Encode.string "across" ) ]
+            Encode.string "across"
 
         TilesDown ->
-            Encode.object [ ( "tag", Encode.string "down" ) ]
+            Encode.string "down"
 
 
 encodeTileZoom : TileZoom -> Encode.Value
 encodeTileZoom value =
     case value of
         TilesLaid ->
-            Encode.object [ ( "tag", Encode.string "tiled" ) ]
+            Encode.string "tiled"
 
         TilesMonocle ->
-            Encode.object [ ( "tag", Encode.string "monocle" ) ]
+            Encode.string "monocle"
 
 
 encodeTileSize : TileSize -> Encode.Value
 encodeTileSize value =
     case value of
         TileSmall ->
-            Encode.object [ ( "tag", Encode.string "small" ) ]
+            Encode.string "small"
 
         TileMedium ->
-            Encode.object [ ( "tag", Encode.string "medium" ) ]
+            Encode.string "medium"
 
         TileWide ->
-            Encode.object [ ( "tag", Encode.string "wide" ) ]
+            Encode.string "wide"
 
         TileLarge ->
-            Encode.object [ ( "tag", Encode.string "large" ) ]
+            Encode.string "large"
 
 
 encodeFileRuling : FileRuling -> Encode.Value
 encodeFileRuling value =
     case value of
         FileAccept ->
-            Encode.object [ ( "tag", Encode.string "accept" ) ]
+            Encode.string "accept"
 
         FileDiscard ->
-            Encode.object [ ( "tag", Encode.string "discard" ) ]
+            Encode.string "discard"
 
 
 encodeEditsChoice : EditsChoice -> Encode.Value
 encodeEditsChoice value =
     case value of
         EditsReviewEach ->
-            Encode.object [ ( "tag", Encode.string "review_each" ) ]
+            Encode.string "review_each"
 
         EditsTrustChat ->
-            Encode.object [ ( "tag", Encode.string "trust_chat" ) ]
+            Encode.string "trust_chat"
 
         EditsTrustAll ->
-            Encode.object [ ( "tag", Encode.string "trust_all" ) ]
+            Encode.string "trust_all"
 
 
 encodeChangeStanding : ChangeStanding -> Encode.Value
 encodeChangeStanding value =
     case value of
         ChangeUndecided ->
-            Encode.object [ ( "tag", Encode.string "undecided" ) ]
+            Encode.string "undecided"
 
         ChangeAccepted ->
-            Encode.object [ ( "tag", Encode.string "accepted" ) ]
+            Encode.string "accepted"
 
         ChangeDiscarded ->
-            Encode.object [ ( "tag", Encode.string "discarded" ) ]
+            Encode.string "discarded"
 
 
 encodeViewedMark : ViewedMark -> Encode.Value
 encodeViewedMark value =
     case value of
         FileViewed ->
-            Encode.object [ ( "tag", Encode.string "viewed" ) ]
+            Encode.string "viewed"
 
         FileUnviewed ->
-            Encode.object [ ( "tag", Encode.string "unviewed" ) ]
+            Encode.string "unviewed"
 
 
 encodeLayoutChange : LayoutChange -> Encode.Value
 encodeLayoutChange value =
     case value of
         LayoutResized fields ->
-            Encode.object [ ( "tag", Encode.string "resized" ), ( "split", Encode.string fields.split ), ( "sizes", (Encode.list (\item -> (encodePaneSize item)) fields.sizes) ) ]
+            Encode.list identity [ Encode.string "resized", Encode.object [ ( "split", Encode.string fields.split ), ( "sizes", (Encode.list (\item -> (encodePaneSize item)) fields.sizes) ) ] ]
 
         LayoutFolded fields ->
-            Encode.object [ ( "tag", Encode.string "folded" ), ( "pane", Encode.string fields.pane ), ( "fold", (encodeLayoutFold fields.fold) ) ]
+            Encode.list identity [ Encode.string "folded", Encode.object [ ( "pane", Encode.string fields.pane ), ( "fold", (encodeLayoutFold fields.fold) ) ] ]
 
         LayoutPicked fields ->
-            Encode.object [ ( "tag", Encode.string "picked" ), ( "host", Encode.string fields.host ), ( "item", Encode.string fields.item ) ]
+            Encode.list identity [ Encode.string "picked", Encode.object [ ( "host", Encode.string fields.host ), ( "item", Encode.string fields.item ) ] ]
 
         LayoutArranged fields ->
-            Encode.object [ ( "tag", Encode.string "arranged" ), ( "groups", (Encode.list (\item -> (encodeTabGroup item)) fields.groups) ), ( "focused", Encode.int fields.focused ) ]
+            Encode.list identity [ Encode.string "arranged", Encode.object [ ( "groups", (Encode.list (\item -> (encodeTabGroup item)) fields.groups) ), ( "focused", Encode.int fields.focused ) ] ]
 
         LayoutMarked fields ->
-            Encode.object [ ( "tag", Encode.string "marked" ), ( "review", Encode.string fields.review ), ( "file", Encode.string fields.file ), ( "mark", (encodeViewedMark fields.mark) ) ]
+            Encode.list identity [ Encode.string "marked", Encode.object [ ( "review", Encode.string fields.review ), ( "file", Encode.string fields.file ), ( "mark", (encodeViewedMark fields.mark) ) ] ]
 
         LayoutPlaced fields ->
-            Encode.object [ ( "tag", Encode.string "placed" ), ( "view", Encode.string fields.view ), ( "place", (encodeLayoutPlace fields.place) ) ]
+            Encode.list identity [ Encode.string "placed", Encode.object [ ( "view", Encode.string fields.view ), ( "place", (encodeLayoutPlace fields.place) ) ] ]
 
         LayoutUnplaced fields ->
-            Encode.object [ ( "tag", Encode.string "unplaced" ), ( "view", Encode.string fields.view ) ]
+            Encode.list identity [ Encode.string "unplaced", Encode.object [ ( "view", Encode.string fields.view ) ] ]
 
         LayoutMaximized fields ->
-            Encode.object [ ( "tag", Encode.string "maximized" ), ( "pane", (encodeFramePane fields.pane) ) ]
+            Encode.list identity [ Encode.string "maximized", Encode.object [ ( "pane", (encodeFramePane fields.pane) ) ] ]
 
         LayoutTiled fields ->
-            Encode.object [ ( "tag", Encode.string "tiled" ), ( "spaces", (Encode.list (\item -> (encodeTileSpace item)) fields.spaces) ), ( "current", Encode.int fields.current ) ]
+            Encode.list identity [ Encode.string "tiled", Encode.object [ ( "spaces", (Encode.list (\item -> (encodeTileSpace item)) fields.spaces) ), ( "current", Encode.int fields.current ) ] ]
 
         LayoutStart fields ->
-            Encode.object [ ( "tag", Encode.string "start" ), ( "groups", (Encode.list (\item -> (encodeStartGroup item)) fields.groups) ) ]
+            Encode.list identity [ Encode.string "start", Encode.object [ ( "groups", (Encode.list (\item -> (encodeStartGroup item)) fields.groups) ) ] ]
 
         LayoutHome fields ->
-            Encode.object [ ( "tag", Encode.string "home" ), ( "hidden", (Encode.list (\item -> Encode.string item) fields.hidden) ), ( "added", (Encode.list (\item -> (encodeStartTile item)) fields.added) ) ]
+            Encode.list identity [ Encode.string "home", Encode.object [ ( "hidden", (Encode.list (\item -> Encode.string item) fields.hidden) ), ( "added", (Encode.list (\item -> (encodeStartTile item)) fields.added) ) ] ]
 
         LayoutRestored ->
-            Encode.object [ ( "tag", Encode.string "restored" ) ]
+            Encode.string "restored"
 
         LayoutReset ->
-            Encode.object [ ( "tag", Encode.string "reset" ) ]
+            Encode.string "reset"
 
 
 encodeConversationSetting : ConversationSetting -> Encode.Value
 encodeConversationSetting value =
     case value of
         SetTitle fields ->
-            Encode.object [ ( "tag", Encode.string "title" ), ( "title", Encode.string fields.title ) ]
+            Encode.list identity [ Encode.string "title", Encode.object [ ( "title", Encode.string fields.title ) ] ]
 
         SetPinned ->
-            Encode.object [ ( "tag", Encode.string "pin" ) ]
+            Encode.string "pin"
 
         SetUnpinned ->
-            Encode.object [ ( "tag", Encode.string "unpin" ) ]
+            Encode.string "unpin"
 
         SetArchived ->
-            Encode.object [ ( "tag", Encode.string "archive" ) ]
+            Encode.string "archive"
 
         SetRestored ->
-            Encode.object [ ( "tag", Encode.string "restore" ) ]
+            Encode.string "restore"
 
         SetShared ->
-            Encode.object [ ( "tag", Encode.string "share" ) ]
+            Encode.string "share"
 
         SetPrivate ->
-            Encode.object [ ( "tag", Encode.string "unshare" ) ]
+            Encode.string "unshare"
 
         SetDeleted ->
-            Encode.object [ ( "tag", Encode.string "delete" ) ]
+            Encode.string "delete"
 
 
 encodePullRuling : PullRuling -> Encode.Value
 encodePullRuling value =
     case value of
         ApprovePull ->
-            Encode.object [ ( "tag", Encode.string "approve" ) ]
+            Encode.string "approve"
 
         AskChanges fields ->
-            Encode.object [ ( "tag", Encode.string "request_changes" ), ( "note", Encode.string fields.note ) ]
+            Encode.list identity [ Encode.string "request_changes", Encode.object [ ( "note", Encode.string fields.note ) ] ]
 
         CommentPull fields ->
-            Encode.object [ ( "tag", Encode.string "comment" ), ( "note", Encode.string fields.note ) ]
+            Encode.list identity [ Encode.string "comment", Encode.object [ ( "note", Encode.string fields.note ) ] ]
 
 
 encodeBrowserPart : BrowserPart -> Encode.Value
 encodeBrowserPart value =
     case value of
         PartSelector ->
-            Encode.object [ ( "tag", Encode.string "selector" ) ]
+            Encode.string "selector"
 
         PartHtml ->
-            Encode.object [ ( "tag", Encode.string "html" ) ]
+            Encode.string "html"
 
         PartStyles ->
-            Encode.object [ ( "tag", Encode.string "styles" ) ]
+            Encode.string "styles"
 
         PartCrop ->
-            Encode.object [ ( "tag", Encode.string "crop" ) ]
+            Encode.string "crop"
 
         PartSource ->
-            Encode.object [ ( "tag", Encode.string "source" ) ]
+            Encode.string "source"
 
 
 encodeBrowserAt : BrowserAt -> Encode.Value
 encodeBrowserAt value =
     case value of
         AtPoint fields ->
-            Encode.object [ ( "tag", Encode.string "point" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ]
+            Encode.list identity [ Encode.string "point", Encode.object [ ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ] ]
 
         AtRegion fields ->
-            Encode.object [ ( "tag", Encode.string "region" ), ( "box", (encodeBrowserBox fields.box) ) ]
+            Encode.list identity [ Encode.string "region", Encode.object [ ( "box", (encodeBrowserBox fields.box) ) ] ]
 
         AtNode fields ->
-            Encode.object [ ( "tag", Encode.string "node" ), ( "node", Encode.int fields.node ) ]
+            Encode.list identity [ Encode.string "node", Encode.object [ ( "node", Encode.int fields.node ) ] ]
 
 
 encodeBrowserAim : BrowserAim -> Encode.Value
 encodeBrowserAim value =
     case value of
         AimPointing ->
-            Encode.object [ ( "tag", Encode.string "pointing" ) ]
+            Encode.string "pointing"
 
         AimPicking ->
-            Encode.object [ ( "tag", Encode.string "picking" ) ]
+            Encode.string "picking"
 
         AimBanding fields ->
-            Encode.object [ ( "tag", Encode.string "banding" ), ( "box", (encodeBrowserBox fields.box) ) ]
+            Encode.list identity [ Encode.string "banding", Encode.object [ ( "box", (encodeBrowserBox fields.box) ) ] ]
 
 
 encodeBrowserInput : BrowserInput -> Encode.Value
 encodeBrowserInput value =
     case value of
         InputDown fields ->
-            Encode.object [ ( "tag", Encode.string "down" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ]
+            Encode.list identity [ Encode.string "down", Encode.object [ ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ] ]
 
         InputUp fields ->
-            Encode.object [ ( "tag", Encode.string "up" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ]
+            Encode.list identity [ Encode.string "up", Encode.object [ ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ] ]
 
         InputMove fields ->
-            Encode.object [ ( "tag", Encode.string "move" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ]
+            Encode.list identity [ Encode.string "move", Encode.object [ ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ] ]
 
         InputWheel fields ->
-            Encode.object [ ( "tag", Encode.string "wheel" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ), ( "dx", Encode.float fields.dx ), ( "dy", Encode.float fields.dy ) ]
+            Encode.list identity [ Encode.string "wheel", Encode.object [ ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ), ( "dx", Encode.float fields.dx ), ( "dy", Encode.float fields.dy ) ] ]
 
         InputText fields ->
-            Encode.object [ ( "tag", Encode.string "text" ), ( "text", Encode.string fields.text ) ]
+            Encode.list identity [ Encode.string "text", Encode.object [ ( "text", Encode.string fields.text ) ] ]
 
         InputKey fields ->
-            Encode.object [ ( "tag", Encode.string "key" ), ( "key", Encode.string fields.key ) ]
+            Encode.list identity [ Encode.string "key", Encode.object [ ( "key", Encode.string fields.key ) ] ]
 
         InputEdit fields ->
-            Encode.object [ ( "tag", Encode.string "edit" ), ( "edit", (encodeBrowserEdit fields.edit) ) ]
+            Encode.list identity [ Encode.string "edit", Encode.object [ ( "edit", (encodeBrowserEdit fields.edit) ) ] ]
 
 
 encodeBrowserEdit : BrowserEdit -> Encode.Value
 encodeBrowserEdit value =
     case value of
         EditSelectAll ->
-            Encode.object [ ( "tag", Encode.string "select_all" ) ]
+            Encode.string "select_all"
 
         EditUndo ->
-            Encode.object [ ( "tag", Encode.string "undo" ) ]
+            Encode.string "undo"
 
         EditRedo ->
-            Encode.object [ ( "tag", Encode.string "redo" ) ]
+            Encode.string "redo"
 
 
 encodeBrowserTake : BrowserTake -> Encode.Value
 encodeBrowserTake value =
     case value of
         TakeCopy ->
-            Encode.object [ ( "tag", Encode.string "copy" ) ]
+            Encode.string "copy"
 
         TakeCut ->
-            Encode.object [ ( "tag", Encode.string "cut" ) ]
+            Encode.string "cut"
 
 
 encodeBrowserGo : BrowserGo -> Encode.Value
 encodeBrowserGo value =
     case value of
         GoBack ->
-            Encode.object [ ( "tag", Encode.string "back" ) ]
+            Encode.string "back"
 
         GoForward ->
-            Encode.object [ ( "tag", Encode.string "forward" ) ]
+            Encode.string "forward"
 
         GoReload ->
-            Encode.object [ ( "tag", Encode.string "reload" ) ]
+            Encode.string "reload"
 
 
 encodePaneSize : PaneSize -> Encode.Value
@@ -8500,7 +9339,7 @@ type Body
     | LogSetAside { kind : Maybe String, reason : SetAside, bytes : Int, file : String }
     | WidgetAimed { goal : GoalId, aim : WidgetAim, by : AimedBy, reason : String }
     | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String, source : Maybe String, config : Maybe String }
-    | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value, audience : Maybe Audience }
+    | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : List LayoutSheet, audience : Maybe Audience }
     | GoalUnarranged { goal : GoalId }
     | AgentUnresponsive { agent : AgentId, minutes : Int, waiting : AgentWait }
     | AgentResponding { agent : AgentId }
@@ -9507,7 +10346,7 @@ bodyDecoder kind =
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "ops" (Decode.list arrangementOpDecoder))
                 (Decode.field "said" Decode.string)
-                (Decode.field "before" Decode.value)
+                (Decode.field "before" (Decode.list layoutSheetDecoder))
                 (Decode.oneOf [ Decode.field "audience" (Decode.nullable audienceDecoder), Decode.succeed Nothing ])
         "goal.unarranged" ->
             Decode.map

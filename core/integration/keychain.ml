@@ -1,11 +1,12 @@
-type error = Unavailable of string | Missing of string | Turned_off | Refused of int | Unsafe_account of string
+open Jsonkit.Primitives
 
-let json_of_error = function
-  | Unavailable reason -> `Assoc [ ("error", `String "unavailable"); ("reason", `String reason) ]
-  | Missing place -> `Assoc [ ("error", `String "missing"); ("looked", `String place) ]
-  | Turned_off -> `Assoc [ ("error", `String "turned_off") ]
-  | Refused code -> `Assoc [ ("error", `String "refused"); ("code", `Int code) ]
-  | Unsafe_account account -> `Assoc [ ("error", `String "unsafe_account"); ("account", `String account) ]
+type error =
+  | Unavailable of string [@name "unavailable"]
+  | Missing of string [@name "missing"]
+  | Turned_off [@name "turned_off"]
+  | Refused of int [@name "refused"]
+  | Unsafe_account of string [@name "unsafe_account"]
+[@@deriving to_json] [@@compact_variants]
 
 let service = "TeaIDE"
 let held : (string, string) Hashtbl.t = Hashtbl.create 8

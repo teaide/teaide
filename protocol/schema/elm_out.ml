@@ -130,7 +130,7 @@ let module_ (schema : Schema.t) =
                     | Fields (first, rest) -> constructor case ^ " " ^ record (first :: rest))
                   variant.cases));
           Printf.sprintf
-            "%s : Decode.Decoder %s\n%s =\n    Decode.field \"tag\" Decode.string\n        |> Decode.andThen\n            (\\tag ->\n                case tag of\n%s                    _ ->\n                        Decode.fail (\"unknown %s \" ++ tag)\n            )\n"
+            "%s : Decode.Decoder %s\n%s =\n    constructorDecoder\n        |> Decode.andThen\n            (\\constructor ->\n                case constructor of\n%s                    _ ->\n                        Decode.fail (\"unknown %s \" ++ constructor)\n            )\n"
             decoder_name name decoder_name
             (String.concat ""
                (List.map
@@ -139,9 +139,10 @@ let module_ (schema : Schema.t) =
                       (match case.carries with
                       | Bare -> "                        Decode.succeed " ^ constructor case ^ "\n"
                       | Value carried ->
-                          Printf.sprintf "                        Decode.map %s (Decode.field \"value\" %s)\n"
-                            (constructor case) (decoder carried)
-                      | Fields (first, rest) -> mapped "                        " (constructor case) (first :: rest)))
+                          Printf.sprintf "                        Decode.map %s (Decode.index 1 %s)\n" (constructor case) (decoder carried)
+                      | Fields (first, rest) ->
+                          Printf.sprintf "                        Decode.index 1\n                            (%s                            )\n"
+                            (String.trim (mapped "                            " (constructor case) (first :: rest)) ^ "\n")))
                   variant.cases))
             variant.name;
         ])
@@ -184,12 +185,12 @@ let module_ (schema : Schema.t) =
                 (fun (case : Schema.case) ->
                   let constructor = Names.elm_constructor case.constructor in
                   match case.carries with
-                  | Bare -> Printf.sprintf "        %s ->\n            Encode.object [ ( \"tag\", Encode.string %S ) ]\n\n" constructor case.tag
+                  | Bare -> Printf.sprintf "        %s ->\n            Encode.string %S\n\n" constructor case.tag
                   | Value carried ->
-                      Printf.sprintf "        %s carried ->\n            Encode.object [ ( \"tag\", Encode.string %S ), ( \"value\", %s ) ]\n\n" constructor
+                      Printf.sprintf "        %s carried ->\n            Encode.list identity [ Encode.string %S, %s ]\n\n" constructor
                         case.tag (encoder carried "carried")
                   | Fields (first, rest) ->
-                      Printf.sprintf "        %s fields ->\n            Encode.object [ ( \"tag\", Encode.string %S ), %s ]\n\n" constructor case.tag
+                      Printf.sprintf "        %s fields ->\n            Encode.list identity [ Encode.string %S, Encode.object [ %s ] ]\n\n" constructor case.tag
                         (String.concat ", "
                            (List.map
                               (fun (field : Schema.field) ->
@@ -231,6 +232,13 @@ let module_ (schema : Schema.t) =
        "import Json.Encode as Encode";
        "";
      ]
+    @ [
+        "{-| The name of the constructor a value is written with: `\"quiet\"`, or the first of `[\"cover\", {…}]`. -}";
+        "constructorDecoder : Decode.Decoder String";
+        "constructorDecoder =";
+        "    Decode.oneOf [ Decode.string, Decode.index 0 Decode.string ]";
+        "";
+      ]
     @ ids @ records @ variants @ variant_encoders @ record_encoders
     @ [
         "type alias Event =\n    { seq : Int, ts : Float, session : SessionId, body : Body }\n";

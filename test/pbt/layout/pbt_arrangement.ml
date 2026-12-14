@@ -85,12 +85,12 @@ let viewers =
 type step = Gesture of Layout.Store.viewer * string * Protocol.layout_change list | Compaction
 
 let steps = Gen.(list_size (int_range 0 30) (oneof_weighted [ (6, map3 (fun viewer layout changes -> Gesture (viewer, layout, changes)) viewer layout (list_size (int_range 1 3) change)); (1, return Compaction) ]))
-let named ({ person = Protocol.Person_id person; device; form } : Layout.Store.viewer) = Printf.sprintf "%s/%s/%s" person device (Yojson.Safe.to_string (Protocol.device_form_to_json form))
+let named ({ person = Protocol.Person_id person; device; form } : Layout.Store.viewer) = Printf.sprintf "%s/%s/%s" person device (Yojson.Basic.to_string (Protocol.device_form_to_json form))
 
 let print =
   Print.list (function
     | Compaction -> "compaction"
-    | Gesture (viewer, layout, changes) -> Printf.sprintf "%s %s: %s" (named viewer) layout (String.concat ", " (List.map (fun change -> Yojson.Safe.to_string (Protocol.layout_change_to_json change)) changes)))
+    | Gesture (viewer, layout, changes) -> Printf.sprintf "%s %s: %s" (named viewer) layout (String.concat ", " (List.map (fun change -> Yojson.Basic.to_string (Protocol.layout_change_to_json change)) changes)))
 
 let scratch = Filename.temp_dir "teaide-layout-" ""
 let () = at_exit (fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote scratch)))
@@ -343,7 +343,7 @@ let () =
                 match (List.for_all (fun list -> list = `List []) lists, member "maximized" sheet, member "tiled" sheet, member "start" sheet) with
                 | true, `Null, `Null, `Null -> None
                 | _ -> Some (`Assoc [ ("name", member "name" sheet); ("lists", `List lists); ("maximized", member "maximized" sheet); ("tiled", member "tiled" sheet); ("start", member "start" sheet) ]))
-              (to_list (Layout.Arrangement.sheets_json sheets))
+              (List.map (fun sheet -> (Protocol.layout_sheet_to_json sheet :> Yojson.Safe.t)) (Layout.Arrangement.sheets_to_protocol sheets))
           in
           let before = folded Layout.Arrangement.no_sheets (sheet_changes earlier) in
           let after = folded before (sheet_changes later) in
@@ -367,16 +367,7 @@ let () =
                  map (fun pack -> Protocol.Switch_workspace { pack }) (oneof_list [ "classic-ide"; "tiled"; "tiles" ]);
                ]))
         (fun ops ->
-          let written =
-            List.map
-              (fun op ->
-                match Protocol.arrangement_op_to_json op with
-                | `Assoc fields ->
-                    `Assoc (List.map (function "tag", tag -> ("op", tag) | "dock", dock -> ("dock", Yojson.Safe.Util.member "tag" dock) | other -> other) fields)
-                | other -> other)
-              ops
-          in
-          let answer = "Done.\n\n```json\n" ^ Yojson.Safe.to_string (`Assoc [ ("say", `String "Done."); ("ops", `List written) ]) ^ "\n```" in
+          let answer = "Done.\n\n```json\n" ^ Yojson.Basic.to_string (`Assoc [ ("say", `String "Done."); ("ops", `List (List.map Protocol.arrangement_op_to_json ops)) ]) ^ "\n```" in
           match Layout.Arranging.read answer with Ok { ops = read; said } -> read = ops && said = "Done." | Error _ -> false);
       Test.make ~name:"a saved layout is the person's, shown, and made from the layout it came from; deleting it shows that layout again"
         ~count:(Pbt.count 300)

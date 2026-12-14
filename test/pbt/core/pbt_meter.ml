@@ -221,7 +221,7 @@ let () =
           in
           let log, agents = agents_in dir in
           match Agents.start agents ~where:Core_folder ~context:[] ~by:None words with
-          | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
+          | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem))
           | Ok goal -> (
               match Lwt_main.run (asked dir (match stop with On_first -> 1 | On_second _ -> 2)) with
               | None -> Test.fail_report "the arranger never asked the model"
@@ -236,7 +236,7 @@ let () =
                       | None, _ -> Test.fail_report "the goal did not end within 5 s of the stop"
                       | Some Stopped, [] -> true
                       | Some Stopped, _ :: _ -> Test.fail_reportf "%d tokens ticks came after the stop" (List.length ticks_after)
-                      | Some other, _ -> Test.fail_reportf "the goal ended as %s" (Yojson.Safe.to_string (Protocol.goal_ending_to_json other))))));
+                      | Some other, _ -> Test.fail_reportf "the goal ended as %s" (Yojson.Basic.to_string (Protocol.goal_ending_to_json other))))));
       Test.make ~name:"for any interleaving of agent steps and a Stop, nothing is charged to the goal's job after the stop and the goal ends Stopped"
         ~count:(Pbt.count 8)
         ~print:(fun (programs, halt) ->
@@ -338,7 +338,7 @@ let () =
               (Log.since log 0)
           in
           match Agents.start agents ~where:Core_folder ~context:[] ~by:None "Rename the helpers in every module" with
-          | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
+          | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem))
           | Ok goal -> (
               match Lwt_main.run (asked dir (match halt with Goal_at at | Part_then_goal { at; _ } -> at)) with
               | None -> Test.fail_report "the agents never asked the model that many turns"
@@ -370,5 +370,5 @@ let () =
                           | late -> Test.fail_reportf "%d ticks of the stopped part came after its stop" (List.length late))
                       | Some Stopped, (_ :: _ as late), _, _ -> Test.fail_reportf "%d ticks came after the goal's stop" (List.length late)
                       | Some Stopped, [], _, _ :: _ -> Test.fail_reportf "%d parts never ended" (List.length unsettled)
-                      | Some other, _, _, _ -> Test.fail_reportf "the goal ended as %s" (Yojson.Safe.to_string (Protocol.goal_ending_to_json other))))));
+                      | Some other, _, _, _ -> Test.fail_reportf "the goal ended as %s" (Yojson.Basic.to_string (Protocol.goal_ending_to_json other))))));
     ]

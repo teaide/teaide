@@ -8,12 +8,17 @@ let rec fits schema json =
   | Some _, _, _, _, _ -> any "anyOf"
   | None, Some _, _, _, _ -> one "oneOf"
   | None, None, Some expected, _, _ -> expected = json
+  | None, None, None, Some (`List types), _ ->
+      List.exists (fun given -> fits (match schema with `Assoc fields -> `Assoc (("type", given) :: List.remove_assoc "type" fields) | _ -> schema) json) types
   | None, None, None, Some (`String "null"), `Null -> true
   | None, None, None, Some (`String "string"), `String _ -> Option.fold ~none:true ~some:(function `List allowed -> List.mem json allowed | _ -> false) (field "enum")
   | None, None, None, Some (`String "integer"), `Int _ -> true
   | None, None, None, Some (`String "number"), (`Int _ | `Float _) -> true
   | None, None, None, Some (`String "boolean"), `Bool _ -> true
-  | None, None, None, Some (`String "array"), `List items -> Option.fold ~none:true ~some:(fun item -> List.for_all (fits item) items) (field "items")
+  | None, None, None, Some (`String "array"), `List items -> (
+      match field "prefixItems" with
+      | Some (`List schemas) -> List.compare_lengths schemas items = 0 && List.for_all2 fits schemas items
+      | Some _ | None -> Option.fold ~none:true ~some:(fun item -> List.for_all (fits item) items) (field "items"))
   | None, None, None, Some (`String "object"), `Assoc members ->
       let properties = match field "properties" with Some (`Assoc properties) -> properties | _ -> [] in
       let required = match field "required" with Some (`List required) -> List.filter_map (function `String key -> Some key | _ -> None) required | _ -> [] in
@@ -113,16 +118,16 @@ let () =
           match (admitted { role = Team.Role.Approver; held = Some ("thread:" ^ held); reader = Guest } command, held = other) with
           | Ok _, true | Error _, false -> true
           | Ok _, false -> Test.fail_report "reached another chat"
-          | Error problem, true -> Test.fail_reportf "refused in its own chat: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem)));
+          | Error problem, true -> Test.fail_reportf "refused in its own chat: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem)));
       Test.make ~name:"a guest held to one chat never says anything in another" ~count
         ~print:(fun (held, other, text) -> held ^ " / " ^ other ^ " / " ^ text)
         Gen.(triple (oneof_list [ "t1"; "t2" ]) (oneof_list [ "t1"; "t2"; "t3" ]) Pbt.utf8)
         (fun (held, other, text) ->
           let say = Option.get (Mcp_api.Tool.named "chat__say") in
-          let payload = `Assoc [ ("text", `String text); ("session", `Assoc [ ("tag", `String "thread"); ("conversation", `String other) ]) ] in
+          let payload = `Assoc [ ("text", `String text); ("session", `List [ `String "thread"; `Assoc [ ("conversation", `String other) ] ]) ] in
           match (Option.map (admitted { role = Team.Role.Builder; held = Some ("thread:" ^ held); reader = Guest }) (Mcp_api.Call.command say.call (Mcp_api.Tool.command say payload)), held = other) with
           | Some (Ok _), true | Some (Error _), false -> true
           | Some (Ok _), false -> Test.fail_report "said in another chat"
-          | Some (Error problem), true -> Test.fail_reportf "refused in its own chat: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
+          | Some (Error problem), true -> Test.fail_reportf "refused in its own chat: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem))
           | None, _ -> Test.fail_report "no command");
     ]

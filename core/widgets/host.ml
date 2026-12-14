@@ -305,11 +305,14 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
           ( (pack, Layers.Stack.Owner),
             ref
               (fresh_stack
-                 (Option.bind
-                    (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "os"; "last-good"; last_good_file workspace pack ]) In_channel.input_all with
-                    | text -> ( match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
-                    | exception Sys_error _ -> None)
-                    Layers.Stack.of_json)) ))
+                 (let path = List.fold_left Filename.concat project [ ".teaide"; "os"; "last-good"; last_good_file workspace pack ] in
+                  match In_channel.with_open_bin path In_channel.input_all with
+                  | exception Sys_error _ -> None
+                  | text -> (
+                      match Yojson.Safe.from_string text with
+                      | exception Yojson.Json_error _ -> None
+                      | json ->
+                          Option.map (Older.document ~printed:`On_a_line ~path ~was:text) (Result.to_option (Older.read Layers.Stack.of_json ~convert:(Older.value Older.stack) json))))) ))
         workspace.starters;
     poked = Lwt_condition.create ();
     woken = Lwt_condition.create ();
@@ -445,7 +448,12 @@ let made t order =
   in
   Blueprint.written t.hub ~project:t.project ~layer:(Layer.personal ~config:t.workspace.config ~project:t.project) ~names:{ reserved = taken t; present } order
 
-let make t order ~reply = Lwt.bind (made t order) (fun made -> reply (Blueprint.replied made))
+let make t order ~reply = Lwt.bind (made t order) (fun made ->
+      reply
+        (Result.fold
+           ~ok:(fun widget -> Protocol.Info { info = Widget_created { widget } })
+           ~error:(fun error -> Protocol.Problem { problem = Blueprint.problem error })
+           made))
 let rows t =
   let key = (Log.last t.log, t.scanned) in
   let here : Standing.here =
@@ -467,12 +475,6 @@ let cloud_question = function
   | `Sign_out -> "sign this computer out of your TeaIDE account; it leaves your devices"
   | `Revoke (_, name) -> "remove the device “" ^ name ^ "” from your TeaIDE account; it stops working at once"
   | `Unpair (_, name) -> "unpair the device “" ^ name ^ "”; its open sessions close"
-
-let role_word : Protocol.team_role -> string = function
-  | Role_guest -> "guest"
-  | Role_member -> "member"
-  | Role_builder -> "builder"
-  | Role_approver -> "approver"
 
 let data bus source =
   let owners_chat () =
@@ -523,7 +525,7 @@ let data bus source =
       Some
         (`Assoc
           [
-            ("reach", Yojson.Safe.Util.member "tag" (Protocol.reach_to_json reach));
+            ("reach", `String (Protocol.reach_name reach));
             ("origin", `String origin);
             ( "wifi",
               match bus.host.workspace.wifi () with
@@ -600,9 +602,9 @@ let data bus source =
                   [
                     ("invite", `String invited.invite);
                     ("name", `String invited.name);
-                    ("role", `String (role_word invited.role));
+                    ("role", `String (Protocol.team_role_name invited.role));
                     ("expires", `Int invited.expires);
-                    ("scope", Protocol.invite_scope_to_json invited.scope);
+                    ("scope", (Protocol.invite_scope_to_json invited.scope :> Yojson.Safe.t));
                     ("by", `String invited.by);
                   ])
               (bus.host.workspace.invites ())))
@@ -613,7 +615,7 @@ let data bus source =
               (fun ({ device = Protocol.Device_id device; name } : paired) -> `Assoc [ ("device", `String device); ("name", `String name) ])
               (bus.host.workspace.paired ())))
   | _ when source = "people.secrets" ->
-      let found scope = `List (List.map Protocol.secret_found_to_json (bus.host.workspace.secrets scope)) in
+      let found scope = `List (List.map Protocol.secret_found_to_json (bus.host.workspace.secrets scope) :> Yojson.Safe.t list) in
       Some
         (`Assoc
           [
@@ -654,7 +656,7 @@ let data bus source =
                          (List.filter (fun (key, _) -> key <> "role" && key <> "handle" && key <> "owner") fields
                          @ [
                              ("owner", `Bool (List.assoc_opt "role" fields = Some (`String "owner")));
-                             ("role", `String (Option.fold ~none:"guest" ~some:(fun (member : member) -> role_word member.role) rostered));
+                             ("role", `String (Option.fold ~none:"guest" ~some:(fun (member : member) -> Protocol.team_role_name member.role) rostered));
                              ("handle", `String (Option.fold ~none:"" ~some:(fun (member : member) -> member.handle) rostered));
                            ])
                    | other -> other)
@@ -669,7 +671,7 @@ let data bus source =
                   [
                     ("handle", `String member.handle);
                     ("name", `String member.name);
-                    ("role", `String (role_word member.role));
+                    ("role", `String (Protocol.team_role_name member.role));
                     ("rights", `List (List.map (fun right -> `String right) member.rights));
                   ])
               (bus.host.workspace.members ())))
@@ -732,7 +734,7 @@ let data bus source =
            (Option.bind (Hashtbl.find_opt bus.host.handed name) (fun subject ->
                 match Manifest.chat bus.manifest with
                 | In_chats { section; _ } when List.exists (fun (opener : Apps.App.Chat.opener) -> opener.subject = Chat_api.Subject.kind subject) section.opens ->
-                    Some (Protocol.chat_subject_to_json subject)
+                    Some (Protocol.chat_subject_to_json subject :> Yojson.Safe.t)
                 | In_chats _ | Not_in_chats -> None)))
   | _ when source = "workspace.context" ->
       let (Protocol.Widget_id name) = bus.widget in
@@ -823,10 +825,7 @@ let ran bus program task =
                               (fun reply ->
                                 match Protocol.inbound_to_json (Replied reply) with `Assoc [ ("reply", json) ] -> json | json -> json)
                               replies))))
-                 ~error:(fun problem ->
-                   Error
-                     (Value.V_string
-                        (match Protocol.problem_to_json problem with `Assoc (("tag", `String tag) :: _) -> tag | _ -> "refused"))))
+                 ~error:(fun problem -> Error (Value.V_string (Protocol.problem_name problem))))
               (runs command))
     | `Malformed -> Lwt.return_error (Value.V_string "malformed")
     | `Other ->
@@ -890,11 +889,7 @@ let ran bus program task =
             ~some:(fun order ->
               Lwt.map (Result.fold
                 ~ok:(fun (Protocol.Widget_id widget) -> Ok (Value.V_json (`Assoc [ ("widget", `String widget) ])))
-                ~error:(fun error ->
-                  Error
-                    (Value.V_string
-                       (Protocol.inbound_to_json (Replied (Blueprint.replied (Error error)))
-                       |> member "reply" |> member "payload" |> member "problem" |> member "tag" |> to_string))))
+                ~error:(fun error -> Error (Value.V_string (Protocol.problem_name (Blueprint.problem error)))))
                 (made bus.host order))
             (Option.bind (to_string_option (member "integration" json)) (fun integration ->
                  Option.map

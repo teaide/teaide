@@ -134,7 +134,7 @@ let () =
       check "a model command that exits before it reads a long prompt is a fault of the turn, not a lost call"
         (match Lwt_main.run (Model.turn model ~cue:(Planning { goal = "g" }) ~limit:Model.longest ~system:(String.make 400_000 'x') [ { Llm.role = User; parts = [ Text "task" ] } ]) with
         | Error (`Model (Protocol.Command_exited { code = 3; _ })) -> Ok ()
-        | Error (`Model fault) -> Error (Yojson.Safe.to_string (Protocol.model_fault_to_json fault))
+        | Error (`Model fault) -> Error (Yojson.Basic.to_string (Protocol.model_fault_to_json fault))
         | Ok _ -> Error "answered"
         | exception problem -> Error ("raised " ^ Printexc.to_string problem)));
   let repo = Filename.temp_dir "teaide-worktree" "" in
@@ -235,9 +235,13 @@ let () =
         | Sleep -> Ok ()
         | _ -> Error "granted"));
   let recorded =
-    List.filter_map
-      (fun line -> Result.to_option (Protocol.event_parsed (Yojson.Safe.from_string line)))
-      (In_channel.with_open_bin "sqlgg-g71.jsonl" In_channel.input_lines)
+    let lines = List.map Yojson.Safe.from_string (In_channel.with_open_bin "sqlgg-g71.jsonl" In_channel.input_lines) in
+    let read = List.map (Older.read Protocol.event_parsed ~convert:Older.event) lines in
+    check "every line of sqlgg's g71, written before variants had today's form, reads, and goes back to what it was"
+      (match List.find_opt (fun (line, read) -> Result.is_error read || not (Yojson.Safe.equal (Older.event_before (Older.event line)) line)) (List.combine lines read) with
+      | None -> Ok ()
+      | Some (line, _) -> Error (Yojson.Safe.to_string line));
+    List.filter_map (fun read -> Option.map Older.found (Result.to_option read)) read
   in
   let course = Agents.Course.of_events (Goal_id "g71") recorded in
   check "sqlgg's g71, which its budget stopped, goes on with its three agents from where they stopped"

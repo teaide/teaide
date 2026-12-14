@@ -14,7 +14,7 @@
 //            Canvas 2D draws images from data: URLs only, so a picture cannot reach the network.
 //   lost     a lost context is restored: the programs and buffers are made again and the frame redrawn.
 //   pointer  when the canvas has a handler, a press, a release and the moves while pressed (at most one a frame) say
-//            drawing-pointer {press: {tag}, x, y}, in the canvas's own coordinates.
+//            drawing-pointer {press, x, y}, in the canvas's own coordinates.
 //   motion   with prefers-reduced-motion the clock stands still until the person presses Play; Pause stops it again.
 globalThis.TeaideDrawing = { side: 16384, floats: (32 * 1024 * 1024) / 8 };
 
@@ -114,7 +114,7 @@ customElements.define(
           const scale = this.scale(drawing);
           return { x: x / scale, y: y / scale };
         };
-        const say = (tag, point) => this.dispatchEvent(new CustomEvent("drawing-pointer", { detail: { press: { tag }, x: point.x, y: point.y }, bubbles: true }));
+        const say = (press, point) => this.dispatchEvent(new CustomEvent("drawing-pointer", { detail: { press, x: point.x, y: point.y }, bubbles: true }));
         this.addEventListener("pointerdown", (event) => {
           if (!this.held?.pointer || event.button !== 0 || event.composedPath()[0] !== this.canvas) return;
           pressed = event.pointerId;

@@ -1,4 +1,6 @@
-type challenge = { metadata : string option; scope : string option }
+open Jsonkit.Primitives
+
+type challenge = { metadata : string option; [@key "resource_metadata"] scope : string option } [@@deriving to_json]
 type client = Registered | Configured of { id : string; secret : string option }
 
 type discovery = {
@@ -40,30 +42,14 @@ type grant = {
 }
 
 type error =
-  | No_server of string
-  | No_pkce of string
-  | No_client of string
-  | Refused of { endpoint : string; status : int; code : string option }
-  | Malformed of string
-  | Denied of string
-  | Wrong_issuer of string
-
-let json_of_error error =
-  let tagged tag fields = `Assoc (("error", `String tag) :: fields) in
-  match error with
-  | No_server issuer -> tagged "no_server" [ ("issuer", `String issuer) ]
-  | No_pkce issuer -> tagged "no_pkce" [ ("issuer", `String issuer) ]
-  | No_client issuer -> tagged "no_client" [ ("issuer", `String issuer) ]
-  | Refused { endpoint; status; code } ->
-      tagged "refused"
-        [
-          ("endpoint", `String endpoint);
-          ("status", `Int status);
-          ("code", Option.fold ~none:`Null ~some:(fun code -> `String code) code);
-        ]
-  | Malformed url -> tagged "malformed" [ ("url", `String url) ]
-  | Denied code -> tagged "denied" [ ("code", `String code) ]
-  | Wrong_issuer issuer -> tagged "wrong_issuer" [ ("issuer", `String issuer) ]
+  | No_server of string [@name "no_server"]
+  | No_pkce of string [@name "no_pkce"]
+  | No_client of string [@name "no_client"]
+  | Refused of { endpoint : string; status : int; code : string option } [@name "refused"]
+  | Malformed of string [@name "malformed"]
+  | Denied of string [@name "denied"]
+  | Wrong_issuer of string [@name "wrong_issuer"]
+[@@deriving to_json] [@@compact_variants]
 
 let text key json = match json with `Assoc fields -> Option.bind (List.assoc_opt key fields) (function `String text -> Some text | _ -> None) | _ -> None
 

@@ -214,12 +214,36 @@ let hidden secrets text =
   settled 6 text
 
 let published secrets (event : Event.t) =
-  let fixed = [ "id"; "conversation"; "tag"; "reply_to"; "source"; "through"; "quoted" ] in
-  let rec mapped key (json : Yojson.Safe.t) : Yojson.Safe.t =
+  let rec plain (schema : Yojson.Basic.t) =
+    match schema with
+    | `Assoc fields -> ( match List.assoc_opt "anyOf" fields with Some (`List cases) -> List.concat_map plain cases | Some _ | None -> [ fields ])
+    | _ -> []
+  in
+  let rec mapped schema (json : Yojson.Safe.t) : Yojson.Safe.t =
+    let found pick = Option.value ~default:(`Assoc []) (List.find_map pick (plain schema)) in
+    let carried constructor =
+      List.find_map
+        (fun fields ->
+          match List.assoc_opt "prefixItems" fields with
+          | Some (`List (`Assoc [ ("const", `String name) ] :: carried)) when String.equal name constructor -> Some carried
+          | Some _ | None -> None)
+        (plain schema)
+    in
+    let fixed text =
+      List.find_opt (fun fields -> List.mem ("const", `String text) fields || List.mem ("format", `String "ulid") fields) (plain schema)
+    in
     match json with
-    | `String text when not (List.mem key fixed) -> `String (scrub secrets text)
-    | `Assoc fields -> `Assoc (List.map (fun (key, value) -> (key, mapped key value)) fields)
-    | `List items -> `List (List.map (mapped key) items)
+    | `String text -> Option.fold ~none:(`String (scrub secrets text)) ~some:(fun _ -> json) (fixed text)
+    | `Assoc fields ->
+        `Assoc
+          (List.map
+             (fun (key, value) ->
+               (key, mapped (found (fun fields -> match List.assoc_opt "properties" fields with Some (`Assoc given) -> List.assoc_opt key given | Some _ | None -> None)) value))
+             fields)
+    | `List items -> (
+        match Option.bind (match items with `String name :: rest -> Some (name, rest) | _ -> None) (fun (name, rest) -> Option.map (fun schemas -> (name, schemas, rest)) (carried name)) with
+        | Some (name, schemas, rest) when List.compare_lengths schemas rest = 0 -> `List (`String name :: List.map2 mapped schemas rest)
+        | Some _ | None -> `List (List.map (mapped (found (List.assoc_opt "items"))) items))
     | other -> other
   in
   let rec leaves (json : Yojson.Safe.t) =
@@ -229,7 +253,7 @@ let published secrets (event : Event.t) =
     | `List items -> List.concat_map leaves items
     | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> []
   in
-  let scrubbed = mapped "" (Event.to_json event) in
+  let scrubbed = mapped Event.Line.t_jsonschema (Event.to_json event) in
   let texts = leaves scrubbed in
   match
     ( List.concat_map shapes texts,

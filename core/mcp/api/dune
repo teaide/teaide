@@ -4,4 +4,4 @@
 (library
  (name mcp_api)
  (public_name teaide.mcp_api)
- (libraries protocol_schema protocol yojson))
+ (libraries protocol_schema derived protocol yojson))

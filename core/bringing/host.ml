@@ -38,7 +38,7 @@ type t = {
 let create log ~session ~rooms ~agents ~door ~veil ~chat = { log; session; rooms; agents; door; veil; chat; guests = Hashtbl.create 4; ledger = Brought.Ledger.empty }
 let keyed (Protocol.Conversation_id key) = key
 let append t body = ignore (Log.append t.log ~session:t.session body)
-let sent t guest down = Link.send guest.link (Yojson.Safe.to_string (Team.Veil.drawn t.veil Guest (Brought.Wire.down_to_json down)))
+let sent t guest down = Link.send guest.link (Yojson.Safe.to_string (Team.Veil.drawn t.veil Guest (Brought.Wire.down_to_json down :> Yojson.Safe.t)))
 let room_owner t = Team.Handle.to_string (Team.Door.owner t.door).profile.handle
 
 let rules t conversation =
@@ -166,10 +166,10 @@ let linked t carrier =
           | Mcp { call; message } ->
               let* answer =
                 Option.fold ~none:(Lwt.return_none)
-                  ~some:(fun agent -> Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key) message)
+                  ~some:(fun agent -> Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key) (Derived.Foreign.given message))
                   guest.agent
               in
-              sent t guest (Mcp_answer { call; answer })
+              sent t guest (Mcp_answer { call; answer = Option.map Derived.Foreign.taken answer })
           | Replied { turn; text } ->
               Option.iter (fun waiting -> Lwt.wakeup_later waiting (Ok text)) (Hashtbl.find_opt guest.turns turn);
               Hashtbl.remove guest.turns turn;
@@ -214,11 +214,11 @@ let linked t carrier =
           in
           let rec served () =
             let* frame = Link.receive link in
-            match Option.bind frame (fun text -> try Brought.Wire.up_of_json (Yojson.Safe.from_string text) with Yojson.Json_error _ -> None) with
-            | Some up ->
+            match Option.map (Derived.parsed Brought.Wire.up_of_json) frame with
+            | Some (Ok up) ->
                 let* () = heard up in
                 served ()
-            | None when Option.is_some frame -> served ()
+            | Some (Error (`Derived _)) -> served ()
             | None -> Lwt.return_unit
           in
           Lwt.finalize served (fun () ->

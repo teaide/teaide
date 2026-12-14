@@ -108,15 +108,15 @@ placeText at =
 
 author : Decode.Decoder Author
 author =
-    Decode.field "tag" Decode.string
+    Protocol.constructorDecoder
         |> Decode.andThen
-            (\tag ->
-                case tag of
+            (\constructor ->
+                case constructor of
                     "person" ->
-                        Decode.map2 (\name colour -> Person { name = name, colour = colour }) (Decode.field "name" Decode.string) (Decode.field "colour" Decode.string)
+                        Decode.index 1 (Decode.map2 (\name colour -> Person { name = name, colour = colour }) (Decode.field "name" Decode.string) (Decode.field "colour" Decode.string))
 
                     "assistant" ->
-                        Decode.map Assistant (Decode.field "model" Decode.string)
+                        Decode.index 1 (Decode.map Assistant (Decode.field "model" Decode.string))
 
                     other ->
                         Decode.fail other

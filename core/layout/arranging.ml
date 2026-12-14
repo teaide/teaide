@@ -1,5 +1,10 @@
+open Jsonkit.Primitives
+
 type refusal = Unfenced | Unreadable of string | Malformed of string
 type t = { said : string; ops : Protocol.arrangement_op list }
+
+(** The block of an answer; each operation is read on its own, so a refusal can name it. *)
+type answer = { say : string [@default ""]; ops : Derived.Foreign.t list [@default []] } [@@deriving of_json]
 
 let read answer =
   let rec inside kept = function
@@ -18,31 +23,17 @@ let read answer =
       match Yojson.Safe.from_string block with
       | exception Yojson.Json_error report -> Error (Unreadable report)
       | json -> (
-          let normal = function
-            | `Assoc fields ->
-                `Assoc
-                  (List.map
-                     (function "op", value -> ("tag", value) | "dock", `String side -> ("dock", `Assoc [ ("tag", `String side) ]) | other -> other)
-                     fields)
-            | other -> other
+          let op item =
+            let item = Derived.Foreign.given item in
+            Result.map_error (fun (`Protocol _) -> Malformed ("no such operation: " ^ Yojson.Safe.to_string item)) (Protocol.arrangement_op_parsed item)
           in
-          let said = Option.value ~default:"" (Yojson.Safe.Util.(to_string_option (member "say" json))) in
-          let items = match Yojson.Safe.Util.member "ops" json with `List items -> Ok items | `Null -> Ok [] | other -> Error (Malformed ("ops is " ^ Yojson.Safe.to_string other)) in
-          let read =
-            Result.bind items
-              (List.fold_left
-                 (fun found item ->
-                   Result.bind found (fun ops ->
-                       Result.fold
-                         ~ok:(fun op -> Ok (ops @ [ op ]))
-                         ~error:(fun (`Protocol _) -> Error (Malformed ("no such operation: " ^ Yojson.Safe.to_string item)))
-                         (Protocol.arrangement_op_parsed (normal item))))
-                 (Ok []))
-          in
-          match read with
-          | Ok [] when String.trim said = "" -> Error (Malformed "neither an operation nor a word for the person")
-          | Ok ops -> Ok { said; ops }
-          | Error refusal -> Error refusal))
+          match Derived.read answer_of_json json with
+          | Error (`Derived _) -> Error (Malformed "not {\"say\": a sentence, \"ops\": [operations]}")
+          | Ok { say; ops = [] } when String.trim say = "" -> Error (Malformed "neither an operation nor a word for the person")
+          | Ok { say; ops } ->
+              Result.map
+                (fun ops -> { said = say; ops = List.rev ops })
+                (List.fold_left (fun read item -> Result.bind read (fun ops -> Result.map (fun op -> op :: ops) (op item))) (Ok []) ops)))
 
 let explained = function
   | Unfenced -> "The answer has no ```json block with the operations."

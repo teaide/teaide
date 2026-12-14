@@ -58,7 +58,7 @@ let settled hub ~until =
   in
   Lwt_main.run (wait (Unix.gettimeofday () +. 20.))
 
-let tag link = Yojson.Safe.Util.(to_string (member "tag" link))
+let tag = function `List (`String name :: _) | `String name -> name | other -> Yojson.Safe.to_string other
 
 let isolation =
   Test.make ~name:"any subset of failing servers leaves exactly the other integrations' modules, and each failure says why" ~count:(Pbt.count 8)

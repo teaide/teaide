@@ -75,22 +75,18 @@ let narrowed held call json =
       Result.fold ~error:(fun _ -> `Assoc [ ("entries", `List []); ("more", `Int 0) ])
         ~ok:(fun (tree : Protocol.chat_tree) ->
           let files = List.map Sight.Touched.path (Sight.files held) in
-          Protocol.chat_tree_to_json
-            {
-              entries =
-                List.filter
-                  (fun (entry : Protocol.chat_tree_entry) ->
-                    match entry.kind with
-                    | Tree_file -> List.mem entry.path files
-                    | Tree_folder -> List.exists (String.starts_with ~prefix:(entry.path ^ "/")) files)
-                  tree.entries;
-              more = 0;
-            })
+          let touched (entry : Protocol.chat_tree_entry) =
+            match entry.kind with
+            | Tree_file -> List.mem entry.path files
+            | Tree_folder -> List.exists (String.starts_with ~prefix:(entry.path ^ "/")) files
+          in
+          (Protocol.chat_tree_to_json { entries = List.filter touched tree.entries; more = 0 } :> Yojson.Safe.t))
         (Protocol.chat_tree_parsed json)
   | Chat_search ->
       Result.fold ~error:(fun _ -> `Assoc [ ("hits", `List []); ("more", `Int 0) ])
         ~ok:(fun (hits : Protocol.chat_hits) ->
-          Protocol.chat_hits_to_json { hits = List.filter_map (fun (hit : Protocol.chat_hit) -> Option.map (fun _ -> hit) (Sight.touched held hit.file)) hits.hits; more = 0 })
+          let touched (hit : Protocol.chat_hit) = Option.map (fun _ -> hit) (Sight.touched held hit.file) in
+          (Protocol.chat_hits_to_json { hits = List.filter_map touched hits.hits; more = 0 } :> Yojson.Safe.t))
         (Protocol.chat_hits_parsed json)
   | Chat_thread | Chat_changes | Chat_file _ | Room_act -> json
 

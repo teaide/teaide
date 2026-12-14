@@ -61,7 +61,7 @@ typing item =
     Elm.Kernel.Agent.call "presence.typing"
         (Encode.object
             [ ( "kind", Encode.string "presence.typing" )
-            , ( "payload", Encode.object [ ( "state", Encode.object [ ( "tag", Encode.string "typing" ), ( "item", Encode.string item ) ] ) ] )
+            , ( "payload", Encode.object [ ( "state", Encode.list identity [ Encode.string "typing", Encode.object [ ( "item", Encode.string item ) ] ] ) ] )
             ]
         )
         |> Agent.mapErr problem
@@ -71,7 +71,7 @@ typing item =
 stopped : Task Problem ()
 stopped =
     Elm.Kernel.Agent.call "presence.typing"
-        (Encode.object [ ( "kind", Encode.string "presence.typing" ), ( "payload", Encode.object [ ( "state", Encode.object [ ( "tag", Encode.string "stopped" ) ] ) ] ) ])
+        (Encode.object [ ( "kind", Encode.string "presence.typing" ), ( "payload", Encode.object [ ( "state", Encode.string "stopped" ) ] ) ])
         |> Agent.mapErr problem
         |> Agent.map (\_ -> ())
 

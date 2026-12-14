@@ -8,7 +8,7 @@ const connect = () => {
   const opened = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token)}`);
   const ready = new Promise((resolve, reject) => {
     opened.onopen = () => resolve(opened);
-    opened.onerror = () => reject({ tag: "socket_failed" });
+    opened.onerror = () => reject("socket_failed");
   });
   opened.onmessage = (message) => {
     const reply = JSON.parse(message.data).reply;
@@ -23,7 +23,7 @@ const connect = () => {
   };
   opened.onclose = () => {
     socket = null;
-    for (const found of waiting.values()) found.reject({ tag: "socket_closed" });
+    for (const found of waiting.values()) found.reject("socket_closed");
     waiting.clear();
   };
   socket = ready;

@@ -38,11 +38,8 @@ end = struct
         | None, None -> None)
 
   let to_json t =
-    Js.Json.object_
-      (Js.Dict.fromList
-         (match t with
-         | Widget widget -> [ ("tag", Js.Json.string "widget"); ("widget", Js.Json.string widget) ]
-         | Node node -> [ ("tag", Js.Json.string "node"); ("node", Js.Json.string node) ]))
+    let kind, name = match t with Widget widget -> ("widget", widget) | Node node -> ("node", node) in
+    Js.Json.array [| Js.Json.string kind; Js.Json.object_ (Js.Dict.fromList [ (kind, Js.Json.string name) ]) |]
 end
 
 (** The facade exists once the element was first connected; the target survives detaching. *)

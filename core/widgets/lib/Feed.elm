@@ -1,4 +1,4 @@
-module Feed exposing (Feed(..), answered, decode, map, reason, withDefault)
+module Feed exposing (Feed(..), answered, constructor, decode, map, reason, withDefault)
 
 {-| What a widget has from one live source: still waiting, the data, or why there is none.
 
@@ -21,6 +21,13 @@ type Feed a
     | Refused Encode.Value
       -- One line on data that did not fit: where, what was expected, and a short excerpt of what came.
     | Garbled String
+
+
+{-| Which case of a variant came: `"changes"`, or the first of `["link", {"url": "..."}]`, whose fields are at `Json.Decode.index 1`.
+-}
+constructor : Decode.Decoder String
+constructor =
+    Decode.oneOf [ Decode.string, Decode.index 0 Decode.string ]
 
 
 decode : Decode.Decoder a -> Decode.Value -> Feed a

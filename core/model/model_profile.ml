@@ -22,6 +22,19 @@ let read path =
   | _ -> None
   | exception (Sys_error _ | Yojson.Json_error _) -> None
 
+let today path ~convert rewriting =
+  match In_channel.with_open_bin path In_channel.input_all with
+  | exception Sys_error _ -> None
+  | was -> (
+      match Yojson.Safe.from_string was with
+      | `Assoc _ as json ->
+          let seen = Older.seen ~convert json in
+          Some
+            (match rewriting with
+            | `Rewritten -> Older.document ~printed:`Indented ~path ~was seen
+            | `Left -> Older.found seen)
+      | _ | (exception Yojson.Json_error _) -> None)
+
 let text key json =
   match Yojson.Safe.Util.member key json with `String value -> nonempty value | _ -> None
 
@@ -59,7 +72,10 @@ let settings ~project =
     | Codex_model { model; _ } | Claude_model { model } | Anthropic_model { model } | Openai_model { model; _ } -> model
     | Replay_model _ -> "Replay"
   in
-  let json = Option.value ~default:(`Assoc []) (read (project_file project)) in
+  let json =
+    Option.value ~default:(`Assoc [])
+      (today (project_file project) ~convert:(Older.value Older.model_settings) (match Trust.standing ~project with Trusted -> `Rewritten | Untrusted _ -> `Left))
+  in
   let model = text "model" json in
   let default_choice =
     match text "provider" json with
@@ -145,7 +161,7 @@ let configure ~project choice key =
           let path = project_file project in
           let existing = match read path with Some (`Assoc fields) -> fields | _ -> [] in
           let profiles = choice :: List.filter (fun old -> provider old <> provider choice) (settings ~project).profiles in
-          let managed = ("profiles", `List (List.map configured_model_to_json profiles)) :: fields choice in
+          let managed = ("profiles", `List (List.map (fun profile -> (configured_model_to_json profile :> Yojson.Safe.t)) profiles)) :: fields choice in
           let retained =
             List.filter (fun (key, _) -> not (List.mem key [ "profiles"; "provider"; "model"; "base_url"; "command"; "args"; "output"; "effort"; "script" ])) existing
           in
@@ -156,16 +172,25 @@ let session_key = function
   | Goal_session { goal = Goal_id goal } -> "goal:" ^ goal
   | Thread_session { conversation = Conversation_id thread } -> "thread:" ^ thread
 
+let chosen ~project =
+  let convert = function
+    | `Assoc rows -> `Assoc (List.map (fun (session, choice) -> (session, Older.value (Variant "configured_model") choice)) rows)
+    | other -> other
+  in
+  match today (local_file ~project "chats.json") ~convert `Rewritten with Some (`Assoc rows) -> rows | Some _ | None -> []
+
 let choice ~project session =
-  let path = local_file ~project "chats.json" in
-  Option.bind (read path) (fun json -> Result.to_option (configured_model_parsed (Yojson.Safe.Util.member (session_key session) json)))
+  Option.bind (List.assoc_opt (session_key session) (chosen ~project)) (fun choice -> Result.to_option (configured_model_parsed choice))
 
 let record ~project session selected =
-  let path = local_file ~project "chats.json" in
-  let others = match read path with Some (`Assoc rows) -> List.remove_assoc (session_key session) rows | _ -> [] in
-  write path
+  let others = List.remove_assoc (session_key session) (chosen ~project) in
+  write
+    (local_file ~project "chats.json")
     (Yojson.Safe.pretty_to_string
-       (`Assoc (Option.fold ~none:others ~some:(fun selected -> (session_key session, configured_model_to_json selected) :: others) selected))
+       (`Assoc
+         (Option.fold ~none:others
+            ~some:(fun selected -> (session_key session, (configured_model_to_json selected :> Yojson.Safe.t)) :: others)
+            selected))
     ^ "\n")
 
 let choose ~project session selection =

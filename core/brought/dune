@@ -1,4 +1,5 @@
 (library
  (name brought)
  (public_name teaide.brought)
- (libraries protocol team yojson))
+ (libraries derived protocol team jsonkit yojson)
+ (preprocess (pps jsonkit.ppx)))

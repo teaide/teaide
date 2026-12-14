@@ -6,19 +6,8 @@
 
 type t
 
-(** Every way reaching an integration can fail, tagged by the module that failed. *)
-type error =
-  [ `Config of Config.error
-  | `Client of Client.error
-  | `Http of Http.error
-  | `Oauth of Oauth.error
-  | `Keychain of Keychain.error
-  | `Openapi of Openapi.error
-  | `Yaml of Yaml.error
-  | `Hub of problem ]
-
 (** Failures of the hub itself. *)
-and problem =
+type problem =
   | Unknown_integration of string
   | Unavailable of string  (** Not connected now. *)
   | Needs_login of { integration : string; url : string }
@@ -32,6 +21,17 @@ and problem =
   | Unwritable of string  (** The integrations file could not be read or written. *)
   | Crashed of string  (** An exception, as OCaml prints it. *)
   | Not_needed of { integration : string; variable : string }  (** A secret the integration does not declare it needs. *)
+
+(** Every way reaching an integration can fail, tagged by the module that failed. *)
+type error =
+  [ `Config of Config.error
+  | `Client of Client.error
+  | `Http of Http.error
+  | `Oauth of Oauth.error
+  | `Keychain of Keychain.error
+  | `Openapi of Openapi.error
+  | `Yaml of Yaml.error
+  | `Hub of problem ]
 
 (** Why a tool cannot be reached, with what was asked for. *)
 type missing = No_integration of string | Not_connected of string | No_tool of { integration : string; tool : string }
@@ -142,4 +142,4 @@ val call : t -> integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Sa
     environment of a server the core starts, or the bearer token of a remote one. *)
 val call_as : t -> integration:string -> secret:string * string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t
 val problem : integration:string -> tool:string -> error -> Protocol.problem
-val json_of_error : error -> Yojson.Safe.t
+val error_to_json : error -> Yojson.Basic.t

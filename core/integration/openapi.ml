@@ -1,18 +1,13 @@
+open Jsonkit.Primitives
+
 type t = { api : Api.t; token : Config.token option; workspace : Tools.t }
 
 type error =
-  | Unreadable of string
-  | Not_fetched of { url : string; status : int }
-  | Unsupported of string
-  | Rejected of string
-
-let json_of_error error =
-  let tagged tag fields = `Assoc (("error", `String tag) :: fields) in
-  match error with
-  | Unreadable path -> tagged "unreadable" [ ("path", `String path) ]
-  | Not_fetched { url; status } -> tagged "not_fetched" [ ("url", `String url); ("status", `Int status) ]
-  | Unsupported version -> tagged "unsupported" [ ("version", `String version) ]
-  | Rejected reason -> tagged "rejected" [ ("reason", `String reason) ]
+  | Unreadable of string [@name "unreadable"]
+  | Not_fetched of { url : string; status : int } [@name "not_fetched"]
+  | Unsupported of string [@name "unsupported"]
+  | Rejected of string [@name "rejected"]
+[@@deriving to_json] [@@compact_variants]
 
 let load ~name ~spec ~base ~token =
   let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in

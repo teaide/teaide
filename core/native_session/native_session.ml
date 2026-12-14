@@ -1,4 +1,4 @@
-type runtime = Claude_code | Codex
+type runtime = Claude_code [@name "claude_code"] | Codex [@name "codex"] [@@deriving json, jsonschema] [@@compact_variants]
 
 module Id = struct
   type t = string
@@ -9,6 +9,14 @@ module Id = struct
     | false -> None
 
   let to_string t = t
+  let to_json id = `String id
+
+  let of_json json =
+    match Option.bind (match json with `String text -> Some text | _ -> None) of_string with
+    | Some id -> id
+    | None -> Jsonkit.of_json_error ~json "expected a session's id"
+
+  let t_jsonschema = `Assoc [ ("type", `String "string"); ("format", `String "session-id") ]
 
   let fresh =
     let state = lazy (Random.State.make_self_init ()) in
@@ -37,15 +45,3 @@ let forked ~parent session =
   | false -> Ok session
 
 let rec fresh_fork ~parent = Result.fold ~ok:Fun.id ~error:(fun (`Native_session (Same_session _)) -> fresh_fork ~parent) (forked ~parent (Id.fresh ()))
-
-let runtime_to_string = function Claude_code -> "claude_code" | Codex -> "codex"
-let runtime_of_string = function "claude_code" -> Some Claude_code | "codex" -> Some Codex | _ -> None
-
-let place_to_json { runtime; session; mark } =
-  [ ("runtime", `String (runtime_to_string runtime)); ("session", `String session); ("mark", `String mark) ]
-
-let place_of_json fields =
-  let text name = match List.assoc_opt name fields with Some (`String value) -> Some value | Some _ | None -> None in
-  Option.bind (Option.bind (text "runtime") runtime_of_string) (fun runtime ->
-      Option.bind (Option.bind (text "session") Id.of_string) (fun session ->
-          Option.map (fun mark -> { runtime; session; mark }) (text "mark")))

@@ -7,4 +7,4 @@ type error =
   | Unknown_alias of string  (** An alias names no anchor before it. *)
 
 val parse : string -> (Yojson.Safe.t, [> `Yaml of error ]) result
-val json_of_error : error -> Yojson.Safe.t
+val error_to_json : error -> Yojson.Basic.t

@@ -1,7 +1,8 @@
 (library
  (name protocol)
  (public_name teaide.protocol)
- (libraries yojson jsonkit))
+ (libraries yojson jsonkit)
+ (preprocess (pps jsonkit.ppx)))
 
 (rule
  (targets protocol.ml)

@@ -15,7 +15,7 @@ type up =
       (** The runtimes on her device, signed in or not, the names of her skills, and whom her commits are by. *)
   | Brought of { runtime : Protocol.brought_runtime; model : string; terms : Protocol.brought_terms; shared : string list  (** Her skills named in the room, when her terms share them. *) }
   | Not_brought of { why : string }
-  | Mcp of { call : int; message : Yojson.Safe.t }  (** One JSON-RPC message of her runtime to TeaIDE's MCP server, unread. *)
+  | Mcp of { call : int; message : Derived.Foreign.t }  (** One JSON-RPC message of her runtime to TeaIDE's MCP server, unread. *)
   | Replied of { turn : int; text : string }
   | Turn_failed of { turn : int; why : string }
   | Spent of { tokens : int; cost : float option }
@@ -28,16 +28,16 @@ type down =
   | Bring_asked of { runtime : Protocol.brought_runtime; terms : Protocol.brought_terms }
   | Granted of { agent : string; lane : string }
   | Turn of { turn : int; text : string }
-  | Mcp_answer of { call : int; answer : Yojson.Safe.t option }  (** The server's answer to that message; none to a notification. *)
+  | Mcp_answer of { call : int; answer : Derived.Foreign.t option }  (** The server's answer to that message; none to a notification. *)
   | Pause_asked of Protocol.brought_state
   | Take_back_asked
   | Stopped of { why : string }
   | Owner_asked of { ask : int; about : about }
 
-val up_to_json : up -> Yojson.Safe.t
-val up_of_json : Yojson.Safe.t -> up option
-val down_to_json : down -> Yojson.Safe.t
-val down_of_json : Yojson.Safe.t -> down option
+val up_to_json : up -> Yojson.Basic.t
+val up_of_json : Yojson.Basic.t -> up
+val down_to_json : down -> Yojson.Basic.t
+val down_of_json : Yojson.Basic.t -> down
 
 (** The credentials her device holds: its runtimes' tokens and keys. Only ones of 8 characters or more count. *)
 module Secrets : sig

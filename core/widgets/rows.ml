@@ -580,7 +580,7 @@ let sources ~standing events =
              `Assoc
                [
                  ("goal", `String g.id);
-                 ("holder", Option.fold ~none:`Null ~some:Protocol.steerer_to_json (Sessions.Wheel.holder wheel));
+                 ("holder", Option.fold ~none:`Null ~some:(fun holder -> (Protocol.steerer_to_json holder :> Yojson.Safe.t)) (Sessions.Wheel.holder wheel));
                  ( "interjections",
                    `List
                      (List.map
@@ -589,7 +589,7 @@ let sources ~standing events =
                           `Assoc
                             [
                               ("interjection", `String id);
-                              ("by", Protocol.steerer_to_json said.by);
+                              ("by", (Protocol.steerer_to_json said.by :> Yojson.Safe.t));
                               ("text", `String said.text);
                               ("at", `Float said.at);
                               ("comment", match said.source with Spoken -> `Null | From_comment { comment = Comment_id comment } -> `String comment);

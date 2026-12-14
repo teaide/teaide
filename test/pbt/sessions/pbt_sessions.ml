@@ -284,9 +284,4 @@ let () =
           let said json = match json with `Assoc fields -> `Assoc (List.filter (fun (_, value) -> value <> `Null) fields) | other -> other in
           let sent = Roster.sending_to_json sending and set = Roster.setting_to_json setting in
           Roster.sending_of_json sent = sending && Roster.sending_of_json (said sent) = sending && Roster.setting_of_json set = setting && Roster.setting_of_json (said set) = setting);
-      Test.make ~name:"a kind of notice is read from its own word and from no other" ~count:(Pbt.count 200) ~print:Fun.id
-        Gen.(oneof [ Pbt.utf8; oneof_list (List.map (fun kind -> Yojson.Basic.Util.to_string (Roster.Notice.to_json (One kind))) Assist.Notice.kinds) ])
-        (fun word ->
-          let kind = List.find_opt (fun kind -> Roster.Notice.to_json (One kind) = `String word) Assist.Notice.kinds in
-          Derived.read Roster.Notice.of_json (`String word) = Option.fold ~none:(Error (`Derived Derived.Misshapen)) ~some:(fun kind -> Ok (Roster.Notice.One kind)) kind);
     ]

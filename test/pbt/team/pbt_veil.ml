@@ -59,8 +59,8 @@ let messages text =
     logged (Question_asked { question = Question_id "q1"; text; items = []; conversation = None; turn = None });
     Protocol.inbound_to_json (Replied (Tool_answered { call = "c1"; result }));
     Protocol.inbound_to_json (Replied (File_opened { path = "README.md"; text; version = "v"; access = Writable }));
-    Brought.Wire.down_to_json (Mcp_answer { call = 1; answer = Some (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Int 1); ("result", result) ]) });
-    Brought.Wire.down_to_json (Turn { turn = 1; text = "The room so far:\n" ^ text });
+    (Brought.Wire.down_to_json (Mcp_answer { call = 1; answer = Some (Derived.Foreign.taken (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Int 1); ("result", result) ])) }) :> Yojson.Safe.t);
+    (Brought.Wire.down_to_json (Turn { turn = 1; text = "The room so far:\n" ^ text }) :> Yojson.Safe.t);
     Protocol.inbound_to_json
       (Replied
          (Browser_logged

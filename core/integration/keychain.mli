@@ -12,4 +12,4 @@ type error =
 
 val find : string -> (string option, [> `Keychain of error ]) result Lwt.t
 val store : string -> string -> (unit, [> `Keychain of error ]) result Lwt.t
-val json_of_error : error -> Yojson.Safe.t
+val error_to_json : error -> Yojson.Basic.t

@@ -1,4 +1,4 @@
-import { session, watch, personOf, initial, reply, resolve } from "./collab.js";
+import { session, watch, personOf, initial, reply, resolve, constructorOf } from "./collab.js";
 
 if (!document.getElementById("collab-thread-look")) {
   const style = document.createElement("style");
@@ -48,7 +48,7 @@ export const problemText = (problem) =>
     name_too_long: "The name is too long.",
     name_not_text: "The name has characters that cannot be shown.",
     owner_only: "Only the owner of the session can invite.",
-  })[problem.tag] ?? `The core refused the command (${problem.tag}).`;
+  })[constructorOf(problem)] ?? `The core refused the command (${constructorOf(problem)}).`;
 
 const submitting = (input, button, send) => {
   const go = () => {

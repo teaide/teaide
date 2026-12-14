@@ -11,7 +11,7 @@ type entry =
   | Filed of { chat : chat; filing : Protocol.chat_filing }
   | Made of Ownership.made
   | Retired of { path : string }  (** A worktree TeaIDE made is gone. *)
-  | Held of { chat : chat; message : message }  (** A new chat's first message, sent where the chat is filed. *)
+  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list }  (** A new chat's first message, sent where the chat is filed. *)
   | Released of { chat : chat }  (** The held message was sent. *)
 
 type t
@@ -32,5 +32,5 @@ val chats_in : t -> at:(string -> bool) -> chat list
 
 val moved : chat -> into:string -> Protocol.chat_filing -> message option -> entry list
 val waiting : t -> project:string -> (chat * message) list
-val entry_to_json : entry -> Yojson.Safe.t
-val entry_of_json : Yojson.Safe.t -> entry option
+val entry_to_json : entry -> Yojson.Basic.t
+val entry_of_json : Yojson.Basic.t -> entry
