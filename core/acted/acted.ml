@@ -32,7 +32,7 @@ let of_tool (tool : Value.tool) result ~seconds =
       | Some (V_number code), output ->
           Some (ran ~command ~code:(Float.to_int code) ~seconds ~output:(match output with Some (V_string text) -> text | Some _ | None -> ""))
       | (Some _ | None), _ -> None)
-  | (Read _ | Grep _ | Shell _ | Write _ | Edit _ | Call _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _), _ -> None
+  | (Read _ | Grep _ | Shell _ | Run _ | Write _ | Edit _ | Call _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _), _ -> None
 
 let of_codex item =
   let field key = match item with `Assoc fields -> List.assoc_opt key fields | _ -> None in

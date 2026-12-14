@@ -99,7 +99,7 @@ let run modules t =
                          (List.assoc_opt name fed.calls),
                        () ))
             | Open _ | Duplicate _ -> Lwt.return (Handler.Performed (Ok Value.V_unit, ()))
-            | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Send _ | Receive _ -> Lwt.return Handler.Blocked);
+            | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Send _ | Receive _ -> Lwt.return Handler.Blocked);
       }
     in
     Lwt.map

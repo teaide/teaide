@@ -1,8 +1,13 @@
 type question = Plain of Protocol.consent_call | Steered of { call : Protocol.consent_call; by : string * string list }
 
 let steering ~untrusted sources call =
-  let outside name = List.exists (fun named -> String.equal name named || String.starts_with ~prefix:(named ^ ".") name) ("fetch" :: untrusted) in
-  match List.sort_uniq String.compare (List.filter_map (function Value.Driver name when outside name -> Some name | _ -> None) sources) with
+  let covers source (outside : Handler.outside) =
+    match ((source : Value.source), outside) with
+    | Driver name, Answers named when String.equal name named || String.starts_with ~prefix:(named ^ ".") name -> Some name
+    | (File written | Search written), Root root when Tools.place written = `Root root -> Some written
+    | (File _ | Search _ | Command | Child | Driver _), (Answers _ | Root _) -> None
+  in
+  match List.sort_uniq String.compare (List.filter_map (fun source -> List.find_map (covers source) (Handler.Answers "fetch" :: untrusted)) sources) with
   | [] -> Plain call
   | first :: rest -> Steered { call; by = (first, rest) }
 

@@ -1,4 +1,5 @@
 open QCheck2
+open Jsonkit.Primitives
 
 let rec distinct (json : Yojson.Safe.t) : Yojson.Safe.t =
   match json with
@@ -49,6 +50,19 @@ let integration_name =
       [
         map (String.concat "") (list_size (int_range 1 4) (oneof_list [ "a"; "bus"; "my"; "api"; "-"; "_"; "9"; "json"; "x" ]));
         map String.lowercase_ascii (oneof_list Integration.Hub.reserved);
+      ])
+
+type edge = Left | Right of int [@@deriving json, jsonschema] [@@compact_variants]
+type place = Quiet | Cover of { seconds : int } | Aside of string * edge list [@@deriving json, jsonschema] [@@compact_variants]
+type asked = { place : place; many : place list; maybe : place option; [@option] note : string option [@option] } [@@deriving json, jsonschema]
+
+let places =
+  Gen.(
+    oneof
+      [
+        pure Quiet;
+        map (fun seconds -> Cover { seconds }) (int_range 0 600);
+        map2 (fun name edges -> Aside (name, edges)) Pbt.key (list_size (int_range 0 3) (oneof [ pure Left; map (fun at -> Right at) (int_range 0 9) ]));
       ])
 
 let schema =
@@ -127,4 +141,31 @@ let () =
           with
           | Ok _ | Error _ -> true
           | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));
+      Test.make ~name:"a derived schema types a tool's arguments, and a program's call sends exactly the JSON the derived reader takes" ~count
+        ~print:(fun asked -> Yojson.Basic.to_string (asked_to_json asked))
+        Gen.(
+          map2
+            (fun (place, many) (maybe, note) -> { place; many; maybe; note })
+            (pair places (list_size (int_range 0 3) places))
+            (pair (option places) (option Pbt.key)))
+        (fun asked ->
+          let tool : Integration.Client.tool = { name = "ask"; about = ""; access = Changes; schema = Yojson.Safe.from_string (Yojson.Basic.to_string asked_jsonschema); answer = None } in
+          let api = match Integration.Bridge.api ~module_name:"Bars" ~integration:"bars" [ tool ] with Ok api -> api | Error report -> Test.fail_report report in
+          let made module_name name arguments = Value.V_constr { constructor = { module_name; name }; arguments } in
+          let edged = function Left -> made "Bars" "Left" [] | Right at -> made "Bars" "Right" [ V_number (Float.of_int at) ] in
+          let placed = function
+            | Quiet -> made "Bars" "Quiet" []
+            | Cover { seconds } -> made "Bars" "Cover" [ V_record [ ("seconds", V_number (Float.of_int seconds)) ] ]
+            | Aside (name, edges) -> made "Bars" "Aside" [ V_string name; V_list (List.map edged edges) ]
+          in
+          let maybe shown = Option.fold ~none:(made "Maybe" "Nothing" []) ~some:(fun value -> made "Maybe" "Just" [ shown value ]) in
+          let argument =
+            Value.V_record
+              [
+                ("options", V_record [ ("maybe", maybe placed asked.maybe); ("note", maybe (fun note -> Value.V_string note) asked.note) ]);
+                ("required", V_record [ ("many", V_list (List.map placed asked.many)); ("place", placed asked.place) ]);
+              ]
+          in
+          let sent = Integration.Bridge.arguments api (Option.get (Api.operation api "ask")) argument in
+          Derived.read asked_of_json sent = Ok asked || Test.fail_reportf "sent %s for a module of\n%s" (Yojson.Safe.to_string sent) (Api.source api));
     ]

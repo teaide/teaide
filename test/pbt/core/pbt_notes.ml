@@ -94,7 +94,7 @@ let () =
                    | Search _ -> Scheme.Cut { found; why }
                    | List _ -> Listing []
                    | Read path | Stat path -> Missing path
-                   | Write _ | Remove _ | Commit _ -> Refused "read-only")));
+                   | Write _ | Remove _ | Commit _ | Run _ -> Refused "read-only")));
           let ignored = "Not kept, because git ignores them: build/" ^ built in
           let stepped said = List.exists (fun (event : Protocol.event) -> match event.body with Agent_step { description; _ } -> said description | _ -> false) (Log.since log 0) in
           let contains text piece =

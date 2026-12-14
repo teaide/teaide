@@ -2,7 +2,7 @@
     consent card in the review queue, and what was granted for a whole goal or widget. All of
     it is a fold of the log. A call is steered when text from outside reached its arguments or
     the choice to make it: an answer of a call [untrusted] names (a name covers its module's
-    calls), or of [fetch]. *)
+    calls) or of [fetch], or a file read or searched under a root it names. *)
 
 (** What the person is asked (R-T142). *)
 type question =
@@ -10,7 +10,7 @@ type question =
   | Steered of { call : Protocol.consent_call; by : string * string list }
       (** It follows text from outside, which the calls [by] brought; only the person answers it, every time. *)
 
-val steering : untrusted:string list -> Value.source list -> Protocol.consent_call -> question
+val steering : untrusted:Handler.outside list -> Value.source list -> Protocol.consent_call -> question
 
 val teagent : Device.question -> question
 

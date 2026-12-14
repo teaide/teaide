@@ -169,85 +169,44 @@ let answered ~folder (request : Scheme.request) =
            (List.fold_right
               (fun ({ path; text } : Scheme.written) placed -> Result.bind placed (fun placed -> Result.map (fun file -> (file, text) :: placed) (located ~folder path)))
               written (Ok [])))
+  | Run _ -> Lwt.return Scheme.Unsupported
 
-let request_to_json (request : Scheme.request) =
-  let op name fields = `Assoc (("op", `String name) :: fields) in
-  match request with
-  | List path -> op "list" [ ("path", `String path) ]
-  | Read path -> op "read" [ ("path", `String path) ]
-  | Stat path -> op "stat" [ ("path", `String path) ]
-  | Remove path -> op "remove" [ ("path", `String path) ]
-  | Write { path; text } -> op "write" [ ("path", `String path); ("text", `String text) ]
-  | Search { pattern; glob } -> op "search" [ ("pattern", `String pattern); ("glob", `String glob) ]
-  | Commit written ->
-      op "commit"
-        [ ("written", `List (List.map (fun ({ path; text } : Scheme.written) -> `Assoc [ ("path", `String path); ("text", Option.fold ~none:`Null ~some:(fun text -> `String text) text) ]) written)) ]
+module Codec = struct
+  open Jsonkit.Primitives
 
-let request_of_json json =
-  let open Yojson.Safe.Util in
-  match
-    let text key = to_string (member key json) in
-    match text "op" with
-    | "list" -> Scheme.List (text "path")
-    | "read" -> Read (text "path")
-    | "stat" -> Stat (text "path")
-    | "remove" -> Remove (text "path")
-    | "write" -> Write { path = text "path"; text = text "text" }
-    | "search" -> Search { pattern = text "pattern"; glob = text "glob" }
-    | "commit" -> Commit (List.map (fun written -> { Scheme.path = to_string (member "path" written); text = to_string_option (member "text" written) }) (to_list (member "written" json)))
-    | other -> raise (Type_error ("unknown op " ^ other, json))
-  with
-  | request -> Ok request
-  | exception Type_error (report, _) -> Error (`Files report)
+  type kind = Scheme.kind = File | Folder [@@deriving json] [@@compact_variants]
+  type entry = Scheme.entry = { name : string; kind : kind; size : int } [@@deriving json]
+  type found = Scheme.found = { path : string; line : int; text : string } [@@deriving json]
+  type written = Scheme.written = { path : string; text : string option } [@@deriving json]
+  type changed = Scheme.changed = { path : string; before : string option; after : string option } [@@deriving json]
 
-let response_to_json (response : Scheme.response) =
-  let matches found = `List (List.map (fun (found : Scheme.found) -> `Assoc [ ("path", `String found.path); ("line", `Int found.line); ("text", `String found.text) ]) found) in
-  match response with
-  | Listing entries ->
-      `Assoc
-        [
-          ( "listing",
-            `List
-              (List.map
-                 (fun (entry : Scheme.entry) ->
-                   `Assoc [ ("name", `String entry.name); ("kind", `String (match entry.kind with File -> "file" | Folder -> "folder")); ("size", `Int entry.size) ])
-                 entries) );
-        ]
-  | Contents { text; version } -> `Assoc [ ("contents", `Assoc [ ("text", `String text); ("version", Option.fold ~none:`Null ~some:(fun version -> `String version) version) ]) ]
-  | Done -> `Assoc [ ("done", `Null) ]
-  | Found found -> `Assoc [ ("found", matches found) ]
-  | Cut { found; why } -> `Assoc [ ("cut", `Assoc [ ("found", matches found); ("why", `String why) ]) ]
-  | Stated version -> `Assoc [ ("stated", `String version) ]
-  | Missing path -> `Assoc [ ("missing", `String path) ]
-  | Refused why -> `Assoc [ ("refused", `String why) ]
-  | Unsupported -> `Assoc [ ("unsupported", `Null) ]
-  | Unavailable why -> `Assoc [ ("unavailable", `String why) ]
+  type request = Scheme.request =
+    | List of string
+    | Read of string
+    | Write of { path : string; text : string }
+    | Remove of string
+    | Search of { pattern : string; glob : string }
+    | Stat of string
+    | Commit of written list
+    | Run of { command : string; folder : string; staged : written list; hidden : string list; hosts : string list; seconds : int }
+  [@@deriving json] [@@compact_variants]
 
-let response_of_json json =
-  let open Yojson.Safe.Util in
-  let matches = List.map (fun found -> { Scheme.path = to_string (member "path" found); line = to_int (member "line" found); text = to_string (member "text" found) }) in
-  match
-    match json with
-    | `Assoc [ ("listing", `List entries) ] ->
-        Scheme.Listing
-          (List.map
-             (fun entry ->
-               {
-                 Scheme.name = to_string (member "name" entry);
-                 kind = (match to_string (member "kind" entry) with "folder" -> Folder | _ -> File);
-                 size = to_int (member "size" entry);
-               })
-             entries)
-    | `Assoc [ ("contents", contents) ] -> Contents { text = to_string (member "text" contents); version = to_string_option (member "version" contents) }
-    | `Assoc [ ("done", _) ] -> Done
-    | `Assoc [ ("found", `List found) ] -> Found (matches found)
-    | `Assoc [ ("cut", cut) ] -> Cut { found = matches (to_list (member "found" cut)); why = to_string (member "why" cut) }
-    | `Assoc [ ("stated", `String version) ] -> Stated version
-    | `Assoc [ ("missing", `String path) ] -> Missing path
-    | `Assoc [ ("refused", `String why) ] -> Refused why
-    | `Assoc [ ("unsupported", _) ] -> Unsupported
-    | `Assoc [ ("unavailable", `String why) ] -> Unavailable why
-    | other -> raise (Type_error ("not a scheme answer", other))
-  with
-  | response -> Ok response
-  | exception Type_error (report, _) -> Error (`Files report)
+  type response = Scheme.response =
+    | Listing of entry list
+    | Contents of { text : string; version : string option }
+    | Done
+    | Found of found list
+    | Ran of { out : string; code : int; changed : changed list }
+    | Cut of { found : found list; why : string }
+    | Stated of string
+    | Missing of string
+    | Refused of string
+    | Unsupported
+    | Unavailable of string
+  [@@deriving json] [@@compact_variants]
+end
+
+let request_to_json request = (Codec.request_to_json request :> Yojson.Safe.t)
+let request_of_json json = Derived.read Codec.request_of_json json
+let response_to_json response = (Codec.response_to_json response :> Yojson.Safe.t)
+let response_of_json json = Derived.read Codec.response_of_json json

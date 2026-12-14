@@ -93,7 +93,7 @@ let calls =
   in
   oneof [ map2 (fun name argument -> Served (name, argument)) (oneof_list served) text; map (fun argument -> Outside argument) text ]
 
-let sources = Gen.(list_size (int_range 1 3) (oneof_list Value.[ File "lib/sql.ml"; Search; Command; Child ]))
+let sources = Gen.(list_size (int_range 1 3) (oneof_list Value.[ File "lib/sql.ml"; Search "lib/*.ml"; Command; Child ]))
 
 let tool = function
   | Served (name, argument) ->
@@ -143,7 +143,7 @@ let () =
         (fun (call, carried) ->
           let asked = ref [] in
           let layered =
-            Handler.booted ~untrusted:(Integration.Hub.untrusted hub) Handler.Boot.standard ~class_of:(Os.class_of os)
+            Handler.booted ~untrusted:(List.map (fun call -> Handler.Answers call) (Integration.Hub.untrusted hub)) Handler.Boot.standard ~class_of:(Os.class_of os)
               ~rules:(fun _ _ -> Handler.Allow)
               ~person:
                 (Agents.answering hub ~apis ~standing:(ref (Capability.standing ~remembered:[])) ~asked:(fun question ->
@@ -171,7 +171,7 @@ let () =
         (fun (held, steering, carried, fetching) ->
           let asked = ref [] in
           let layered =
-            Handler.booted ~untrusted:(Integration.Hub.untrusted hub) Handler.Boot.standard ~class_of:(Os.class_of os)
+            Handler.booted ~untrusted:(List.map (fun call -> Handler.Answers call) (Integration.Hub.untrusted hub)) Handler.Boot.standard ~class_of:(Os.class_of os)
               ~rules:(fun _ _ -> Handler.Allow)
               ~person:
                 (Agents.answering hub ~apis ~standing:(ref (Capability.standing ~remembered:held)) ~asked:(fun question ->

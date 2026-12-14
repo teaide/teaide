@@ -1,6 +1,6 @@
 # Build and run
 
-You need: an opam switch with OCaml 5.4 (currently `test54`), the pinned Dartea built (below, "The pinned Dartea"), Node.js and Chrome (only for e2e).
+You need: an opam switch with OCaml 5.4 (currently `test54`), the pinned Dartea built (below, "The pinned Dartea"), Node.js and Chrome (only for e2e). jsonkit comes from opam (`opam install jsonkit.1.1.0`, with `ppxlib` 0.39).
 
 ```
 eval $(opam env --switch=test54 --set-switch)

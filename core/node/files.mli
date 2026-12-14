@@ -8,6 +8,6 @@
 
 val answered : folder:string -> Scheme.request -> Scheme.response Lwt.t
 val request_to_json : Scheme.request -> Yojson.Safe.t
-val request_of_json : Yojson.Safe.t -> (Scheme.request, [> `Files of string ]) result
+val request_of_json : Yojson.Safe.t -> (Scheme.request, [> `Derived of Derived.fault ]) result
 val response_to_json : Scheme.response -> Yojson.Safe.t
-val response_of_json : Yojson.Safe.t -> (Scheme.response, [> `Files of string ]) result
+val response_of_json : Yojson.Safe.t -> (Scheme.response, [> `Derived of Derived.fault ]) result

@@ -1,7 +1,9 @@
 (library
  (name node)
  (public_name teaide.node)
- (libraries cloud_wire protocol projects integration design apps evidence model sessions yojson lwt lwt.unix unix re digestif.c base64 teagent.scheme teagent.tools))
+ (preprocess
+  (pps jsonkit.ppx))
+ (libraries derived jsonkit cloud_wire protocol projects integration design apps evidence model sessions yojson lwt lwt.unix unix re digestif.c base64 teagent.scheme teagent.tools))
 
 (rule
  (target release.ml)

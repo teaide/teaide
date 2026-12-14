@@ -41,6 +41,9 @@ module Mounts : sig
   val offline : t -> string -> (string * string) option
   val named : t -> string list
 
+  val outside : t -> Os.t -> Handler.outside list
+  (** What [os] takes as text from outside, without the mounts the core itself keeps. *)
+
   val granted : t -> project:string -> apis:Api.t list -> untrusted:string list -> Os.t
 end
 

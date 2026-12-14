@@ -15,7 +15,7 @@ type envelope = { id : string; host : string option; request : request }
 type answer = { answered : string; outcome : (Yojson.Safe.t, Yojson.Safe.t) result }
 type error = Malformed of string
 
-let version = 1
+let version = 2
 let failure code fields = `Assoc (("code", `String code) :: fields)
 let code json = match json with `Assoc fields -> ( match List.assoc_opt "code" fields with Some (`String code) -> code | _ -> "failed") | _ -> "failed"
 let optional = Option.fold ~none:`Null ~some:(fun text -> `String text)
@@ -84,7 +84,7 @@ let envelope_of_json json =
           Files
             {
               folder = text "folder";
-              asked = Result.fold ~ok:Fun.id ~error:(fun (`Files report) -> raise (Type_error (report, `Null))) (Files.request_of_json (member "asked" json));
+              asked = Result.fold ~ok:Fun.id ~error:(fun (`Derived (Derived.Misshapen | Unknown_case)) -> raise (Type_error ("a file request this version does not know", `Null))) (Files.request_of_json (member "asked" json));
             }
       | other -> raise (Type_error ("unknown op " ^ other, `Null))
     in

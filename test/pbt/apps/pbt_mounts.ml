@@ -14,6 +14,32 @@ let () =
   let names = [| "hello.txt"; "notes/todo.txt"; "plan.txt"; "notes/deep/idea.txt" |] in
   Pbt.run
     [
+      Test.make ~name:"a call after a file of a guest's mount was read or searched is steered by it; files of the project and of the core's own mounts steer nothing"
+        ~count:(Pbt.count 200)
+        ~print:(fun sources -> String.concat ", " (List.map (fun (_, path, _) -> path) sources))
+        Gen.(
+          list_size (int_range 0 4)
+            (map2
+               (fun (root, trust) found ->
+                 match found with `Read -> (Value.File (root ^ "a.md"), root ^ "a.md", trust) | `Found -> (Value.Search (root ^ "*.md"), root ^ "*.md", trust))
+               (oneof_list [ ("", `Ours); ("docs/", `Ours); ("/ui/", `Ours); ("/box/", `Outside) ])
+               (oneof_list [ `Read; `Found ])))
+        (fun sources ->
+          let project = Filename.get_temp_dir_name () in
+          let core = Servers.Core.started ~widest:(fun mounts -> Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[]) in
+          let mounts = Servers.Core.mounts core in
+          let answering ~caller:_ _ = Lwt.return Scheme.Unsupported in
+          Servers.Mounts.kept mounts ~name:"ui" answering;
+          Servers.Mounts.mounted mounts ~name:"box" ~handle:"box" Reads ~heard:ignore (Answering answering);
+          let os = Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[] in
+          let call = Protocol.Integration_call { integration = "terminal"; tool = "runCommand"; arguments = `Assoc [] } in
+          let expected = List.sort_uniq String.compare (List.filter_map (fun (_, path, trust) -> match trust with `Outside -> Some path | `Ours -> None) sources) in
+          let named =
+            match Consent.steering ~untrusted:(Servers.Mounts.outside mounts os) (List.map (fun (source, _, _) -> source) sources) call with
+            | Plain _ -> []
+            | Steered { by = first, rest; _ } -> first :: rest
+          in
+          named = expected || Test.fail_reportf "steered by %s" (String.concat ", " named));
       Test.make
         ~name:
           "an agent's writes to an app's mounted folder are staged: the app's server sees no write before the person \
@@ -39,7 +65,7 @@ let () =
                  (match request with
                  | Write { path; _ } | Remove path -> reached := path :: !reached
                  | Commit written -> reached := List.map (fun ({ path; _ } : Scheme.written) -> path) written @ !reached
-                 | List _ | Read _ | Search _ | Stat _ -> ());
+                 | List _ | Read _ | Search _ | Stat _ | Run _ -> ());
                  Server.Program.answered served request));
           let os = Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[] in
           let source =

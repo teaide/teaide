@@ -1682,11 +1682,13 @@ The protocol of a server for a scheme, and of a filesystem: build one with `Sche
 ```elm
 module Scheme exposing
     ( Entry
+    , Key
     , Kind(..)
     , Request(..)
     , Response(..)
     , Server
     , server
+    , serverWith
     )
 
 type Request
@@ -1701,6 +1703,9 @@ type Response
     | Done
     | Missing String
     | Refused String
+    | Wait
+
+type Key
 
 type Kind
     = File
@@ -1715,6 +1720,14 @@ server :
     { scheme : String
     , init : model
     , answer : Request -> model -> ( Response, model, Cmd msg )
+    }
+    -> Server model msg
+
+serverWith :
+    { scheme : String
+    , init : model
+    , answer : Key -> Request -> model -> ( Response, model, Cmd msg )
+    , update : msg -> model -> ( List ( Key, Response ), model, Cmd msg )
     }
     -> Server model msg
 ```

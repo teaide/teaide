@@ -85,7 +85,7 @@ module Mounts = struct
         Lwt.map
           (fun (response : Scheme.response) ->
             settled mount
-              (match response with Unavailable why -> Offline why | Listing _ | Contents _ | Done | Found _ | Cut _ | Stated _ | Missing _ | Refused _ | Unsupported -> Online);
+              (match response with Unavailable why -> Offline why | Listing _ | Contents _ | Done | Found _ | Ran _ | Cut _ | Stated _ | Missing _ | Refused _ | Unsupported -> Online);
             response)
           (match mount.serving with Answering answer -> answer ~caller request | Stopped why -> Lwt.return (Scheme.Unavailable why)))
       (List.assoc_opt name t.mounts)
@@ -122,6 +122,13 @@ module Mounts = struct
       t.mounts
 
   let named t = List.map fst t.mounts
+
+  let outside t os =
+    List.filter
+      (function
+        | Handler.Answers _ -> true
+        | Root name -> Option.fold ~none:true ~some:(fun mount -> match mount.holder with Core_kept -> false | Guest -> true) (List.assoc_opt name t.mounts))
+      (Os.untrusted os)
 
   let granted t ~project ~apis ~untrusted =
     Os.untrusting untrusted

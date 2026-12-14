@@ -1,13 +1,24 @@
 let api ~module_name ~integration (tools : Client.tool list) =
   let open Yojson.Safe.Util in
   let text = function `String text -> Some text | _ -> None in
-  let parameter required (key, schema) =
+  let parameter ~definitions required (key, schema) =
+    let composed = function
+      | `Assoc fields when List.exists (fun word -> List.mem_assoc word fields) [ "anyOf"; "oneOf"; "$ref" ] -> 
+          let own = match List.assoc_opt "$defs" fields with Some (`Assoc own) -> own | _ -> [] in
+          Some (`Assoc (("$defs", `Assoc (own @ List.filter (fun (name, _) -> not (List.mem_assoc name own)) definitions)) :: List.remove_assoc "$defs" fields))
+      | _ -> None
+    in
     let typed =
       match (Option.bind (path [ "type" ] schema) text, Option.bind (path [ "items"; "type" ] schema) text) with
       | Some (("string" | "integer" | "number" | "boolean") as kind), _ -> `Assoc [ ("type", `String kind) ]
       | Some "array", Some (("string" | "integer" | "number" | "boolean") as item) ->
           `Assoc [ ("type", `String "array"); ("items", `Assoc [ ("type", `String item) ]) ]
-      | _ -> `Assoc [ ("type", `String "object") ]
+      | Some "array", None ->
+          Option.fold
+            ~none:(`Assoc [ ("type", `String "object") ])
+            ~some:(fun item -> `Assoc [ ("type", `String "array"); ("items", item) ])
+            (Option.bind (path [ "items" ] schema) composed)
+      | _ -> Option.value ~default:(`Assoc [ ("type", `String "object") ]) (composed schema)
     in
     `Assoc
       [
@@ -40,7 +51,7 @@ let api ~module_name ~integration (tools : Client.tool list) =
                               ("summary", `String tool.about);
                               ( "parameters",
                                 `List
-                                  (List.map (parameter required)
+                                  (List.map (parameter ~definitions:(match path [ "$defs" ] tool.schema with Some (`Assoc definitions) -> definitions | _ -> []) required)
                                      (match path [ "properties" ] tool.schema with Some (`Assoc properties) -> properties | _ -> [])) );
                             ] );
                       ] ))
@@ -64,6 +75,14 @@ let arguments api (operation : Api.operation) argument =
     | Truth, V_bool truth -> `Bool truth
     | Listed inner, V_list values -> `List (List.map (encoded inner) values)
     | Record fields, V_record values -> `Assoc (named fields values)
+    | Union { variants = first, rest; _ }, V_constr { constructor = { name; _ }; arguments } ->
+        Option.fold ~none:`Null
+          ~some:(fun (variant : Api.variant) ->
+            match (variant.carries, arguments) with
+            | Bare, [] -> `String variant.tag
+            | Tuple shapes, _ when List.compare_lengths shapes arguments = 0 -> `List (`String variant.tag :: List.map2 encoded shapes arguments)
+            | (Bare | Tuple _), _ -> `Null)
+          (List.find_opt (fun (variant : Api.variant) -> String.equal variant.constructor name) (first :: rest))
     | _, _ -> `Null
   and named fields values =
     List.filter_map

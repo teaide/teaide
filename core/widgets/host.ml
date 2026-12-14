@@ -756,7 +756,7 @@ let called log ~session widget ~asked (bound : Integration.Hub.bound) =
         (Consent.widget_gated log ~session widget (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
 
 let ran bus program task =
-  let devices = devices bus.host and untrusted = "fetch" :: Integration.Hub.untrusted bus.host.hub in
+  let devices = devices bus.host and untrusted = List.map (fun call -> Handler.Answers call) (Integration.Hub.untrusted bus.host.hub) in
   let commanded ~name argument =
     let json = match snd (Value.plain argument) with Value.V_json json -> json | plain -> Wire.json plain in
     match (name, Protocol.command_parsed json) with
@@ -878,7 +878,7 @@ let ran bus program task =
               | Missing path, _ -> Error (Value.V_string ("missing: " ^ path))
               | Refused why, _ -> Error (Value.V_string ("refused: " ^ why))
               | Unavailable why, _ -> Error (Value.V_string ("offline: " ^ why))
-              | (Listing _ | Contents _ | Done | Found _ | Cut _ | Stated _ | Unsupported), _ -> Error (Value.V_string ("refused: " ^ scheme ^ ": does not answer that")))
+              | (Listing _ | Contents _ | Done | Found _ | Ran _ | Cut _ | Stated _ | Unsupported), _ -> Error (Value.V_string ("refused: " ^ scheme ^ ": does not answer that")))
             (Servers.Mounts.answered (Servers.Core.mounts bus.host.core) ~name:scheme ~caller:(let (Protocol.Widget_id widget) = bus.widget in Named ("widget " ^ widget))
                (if name = "schemes.list" then Scheme.List path else Scheme.Read path)))
         (Option.bind (field "scheme") (fun scheme -> Option.map (fun path -> (scheme, path)) (field "path")))
@@ -1033,7 +1033,7 @@ let ran bus program task =
                match tool with
                | Call { name; argument } -> Lwt.map (fun result -> Handler.Performed (result, ())) (answered ~name argument sources)
                | Open _ | Duplicate _ -> Lwt.return (Handler.Performed (Ok Value.V_unit, ()))
-               | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Send _ | Receive _ -> Lwt.return Handler.Blocked);
+               | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Send _ | Receive _ -> Lwt.return Handler.Blocked);
          })
   in
   Lwt.map
@@ -1776,7 +1776,7 @@ let run (t : t) =
                                                       (match response with Done -> Option.iter (fun place -> ignore (Store.Storage.removed storage place)) (kept path) | _ -> ());
                                                       response)
                                                     (answer request)
-                                              | List _ | Read _ | Search _ | Stat _ -> answer request
+                                              | List _ | Read _ | Search _ | Stat _ | Run _ -> answer request
                                               | Commit written ->
                                                   let put path = function Some text -> kept_answer (Write { path; text }) | None -> kept_answer (Remove path) in
                                                   let undone undo failed = Lwt.map (fun () -> failed) (Lwt_list.iter_s (fun (path, previous) -> Lwt.map ignore (put path previous)) undo) in

@@ -57,6 +57,7 @@ let answered_by t slot ~caller:_ request =
     | Write _ -> "write"
     | Remove _ -> "remove"
     | Commit _ -> "commit"
+    | Run _ -> "run"
   in
   slot.counted <- (kind, 1 + Option.value ~default:0 (List.assoc_opt kind slot.counted)) :: List.remove_assoc kind slot.counted;
   Option.fold
@@ -68,7 +69,7 @@ let answered_by t slot ~caller:_ request =
           Lwt.map
             (function
               | Ok json ->
-                  Result.fold ~ok:Fun.id ~error:(fun (`Files report) -> Scheme.Unavailable ("a garbled answer from " ^ slot.machine.alias ^ ": " ^ report)) (Node.Files.response_of_json json)
+                  Result.fold ~ok:Fun.id ~error:(fun (`Derived (Derived.Misshapen | Unknown_case)) -> Scheme.Unavailable ("a garbled answer from " ^ slot.machine.alias)) (Node.Files.response_of_json json)
               | Error json -> (
                   match Node.Control.code json with
                   | "bad_request" -> Scheme.Unsupported

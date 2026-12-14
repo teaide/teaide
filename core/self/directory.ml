@@ -88,4 +88,4 @@ let served map (request : Scheme.request) : Scheme.response =
   | Read path -> Option.fold ~none:(Scheme.Missing path) ~some:(fun entry -> let text = text entry in Scheme.Contents { text; version = Some (Digest.to_hex (Digest.string text)) }) (entry path)
   | Stat path -> Option.fold ~none:(Scheme.Missing path) ~some:(fun entry -> Scheme.Stated (Digest.to_hex (Digest.string (text entry)))) (entry path)
   | Search _ -> Unsupported
-  | Write _ | Remove _ | Commit _ -> Refused "the self map is read-only; ui.open opens a thing for the person"
+  | Write _ | Remove _ | Commit _ | Run _ -> Refused "the self map is read-only; ui.open opens a thing for the person"

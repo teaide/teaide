@@ -29,6 +29,8 @@ These rules are for every coding agent (Codex, Claude Code, Cursor, Gemini) and 
 - Prefer `Option.map`/`bind`/`value`/`fold` and `List.find_map` to a `match` on an option.
 - Never comment functions. Only types, constructors, fields and modules get a comment: one short line.
 - Property-based tests (qcheck, fast-check) come with serious code. Test in proportion: e2e and live runs are costly, so keep them few.
+- All JSON goes through `[@@deriving json]` from jsonkit, read with `Derived.read`. No hand-written codecs: no `Yojson.Safe.Util`, no `` `Assoc `` built by hand. Old code moves over module by module.
+- Everything a model sees (tool arguments, structured answers) takes its schema from `[@@deriving jsonschema]` on the same type that reads the answer.
 - No keyword lists for reading people's words; use the existing readers.
 
 ## Gates

@@ -239,7 +239,7 @@ let guarded t budget (inner : Handler.Overlay.t Handler.t) =
                    ~some:(fun (bound : Integration.Hub.bound) -> match bound.access with Reads -> reads | Changes -> Budget.Changes)
                    (Integration.Hub.bound t.hub ~name argument))
           | Read _ | Grep _ -> Some reads
-          | Shell _ | Write _ | Edit _ -> Some Budget.Changes
+          | Shell _ | Run _ | Write _ | Edit _ -> Some Budget.Changes
           | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None
         in
         let refused words = Lwt.return (Handler.Performed (Error (Value.V_string words), state)) in
@@ -776,7 +776,7 @@ let answering hub ~apis ~standing ~asked (question : Device.question) =
       (List.find_map called (List.init (max 0 (String.length text - String.length marker + 1)) Fun.id))
       (function
         | Value.Call { name; argument } -> Integration.Hub.bound hub ~name argument
-        | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None)
+        | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None)
   in
   match question with
   | Steered { question = text; by } -> (
@@ -1027,6 +1027,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     Lwt.return_unit
   in
   let bound own (inner : Handler.Overlay.t Handler.t) =
+    let steered sources call = Consent.steering ~untrusted:(Servers.Mounts.outside (Servers.Core.mounts t.core) (Job.os own)) sources call in
     {
       Handler.perform =
         (fun tool sources state ->
@@ -1038,6 +1039,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
             | Edit _ -> "edit"
             | Grep _ -> "grep"
             | Shell _ -> "shell"
+            | Run _ -> "run"
             | Enter _ -> "enter"
             | Leave -> "leave"
             | Merge _ -> "merge"
@@ -1059,7 +1061,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               performed)
           @@ Lwt.finalize (fun () ->
           let integrated ({ access; integration; tool; arguments; run = call; _ } : Integration.Hub.bound) name =
-            let question = Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration; tool; arguments }) in
+            let question = steered sources (Integration_call { integration; tool; arguments }) in
             let allowed =
               match (question, integration, Yojson.Safe.Util.(to_string_option (member "command" arguments))) with
               | Steered _, _, _ -> None
@@ -1087,7 +1089,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   let* consented =
                     match Yojson.Safe.Util.member "url" arguments with
                     | `Null -> Lwt.return Device.Agrees
-                    | _ -> consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration = "design"; tool; arguments }))
+                    | _ -> consent (steered sources (Integration_call { integration = "design"; tool; arguments }))
                   in
                   let+ result =
                     match consented with
@@ -1129,7 +1131,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           let* consented =
                             match Sessions.Settings.frees_tool run.settings.autonomy ~integration:"ui" ~tool:"open" with
                             | Some _ -> Lwt.return Device.Agrees
-                            | None -> consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration = "ui"; tool = "open"; arguments }))
+                            | None -> consent (steered sources (Integration_call { integration = "ui"; tool = "open"; arguments }))
                           in
                           match (consented, Self.Summoning.acting reach entry Show None) with
                           | Declines, _ -> Lwt.return (Handler.Performed (Error (Device.refused ~name "the person did not allow this call"), state))
@@ -1205,7 +1207,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   | None -> Lwt.return (Handler.Performed (Error (Value.V_string ("the project declares no command " ^ tool)), state))
                   | Some (Error why) -> Lwt.return (Handler.Performed (Error (Value.V_string why), state))
                   | Some (Ok (declared, call)) -> (
-                      let* consented = consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Project_command.consent call)) in
+                      let* consented = consent (steered sources (Project_command.consent call)) in
                       match consented with
                       | Declines -> Lwt.return (Handler.Performed (Error (Device.refused ~name "the person did not allow this call"), state))
                       | Agrees ->
@@ -1237,7 +1239,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                              (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
                              (Decision_asked { decision; agent; question; options; elsewhere })))
                       ~allow:(fun arguments ->
-                        consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
+                        consent (steered sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
                       ~step:ignore ~host:(text "host") ~path:(text "path")
                       ~access:(match text "access" with Some "writes" -> Machine_writes | Some _ | None -> Machine_reads)
                   in
@@ -1432,7 +1434,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                         | ignored -> Handler.Performed (ran, Handler.Overlay.after after tool (List.filter (among ignored) (Handler.Overlay.since after state))))
                       (Staging.trackable ~root:(Worktree.directory tree) fresh)
                 | (Blocked | Exhausted) as step -> Lwt.return step))
-          | Read _ | Write _ | Edit _ | Grep _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state)
+          | Read _ | Write _ | Edit _ | Grep _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state)
             (fun () ->
               noticed t agent Heard;
               Lwt.return_unit));
@@ -3609,7 +3611,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                               Lwt.return
                                 (Handler.Performed
                                    (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state)))))
-              | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
+              | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
                   let began = Unix.gettimeofday () in
                   Lwt.map
                     (fun performed ->
@@ -4072,7 +4074,7 @@ let lane t (lane : lane) =
                       | { access = Changes; integration; tool; _ } ->
                           Lwt.return (performed (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something outside this lane" integration tool))) state)))
               | None -> inner.perform tool sources state)
-          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local inner tool sources state);
+          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local inner tool sources state);
     }
   in
   let budget = ref Budget.start in

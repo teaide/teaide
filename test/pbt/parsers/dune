@@ -1,3 +1,4 @@
 (test
  (name pbt_parsers)
- (libraries pbt integration telemetry yojson qcheck-core))
+ (libraries pbt integration telemetry derived teagent.api teagent.value jsonkit yojson qcheck-core)
+ (preprocess (pps jsonkit.ppx)))

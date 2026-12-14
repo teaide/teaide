@@ -66,7 +66,7 @@ let () =
                    }
                  in
                  let sources = match call.steering with Inside -> [ Value.File "shop.db" ] | Outside -> [ Value.Driver "github.get_issue"; Value.File "shop.db" ] in
-                 let pending = Widgets.Host.called log ~session { widget; title = "Shop tables"; provenance = Foreign; cause = Unattended } ~asked:(Consent.steering ~untrusted:[ "github"; "api.Github" ] sources) bound in
+                 let pending = Widgets.Host.called log ~session { widget; title = "Shop tables"; provenance = Foreign; cause = Unattended } ~asked:(Consent.steering ~untrusted:[ Handler.Answers "github"; Answers "api.Github" ] sources) bound in
                  let asked =
                    List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; steered; _ } -> Some (consent, steered) | _ -> None) (Log.since log from)
                  in
@@ -236,7 +236,7 @@ let () =
                   Lwt.return_ok Value.V_unit);
             }
           in
-          let asked = match steering with Inside -> Consent.steering ~untrusted:[ "github" ] [] | Outside -> Consent.steering ~untrusted:[ "github" ] [ Value.Driver "github.get_issue" ] in
+          let asked = match steering with Inside -> Consent.steering ~untrusted:[ Handler.Answers "github" ] [] | Outside -> Consent.steering ~untrusted:[ Handler.Answers "github" ] [ Value.Driver "github.get_issue" ] in
           let pending =
             match cause with
             | `Agent ->
