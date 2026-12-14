@@ -15,6 +15,15 @@ module Words : sig
   val t_jsonschema : Yojson.Basic.t
 end
 
+(** JSON another program made, such as a page's script, passed on as it came. *)
+module Foreign : sig
+  type t = Foreign of Yojson.Basic.t
+
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
+end
+
 (** What a tool takes, from one type: the schema a model sees, and the reader of what it sends. *)
 type 'a arguments = { schema : Yojson.Basic.t; of_json : Yojson.Basic.t -> 'a }
 

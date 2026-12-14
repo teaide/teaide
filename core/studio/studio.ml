@@ -1,4 +1,5 @@
 open Lwt.Syntax
+open Jsonkit.Primitives
 
 type caller =
   | Person
@@ -183,467 +184,596 @@ let preferred model ~subject ~first ~second =
   let+ swapped = asked "(B, A)" second first in
   Design.Rounds.agreed ~shown ~swapped
 
-let serve t caller ~tool arguments =
-  let failed code fields = `Assoc (("code", `String code) :: fields) in
-  let text key = Yojson.Safe.Util.(to_string_option (member key arguments)) in
-  let number key = match Yojson.Safe.Util.member key arguments with `Int n -> Some n | `String s -> int_of_string_opt s | _ -> None in
-  let targeted () =
-    match (text "url", text "file", text "widget") with
-    | Some url, _, _ -> Option.to_result ~none:(failed "not_loopback" [ ("url", `String url) ]) (Design.Target.page url)
-    | None, Some path, _ -> Option.to_result ~none:(failed "outside_tree" [ ("file", `String path) ]) (Design.Target.file path)
-    | None, None, Some name -> Option.to_result ~none:(failed "not_a_widget" [ ("widget", `String name) ]) (Design.Target.widget name)
-    | None, None, None -> Error (failed "missing_argument" [ ("argument", `String "url, file or widget") ])
-  in
-  let refused : Design.Browser.error -> Yojson.Safe.t = function
-    | No_browser -> failed "no_browser" [ ("hint", `String "Install Google Chrome or Chromium, or set TEAIDE_CHROME to its executable.") ]
-    | Exited asked -> failed "browser_exited" [ ("while", `String asked) ]
-    | Timed_out waiting -> failed "timed_out" [ ("waiting_for", `String waiting) ]
-    | Refused report -> failed "browser_refused" [ ("report", `String report) ]
-  in
-  let found (finding : Design.Critique.finding) =
-    [
-      ("check", `String (Design.Critique.check_name finding.check));
-      ("severity", `String (Design.Critique.severity_name finding.severity));
-      ("summary", `String finding.summary);
-      ("places", `List (List.map (fun place -> `String place) finding.places));
-    ]
-  in
-  match tool with
-  | "search" -> (
-      match text "domain" with
-      | None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "domain") ])
-      | Some written -> (
-          match Design.Search.Domain.of_string ~stack:(text "stack") written with
-          | None ->
-              Lwt.return_error
-                (failed "unknown_domain"
-                   [
-                     ("domain", `String written);
-                     ("domains", `List (List.map (fun name -> `String name) Design.Search.Domain.names));
-                     ("stacks", `List (List.map (fun name -> `String name) Design.Search.Domain.stacks));
-                   ])
-          | Some domain -> (
-              match (Design.Search.table t.search domain, text "query", number "row") with
-              | Error (`Search error), _, _ ->
-                  Lwt.return_error
-                    (failed "data_unreadable"
-                       [
-                         ( "report",
-                           `String
-                             (match error with
-                             | Unreadable report -> report
-                             | Malformed { file; record } -> Printf.sprintf "%s: record %d has an unclosed quote" file record) );
-                       ])
-              | Ok _, None, None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "query") ])
-              | Ok table, query, row ->
-                  let hits =
-                    Option.fold
-                      ~none:(Design.Search.rank table ~query:(Option.value ~default:"" query) ~limit:(max 1 (min 50 (Option.value ~default:5 (number "limit")))))
-                      ~some:(fun row -> Option.to_list (Design.Search.row table row))
-                      row
-                  in
-                  Lwt.return_ok
-                    (`Assoc
-                      [
-                        ("domain", `String (Design.Search.Domain.to_string domain));
-                        ("query", Option.fold ~none:`Null ~some:(fun query -> `String query) query);
-                        ("rows", `Int (Design.Search.Table.rows table));
-                        ( "results",
-                          `List
-                            (List.map
-                               (fun (hit : Design.Search.hit) ->
-                                 `Assoc
-                                   [
-                                     ("row", `Int hit.row);
-                                     ("score", `Float (Float.round (hit.score *. 1000.) /. 1000.));
-                                     ("fields", `Assoc (List.map (fun (name, value) -> (name, `String value)) hit.fields));
-                                   ])
-                               hits) );
-                      ]))))
-  | ("screenshot" | "critique") as asked -> (
-      let look = match asked with "critique" -> Design.Browser.Measured | _ -> Design.Browser.Picture in
-      let target = targeted () in
-      let written =
-        match look with
-        | Measured -> [ Option.value ~default:"1440x900" (text "viewport") ]
-        | Picture -> List.map String.trim (String.split_on_char ',' (Option.value ~default:"1440x900" (text "viewports")))
-      in
-      let viewports = List.filter_map Design.Shot.Viewport.of_string written in
-      match (target, List.length viewports = List.length written && List.length viewports <= 4) with
-      | Error refused, _ -> Lwt.return_error refused
-      | Ok _, false ->
-          Lwt.return_error (failed "bad_viewport" [ ("viewports", `List (List.map (fun viewport -> `String viewport) written)); ("expected", `String "up to four WIDTHxHEIGHT, 200 to 4096 each") ])
-      | Ok target, true -> (
-          let label = Option.value ~default:"" (text "label") in
-          let* shot = shoot t caller target ~label look viewports in
-          match shot with
-          | Error (`Browser error) -> Lwt.return_error (refused error)
-          | Ok (scale, taken) ->
-              let described (shot : shot) =
-                [
-                  ("shot", `String (Design.Shot.Id.to_string shot.id));
-                  ("width", `Int shot.viewport.width);
-                  ("height", `Int shot.viewport.height);
-                  ("label", `String label);
-                  ("see", `String (Design.Shot.marker shot.id));
-                  ("blocked", `List (List.map (fun url -> `String url) shot.blocked));
-                ]
-                @ Option.fold ~none:[]
-                    ~some:(fun findings ->
-                      [
-                        ("scale", `String (match scale.Design.Scale.source with Carbon -> "Carbon" | Design_md -> "DESIGN.md"));
-                        ( "findings",
-                          `List
-                            (List.map (fun finding -> `Assoc (found finding)) findings) );
-                        ( "passed",
-                          `List
-                            (List.filter_map
-                               (fun check ->
-                                 match
-                                   List.exists
-                                     (fun (finding : Design.Critique.finding) -> finding.check = check && finding.severity <> Verify)
-                                     findings
-                                 with
-                                 | true -> None
-                                 | false -> Some (`String (Design.Critique.check_name check)))
-                               Design.Critique.checks) );
-                      ])
-                    shot.findings
-              in
-              Lwt.return_ok
-                (match (look, taken) with
-                | Measured, [ one ] -> `Assoc (("target", `String (Design.Target.describe target)) :: described one)
-                | _, taken ->
-                    `Assoc
-                      [
-                        ("target", `String (Design.Target.describe target));
-                        ("shots", `List (List.map (fun shot -> `Assoc (described shot)) taken));
-                        ("see", `String (String.concat "\n" (List.map (fun (shot : shot) -> Design.Shot.marker shot.id) taken)));
-                      ])))
-  | "zoom" -> (
-      let viewport = Design.Shot.Viewport.of_string (Option.value ~default:"1440x900" (text "viewport")) in
-      let focus =
-        match (text "element", Option.map (fun region -> List.map (fun part -> float_of_string_opt (String.trim part)) (String.split_on_char ',' region)) (text "region")) with
-        | Some selector, _ -> Ok (`Assoc [ ("selector", `String selector) ])
-        | None, Some [ Some x; Some y; Some width; Some height ] when width > 0. && height > 0. ->
-            Ok (`Assoc [ ("region", `Assoc [ ("x", `Float x); ("y", `Float y); ("width", `Float width); ("height", `Float height) ]) ])
-        | None, Some _ -> Error (failed "bad_region" [ ("expected", `String "x,y,width,height in CSS pixels of the page") ])
-        | None, None -> Error (failed "missing_argument" [ ("argument", `String "element or region") ])
-      in
-      match (targeted (), viewport, focus) with
-      | Error refusal, _, _ | _, _, Error refusal -> Lwt.return_error refusal
-      | Ok _, None, Ok _ -> Lwt.return_error (failed "bad_viewport" [ ("expected", `String "WIDTHxHEIGHT, 200 to 4096 each") ])
-      | Ok target, Some viewport, Ok focus -> (
-          let* source, scale = opened t caller target in
-          let* zoomed =
-            Design.Browser.visit source
-              [ (viewport, 2) ]
-              (fun _ tab ->
-                let open Lwt_result.Syntax in
-                let* measured = Design.Browser.evaluate tab Design.Scripts.audit in
-                let numbered =
-                  List.mapi
-                    (fun at finding -> (at + 1, finding))
-                    (List.filter
-                       (fun (finding : Design.Critique.finding) -> finding.severity <> Verify)
-                       (Design.Critique.judge scale (Design.Critique.measured measured)))
-                in
-                let asked =
-                  `Assoc
-                    [
-                      ( "marks",
-                        `List
-                          (List.map
-                             (fun (number, (finding : Design.Critique.finding)) ->
-                               `Assoc [ ("number", `Int number); ("selectors", `List (List.map (fun place -> `String place) finding.places)) ])
-                             numbered) );
-                      ("focus", focus);
-                    ]
-                in
-                let* marked = Design.Browser.evaluate tab ("(" ^ Design.Scripts.marks ^ ")(" ^ Yojson.Safe.to_string asked ^ ")") in
-                let open Yojson.Safe.Util in
-                let number key json = Option.value ~default:0. (to_number_option (member key json)) in
-                match member "area" marked with
-                | `Null -> Lwt.return_ok (Error marked)
-                | area ->
-                    let clip : Design.Browser.clip =
-                      let width = number "width" area and height = number "height" area in
-                      { x = number "x" area; y = number "y" area; width; height; scale = Float.min 1. (500. /. Float.max 1. (Float.max width height)) }
-                    in
-                    let* png = Design.Browser.screenshot tab (Some clip) in
-                    Lwt.return_ok (Ok (png, clip, numbered, member "marks" marked, Design.Browser.blocked tab)))
-          in
-          match zoomed with
-          | Error (`Browser error) -> Lwt.return_error (refused error)
-          | Ok [ Error _ ] | Ok [] | Ok (_ :: _ :: _) -> Lwt.return_error (failed "element_not_found" [ ("element", Option.fold ~none:`Null ~some:(fun element -> `String element) (text "element")) ])
-          | Ok [ Ok (png, clip, numbered, marks, blocked) ] ->
-              let label = Option.value ~default:"zoom" (text "label") in
-              let* kept = kept t caller ~target:(aimed target) ~label viewport ~png ~styles:None in
-              match kept with
-              | Error (`Store report) -> Lwt.return_error (failed "shot_not_kept" [ ("report", `String report) ])
-              | Ok id -> (
-                  let boxes number =
-                    Option.value ~default:`Null
-                      (List.find_map
-                         (fun mark -> if Yojson.Safe.Util.(member "number" mark) = `Int number then Some (Yojson.Safe.Util.member "boxes" mark) else None)
-                         (Yojson.Safe.Util.to_list marks))
-                  in
-                  let pixels value = `Int (int_of_float (Float.round (value *. clip.scale *. 2.))) in
-                  let shown =
-                    List.filter_map
-                      (fun (number, finding) ->
-                        match boxes number with `List (_ :: _) as boxes -> Some (`Assoc ((("id", `Int number) :: found finding) @ [ ("boxes", boxes) ])) | _ -> None)
-                      numbered
-                  in
-                  Lwt.return_ok
-                    (`Assoc
-                      [
-                        ("target", `String (Design.Target.describe target));
-                        ("shot", `String (Design.Shot.Id.to_string id));
-                        ("see", `String (Design.Shot.marker id));
-                        ("clip", `Assoc [ ("x", `Float clip.x); ("y", `Float clip.y); ("width", `Float clip.width); ("height", `Float clip.height) ]);
-                        ("pixels", `Assoc [ ("width", pixels clip.width); ("height", pixels clip.height) ]);
-                        ("device_pixels_per_css_pixel", `Float (clip.scale *. 2.));
-                        ("findings", `List shown);
-                        ("elsewhere", `Int (List.length numbered - List.length shown));
-                        ("blocked", `List (List.map (fun url -> `String url) blocked));
-                      ]))))
-  | "diff" -> (
-      let shot key = Option.bind (text key) Design.Shot.Id.of_string in
-      match (shot "before", shot "after") with
-      | None, _ | _, None -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "before and after, two shot ids") ])
-      | Some before, Some after -> (
-          let bytes id = match In_channel.with_open_bin (Design.Shot.path ~project:t.project id) In_channel.input_all with exception Sys_error _ -> None | png -> Some png in
-          let logged id =
-            List.find_map
-              (fun (event : Protocol.event) ->
-                match event.body with
-                | Design_shot { shot; target; width; height; _ } when shot = Shot_id (Design.Shot.Id.to_string id) -> Some (target, width, height)
-                | _ -> None)
-              (Log.since t.log 0)
-          in
-          match (bytes before, bytes after, logged after) with
-          | None, _, _ -> Lwt.return_error (failed "unknown_shot" [ ("shot", `String (Design.Shot.Id.to_string before)) ])
-          | _, None, _ | _, _, None -> Lwt.return_error (failed "unknown_shot" [ ("shot", `String (Design.Shot.Id.to_string after)) ])
-          | Some old, Some fresh, Some (aim, wide, high) -> (
-              let page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>diff</title><body></body></html>" in
-              let read path = Lwt.return (List.assoc_opt path [ ("diff.html", page); ("before.png", old); ("after.png", fresh) ]) in
-              let* compared =
-                Design.Browser.visit (Served { path = "diff.html"; read })
-                  (Option.to_list (Design.Shot.Viewport.make ~width:800 ~height:600) |> List.map (fun viewport -> (viewport, 1)))
-                  (fun _ tab -> Design.Browser.evaluate tab (Design.Scripts.pixelmatch ^ "\n" ^ Design.Scripts.diff))
-              in
-              match compared with
-              | Error (`Browser error) -> Lwt.return_error (refused error)
-              | Ok [] | Ok (_ :: _ :: _) -> Lwt.return_error (failed "browser_refused" [ ("report", `String "no comparison came back") ])
-              | Ok [ result ] ->
-                  let open Yojson.Safe.Util in
-                  let viewport =
-                    Design.Shot.Viewport.make ~width:wide ~height:high
-                  in
-                  let decoded key json = Result.to_option (Base64.decode (Option.value ~default:"" (to_string_option (member key json)))) in
-                  let label = Option.value ~default:"diff" (text "label") in
-                  let shown ~label json =
-                    Option.fold ~none:Lwt.return_none
-                      ~some:(fun (viewport, png) -> Lwt.map Result.to_option (kept t caller ~target:aim ~label viewport ~png ~styles:None))
-                      (Option.bind viewport (fun viewport -> Option.map (fun png -> (viewport, png)) (decoded "png" json)))
-                  in
-                  let* marked = shown ~label result in
-                  let* crops =
-                    Lwt_list.filter_map_s
-                      (fun crop -> Lwt.map (Option.map (fun id -> (id, crop))) (shown ~label:(label ^ ": before | after") crop))
-                      (Option.value ~default:[] (to_option to_list (member "crops" result)))
-                  in
-                  let snapshot id = match Yojson.Safe.from_file (styles_path t id) with exception (Sys_error _ | Yojson.Json_error _) -> None | json -> Some (Design.Styles.of_json json) in
-                  let changed = Option.value ~default:0 (to_int_option (member "changed" result)) and total = Option.value ~default:1 (to_int_option (member "total" result)) in
-                  let region json = `Assoc (List.map (fun key -> (key, member key json)) [ "x"; "y"; "width"; "height" ]) in
-                  Lwt.return_ok
-                    (`Assoc
-                      [
-                        ("before", `String (Design.Shot.Id.to_string before));
-                        ("after", `String (Design.Shot.Id.to_string after));
-                        ("changed_pixels", `Int changed);
-                        ("ratio", `Float (Float.round (float_of_int changed /. float_of_int (max 1 total) *. 100000.) /. 100000.));
-                        ("resized", member "resized" result);
-                        ("regions", `List (List.filteri (fun at _ -> at < 8) (List.map region (Option.value ~default:[] (to_option to_list (member "regions" result))))));
-                        ("shot", Option.fold ~none:`Null ~some:(fun id -> `String (Design.Shot.Id.to_string id)) marked);
-                        ("crops", `List (List.map (fun (id, crop) -> `Assoc [ ("shot", `String (Design.Shot.Id.to_string id)); ("region", region crop) ]) crops));
-                        ("see", `String (String.concat "\n" (List.map Design.Shot.marker (Option.to_list marked @ List.map fst crops))));
-                        ( "styles",
-                          match (snapshot before, snapshot after) with
-                          | Some was, Some now -> Design.Styles.diff_json (Design.Styles.diff ~before:was ~after:now)
-                          | None, _ | _, None -> `Null );
-                      ]))))
-  | "review" -> (
-      let events = Log.since t.log 0 in
-      let shot key = Option.bind (text key) Design.Shot.Id.of_string in
-      let shown id =
-        List.find_map
-          (fun (event : Protocol.event) ->
-            match event.body with
-            | Design_shot { shot; target; width; height; _ } when shot = Shot_id (Design.Shot.Id.to_string id) -> Some (target, width, height)
-            | _ -> None)
-          events
-      and critiqued id =
-        List.find_map
-          (fun (event : Protocol.event) ->
-            match event.body with
-            | Design_critiqued { shot; findings; _ } when shot = Shot_id (Design.Shot.Id.to_string id) ->
-                Some
-                  (List.map
-                     (fun (finding : Protocol.design_finding) : Design.Critique.finding ->
-                       {
-                         check =
-                           (match finding.check with
-                           | Design_contrast -> Contrast
-                           | Design_hierarchy -> Hierarchy
-                           | Design_spacing -> Spacing
-                           | Design_type_scale -> Type_scale
-                           | Design_overflow -> Overflow
-                           | Design_states -> States
-                           | Design_density -> Density
-                           | Design_inset -> Inset
-                           | Design_alignment -> Alignment
-                           | Design_word_breaks -> Word_breaks
-                           | Design_clipped_text -> Clipped_text
-                           | Design_gaps -> Gaps
-                           | Design_field_icons -> Field_icons
-                           | Design_accessibility -> Accessibility
-                           | Design_hand_made -> Hand_made
-                           | Design_repeated -> Repeated
-                           | Design_behaviour -> Behaviour
-                           | Design_carbon -> Carbon);
-                         severity =
-                           (match finding.severity with
-                           | Must_fix -> Must_fix
-                           | Should_fix -> Should_fix
-                           | Consider_fixing -> Consider
-                           | Verify_yourself -> Verify);
-                         summary = finding.summary;
-                         places = finding.places;
-                       })
-                     findings)
-            | _ -> None)
-          events
-      in
-      let aimed_at : Protocol.design_target -> Design.Target.t option = function
-        | Shot_of_page { url } -> Design.Target.page url
-        | Shot_of_file { path } -> Design.Target.file path
-        | Shot_of_widget { widget } -> Design.Target.widget widget
-      in
-      match (shot "shot", Model.read ~project:t.project) with
-      | None, _ -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "shot, a shot design.critique took") ])
-      | _, Error (`Model _) -> Lwt.return_error (failed "no_model" [ ("hint", `String "The project has no .teaide/model.json.") ])
-      | Some id, Ok read -> (
-          let model =
-            match caller with
-            | Agent { meter; _ } -> meter read
-            | Person ->
-                Servers.Meter.bounded t.core ~name:("review " ^ Design.Shot.Id.to_string id) ~project:t.project
-                  ~journal:(Servers.Journal.opened ~project:t.project (Review (Shot_id (Design.Shot.Id.to_string id))))
-                  ~tokens:(4 * Model.longest) read
-          in
-          match (shown id, critiqued id) with
-          | None, _ | _, None -> Lwt.return_error (failed "not_critiqued" [ ("shot", `String (Design.Shot.Id.to_string id)) ])
-          | Some (aim, width, height), Some findings -> (
-              match (aimed_at aim, Design.Shot.Viewport.make ~width ~height) with
-              | None, _ | _, None -> Lwt.return_error (failed "not_critiqued" [ ("shot", `String (Design.Shot.Id.to_string id)) ])
-              | Some target, Some viewport -> (
-                  let subject = Option.value ~default:(Design.Target.describe target) (text "subject") in
-                  let* criticised = criticise t caller model ~subject target viewport ~shots:[ id ] findings in
-                  let* compared =
-                    Option.fold ~none:(Lwt.return `Null)
-                      ~some:(fun against ->
-                        Lwt.map
-                          (fun preference ->
-                            `String (match preference with Design.Rounds.First -> "shot" | Second -> "against" | Neither -> "neither"))
-                          (preferred model ~subject ~first:[ id ] ~second:[ against ]))
-                      (shot "against")
-                  in
-                  match criticised with
-                  | Error (`Browser error) -> Lwt.return_error (refused error)
-                  | Error (`Critic report) -> Lwt.return_error (failed "critic_unreadable" [ ("report", `String report) ])
-                  | Error (`Model fault) -> Lwt.return_error (failed "model_failed" [ ("fault", Protocol.model_fault_to_json fault) ])
-                  | Error (`Killed report) -> Lwt.return_error (failed "stopped" [ ("report", `String report) ])
-                  | Ok criticism ->
-                      Lwt.return_ok
-                        (`Assoc
-                          [
-                            ("shot", `String (Design.Shot.Id.to_string id));
-                            ("standing", `List (List.map (fun finding -> `Assoc (found finding)) criticism.standing));
-                            ( "dismissed",
-                              `List
-                                (List.filter_map
-                                   (fun (finding : Design.Critique.finding) ->
-                                     if finding.severity = Verify || List.mem finding criticism.standing then None else Some (`Assoc (found finding)))
-                                   findings) );
-                            ("seen", `List (List.map (fun finding -> `Assoc (found finding)) criticism.seen));
-                            ("better", compared);
-                          ])))))
-  | other -> Lwt.return_error (failed "unknown_tool" [ ("tool", `String other) ])
+(** What [design.search] searches. *)
+type domain =
+  | Style [@name "style"]
+  | Palette [@name "palette"]
+  | Typography [@name "typography"]
+  | Ux [@name "ux"]
+  | Chart [@name "chart"]
+  | Product [@name "product"]
+  | Stack [@name "stack"]
+[@@deriving json, jsonschema] [@@compact_variants]
 
-let host t hub =
-  let schema properties required =
-    `Assoc
-      [
-        ("type", `String "object");
-        ("properties", `Assoc (List.map (fun (key, kind, about) -> (key, `Assoc [ ("type", `String kind); ("description", `String about) ])) properties));
-        ("required", `List (List.map (fun key -> `String key) required));
-      ]
+type searching = {
+  domain : domain; [@description "style, palette, typography, ux, chart, product or stack."]
+  query : string option; [@option] [@description "Two to five words of one intent, such as dense developer tool dark."]
+  stack : string option; [@option] [@description "With domain stack: react, nextjs, vue, svelte, html-tailwind, shadcn, flutter, swiftui and others."]
+  limit : int option; [@option] [@description "How many results, 5 when left out, at most 50."]
+  row : int option; [@option] [@description "One row by its number instead of a query."]
+}
+[@@deriving json, jsonschema]
+
+type shooting = {
+  url : string option; [@option] [@description "A page served on this machine: http://localhost:3000/settings, http://127.0.0.1:5173/."]
+  file : string option; [@option] [@description "A file of your tree drawn as a page, such as design/status.html; its other files load beside it."]
+  widget : string option; [@option] [@description "A widget TeaIDE runs, by its module name, such as Deploys."]
+  label : string option; [@option] [@description "What this shot is, such as before or after."]
+  viewports : string option; [@option] [@description "Comma-separated WIDTHxHEIGHT, such as 1440x900,390x844; 1440x900 when left out."]
+}
+[@@deriving json, jsonschema]
+
+type zooming = {
+  url : string option; [@option] [@description "A page served on this machine: http://localhost:3000/settings, http://127.0.0.1:5173/."]
+  file : string option; [@option] [@description "A file of your tree drawn as a page, such as design/status.html; its other files load beside it."]
+  widget : string option; [@option] [@description "A widget TeaIDE runs, by its module name, such as Deploys."]
+  label : string option; [@option] [@description "What this shot is, such as before or after."]
+  element : string option; [@option] [@description "A CSS selector, such as .w-table or #composer; the first visible match, with 16 px around it."]
+  region : string option; [@option] [@description "x,y,width,height in CSS pixels of the page, instead of element."]
+  viewport : string option; [@option] [@description "WIDTHxHEIGHT, 1440x900 when left out."]
+}
+[@@deriving json, jsonschema]
+
+type comparing = {
+  before : string; [@description "The shot before, such as sh41-1440x900."]
+  after : string; [@description "The shot after."]
+  label : string option; [@option] [@description "What this comparison is."]
+}
+[@@deriving json, jsonschema]
+
+type reviewing = {
+  shot : string; [@description "A shot design.critique took, such as sh41-1440x900."]
+  against : string option; [@option] [@description "Another shot of the same thing, such as the one before a change."]
+  subject : string option; [@option] [@description "What the shots show, such as the deploys page after the fix."]
+}
+[@@deriving json, jsonschema]
+
+type critiquing = {
+  url : string option; [@option] [@description "A page served on this machine: http://localhost:3000/settings, http://127.0.0.1:5173/."]
+  file : string option; [@option] [@description "A file of your tree drawn as a page, such as design/status.html; its other files load beside it."]
+  widget : string option; [@option] [@description "A widget TeaIDE runs, by its module name, such as Deploys."]
+  label : string option; [@option] [@description "What this shot is, such as before or after."]
+  viewport : string option; [@option] [@description "WIDTHxHEIGHT, 1440x900 when left out."]
+}
+[@@deriving json, jsonschema]
+
+(** Why a call answered nothing, with what its code needs beside it. *)
+type refusal = {
+  code : string;
+  tool : string option; [@option] [@drop_default]
+  argument : string option; [@option] [@drop_default]
+  url : string option; [@option] [@drop_default]
+  file : string option; [@option] [@drop_default]
+  widget : string option; [@option] [@drop_default]
+  hint : string option; [@option] [@drop_default]
+  asked : string option; [@option] [@drop_default] [@key "while"]
+  waiting_for : string option; [@option] [@drop_default]
+  report : string option; [@option] [@drop_default]
+  domain : string option; [@option] [@drop_default]
+  domains : string list option; [@option] [@drop_default]
+  stacks : string list option; [@option] [@drop_default]
+  viewports : string list option; [@option] [@drop_default]
+  expected : string option; [@option] [@drop_default]
+  element : string option; [@option] [@drop_default]
+  shot : string option; [@option] [@drop_default]
+  fault : Protocol.model_fault option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type ranked = { row : int; score : float; fields : Derived.Foreign.t } [@@deriving to_json]
+type searched = { domain : string; query : string option; rows : int; results : ranked list } [@@deriving to_json]
+
+(** A critique's finding, as its answers name it. *)
+type found = { check : string; severity : string; summary : string; places : string list } [@@deriving to_json]
+
+(** A shot, with its target when it is the whole answer and its critique when it was measured. *)
+type described = {
+  target : string option; [@option] [@drop_default]
+  shot : string;
+  width : int;
+  height : int;
+  label : string;
+  see : string;
+  blocked : string list;
+  scale : string option; [@option] [@drop_default]
+  findings : found list option; [@option] [@drop_default]
+  passed : string list option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type drawn = { target : string; shots : described list; see : string } [@@deriving to_json]
+type box = { x : float; y : float; width : float; height : float } [@@deriving to_json]
+
+(** What the page's script marks, and the part of the page it frames. *)
+type mark = { number : int; selectors : string list } [@@deriving to_json]
+
+type focus = { selector : string option; [@option] [@drop_default] region : box option [@option] [@drop_default] } [@@deriving to_json]
+type marking = { marks : mark list; focus : focus } [@@deriving to_json]
+type pixels = { width : int; height : int } [@@deriving to_json]
+
+(** A finding drawn on a zoomed shot: the number beside its boxes. *)
+type boxed = { id : int; check : string; severity : string; summary : string; places : string list; boxes : Derived.Foreign.t } [@@deriving to_json]
+
+type zoomed = {
+  target : string;
+  shot : string;
+  see : string;
+  clip : box;
+  pixels : pixels;
+  device_pixels_per_css_pixel : float;
+  findings : boxed list;
+  elsewhere : int;
+  blocked : string list;
+}
+[@@deriving to_json]
+
+type cropped = { shot : string; region : Derived.Foreign.t } [@@deriving to_json]
+
+type compared = {
+  before : string;
+  after : string;
+  changed_pixels : int;
+  ratio : float;
+  resized : Derived.Foreign.t;
+  regions : Derived.Foreign.t list;
+  shot : string option;
+  crops : cropped list;
+  see : string;
+  styles : Derived.Foreign.t option;
+}
+[@@deriving to_json]
+
+(** Which shot the critic prefers: the one reviewed, the one it was held against, or neither. *)
+type better = Shot [@name "shot"] | Against [@name "against"] | Neither [@name "neither"] [@@deriving to_json] [@@compact_variants]
+
+type reviewed = { shot : string; standing : found list; dismissed : found list; seen : found list; better : better option } [@@deriving to_json]
+
+let refusal code =
+  {
+    code;
+    tool = None;
+    argument = None;
+    url = None;
+    file = None;
+    widget = None;
+    hint = None;
+    asked = None;
+    waiting_for = None;
+    report = None;
+    domain = None;
+    domains = None;
+    stacks = None;
+    viewports = None;
+    expected = None;
+    element = None;
+    shot = None;
+    fault = None;
+  }
+
+let tools t caller =
+  let refused refusal = Lwt.return_error (refusal_to_json refusal :> Yojson.Safe.t) in
+  let targeted ~url ~file ~widget =
+    match (url, file, widget) with
+    | Some url, _, _ -> Option.to_result ~none:{ (refusal "not_loopback") with url = Some url } (Design.Target.page url)
+    | None, Some path, _ -> Option.to_result ~none:{ (refusal "outside_tree") with file = Some path } (Design.Target.file path)
+    | None, None, Some name -> Option.to_result ~none:{ (refusal "not_a_widget") with widget = Some name } (Design.Target.widget name)
+    | None, None, None -> Error { (refusal "missing_argument") with argument = Some "url, file or widget" }
   in
-  let target =
-    [
-      ("url", "string", "A page served on this machine: http://localhost:3000/settings, http://127.0.0.1:5173/.");
-      ("file", "string", "A file of your tree drawn as a page, such as design/status.html; its other files load beside it.");
-      ("widget", "string", "A widget TeaIDE runs, by its module name, such as Deploys.");
-      ("label", "string", "What this shot is, such as before or after.");
-    ]
+  let unseen : Design.Browser.error -> refusal = function
+    | No_browser -> { (refusal "no_browser") with hint = Some "Install Google Chrome or Chromium, or set TEAIDE_CHROME to its executable." }
+    | Exited asked -> { (refusal "browser_exited") with asked = Some asked }
+    | Timed_out waiting -> { (refusal "timed_out") with waiting_for = Some waiting }
+    | Refused report -> { (refusal "browser_refused") with report = Some report }
   in
-  let tool name about properties required : Integration.Hub.served =
-    { tool = { name; about; access = Integration.Client.Reads; schema = schema properties required; answer = None }; serve = serve t Person ~tool:name }
+  let found (finding : Design.Critique.finding) : found =
+    {
+      check = Design.Critique.check_name finding.check;
+      severity = Design.Critique.severity_name finding.severity;
+      summary = finding.summary;
+      places = finding.places;
+    }
   in
-  Integration.Hub.host hub ~name:"design" ~title:"Design" ~category:"TeaIDE" ~changed:(fun () -> fst (Lwt.wait ()))
-    [
-      tool "search"
+  let foreign json = Derived.Foreign.Foreign (Yojson.Safe.to_basic json) in
+  let search { domain; query; stack; limit; row } ~given:_ =
+    let written = Yojson.Basic.Util.to_string (domain_to_json domain) in
+    match Design.Search.Domain.of_string ~stack written with
+    | None ->
+        refused { (refusal "unknown_domain") with domain = Some written; domains = Some Design.Search.Domain.names; stacks = Some Design.Search.Domain.stacks }
+    | Some domain -> (
+        match (Design.Search.table t.search domain, query, row) with
+        | Error (`Search error), _, _ ->
+            refused
+              {
+                (refusal "data_unreadable") with
+                report =
+                  Some
+                    (match error with
+                    | Unreadable report -> report
+                    | Malformed { file; record } -> Printf.sprintf "%s: record %d has an unclosed quote" file record);
+              }
+        | Ok _, None, None -> refused { (refusal "missing_argument") with argument = Some "query" }
+        | Ok table, query, row ->
+            Lwt.return_ok
+              (searched_to_json
+                 {
+                   domain = Design.Search.Domain.to_string domain;
+                   query;
+                   rows = Design.Search.Table.rows table;
+                   results =
+                     List.map
+                       (fun (hit : Design.Search.hit) ->
+                         {
+                           row = hit.row;
+                           score = Float.round (hit.score *. 1000.) /. 1000.;
+                           fields = Foreign (`Assoc (List.map (fun (name, value) -> (name, `String value)) hit.fields));
+                         })
+                       (Option.fold
+                          ~none:(Design.Search.rank table ~query:(Option.value ~default:"" query) ~limit:(max 1 (min 50 (Option.value ~default:5 limit))))
+                          ~some:(fun row -> Option.to_list (Design.Search.row table row))
+                          row);
+                 }
+                :> Yojson.Safe.t))
+  in
+  let drawn look ~label ~written target =
+    let viewports = List.filter_map Design.Shot.Viewport.of_string written in
+    match (target, List.length viewports = List.length written && List.length viewports <= 4) with
+    | Error refusal, _ -> refused refusal
+    | Ok _, false -> refused { (refusal "bad_viewport") with viewports = Some written; expected = Some "up to four WIDTHxHEIGHT, 200 to 4096 each" }
+    | Ok target, true -> (
+        let label = Option.value ~default:"" label in
+        let* shot = shoot t caller target ~label look viewports in
+        match shot with
+        | Error (`Browser error) -> refused (unseen error)
+        | Ok (scale, taken) ->
+            let described ~target (shot : shot) =
+              {
+                target;
+                shot = Design.Shot.Id.to_string shot.id;
+                width = shot.viewport.width;
+                height = shot.viewport.height;
+                label;
+                see = Design.Shot.marker shot.id;
+                blocked = shot.blocked;
+                scale = Option.map (fun _ -> match scale.Design.Scale.source with Carbon -> "Carbon" | Design_md -> "DESIGN.md") shot.findings;
+                findings = Option.map (List.map found) shot.findings;
+                passed =
+                  Option.map
+                    (fun findings ->
+                      List.filter_map
+                        (fun check ->
+                          match List.exists (fun (finding : Design.Critique.finding) -> finding.check = check && finding.severity <> Verify) findings with
+                          | true -> None
+                          | false -> Some (Design.Critique.check_name check))
+                        Design.Critique.checks)
+                    shot.findings;
+              }
+            in
+            let target = Design.Target.describe target in
+            Lwt.return_ok
+              (match (look, taken) with
+              | Design.Browser.Measured, [ one ] -> (described_to_json (described ~target:(Some target) one) :> Yojson.Safe.t)
+              | _, taken ->
+                  (drawn_to_json
+                     {
+                       target;
+                       shots = List.map (described ~target:None) taken;
+                       see = String.concat "\n" (List.map (fun (shot : shot) -> Design.Shot.marker shot.id) taken);
+                     }
+                    :> Yojson.Safe.t)))
+  in
+  let screenshot ({ url; file; widget; label; viewports } : shooting) ~given:_ =
+    drawn Picture ~label ~written:(List.map String.trim (String.split_on_char ',' (Option.value ~default:"1440x900" viewports))) (targeted ~url ~file ~widget)
+  in
+  let critique ({ url; file; widget; label; viewport } : critiquing) ~given:_ =
+    drawn Measured ~label ~written:[ Option.value ~default:"1440x900" viewport ] (targeted ~url ~file ~widget)
+  in
+  let zoom ({ url; file; widget; label; element; region; viewport } : zooming) ~given:_ =
+    let focus =
+      match (element, Option.map (fun region -> List.map (fun part -> float_of_string_opt (String.trim part)) (String.split_on_char ',' region)) region) with
+      | Some selector, _ -> Ok { selector = Some selector; region = None }
+      | None, Some [ Some x; Some y; Some width; Some height ] when width > 0. && height > 0. -> Ok { selector = None; region = Some { x; y; width; height } }
+      | None, Some _ -> Error { (refusal "bad_region") with expected = Some "x,y,width,height in CSS pixels of the page" }
+      | None, None -> Error { (refusal "missing_argument") with argument = Some "element or region" }
+    in
+    match (targeted ~url ~file ~widget, Design.Shot.Viewport.of_string (Option.value ~default:"1440x900" viewport), focus) with
+    | Error refusal, _, _ | _, _, Error refusal -> refused refusal
+    | Ok _, None, Ok _ -> refused { (refusal "bad_viewport") with expected = Some "WIDTHxHEIGHT, 200 to 4096 each" }
+    | Ok target, Some viewport, Ok focus -> (
+        let* source, scale = opened t caller target in
+        let* zoomed =
+          Design.Browser.visit source
+            [ (viewport, 2) ]
+            (fun _ tab ->
+              let open Lwt_result.Syntax in
+              let* measured = Design.Browser.evaluate tab Design.Scripts.audit in
+              let numbered =
+                List.mapi
+                  (fun at finding -> (at + 1, finding))
+                  (List.filter
+                     (fun (finding : Design.Critique.finding) -> finding.severity <> Verify)
+                     (Design.Critique.judge scale (Design.Critique.measured measured)))
+              in
+              let marking = { marks = List.map (fun (number, (finding : Design.Critique.finding)) -> { number; selectors = finding.places }) numbered; focus } in
+              let* marked = Design.Browser.evaluate tab ("(" ^ Design.Scripts.marks ^ ")(" ^ Yojson.Basic.to_string (marking_to_json marking) ^ ")") in
+              let open Yojson.Safe.Util in
+              let number key json = Option.value ~default:0. (to_number_option (member key json)) in
+              match member "area" marked with
+              | `Null -> Lwt.return_ok (Error marked)
+              | area ->
+                  let clip : Design.Browser.clip =
+                    let width = number "width" area and height = number "height" area in
+                    { x = number "x" area; y = number "y" area; width; height; scale = Float.min 1. (500. /. Float.max 1. (Float.max width height)) }
+                  in
+                  let* png = Design.Browser.screenshot tab (Some clip) in
+                  Lwt.return_ok (Ok (png, clip, numbered, member "marks" marked, Design.Browser.blocked tab)))
+        in
+        match zoomed with
+        | Error (`Browser error) -> refused (unseen error)
+        | Ok [ Error _ ] | Ok [] | Ok (_ :: _ :: _) -> refused { (refusal "element_not_found") with element }
+        | Ok [ Ok (png, clip, numbered, marks, blocked) ] -> (
+            let label = Option.value ~default:"zoom" label in
+            let* kept = kept t caller ~target:(aimed target) ~label viewport ~png ~styles:None in
+            match kept with
+            | Error (`Store report) -> refused { (refusal "shot_not_kept") with report = Some report }
+            | Ok id ->
+                let boxes number =
+                  Option.value ~default:`Null
+                    (List.find_map
+                       (fun mark -> if Yojson.Safe.Util.(member "number" mark) = `Int number then Some (Yojson.Safe.Util.member "boxes" mark) else None)
+                       (Yojson.Safe.Util.to_list marks))
+                in
+                let pixels value = int_of_float (Float.round (value *. clip.scale *. 2.)) in
+                let shown =
+                  List.filter_map
+                    (fun (id, finding) ->
+                      match boxes id with
+                      | `List (_ :: _) as boxes ->
+                          let ({ check; severity; summary; places } : found) = found finding in
+                          Some { id; check; severity; summary; places; boxes = foreign boxes }
+                      | _ -> None)
+                    numbered
+                in
+                Lwt.return_ok
+                  (zoomed_to_json
+                     {
+                       target = Design.Target.describe target;
+                       shot = Design.Shot.Id.to_string id;
+                       see = Design.Shot.marker id;
+                       clip = { x = clip.x; y = clip.y; width = clip.width; height = clip.height };
+                       pixels = { width = pixels clip.width; height = pixels clip.height };
+                       device_pixels_per_css_pixel = clip.scale *. 2.;
+                       findings = shown;
+                       elsewhere = List.length numbered - List.length shown;
+                       blocked;
+                     }
+                    :> Yojson.Safe.t)))
+  in
+  let diff { before; after; label } ~given:_ =
+    match (Design.Shot.Id.of_string before, Design.Shot.Id.of_string after) with
+    | None, _ | _, None -> refused { (refusal "missing_argument") with argument = Some "before and after, two shot ids" }
+    | Some before, Some after -> (
+        let bytes id = match In_channel.with_open_bin (Design.Shot.path ~project:t.project id) In_channel.input_all with exception Sys_error _ -> None | png -> Some png in
+        let logged id =
+          List.find_map
+            (fun (event : Protocol.event) ->
+              match event.body with
+              | Design_shot { shot; target; width; height; _ } when shot = Shot_id (Design.Shot.Id.to_string id) -> Some (target, width, height)
+              | _ -> None)
+            (Log.since t.log 0)
+        in
+        let unknown id = refused { (refusal "unknown_shot") with shot = Some (Design.Shot.Id.to_string id) } in
+        match (bytes before, bytes after, logged after) with
+        | None, _, _ -> unknown before
+        | _, None, _ | _, _, None -> unknown after
+        | Some old, Some fresh, Some (aim, wide, high) -> (
+            let page = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><title>diff</title><body></body></html>" in
+            let read path = Lwt.return (List.assoc_opt path [ ("diff.html", page); ("before.png", old); ("after.png", fresh) ]) in
+            let* compared =
+              Design.Browser.visit (Served { path = "diff.html"; read })
+                (Option.to_list (Design.Shot.Viewport.make ~width:800 ~height:600) |> List.map (fun viewport -> (viewport, 1)))
+                (fun _ tab -> Design.Browser.evaluate tab (Design.Scripts.pixelmatch ^ "\n" ^ Design.Scripts.diff))
+            in
+            match compared with
+            | Error (`Browser error) -> refused (unseen error)
+            | Ok [] | Ok (_ :: _ :: _) -> refused { (refusal "browser_refused") with report = Some "no comparison came back" }
+            | Ok [ result ] ->
+                let open Yojson.Safe.Util in
+                let viewport = Design.Shot.Viewport.make ~width:wide ~height:high in
+                let decoded key json = Result.to_option (Base64.decode (Option.value ~default:"" (to_string_option (member key json)))) in
+                let label = Option.value ~default:"diff" label in
+                let shown ~label json =
+                  Option.fold ~none:Lwt.return_none
+                    ~some:(fun (viewport, png) -> Lwt.map Result.to_option (kept t caller ~target:aim ~label viewport ~png ~styles:None))
+                    (Option.bind viewport (fun viewport -> Option.map (fun png -> (viewport, png)) (decoded "png" json)))
+                in
+                let* marked = shown ~label result in
+                let* crops =
+                  Lwt_list.filter_map_s
+                    (fun crop -> Lwt.map (Option.map (fun id -> (id, crop))) (shown ~label:(label ^ ": before | after") crop))
+                    (Option.value ~default:[] (to_option to_list (member "crops" result)))
+                in
+                let snapshot id = match Yojson.Safe.from_file (styles_path t id) with exception (Sys_error _ | Yojson.Json_error _) -> None | json -> Some (Design.Styles.of_json json) in
+                let changed = Option.value ~default:0 (to_int_option (member "changed" result)) and total = Option.value ~default:1 (to_int_option (member "total" result)) in
+                let region json = foreign (`Assoc (List.map (fun key -> (key, member key json)) [ "x"; "y"; "width"; "height" ])) in
+                Lwt.return_ok
+                  (compared_to_json
+                     {
+                       before = Design.Shot.Id.to_string before;
+                       after = Design.Shot.Id.to_string after;
+                       changed_pixels = changed;
+                       ratio = Float.round (float_of_int changed /. float_of_int (max 1 total) *. 100000.) /. 100000.;
+                       resized = foreign (member "resized" result);
+                       regions = List.filteri (fun at _ -> at < 8) (List.map region (Option.value ~default:[] (to_option to_list (member "regions" result))));
+                       shot = Option.map Design.Shot.Id.to_string marked;
+                       crops = List.map (fun (id, crop) -> { shot = Design.Shot.Id.to_string id; region = region crop }) crops;
+                       see = String.concat "\n" (List.map Design.Shot.marker (Option.to_list marked @ List.map fst crops));
+                       styles =
+                         Option.bind (snapshot before) (fun before ->
+                             Option.map (fun after -> foreign (Design.Styles.diff_json (Design.Styles.diff ~before ~after))) (snapshot after));
+                     }
+                    :> Yojson.Safe.t)))
+  in
+  let review ({ shot; against; subject } : reviewing) ~given:_ =
+    let events = Log.since t.log 0 in
+    let shown id =
+      List.find_map
+        (fun (event : Protocol.event) ->
+          match event.body with
+          | Design_shot { shot; target; width; height; _ } when shot = Shot_id (Design.Shot.Id.to_string id) -> Some (target, width, height)
+          | _ -> None)
+        events
+    and critiqued id =
+      List.find_map
+        (fun (event : Protocol.event) ->
+          match event.body with
+          | Design_critiqued { shot; findings; _ } when shot = Shot_id (Design.Shot.Id.to_string id) ->
+              Some
+                (List.map
+                   (fun (finding : Protocol.design_finding) : Design.Critique.finding ->
+                     {
+                       check =
+                         (match finding.check with
+                         | Design_contrast -> Contrast
+                         | Design_hierarchy -> Hierarchy
+                         | Design_spacing -> Spacing
+                         | Design_type_scale -> Type_scale
+                         | Design_overflow -> Overflow
+                         | Design_states -> States
+                         | Design_density -> Density
+                         | Design_inset -> Inset
+                         | Design_alignment -> Alignment
+                         | Design_word_breaks -> Word_breaks
+                         | Design_clipped_text -> Clipped_text
+                         | Design_gaps -> Gaps
+                         | Design_field_icons -> Field_icons
+                         | Design_accessibility -> Accessibility
+                         | Design_hand_made -> Hand_made
+                         | Design_repeated -> Repeated
+                         | Design_behaviour -> Behaviour
+                         | Design_carbon -> Carbon);
+                       severity =
+                         (match finding.severity with
+                         | Must_fix -> Must_fix
+                         | Should_fix -> Should_fix
+                         | Consider_fixing -> Consider
+                         | Verify_yourself -> Verify);
+                       summary = finding.summary;
+                       places = finding.places;
+                     })
+                   findings)
+          | _ -> None)
+        events
+    in
+    let aimed_at : Protocol.design_target -> Design.Target.t option = function
+      | Shot_of_page { url } -> Design.Target.page url
+      | Shot_of_file { path } -> Design.Target.file path
+      | Shot_of_widget { widget } -> Design.Target.widget widget
+    in
+    match (Design.Shot.Id.of_string shot, Model.read ~project:t.project) with
+    | None, _ -> refused { (refusal "missing_argument") with argument = Some "shot, a shot design.critique took" }
+    | _, Error (`Model _) -> refused { (refusal "no_model") with hint = Some "The project has no .teaide/model.json." }
+    | Some id, Ok read -> (
+        let name = Design.Shot.Id.to_string id in
+        let model =
+          match caller with
+          | Agent { meter; _ } -> meter read
+          | Person ->
+              Servers.Meter.bounded t.core ~name:("review " ^ name) ~project:t.project
+                ~journal:(Servers.Journal.opened ~project:t.project (Review (Shot_id name)))
+                ~tokens:(4 * Model.longest) read
+        in
+        let reviewable =
+          Option.bind (shown id) (fun (aim, width, height) ->
+              Option.bind (critiqued id) (fun findings ->
+                  Option.bind (aimed_at aim) (fun target -> Option.map (fun viewport -> (target, viewport, findings)) (Design.Shot.Viewport.make ~width ~height))))
+        in
+        match reviewable with
+        | None -> refused { (refusal "not_critiqued") with shot = Some name }
+        | Some (target, viewport, findings) -> (
+            let subject = Option.value ~default:(Design.Target.describe target) subject in
+            let* criticised = criticise t caller model ~subject target viewport ~shots:[ id ] findings in
+            let* better =
+              Option.fold ~none:Lwt.return_none
+                ~some:(fun against ->
+                  Lwt.map
+                    (fun preference -> Some (match preference with Design.Rounds.First -> Shot | Second -> Against | Neither -> Neither))
+                    (preferred model ~subject ~first:[ id ] ~second:[ against ]))
+                (Option.bind against Design.Shot.Id.of_string)
+            in
+            match criticised with
+            | Error (`Browser error) -> refused (unseen error)
+            | Error (`Critic report) -> refused { (refusal "critic_unreadable") with report = Some report }
+            | Error (`Model fault) -> refused { (refusal "model_failed") with fault = Some fault }
+            | Error (`Killed report) -> refused { (refusal "stopped") with report = Some report }
+            | Ok criticism ->
+                Lwt.return_ok
+                  (reviewed_to_json
+                     {
+                       shot = name;
+                       standing = List.map found criticism.standing;
+                       dismissed =
+                         List.filter_map
+                           (fun (finding : Design.Critique.finding) ->
+                             if finding.severity = Verify || List.mem finding criticism.standing then None else Some (found finding))
+                           findings;
+                       seen = List.map found criticism.seen;
+                       better;
+                     }
+                    :> Yojson.Safe.t)))
+  in
+  [
+    Integration.Hub.typed ~name:"search"
+      ~about:
         "Searches the design data of the ui-ux-pro-max skill (styles, palettes, font pairings, UX guidelines, charts, product types, stack guidelines), best match first."
-        [
-          ("domain", "string", "style, palette, typography, ux, chart, product or stack.");
-          ("query", "string", "Two to five words of one intent, such as dense developer tool dark.");
-          ("stack", "string", "With domain stack: react, nextjs, vue, svelte, html-tailwind, shadcn, flutter, swiftui and others.");
-          ("limit", "integer", "How many results, 5 when left out, at most 50.");
-          ("row", "integer", "One row by its number instead of a query.");
-        ]
-        [ "domain" ];
-      tool "screenshot" "Draws a page, a file or a widget in a headless browser at up to four viewports and keeps each as a shot the review shows; answers each shot's id and the marker that shows it to a model."
-        (target @ [ ("viewports", "string", "Comma-separated WIDTHxHEIGHT, such as 1440x900,390x844; 1440x900 when left out.") ])
-        [];
-      tool "zoom"
+      Reads
+      { schema = searching_jsonschema; of_json = searching_of_json }
+      search;
+    Integration.Hub.typed ~name:"screenshot"
+      ~about:
+        "Draws a page, a file or a widget in a headless browser at up to four viewports and keeps each as a shot the review shows; answers each shot's id and the marker that shows it to a model."
+      Reads
+      { schema = shooting_jsonschema; of_json = shooting_of_json }
+      screenshot;
+    Integration.Hub.typed ~name:"zoom"
+      ~about:
         "Draws a page, a file or a widget at one viewport and shoots one element (a CSS selector) or one region of it at twice the pixels, at most about 1000 px on the long edge, with each critique finding drawn as a numbered box measured in the page; answers the findings with the same numbers and their boxes."
-        (target
-        @ [
-            ("element", "string", "A CSS selector, such as .w-table or #composer; the first visible match, with 16 px around it.");
-            ("region", "string", "x,y,width,height in CSS pixels of the page, instead of element.");
-            ("viewport", "string", "WIDTHxHEIGHT, 1440x900 when left out.");
-          ])
-        [];
-      tool "diff"
+      Reads
+      { schema = zooming_jsonschema; of_json = zooming_of_json }
+      zoom;
+    Integration.Hub.typed ~name:"diff"
+      ~about:
         "Compares two shots: the pixels that changed (pixelmatch's algorithm), the regions they make, a shot of them marked and shots of the largest regions before and after side by side, and what changed in each element's box and computed styles."
-        [
-          ("before", "string", "The shot before, such as sh41-1440x900.");
-          ("after", "string", "The shot after.");
-          ("label", "string", "What this comparison is.");
-        ]
-        [ "before"; "after" ];
-      tool "review"
+      Reads
+      { schema = comparing_jsonschema; of_json = comparing_of_json }
+      diff;
+    Integration.Hub.typed ~name:"review"
+      ~about:
         "A critic apart from you looks at a shot design.critique took: one question per measured finding (\"no defect\" is a fine answer), and what else it sees, each checked at its point with elementFromPoint and kept as verify when no measurement names it. With against, it also says which of the two shots is better, asked in both orders."
-        [
-          ("shot", "string", "A shot design.critique took, such as sh41-1440x900.");
-          ("against", "string", "Another shot of the same thing, such as the one before a change.");
-          ("subject", "string", "What the shots show, such as the deploys page after the fix.");
-        ]
-        [ "shot" ];
-      tool "critique"
+      Reads
+      { schema = reviewing_jsonschema; of_json = reviewing_of_json }
+      review;
+    Integration.Hub.typed ~name:"critique"
+      ~about:
         "Draws a page, a file or a widget at one viewport and checks it: contrast, hierarchy, spacing and type against the scale (Carbon's, or DESIGN.md's tokens block), overflow and truncation, the states it shows, density and target sizes. Answers the findings and the shot."
-        (target @ [ ("viewport", "string", "WIDTHxHEIGHT, 1440x900 when left out.") ])
-        [];
-    ]
+      Reads
+      { schema = critiquing_jsonschema; of_json = critiquing_of_json }
+      critique;
+  ]
+
+let serve t caller ~tool arguments =
+  Option.fold
+    ~none:(Lwt.return_error (refusal_to_json { (refusal "unknown_tool") with tool = Some tool } :> Yojson.Safe.t))
+    ~some:(fun (served : Integration.Hub.served) -> served.serve arguments)
+    (List.find_opt (fun (served : Integration.Hub.served) -> served.tool.name = tool) (tools t caller))
+
+let host t hub = Integration.Hub.host hub ~name:"design" ~title:"Design" ~category:"TeaIDE" ~changed:(fun () -> fst (Lwt.wait ())) (tools t Person)

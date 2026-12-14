@@ -30,8 +30,8 @@ const reading = program([
   "    in",
   '    skill "design-workflow"',
   '        |> andThen (\\_ -> skill "carbon-design")',
-  '        |> andThen (\\_ -> search "product" "developer tool deploy status")',
-  '        |> andThen (\\products -> search "ux" "status color alone icon" |> map (\\ux -> products ++ "\\n\\n" ++ ux))',
+  '        |> andThen (\\_ -> search Design.Product "developer tool deploy status")',
+  '        |> andThen (\\products -> search Design.Ux "status color alone icon" |> map (\\ux -> products ++ "\\n\\n" ++ ux))',
 ]);
 
 const critiqued = (label, files) =>

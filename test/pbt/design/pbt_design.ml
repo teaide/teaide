@@ -117,6 +117,16 @@ let () =
   let rounds_print = Print.(list (pair int (fun (tally : Design.Rounds.tally) -> Printf.sprintf "%d/%d/%d" tally.must_fix tally.should_fix tally.consider))) in
   Pbt.run
     [
+      Test.make ~name:"a search of the design data written from its type reads back the same, under a word the data knows" ~count:(Pbt.count 300)
+        Gen.(
+          tup5
+            (oneof_list Studio.[ Style; Palette; Typography; Ux; Chart; Product; Stack ])
+            (option Pbt.utf8) (option (oneof_list Design.Search.Domain.stacks)) (option (int_range 0 80)) (option (int_range 0 80)))
+        (fun (domain, query, stack, limit, row) ->
+          let asked = { Studio.domain; query; stack; limit; row } in
+          let json = Studio.searching_to_json asked in
+          Studio.searching_of_json json = asked
+          && Option.is_some (Design.Search.Domain.of_string ~stack (Yojson.Basic.Util.(to_string (member "domain" json)))) = (domain <> Stack || stack <> None));
       Test.make ~name:"a claim stays, to verify at the element at its point, only when something is there and no measurement of its check names it"
         ~count:(Pbt.count 500) ~print:(fun _ -> "claims")
         Gen.(pair (list_size (int_range 0 6) finding) (list_size (int_range 0 6) claim))

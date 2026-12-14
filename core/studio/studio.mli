@@ -13,6 +13,13 @@ type caller =
   | Agent of { agent : Protocol.agent_id; tree : string; staged : (string * string option) list; meter : Model.t -> Servers.Meter.t }
 
 val create : Log.t -> session:Protocol.session_id -> project:string -> core:Servers.Core.t -> data:string -> shell:string Lwt.t -> t
+(** What [design.search] searches, and what its call takes. *)
+type domain = Style | Palette | Typography | Ux | Chart | Product | Stack
+
+type searching = { domain : domain; query : string option; stack : string option; limit : int option; row : int option }
+
+val searching_of_json : Yojson.Basic.t -> searching
+val searching_to_json : searching -> Yojson.Basic.t
 val serve : t -> caller -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t
 
 (** A shot taken, kept and logged: its id, its viewport, what the critique found when it was measured, and the

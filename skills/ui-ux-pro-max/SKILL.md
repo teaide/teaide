@@ -47,11 +47,12 @@ let
     options =
         Design.searchOptions
 in
-Design.search { domain = "style" } { options | query = Just "dense developer tool dark", limit = Just 3 }
+Design.search { domain = Design.Style } { options | query = Just "dense developer tool dark", limit = Just 3 }
     |> mapErr (\_ -> "the design data did not answer")
 ```
 
-`domain` is one of `style`, `palette`, `typography`, `ux`, `chart`, `product` or `stack`; with `stack`, set `stack`
+`domain` is one of `Design.Style`, `Design.Palette`, `Design.Typography`, `Design.Ux`, `Design.Chart`, `Design.Product`
+or `Design.Stack` (a call over MCP says the word, such as `style`, as the tables here do); with `Design.Stack`, set `stack`
 (`{ options | stack = Just "react", query = Just "memo rerender" }`). `limit` keeps the best few (5 by default, at most
 50); `row = Just 12` answers one row by its number instead of a query. Results are ranked by
 BM25 over the row's searchable columns, best first, ties in file order, and carry every column of the row and its

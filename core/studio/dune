@@ -1,4 +1,7 @@
 (library
  (name studio)
  (public_name teaide.studio)
- (libraries protocol log design integration model servers teagent.os teagent.tools lwt lwt.unix unix yojson))
+ (libraries protocol log derived design integration jsonkit model servers teagent.os teagent.tools lwt lwt.unix unix yojson)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) studio))))

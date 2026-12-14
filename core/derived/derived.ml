@@ -1,4 +1,12 @@
 type fault = Misshapen | Unknown_case
+module Foreign = struct
+  type t = Foreign of Yojson.Basic.t
+
+  let of_json json = Foreign json
+  let to_json (Foreign json) = json
+  let t_jsonschema : Yojson.Basic.t = `Assoc []
+end
+
 type 'a arguments = { schema : Yojson.Basic.t; of_json : Yojson.Basic.t -> 'a }
 
 module Words = struct
