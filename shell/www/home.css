@@ -248,6 +248,8 @@
 .hs-fact > .hs-glyph, .hs-obstacle > .hs-glyph { margin-block-start: 2px; }
 .hs-amber { color: #f1c21b; }
 .hs-obstacle { display: flex; gap: 12px; padding: 12px 16px; background: #262626; border-inline-start: 3px solid #f1c21b; font-size: 14px; line-height: 20px; }
+.hs-flagged { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; margin: 0; color: #c6c6c6; font-size: 13px; line-height: 18px; }
+.hs-sheet-blocks .hs-flagged > .hs-glyph { margin-block-start: 1px; }
 .hs-obstacle-link { all: unset; cursor: pointer; color: #78a9ff; }
 .hs-obstacle-link:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .hs-obstacle-text p { margin: 0; font-size: 14px; line-height: 20px; }

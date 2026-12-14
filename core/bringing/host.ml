@@ -29,15 +29,16 @@ type t = {
   rooms : Rooms.t;
   agents : Agents.t;
   door : Team.Door.t;
+  veil : Team.Veil.t;  (** Everything sent down to her device is drawn as a guest gets it. *)
   chat : Protocol.conversation_id -> unit -> (Rooms.chat, Protocol.problem) result Lwt.t;
   guests : (string, guest) Hashtbl.t;
   mutable ledger : Brought.Ledger.t;
 }
 
-let create log ~session ~rooms ~agents ~door ~chat = { log; session; rooms; agents; door; chat; guests = Hashtbl.create 4; ledger = Brought.Ledger.empty }
+let create log ~session ~rooms ~agents ~door ~veil ~chat = { log; session; rooms; agents; door; veil; chat; guests = Hashtbl.create 4; ledger = Brought.Ledger.empty }
 let keyed (Protocol.Conversation_id key) = key
 let append t body = ignore (Log.append t.log ~session:t.session body)
-let sent guest down = Link.send guest.link (Yojson.Safe.to_string (Brought.Wire.down_to_json down))
+let sent t guest down = Link.send guest.link (Yojson.Safe.to_string (Team.Veil.drawn t.veil Guest (Brought.Wire.down_to_json down)))
 let room_owner t = Team.Handle.to_string (Team.Door.owner t.door).profile.handle
 
 let rules t conversation =
@@ -75,7 +76,7 @@ let reach t guest (agent : brought) =
            owner = guest.owner;
            about = (match about with Running { command } -> About_running { command } | Request { from; text } -> About_request { from; text });
          });
-    let* () = sent guest (Owner_asked { ask; about }) in
+    let* () = sent t guest (Owner_asked { ask; about }) in
     answer
   in
   Rooms.reached t.rooms agent.conversation ~agent:agent.key
@@ -107,7 +108,7 @@ let reach t guest (agent : brought) =
                    guest.next <- guest.next + 1;
                    let turn = guest.next in
                    Hashtbl.replace guest.turns turn replied;
-                   let* () = sent guest (Turn { turn; text = String.concat "\n\n" [ briefing; "Message: " ^ text ] }) in
+                   let* () = sent t guest (Turn { turn; text = String.concat "\n\n" [ briefing; "Message: " ^ text ] }) in
                    reply);
            runs =
              (fun command ->
@@ -152,7 +153,7 @@ let linked t carrier =
           in
           Option.iter (fun earlier -> Lwt.async (fun () -> Link.close earlier.link)) (Hashtbl.find_opt t.guests person);
           Hashtbl.replace t.guests person guest;
-          let* () = sent guest (Welcome { owner = room_owner t; room = Team.Door.org t.door }) in
+          let* () = sent t guest (Welcome { owner = room_owner t; room = Team.Door.org t.door }) in
           let heard (up : Brought.Wire.up) =
           match up with
           | Offer { device; author = _; email; offers } ->
@@ -168,7 +169,7 @@ let linked t carrier =
                   ~some:(fun agent -> Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key) message)
                   guest.agent
               in
-              sent guest (Mcp_answer { call; answer })
+              sent t guest (Mcp_answer { call; answer })
           | Replied { turn; text } ->
               Option.iter (fun waiting -> Lwt.wakeup_later waiting (Ok text)) (Hashtbl.find_opt guest.turns turn);
               Hashtbl.remove guest.turns turn;
@@ -193,7 +194,7 @@ let linked t carrier =
                   | Spent_out ->
                       Rooms.reached t.rooms agent.conversation ~agent:agent.key None;
                       append t (Room_agent_paused { conversation = agent.conversation; agent = agent.key; state = Brought_paused; by = guest.owner });
-                      sent guest (Pause_asked Brought_paused))
+                      sent t guest (Pause_asked Brought_paused))
                 guest.agent
           | Paused state ->
               Option.iter
@@ -263,7 +264,7 @@ let bring t ~(by : Protocol.steerer) conversation runtime terms =
           let answer, answered = Lwt.wait () in
           guest.bringing <- Some answered;
           let* () =
-            sent guest
+            sent t guest
               (Bring_asked
                  {
                    runtime;
@@ -290,7 +291,7 @@ let bring t ~(by : Protocol.steerer) conversation runtime terms =
                   let agent = { conversation; key; rights; name = guest.owner.name ^ "’s " ^ name; always = []; running = `Asks } in
                   guest.agent <- Some agent;
                   reach t guest agent;
-                  let+ () = sent guest (Granted { agent = key; lane = "teaide/lane/" ^ keyed conversation ^ "/" ^ key }) in
+                  let+ () = sent t guest (Granted { agent = key; lane = "teaide/lane/" ^ keyed conversation ^ "/" ^ key }) in
                   Ok ())
           | Not_brought { why } -> Lwt.return_error (refused why)
           | Offer _ | Mcp _ | Replied _ | Turn_failed _ | Spent _ | Paused _ | Taken_back | Owner_answered _ -> Lwt.return_error (refused "her device answered out of turn")))
@@ -312,7 +313,7 @@ let pause t ~by conversation ~agent state =
   | Ok (guest, brought) ->
       (match state with Protocol.Brought_working -> reach t guest brought | Brought_paused -> Rooms.reached t.rooms conversation ~agent None);
       append t (Room_agent_paused { conversation; agent; state; by });
-      let+ () = sent guest (Pause_asked state) in
+      let+ () = sent t guest (Pause_asked state) in
       Ok ()
 
 let remove t ~by conversation ~agent =
@@ -322,7 +323,7 @@ let remove t ~by conversation ~agent =
       Rooms.reached t.rooms conversation ~agent None;
       guest.agent <- None;
       append t (Room_agent_left { conversation; agent; by });
-      let+ () = sent guest Take_back_asked in
+      let+ () = sent t guest Take_back_asked in
       Ok ()
 
 let answered t ~(by : Protocol.steerer) conversation ~agent ~ask (answer : Protocol.owner_answer) =

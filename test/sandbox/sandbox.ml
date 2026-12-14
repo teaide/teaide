@@ -182,7 +182,7 @@ let () =
         Widgets.Host.create log ~hub ~core ~project ~session
           ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ]
           ~display
-          ~workspace:{ starters = [ "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); paired = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") }
+          ~workspace:{ starters = [ "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); secrets = (fun _ -> []); paired = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") }
       in
       let skills =
         Skills.Catalog.roots ~config:(Filename.concat project ".teaide") ~project
@@ -275,7 +275,7 @@ let () =
                      Team.Door.create log ~session ~project ~org:(List.fold_left Filename.concat project [ ".teaide"; "team" ])
                        ~owner:{ handle = Team.Handle.of_name "Sandbox"; name = "Sandbox"; email = ""; team = ""; title = ""; layer = None; github = None }
                    in
-                   Organization.team log ~session ~project ~config:(Filename.concat project ".teaide-config") ~door hub ~pulls
+                   Organization.team log ~session ~project ~config:(Filename.concat project ".teaide-config") ~door ~veil:(Team.Veil.create ~folder:project) hub ~pulls
                      {
                        diff =
                          (fun command ->

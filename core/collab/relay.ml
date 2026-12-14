@@ -32,6 +32,8 @@ type door = {
   revoke : string -> (unit, Protocol.problem) result;
   admitted : Protocol.reply;
   reach : reach;
+  drawn : Yojson.Safe.t -> Yojson.Safe.t;
+  hides : Doc.t -> (Doc.t, Protocol.problem) result;
 }
 
 type request = { path : string; query : (string * string) list; headers : (string * string) list }
@@ -77,7 +79,10 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
   in
   let reach = Option.fold ~none:Whole ~some:(fun (door : door) -> door.reach) door in
   let feed (person : Person.t) socket =
-    let say inbound = Socket.send socket (Socket.Text (Feed.frame inbound)) in
+    let say inbound =
+      Socket.send socket
+        (Socket.Text (Option.fold door ~none:(Feed.frame inbound) ~some:(fun (door : door) -> Yojson.Safe.to_string (door.drawn (Protocol.inbound_to_json inbound)))))
+    in
     let sight = match reach with Whole -> Option.some | Held held -> held.sight () in
     let problem problem = say (Protocol.Replied (Problem { problem })) in
     let rec forward seq =
@@ -234,13 +239,16 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
   | Some key, Some _, Some person, Some name -> (
       match Doc.parse t.project name with
       | Ok doc -> (
+          match (reach, Option.fold door ~none:(Ok doc) ~some:(fun (door : door) -> door.hides doc)) with
+          | _, Error _ -> Socket.respond output "403 Forbidden"
+          | reach, Ok doc -> (
           match reach with
           | Whole -> Lwt.bind (Socket.accept ~key input output) (share doc Room.Writes Room.Everyone person)
           | Held held ->
               Result.fold
                 ~ok:(fun hand -> Lwt.bind (Socket.accept ~key input output) (share doc hand (Room.Through held.lens) person))
                 ~error:(fun _ -> Socket.respond output "403 Forbidden")
-                (held.opens doc))
+                (held.opens doc)))
       | Error (`Doc _) -> Socket.respond output "404 Not Found")
   | Some _, None, _, _ | Some _, _, None, _ -> Socket.respond output "403 Forbidden"
   | _ -> Socket.respond output "404 Not Found"

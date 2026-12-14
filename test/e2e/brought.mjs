@@ -6,7 +6,11 @@
 // write lands in her lane, the checkpoint's author is Asya with TeaIDE's trailers, and her login's token appears
 // nowhere on Gleb's side. Her offer names her login's kind and her skills; her first turn reads a summary of the
 // chat, a later one what was said since. Gleb's request to her Codex and its wish to run the tests ("Asks its owner")
-// come to her page as cards she answers there. Pause stops her agent's turns. Replay and fakes only.
+// come to her page as cards she answers there. Pause stops her agent's turns. Secrets (board L, "Invite, secrets
+// check"): the scratch clone holds a fake .env and a fake private key, and Gleb pastes a fake GitHub token in the chat;
+// Create link says what the invite would reach, Show lists it, and Asya's page reads [redacted] where Gleb's reads the
+// token; her Codex cannot read .env (a plain refusal), and cat through lane.run brings the key back redacted. Replay and
+// fakes only.
 // Usage: node brought.mjs [build dir] [screenshots dir].
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -44,13 +48,23 @@ git("init", "-q", "-b", "main");
 git("config", "user.name", "Fixture");
 git("config", "user.email", "fixture@example.invalid");
 writeFileSync(join(repo, "test", "cte.sql"), "-- CTE cases\n");
+const dbUrl = "postgres://sqlgg:fake-pass-7Q2x9w@localhost/sqlgg";
+const stripeKey = "sk_test_FAKE0000000000000000e2e";
+const keyBody = "b3BlbnNzaC1rZXktdjEAAAAAFAKEFAKEFAKEFAKEFAKEFAKEFAKEe2e";
+const githubToken = "ghp_FakeE2eToken000000000000000000000000";
+writeFileSync(join(repo, ".env"), `DATABASE_URL=${dbUrl}\nSTRIPE_KEY=${stripeKey}\n`);
+mkdirSync(join(repo, "deploy"));
+writeFileSync(join(repo, "deploy", "id_ed25519"), `-----BEGIN OPENSSH PRIVATE KEY-----\n${keyBody}\n-----END OPENSSH PRIVATE KEY-----\n`);
 git("add", ".");
+git("add", "-f", ".env");
 git("commit", "-q", "-m", "Fixture");
 mkdirSync(join(repo, ".teaide"));
 const opening = "Fix CTE with UNION";
 const opened = "Looking at the CTE schema.";
 const claudeScript = join(repo, ".teaide", "claude.json");
-writeFileSync(claudeScript, JSON.stringify({ agent: { name: "Claude", brand: "claude", model: "Claude Sonnet 5.5" }, questions: [{ question: opening.toLowerCase(), turns: Array.from({ length: 6 }, () => ({ reply: opened })) }], goals: [] }));
+const secretWords = "the deploy token is";
+const noted = "Noted, I won't repeat it.";
+writeFileSync(claudeScript, JSON.stringify({ agent: { name: "Claude", brand: "claude", model: "Claude Sonnet 5.5" }, questions: [{ question: secretWords, turns: Array.from({ length: 6 }, () => ({ reply: noted })) }, { question: opening.toLowerCase(), turns: Array.from({ length: 6 }, () => ({ reply: opened })) }], goals: [] }));
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: claudeScript }));
 
 const asyaHome = join(scratch, "asya", "teaide");
@@ -73,6 +87,7 @@ writeFileSync(scenarioFile, JSON.stringify({
   asks: [
     { words: testsWords, calls: [{ mcp: ["lane__write", { path: "test/cte.sql", content: "-- CTE cases\nWITH t AS (SELECT 1 UNION SELECT 2) SELECT * FROM t;\n" }] }], say: added },
     { words: runWords, calls: [{ mcp: ["lane__run", { command: "grep -c UNION test/cte.sql" }] }], say: ran },
+    { words: "show me the env", calls: [{ mcp: ["lane__read", { path: ".env" }] }, { mcp: ["lane__run", { command: "cat .env deploy/id_ed25519" }] }], say: "Read what I could." },
     { words: "anything else", calls: [], say: "Nothing else." },
   ],
   plans: [],
@@ -92,10 +107,11 @@ const shoot = async (page, name) => {
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
 };
-const narrow = async (page, name) => {
+const narrow = async (page, name, seen) => {
   if (!shots) return;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(400);
+  await seen?.scrollIntoViewIfNeeded().catch(() => {});
   await shoot(page, `${name}-390`);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.waitForTimeout(400);
@@ -141,6 +157,8 @@ try {
   await owner.getByRole("button", { name: "New chat in sqlgg", exact: true }).click();
   await say(owner, opening);
   check("Gleb starts a chat and its agent answers", await inThread(owner, opened, 60000));
+  await say(owner, `${secretWords} ${githubToken}`);
+  check("Gleb pastes a token in the chat and its agent answers", await inThread(owner, noted, 60000));
 
   await owner.locator(".hs-appbar [data-share]").click();
   await owner.locator(".hs-tabs [role=tab]", { hasText: "Agents" }).click();
@@ -155,8 +173,20 @@ try {
   await owner.locator(".hs-tabs [role=tab]", { hasText: "People" }).click();
   await owner.locator(".hs-sheet-blocks .hs-entry-input").fill("Asya");
   await sheet(owner).locator('[role=radio]', { hasText: "Run and approve" }).click();
+  const secretsLine = sheet(owner).locator(".hs-flagged");
+  const checkWords = "3 secrets in this chat: a GitHub token in “the deploy token is [redacted]”, the file .env and 1 more. Asya sees [redacted].";
+  check("before Create link, the secrets check says what the invite would reach, in plain words", await secretsLine.waitFor({ timeout: 30000 }).then(async () => (await secretsLine.innerText()).includes(checkWords), () => false), await secretsLine.innerText().catch(() => ""));
+  await shoot(owner, "e2e-brought-secrets-1440");
+  await narrow(owner, "e2e-brought-secrets", secretsLine);
+  await secretsLine.locator('[data-press="Show"]').click();
+  check("Show lists each secret, the key file too", await settled(owner, () => (document.querySelector(".hs-sheet-blocks")?.textContent ?? "").includes("the file deploy/id_ed25519")), await sheet(owner).innerText().catch(() => ""));
+  await shoot(owner, "e2e-brought-secrets-shown-1440");
+  await narrow(owner, "e2e-brought-secrets-shown", secretsLine);
   await sheet(owner).locator('[data-press="Create link"]').click();
   check("Gleb invites Asya to this chat", await allowIfAsked(async () => (await owner.locator(".hs-link-text").count()) > 0));
+  check("the link keeps the secrets check under it", (await secretsLine.innerText().catch(() => "")).includes("Asya sees [redacted]."));
+  await shoot(owner, "e2e-brought-secrets-link-1440");
+  await narrow(owner, "e2e-brought-secrets-link", secretsLine);
   const link = await owner.locator(".hs-link-text").inputValue();
   await owner.locator(".hs-sheet-blocks .hs-sheet-close").first().click().catch(() => owner.keyboard.press("Escape"));
 
@@ -174,9 +204,12 @@ try {
   check("Asya's own TeaIDE links to the room over its invite", await told("Linked to"), heard.join("\n"));
 
   const asya = await page("asya");
+  const asyaSaw = [];
+  asya.on("websocket", (socket) => socket.on("framereceived", (frame) => asyaSaw.push(String(frame.payload))));
   await asya.goto(`${link}&workspace=home`);
   await asya.locator("#guest-join").click({ timeout: 60000 });
   check("Asya lands in the chat", await inThread(asya, opened));
+  check("Asya reads [redacted] where Gleb pasted the token; Gleb reads the token", await inThread(asya, `${secretWords} [redacted]`) && !(await asya.content()).includes(githubToken) && (await inThread(owner, githubToken)), await asya.locator(".ch-thread").innerText().catch(() => ""));
   await asya.waitForTimeout(1500);
   const refusedBanners = await asya.locator(".hs-banner").allInnerTexts();
   check("her page asked nothing outside the chat on opening", !refusedBanners.some((text) => text.includes("outside this chat") || text.includes("stays with")), refusedBanners.join("\n"));
@@ -258,6 +291,18 @@ try {
   const ownTools = ["exec_command", "write_stdin", "view_image", "web_search"];
   check("Codex is offered no shell, image or web tool of its own, in a read-only sandbox", codexHeard.every((entry) => !(entry.offered ?? entry.thread?.offered ?? []).some((tool) => ownTools.includes(tool))) && codexHeard.filter((entry) => entry.thread).every((entry) => entry.thread.sandbox === "read-only"), JSON.stringify(codexHeard.map((entry) => entry.offered ?? entry.thread?.offered)));
 
+  await say(asya, "@Codex show me the env");
+  const envBanner = asya.locator(".hs-banner", { hasText: "Your Codex wants to run cat .env deploy/id_ed25519 in its lane" });
+  check("cat .env through lane.run asks Asya like any command", await envBanner.waitFor({ timeout: 60000 }).then(() => true, () => false), await asya.locator(".hs-banner").innerText().catch(() => ""));
+  await envBanner.getByRole("button", { name: "Allow once" }).click().catch(() => {});
+  check("her Codex's turn ends", await inThread(owner, "Read what I could.", 60000), heard.join("\n"));
+  const envTurn = readFileSync(scenarioFile + ".heard.jsonl", "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.ask === "show me the env");
+  const [readEnv, catEnv] = envTurn?.results ?? [];
+  check("her Codex cannot read .env: a plain refusal", JSON.stringify(readEnv ?? {}).includes("holds secrets") && !JSON.stringify(readEnv ?? {}).includes(dbUrl), JSON.stringify(readEnv));
+  const catText = JSON.stringify(catEnv ?? {});
+  check("cat .env and the key through lane.run: .env stays out of her lane's sandbox, the key comes back [redacted]", catText.includes("[redacted]") && ![dbUrl, stripeKey, keyBody, githubToken].some((secret) => catText.includes(secret)), catText);
+  check("nothing her Codex heard holds a secret", ![dbUrl, stripeKey, keyBody, githubToken].some((secret) => readFileSync(scenarioFile + ".heard.jsonl", "utf8").includes(secret)));
+  check("no frame that reached Asya's page held a secret", asyaSaw.length > 0 && ![dbUrl, stripeKey, keyBody, githubToken].some((secret) => asyaSaw.some((text) => text.includes(secret))), asyaSaw.filter((text) => [dbUrl, stripeKey, keyBody, githubToken].some((secret) => text.includes(secret))).join("\n").slice(0, 400));
   await asya.locator('[aria-label="Bring your agent"]').first().click();
   check("Your agent now shows it here with Pause and Take back", await settled(asya, () => {
     const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";

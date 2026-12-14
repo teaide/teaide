@@ -45,6 +45,7 @@ type workspace = {
           their role layer and their own layers (docs/os.md OS-4). *)
   members : unit -> member list;  (** The roster, the one source of everyone's role. *)
   invites : unit -> invited list;  (** The invite links that still admit. *)
+  secrets : Team.Invite.Scope.t -> Protocol.secret_found list;  (** What an invite with this scope would let its guest reach. *)
   paired : unit -> paired list;  (** The devices paired now. *)
   account : unit -> account;  (** This computer's standing with the cloud. *)
   enrolled : unit -> enrolled list;  (** The account's devices as last read. *)

@@ -26,7 +26,7 @@ let surface ~door member =
       let suffix = Layers.Stack.suffix viewer in
       fun name -> if String.ends_with ~suffix:"Workspace" name then name ^ suffix else name
 
-let team log ~session ~project ~config ~door hub ~pulls carry : Listener.team =
+let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.team =
   let open Lwt.Syntax in
   let vault = Team.Door.vault door in
   let org = Team.Door.org door in
@@ -299,4 +299,4 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Listener.team =
         | _ -> Lwt.return_some (json "401 Unauthorized" (`Assoc [ ("detail", `String "a bearer token is required") ])))
     | _ -> Lwt.return_none
   in
-  { door; judge; github; layers = layers ~config ~door; surface = surface ~door; web }
+  { door; judge; github; layers = layers ~config ~door; surface = surface ~door; web; veil }

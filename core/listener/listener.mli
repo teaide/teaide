@@ -18,6 +18,7 @@ type team = {
   layers : Team.Member.t -> string;
   surface : Team.Member.t -> string -> string;  (** The surface a person's compositor is shown for one it asks: their own desktop. *)
   web : origin:string -> call -> page option Lwt.t;
+  veil : Team.Veil.t;  (** What of every message a guest never gets: the secrets the core found or holds. *)
 }
 
 (** What the core does with a command other than [log.since]; [reply] reaches only the sender. Every command is

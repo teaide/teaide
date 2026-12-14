@@ -75,6 +75,7 @@ module Ui.Os exposing
     , presence
     , fact
     , first
+    , flagged
     , glyph
     , indicator
     , launcher
@@ -1843,6 +1844,17 @@ fact shown =
         ]
             ++ List.map (pressed "hs-press-small") shown.presses
         )
+
+
+flagged : { words : String, presses : List (Press msg) } -> Html msg
+flagged shown =
+    Html.p [ class "hs-flagged" ]
+        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "warning--filled"), class "hs-glyph hs-amber", attribute "aria-hidden" "true" ] []
+        , Html.span []
+            (Html.text shown.words
+                :: List.concatMap (\each -> [ Html.text " ", Html.button [ class "hs-obstacle-link", attribute "type" "button", attribute "data-press" each.label, tapped each.onPress ] [ Html.text each.label ] ]) shown.presses
+            )
+        ]
 
 
 obstacle : { title : String, text : String, presses : List (Press msg) } -> Html msg

@@ -614,7 +614,7 @@ let sectioned people devices account =
     ((match people with
      | No_people -> []
      | See_people -> [ "listen.people.here"; "listen.people.agents"; "listen.people.project" ]
-     | Invite_people -> [ "listen.people.here"; "listen.people.agents"; "listen.people.project"; "listen.people.invites"; "people.invite"; "people.revoke" ])
+     | Invite_people -> [ "listen.people.here"; "listen.people.agents"; "listen.people.project"; "listen.people.invites"; "listen.people.secrets"; "people.invite"; "people.revoke" ])
     @ (match devices with
       | No_devices -> []
       | See_devices -> [ "listen.phone.paired"; "listen.phone.reach" ]

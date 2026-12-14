@@ -162,6 +162,16 @@ invitedChatDecoder =
         (Decode.field "title" Decode.string)
         (Decode.oneOf [ Decode.field "branch" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
+type alias SecretFound =
+    { kind : SecretKind, place : SecretPlace }
+
+secretFoundDecoder : Decode.Decoder SecretFound
+secretFoundDecoder =
+    Decode.map2
+        (\kind place ->  { kind = kind, place = place })
+        (Decode.field "kind" secretKindDecoder)
+        (Decode.field "place" secretPlaceDecoder)
+
 type alias Invitation =
     { host : String, project : String, folder : String, expires : Int, scope : InviteScope, chat : Maybe InvitedChat }
 
@@ -1205,6 +1215,98 @@ inviteScopeDecoder =
 
                     _ ->
                         Decode.fail ("unknown invite_scope " ++ tag)
+            )
+
+type SecretKind
+    = SecretGithubToken
+    | SecretGitlabToken
+    | SecretSlackToken
+    | SecretAnthropicKey
+    | SecretOpenaiKey
+    | SecretStripeKey
+    | SecretAwsKey
+    | SecretGoogleKey
+    | SecretNpmToken
+    | SecretBearerToken
+    | SecretJwt
+    | SecretPrivateKey
+    | SecretNamedSecret
+    | SecretSecretsFile
+
+secretKindDecoder : Decode.Decoder SecretKind
+secretKindDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "github_token" ->
+                        Decode.succeed SecretGithubToken
+
+                    "gitlab_token" ->
+                        Decode.succeed SecretGitlabToken
+
+                    "slack_token" ->
+                        Decode.succeed SecretSlackToken
+
+                    "anthropic_key" ->
+                        Decode.succeed SecretAnthropicKey
+
+                    "openai_key" ->
+                        Decode.succeed SecretOpenaiKey
+
+                    "stripe_key" ->
+                        Decode.succeed SecretStripeKey
+
+                    "aws_key" ->
+                        Decode.succeed SecretAwsKey
+
+                    "google_key" ->
+                        Decode.succeed SecretGoogleKey
+
+                    "npm_token" ->
+                        Decode.succeed SecretNpmToken
+
+                    "bearer_token" ->
+                        Decode.succeed SecretBearerToken
+
+                    "jwt" ->
+                        Decode.succeed SecretJwt
+
+                    "private_key" ->
+                        Decode.succeed SecretPrivateKey
+
+                    "named_secret" ->
+                        Decode.succeed SecretNamedSecret
+
+                    "secrets_file" ->
+                        Decode.succeed SecretSecretsFile
+
+                    _ ->
+                        Decode.fail ("unknown secret_kind " ++ tag)
+            )
+
+type SecretPlace
+    = SecretInFile { path : String }
+    | SecretInChat { step : String }
+
+secretPlaceDecoder : Decode.Decoder SecretPlace
+secretPlaceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "file" ->
+                        Decode.map
+                            (\path -> SecretInFile { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "chat" ->
+                        Decode.map
+                            (\step -> SecretInChat { step = step })
+                            (Decode.field "step" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown secret_place " ++ tag)
             )
 
 type BeyondChat
@@ -4400,6 +4502,7 @@ type Problem
     | InviteRoleAbove { role : TeamRole, inviter : TeamRole }
     | InviteChatUnknown { chat : String }
     | OutsideChat { beyond : BeyondChat }
+    | HiddenFromGuests { path : String }
     | AdmissionEnded
     | RosterUnwritten { path : String, report : String }
     | EvidenceUnexported { report : String }
@@ -5182,6 +5285,11 @@ problemDecoder =
                         Decode.map
                             (\beyond -> OutsideChat { beyond = beyond })
                             (Decode.field "beyond" beyondChatDecoder)
+
+                    "hidden_from_guests" ->
+                        Decode.map
+                            (\path -> HiddenFromGuests { path = path })
+                            (Decode.field "path" Decode.string)
 
                     "admission_ended" ->
                         Decode.succeed AdmissionEnded

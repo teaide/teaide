@@ -1,6 +1,23 @@
 type secret = { needles : string list }
 type refusal = Token_shaped of string | Secret_remains
 
+type shape =
+  | Github_token
+  | Gitlab_token
+  | Slack_token
+  | Anthropic_key
+  | Openai_key
+  | Stripe_key
+  | Aws_key
+  | Google_key
+  | Npm_token
+  | Bearer_token
+  | Jwt
+  | Private_key
+  | Named_secret
+
+type span = { first : int; last : int; shape : shape }
+
 let unbroken text = String.concat "" (String.split_on_char '\n' (String.concat "" (String.split_on_char '\r' text)))
 
 let secret value =
@@ -10,21 +27,11 @@ let secret value =
 
 let occurrences needle text =
   let size = String.length needle and length = String.length text in
-  List.filter (fun at -> String.sub text at size = needle) (if size > length then [] else List.init (length - size + 1) Fun.id)
+  let rec matches at k = k = size || (Char.equal text.[at + k] needle.[k] && matches at (k + 1)) in
+  let rec from at found = if at > length - size then List.rev found else from (at + 1) (if matches at 0 then at :: found else found) in
+  if size = 0 then [] else from 0 []
 
-let scrub secrets text =
-  let kept = List.filter (fun at -> text.[at] <> '\r' && text.[at] <> '\n') (List.init (String.length text) Fun.id) in
-  let positions = Array.of_list kept in
-  let stripped = String.init (Array.length positions) (fun at -> text.[positions.(at)]) in
-  let spans =
-    List.sort compare
-      (List.concat_map
-         (fun { needles } ->
-           List.concat_map
-             (fun needle -> List.map (fun at -> (positions.(at), positions.(at + String.length needle - 1))) (occurrences needle stripped))
-             needles)
-         secrets)
-  in
+let replaced text spans =
   let merged =
     List.rev
       (List.fold_left
@@ -32,7 +39,7 @@ let scrub secrets text =
            match merged with
            | (start, finish) :: rest when first <= finish + 1 -> (start, max finish last) :: rest
            | _ -> (first, last) :: merged)
-         [] spans)
+         [] (List.sort compare spans))
   in
   let buffer = Buffer.create (String.length text) in
   let ended =
@@ -46,56 +53,151 @@ let scrub secrets text =
   Buffer.add_string buffer (String.sub text ended (String.length text - ended));
   Buffer.contents buffer
 
-let shapes text =
+let scrub secrets text =
+  let kept = List.filter (fun at -> text.[at] <> '\r' && text.[at] <> '\n') (List.init (String.length text) Fun.id) in
+  let positions = Array.of_list kept in
+  let stripped = String.init (Array.length positions) (fun at -> text.[positions.(at)]) in
+  replaced text
+    (List.concat_map
+       (fun { needles } ->
+         List.concat_map
+           (fun needle -> List.map (fun at -> (positions.(at), positions.(at + String.length needle - 1))) (occurrences needle stripped))
+           needles)
+       secrets)
+
+let spans text =
   let length = String.length text in
   let alnum c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') in
   let word c = alnum c || c = '_' || c = '-' in
   let upper c = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') in
   let rec run allowed at = if at < length && allowed text.[at] then run allowed (at + 1) else at in
-  let at_prefix at prefix = at + String.length prefix <= length && String.sub text at (String.length prefix) = prefix in
+  let at_prefix at prefix = at >= 0 && at + String.length prefix <= length && String.sub text at (String.length prefix) = prefix in
+  let rec find needle at = if at + String.length needle > length then None else if at_prefix at needle then Some at else find needle (at + 1) in
   let rules =
     List.concat_map
-      (fun (prefixes, allowed, least, kind) -> List.map (fun prefix -> (prefix, allowed, least, kind)) prefixes)
+      (fun (prefixes, allowed, least, shape) -> List.map (fun prefix -> (prefix, allowed, least, shape)) prefixes)
       [
-        ([ "ghp_"; "gho_"; "ghu_"; "ghs_"; "ghr_" ], alnum, 30, "github_token");
-        ([ "github_pat_" ], (fun c -> alnum c || c = '_'), 30, "github_token");
-        ([ "glpat-" ], word, 20, "gitlab_token");
-        ([ "xoxb-"; "xoxp-"; "xoxa-"; "xoxr-"; "xoxs-" ], (fun c -> alnum c || c = '-'), 10, "slack_token");
-        ([ "sk-ant-" ], word, 20, "anthropic_key");
-        ([ "sk-" ], word, 32, "api_key");
-        ([ "sk_live_"; "rk_live_"; "sk_test_"; "rk_test_" ], alnum, 16, "stripe_key");
-        ([ "AKIA"; "ASIA" ], upper, 16, "aws_key");
-        ([ "AIza" ], word, 35, "google_key");
-        ([ "npm_" ], alnum, 36, "npm_token");
-        ([ "Bearer " ], (fun c -> alnum c || String.contains "._~+/-=" c), 20, "bearer_token");
+        ([ "ghp_"; "gho_"; "ghu_"; "ghs_"; "ghr_" ], alnum, 30, Github_token);
+        ([ "github_pat_" ], (fun c -> alnum c || c = '_'), 30, Github_token);
+        ([ "glpat-" ], word, 20, Gitlab_token);
+        ([ "xoxb-"; "xoxp-"; "xoxa-"; "xoxr-"; "xoxs-"; "xapp-" ], (fun c -> alnum c || c = '-'), 10, Slack_token);
+        ([ "sk-ant-" ], word, 20, Anthropic_key);
+        ([ "sk-" ], word, 32, Openai_key);
+        ([ "sk_live_"; "rk_live_"; "sk_test_"; "rk_test_" ], alnum, 16, Stripe_key);
+        ([ "AKIA"; "ASIA" ], upper, 16, Aws_key);
+        ([ "AIza" ], word, 35, Google_key);
+        ([ "npm_" ], alnum, 36, Npm_token);
       ]
   in
+  let prefixed at =
+    List.filter_map
+      (fun (prefix, allowed, least, shape) ->
+        let body = at + String.length prefix in
+        match at_prefix at prefix with
+        | true when run allowed body - body >= least -> Some { first = at; last = run allowed body - 1; shape }
+        | true | false -> None)
+      rules
+  in
+  let bearer at =
+    let body = at + 7 in
+    match at_prefix at "Bearer " with
+    | true when run (fun c -> alnum c || String.contains "._~+/-=" c) body - body >= 20 ->
+        [ { first = body; last = run (fun c -> alnum c || String.contains "._~+/-=" c) body - 1; shape = Bearer_token } ]
+    | true | false -> []
+  in
   let jwt at =
-    at_prefix at "eyJ"
-    &&
-    let first = run word at in
-    first - at >= 10 && first < length && text.[first] = '.'
-    &&
-    let second = run word (first + 1) in
-    second - first > 10 && second < length && text.[second] = '.' && run word (second + 1) - second > 10
+    match at_prefix at "eyJ" with
+    | true ->
+        let first = run word at in
+        let second = run word (first + 1) in
+        let third = run word (second + 1) in
+        if first - at >= 10 && first < length && text.[first] = '.' && second - first > 10 && second < length && text.[second] = '.' && third - second > 10 then
+          [ { first = at; last = third - 1; shape = Jwt } ]
+        else []
+    | false -> []
   in
-  let found =
-    List.concat_map
-      (fun at ->
-        if at > 0 && word text.[at - 1] then []
-        else
-          List.filter_map
-            (fun (prefix, allowed, least, kind) ->
-              if at_prefix at prefix && run allowed (at + String.length prefix) - (at + String.length prefix) >= least then Some kind else None)
-            rules
-          @ if jwt at then [ "jwt" ] else [])
-      (List.init length Fun.id)
+  let pem at =
+    match (at_prefix at "-----BEGIN", find "-----" (at + 10)) with
+    | true, Some closed when Option.fold ~none:false ~some:(fun key -> key < closed) (find "PRIVATE KEY" (at + 10)) ->
+        [
+          {
+            first = at;
+            last =
+              Option.fold ~none:(length - 1)
+                ~some:(fun ending -> Option.fold ~none:(length - 1) ~some:(fun dashes -> dashes + 4) (find "-----" (ending + 8)))
+                (find "-----END" (closed + 5));
+            shape = Private_key;
+          };
+        ]
+    | true, (Some _ | None) | false, (Some _ | None) -> []
   in
+  let named at =
+    let quiet c = c = ' ' || c = '\t' || c = '"' || c = '\'' || c = '\\' in
+    let rec back k = if k >= 0 && quiet text.[k] then back (k - 1) else k in
+    let rec ahead k = if k < length && quiet text.[k] then ahead (k + 1) else k in
+    let rec start k = if k >= 0 && (word text.[k] || text.[k] = '.') then start (k - 1) else k + 1 in
+    let valued c = not (String.contains " \t\r\n\"'\\,;(){}[]<>`" c) in
+    match
+      (text.[at] = '=' || text.[at] = ':')
+      && (at + 1 >= length || not (String.contains "=:/" text.[at + 1]))
+      && (at = 0 || not (String.contains "=!<>:" text.[at - 1]))
+    with
+    | false -> []
+    | true -> (
+        let named_end = back (at - 1) in
+        let name_start = start named_end in
+        let first = ahead (at + 1) in
+        let ended = run valued first in
+        let value = String.sub text first (ended - first) in
+        let name = if named_end >= name_start then String.uppercase_ascii (String.sub text name_start (named_end - name_start + 1)) else "" in
+        match
+          String.length value >= 8
+          && String.exists (fun c -> c >= '0' && c <= '9') value
+          && String.exists (fun c -> (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) value
+          && List.exists (fun suffix -> String.ends_with ~suffix name) [ "TOKEN"; "KEY"; "SECRET"; "PASSWORD"; "PASSWD"; "PAT"; "CREDENTIAL"; "CREDENTIALS" ]
+        with
+        | true -> [ { first; last = ended - 1; shape = Named_secret } ]
+        | false -> [])
+  in
+  let rec scan at found =
+    if at >= length then List.rev found
+    else
+      let here = (if at > 0 && word text.[at - 1] then [] else prefixed at @ jwt at) @ bearer at @ pem at @ named at in
+      scan (at + 1) (List.rev_append here found)
+  in
+  scan 0 []
+
+let shapes text =
+  let named = function
+    | Github_token -> Some "github_token"
+    | Gitlab_token -> Some "gitlab_token"
+    | Slack_token -> Some "slack_token"
+    | Anthropic_key -> Some "anthropic_key"
+    | Openai_key -> Some "api_key"
+    | Stripe_key -> Some "stripe_key"
+    | Aws_key -> Some "aws_key"
+    | Google_key -> Some "google_key"
+    | Npm_token -> Some "npm_token"
+    | Bearer_token -> Some "bearer_token"
+    | Jwt -> Some "jwt"
+    | Private_key -> Some "private_key"
+    | Named_secret -> None
+  in
+  let length = String.length text in
+  let at_prefix at prefix = at + String.length prefix <= length && String.sub text at (String.length prefix) = prefix in
   let pem =
     List.exists (fun at -> at_prefix at "-----BEGIN") (List.init length Fun.id)
     && List.exists (fun at -> at_prefix at "PRIVATE KEY-----") (List.init length Fun.id)
   in
-  List.sort_uniq String.compare (found @ if pem then [ "private_key" ] else [])
+  List.sort_uniq String.compare (List.filter_map (fun { shape; _ } -> named shape) (spans text) @ if pem then [ "private_key" ] else [])
+
+let hidden secrets text =
+  let rec settled rounds text =
+    let scrubbed = scrub secrets text in
+    let next = replaced scrubbed (List.map (fun { first; last; _ } -> (first, last)) (spans scrubbed)) in
+    if String.equal next text || rounds = 0 then next else settled (rounds - 1) next
+  in
+  settled 6 text
 
 let published secrets (event : Event.t) =
   let fixed = [ "id"; "conversation"; "tag"; "reply_to"; "source"; "through"; "quoted" ] in

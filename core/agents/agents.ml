@@ -3888,6 +3888,11 @@ let lane t (lane : lane) =
                     | Ok placed -> local (act placed.path) sources state
                     | Error refusal -> Lwt.return (performed (Error (Device.refused ~name (Brought.Placement.explained refusal))) state)
                   in
+                  match (file_tool, lane.thinks, Team.Veil.Hidden.of_path (text "path")) with
+                  | "read", Afar _, Some hidden ->
+                      Lwt.return
+                        (performed (Error (Device.refused ~name (Team.Veil.Hidden.path hidden ^ " holds secrets, so it stays hidden from guests and their agents"))) state)
+                  | _ ->
                   match file_tool with
                   | "read" -> inside (fun path -> Value.Read path)
                   | "write" -> inside (fun path -> Value.Write { path; content = text "content" })

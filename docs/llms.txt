@@ -156,6 +156,7 @@ module Widget exposing
     , listing
     , fact
     , obstacle
+    , flagged
     , scan
     , presses
     , entryField
@@ -788,6 +789,8 @@ listing : List (Listed msg) -> Widget msg
 fact : { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String, presses : List (Press msg) } -> Widget msg
 
 obstacle : { title : String, text : String, presses : List (Press msg) } -> Widget msg
+
+flagged : { words : String, presses : List (Press msg) } -> Widget msg
 
 scan : { image : String, label : String, code : String, helper : String, presses : List (Press msg) } -> Widget msg
 
@@ -1732,7 +1735,7 @@ appear : Appearance msg -> Widget msg -> Widget msg
 Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where), `People.project GotProject` (the project's name, its folder's), `People.zone GotZone` (the owner's clock in minutes east of UTC) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
 
 ```elm
-module People exposing (Agent, Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, agents, here, invite, invites, project, revoke, zone)
+module People exposing (Agent, Found(..), Invite, Invited, Person, Problem(..), Role(..), Scope(..), Secret, Secrets, Standing(..), Where, agents, here, invite, invites, project, revoke, secrets, zone)
 
 {-| What a person may do here: watch, comment, drive the agents, or run and approve (and invite).
 -}
@@ -1780,6 +1783,24 @@ type alias Invited =
 type alias Invite =
     { id : String, person : String, name : String, link : String, role : Role, expires : Int, scope : Scope }
 
+{-| Where a secret is: in a step or a message of the chat (as the chat shows it, such as "Ran gh auth status"), in a
+file of the project, or a whole file of secrets such as .env (by its path).
+-}
+type Found
+    = InChat String
+    | InFile String
+    | FileOfSecrets String
+
+{-| A secret an invite would let its guest reach: what it is, in plain words ("a GitHub token"), and where.
+-}
+type alias Secret =
+    { what : String, found : Found }
+
+{-| The secrets an invite would let its guest reach: one to the chat the owner is in, and one to the whole project.
+-}
+type alias Secrets =
+    { thisChat : List Secret, project : List Secret }
+
 {-| Why an invite or a revoke did not happen.
 -}
 type Problem
@@ -1806,6 +1827,8 @@ zone : (Int -> msg) -> Sub msg
 invites : (List Invited -> msg) -> Sub msg
 
 invite : { name : String, role : Role, hours : Int, scope : Scope } -> Task Problem Invite
+
+secrets : (Secrets -> msg) -> Sub msg
 
 revoke : String -> Task Problem ()
 ```
