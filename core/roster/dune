@@ -1,4 +1,5 @@
 (library
  (name roster)
  (public_name teaide.roster)
- (libraries protocol log assist skills agents converse chat chat_api chat_files code widgets integration tuning lwt lwt.unix yojson))
+ (libraries derived jsonkit protocol log assist skills agents converse chat chat_api chat_files code widgets integration tuning lwt lwt.unix yojson)
+ (preprocess (pps jsonkit.ppx)))

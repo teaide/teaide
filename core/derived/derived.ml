@@ -20,6 +20,29 @@ module Words = struct
   let t_jsonschema = `Assoc [ ("type", `String "string") ]
 end
 
+module One_of (Set : sig
+  type t
+
+  val all : t list
+  val to_string : t -> string
+end) =
+struct
+  type t = One of Set.t
+
+  let to_json (One word) = `String (Set.to_string word)
+
+  let of_json json =
+    let named text = List.find_opt (fun word -> String.equal (Set.to_string word) text) Set.all in
+    let expected = String.concat " or " (List.map (fun word -> Printf.sprintf "%S" (Set.to_string word)) Set.all) in
+    Option.fold
+      ~none:(fun () -> Jsonkit.of_json_error ~json ("expected " ^ expected))
+      ~some:(fun word () -> One word)
+      (match json with `String text -> named text | _ -> None)
+      ()
+
+  let t_jsonschema : Yojson.Basic.t = `Assoc [ ("anyOf", `List (List.map (fun word -> `Assoc [ ("const", to_json (One word)) ]) Set.all)) ]
+end
+
 let nothing = { schema = `Assoc [ ("type", `String "object"); ("properties", `Assoc []) ]; of_json = ignore }
 
 let read of_json json =

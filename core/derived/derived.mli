@@ -31,6 +31,21 @@ module Foreign : sig
   val t_jsonschema : Yojson.Basic.t
 end
 
+(** A word of a closed set that a program lists itself, such as the kinds of a protocol's variant: the schema lists the words,
+    and any other is refused as it is read. *)
+module One_of (Set : sig
+  type t
+
+  val all : t list
+  val to_string : t -> string
+end) : sig
+  type t = One of Set.t
+
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
+end
+
 (** What a tool takes, from one type: the schema a model sees, and the reader of what it sends. *)
 type 'a arguments = { schema : Yojson.Basic.t; of_json : Yojson.Basic.t -> 'a }
 

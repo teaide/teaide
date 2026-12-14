@@ -14,6 +14,10 @@ type listing =
   | Shared
   | All
 
+val listing_of_json : Yojson.Basic.t -> listing
+val listing_to_json : listing -> Yojson.Basic.t
+val listing_jsonschema : Yojson.Basic.t
+
 (** Which conversations a list shows, and how many: words they contain, where they started or are linked, and a cap. *)
 type selection = { query : string option; listing : listing; worktree : string option; branch : string option; limit : int }
 

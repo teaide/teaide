@@ -1,6 +1,8 @@
 open Lwt.Syntax
 
-type listing = Current | Pinned | Archived | Shared | All
+type listing = Current [@name "current"] | Pinned [@name "pinned"] | Archived [@name "archived"] | Shared [@name "shared"] | All [@name "all"]
+[@@deriving json, jsonschema] [@@compact_variants]
+
 type selection = { query : string option; listing : listing; worktree : string option; branch : string option; limit : int }
 
 type posted = {
