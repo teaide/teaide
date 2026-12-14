@@ -11,7 +11,7 @@ type engine = Ripgrep of string | Scan
 type t = { hits : hit list; more : int } [@@deriving to_json, jsonschema]
 
 let query (words : Derived.Words.t) =
-  let text = String.trim (words :> string) in
+  let text = Derived.Words.said words in
   let word = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.' | '\'' | '$' -> true | _ -> false in
   match String.for_all word text && not (String.contains "0123456789.'" text.[0]) with true -> Name text | false -> Words text
 

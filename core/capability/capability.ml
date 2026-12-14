@@ -83,11 +83,10 @@ end
 
 let read ~integration ~tool arguments =
   let given kind found = Result.bind (Result.map_error (fun (`Arguments why) -> Malformed why) (Derived.given kind arguments)) found in
-  let said (words : Derived.Words.t) = String.trim (words :> string) in
   match (integration, tool) with
   | "capabilities", "request" ->
       given Arguments.request (fun { capability; why } ->
-          let why = said why in
+          let why = Derived.Words.said why in
           match capability with
           | Web -> Ok (Request { capability = Web; why })
           | Browser ->
@@ -97,14 +96,14 @@ let read ~integration ~tool arguments =
                    (fun origin -> Request { capability = Browser origin; why })
                    (List.find_map Origin.of_string
                       (named @ List.filter (fun word -> String.contains word ':' || String.contains word '.') (String.split_on_char ' ' why)))))
-  | "web", "search" -> given Arguments.search (fun { query } -> Ok (Use (Search (said query))))
+  | "web", "search" -> given Arguments.search (fun { query } -> Ok (Use (Search (Derived.Words.said query))))
   | "web", "fetch" ->
       given Arguments.page (fun { url } ->
-          let url = said url in
+          let url = Derived.Words.said url in
           Option.to_result ~none:(Not_a_url url) (Option.map (fun url -> Use (Fetch url)) (Url.of_string url)))
   | "browser", "open" ->
       given Arguments.page (fun { url } ->
-          let url = said url in
+          let url = Derived.Words.said url in
           Option.to_result ~none:(Not_a_url url) (Option.map (fun origin -> Use (Browse { origin = Some origin; tool })) (Origin.of_string url)))
   | "browser", ("read" | "click" | "type" | "screenshot" | "console" | "network") -> Ok (Use (Browse { origin = None; tool }))
   | _ -> Error Not_a_capability_call

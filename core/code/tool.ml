@@ -36,7 +36,7 @@ let sought ({ query; glob; limit } : searched) =
         (Assist.Glob.parse pattern))
     (Option.bind glob (function "" -> None | pattern -> Some pattern))
 
-let wanted ({ name; limit } : found) = { name = String.trim (name :> string); most = max 1 (min 100 (Option.value ~default:20 limit)) }
+let wanted ({ name; limit } : found) = { name = Derived.Words.said name; most = max 1 (min 100 (Option.value ~default:20 limit)) }
 let asked arguments = Result.bind (Integration.Refusal.given "search" searching arguments) sought
 let named arguments = Result.map wanted (Integration.Refusal.given "symbol" finding arguments)
 

@@ -343,13 +343,12 @@ let work_tools t =
     Option.fold ~none:(Lwt.return (refused { (refusal "unknown_issue") with id = Some (Derived.Words.said id) })) ~some:found (find (Derived.Words.said id))
   in
   let listing ({ label; status; query } : filtered) ~given:_ =
-    let lower = String.lowercase_ascii in
     let contains haystack needle =
       let hay = String.length haystack and size = String.length needle in
       let rec at index = index + size <= hay && (String.sub haystack index size = needle || at (index + 1)) in
       at 0
     in
-    let words = Option.fold ~none:[] ~some:(fun query -> String.split_on_char ' ' (lower query)) (Derived.Words.spoken query) in
+    let words = Option.fold ~none:[] ~some:(fun query -> String.split_on_char ' ' (String.lowercase_ascii query)) (Derived.Words.spoken query) in
     Lwt.return_ok
       (issues_to_json
          {
@@ -358,8 +357,8 @@ let work_tools t =
                (List.filter
                   (fun (issue : Work.Issue.t) ->
                     Option.fold ~none:true ~some:(fun label -> List.mem label issue.labels) (Derived.Words.spoken label)
-                    && Option.fold ~none:true ~some:(fun status -> lower status = lower issue.status.name) (Derived.Words.spoken status)
-                    && List.for_all (fun word -> word = "" || contains (lower issue.title) word) words)
+                    && Option.fold ~none:true ~some:(fun status -> String.lowercase_ascii status = String.lowercase_ascii issue.status.name) (Derived.Words.spoken status)
+                    && List.for_all (fun word -> word = "" || contains (String.lowercase_ascii issue.title) word) words)
                   (List.sort (fun (one : Work.Issue.t) (other : Work.Issue.t) -> Chat.Stamp.compare other.created one.created) (issues ())));
          }
         :> Yojson.Safe.t)
