@@ -6,6 +6,7 @@
 // matches words in any case and order. There is no folder field. Replay only, a scratch home: every lookup stays inside
 // it and the remote search answers from a stub file.
 // Usage: node find-project.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";

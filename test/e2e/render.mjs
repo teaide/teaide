@@ -3,6 +3,7 @@
 // their identity and their lazy nodes are skipped) next to the same tree drawn from scratch every step; the two DOMs
 // must be equal after every frame, and an item of a keyed list keeps its element when items move, come and go.
 // Usage: node render.mjs [build dir]. Needs $DARTEA (the renderer is compiled from test/e2e/render/Render.elm).
+import "./lifetime.mjs";
 import fc from "fast-check";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";

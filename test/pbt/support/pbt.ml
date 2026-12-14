@@ -1,7 +1,4 @@
-let count default =
-  Option.fold ~none:default
-    ~some:(fun scale -> default * max 1 scale)
-    (Option.bind (Sys.getenv_opt "PBT_COUNT") int_of_string_opt)
+let count default = default * Option.fold ~none:1 ~some:(max 1) (Option.bind (Sys.getenv_opt "PBT_COUNT") int_of_string_opt)
 
 let run tests =
   let seed =
@@ -10,6 +7,18 @@ let run tests =
       ~default:(Random.State.bits (Random.State.make_self_init ()))
   in
   Printf.printf "PBT_SEED=%d\n%!" seed;
+  let stopped over =
+    Printf.eprintf "stopped: this test went over %s; run it again with PBT_SEED=%d\n%!" over seed;
+    Unix._exit 1
+  in
+  let megabytes = 2048 and seconds = count 300 in
+  ignore
+    (Gc.create_alarm (fun () ->
+         match (Gc.quick_stat ()).heap_words / (1024 * 1024 / (Sys.word_size / 8)) > megabytes with
+         | true -> stopped (Printf.sprintf "%d MB" megabytes)
+         | false -> ()));
+  Sys.set_signal Sys.sigalrm (Signal_handle (fun _ -> stopped (Printf.sprintf "%d s" seconds)));
+  ignore (Unix.setitimer ITIMER_REAL { it_interval = 0.; it_value = float_of_int seconds });
   exit (QCheck_base_runner.run_tests ~colors:false ~verbose:false ~rand:(Random.State.make [| seed |]) tests)
 
 let utf8 =

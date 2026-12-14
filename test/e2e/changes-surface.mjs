@@ -8,6 +8,7 @@
 // chat takes Accept away and Review each brings it back; Trust all chats is the person's, kept across a reload and
 // applied to another chat, and every window sees it. A File view's pinned module lines never hide a line of code.
 // Pass a folder as the second argument for screenshots at 1440 and 390.
+import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";

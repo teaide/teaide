@@ -4,6 +4,7 @@
 // sent from this page is answered there too. The page never leaves its address. A listed project whose folder is now a file
 // says in words that it didn't open, with the report behind Details. Replay only, scratch home.
 // Usage: node chats-window.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";

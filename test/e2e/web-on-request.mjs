@@ -4,6 +4,7 @@
 // with no lines. Always allow in General is remembered: the next chat in General searches without asking. Replay
 // only, a scratch home, and the web answers from a stub file: no network.
 // Usage: node web-on-request.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
