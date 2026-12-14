@@ -1,0 +1,3 @@
+(test
+ (name pbt_browse)
+ (libraries pbt browse protocol str qcheck-core))

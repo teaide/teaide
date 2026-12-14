@@ -259,7 +259,7 @@ let host hub backend =
                       ("text", `String (String.sub page.text 0 (min (String.length page.text) 24_000)));
                     ]))
              (fetch backend url))
-    | Ok (Request _) -> Lwt.return_error (misread Not_a_capability_call)
+    | Ok (Request _ | Use (Browse _)) -> Lwt.return_error (misread Not_a_capability_call)
     | Error error -> Lwt.return_error (misread error)
   in
   let never () = fst (Lwt.wait ()) in
@@ -282,8 +282,9 @@ let host hub backend =
         [
           served "request"
             "Asks the person, in this chat, for a capability this turn does not have, and waits for their answer. The catalogue: web, to \
-             search the web (Web.search) and read pages (Web.fetch). Ask only when you need it to answer well; once allowed, its tools \
+             search the web (Web.search) and read pages (Web.fetch); browser, to drive the project's shared browser on one origin \
+             (BrowserTools.open, read, click, type, screenshot, console, network), with why = the origin, such as 127.0.0.1:3000. Ask only when you need it to answer well; once allowed, its tools \
              work in this same turn. If the person says not now, answer from what you know and say you did not check."
-            [ ("capability", "The capability: web."); ("why", "What you want to look up, as the search words, in the person's language; the person reads it in \"search the web for …\".") ]
+            [ ("capability", "The capability: web or browser."); ("why", "For web, what you want to look up, as the search words, in the person's language; the person reads it in \"search the web for …\". For browser, the page's origin, such as 127.0.0.1:3000.") ]
             (fun _ -> Lwt.return_error (`Assoc [ ("code", `String "asked_in_a_turn"); ("fix", `String "only an agent's or a question's call asks the person") ]));
         ])

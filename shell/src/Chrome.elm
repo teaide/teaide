@@ -95,6 +95,7 @@ type Shows msg
     | OutlineView
     | ProblemsView
     | HintsView
+    | BrowserView
     | Opening Widget.Ref
 
 
@@ -244,6 +245,9 @@ decoder wiring =
 
                                                 "Hints" ->
                                                     HintsView
+
+                                                "Browser" ->
+                                                    BrowserView
 
                                                 _ ->
                                                     Evidence
@@ -830,6 +834,9 @@ view handlers parts arrangement layout desktop =
 
                 HintsView ->
                     ( [], Widget.Native (hints ()) )
+
+                BrowserView ->
+                    ( [], Widget.Native (Html.text "") )
 
                 Opening _ ->
                     ( [], Widget.Native (Html.text "") )

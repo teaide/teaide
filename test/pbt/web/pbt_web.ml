@@ -70,7 +70,7 @@ let gate =
       Printf.sprintf "remembered %d, %s" (List.length remembered)
         (String.concat " "
            (List.map
-              (function Answer Once -> "once" | Answer Always_here -> "always" | Answer Refused -> "no" | Try (Search _) -> "search" | Try (Fetch _) -> "fetch")
+              (function Answer Once -> "once" | Answer Always_here -> "always" | Answer Refused -> "no" | Try (Search _) -> "search" | Try (Fetch _) -> "fetch" | Try (Browse _) -> "browse")
               steps)))
     (fun (remembered, steps) ->
       let rec walk standing last = function

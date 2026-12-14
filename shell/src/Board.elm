@@ -565,6 +565,15 @@ settle ts body board =
         AgentActed _ ->
             board
 
+        BrowserPinned _ ->
+            board
+
+        BrowserPinResolved _ ->
+            board
+
+        BrowserDriven _ ->
+            board
+
         GoalContexted contexted ->
             goalOf contexted.goal (\g -> { g | context = contexted.items })
 

@@ -65,6 +65,18 @@ let command ~agent (command : Protocol.command) =
   | Plan_write { title; _ } -> "add " ^ quoted title ^ " to this room's plan"
   | Plan_retitle { task; title; _ } -> Printf.sprintf "rename task %d of the plan to %s" task (quoted title)
   | Plan_give { conversation; task; agent = key; _ } -> Printf.sprintf "give task %d of the plan to %s" task (agent (Some conversation) key)
+  | Browser_open { url } -> "open " ^ url ^ " in the shared browser"
+  | Browser_input { input = Input_text { text } } -> "type " ^ quoted text ^ " on the shared browser's page"
+  | Browser_input { input = Input_key { key } } -> "press " ^ key ^ " on the shared browser's page"
+  | Browser_input { input = Input_down _ | Input_up _ | Input_move _ | Input_wheel _ } -> "use the shared browser's page, taking it from the agent"
+  | Browser_go { go = Go_back } -> "go back in the shared browser"
+  | Browser_go { go = Go_forward } -> "go forward in the shared browser"
+  | Browser_go { go = Go_reload } -> "reload the shared browser's page"
+  | Browser_hand_back -> "hand the shared browser back to the agent"
+  | Browser_pin { words; _ } -> "pin " ^ quoted words ^ " on the shared browser's page and send it to this chat"
+  | Browser_resolve { pin } -> Printf.sprintf "resolve pin %d on the shared browser's page" pin
+  | Browser_forget { origin = Some origin } -> "sign the shared browser out of " ^ origin
+  | Browser_forget { origin = None } -> "sign the shared browser out of every site"
   | other ->
       let kind = match Protocol.command_to_json other with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "" in
       Option.fold ~none:("run " ^ kind)

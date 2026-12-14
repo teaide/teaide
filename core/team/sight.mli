@@ -14,6 +14,7 @@ type id =
   | Interjection of Protocol.interjection_id
   | Shot of Protocol.shot_id
   | Attachment of string  (** An attached file, by its name in the attachments folder. *)
+  | Pin of int  (** A pin on the shared browser's page, by its number. *)
 
 (** What the log has shown so far of one chat a guest is held to: what belongs to it and the files it touched. *)
 type held

@@ -2,10 +2,23 @@
     what its place (a project, or General) remembers and what the person allowed in it; every other tool of the
     catalogue answers that it needs asking for. *)
 
-type t = Web  (** Searching the web and reading its pages. *)
+(** Where a page is served from: a host and its port, such as [127.0.0.1:3000]. *)
+module Origin : sig
+  type t
 
-val catalogue : t list
+  val of_string : string -> t option
+  val to_string : t -> string
+end
+
+type t =
+  | Web  (** Searching the web and reading its pages. *)
+  | Browser of Origin.t  (** The shared browser, on pages of one origin, signed in as the person. *)
+
+(** The names a request may ask for. *)
+val offered : string list
+
 val name : t -> string
+val shown : t -> string
 val of_protocol : Protocol.turn_capability -> t
 val to_protocol : t -> Protocol.turn_capability
 
@@ -19,9 +32,10 @@ module Url : sig
 end
 
 (** A tool that needs a capability, its arguments read. *)
-type tool = Search of string  (** A web search for these words. *) | Fetch of Url.t  (** One page read as text. *)
-
-val needs : tool -> t
+type tool =
+  | Search of string  (** A web search for these words. *)
+  | Fetch of Url.t  (** One page read as text. *)
+  | Browse of { origin : Origin.t option; tool : string }  (** A browser tool; [origin] when it opens a page there. *)
 
 (** A call of the model that concerns a capability: asking for one, or using a tool that needs one. *)
 type call = Request of { capability : t; why : string } | Use of tool
@@ -51,7 +65,7 @@ val standing : remembered:t list -> standing
 val answered : standing -> t -> reply -> standing
 
 (** Why a tool does not run now. *)
-type refusal = Not_requested of t | Put_off of t
+type refusal = Not_requested of t | Put_off of t | Not_any_page  (** A browser tool before any origin was allowed. *)
 
 (** A tool the turn may run; holding one is the evidence that it may. *)
 type allowed

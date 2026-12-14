@@ -9,6 +9,7 @@ type id =
   | Interjection of Protocol.interjection_id
   | Shot of Protocol.shot_id
   | Attachment of string
+  | Pin of int
 
 module Touched = struct
   type t = string
@@ -57,7 +58,7 @@ let step held (body : Protocol.body) =
     match action with
     | Action_read { path; _ } -> [ path ]
     | Action_searched _ | Action_ran _ | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_called _
-    | Action_failed _ | Action_web_searched _ | Action_web_read _ ->
+    | Action_failed _ | Action_web_searched _ | Action_web_read _ | Action_browsed _ ->
         []
   in
   let ours session grown = if session = Room.session held.room then (grown, In) else out in
@@ -152,6 +153,9 @@ let step held (body : Protocol.body) =
       match item with Item_diff { diff } -> within [ Diff diff ] held | Item_layer _ | Item_access _ | Item_pull _ -> out)
   | Chat_queued { chat; attachments; _ } ->
       ours chat { held with ids = List.map (fun (attached : Protocol.chat_attachment) -> Attachment attached.file) (Option.value ~default:[] attachments) @ held.ids }
+  | Browser_pinned { pin } -> ours pin.session { held with ids = Pin pin.pin :: Attachment pin.crop :: held.ids }
+  | Browser_pin_resolved { pin; _ } -> within [ Pin pin ] held
+  | Browser_driven _ -> out
   | Chat_placed { session; _ } | Chat_edits_chosen { session; _ } | Chat_moved { session; _ } | Session_marked { session; _ } -> ours session held
   | Room_opened { conversation; _ }
   | Room_joined { conversation; _ }

@@ -138,6 +138,13 @@ import wGameConsole16 from "@carbon/icons/es/game--console/16.js";
 import wImage16 from "@carbon/icons/es/image/16.js";
 import wPaintBrush16 from "@carbon/icons/es/paint-brush/16.js";
 import wServerProxy16 from "@carbon/icons/es/server--proxy/16.js";
+import wCursor116 from "@carbon/icons/es/cursor--1/16.js";
+import wTouch116 from "@carbon/icons/es/touch--1/16.js";
+import wHtml16 from "@carbon/icons/es/html/16.js";
+import wColorPalette16 from "@carbon/icons/es/color-palette/16.js";
+import wCrop16 from "@carbon/icons/es/crop/16.js";
+import wChevronLeft16 from "@carbon/icons/es/chevron--left/16.js";
+import wEarth16 from "@carbon/icons/es/earth/16.js";
 import wCertificateCheck16 from "@carbon/icons/es/certificate--check/16.js";
 
 const icons = {
@@ -280,6 +287,13 @@ const icons = {
   "paint-brush": wPaintBrush16,
   "server--proxy": wServerProxy16,
   "certificate--check": wCertificateCheck16,
+  "cursor--1": wCursor116,
+  "touch--1": wTouch116,
+  "html": wHtml16,
+  "color-palette": wColorPalette16,
+  "crop": wCrop16,
+  "chevron--left": wChevronLeft16,
+  "earth": wEarth16,
 };
 
 const unfilled = ({ fill, ...attrs }) => attrs;

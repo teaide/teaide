@@ -2247,6 +2247,161 @@ retitle : String -> Int -> String -> Task Problem Changed
 give : String -> Int -> String -> Maybe Int -> Task Problem Changed
 ```
 
+### Browse
+
+The project's shared browser, one Chrome the people and the agent of a chat watch and drive together, as the person running the widget: `Browse.look after` waits up to 10 s for a frame newer than `after` (a JPEG data URL, who drives, the others' pointers); `Browse.open url`, `Browse.input (Browse.Down x y)`, `Browse.go Browse.Back` drive it and take it from the agent, `Browse.handBack` gives it back; `Browse.hover x y Browse.Picking` shares the pointer and answers the outline under it; `Browse.pick (Browse.AtPoint x y)` answers the element's selector, HTML, styles, crop and source; `Browse.pin (Browse.Thread conversation) words parts Nothing` sends the last pick to a chat as a pin; `Browse.resolve n`, `Browse.logs`, `Browse.forget (Just origin)`; `Browse.listen GotPins` gives `browser.pinned`, `browser.pin_resolved` and `browser.driven`. It needs `"browse": "acts"` in app.json's rights.modules.
+
+```elm
+module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Outline, Part(..), Pick, Pointer, Problem(..), Request, Site, Target(..), forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, resolve)
+
+{-| A box on the page, in CSS pixels of its 960 × 600 viewport.
+-}
+type alias Box =
+    { x : Float, y : Float, width : Float, height : Float }
+
+{-| An outline drawn over the page with its tag, such as `button "Publish" · 96 × 44`.
+-}
+type alias Outline =
+    { box : Box, tag : String }
+
+{-| Someone else's pointer on the page, by their handle and name.
+-}
+type alias Pointer =
+    { person : String, name : String, x : Float, y : Float, outline : Maybe Outline }
+
+{-| Who drives the page.
+-}
+type Driver
+    = Nobody
+    | AgentDrives String
+    | PersonDrives { person : String, name : String }
+
+{-| One frame of the page; `image` is `Nothing` when nothing newer came.
+-}
+type alias Frame =
+    { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Driver, pointers : List Pointer, console : Int, network : Int }
+
+{-| What a person does on the page.
+-}
+type Input
+    = Down Float Float
+    | Up Float Float
+    | Move Float Float
+    | Wheel Float Float Float Float
+    | Text String
+    | Key String
+
+{-| Back, forward or reload.
+-}
+type Go
+    = Back
+    | Forward
+    | Reload
+
+{-| What the pointer does: points, picks an element, or draws a band.
+-}
+type Aim
+    = Pointing
+    | Picking
+    | Banding Box
+
+{-| What to pick: the element at a point, the elements in a band, or a node a crumb names.
+-}
+type At
+    = AtPoint Float Float
+    | AtRegion Box
+    | AtNode Int
+
+{-| What a pick took: one element, or a region of several.
+-}
+type Target
+    = Element Int
+    | Region Int
+
+{-| An ancestor of a picked element, outermost first, such as `form › header`.
+-}
+type alias Crumb =
+    { node : Int, label : String }
+
+{-| A pick; `crop` is a PNG data URL, `source` the file and line when the page's framework tells.
+-}
+type alias Pick =
+    { target : Target, selector : String, tag : String, box : Box, html : String, styles : String, crop : String, source : Maybe String, path : List Crumb, url : String }
+
+{-| A part of a pick that a pin sends.
+-}
+type Part
+    = SelectorPart
+    | HtmlPart
+    | StylesPart
+    | CropPart
+    | SourcePart
+
+{-| The chat a pin goes to.
+-}
+type Chat
+    = Thread String
+    | Goal String
+
+{-| A console line.
+-}
+type alias Line =
+    { level : String, text : String }
+
+{-| A network request.
+-}
+type alias Request =
+    { verb : String, status : Int, path : String, ms : Int }
+
+{-| A site the browser is signed in to, by its cookies.
+-}
+type alias Site =
+    { origin : String, cookies : Int }
+
+{-| The page's logs.
+-}
+type alias Logged =
+    { console : List Line, network : List Request, sites : List Site }
+
+{-| An event of the journal: `browser.pinned`, `browser.pin_resolved` or `browser.driven`.
+-}
+type alias Happened =
+    { seq : Int, kind : String, payload : Decode.Value }
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NotAllowed
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+look : Int -> Task Problem Frame
+
+open : String -> Task Problem ()
+
+input : Input -> Task Problem ()
+
+go : Go -> Task Problem ()
+
+handBack : Task Problem ()
+
+hover : Float -> Float -> Aim -> Task Problem (Maybe Outline)
+
+pick : At -> Task Problem Pick
+
+pin : Chat -> String -> List Part -> Maybe String -> Task Problem ()
+
+resolve : Int -> Task Problem ()
+
+logs : Task Problem Logged
+
+forget : Maybe String -> Task Problem ()
+
+listen : (List Happened -> msg) -> Sub msg
+```
+
 ### Fetch
 
 The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.

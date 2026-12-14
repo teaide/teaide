@@ -30,6 +30,7 @@ type elsewhere = {
     arguments:Yojson.Safe.t ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
+  browser : by:Protocol.steerer -> Protocol.command -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_say :
     by:Protocol.steerer ->
@@ -179,6 +180,9 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Tool_call { call; integration; tool; arguments } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
+  | Browser_look _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back | Browser_hover _ | Browser_pick _ | Browser_pin _ | Browser_resolve _ | Browser_logs
+  | Browser_forget _ ->
+      elsewhere.browser ~by command ~reply
   | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
   | Chat_say { text; session; delivery; attachments; addressed } ->
       elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~addressed ~reply

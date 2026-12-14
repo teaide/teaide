@@ -21,6 +21,7 @@ type Kind
     | Failed
     | WebSearched
     | WebRead
+    | Browsed
 
 
 {-| A piece of the thread: a turn drawn on its own, or the turns of two or more action lines in a row under their summary.
@@ -74,6 +75,9 @@ phrase kind =
 
         WebRead ->
             { verb = "Read", said = "read", one = "page", many = "pages" }
+
+        Browsed ->
+            { verb = "Browser", said = "took", one = "browser step", many = "browser steps" }
 
 
 fold : (a -> Maybe (List Kind)) -> List a -> List (Piece a)

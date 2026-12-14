@@ -105,6 +105,9 @@ view config drawn =
             if key == "view:threads" then
                 "chat"
 
+            else if key == "view:browser" then
+                "earth"
+
             else if key == "view:explorer" then
                 "code"
 

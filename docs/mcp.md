@@ -8,12 +8,13 @@ This page is the plan. Related: [apps.md](apps.md) (widgets), [harness.md](harne
 
 - **Three-way parity: shell ⊆ widgets ⊆ MCP.**
   - A built-in app has no private API. `shell/apiparity` fails the build when the shell uses a protocol command or event no widget can reach (`baseline`), and when a widget-reachable command has no MCP tool (`baseline-mcp`, empty). Both baselines may only fall.
-  - Widget library modules: Chat, Room, Brought, People, Presence, Queue, Spend, Plan, Phone, Cloud, Desktop, Feed, Bus, Action, Auto and Widget.
-- **Generated tools** (`core/mcp/api`). `Mcp_api.Call` lists the commands the widget library sends, by call; the widget host runs exactly these and MCP lists exactly these, named by the call: `people__invite`, `phone__pair`, `cloud__sign_in`, `brought__bring`, `chat__say` (from `Brought.ask`) and so on, 27 in all (the list is below). Each tool's description is the command's `about` line in `Schema.protocol` and its input schema is the payload's, written out by `Mcp_api.Tool.shape`.
+  - Widget library modules: Chat, Room, Brought, Browse, People, Presence, Queue, Spend, Plan, Phone, Cloud, Desktop, Feed, Bus, Action, Auto and Widget.
+- **Generated tools** (`core/mcp/api`). `Mcp_api.Call` lists the commands the widget library sends, by call; the widget host runs exactly these and MCP lists exactly these, named by the call: `people__invite`, `phone__pair`, `cloud__sign_in`, `brought__bring`, `chat__say` (from `Brought.ask`), the shared browser's `browse__look`, `browse__open`, `browse__input`, `browse__go`, `browse__hand_back`, `browse__hover`, `browse__pick`, `browse__pin`, `browse__resolve`, `browse__logs` and `browse__forget`, and so on, 38 in all (the list is below). Each tool's description is the command's `about` line in `Schema.protocol` and its input schema is the payload's, written out by `Mcp_api.Tool.shape`.
 - **Events.** The `listen` tool reads the log after a cursor, filtered by kinds and conversation, waiting up to 60 s for the first new event. The `teaide://events` resource answers `resources/subscribe` with `notifications/resources/updated`.
 - **Hand-written tools stay.** `Integration.Hub` hosts the rest to models and to MCP alike: commands, design, agents, web, capabilities, layout, machines, machine, lane, room, apps, os, node, work, onboarding, store and the project's integrations. `apps__new_app`, `apps__write` and `apps__check` are an agent's loop for a widget: `apps__check` answers `running`, `loading` or `broken` with the compiler's report as data.
-- **One rights model.** A widget's command and an MCP call pass the same `Team.Admission.command`: the person's role, the one chat a guest is held to (`Team.Asks`), and the veil. A hub tool that changes something still raises the consent card.
-- **Cards in plain words** (`Mcp_api.Said`). A card never shows a call's JSON. A widget's call reads "Ask Asya’s Codex: “…”" or "invite Asya to this chat as Builder for 24 hours". An outside client's hub call reads "<client> over MCP: " and the first clause of the tool's `about`, spoken to the person, with up to three short arguments. Every argument sits behind Details, one `key: value` line each. The card is on the person's page: the system banner over every app, at every width. Their phone inbox and push notifications get its first line. A call from outside belongs to no chat, so its card is the system's (TeaIDE · system) and not a callout in a thread. Every result for a guest passes `Team.Veil.drawn Guest`, and the events a guest reads pass `Team.Sight` first.
+- **The shared browser** (board I). People drive it through the generated `browse__*` tools, as the person. An agent drives it through the hand-written `browser` integration (module `BrowserTools`): `browsertools__open` (needs the Browser capability of the page's origin, `capabilities__request { capability: "browser", why: "127.0.0.1:3000" }`; another origin asks again), `browsertools__read` (the accessibility tree, `- button "Publish" [ref=e12]`), `browsertools__click` and `browsertools__type` (by ref or selector), `browsertools__screenshot` (an image), `browsertools__console`, `browsertools__network`, `browsertools__pins` and `browsertools__resolve` (resolved by the agent). The journal's `browser.pinned`, `browser.pin_resolved` and `browser.driven` come through `listen`.
+- **One rights model.** A widget's command and an MCP call pass the same `Team.Admission.command`: the person's role, the one chat a guest is held to (`Team.Asks`), and the veil. A hub tool that changes something still raises the consent card. Every result for a guest passes `Team.Veil.drawn Guest`, and the events a guest reads pass `Team.Sight` first.
+- **Cards in plain words** (`Mcp_api.Said`). A card never shows a call's JSON. A widget's call reads "Ask Asya’s Codex: “…”" or "invite Asya to this chat as Builder for 24 hours". An outside client's hub call reads "<client> over MCP: " and the first clause of the tool's `about`, spoken to the person, with up to three short arguments. Every argument sits behind Details, one `key: value` line each. The card is on the person's page: the system banner over every app, at every width. Their phone inbox and push notifications get its first line. A call from outside belongs to no chat, so its card is the system's (TeaIDE · system) and not a callout in a thread.
 - **Outside agents.** The core serves MCP over streamable HTTP at `/mcp` on the loopback, as the person whose token comes with it: the owner's launch token, or a member's invite code (held to their chat if the invite was). `teaide mcp` carries a client's stdio there:
   - Claude Code: `claude mcp add teaide -- teaide mcp --project ~/code/sqlgg`
   - Codex, in `~/.codex/config.toml`: `[mcp_servers.teaide]` with `command = "teaide"` and `args = ["mcp", "--project", "/path/to/sqlgg"]`
@@ -27,7 +28,7 @@ This page is the plan. Related: [apps.md](apps.md) (widgets), [harness.md](harne
 
 ## Tools, by area
 
-`tools/list` gives everything a person reaches: the 27 generated tools, `listen`, and the hub's tools (about 270 for an owner with the default integrations). A guest gets the generated tools, `listen`, `agents__*` and `room__*`, held to their chat. Each generated tool is a widget library call with the same rights. Reads run at once. Changes made from a widget ask the person who pressed it on its card. The same changes over MCP run as the person whose token the client holds. Hub tools that change something ask on the person's page.
+`tools/list` gives everything a person reaches: the 38 generated tools, `listen`, and the hub's tools (about 270 for an owner with the default integrations). A guest gets the generated tools, `listen`, `agents__*` and `room__*`, held to their chat. Each generated tool is a widget library call with the same rights. Reads run at once. Changes made from a widget ask the person who pressed it on its card. The same changes over MCP run as the person whose token the client holds. Hub tools that change something ask on the person's page.
 
 Generated from the protocol (`Mcp_api.Call`), by widget library module:
 
@@ -53,6 +54,17 @@ Generated from the protocol (`Mcp_api.Call`), by widget library module:
 | | `brought__pause` | `{"conversation": "c1", "agent": "codex-asya", "state": {"tag": "paused"}}` |
 | | `brought__remove` | `{"conversation": "c1", "agent": "codex-asya"}` |
 | | `brought__answer` | `{"conversation": "c1", "agent": "codex-asya", "ask": 7, "answer": {"tag": "yes"}}` |
+| Shared browser | `browse__look` | `{"after": 0}` (waits for the next frame) |
+| | `browse__open` | `{"url": "http://127.0.0.1:3000"}` |
+| | `browse__input` | `{"input": {"tag": "down", "x": 120, "y": 48}}` |
+| | `browse__go` | `{"go": {"tag": "back"}}` |
+| | `browse__hand_back` | `{}` |
+| | `browse__hover` | `{"x": 120, "y": 48, "aim": {"tag": "picking"}}` |
+| | `browse__pick` | `{"at": {"tag": "point", "x": 120, "y": 48}}` |
+| | `browse__pin` | `{"words": "this button is off by 2px", "parts": [{"tag": "selector"}], "session": {"tag": "thread", "conversation": "c1"}}` |
+| | `browse__resolve` | `{"pin": 3}` |
+| | `browse__logs` | `{}` |
+| | `browse__forget` | `{"origin": "https://github.com"}` |
 | Phone | `phone__pair` | `{}` |
 | | `phone__revoke` | `{"device": "d-2"}` |
 | | `phone__test` | `{"device": "d-2"}` |

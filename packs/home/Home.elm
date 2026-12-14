@@ -292,6 +292,7 @@ desktop context model =
             , view "evidence" "Agent's evidence" Widget.BotIcon (System Evidence)
             , view "board" "Agents board" Widget.ChartIcon (Opens AgentsBoard)
             , view "threads" "Chats" Widget.CommentIcon (System Threads)
+            , view "browser" "Browser" Widget.ViewIcon (System Browser)
             , view "problems" "Problems" Widget.FailureIcon (System Problems)
             , view "outline" "Outline" Widget.ListIcon (System Outline)
             , view "debug" "Run and debug" Widget.DebugIcon (shipped [ "Debugger" ] "IdeDebugger")

@@ -1,4 +1,4 @@
-type kind = Image | Text | Sound | Document
+type kind = Image | Text | Pin | Sound | Document
 
 type error =
   | Unsupported of string
@@ -20,6 +20,7 @@ let known =
     ("text/markdown", ("md", Text));
     ("text/csv", ("csv", Text));
     ("application/json", ("json", Text));
+    ("application/vnd.teaide.pin+json", ("pin", Pin));
     ("audio/webm", ("webm", Sound));
     ("audio/ogg", ("ogg", Sound));
     ("audio/mp4", ("m4a", Sound));
@@ -105,3 +106,14 @@ let explained = function
   | Too_large size -> Printf.sprintf "The file has %d MB; TeaIDE keeps files up to %d MB." (size / 1_048_576) (most / 1_048_576)
   | Unwritable { path; report } -> "TeaIDE could not keep the file in " ^ path ^ ": " ^ report
   | Missing name -> "TeaIDE no longer has " ^ name ^ "."
+
+let told ~name text =
+  match Yojson.Safe.from_string text with
+  | `Assoc fields ->
+      let said key = match List.assoc_opt key fields with Some (`String said) -> Some said | _ -> None in
+      Printf.sprintf "\n\n%s pinned %s on the page%s (%s):\n%s"
+        (Option.value ~default:"The person" (said "by"))
+        (Option.fold ~none:"an element" ~some:(fun element -> element) (said "element"))
+        (Option.fold ~none:"" ~some:(fun page -> " " ^ page) (said "page"))
+        name text
+  | _ | (exception Yojson.Json_error _) -> Printf.sprintf "\n\nThe person attached %s:\n%s" name text

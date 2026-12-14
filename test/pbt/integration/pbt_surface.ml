@@ -149,7 +149,7 @@ let gated =
             | Error _ -> Lwt.return_error (Value.V_string "unreadable")
             | Ok (Request _) -> Lwt.return_ok (Value.V_string "asked")
             | Ok (Use tool) -> (
-                match Capability.reach standing tool with Ok _ -> bound.run () | Error (Not_requested _ | Put_off _) -> Lwt.return_error (Value.V_string "refused")))
+                match Capability.reach standing tool with Ok _ -> bound.run () | Error (Not_requested _ | Put_off _ | Not_any_page) -> Lwt.return_error (Value.V_string "refused")))
           (Integration.Hub.bound hub ~name argument)
       in
       let entry = List.find (fun (entry : Integration.Surface.entry) -> entry.mcp = name) (Integration.Surface.entries surface) in

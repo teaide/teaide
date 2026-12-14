@@ -1,9 +1,33 @@
-type t = Web
+module Origin = struct
+  type t = string
 
-let catalogue = [ Web ]
-let name = function Web -> "web"
-let of_protocol : Protocol.turn_capability -> t = function Capability_web -> Web
-let to_protocol : t -> Protocol.turn_capability = function Web -> Capability_web
+  let of_string text =
+    let text = String.lowercase_ascii (String.trim text) in
+    let rest =
+      Option.value ~default:text
+        (List.find_map
+           (fun scheme -> if String.starts_with ~prefix:scheme text then Some (String.sub text (String.length scheme) (String.length text - String.length scheme)) else None)
+           [ "https://"; "http://" ])
+    in
+    let host = List.hd (String.split_on_char '/' (List.hd (String.split_on_char '?' (List.hd (String.split_on_char '#' rest))))) in
+    match (host, String.exists (fun c -> not (match c with 'a' .. 'z' | '0' .. '9' | '.' | '-' | ':' | '[' | ']' -> true | _ -> false)) host) with
+    | "", _ | _, true -> None
+    | _, false -> Some host
+
+  let to_string t = t
+end
+
+type t = Web | Browser of Origin.t
+
+let offered = [ "web"; "browser" ]
+let name = function Web -> "web" | Browser _ -> "browser"
+let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin
+
+let of_protocol : Protocol.turn_capability -> t = function
+  | Capability_web -> Web
+  | Capability_browser { origin } -> Option.fold ~none:(Browser origin) ~some:(fun origin -> Browser origin) (Origin.of_string origin)
+
+let to_protocol : t -> Protocol.turn_capability = function Web -> Capability_web | Browser origin -> Capability_browser { origin }
 
 module Url = struct
   type t = { text : string; rest : string }
@@ -30,9 +54,7 @@ module Url = struct
     | Some _ | None -> t.rest
 end
 
-type tool = Search of string | Fetch of Url.t
-
-let needs = function Search _ | Fetch _ -> Web
+type tool = Search of string | Fetch of Url.t | Browse of { origin : Origin.t option; tool : string }
 
 type call = Request of { capability : t; why : string } | Use of tool
 type error = Not_a_capability_call | Unknown_capability of string | Missing of string | Not_a_url of string
@@ -47,13 +69,24 @@ let read ~integration ~tool arguments =
   match (integration, tool) with
   | "capabilities", "request" ->
       Result.bind (text "capability") (fun named ->
-          Result.bind
-            (Option.to_result ~none:(Unknown_capability named)
-               (List.find_opt (fun capability -> name capability = String.lowercase_ascii named) catalogue))
-            (fun capability -> Result.map (fun why -> Request { capability; why }) (text "why")))
+          Result.bind (text "why") (fun why ->
+              match String.lowercase_ascii named with
+              | "web" -> Ok (Request { capability = Web; why })
+              | "browser" ->
+                  let origin =
+                    List.find_map Origin.of_string
+                      (Result.fold ~ok:(fun origin -> [ origin ]) ~error:(fun _ -> []) (text "origin")
+                      @ List.filter (fun word -> String.contains word ':' || String.contains word '.') (String.split_on_char ' ' why))
+                  in
+                  Option.to_result ~none:(Missing "origin") (Option.map (fun origin -> Request { capability = Browser origin; why }) origin)
+              | _ -> Error (Unknown_capability named)))
   | "web", "search" -> Result.map (fun query -> Use (Search query)) (text "query")
   | "web", "fetch" ->
       Result.bind (text "url") (fun url -> Option.to_result ~none:(Not_a_url url) (Option.map (fun url -> Use (Fetch url)) (Url.of_string url)))
+  | "browser", "open" ->
+      Result.bind (text "url") (fun url ->
+          Option.to_result ~none:(Not_a_url url) (Option.map (fun origin -> Use (Browse { origin = Some origin; tool })) (Origin.of_string url)))
+  | "browser", ("read" | "click" | "type" | "screenshot" | "console" | "network") -> Ok (Use (Browse { origin = None; tool }))
   | _ -> Error Not_a_capability_call
 
 type reply = Once | Always_here | Refused
@@ -73,7 +106,7 @@ type standing = { remembered : t list; answers : (t * reply) list }
 let standing ~remembered = { remembered; answers = [] }
 let answered standing capability reply = { standing with answers = (capability, reply) :: List.remove_assoc capability standing.answers }
 
-type refusal = Not_requested of t | Put_off of t
+type refusal = Not_requested of t | Put_off of t | Not_any_page
 type allowed = Allowed of tool
 type asking = Granted_already | Refused_already | Ask
 
@@ -84,11 +117,20 @@ let requested standing capability =
   | false, None -> Ask
 
 let reach standing tool =
-  let capability = needs tool in
-  match requested standing capability with
-  | Granted_already -> Ok (Allowed tool)
-  | Refused_already -> Error (Put_off capability)
-  | Ask -> Error (Not_requested capability)
+  let needed capability =
+    match requested standing capability with
+    | Granted_already -> Ok (Allowed tool)
+    | Refused_already -> Error (Put_off capability)
+    | Ask -> Error (Not_requested capability)
+  in
+  match tool with
+  | Search _ | Fetch _ -> needed Web
+  | Browse { origin = Some origin; _ } -> needed (Browser origin)
+  | Browse { origin = None; _ } ->
+      Option.fold ~none:(Error (Not_any_page)) ~some:(fun _ -> Ok (Allowed tool))
+        (List.find_opt
+           (function Browser _, (Once | Always_here) -> true | Browser _, Refused | Web, _ -> false)
+           (List.map (fun capability -> (capability, Once)) standing.remembered @ standing.answers))
 
 let allowed (Allowed tool) = tool
 
@@ -97,6 +139,12 @@ let explained = function
       "this turn cannot reach the web yet: call Capabilities.request { capability = \"web\", why = <what you want to look up> } and the \
        person will answer; once they allow it, Web.search and Web.fetch work in this same turn"
   | Put_off Web -> "the person did not allow the web now: answer from what you already know, and say plainly that you did not check the web"
+  | Not_requested (Browser origin) ->
+      "this turn cannot use the browser on " ^ origin ^ " yet: call Capabilities.request { capability = \"browser\", why = \"" ^ origin
+      ^ "\" } and the person will answer; once they allow it, BrowserTools.open and the other browser tools work in this same turn"
+  | Put_off (Browser origin) -> "the person did not allow the browser on " ^ origin ^ " now: answer without it, and say plainly that you did not look"
+  | Not_any_page ->
+      "this turn has no page to act on: call Capabilities.request { capability = \"browser\", why = <the page's origin, such as \"127.0.0.1:3000\"> }, then BrowserTools.open { url = ... }"
 
 module Remembered = struct
   type error = Unwritable of { path : string; report : string }
@@ -115,7 +163,11 @@ module Remembered = struct
                 Some
                   ( place,
                     List.filter_map
-                      (function `String named -> List.find_opt (fun capability -> name capability = named) catalogue | _ -> None)
+                      (function
+                        | `String "web" -> Some Web
+                        | `String named when String.starts_with ~prefix:"browser:" named ->
+                            Option.map (fun origin -> Browser origin) (Origin.of_string (String.sub named 8 (String.length named - 8)))
+                        | _ -> None)
                       named )
             | _ -> None
             | exception Type_error _ -> None)
@@ -133,7 +185,7 @@ module Remembered = struct
             `List
               (List.map
                  (fun (place, kept) ->
-                   `Assoc [ ("place", `String place); ("capabilities", `List (List.map (fun capability -> `String (name capability)) kept)) ])
+                   `Assoc [ ("place", `String place); ("capabilities", `List (List.map (function Web -> `String "web" | Browser origin -> `String ("browser:" ^ origin)) kept)) ])
                  places) );
         ]
     in

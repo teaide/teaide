@@ -162,6 +162,13 @@ end = struct
       "paint-brush";
       "server--proxy";
       "certificate--check";
+      "cursor--1";
+      "touch--1";
+      "html";
+      "color-palette";
+      "crop";
+      "chevron--left";
+      "earth";
     ]
 
   let of_json json = Option.bind (Js.Json.decodeString json) (fun name -> List.find_opt (String.equal name) known)

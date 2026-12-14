@@ -32,6 +32,17 @@ let all =
       ("plan.write", "plan.write", Changes);
       ("plan.retitle", "plan.retitle", Changes);
       ("plan.give", "plan.give", Changes);
+      ("browse.look", "browser.look", Reads);
+      ("browse.open", "browser.open", Changes);
+      ("browse.input", "browser.input", Changes);
+      ("browse.go", "browser.go", Changes);
+      ("browse.hand_back", "browser.hand_back", Changes);
+      ("browse.hover", "browser.hover", Shows);
+      ("browse.pick", "browser.pick", Reads);
+      ("browse.pin", "browser.pin", Changes);
+      ("browse.resolve", "browser.resolve", Changes);
+      ("browse.logs", "browser.logs", Reads);
+      ("browse.forget", "browser.forget", Changes);
     ]
 
 let of_call call = List.find_opt (fun known -> known.call = call) all

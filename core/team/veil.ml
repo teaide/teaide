@@ -157,6 +157,7 @@ let check t events (scope : Invite.Scope.t) =
       | Action_read { path; _ } -> "Read " ^ path
       | Action_web_read { url; _ } -> "Read " ^ hidden t url
       | Action_searched { pattern; _ } -> "Searched for " ^ hidden t pattern
+      | Action_browsed { step; _ } -> hidden t step
       | Action_web_searched { query; _ } -> "Searched the web for " ^ hidden t query
       | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_failed _ -> "a step"
     in
@@ -186,9 +187,19 @@ let drawn t reader json =
   match reader with
   | Owner -> json
   | Guest ->
+      let picture text =
+        List.find_map
+          (fun prefix ->
+            match String.starts_with ~prefix text with
+            | true ->
+                let body = String.sub text (String.length prefix) (String.length text - String.length prefix) in
+                if String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '+' | '/' | '=' -> true | _ -> false) body then Some text else None
+            | false -> None)
+          [ "data:image/png;base64,"; "data:image/jpeg;base64,"; "data:image/webp;base64," ]
+      in
       let rec mapped (json : Yojson.Safe.t) : Yojson.Safe.t =
         match json with
-        | `String text -> `String (hidden t text)
+        | `String text -> `String (Option.value ~default:(hidden t text) (picture text))
         | `Assoc fields -> `Assoc (List.map (fun (key, value) -> (key, mapped value)) fields)
         | `List items -> `List (List.map mapped items)
         | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> json

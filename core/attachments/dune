@@ -1,4 +1,4 @@
 (library
  (name attachments)
  (public_name teaide.attachments)
- (libraries protocol chat base64 digestif.c unix))
+ (libraries protocol chat base64 digestif.c unix yojson))
