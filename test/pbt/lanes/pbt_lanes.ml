@@ -89,6 +89,21 @@ let () =
                      let bounded = List.for_all (fun lease -> lease <= last next) (leases next) in
                      (next, holds && grew && bounded && last next >= last plan))
                (Lanes.Tasks.empty, true) steps));
+      Test.make ~name:"a room's call is read from what an agent writes, optional fields left out or null alike" ~count:(Pbt.count 300)
+        Gen.(tup5 (int_range 0 9) Pbt.utf8 (option (int_range 0 9)) (option (list_size (int_range 0 3) Pbt.utf8)) (oneof_list [ `Null; `Absent ]))
+        (fun (task, agent, lease, holds, none) ->
+          let field key json = Option.fold ~none:(match none with `Null -> [ (key, `Null) ] | `Absent -> []) ~some:(fun value -> [ (key, json value) ]) in
+          let read tool fields = Integration.Offer.read Lanes.Room_call.offers ~tool (`Assoc fields) in
+          let number n = `Int n and words texts = `List (List.map (fun text -> `String text) texts) in
+          read "claim" ((("task", `Int task) :: field "holds" words holds) @ field "lease" number lease) = Ok (Claim { thread = None; task; holds; lease })
+          && read "give" ([ ("task", `Int task); ("agent", `String agent) ] @ field "lease" number lease) = Ok (Give { thread = None; task; agent; lease })
+          && read "say" [ ("thread", `String agent); ("to", `String agent); ("text", `String agent) ] = Ok (Say { thread = Some agent; receiver = agent; text = agent })
+          && List.for_all
+               (fun role ->
+                 let word = Yojson.Safe.Util.member "tag" (Protocol.room_role_to_json role) in
+                 read "roles" [ ("agent", `String agent); ("roles", `List [ word ]) ] = Ok (Roles { thread = None; agent; roles = [ Lanes.Room_call.role role ] })
+                 && Lanes.Room_call.as_room (Lanes.Room_call.role role) = role)
+               [ Protocol.Room_builder; Room_answerer; Room_reviewer; Room_tester ]);
       Test.make ~name:"a stale lease is always refused, whoever acts on it" ~count
         ~print:(fun (steps, agent) -> print_steps steps ^ " then " ^ agent)
         Gen.(pair steps (oneof_list agents))

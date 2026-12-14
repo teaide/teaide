@@ -1,4 +1,7 @@
 (library
  (name rooms)
  (public_name teaide.rooms)
- (libraries protocol lanes agents model native_session log sessions integration lwt lwt.unix unix yojson))
+ (libraries protocol derived lanes agents model native_session log sessions integration jsonkit lwt lwt.unix unix yojson)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) rooms))))

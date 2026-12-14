@@ -1,4 +1,7 @@
 (library
  (name lanes)
  (public_name teaide.lanes)
- (libraries protocol lwt lwt.unix unix))
+ (libraries protocol derived integration jsonkit yojson lwt lwt.unix unix)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) lane_call room_call))))

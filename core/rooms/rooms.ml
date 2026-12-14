@@ -20,6 +20,11 @@ type t = {
   sight : Protocol.steerer -> Lanes.Catchup.sight;  (** Which chats a person may read. *)
 }
 
+(** Who calls a hosted tool, as the core adds it. *)
+type calling = { caller : Protocol.steerer } [@@deriving of_json]
+
+(** A problem as the wire tells it. *)
+type refusal = { problem : Derived.Foreign.t } [@@deriving to_json]
 type heard = Not_a_room | Taken of (unit, Protocol.problem) result Lwt.t
 
 let hops_allowed = 6
@@ -250,7 +255,17 @@ and turn t conversation key message =
                 thinks;
                 briefing;
                 text = message.text;
-                room = (fun ~tool arguments -> Lwt.map (Result.map_error explained) (called t conversation (Party_agent { agent = key }) ~hops:message.hops ~tool arguments));
+                room =
+                  (fun ~tool arguments ->
+                    Lwt.return
+                      (match Integration.Offer.read Lanes.Room_call.offers ~tool arguments with
+                      | Error (`Offer (Unoffered _)) -> Error (explained Room_owner_only)
+                      | Error (`Offer (Malformed why)) -> Error ("malformed_arguments: " ^ why)
+                      | Ok call ->
+                          Result.fold
+                            ~ok:(fun answer -> Ok (Lanes.Room_call.answer_to_json answer :> Yojson.Safe.t))
+                            ~error:(fun problem -> Error (explained problem))
+                            (called t conversation (Party_agent { agent = key }) ~hops:message.hops call)));
                 stepped = (fun step -> append t (Room_stepped { conversation; agent = key; step }));
                 acted = (fun action -> append t (Room_acted { conversation; agent = key; action }));
                 chat = keyed conversation ^ "/" ^ key;
@@ -385,86 +400,70 @@ and checkpoint t conversation ~repo ~lane ~key ~summary ~(for_ : Protocol.steere
                            ~commit:head ~git;
                          Lwt.return_ok ()))))
 
-and called t conversation (party : Protocol.room_party) ~hops ~tool arguments : (Yojson.Safe.t, Protocol.problem) result Lwt.t =
-  let member key = Yojson.Safe.Util.member key arguments in
-  let text key = match member key with `String text -> Some text | _ -> None in
-  let number key = match member key with `Int n -> Some n | `Float f -> Some (Float.to_int f) | `String text -> int_of_string_opt text | _ -> None in
-  let listed key = match member key with `List items -> List.filter_map (function `String text -> Some text | _ -> None) items | _ -> [] in
-  let lease key = Option.bind (number key) Lanes.Lease.of_int in
-  let lease_json (lease : Lanes.Lease.t) = `Int (lease :> int) in
+and called t conversation (party : Protocol.room_party) ~hops (call : Lanes.Room_call.t) : (Lanes.Room_call.answer, Protocol.problem) result =
   match found t conversation with
-  | None -> Lwt.return_error (Protocol.Room_not_found { conversation })
+  | None -> Error (Protocol.Room_not_found { conversation })
   | Some room -> (
+      let known name = Option.to_result ~none:(Protocol.Room_agent_unknown { agent = name }) (named room name) in
       let builder name k =
-        match named room name with
-        | None -> Error (Protocol.Room_agent_unknown { agent = name })
-        | Some agent when List.mem Protocol.Room_builder (effective agent) -> k agent
-        | Some agent -> Error (Room_not_a_builder { agent = agent.name })
+        Result.bind (known name) (fun (agent : Protocol.room_agent) ->
+            match List.mem Protocol.Room_builder (effective agent) with true -> k agent | false -> Error (Protocol.Room_not_a_builder { agent = agent.name }))
       in
-      let task = Option.value ~default:0 (number "task") in
-      Lwt.return
-      @@
-      match (tool, party) with
-      | "say", Party_agent { agent = from } -> (
-          match named room (Option.value ~default:"" (text "to")) with
-          | None -> Error (Protocol.Room_agent_unknown { agent = Option.value ~default:"" (text "to") })
-          | Some _ when hops >= hops_allowed -> Error (Room_hops_spent { hops })
-          | Some receiver ->
-              let words = Option.value ~default:"" (text "text") in
-              append t (Room_said { conversation; from; addressed = receiver.key; text = words; hops = hops + 1 });
-              enqueue t conversation receiver.key { answering = party; text = words; hops = hops + 1 };
-              Ok (`Assoc [ ("delivered", `String receiver.name) ]))
-      | "plan", _ ->
+      let planned change = Result.map_error refused change in
+      let leased lease = Option.bind lease Lanes.Lease.of_int in
+      let number (lease : Lanes.Lease.t) = (lease :> int) in
+      match (call, party) with
+      | Say { receiver; text; _ }, Party_agent { agent = from } ->
+          Result.bind (known receiver) (fun receiver ->
+              match hops >= hops_allowed with
+              | true -> Error (Protocol.Room_hops_spent { hops })
+              | false ->
+                  append t (Room_said { conversation; from; addressed = receiver.key; text; hops = hops + 1 });
+                  enqueue t conversation receiver.key { answering = party; text; hops = hops + 1 };
+                  Ok (Lanes.Room_call.Delivered { delivered = receiver.name }))
+      | Plan { title; _ }, _ ->
           Result.map
-            (fun (_, number) ->
-              append t (Room_task_written { conversation; title = Option.value ~default:"" (text "title"); by = party });
-              `Assoc [ ("task", `Int number) ])
-            (Result.map_error refused (Lanes.Tasks.written ~title:(Option.value ~default:"" (text "title")) room.plan))
-      | "retitle", _ ->
-          let title = Option.value ~default:"" (text "title") in
+            (fun (_, task) ->
+              append t (Room_task_written { conversation; title; by = party });
+              Lanes.Room_call.Tasked { task; lease = None })
+            (planned (Lanes.Tasks.written ~title room.plan))
+      | Retitle { task; title; _ }, _ ->
           Result.map
             (fun _ ->
               append t (Room_task_titled { conversation; task; title });
-              `Assoc [ ("task", `Int task) ])
-            (Result.map_error refused (Lanes.Tasks.retitled task ~title room.plan))
-      | "claim", Party_agent { agent } ->
+              Lanes.Room_call.Tasked { task; lease = None })
+            (planned (Lanes.Tasks.retitled task ~title room.plan))
+      | Claim { task; holds; lease; _ }, Party_agent { agent } ->
           builder agent (fun _ ->
-              let holds = listed "holds" and seen = lease "lease" in
+              let holds = Option.value ~default:[] holds and seen = leased lease in
               Result.map
                 (fun (_, granted) ->
-                  append t (Room_claimed { conversation; task; agent; holds; by = party; seen = Option.map (fun (lease : Lanes.Lease.t) -> (lease :> int)) seen });
-                  `Assoc [ ("task", `Int task); ("lease", lease_json granted) ])
-                (Result.map_error refused (Lanes.Tasks.claimed task ~agent ~holds ~seen room.plan)))
-      | "give", Party_person _ ->
-          builder (Option.value ~default:"" (text "agent")) (fun (agent : Protocol.room_agent) ->
-              let seen = lease "lease" in
+                  append t (Room_claimed { conversation; task; agent; holds; by = party; seen = Option.map number seen });
+                  Lanes.Room_call.Tasked { task; lease = Some (number granted) })
+                (planned (Lanes.Tasks.claimed task ~agent ~holds ~seen room.plan)))
+      | Give { task; agent; lease; _ }, Party_person _ ->
+          builder agent (fun (agent : Protocol.room_agent) ->
+              let seen = leased lease in
               Result.map
                 (fun (_, (moved : Lanes.Tasks.moved)) ->
-                  append t
-                    (Room_claimed { conversation; task; agent = agent.key; holds = []; by = party; seen = Option.map (fun (lease : Lanes.Lease.t) -> (lease :> int)) seen });
-                  `Assoc [ ("task", `Int task); ("lease", lease_json moved.lease) ])
-                (Result.map_error refused (Lanes.Tasks.given task ~agent:agent.key ~seen room.plan)))
-      | "roles", Party_person { by } -> (
-          match named room (Option.value ~default:"" (text "agent")) with
-          | None -> Error (Protocol.Room_agent_unknown { agent = Option.value ~default:"" (text "agent") })
-          | Some agent when agent.owner.person <> by.person -> Error (Room_roles_not_yours { agent = agent.name; owner = agent.owner.name })
-          | Some agent ->
-              let roles = List.filter_map (fun role -> Result.to_option (Protocol.room_role_parsed (`Assoc [ ("tag", `String role) ]))) (listed "roles") in
-              append t (Room_roles { conversation; agent = agent.key; roles });
-              Ok (`Assoc [ ("roles", `List (List.map (fun role -> Yojson.Safe.Util.member "tag" (Protocol.room_role_to_json role)) roles)) ]))
-      | "narrow", Party_person { by } -> (
-          match named room (Option.value ~default:"" (text "agent")) with
-          | None -> Error (Protocol.Room_agent_unknown { agent = Option.value ~default:"" (text "agent") })
-          | Some _ when room.owner.person <> by.person -> Error Room_owner_only
-          | Some agent ->
-              let allowed =
-                match member "allowed" with
-                | `List _ -> Some (List.filter_map (fun role -> Result.to_option (Protocol.room_role_parsed (`Assoc [ ("tag", `String role) ]))) (listed "allowed"))
-                | _ -> None
-              in
-              append t (Room_narrowed { conversation; agent = agent.key; allowed });
-              Ok (`Assoc [ ("agent", `String agent.key) ]))
-      | "read", _ ->
+                  append t (Room_claimed { conversation; task; agent = agent.key; holds = []; by = party; seen = Option.map number seen });
+                  Lanes.Room_call.Tasked { task; lease = Some (number moved.lease) })
+                (planned (Lanes.Tasks.given task ~agent:agent.key ~seen room.plan)))
+      | Roles { agent; roles; _ }, Party_person { by } ->
+          Result.bind (known agent) (fun agent ->
+              match agent.owner.person = by.person with
+              | false -> Error (Protocol.Room_roles_not_yours { agent = agent.name; owner = agent.owner.name })
+              | true ->
+                  append t (Room_roles { conversation; agent = agent.key; roles = List.map Lanes.Room_call.as_room roles });
+                  Ok (Lanes.Room_call.Cast { roles }))
+      | Narrow { agent; allowed; _ }, Party_person { by } ->
+          Result.bind (known agent) (fun agent ->
+              match room.owner.person = by.person with
+              | false -> Error Protocol.Room_owner_only
+              | true ->
+                  append t (Room_narrowed { conversation; agent = agent.key; allowed = Option.map (List.map Lanes.Room_call.as_room) allowed });
+                  Ok (Lanes.Room_call.Narrowed { agent = agent.key }))
+      | Read { from; count; _ }, _ ->
           let sight =
             match party with
             | Party_person { by } -> t.sight by
@@ -472,99 +471,48 @@ and called t conversation (party : Protocol.room_party) ~hops ~tool arguments : 
           in
           let seen = Lanes.Catchup.visible sight (said t conversation room) in
           let total = List.length seen in
-          let count = max 1 (min 50 (Option.value ~default:20 (number "count"))) in
-          let from = max 1 (Option.value ~default:(total - count + 1) (number "from")) in
+          let count = max 1 (min 50 (Option.value ~default:20 count)) in
+          let from = max 1 (Option.value ~default:(total - count + 1) from) in
           Ok
-            (`Assoc
-              [
-                ("total", `Int total);
-                ( "messages",
-                  `List
-                    (List.mapi
-                       (fun at message -> `Assoc [ ("number", `Int (from + at)); ("line", `String (Lanes.Catchup.line message)) ])
-                       (List.filteri (fun at _ -> at + 1 >= from && at + 1 < from + count) seen)) );
-              ])
-      | ("say" | "claim"), Party_person _ | ("give" | "roles" | "narrow"), Party_agent _ | _, (Party_person _ | Party_agent _) ->
-          Error (Protocol.Room_owner_only))
+            (Lanes.Room_call.Lines
+               {
+                 total;
+                 messages =
+                   List.mapi
+                     (fun at message : Lanes.Room_call.line -> { number = from + at; line = Lanes.Catchup.line message })
+                     (List.filteri (fun at _ -> at + 1 >= from && at + 1 < from + count) seen);
+               })
+      | (Say _ | Claim _), Party_person _ | (Give _ | Roles _ | Narrow _), Party_agent _ -> Error Protocol.Room_owner_only)
 
 type change = Write of string | Retitle of { task : int; title : string } | Give of { task : int; agent : string; lease : int option }
 
 let changed t conversation ~by change =
-  let tool, arguments =
+  let call : Lanes.Room_call.t =
     match change with
-    | Write title -> ("plan", [ ("title", `String title) ])
-    | Retitle { task; title } -> ("retitle", [ ("task", `Int task); ("title", `String title) ])
-    | Give { task; agent; lease } -> ("give", [ ("task", `Int task); ("agent", `String agent) ] @ Option.fold ~none:[] ~some:(fun lease -> [ ("lease", `Int lease) ]) lease)
+    | Write title -> Plan { thread = None; title }
+    | Retitle { task; title } -> Retitle { thread = None; task; title }
+    | Give { task; agent; lease } -> Give { thread = None; task; agent; lease }
   in
-  Lwt.map
-    (Result.map (fun answer -> Yojson.Safe.Util.(Option.value ~default:0 (to_int_option (member "task" answer)), to_int_option (member "lease" answer))))
-    (called t conversation (Party_person { by }) ~hops:0 ~tool (`Assoc arguments))
+  Lwt.return
+    (Result.map
+       (function Lanes.Room_call.Tasked { task; lease } -> (task, lease) | Delivered _ | Cast _ | Narrowed _ | Lines _ -> (0, None))
+       (called t conversation (Party_person { by }) ~hops:0 call))
 
 let host t hub =
-  let schema properties required =
-    `Assoc
-      [
-        ("type", `String "object");
-        ("properties", `Assoc (List.map (fun (key, kind, about) -> (key, `Assoc ([ ("type", `String kind); ("description", `String about) ] @ match kind with "array" -> [ ("items", `Assoc [ ("type", `String "string") ]) ] | _ -> []))) properties));
-        ("required", `List (List.map (fun key -> `String key) required));
-      ]
+  let refused problem = Error (refusal_to_json { problem = Foreign (Yojson.Safe.to_basic (Protocol.problem_to_json problem)) } :> Yojson.Safe.t) in
+  let serve call ~given =
+    Lwt.return
+      (match (Lanes.Room_call.thread call, Derived.read calling_of_json given) with
+      | Some thread, Ok { caller } ->
+          Result.fold
+            ~ok:(fun answer -> Ok (Lanes.Room_call.answer_to_json answer :> Yojson.Safe.t))
+            ~error:refused
+            (called t (Conversation_id thread) (Party_person { by = caller }) ~hops:0 call)
+      | None, _ | _, Error (`Derived _) -> refused Protocol.Room_owner_only)
   in
-  let thread = ("thread", "string", "The chat of the room; a room agent leaves it out, its own room is meant.") in
-  let tool name about (access : Integration.Client.access) properties required : Integration.Hub.served =
-    {
-      tool = { name; about; access; schema = schema (thread :: properties) required; answer = None };
-      serve =
-        (fun arguments ->
-          let caller = Result.to_option (Protocol.steerer_parsed (Yojson.Safe.Util.member "caller" arguments)) in
-          match (Yojson.Safe.Util.member "thread" arguments, caller) with
-          | `String thread, Some by ->
-              Lwt.map
-                (Result.map_error (fun problem -> `Assoc [ ("problem", Protocol.problem_to_json problem) ]))
-                (called t (Conversation_id thread) (Party_person { by }) ~hops:0 ~tool:name arguments)
-          | _ -> Lwt.return_error (`Assoc [ ("problem", Protocol.problem_to_json Room_owner_only) ]));
-    }
-  in
-  let file name about (access : Integration.Client.access) properties : Integration.Hub.served =
-    {
-      tool = { name; about; access; schema = schema properties (List.map (fun (key, _, _) -> key) properties); answer = None };
-      serve = (fun _ -> Lwt.return_error (`String ("lane." ^ name ^ " works only in a room agent's turn, inside its lane")));
-    }
-  in
-  Result.bind
-    (Integration.Hub.host hub ~name:"lane" ~title:"Lane" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 3600.)
-       [
-         file "read" "Read a file of your lane." Reads [ ("path", "string", "The file, relative to the lane.") ];
-         file "write" "Write a file of your lane, its whole text." Changes [ ("path", "string", "The file, relative to the lane."); ("content", "string", "Its whole text.") ];
-         file "edit" "Replace one exact piece of a file of your lane." Changes
-           [ ("path", "string", "The file, relative to the lane."); ("old", "string", "The text there now, exactly once."); ("new", "string", "What replaces it.") ];
-         file "run" "Run a command in your lane, such as its tests; the room's owner may be asked first." Changes
-           [ ("command", "string", "The shell command, run in the lane's folder.") ];
-       ])
-  @@ fun () ->
-  Integration.Hub.host hub ~name:"room" ~title:"Room" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 3600.)
-    [
-      tool "say" "Speak to another agent of this room; it answers in a turn of its own." Changes
-        [ ("to", "string", "The agent's name."); ("text", "string", "What to say.") ]
-        [ "to"; "text" ];
-      tool "read" "Read earlier messages of this chat, those your owner may see: numbered, the last 20 unless you say from where."
-        Reads
-        [ ("from", "integer", "The first message's number, from 1."); ("count", "integer", "How many, at most 50.") ]
-        [];
-      tool "plan" "Write a task into the room's plan." Changes [ ("title", "string", "The task in a few words.") ] [ "title" ];
-      tool "retitle" "Retitle a task of the plan." Changes [ ("task", "integer", "The task's number."); ("title", "string", "Its new title.") ] [ "task"; "title" ];
-      tool "claim" "Take an open task, or set what you hold of yours, by the lease you hold it by." Changes
-        [ ("task", "integer", "The task's number."); ("holds", "array", "The files or top-level definitions it holds."); ("lease", "integer", "The lease you saw.") ]
-        [ "task" ];
-      tool "give" "Give a task to an agent: an open one, or a held one by the lease seen." Changes
-        [ ("task", "integer", "The task's number."); ("agent", "string", "The agent's name or key."); ("lease", "integer", "The lease seen, for a held task.") ]
-        [ "task"; "agent" ];
-      tool "roles" "Set the roles of an agent you own: builder, answerer, reviewer, tester." Changes
-        [ ("agent", "string", "The agent."); ("roles", "array", "Its roles.") ]
-        [ "agent"; "roles" ];
-      tool "narrow" "Narrow an agent's roles in your room to these, or leave it every role its owner gives." Changes
-        [ ("agent", "string", "The agent."); ("allowed", "array", "The roles it may have here.") ]
-        [ "agent" ];
-    ]
+  let hourly () = Lwt_unix.sleep 3600. in
+  Result.bind (Integration.Hub.host hub ~name:"lane" ~title:"Lane" ~category:"TeaIDE" ~changed:hourly Lanes.Lane_call.hosted) (fun () ->
+      Integration.Hub.host hub ~name:"room" ~title:"Room" ~category:"TeaIDE" ~changed:hourly (List.map (Integration.Offer.served serve) Lanes.Room_call.offers))
 
 let opened t conversation (chat : chat) =
   match found t conversation with

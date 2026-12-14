@@ -4015,33 +4015,32 @@ let lane t (lane : lane) =
           | Call { name; argument } -> (
               match Integration.Hub.bound t.hub ~name argument with
               | Some { integration = "lane"; tool = file_tool; arguments; _ } -> (
-                  let text field = match Yojson.Safe.Util.member field arguments with `String text -> text | _ -> "" in
-                  let inside act =
-                    match Brought.Placement.resolved ~lanes:[ (lane.chat, lane.folder) ] ~agent:lane.chat (text "path") with
+                  let refused why = Lwt.return (performed (Error (Device.refused ~name why)) state) in
+                  let inside path act =
+                    match Brought.Placement.resolved ~lanes:[ (lane.chat, lane.folder) ] ~agent:lane.chat path with
                     | Ok placed -> local inner (act placed.path) sources state
-                    | Error refusal -> Lwt.return (performed (Error (Device.refused ~name (Brought.Placement.explained refusal))) state)
+                    | Error refusal -> refused (Brought.Placement.explained refusal)
                   in
-                  match (file_tool, lane.thinks, Team.Veil.Hidden.of_path (text "path")) with
-                  | "read", Afar _, Some hidden ->
-                      Lwt.return
-                        (performed (Error (Device.refused ~name (Team.Veil.Hidden.path hidden ^ " holds secrets, so it stays hidden from guests and their agents"))) state)
-                  | _ ->
-                  match file_tool with
-                  | "read" -> inside (fun path -> Value.Read path)
-                  | "write" -> inside (fun path -> Value.Write { path; content = text "content" })
-                  | "edit" -> inside (fun path -> Value.Edit { path; old = text "old"; new_ = text "new" })
-                  | "run" -> (
+                  match Integration.Offer.read Lanes.Lane_call.offers ~tool:file_tool arguments with
+                  | Error (`Offer (Unoffered tool)) -> refused ("lanes have no tool " ^ tool)
+                  | Error (`Offer (Malformed why)) -> refused ("malformed_arguments: " ^ why)
+                  | Ok (Read { path }) -> (
+                      match (lane.thinks, Team.Veil.Hidden.of_path path) with
+                      | Afar _, Some hidden -> refused (Team.Veil.Hidden.path hidden ^ " holds secrets, so it stays hidden from guests and their agents")
+                      | (Afar _ | Here _), _ -> inside path (fun path -> Value.Read path))
+                  | Ok (Write { path; content }) -> inside path (fun path -> Value.Write { path; content })
+                  | Ok (Edit { path; old; fresh }) -> inside path (fun path -> Value.Edit { path; old; new_ = fresh })
+                  | Ok (Run { command }) -> (
                       let* allowed =
                         match lane.thinks with
-                        | Afar afar -> afar.runs (text "command")
+                        | Afar afar -> afar.runs command
                         | Here _ ->
                             Consent.ask t.log ~session:t.session For_teaide
-                              (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String (text "command")); ("lane", `String (Filename.basename lane.folder)) ] }))
+                              (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String command); ("lane", `String (Filename.basename lane.folder)) ] }))
                       in
                       match allowed with
-                      | Agrees -> networked (text "command") sources state
-                      | Declines -> Lwt.return (performed (Error (Device.refused ~name "declined: this command was not let run")) state))
-                  | other -> Lwt.return (performed (Error (Device.refused ~name ("lanes have no tool " ^ other))) state))
+                      | Agrees -> networked command sources state
+                      | Declines -> refused "declined: this command was not let run"))
               | Some { integration = "terminal"; tool = "start_process"; arguments; _ } -> serving arguments state
               | Some { integration = "terminal"; tool = "stop_process"; arguments; run; _ } -> stopping name arguments run state
               | Some { integration = "room"; tool; arguments; _ } ->
