@@ -143,7 +143,7 @@ type Shows msg
     | Opens Ref
 
 
-{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, the Ask threads, the active editor's outline, the problems the language servers found in the open files, the hints: the desktop's keys and the ways to open something (an empty editor's watermark; a file opened from it takes its tile over), and the diff: the review the person picked, else the newest change waiting, with Accept and Ask for changes (a canvas's review mode).
+{-| A view only the shell draws, because it is trusted or native: the evidence for the review in the active tab (what the agent claims, what was checked, what the person decided), the agents board, the Ask threads, the active editor's outline, the problems the language servers found in the open files, the hints: the desktop's keys and the ways to open something (an empty editor's watermark; a file opened from it takes its tile over), and the diff: the review the person picked, else the newest change waiting, with Accept and Ask for changes (a canvas's review mode); and the project's shared browser.
 -}
 type System
     = Evidence
@@ -153,6 +153,7 @@ type System
     | Problems
     | Hints
     | Diff
+    | Browser
 
 
 {-| A named arrangement of the views.

@@ -1,4 +1,4 @@
-module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
+module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -2040,6 +2040,59 @@ markOf chosen row =
             Maybe.withDefault Ui.Chat.Plain (Maybe.map named row.lastModel)
 
 
+browsed : Model -> Maybe { session : SessionRef, steps : List String, stop : Maybe Event }
+browsed model =
+    case model.pane of
+        Showing shown ->
+            Maybe.andThen
+                (\thread ->
+                    case
+                        List.filterMap
+                            (\entry ->
+                                case entry of
+                                    ChatActed { action } ->
+                                        case action of
+                                            Protocol.ActionBrowsed step ->
+                                                Just step.step
+
+                                            _ ->
+                                                Nothing
+
+                                    ChatAgentActed { action } ->
+                                        case action of
+                                            Protocol.ActionBrowsed step ->
+                                                Just step.step
+
+                                            _ ->
+                                                Nothing
+
+                                    _ ->
+                                        Nothing
+                            )
+                            thread.entries
+                    of
+                        [] ->
+                            Nothing
+
+                        steps ->
+                            Just
+                                { session = shown.session
+                                , steps = steps
+                                , stop =
+                                    case thread.state of
+                                        ChatWorking working ->
+                                            Maybe.withDefault (Maybe.map StopGoal working.goal) (Maybe.map (Just << StopQuestion) working.question)
+
+                                        _ ->
+                                            Nothing
+                                }
+                )
+                shown.thread
+
+        _ ->
+            Nothing
+
+
 agent : (SessionRef -> Maybe Protocol.ConfiguredModel) -> Model -> Maybe Ui.Os.Face
 agent chosen model =
     case model.pane of
@@ -2086,7 +2139,7 @@ view :
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
-        , inChats : { cards : List (Ui.Chat.Turn msg), access : List (Ui.Chat.Access msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg) }
+        , inChats : { cards : List (Ui.Chat.Turn msg), access : List (Ui.Chat.Access msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
         }
     -> List (Html msg)
 view event drawn =
@@ -2516,6 +2569,22 @@ view event drawn =
                     , output = read.output
                     }
 
+                Protocol.ActionBrowsed browsed ->
+                    { kind = Steps.Browsed
+                    , target = browsed.step
+                    , result =
+                        let
+                            page =
+                                String.replace "https://" "" (String.replace "http://" "" browsed.url)
+                        in
+                        if String.contains page browsed.step then
+                            "done"
+
+                        else
+                            page
+                    , output = browsed.output
+                    }
+
                 Protocol.ActionCloned cloned ->
                     { kind = Steps.Cloned
                     , target = String.replace "https://" "" (String.replace "http://" "" cloned.url)
@@ -2603,7 +2672,22 @@ view event drawn =
                     moved line
 
                 ChatSaid said ->
-                    [ Ui.Chat.You { text = said.text, attached = kept said.attachments, from = voice said.by } ]
+                    [ Maybe.withDefault (Ui.Chat.You { text = said.text, attached = kept said.attachments, from = voice said.by })
+                        (List.head
+                            (List.filterMap
+                                (\attachment ->
+                                    if attachment.media == "application/vnd.teaide.pin+json" then
+                                        String.toInt (String.dropRight 5 (String.dropLeft 4 attachment.name))
+                                            |> Maybe.andThen (\pin -> drawn.inChats.pinned { pin = pin, words = said.text, crop = List.head (List.filterMap (\other -> if String.startsWith "image/" other.media then Just other.file else Nothing) (Maybe.withDefault [] said.attachments)) })
+                                            |> Maybe.map (\card -> Ui.Chat.Pointed { from = voice said.by, card = card })
+
+                                    else
+                                        Nothing
+                                )
+                                (Maybe.withDefault [] said.attachments)
+                            )
+                        )
+                    ]
 
                 ChatAnswered answer ->
                     [ Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text) ]
@@ -2840,6 +2924,7 @@ view event drawn =
                 ChatNeedsCapability asked ->
                     [ Ui.Chat.Capability
                         { capability = asked.capability
+                        , agent = Maybe.withDefault "The agent" (Maybe.map (\face -> (Ui.Os.whose face).name) (agent drawn.chosen model))
                         , why = asked.why
                         , place = Maybe.withDefault thisName (Maybe.map .name shownProject)
                         , answer = \reply -> event (CapabilityAnswered asked.ask reply)

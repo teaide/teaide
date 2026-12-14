@@ -112,7 +112,9 @@ let command held (command : Protocol.command) =
   | Comment_on_file { room; _ } -> Result.map (fun _ -> command) (room_file held room)
   | File_open { path } -> Result.map (fun _ -> command) (file held path)
   | Editor_focused { path } -> Option.fold ~none:(Ok command) ~some:(fun path -> Result.map (fun _ -> command) (file held path)) path
-  | Chat_say { session = Some session; _ } -> ours session
+  | Chat_say { session = Some session; _ } | Browser_pin { session; _ } -> ours session
+  | Browser_resolve { pin } -> within (Pin pin)
+  | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back -> Ok command
   | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
   | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_offers { conversation } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ }
   | Room_owner_answer { conversation; _ } ->
@@ -125,7 +127,7 @@ let command held (command : Protocol.command) =
   | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Auto_view _ | Chat_action _ | Ref_focused _ | Room_agents_rule _
   | Chat_place _ | Chat_edits_choose _ | Chat_access_remove _ | Chat_opener _ | Chat_open _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _
   | Worktree_retire _ | Model_settings _ | Model_configure _ | Chat_model _ | Conversation_set _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Pull_rule _
-  | Access_answer _ | Trust_grant _ | Trust_review _ | Evidence_export _ ->
+  | Access_answer _ | Trust_grant _ | Trust_review _ | Evidence_export _ | Browser_forget _ ->
       Error (kind ())
 
 let reply held ~called (reply : Protocol.reply) =
@@ -139,6 +141,8 @@ let reply held ~called (reply : Protocol.reply) =
   | Chat_opened { session } | Chat_model_changed { session; _ } -> ours session reply
   | Conversation_recorded { conversation; _ } -> ours (Thread_session { conversation }) reply
   | Display_frame { surface; _ } -> Option.map (fun _ -> reply) (Sight.desk surface)
+  | Browser_frame _ | Browser_hit _ | Browser_picked _ -> Some reply
+  | Browser_logged logged -> Some (Protocol.Browser_logged { logged with sites = [] })
   | File_listed _ | Trust_asked _ | Dictation_offered _ | Dictation_heard _ | Invite_minted _ | Pairing_minted _ | Cloud_signed_in _ | Auto_viewed _
   | Conversation_started _ | Model_settings_read _ | Model_configured _ | Layout_saved _ ->
       None

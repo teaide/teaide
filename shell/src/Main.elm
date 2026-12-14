@@ -1184,6 +1184,18 @@ update msg model =
                         ]
                     )
 
+        FromSocket (Received (Replied (Protocol.BrowserFrame _))) ->
+            ( model, Cmd.none )
+
+        FromSocket (Received (Replied (Protocol.BrowserHit _))) ->
+            ( model, Cmd.none )
+
+        FromSocket (Received (Replied (Protocol.BrowserPicked _))) ->
+            ( model, Cmd.none )
+
+        FromSocket (Received (Replied (Protocol.BrowserLogged _))) ->
+            ( model, Cmd.none )
+
         FromChats event ->
             case event of
                 Chats.Picked chat ->
@@ -5913,6 +5925,7 @@ packView model toasting =
                                                                         )
                                                                         (Dict.values model.board.consents)
                                                             , access = List.map (\app -> { title = app.title, rights = app.rights, remove = Commanded (Protocol.ChatAccessRemove { app = app.app }) }) (Dict.values model.board.inChats)
+                                                            , pinned = \_ -> Nothing
                                                             , openers =
                                                                 List.filterMap
                                                                     (\app ->

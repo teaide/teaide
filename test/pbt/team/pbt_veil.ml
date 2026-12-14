@@ -61,6 +61,43 @@ let messages text =
     Protocol.inbound_to_json (Replied (File_opened { path = "README.md"; text; version = "v"; access = Writable }));
     Brought.Wire.down_to_json (Mcp_answer { call = 1; answer = Some (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Int 1); ("result", result) ]) });
     Brought.Wire.down_to_json (Turn { turn = 1; text = "The room so far:\n" ^ text });
+    Protocol.inbound_to_json
+      (Replied
+         (Browser_logged
+            { console = [ { level = "error"; text } ]; network = [ { verb = "POST"; status = 201; path = "/api/posts?token=" ^ text; ms = 84 } ]; sites = [ { origin = text; cookies = 2 } ] }));
+    Protocol.inbound_to_json
+      (Replied
+         (Browser_picked
+            {
+              pick =
+                {
+                  target = Browser_element { node = 3 };
+                  selector = "button#publish";
+                  tag = "button \"" ^ text ^ "\" · 96 × 44";
+                  box = { x = 1.; y = 2.; width = 96.; height = 44. };
+                  html = "<button data-key=\"" ^ text ^ "\">Publish</button>";
+                  styles = "color: red;";
+                  crop = "data:image/png;base64,iVBORw0KGgo=";
+                  source = Some text;
+                  path = [ { node = 1; label = text } ];
+                  url = "http://127.0.0.1:3000/?" ^ text;
+                };
+            }));
+    Protocol.inbound_to_json
+      (Replied
+         (Browser_frame
+            {
+              seq = 4;
+              image = Some "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+              width = 960;
+              height = 600;
+              url = "http://127.0.0.1:3000/" ^ text;
+              title = text;
+              driver = Person_drives { by = { person = "asya"; name = "Asya" } };
+              pointers = [ { person = "asya"; name = "Asya"; x = 1.; y = 2.; outline = Some { box = { x = 1.; y = 2.; width = 3.; height = 4. }; tag = text } } ];
+              console = 1;
+              network = 1;
+            }));
   ]
 
 let rec leaves (json : Yojson.Safe.t) =
@@ -103,6 +140,18 @@ let () =
               List.for_all (fun leaf -> List.for_all (fun ({ kept; _ } : planted) -> not (contains leaf kept)) secrets) (leaves drawn)
               || Test.fail_reportf "left in %s" (Yojson.Safe.to_string drawn))
             (messages text));
+      Test.make ~name:"a picture the browser sends a guest, as a data URL of base64, arrives whole" ~count:(Pbt.count 200)
+        Gen.(triple known (oneof_list [ "png"; "jpeg"; "webp" ]) (run (alnum @ [ '+'; '/' ]) 4 400))
+        (fun (value, kind, body) ->
+          let veil = veil value in
+          let picture = `String ("data:image/" ^ kind ^ ";base64," ^ body ^ "==") in
+          Team.Veil.drawn veil Guest (`Assoc [ ("image", picture); ("crop", `List [ picture ]) ]) = `Assoc [ ("image", picture); ("crop", `List [ picture ]) ]);
+      Test.make ~name:"a data URL that is not a picture of base64 is read like any other text" ~count:(Pbt.count 200)
+        Gen.(pair known planted)
+        (fun (value, secret) ->
+          let veil = veil value in
+          let drawn = Team.Veil.drawn veil Guest (`String ("data:image/png;base64, " ^ secret.said)) in
+          List.for_all (fun leaf -> not (contains leaf secret.kept)) (leaves drawn));
       Test.make ~name:"the owner's messages are untouched" ~count:(Pbt.count 300)
         Gen.(triple known (list_size (int_range 0 6) planted) Pbt.json)
         (fun (value, secrets, json) ->

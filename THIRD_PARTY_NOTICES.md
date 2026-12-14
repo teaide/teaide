@@ -103,3 +103,13 @@ The MIT License of the last three reads:
 > WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 > COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 > OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Chrome or Chromium (required at runtime, not shipped)
+
+- **Where:** not bundled. The shared browser (`core/browse`) and `design.critique` start the Chrome or Chromium
+  already on the computer (or the program `TEAIDE_CHROME` names) and drive it over its DevTools pipe. No Playwright
+  or Puppeteer package is used.
+- **Original work:** https://www.chromium.org/
+- **Copyright:** The Chromium Authors
+- **Licence:** BSD 3-Clause (Chromium's own code; its third-party parts carry their own licences, listed in
+  `chrome://credits`)

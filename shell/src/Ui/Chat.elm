@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
+module Ui.Chat exposing (Access, Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, inkOf, list, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -313,7 +313,8 @@ type Turn msg
     | Changed { files : Int, added : Int, removed : Int, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
     | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
-    | Capability { capability : Protocol.TurnCapability, why : String, place : String, answer : Protocol.CapabilityReply -> msg }
+    | Capability { capability : Protocol.TurnCapability, agent : String, why : String, place : String, answer : Protocol.CapabilityReply -> msg }
+    | Pointed { from : Voice, card : Html msg }
     | Filed { text : String, keep : Maybe (Choice msg) }
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Failure { said : String, report : String }
@@ -601,6 +602,14 @@ thread shown =
                                     Yours _ ->
                                         False
 
+                            Pointed { from } ->
+                                case from of
+                                    Theirs _ ->
+                                        True
+
+                                    Yours _ ->
+                                        False
+
                             _ ->
                                 False
                     )
@@ -808,6 +817,35 @@ thread shown =
                                 else
                                     [ Html.p [ class "ch-you" ] [ Html.text said.text ] ]
                                )
+                        )
+
+                Pointed pointed ->
+                    let
+                        ( voice, someone, label ) =
+                            case pointed.from of
+                                Yours you ->
+                                    ( "yours", you, [ Html.text "You" ] )
+
+                                Theirs them ->
+                                    ( "theirs", them, [ Ui.Os.person Ui.Os.Face20 them, Html.text them.name ] )
+                    in
+                    Html.div
+                        (class "ch-you-wrap"
+                            :: placed
+                            :: (if together then
+                                    [ attribute "data-voice" voice, attribute "data-ink" (inkOf someone.colour) ]
+
+                                else
+                                    []
+                               )
+                        )
+                        ((if together then
+                            [ Html.p [ class "ch-who", attribute "data-ink" (inkOf someone.colour), attribute "data-who" someone.name ] label ]
+
+                          else
+                            []
+                         )
+                            ++ [ pointed.card ]
                         )
 
                 Acted action ->
@@ -1038,6 +1076,33 @@ thread shown =
                                     [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-capability-once", Html.Events.onClick (asked.answer Protocol.CapabilityOnce) ] [ Html.text "Allow once" ]
                                     , button "hs-secondary" { label = "Always allow in " ++ asked.place, onPress = asked.answer Protocol.CapabilityAlways }
                                     , button "hs-secondary" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                    ]
+                                ]
+
+                        Protocol.CapabilityBrowser browser ->
+                            Html.section [ class "ch-decision", placed, attribute "aria-label" "Decision", attribute "data-capability" "browser" ]
+                                [ Html.p [ class "ch-decision-label" ] [ Html.text "▲ Needs you" ]
+                                , Html.p [ class "ch-decision-question" ] [ Html.text (asked.agent ++ " wants the browser for this goal, signed in as you on " ++ browser.origin) ]
+                                , Html.ul [ class "ch-decision-list" ]
+                                    [ Html.li [] [ Html.text "It opens pages and clicks in TeaIDE's browser. You see every step here and can take the page at any time." ]
+                                    , Html.li []
+                                        [ Html.text
+                                            (browser.origin
+                                                ++ (if String.startsWith "127.0.0.1" browser.origin || String.startsWith "localhost" browser.origin then
+                                                        " is your dev server on this machine. "
+
+                                                    else
+                                                        " is a site on the web. "
+                                                   )
+                                                ++ asked.agent
+                                                ++ " will use your sign-in there. It never sees the password or cookies."
+                                            )
+                                        ]
+                                    , Html.li [] [ Html.text "It cannot change your project's files. A page on another site asks you first." ]
+                                    ]
+                                , Html.div [ class "ch-decision-actions" ]
+                                    [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-capability-once", Html.Events.onClick (asked.answer Protocol.CapabilityOnce) ] [ Html.text "Allow for this goal" ]
+                                    , button "hs-secondary" { label = "Deny", onPress = asked.answer Protocol.CapabilityNotNow }
                                     ]
                                 ]
 

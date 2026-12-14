@@ -440,6 +440,17 @@ let () =
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the web integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Web.host hub (Web.backend ()));
+          let browser =
+            Browse.Page.create
+              ~profile:(List.fold_left Filename.concat config [ "projects"; Layers.Stack.project_id root_dir; "browser"; "profile" ])
+              ~console:(List.fold_left Filename.concat root_dir [ ".teaide"; "browser"; "console.log" ])
+              ~journal:(fun body -> ignore (Log.append log ~session body))
+              ~past:(List.map (fun (event : Protocol.event) -> event.body) (Log.since log 0))
+          in
+          Result.iter_error
+            (fun (`Hub problem) ->
+              prerr_endline ("teaide: the browser integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Browse.Tools.host hub browser);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the machines integrations did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
@@ -728,6 +739,32 @@ let () =
                     | Ok result -> reply (Protocol.Tool_answered { call; result })
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit = (fun ~by ~text ~reply -> input_submit ~context:[] ~by ~text ~reply);
+              browser =
+                (fun ~by command ~reply ->
+                  let answered answer = Lwt.bind answer (function Ok answer -> reply answer | Error problem -> reply (Protocol.Problem { problem })) in
+                  let quiet answer = Lwt.bind answer (function Ok () -> Lwt.return_unit | Error problem -> reply (Protocol.Problem { problem })) in
+                  match command with
+                  | Browser_look { after } -> answered (Browse.Page.look browser ~by ~after)
+                  | Browser_open { url } -> quiet (Browse.Page.opened browser ~by url)
+                  | Browser_input { input } -> quiet (Browse.Page.input browser ~by input)
+                  | Browser_go { go } -> quiet (Browse.Page.went browser ~by go)
+                  | Browser_hand_back -> Lwt.return (Browse.Page.hand_back browser ~by)
+                  | Browser_hover { x; y; aim } -> answered (Browse.Page.hover browser ~by ~x ~y aim)
+                  | Browser_pick { at } -> answered (Browse.Page.pick browser ~by at)
+                  | Browser_logs -> answered (Browse.Page.logs browser)
+                  | Browser_forget { origin } -> quiet (Browse.Page.forget browser origin)
+                  | Browser_resolve { pin } -> quiet (Lwt.return (Browse.Page.resolve browser ~by:(Resolved_by_person { by }) pin))
+                  | Browser_pin { words; parts; session; addressed } -> (
+                      let keep upload =
+                        Result.map_error (fun (`Attachment error) -> Attachments.explained error) (Attachments.kept ~folder:(Attachments.folder ~project:root_dir) upload)
+                      in
+                      match Browse.Page.pin browser ~by ~words ~parts ~session ~keep with
+                      | Error problem -> reply (Protocol.Problem { problem })
+                      | Ok (pin, uploads) ->
+                          chat_say ~by
+                            ~text:(match String.trim words with "" -> Printf.sprintf "Pin %d" pin.pin | words -> words)
+                            ~attachments:uploads ~session:(Some session) ~delivery:None ~addressed ~reply)
+                  | _ -> Lwt.return_unit);
               chat_say;
               chat_start =
                 (fun ~by ~conversation ~text ~reply ->
@@ -945,6 +982,7 @@ let () =
                                  ("Widget", Widgets.Library.widget);
                                  ("Room", Widgets.Library.room);
                                  ("Brought", Widgets.Library.brought);
+                                 ("Browse", Widgets.Library.browse);
                                  ("Chat", Widgets.Library.chat);
                                  ("People", Widgets.Library.people);
                                  ("Bus", Widgets.Library.bus);

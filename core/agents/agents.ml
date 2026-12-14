@@ -668,11 +668,25 @@ let reaching t = ref (Capability.standing ~remembered:(Capability.Remembered.rea
 
 let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bound) =
   let refused why = Lwt.return_error (Device.refused ~name why) in
+  let browsed () =
+    let agent = match (asker : Protocol.capability_asker) with Asked_by_agent { agent = Agent_id agent } -> agent | Asked_by_question _ -> "Agent" in
+    let arguments = match bound.arguments with `Assoc fields -> `Assoc (("agent", `String agent) :: List.remove_assoc "agent" fields) | _ -> `Assoc [ ("agent", `String agent) ] in
+    Lwt.map
+      (function
+        | Ok json ->
+            let text key = match Yojson.Safe.Util.member key json with `String text -> text | _ -> "" | exception Yojson.Safe.Util.Type_error _ -> "" in
+            (match text "step" with
+            | "" -> ()
+            | step -> acted (Protocol.Action_browsed { step; url = text "url"; output = (let output = text "output" in String.sub output 0 (min (String.length output) 1_200)) }));
+            Ok (Value.V_json json)
+        | Error error -> Error (Device.refused ~name (Yojson.Safe.to_string (Integration.Hub.json_of_error error))))
+      (Integration.Hub.call t.hub ~integration:"browser" ~tool:bound.tool arguments)
+  in
   match Capability.read ~integration:bound.integration ~tool:bound.tool bound.arguments with
-  | Error Not_a_capability_call -> None
+  | Error Not_a_capability_call -> ( match bound.integration with "browser" -> Some (browsed ()) | _ -> None)
   | Error (Missing key) -> Some (refused ("the call needs its argument " ^ key))
   | Error (Unknown_capability named) ->
-      Some (refused (named ^ " is no capability TeaIDE offers; it offers " ^ String.concat ", " (List.map Capability.name Capability.catalogue)))
+      Some (refused (named ^ " is no capability TeaIDE offers; it offers " ^ String.concat ", " Capability.offered))
   | Error (Not_a_url url) -> Some (refused (url ^ " is not an http or https address"))
   | Ok (Request { capability; why }) ->
       let granted = Lwt.return_ok (Value.V_string ("the person allowed " ^ Capability.name capability ^ " for this turn: its tools work now")) in
@@ -703,7 +717,10 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
       Some
         (match Capability.reach !standing tool with
         | Error refusal -> refused (Capability.explained refusal)
-        | Ok allowed ->
+        | Ok allowed -> (
+            match Capability.allowed allowed with
+            | Browse _ -> browsed ()
+            | Search _ | Fetch _ ->
             Lwt.map
               (fun result ->
                 let json =
@@ -728,10 +745,11 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
                               url = Capability.Url.shown url;
                               words = (match Yojson.Safe.Util.member "words" json with `Int words -> words | _ -> 0 | exception Yojson.Safe.Util.Type_error _ -> 0);
                               output = String.sub page 0 (min (String.length page) 1_200);
-                            }))
+                            }
+                      | Browse _ -> Action_browsed { step = text "step" json; url = text "url" json; output = text "output" json }))
                   json;
                 result)
-              (bound.run ()))
+              (bound.run ())))
 
 let answering hub ~apis ~standing ~asked (question : Device.question) =
   let marker = " out with " in
@@ -767,7 +785,7 @@ let answering hub ~apis ~standing ~asked (question : Device.question) =
               (fun (bound : Integration.Hub.bound) ->
                 match (bound.answered_by, bound.integration, bound.tool) with
                 | `Core, "node", ("find_project" | "folders" | "projects" | "open_project" | "move_chat" | "start_work" | "chat_worktree" | "ask_person")
-                | `Core, ("capabilities" | "ui" | "os" | "layout" | "code"), _ ->
+                | `Core, ("capabilities" | "ui" | "os" | "layout" | "code" | "browser"), _ ->
                     `Stays_on_this_computer
                 | (`Core | `Server), _, _ -> `May_leave)
               (bound text)
@@ -3401,6 +3419,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       match (found.kind, In_channel.with_open_bin found.path In_channel.input_all) with
                       | Image, bytes -> Some (Llm.Image { media = found.media; data = Base64.encode_string bytes })
                       | Text, text -> Some (Llm.Text (Printf.sprintf "\n\nThe person attached %s:\n%s" name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
+                      | Pin, text -> Some (Llm.Text (Attachments.told ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
                       | (Sound | Document), _ -> None
                       | exception Sys_error _ -> None)
               | _ -> None)

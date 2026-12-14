@@ -20,6 +20,17 @@ let all =
       ("brought.remove", "room.agent_remove");
       ("brought.answer", "room.owner_answer");
       ("brought.ask", "chat.say");
+      ("browse.look", "browser.look");
+      ("browse.open", "browser.open");
+      ("browse.input", "browser.input");
+      ("browse.go", "browser.go");
+      ("browse.hand_back", "browser.hand_back");
+      ("browse.hover", "browser.hover");
+      ("browse.pick", "browser.pick");
+      ("browse.pin", "browser.pin");
+      ("browse.resolve", "browser.resolve");
+      ("browse.logs", "browser.logs");
+      ("browse.forget", "browser.forget");
     ]
 
 let of_call call = List.find_opt (fun known -> known.call = call) all

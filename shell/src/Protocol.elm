@@ -916,6 +916,123 @@ pullSnapshotDecoder =
         |> Decode.map2 (|>) (Decode.field "notes" (Decode.list pullNoteDecoder))
     )
 
+type alias BrowserBox =
+    { x : Float, y : Float, width : Float, height : Float }
+
+browserBoxDecoder : Decode.Decoder BrowserBox
+browserBoxDecoder =
+    Decode.map4
+        (\x y width height ->  { x = x, y = y, width = width, height = height })
+        (Decode.field "x" Decode.float)
+        (Decode.field "y" Decode.float)
+        (Decode.field "width" Decode.float)
+        (Decode.field "height" Decode.float)
+
+type alias BrowserOutline =
+    { box : BrowserBox, tag : String }
+
+browserOutlineDecoder : Decode.Decoder BrowserOutline
+browserOutlineDecoder =
+    Decode.map2
+        (\box tag ->  { box = box, tag = tag })
+        (Decode.field "box" browserBoxDecoder)
+        (Decode.field "tag" Decode.string)
+
+type alias BrowserPointer =
+    { person : String, name : String, x : Float, y : Float, outline : Maybe BrowserOutline }
+
+browserPointerDecoder : Decode.Decoder BrowserPointer
+browserPointerDecoder =
+    Decode.map5
+        (\person name x y outline ->  { person = person, name = name, x = x, y = y, outline = outline })
+        (Decode.field "person" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "x" Decode.float)
+        (Decode.field "y" Decode.float)
+        (Decode.oneOf [ Decode.field "outline" (Decode.nullable browserOutlineDecoder), Decode.succeed Nothing ])
+
+type alias BrowserCrumb =
+    { node : Int, label : String }
+
+browserCrumbDecoder : Decode.Decoder BrowserCrumb
+browserCrumbDecoder =
+    Decode.map2
+        (\node label ->  { node = node, label = label })
+        (Decode.field "node" Decode.int)
+        (Decode.field "label" Decode.string)
+
+type alias PagePick =
+    { target : BrowserTarget, selector : String, tag : String, box : BrowserBox, html : String, styles : String, crop : String, source : Maybe String, path : List BrowserCrumb, url : String }
+
+pagePickDecoder : Decode.Decoder PagePick
+pagePickDecoder =
+    (Decode.succeed
+        (\target selector tag box html styles crop source path url ->  { target = target, selector = selector, tag = tag, box = box, html = html, styles = styles, crop = crop, source = source, path = path, url = url })
+        |> Decode.map2 (|>) (Decode.field "target" browserTargetDecoder)
+        |> Decode.map2 (|>) (Decode.field "selector" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "tag" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "box" browserBoxDecoder)
+        |> Decode.map2 (|>) (Decode.field "html" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "styles" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "crop" Decode.string)
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "source" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.field "path" (Decode.list browserCrumbDecoder))
+        |> Decode.map2 (|>) (Decode.field "url" Decode.string)
+    )
+
+type alias PagePin =
+    { pin : Int, by : Steerer, session : SessionRef, url : String, target : BrowserTarget, selector : String, tag : String, box : BrowserBox, words : String, parts : List BrowserPart, source : Maybe String, crop : String }
+
+pagePinDecoder : Decode.Decoder PagePin
+pagePinDecoder =
+    (Decode.succeed
+        (\pin by session url target selector tag box words parts source crop ->  { pin = pin, by = by, session = session, url = url, target = target, selector = selector, tag = tag, box = box, words = words, parts = parts, source = source, crop = crop })
+        |> Decode.map2 (|>) (Decode.field "pin" Decode.int)
+        |> Decode.map2 (|>) (Decode.field "by" steererDecoder)
+        |> Decode.map2 (|>) (Decode.field "session" sessionRefDecoder)
+        |> Decode.map2 (|>) (Decode.field "url" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "target" browserTargetDecoder)
+        |> Decode.map2 (|>) (Decode.field "selector" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "tag" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "box" browserBoxDecoder)
+        |> Decode.map2 (|>) (Decode.field "words" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "parts" (Decode.list browserPartDecoder))
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "source" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.field "crop" Decode.string)
+    )
+
+type alias BrowserLine =
+    { level : String, text : String }
+
+browserLineDecoder : Decode.Decoder BrowserLine
+browserLineDecoder =
+    Decode.map2
+        (\level text ->  { level = level, text = text })
+        (Decode.field "level" Decode.string)
+        (Decode.field "text" Decode.string)
+
+type alias BrowserRequest =
+    { verb : String, status : Int, path : String, ms : Int }
+
+browserRequestDecoder : Decode.Decoder BrowserRequest
+browserRequestDecoder =
+    Decode.map4
+        (\verb status path ms ->  { verb = verb, status = status, path = path, ms = ms })
+        (Decode.field "verb" Decode.string)
+        (Decode.field "status" Decode.int)
+        (Decode.field "path" Decode.string)
+        (Decode.field "ms" Decode.int)
+
+type alias BrowserSite =
+    { origin : String, cookies : Int }
+
+browserSiteDecoder : Decode.Decoder BrowserSite
+browserSiteDecoder =
+    Decode.map2
+        (\origin cookies ->  { origin = origin, cookies = cookies })
+        (Decode.field "origin" Decode.string)
+        (Decode.field "cookies" Decode.int)
+
 type Author
     = ByAgent AgentId
     | ByPerson
@@ -3059,6 +3176,7 @@ runReplyDecoder =
 
 type TurnCapability
     = CapabilityWeb
+    | CapabilityBrowser { origin : String }
 
 turnCapabilityDecoder : Decode.Decoder TurnCapability
 turnCapabilityDecoder =
@@ -3068,6 +3186,11 @@ turnCapabilityDecoder =
                 case tag of
                     "web" ->
                         Decode.succeed CapabilityWeb
+
+                    "browser" ->
+                        Decode.map
+                            (\origin -> CapabilityBrowser { origin = origin })
+                            (Decode.field "origin" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown turn_capability " ++ tag)
@@ -4007,6 +4130,7 @@ type ChatAction
     | ActionFailed { why : String, unwritten : List String }
     | ActionWebSearched { query : String, results : Int, output : String }
     | ActionWebRead { url : String, words : Int, output : String }
+    | ActionBrowsed { step : String, url : String, output : String }
 
 chatActionDecoder : Decode.Decoder ChatAction
 chatActionDecoder =
@@ -4089,6 +4213,13 @@ chatActionDecoder =
                             (\url words output -> ActionWebRead { url = url, words = words, output = output })
                             (Decode.field "url" Decode.string)
                             (Decode.field "words" Decode.int)
+                            (Decode.field "output" Decode.string)
+
+                    "browsed" ->
+                        Decode.map3
+                            (\step url output -> ActionBrowsed { step = step, url = url, output = output })
+                            (Decode.field "step" Decode.string)
+                            (Decode.field "url" Decode.string)
                             (Decode.field "output" Decode.string)
 
                     _ ->
@@ -6979,6 +7110,249 @@ designSeverityDecoder =
                         Decode.fail ("unknown design_severity " ++ tag)
             )
 
+type BrowserTarget
+    = BrowserElement { node : Int }
+    | BrowserRegion { count : Int }
+
+browserTargetDecoder : Decode.Decoder BrowserTarget
+browserTargetDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "element" ->
+                        Decode.map
+                            (\node -> BrowserElement { node = node })
+                            (Decode.field "node" Decode.int)
+
+                    "region" ->
+                        Decode.map
+                            (\count -> BrowserRegion { count = count })
+                            (Decode.field "count" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown browser_target " ++ tag)
+            )
+
+type BrowserPart
+    = PartSelector
+    | PartHtml
+    | PartStyles
+    | PartCrop
+    | PartSource
+
+browserPartDecoder : Decode.Decoder BrowserPart
+browserPartDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "selector" ->
+                        Decode.succeed PartSelector
+
+                    "html" ->
+                        Decode.succeed PartHtml
+
+                    "styles" ->
+                        Decode.succeed PartStyles
+
+                    "crop" ->
+                        Decode.succeed PartCrop
+
+                    "source" ->
+                        Decode.succeed PartSource
+
+                    _ ->
+                        Decode.fail ("unknown browser_part " ++ tag)
+            )
+
+type BrowserDriver
+    = NobodyDrives
+    | AgentDrives { agent : String }
+    | PersonDrives { by : Steerer }
+
+browserDriverDecoder : Decode.Decoder BrowserDriver
+browserDriverDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "nobody" ->
+                        Decode.succeed NobodyDrives
+
+                    "agent" ->
+                        Decode.map
+                            (\agent -> AgentDrives { agent = agent })
+                            (Decode.field "agent" Decode.string)
+
+                    "person" ->
+                        Decode.map
+                            (\by -> PersonDrives { by = by })
+                            (Decode.field "by" steererDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown browser_driver " ++ tag)
+            )
+
+type BrowserAt
+    = AtPoint { x : Float, y : Float }
+    | AtRegion { box : BrowserBox }
+    | AtNode { node : Int }
+
+browserAtDecoder : Decode.Decoder BrowserAt
+browserAtDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "point" ->
+                        Decode.map2
+                            (\x y -> AtPoint { x = x, y = y })
+                            (Decode.field "x" Decode.float)
+                            (Decode.field "y" Decode.float)
+
+                    "region" ->
+                        Decode.map
+                            (\box -> AtRegion { box = box })
+                            (Decode.field "box" browserBoxDecoder)
+
+                    "node" ->
+                        Decode.map
+                            (\node -> AtNode { node = node })
+                            (Decode.field "node" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown browser_at " ++ tag)
+            )
+
+type BrowserAim
+    = AimPointing
+    | AimPicking
+    | AimBanding { box : BrowserBox }
+
+browserAimDecoder : Decode.Decoder BrowserAim
+browserAimDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "pointing" ->
+                        Decode.succeed AimPointing
+
+                    "picking" ->
+                        Decode.succeed AimPicking
+
+                    "banding" ->
+                        Decode.map
+                            (\box -> AimBanding { box = box })
+                            (Decode.field "box" browserBoxDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown browser_aim " ++ tag)
+            )
+
+type BrowserInput
+    = InputDown { x : Float, y : Float }
+    | InputUp { x : Float, y : Float }
+    | InputMove { x : Float, y : Float }
+    | InputWheel { x : Float, y : Float, dx : Float, dy : Float }
+    | InputText { text : String }
+    | InputKey { key : String }
+
+browserInputDecoder : Decode.Decoder BrowserInput
+browserInputDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "down" ->
+                        Decode.map2
+                            (\x y -> InputDown { x = x, y = y })
+                            (Decode.field "x" Decode.float)
+                            (Decode.field "y" Decode.float)
+
+                    "up" ->
+                        Decode.map2
+                            (\x y -> InputUp { x = x, y = y })
+                            (Decode.field "x" Decode.float)
+                            (Decode.field "y" Decode.float)
+
+                    "move" ->
+                        Decode.map2
+                            (\x y -> InputMove { x = x, y = y })
+                            (Decode.field "x" Decode.float)
+                            (Decode.field "y" Decode.float)
+
+                    "wheel" ->
+                        Decode.map4
+                            (\x y dx dy -> InputWheel { x = x, y = y, dx = dx, dy = dy })
+                            (Decode.field "x" Decode.float)
+                            (Decode.field "y" Decode.float)
+                            (Decode.field "dx" Decode.float)
+                            (Decode.field "dy" Decode.float)
+
+                    "text" ->
+                        Decode.map
+                            (\text -> InputText { text = text })
+                            (Decode.field "text" Decode.string)
+
+                    "key" ->
+                        Decode.map
+                            (\key -> InputKey { key = key })
+                            (Decode.field "key" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown browser_input " ++ tag)
+            )
+
+type BrowserGo
+    = GoBack
+    | GoForward
+    | GoReload
+
+browserGoDecoder : Decode.Decoder BrowserGo
+browserGoDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "back" ->
+                        Decode.succeed GoBack
+
+                    "forward" ->
+                        Decode.succeed GoForward
+
+                    "reload" ->
+                        Decode.succeed GoReload
+
+                    _ ->
+                        Decode.fail ("unknown browser_go " ++ tag)
+            )
+
+type PinResolver
+    = ResolvedByPerson { by : Steerer }
+    | ResolvedByAgent { agent : String }
+
+pinResolverDecoder : Decode.Decoder PinResolver
+pinResolverDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "person" ->
+                        Decode.map
+                            (\by -> ResolvedByPerson { by = by })
+                            (Decode.field "by" steererDecoder)
+
+                    "agent" ->
+                        Decode.map
+                            (\agent -> ResolvedByAgent { agent = agent })
+                            (Decode.field "agent" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown pin_resolver " ++ tag)
+            )
+
 encodeTeamRole : TeamRole -> Encode.Value
 encodeTeamRole value =
     case value of
@@ -7608,6 +7982,86 @@ encodePullRuling value =
             Encode.object [ ( "tag", Encode.string "comment" ), ( "note", Encode.string fields.note ) ]
 
 
+encodeBrowserPart : BrowserPart -> Encode.Value
+encodeBrowserPart value =
+    case value of
+        PartSelector ->
+            Encode.object [ ( "tag", Encode.string "selector" ) ]
+
+        PartHtml ->
+            Encode.object [ ( "tag", Encode.string "html" ) ]
+
+        PartStyles ->
+            Encode.object [ ( "tag", Encode.string "styles" ) ]
+
+        PartCrop ->
+            Encode.object [ ( "tag", Encode.string "crop" ) ]
+
+        PartSource ->
+            Encode.object [ ( "tag", Encode.string "source" ) ]
+
+
+encodeBrowserAt : BrowserAt -> Encode.Value
+encodeBrowserAt value =
+    case value of
+        AtPoint fields ->
+            Encode.object [ ( "tag", Encode.string "point" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ]
+
+        AtRegion fields ->
+            Encode.object [ ( "tag", Encode.string "region" ), ( "box", (encodeBrowserBox fields.box) ) ]
+
+        AtNode fields ->
+            Encode.object [ ( "tag", Encode.string "node" ), ( "node", Encode.int fields.node ) ]
+
+
+encodeBrowserAim : BrowserAim -> Encode.Value
+encodeBrowserAim value =
+    case value of
+        AimPointing ->
+            Encode.object [ ( "tag", Encode.string "pointing" ) ]
+
+        AimPicking ->
+            Encode.object [ ( "tag", Encode.string "picking" ) ]
+
+        AimBanding fields ->
+            Encode.object [ ( "tag", Encode.string "banding" ), ( "box", (encodeBrowserBox fields.box) ) ]
+
+
+encodeBrowserInput : BrowserInput -> Encode.Value
+encodeBrowserInput value =
+    case value of
+        InputDown fields ->
+            Encode.object [ ( "tag", Encode.string "down" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ]
+
+        InputUp fields ->
+            Encode.object [ ( "tag", Encode.string "up" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ]
+
+        InputMove fields ->
+            Encode.object [ ( "tag", Encode.string "move" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ) ]
+
+        InputWheel fields ->
+            Encode.object [ ( "tag", Encode.string "wheel" ), ( "x", Encode.float fields.x ), ( "y", Encode.float fields.y ), ( "dx", Encode.float fields.dx ), ( "dy", Encode.float fields.dy ) ]
+
+        InputText fields ->
+            Encode.object [ ( "tag", Encode.string "text" ), ( "text", Encode.string fields.text ) ]
+
+        InputKey fields ->
+            Encode.object [ ( "tag", Encode.string "key" ), ( "key", Encode.string fields.key ) ]
+
+
+encodeBrowserGo : BrowserGo -> Encode.Value
+encodeBrowserGo value =
+    case value of
+        GoBack ->
+            Encode.object [ ( "tag", Encode.string "back" ) ]
+
+        GoForward ->
+            Encode.object [ ( "tag", Encode.string "forward" ) ]
+
+        GoReload ->
+            Encode.object [ ( "tag", Encode.string "reload" ) ]
+
+
 encodePaneSize : PaneSize -> Encode.Value
 encodePaneSize value =
     Encode.object [ ( "pane", Encode.string value.pane ), ( "size", Encode.int value.size ) ]
@@ -7651,6 +8105,10 @@ encodePainted value =
 encodePointer : Pointer -> Encode.Value
 encodePointer value =
     Encode.object [ ( "press", (encodePress value.press) ), ( "x", Encode.float value.x ), ( "y", Encode.float value.y ) ]
+
+encodeBrowserBox : BrowserBox -> Encode.Value
+encodeBrowserBox value =
+    Encode.object [ ( "x", Encode.float value.x ), ( "y", Encode.float value.y ), ( "width", Encode.float value.width ), ( "height", Encode.float value.height ) ]
 
 type alias Event =
     { seq : Int, ts : Float, session : SessionId, body : Body }
@@ -7812,6 +8270,9 @@ type Body
     | RoomCaughtUp { conversation : ConversationId, agent : String, head : String }
     | RoomCheckpoint { conversation : ConversationId, agent : String, number : Int, commit : String, files : Int, turn : Int, outcome : CheckpointOutcome, git : List String }
     | DesignCritiqued { shot : ShotId, scale : String, findings : List DesignFinding }
+    | BrowserPinned { pin : PagePin }
+    | BrowserPinResolved { pin : Int, by : PinResolver }
+    | BrowserDriven { driver : BrowserDriver, said : String }
     | Unknown String
 
 type Command
@@ -7906,6 +8367,17 @@ type Command
     | RunAnswer { ask : DecisionId, answer : RunReply }
     | CapabilityAnswer { ask : DecisionId, answer : CapabilityReply }
     | EvidenceExport { scope : EvidenceScope }
+    | BrowserLook { after : Int }
+    | BrowserOpen { url : String }
+    | BrowserInput { input : BrowserInput }
+    | BrowserGo { go : BrowserGo }
+    | BrowserHandBack {}
+    | BrowserHover { x : Float, y : Float, aim : BrowserAim }
+    | BrowserPick { at : BrowserAt }
+    | BrowserPin { words : String, parts : List BrowserPart, session : SessionRef, addressed : Maybe String }
+    | BrowserResolve { pin : Int }
+    | BrowserLogs {}
+    | BrowserForget { origin : Maybe String }
 
 type Reply
     = Problem { problem : Problem }
@@ -7936,6 +8408,10 @@ type Reply
     | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
     | ArrangementLoaded { sheets : List LayoutSheet, documents : Maybe TabDocuments }
     | LayoutSaved { pack : String, name : String, path : String }
+    | BrowserFrame { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : BrowserDriver, pointers : List BrowserPointer, console : Int, network : Int }
+    | BrowserHit { outline : Maybe BrowserOutline }
+    | BrowserPicked { pick : PagePick }
+    | BrowserLogged { console : List BrowserLine, network : List BrowserRequest, sites : List BrowserSite }
 
 type Inbound
     = Logged Event
@@ -8924,6 +9400,20 @@ bodyDecoder kind =
                 (Decode.field "shot" (Decode.map ShotId Decode.string))
                 (Decode.field "scale" Decode.string)
                 (Decode.field "findings" (Decode.list designFindingDecoder))
+        "browser.pinned" ->
+            Decode.map
+                (\pin -> BrowserPinned { pin = pin })
+                (Decode.field "pin" pagePinDecoder)
+        "browser.pin_resolved" ->
+            Decode.map2
+                (\pin by -> BrowserPinResolved { pin = pin, by = by })
+                (Decode.field "pin" Decode.int)
+                (Decode.field "by" pinResolverDecoder)
+        "browser.driven" ->
+            Decode.map2
+                (\driver said -> BrowserDriven { driver = driver, said = said })
+                (Decode.field "driver" browserDriverDecoder)
+                (Decode.field "said" Decode.string)
         _ ->
             Decode.succeed (Unknown kind)
 
@@ -9095,6 +9585,34 @@ replyDecoder kind =
                 (Decode.field "pack" Decode.string)
                 (Decode.field "name" Decode.string)
                 (Decode.field "path" Decode.string)
+        "browser.frame" ->
+            (Decode.succeed
+                (\seq image width height url title driver pointers console network -> BrowserFrame { seq = seq, image = image, width = width, height = height, url = url, title = title, driver = driver, pointers = pointers, console = console, network = network })
+                |> Decode.map2 (|>) (Decode.field "seq" Decode.int)
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "image" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.field "width" Decode.int)
+                |> Decode.map2 (|>) (Decode.field "height" Decode.int)
+                |> Decode.map2 (|>) (Decode.field "url" Decode.string)
+                |> Decode.map2 (|>) (Decode.field "title" Decode.string)
+                |> Decode.map2 (|>) (Decode.field "driver" browserDriverDecoder)
+                |> Decode.map2 (|>) (Decode.field "pointers" (Decode.list browserPointerDecoder))
+                |> Decode.map2 (|>) (Decode.field "console" Decode.int)
+                |> Decode.map2 (|>) (Decode.field "network" Decode.int)
+            )
+        "browser.hit" ->
+            Decode.map
+                (\outline -> BrowserHit { outline = outline })
+                (Decode.oneOf [ Decode.field "outline" (Decode.nullable browserOutlineDecoder), Decode.succeed Nothing ])
+        "browser.picked" ->
+            Decode.map
+                (\pick -> BrowserPicked { pick = pick })
+                (Decode.field "pick" pagePickDecoder)
+        "browser.logged" ->
+            Decode.map3
+                (\console network sites -> BrowserLogged { console = console, network = network, sites = sites })
+                (Decode.field "console" (Decode.list browserLineDecoder))
+                (Decode.field "network" (Decode.list browserRequestDecoder))
+                (Decode.field "sites" (Decode.list browserSiteDecoder))
         _ ->
             Decode.fail ("unknown reply " ++ kind)
 
@@ -9555,4 +10073,59 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "evidence.export" )
                 , ( "payload", Encode.object [ ( "scope", (encodeEvidenceScope payload.scope) ) ] )
+                ]
+        BrowserLook payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.look" )
+                , ( "payload", Encode.object [ ( "after", Encode.int payload.after ) ] )
+                ]
+        BrowserOpen payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.open" )
+                , ( "payload", Encode.object [ ( "url", Encode.string payload.url ) ] )
+                ]
+        BrowserInput payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.input" )
+                , ( "payload", Encode.object [ ( "input", (encodeBrowserInput payload.input) ) ] )
+                ]
+        BrowserGo payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.go" )
+                , ( "payload", Encode.object [ ( "go", (encodeBrowserGo payload.go) ) ] )
+                ]
+        BrowserHandBack payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.hand_back" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        BrowserHover payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.hover" )
+                , ( "payload", Encode.object [ ( "x", Encode.float payload.x ), ( "y", Encode.float payload.y ), ( "aim", (encodeBrowserAim payload.aim) ) ] )
+                ]
+        BrowserPick payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.pick" )
+                , ( "payload", Encode.object [ ( "at", (encodeBrowserAt payload.at) ) ] )
+                ]
+        BrowserPin payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.pin" )
+                , ( "payload", Encode.object [ ( "words", Encode.string payload.words ), ( "parts", (Encode.list (\item -> (encodeBrowserPart item)) payload.parts) ), ( "session", (encodeSessionRef payload.session) ), ( "addressed", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.addressed)) ) ] )
+                ]
+        BrowserResolve payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.resolve" )
+                , ( "payload", Encode.object [ ( "pin", Encode.int payload.pin ) ] )
+                ]
+        BrowserLogs payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.logs" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        BrowserForget payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.forget" )
+                , ( "payload", Encode.object [ ( "origin", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.origin)) ) ] )
                 ]

@@ -187,6 +187,21 @@ let hosted =
             ("people.invite", Value.Irreversible { question = "make an invite link to this project"; declined = Value.V_string "declined" });
             ("people.revoke", Value.Irreversible { question = "revoke an invite link to this project"; declined = Value.V_string "declined" });
           ];
+      Device.hosted ~name:"Browse" ~source:Library.browse
+        ~calls:
+          [
+            ("browse.look", Value.Pure);
+            ("browse.open", Value.Pure);
+            ("browse.input", Value.Pure);
+            ("browse.go", Value.Pure);
+            ("browse.hand_back", Value.Pure);
+            ("browse.hover", Value.Pure);
+            ("browse.pick", Value.Pure);
+            ("browse.pin", Value.Pure);
+            ("browse.resolve", Value.Pure);
+            ("browse.logs", Value.Pure);
+            ("browse.forget", Value.Irreversible { question = "sign the shared browser out of a site, or of every site"; declined = Value.V_string "declined" });
+          ];
       Device.hosted ~name:"Brought" ~source:Library.brought
         ~calls:
           [
@@ -639,6 +654,12 @@ let data bus source =
               { chat = Chat_api.Presence.chat host.presence; minutes = Chat_api.Presence.minutes host.presence ~at ~minute:host.minute; turn = snd !(host.turned) }
         | In_chats { listening = Deaf; _ } | Not_in_chats ->
             `Assoc [ ("error", `String "no access to chats: the person has not let this widget into their chats (app.json chat.listens, then their Allow)") ])
+  | _ when List.mem source [ "browser.pinned"; "browser.pin_resolved"; "browser.driven" ] ->
+      Some
+        (`List
+          (List.filter_map
+             (fun event -> match Protocol.event_to_json event with `Assoc fields when List.assoc_opt "kind" fields = Some (`String source) -> Some (`Assoc fields) | _ -> None)
+             (Log.since bus.host.log 0)))
   | _ when String.starts_with ~prefix:"room." source ->
       Some
         (match Manifest.chat bus.manifest with

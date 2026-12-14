@@ -214,6 +214,7 @@ let () =
               Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
                 | Ok result -> reply (Protocol.Tool_answered { call; result })
                 | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
+          browser = (fun ~by:_ _ ~reply:_ -> Lwt.return_unit);
           input_submit =
             (fun ~by:_ ~text ~reply ->
               match Widgets.Blueprint.asked text with

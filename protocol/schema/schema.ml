@@ -309,6 +309,50 @@ let protocol =
               field "notes" (List (Record "pull_note"));
             ];
         };
+        { name = "browser_box"; fields = [ field "x" Float; field "y" Float; field "width" Float; field "height" Float ] };
+        { name = "browser_outline"; fields = [ field "box" (Record "browser_box"); field "tag" String ] };
+        {
+          name = "browser_pointer";
+          fields = [ field "person" String; field "name" String; field "x" Float; field "y" Float; field "outline" (Option (Record "browser_outline")) ];
+        };
+        { name = "browser_crumb"; fields = [ field "node" Int; field "label" String ] };
+        {
+          name = "page_pick";
+          fields =
+            [
+              field "target" (Variant "browser_target");
+              field "selector" String;
+              field "tag" String;
+              field "box" (Record "browser_box");
+              field "html" String;
+              field "styles" String;
+              field "crop" String;
+              field "source" (Option String);
+              field "path" (List (Record "browser_crumb"));
+              field "url" String;
+            ];
+        };
+        {
+          name = "page_pin";
+          fields =
+            [
+              field "pin" Int;
+              field "by" (Record "steerer");
+              field "session" (Variant "session_ref");
+              field "url" String;
+              field "target" (Variant "browser_target");
+              field "selector" String;
+              field "tag" String;
+              field "box" (Record "browser_box");
+              field "words" String;
+              field "parts" (List (Variant "browser_part"));
+              field "source" (Option String);
+              field "crop" String;
+            ];
+        };
+        { name = "browser_line"; fields = [ field "level" String; field "text" String ] };
+        { name = "browser_request"; fields = [ field "verb" String; field "status" Int; field "path" String; field "ms" Int ] };
+        { name = "browser_site"; fields = [ field "origin" String; field "cookies" Int ] };
       ];
     variants =
       [
@@ -751,7 +795,7 @@ let protocol =
             ];
         };
         { name = "run_reply"; cases = [ named "allowed" "run_allowed" []; named "not_now" "run_not_now" [] ] };
-        { name = "turn_capability"; cases = [ named "web" "capability_web" [] ] };
+        { name = "turn_capability"; cases = [ named "web" "capability_web" []; named "browser" "capability_browser" [ field "origin" String ] ] };
         {
           name = "capability_reply";
           cases = [ named "once" "capability_once" []; named "always" "capability_always" []; named "not_now" "capability_not_now" [] ];
@@ -930,6 +974,7 @@ let protocol =
               named "failed" "action_failed" [ field "why" String; field "unwritten" (List String) ];
               named "web_searched" "action_web_searched" [ field "query" String; field "results" Int; field "output" String ];
               named "web_read" "action_web_read" [ field "url" String; field "words" Int; field "output" String ];
+              named "browsed" "action_browsed" [ field "step" String; field "url" String; field "output" String ];
             ];
         };
         {
@@ -1461,6 +1506,60 @@ let protocol =
           cases =
             [ named "must_fix" "must_fix" []; named "should_fix" "should_fix" []; named "consider" "consider_fixing" []; named "verify" "verify_yourself" [] ];
         };
+        {
+          name = "browser_target";
+          cases = [ named "element" "browser_element" [ field "node" Int ]; named "region" "browser_region" [ field "count" Int ] ];
+        };
+        {
+          name = "browser_part";
+          cases =
+            [
+              named "selector" "part_selector" [];
+              named "html" "part_html" [];
+              named "styles" "part_styles" [];
+              named "crop" "part_crop" [];
+              named "source" "part_source" [];
+            ];
+        };
+        {
+          name = "browser_driver";
+          cases =
+            [
+              named "nobody" "nobody_drives" [];
+              named "agent" "agent_drives" [ field "agent" String ];
+              named "person" "person_drives" [ field "by" (Record "steerer") ];
+            ];
+        };
+        {
+          name = "browser_at";
+          cases =
+            [
+              named "point" "at_point" [ field "x" Float; field "y" Float ];
+              named "region" "at_region" [ field "box" (Record "browser_box") ];
+              named "node" "at_node" [ field "node" Int ];
+            ];
+        };
+        {
+          name = "browser_aim";
+          cases = [ named "pointing" "aim_pointing" []; named "picking" "aim_picking" []; named "banding" "aim_banding" [ field "box" (Record "browser_box") ] ];
+        };
+        {
+          name = "browser_input";
+          cases =
+            [
+              named "down" "input_down" [ field "x" Float; field "y" Float ];
+              named "up" "input_up" [ field "x" Float; field "y" Float ];
+              named "move" "input_move" [ field "x" Float; field "y" Float ];
+              named "wheel" "input_wheel" [ field "x" Float; field "y" Float; field "dx" Float; field "dy" Float ];
+              named "text" "input_text" [ field "text" String ];
+              named "key" "input_key" [ field "key" String ];
+            ];
+        };
+        { name = "browser_go"; cases = [ named "back" "go_back" []; named "forward" "go_forward" []; named "reload" "go_reload" [] ] };
+        {
+          name = "pin_resolver";
+          cases = [ named "person" "resolved_by_person" [ field "by" (Record "steerer") ]; named "agent" "resolved_by_agent" [ field "agent" String ] ];
+        };
       ];
     events =
       [
@@ -1984,6 +2083,9 @@ let protocol =
           kind = "design.critiqued";
           fields = [ field "shot" (Id "shot"); field "scale" String; field "findings" (List (Record "design_finding")) ];
         };
+        { kind = "browser.pinned"; fields = [ field "pin" (Record "page_pin") ] };
+        { kind = "browser.pin_resolved"; fields = [ field "pin" Int; field "by" (Variant "pin_resolver") ] };
+        { kind = "browser.driven"; fields = [ field "driver" (Variant "browser_driver"); field "said" String ] };
       ];
     commands =
       [
@@ -2138,6 +2240,21 @@ let protocol =
         { kind = "run.answer"; about = "Answer whether a command may run."; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
         { kind = "capability.answer"; about = "Answer a capability an agent asked for."; fields = [ field "ask" (Id "decision"); field "answer" (Variant "capability_reply") ] };
         { kind = "evidence.export"; about = "Export the evidence of a scope."; fields = [ field "scope" (Variant "evidence_scope") ] };
+        { kind = "browser.look"; about = "Wait for the next frame of the project's shared browser after this sequence number."; fields = [ field "after" Int ] };
+        { kind = "browser.open"; about = "Open an address in the project's shared browser."; fields = [ field "url" String ] };
+        { kind = "browser.input"; about = "Press, move, scroll or type on the shared browser's page, taking it from the agent."; fields = [ field "input" (Variant "browser_input") ] };
+        { kind = "browser.go"; about = "Go back, forward or reload in the shared browser."; fields = [ field "go" (Variant "browser_go") ] };
+        { kind = "browser.hand_back"; about = "Hand the shared browser back to the agent that was driving it."; fields = [] };
+        { kind = "browser.hover"; about = "Share where your pointer is on the shared browser's page and learn what is under it."; fields = [ field "x" Float; field "y" Float; field "aim" (Variant "browser_aim") ] };
+        { kind = "browser.pick"; about = "Pick an element or a region of the shared browser's page: its selector, HTML, styles, crop and source."; fields = [ field "at" (Variant "browser_at") ] };
+        {
+          kind = "browser.pin"; about = "Pin the last pick on the page with words and send it to a chat.";
+          fields =
+            [ field "words" String; field "parts" (List (Variant "browser_part")); field "session" (Variant "session_ref"); field "addressed" (Option String) ];
+        };
+        { kind = "browser.resolve"; about = "Resolve a pin on the shared browser's page."; fields = [ field "pin" Int ] };
+        { kind = "browser.logs"; about = "Read the shared browser's console, network requests and signed-in sites."; fields = [] };
+        { kind = "browser.forget"; about = "Sign the shared browser out of one site, or of every site."; fields = [ field "origin" (Option String) ] };
       ];
     replies =
       [
@@ -2234,5 +2351,27 @@ let protocol =
         { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
         { kind = "arrangement.loaded"; fields = [ field "sheets" (List (Record "layout_sheet")); field "documents" (Option (Record "tab_documents")) ] };
         { kind = "layout.saved"; fields = [ field "pack" String; field "name" String; field "path" String ] };
+        {
+          kind = "browser.frame";
+          fields =
+            [
+              field "seq" Int;
+              field "image" (Option String);
+              field "width" Int;
+              field "height" Int;
+              field "url" String;
+              field "title" String;
+              field "driver" (Variant "browser_driver");
+              field "pointers" (List (Record "browser_pointer"));
+              field "console" Int;
+              field "network" Int;
+            ];
+        };
+        { kind = "browser.hit"; fields = [ field "outline" (Option (Record "browser_outline")) ] };
+        { kind = "browser.picked"; fields = [ field "pick" (Record "page_pick") ] };
+        {
+          kind = "browser.logged";
+          fields = [ field "console" (List (Record "browser_line")); field "network" (List (Record "browser_request")); field "sites" (List (Record "browser_site")) ];
+        };
       ];
   }

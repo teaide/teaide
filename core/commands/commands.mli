@@ -30,6 +30,8 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
       (** Runs in the background, so the socket reads the next command while a tool works; an answer whose socket closed is dropped. *)
+  browser : by:Protocol.steerer -> Protocol.command -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** A command of the shared browser; a look waits up to 10 s for the next frame, so a socket runs it in the background. *)
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_say : by:Protocol.steerer -> text:string -> attachments:Protocol.chat_upload list -> session:Protocol.session_ref option -> delivery:Protocol.chat_delivery option -> addressed:string option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** [addressed]: the room agent the composer's To chip picked, by its key; none lets the room decide. *)
