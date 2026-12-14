@@ -2,6 +2,8 @@ type fault = Misshapen | Unknown_case
 module Foreign = struct
   type t = Foreign of Yojson.Basic.t
 
+  let taken (json : Yojson.Safe.t) = Foreign (Yojson.Safe.to_basic json)
+  let given (Foreign json) = (json :> Yojson.Safe.t)
   let of_json json = Foreign json
   let to_json (Foreign json) = json
   let t_jsonschema : Yojson.Basic.t = `Assoc []
@@ -50,6 +52,11 @@ let read of_json json =
   | value -> Ok value
   | exception Jsonkit.Of_json_error (Json_error _) -> Error (`Derived Misshapen)
   | exception Jsonkit.Of_json_error (Unexpected_variant _) -> Error (`Derived Unknown_case)
+
+let parsed of_json text =
+  match Yojson.Safe.from_string text with
+  | json -> read of_json json
+  | exception Yojson.Json_error _ -> Error (`Derived Misshapen)
 
 let given arguments json =
   match arguments.of_json (Yojson.Safe.to_basic json) with

@@ -5,6 +5,9 @@ type fault = Misshapen | Unknown_case
 
 val read : (Yojson.Basic.t -> 'a) -> Yojson.Safe.t -> ('a, [> `Derived of fault ]) result
 
+(** The same of a text, which may be no JSON at all. *)
+val parsed : (Yojson.Basic.t -> 'a) -> string -> ('a, [> `Derived of fault ]) result
+
 (** Words a tool cannot do without: a blank text is refused as it is read. *)
 module Words : sig
   type t = private string
@@ -26,6 +29,8 @@ end
 module Foreign : sig
   type t = Foreign of Yojson.Basic.t
 
+  val taken : Yojson.Safe.t -> t
+  val given : t -> Yojson.Safe.t
   val of_json : Yojson.Basic.t -> t
   val to_json : t -> Yojson.Basic.t
   val t_jsonschema : Yojson.Basic.t
