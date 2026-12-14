@@ -88,3 +88,30 @@ module Remembered : sig
   val read : place:string -> t list
   val keep : place:string -> t -> (unit, [> `Capability of error ]) result
 end
+
+(** The hosts a lane's contained run may reach over the network, each one the person allowed by its name. *)
+module Network : sig
+  (** A host name such as registry.npmjs.org: lowercase letters, digits, dots and hyphens, no port and no wildcard. *)
+  module Host : sig
+    type t
+
+    val of_string : string -> t option
+    val to_string : t -> string
+  end
+
+  type t
+
+  val allowing : Host.t list -> t
+
+  (** teagent's contained shell's [net] for [t]: each host by its exact name, and [teaide.invalid], which nothing reaches,
+      so the shell's proxy always runs and reports the hosts it blocked. *)
+  val net : t -> string list
+
+  (** The hosts the report teagent puts at the end of a run's output says it blocked and [t] does not allow, each once. *)
+  val blocked : t -> string -> Host.t list
+
+  (** The hosts the person always allows for the lanes of a place, in [network.json] of their TeaIDE config, mode 0600. *)
+  val remembered : place:string -> Host.t list
+
+  val remember : place:string -> Host.t list -> (unit, [> `Capability of Remembered.error ]) result
+end

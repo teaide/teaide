@@ -136,4 +136,28 @@ let readable =
       let has part = List.exists (fun at -> String.sub page.text at (String.length part) = part) (List.init (max 0 (String.length page.text - String.length part + 1)) Fun.id) in
       page.title = "Eggs & time" && (not (has "secretmarker")) && (not (has "note")) && has (String.concat " " seen) && has "<ok>" && not (has "class"))
 
-let () = Pbt.run [ request; url; gate; remembered; readable ]
+let host_name =
+  Gen.(map (String.concat ".") (list_size (int_range 1 3) (oneof_list [ "registry"; "npmjs"; "org"; "cdn"; "x"; "localhost"; "a-b"; "9" ])))
+
+let host text = Option.get (Capability.Network.Host.of_string text)
+
+let network =
+  Test.make ~name:"a network grant per host never matches another host, in our report or in teagent's own matcher" ~count:(Pbt.count 1000)
+    ~print:(fun (one, other, how) -> Printf.sprintf "%s / %s / %d" one other how)
+    Gen.(triple host_name host_name (int_range 0 3))
+    (fun (one, other, how) ->
+      let other = match how with 0 -> other | 1 -> "x." ^ one | 2 -> one ^ ".x" | _ -> "x" ^ one in
+      let granted = Capability.Network.allowing [ host one ] in
+      let net = Capability.Network.net granted in
+      let report = Printf.sprintf "npm error\nteagent: blocked connections to %s:443, %s:80, which the profile's net does not list\n" other one in
+      let wanted = List.map Capability.Network.Host.to_string (Capability.Network.blocked granted report) in
+      let aimed name = Result.is_ok (Tools.aimed ~hosts:net ("https://" ^ name ^ "/pkg.tgz")) in
+      List.for_all (fun entry -> not (String.contains entry '*')) net
+      && aimed one
+      && (other = one || ((not (aimed other)) && wanted = [ other ]))
+      && (other <> one || wanted = [])
+      && Option.is_none (Capability.Network.Host.of_string ("*." ^ one))
+      && Option.is_none (Capability.Network.Host.of_string (one ^ ":443"))
+      && Capability.Network.Host.of_string (String.uppercase_ascii one ^ ".") = Some (host one))
+
+let () = Pbt.run [ request; url; gate; remembered; readable; network ]

@@ -206,3 +206,8 @@ let widget_gated log ~session (widget : widget) question run =
       Lwt.bind (widget_ask log ~session widget question) (function
         | Device.Declines -> Lwt.return_error `Declined
         | Agrees -> performed log ~session (For_widget widget.widget) None question run)
+
+let granted log ~session asker ~said call =
+  let from = Log.last log in
+  let consent = offered log ~session asker ~who:(named (Log.since log 0) asker) ~control:None ~wording:(Worded said) call None in
+  Log.awaited log ~from (function Protocol.Consent_answered { consent = answered; grant; _ } when answered = consent -> Some grant | _ -> None)

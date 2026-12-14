@@ -61,3 +61,7 @@ val ask_worded : Log.t -> session:Protocol.session_id -> Protocol.asker -> said:
 
 val gated :
   Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> (unit -> 'a Lwt.t) -> ('a, [> `Declined ]) result Lwt.t
+
+(** A card saying [said] that nothing remembered answers: the person's own answer, once, always or deny, for the caller
+    to keep. *)
+val granted : Log.t -> session:Protocol.session_id -> Protocol.asker -> said:string -> Protocol.consent_call -> Protocol.grant Lwt.t

@@ -175,20 +175,7 @@ module Remembered = struct
 
   let read ~place = Option.value ~default:[] (List.assoc_opt place (all ()))
 
-  let keep ~place capability =
-    let path = file () in
-    let places = List.remove_assoc place (all ()) @ [ (place, List.sort_uniq compare (capability :: read ~place)) ] in
-    let json =
-      `Assoc
-        [
-          ( "places",
-            `List
-              (List.map
-                 (fun (place, kept) ->
-                   `Assoc [ ("place", `String place); ("capabilities", `List (List.map (function Web -> `String "web" | Browser origin -> `String ("browser:" ^ origin)) kept)) ])
-                 places) );
-        ]
-    in
+  let written path json =
     let temporary = Printf.sprintf "%s.%d.tmp" path (Unix.getpid ()) in
     let rec made dir =
       match Unix.mkdir dir 0o700 with
@@ -207,4 +194,88 @@ module Remembered = struct
     with Sys_error report | Unix.Unix_error (_, _, report) ->
       (try Sys.remove temporary with Sys_error _ -> ());
       Error (`Capability (Unwritable { path; report }))
+
+  let keep ~place capability =
+    let places = List.remove_assoc place (all ()) @ [ (place, List.sort_uniq compare (capability :: read ~place)) ] in
+    written (file ())
+      (`Assoc
+        [
+          ( "places",
+            `List
+              (List.map
+                 (fun (place, kept) ->
+                   `Assoc [ ("place", `String place); ("capabilities", `List (List.map (function Web -> `String "web" | Browser origin -> `String ("browser:" ^ origin)) kept)) ])
+                 places) );
+        ])
+end
+
+module Network = struct
+  module Host = struct
+    type t = string
+
+    let of_string text =
+      let trimmed = String.lowercase_ascii (String.trim text) in
+      let host = match String.ends_with ~suffix:"." trimmed with true -> String.sub trimmed 0 (String.length trimmed - 1) | false -> trimmed in
+      match
+        ( String.exists (fun c -> not (match c with 'a' .. 'z' | '0' .. '9' | '.' | '-' -> true | _ -> false)) host,
+          List.exists (( = ) "") (String.split_on_char '.' host) )
+      with
+      | true, _ | _, true -> None
+      | false, false -> Some host
+
+    let to_string t = t
+  end
+
+  type t = Host.t list
+
+  let unreachable = "teaide.invalid"
+  let allowing hosts = List.sort_uniq String.compare hosts
+  let net t = unreachable :: t
+
+  let blocked t output =
+    let opening = "teagent: blocked connections to " and closing = ", which the profile's net does not list" in
+    let named =
+      List.concat_map
+        (fun line ->
+          let line = String.trim line in
+          match String.starts_with ~prefix:opening line && String.ends_with ~suffix:closing line with
+          | false -> []
+          | true ->
+              List.filter_map
+                (fun target -> Option.bind (String.rindex_opt target ':') (fun at -> Host.of_string (String.sub target 0 at)))
+                (String.split_on_char ','
+                   (String.sub line (String.length opening) (String.length line - String.length opening - String.length closing))))
+        (String.split_on_char '\n' output)
+    in
+    List.fold_left
+      (fun kept host -> match List.mem host kept || List.mem host t || host = unreachable with true -> kept | false -> kept @ [ host ])
+      [] named
+
+  let file () = Filename.concat (Trust.config ()) "network.json"
+
+  let all () =
+    let open Yojson.Safe.Util in
+    match Yojson.Safe.from_file (file ()) with
+    | exception (Sys_error _ | Yojson.Json_error _) -> []
+    | json ->
+        List.filter_map
+          (fun entry ->
+            match (member "place" entry, member "hosts" entry) with
+            | `String place, `List hosts -> Some (place, List.filter_map (function `String host -> Host.of_string host | _ -> None) hosts)
+            | _ -> None
+            | exception Type_error _ -> None)
+          (match member "places" json with `List entries -> entries | _ -> [] | exception Type_error _ -> [])
+
+  let remembered ~place = Option.value ~default:[] (List.assoc_opt place (all ()))
+
+  let remember ~place hosts =
+    Remembered.written (file ())
+      (`Assoc
+        [
+          ( "places",
+            `List
+              (List.map
+                 (fun (place, kept) -> `Assoc [ ("place", `String place); ("hosts", `List (List.map (fun host -> `String host) kept)) ])
+                 (List.remove_assoc place (all ()) @ [ (place, allowing (hosts @ remembered ~place)) ])) );
+        ])
 end

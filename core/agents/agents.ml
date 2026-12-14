@@ -3890,7 +3890,7 @@ let lane t (lane : lane) =
   let performed result state = Handler.Performed (result, state) in
   let reach = reaching t in
   let room_calls (inner : Handler.Overlay.t Handler.t) =
-    let local tool sources state =
+    let local (handler : Handler.Overlay.t Handler.t) tool sources state =
       let began = Unix.gettimeofday () in
       Lwt.map
         (fun performed ->
@@ -3898,7 +3898,48 @@ let lane t (lane : lane) =
           | Handler.Performed (result, _) -> Option.iter lane.acted (Acted.of_tool tool result ~seconds:(Unix.gettimeofday () -. began))
           | Blocked | Exhausted -> ());
           performed)
-        (inner.perform tool sources state)
+        (handler.perform tool sources state)
+    in
+    let networked command sources state =
+      let place = capability_place t and view = Os.view os in
+      let who = match lane.asker with Asked_by_room { name; _ } -> name | Asked_by_agent { agent = Agent_id agent } -> agent | Asked_by_question _ -> "The agent" in
+      let output = function
+        | Handler.Performed (Ok value, _) -> (
+            match snd (Value.plain value) with
+            | V_record fields -> Option.fold ~none:"" ~some:(fun out -> match snd (Value.plain out) with V_string text -> text | _ -> "") (List.assoc_opt "out" fields)
+            | _ -> "")
+        | Performed (Error _, _) | Blocked | Exhausted -> ""
+      in
+      let rec ran hosts asks =
+        let network = Capability.Network.allowing hosts in
+        let* performed =
+          local
+            (Handler.staged (Tools.limited { mounts = view.mounts; reads = view.reads; net = Capability.Network.net network; seconds = view.seconds; apis = view.apis } workspace) Contained)
+            (Value.Shell command) sources state
+        in
+        match (Capability.Network.blocked network (output performed), asks) with
+        | [], _ | _, 0 -> Lwt.return performed
+        | wanted, _ -> (
+            let named = List.map Capability.Network.Host.to_string wanted in
+            let* grant =
+              Consent.granted t.log ~session:t.session For_teaide
+                ~said:(Printf.sprintf "%s wants to reach %s to run %s" who (String.concat " and " named) command)
+                (Integration_call
+                   {
+                     integration = "lane";
+                     tool = "reach";
+                     arguments = `Assoc [ ("hosts", `List (List.map (fun host -> `String host) named)); ("command", `String command); ("lane", `String (Filename.basename lane.folder)) ];
+                   })
+            in
+            match grant with
+            | Once -> ran (hosts @ wanted) (asks - 1)
+            | Always ->
+                Result.iter_error (fun (`Capability (Capability.Remembered.Unwritable { path; report })) -> Logs.warn (fun m -> m "could not keep the hosts in %s: %s" path report))
+                  (Capability.Network.remember ~place wanted);
+                ran (hosts @ wanted) (asks - 1)
+            | Deny -> Lwt.return performed)
+      in
+      ran (Capability.Network.remembered ~place) 3
     in
     {
       Handler.perform =
@@ -3910,7 +3951,7 @@ let lane t (lane : lane) =
                   let text field = match Yojson.Safe.Util.member field arguments with `String text -> text | _ -> "" in
                   let inside act =
                     match Brought.Placement.resolved ~lanes:[ (lane.chat, lane.folder) ] ~agent:lane.chat (text "path") with
-                    | Ok placed -> local (act placed.path) sources state
+                    | Ok placed -> local inner (act placed.path) sources state
                     | Error refusal -> Lwt.return (performed (Error (Device.refused ~name (Brought.Placement.explained refusal))) state)
                   in
                   match (file_tool, lane.thinks, Team.Veil.Hidden.of_path (text "path")) with
@@ -3931,7 +3972,7 @@ let lane t (lane : lane) =
                               (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String (text "command")); ("lane", `String (Filename.basename lane.folder)) ] }))
                       in
                       match allowed with
-                      | Agrees -> local (Value.Shell (text "command")) sources state
+                      | Agrees -> networked (text "command") sources state
                       | Declines -> Lwt.return (performed (Error (Device.refused ~name "declined: this command was not let run")) state))
                   | other -> Lwt.return (performed (Error (Device.refused ~name ("lanes have no tool " ^ other))) state))
               | Some { integration = "room"; tool; arguments; _ } ->
@@ -3955,7 +3996,7 @@ let lane t (lane : lane) =
                       | { access = Changes; integration; tool; _ } ->
                           Lwt.return (performed (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something outside this lane" integration tool))) state)))
               | None -> inner.perform tool sources state)
-          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local tool sources state);
+          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local inner tool sources state);
     }
   in
   let budget = ref Budget.start in

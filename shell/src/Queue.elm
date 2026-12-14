@@ -139,6 +139,13 @@ grants consent =
                 ( _, Just _, _ ) ->
                     Nothing
 
+                ( IntegrationCall { integration, tool }, Nothing, ForTeaide ) ->
+                    if integration == "lane" && tool == "reach" then
+                        Just "Always for this host here"
+
+                    else
+                        Nothing
+
                 ( _, Nothing, ForAgent _ ) ->
                     Just "Always for this goal"
 
