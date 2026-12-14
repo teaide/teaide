@@ -4,6 +4,7 @@ import Agents
 import Aim
 import Arrange
 import Ask
+import Browsing
 import Board exposing (Board, Diff, Hosted, Pending(..), Shown(..))
 import Changes
 import Chats
@@ -56,6 +57,7 @@ import Time
 import Typing
 import Threads
 import Ui
+import Ui.Browser
 import Ui.Callout
 import Ui.Chat
 import Ui.Content
@@ -480,6 +482,7 @@ type alias Model =
     , clock : Clock
     , admission : Admission
     , offset : Int
+    , browsing : Browsing.Model
     }
 
 
@@ -536,6 +539,7 @@ type Msg
     | FromCode Code.Msg
     | FromStart Start.Event
     | FromChats Chats.Event
+    | FromBrowser Browsing.Msg
     | FromModels Ui.ModelSettings.Event
     | QuickModel
     | RunProviderAction Protocol.ProviderAction
@@ -969,6 +973,7 @@ main =
                   , thread = Nothing
                   , threads = Threads.empty
                   , chats = Chats.empty
+                  , browsing = Browsing.empty
                   , chatOpening = Nothing
                   , models = Ui.ModelSettings.empty
                   , modelLink = Nothing
@@ -1089,6 +1094,12 @@ update msg model =
 
                     InLauncher ->
                         Cmd.none
+                , case model.room of
+                    InProject ->
+                        send (Browsing.look model.browsing)
+
+                    InLauncher ->
+                        Cmd.none
                    ]
                 )
             )
@@ -1184,17 +1195,45 @@ update msg model =
                         ]
                     )
 
-        FromSocket (Received (Replied (Protocol.BrowserFrame _))) ->
-            ( model, Cmd.none )
+        FromBrowser inner ->
+            let
+                ( browsing, commands, after ) =
+                    Browsing.update (browserRoom model) inner model.browsing
 
-        FromSocket (Received (Replied (Protocol.BrowserHit _))) ->
-            ( model, Cmd.none )
+                sent =
+                    { model | browsing = browsing }
 
-        FromSocket (Received (Replied (Protocol.BrowserPicked _))) ->
-            ( model, Cmd.none )
+                issued =
+                    List.map send commands
+            in
+            case after of
+                Browsing.Stay ->
+                    ( sent, Cmd.batch issued )
 
-        FromSocket (Received (Replied (Protocol.BrowserLogged _))) ->
-            ( model, Cmd.none )
+                Browsing.ToApp ->
+                    Tuple.mapSecond (\opening -> Cmd.batch (opening :: issued)) (startEvent (Start.Opened "view:browser") sent)
+
+                Browsing.ToChat session ->
+                    let
+                        ( picked, picking ) =
+                            update (FromChats (Chats.Picked (Chats.chatOf session sent.chats))) sent
+
+                        ( shown, showing ) =
+                            startEvent (Start.Opened "view:threads") picked
+                    in
+                    ( shown, Cmd.batch (picking :: showing :: issued) )
+
+        FromSocket (Received (Replied ((Protocol.BrowserFrame _) as reply))) ->
+            browserReplied reply model
+
+        FromSocket (Received (Replied ((Protocol.BrowserHit _) as reply))) ->
+            browserReplied reply model
+
+        FromSocket (Received (Replied ((Protocol.BrowserPicked _) as reply))) ->
+            browserReplied reply model
+
+        FromSocket (Received (Replied ((Protocol.BrowserLogged _) as reply))) ->
+            browserReplied reply model
 
         FromChats event ->
             case event of
@@ -1726,6 +1765,7 @@ update msg model =
             Tuple.mapFirst setAside <|
             ( { model
                 | board = board
+                , browsing = Browsing.logged event.body model.browsing
                 , devices =
                     if event.seq > model.board.last then
                         Devices.apply event model.devices
@@ -5625,7 +5665,7 @@ packView model toasting =
                                     else if String.startsWith "integration:" key then
                                         Just "view:integrations"
 
-                                    else if key == "view:threads" then
+                                    else if key == "view:threads" || key == "view:browser" then
                                         Nothing
 
                                     else if String.startsWith "view:" key || String.startsWith "tab:" key then
@@ -5769,6 +5809,9 @@ packView model toasting =
 
                                                                             ( "view:threads", Just _, _ ) ->
                                                                                 "Editor"
+
+                                                                            ( "view:browser", _, _ ) ->
+                                                                                "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
 
                                                                             _ ->
                                                                                 Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key))
@@ -5924,8 +5967,15 @@ packView model toasting =
                                                                                     Nothing
                                                                         )
                                                                         (Dict.values model.board.consents)
+                                                                    ++ Maybe.withDefault []
+                                                                        (Maybe.map
+                                                                            (\browsed ->
+                                                                                Maybe.withDefault [] (Maybe.map (\panel -> [ Ui.Chat.Answer panel ]) (Browsing.live FromBrowser (Maybe.map FromChats browsed.stop) (browserRoom model) model.browsing))
+                                                                            )
+                                                                            (Chats.browsed model.chats)
+                                                                        )
+                                                                    ++ Maybe.withDefault [] (Maybe.map (\chat -> Browsing.pinLines FromBrowser (browserRoom model) model.browsing chat.session) (Chats.selectedChat model.chats))
                                                             , access = List.map (\app -> { title = app.title, rights = app.rights, remove = Commanded (Protocol.ChatAccessRemove { app = app.app }) }) (Dict.values model.board.inChats)
-                                                            , pinned = \_ -> Nothing
                                                             , openers =
                                                                 List.filterMap
                                                                     (\app ->
@@ -5942,8 +5992,18 @@ packView model toasting =
                                                                     Maybe.map
                                                                         (\hosted -> Html.node "x-surface" [ attribute "surface" widget ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = BesideTheControl } ("w-" ++ widget) hosted) ])
                                                                         (Dict.get widget model.board.hosted)
+                                                            , pinned = Browsing.pinned FromBrowser (browserRoom model) model.browsing
                                                             }
                                                         }
+
+                                                else if showing == Start.Showing "view:browser" then
+                                                    [ Browsing.view FromBrowser
+                                                        { title = "Browser"
+                                                        , toChat = Maybe.map (\chat -> FromBrowser (Browsing.Chatted chat.session)) (Chats.selectedChat model.chats)
+                                                        }
+                                                        (browserRoom model)
+                                                        model.browsing
+                                                    ]
 
                                                 else
                                                     []
@@ -7569,6 +7629,42 @@ deviceOf model =
             Surface.Desk
 
 
+browserReplied : Reply -> Model -> ( Model, Cmd Msg )
+browserReplied reply model =
+    Maybe.withDefault ( model, Cmd.none )
+        (Maybe.map (\( browsing, commands ) -> ( { model | browsing = browsing }, Cmd.batch (List.map send commands) )) (Browsing.replied reply model.browsing))
+
+
+browserRoom : Model -> Browsing.Room
+browserRoom model =
+    let
+        you =
+            Maybe.withDefault { name = Maybe.withDefault "" (Maybe.map .name model.me), colour = Ui.Os.Purple } model.start.here.you
+
+        people =
+            you :: List.map .person model.start.here.others
+
+        browsed =
+            Chats.browsed model.chats
+    in
+    { me = you.name
+    , ink = \name -> Maybe.withDefault Ui.Os.Gray (Maybe.map .colour (List.head (List.filter (\someone -> someone.name == name) people)))
+    , people = people
+    , session = Maybe.map .session (Chats.selectedChat model.chats)
+    , addressed = Nothing
+    , agent = Maybe.withDefault "The agent" (Maybe.map (\face -> (Ui.Os.whose face).name) (Chats.agent (\session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))) model.chats))
+    , steps = Maybe.withDefault [] (Maybe.map .steps browsed)
+    , pace = Maybe.withDefault Browsing.AtRest (Maybe.map (\_ -> Browsing.AtWork) (Maybe.andThen .stop browsed))
+    , form =
+        case deviceOf model of
+            Surface.Phone ->
+                Ui.Browser.Narrow
+
+            Surface.Desk ->
+                Ui.Browser.Wide
+    }
+
+
 send : Command -> Cmd Msg
 send command =
     outbound (Protocol.encodeCommand command)
@@ -7808,6 +7904,12 @@ subscriptions model =
                         )
                     ]
                 )
+            :: (if model.start.showing == Start.Showing "view:browser" then
+                    Browser.Events.onKeyDown (Decode.map FromBrowser Browsing.keys)
+
+                else
+                    Sub.none
+               )
             :: Maybe.withDefault [] (Maybe.map (\_ -> [ Browser.Events.onAnimationFrame (\_ -> Refocus) ]) model.focusing)
         )
 
