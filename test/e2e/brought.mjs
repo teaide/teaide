@@ -9,8 +9,11 @@
 // come to her page as cards she answers there. Pause stops her agent's turns. Secrets (board L, "Invite, secrets
 // check"): the scratch clone holds a fake .env and a fake private key, and Gleb pastes a fake GitHub token in the chat;
 // Create link says what the invite would reach, Show lists it, and Asya's page reads [redacted] where Gleb's reads the
-// token; her Codex cannot read .env (a plain refusal), and cat through lane.run brings the key back redacted. Replay and
-// fakes only.
+// token; her Codex cannot read .env (a plain refusal), and cat through lane.run brings the key back redacted. MCP
+// (docs/mcp.md): a replay agent outside TeaIDE, through `teaide mcp` alone, writes, checks and installs a widget "Ask
+// Asya’s agent" (Room and Brought), which appears in Gleb's chat and asks her Codex; the outside client reads the room
+// with `listen` and says something in the chat as Gleb, and a client on Asya's invite token is held to her chat and
+// reads [redacted] where the token was. Replay and fakes only.
 // Usage: node brought.mjs [build dir] [screenshots dir].
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -89,6 +92,7 @@ writeFileSync(scenarioFile, JSON.stringify({
     { words: runWords, calls: [{ mcp: ["lane__run", { command: "grep -c UNION test/cte.sql" }] }], say: ran },
     { words: "show me the env", calls: [{ mcp: ["lane__read", { path: ".env" }] }, { mcp: ["lane__run", { command: "cat .env deploy/id_ed25519" }] }], say: "Read what I could." },
     { words: "anything else", calls: [], say: "Nothing else." },
+    { words: "a widget asks", calls: [], say: "Nothing new, heard through the widget." },
   ],
   plans: [],
 }));
@@ -97,6 +101,32 @@ const asyaEnv = { ...home("asya"), CODEX_HOME: codexHome, PATH: bin + ":" + proc
 
 let browser;
 let bringing;
+const clients = [];
+const mcp = (args, env) => {
+  const child = spawn(core, ["mcp", ...args], { env, stdio: ["pipe", "pipe", "pipe"] });
+  clients.push(child);
+  const waiting = new Map();
+  let next = 1;
+  let buffer = "";
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    for (let at = buffer.indexOf("\n"); at >= 0; at = buffer.indexOf("\n")) {
+      const line = buffer.slice(0, at).trim();
+      buffer = buffer.slice(at + 1);
+      const message = line ? JSON.parse(line) : {};
+      waiting.get(message.id)?.(message);
+      waiting.delete(message.id);
+    }
+  });
+  const request = (method, params) =>
+    new Promise((done) => {
+      const id = next++;
+      waiting.set(id, done);
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
+  const call = async (name, args) => (await request("tools/call", { name, arguments: args })).result;
+  return { request, call };
+};
 let failed = 0;
 const check = (name, ok, detail = "") => {
   if (!ok) failed += 1;
@@ -303,6 +333,140 @@ try {
   check("cat .env and the key through lane.run: .env stays out of her lane's sandbox, the key comes back [redacted]", catText.includes("[redacted]") && ![dbUrl, stripeKey, keyBody, githubToken].some((secret) => catText.includes(secret)), catText);
   check("nothing her Codex heard holds a secret", ![dbUrl, stripeKey, keyBody, githubToken].some((secret) => readFileSync(scenarioFile + ".heard.jsonl", "utf8").includes(secret)));
   check("no frame that reached Asya's page held a secret", asyaSaw.length > 0 && ![dbUrl, stripeKey, keyBody, githubToken].some((secret) => asyaSaw.some((text) => text.includes(secret))), asyaSaw.filter((text) => [dbUrl, stripeKey, keyBody, githubToken].some((secret) => text.includes(secret))).join("\n").slice(0, 400));
+  const outside = mcp(["--project", repo], gleb);
+  const initialized = await outside.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "replay", version: "0" } });
+  const tools = (await outside.request("tools/list", {})).result?.tools.map((tool) => tool.name) ?? [];
+  check(
+    "teaide mcp answers as Gleb with the generated tools, listen and the hub's",
+    initialized.result?.serverInfo?.name === "teaide" && ["chat__say", "people__invite", "brought__bring", "listen", "room__read", "apps__new_app", "apps__write", "apps__check"].every((name) => tools.includes(name)),
+    tools.join(" "),
+  );
+  console.log(`mcp  ${tools.length} tools for the owner`);
+  const allowed = async (name, args) => {
+    const after = (await outside.call("listen", { after: 0, wait: 0 }))?.structuredContent?.cursor ?? 0;
+    const answer = outside.call(name, args);
+    for (let cursor = after, tries = 0; tries < 5; tries++) {
+      const heard = (await outside.call("listen", { after: cursor, kinds: ["consent.asked"], wait: 30 }))?.structuredContent;
+      const asked = heard?.events?.find((event) => event.payload.call?.tool === name.split("__")[1])?.payload;
+      if (asked) {
+        invoke(["permit", asked.consent, "once", "--project", repo]);
+        break;
+      }
+      cursor = heard?.cursor ?? cursor;
+    }
+    return answer;
+  };
+  const made = await allowed("apps__new_app", { name: "ask-asyas-agent", kind: "view" });
+  check("through MCP the agent makes an app; it asks Gleb first", made?.isError === false, JSON.stringify(made));
+  const appJson = {
+    name: "ask-asyas-agent",
+    title: "Ask Asya’s agent",
+    version: "0.1.0",
+    author: made?.structuredContent?.app?.author ?? "",
+    kinds: ["view"],
+    rights: { modules: { listen: "reads", room: "reads", brought: "acts" }, calls: [], files: "none", commands: "none", network: "none" },
+    chat: { listens: ["chat.active", "turn.finished"], reads: "words", appears: ["inline"] },
+    entries: ["AskAsyasAgent"],
+  };
+  const source = (body) => ["module AskAsyasAgent exposing (main)", "", "import Brought", "import Chat", "import Live", "import Room", "import Widget exposing (Widget)", "", ...body].join("\n");
+  const broken = source(["main = Live.program { init = ( 0, Cmd.none ), update = \\_ m -> ( m, Cmd.none ), view = \\_ -> Widget.text asked, subscriptions = \\_ -> Sub.none }"]);
+  const working = source([
+    "type alias Model =",
+    "    { chat : Maybe String, said : Int, state : String }",
+    "",
+    "",
+    "type Msg",
+    "    = GotActivity Chat.Activity",
+    "    | GotRoom (List Room.Happened)",
+    "    | Ask",
+    "    | Asked (Result Brought.Problem ())",
+    "",
+    "",
+    "main : Live.Program Model Msg (Widget Msg)",
+    "main =",
+    "    Live.program",
+    "        { init = ( { chat = Nothing, said = 0, state = \"Asks Asya’s Codex what is new in this room.\" }, Cmd.none )",
+    "        , update = update",
+    "        , view = view",
+    "        , subscriptions = \\_ -> Sub.batch [ Chat.listen GotActivity, Room.listen GotRoom ]",
+    "        }",
+    "",
+    "",
+    "update : Msg -> Model -> ( Model, Cmd Msg )",
+    "update msg model =",
+    "    case msg of",
+    "        GotActivity activity ->",
+    "            ( { model | chat = Maybe.withDefault model.chat (Maybe.map Just activity.chat) }, Cmd.none )",
+    "",
+    "        GotRoom happened ->",
+    "            ( { model | said = model.said + List.length (List.filter (\\event -> event.kind == \"room.said\") happened) }, Cmd.none )",
+    "",
+    "        Ask ->",
+    "            case model.chat of",
+    "                Just key ->",
+    "                    ( { model | state = \"Asking…\" }, Live.attempt Asked (Brought.ask (String.dropLeft 7 key) \"Codex\" \"a widget asks: anything new in the room?\") )",
+    "",
+    "                Nothing ->",
+    "                    ( { model | state = \"Open a chat first.\" }, Cmd.none )",
+    "",
+    "        Asked (Ok ()) ->",
+    "            ( { model | state = \"Asked.\" }, Cmd.none )",
+    "",
+    "        Asked (Err _) ->",
+    "            ( { model | state = \"Not asked.\" }, Cmd.none )",
+    "",
+    "",
+    "view : Model -> Widget Msg",
+    "view model =",
+    "    Chat.appear Chat.Inline (Widget.card \"Ask Asya’s agent\" (Widget.text model.state) [ Widget.button \"Ask Asya’s agent\" Ask ])",
+  ]);
+  await allowed("apps__write", { app: "ask-asyas-agent", file: "app.json", text: JSON.stringify(appJson, null, 2) });
+  await allowed("apps__write", { app: "ask-asyas-agent", file: "AskAsyasAgent.elm", text: broken });
+  const failing = await outside.call("apps__check", { app: "ask-asyas-agent" });
+  check("apps__check gives the compiler's report as data", failing?.structuredContent?.state === "broken" && failing.structuredContent.failure?.code === "compile_failed" && /asked/.test(failing.structuredContent.failure?.report ?? ""), JSON.stringify(failing?.structuredContent));
+  await allowed("apps__write", { app: "ask-asyas-agent", file: "AskAsyasAgent.elm", text: working });
+  const fixed = await outside.call("apps__check", { app: "ask-asyas-agent" });
+  check("after the fix apps__check says it runs", fixed?.structuredContent?.state === "running", JSON.stringify(fixed?.structuredContent));
+  const asks = owner.locator(".ch-asks", { hasText: "Ask Asya’s agent" });
+  await asks.getByRole("button", { name: "Allow", exact: true }).click({ timeout: 30000 }).catch(() => {});
+  const card = (on) => on.locator(".ch-appeared[data-appeared=AskAsyasAgent]");
+  check("Gleb allows it into his chats and its card appears in the thread", await card(owner).waitFor({ timeout: 60000 }).then(() => true, () => false));
+  await card(owner).getByRole("button", { name: "Ask Asya’s agent" }).click();
+  const pressed = async () => {
+    for (let tries = 0; tries < 60; tries++) {
+      if (await inThread(owner, "Nothing new, heard through the widget.", 500)) return true;
+      const allow = card(owner).getByRole("button", { name: "Allow", exact: true });
+      if (await allow.count()) await allow.first().click().catch(() => {});
+      const asked = asya.locator(".hs-banner", { hasText: `${host} asks your Codex: a widget asks` });
+      if (await asked.count()) await asked.getByRole("button", { name: "Accept", exact: true }).click().catch(() => {});
+    }
+    return false;
+  };
+  check("pressing it asks Gleb on its card and says it to her Codex as Gleb; once Asya accepts, her Codex answers", await pressed());
+  await card(owner).scrollIntoViewIfNeeded();
+  await shoot(owner, "e2e-brought-mcp-widget-1440");
+  await narrow(owner, "e2e-brought-mcp-widget", card(owner));
+  check("Asya reads the widget's question and her Codex's answer in her chat", (await inThread(asya, "a widget asks: anything new in the room?")) && (await inThread(asya, "Nothing new, heard through the widget.")));
+  const room = (await outside.call("listen", { after: 0, wait: 0 }))?.structuredContent;
+  const conversation = room?.events?.find((event) => event.kind === "room.opened")?.payload?.conversation;
+  const ofRoom = (await outside.call("listen", { after: 0, conversation, wait: 0 }))?.structuredContent?.events ?? [];
+  check(
+    "the outside client reads the room with listen: the widget's question and the answer",
+    !!conversation && ofRoom.length > 0 && ofRoom.every((event) => JSON.stringify(event.payload).includes(conversation)) && JSON.stringify(ofRoom).includes("a widget asks") && JSON.stringify(ofRoom).includes("heard through the widget"),
+    JSON.stringify(ofRoom).slice(0, 400),
+  );
+  const outsideWords = "an outside agent says hello";
+  const said = await outside.call("chat__say", { text: outsideWords, session: { tag: "thread", conversation } });
+  check("it says something in the chat as Gleb", said?.isError === false && (await inThread(owner, outsideWords)) && (await inThread(asya, outsideWords)), JSON.stringify(said));
+  const guest = mcp(["--url", link], asyaEnv);
+  await guest.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "stub", version: "0" } });
+  const guestTools = (await guest.request("tools/list", {})).result?.tools.map((tool) => tool.name) ?? [];
+  check("a client on Asya's invite token gets her tools, not Gleb's files", guestTools.includes("chat__say") && guestTools.includes("listen") && !guestTools.includes("workspace__read_file"), guestTools.join(" "));
+  const elsewhere = await guest.call("chat__say", { text: "outside her chat", session: { tag: "thread", conversation: "c-not-hers" } });
+  check("it is refused outside her chat", elsewhere?.isError === true && elsewhere.structuredContent?.problem?.tag === "outside_chat", JSON.stringify(elsewhere));
+  const guestHeard = JSON.stringify((await guest.call("listen", { after: 0, wait: 0 }))?.structuredContent ?? {});
+  check("her listen reads [redacted] where Gleb pasted the token", guestHeard.includes(secretWords) && guestHeard.includes("[redacted]") && !guestHeard.includes(githubToken), guestHeard.slice(0, 300));
+
   await asya.locator('[aria-label="Bring your agent"]').first().click();
   check("Your agent now shows it here with Pause and Take back", await settled(asya, () => {
     const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
@@ -334,6 +498,7 @@ try {
   check("the run completes", false, error.stack ?? String(error));
 } finally {
   bringing?.kill();
+  for (const client of clients) client.kill();
   await browser?.close();
   try {
     invoke(["close", repo]);
