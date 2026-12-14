@@ -83,6 +83,7 @@ module Ui.Os exposing
     , listing
     , notice
     , noticed
+    , detailed
     , obstacle
     , options
     , paragraph
@@ -192,10 +193,10 @@ type Held
     | News
 
 
-{-| One held item, built only by `notice`, so it always has words: its key, what it is, who asks, what it says, its answers (the first leads) and putting it aside.
+{-| One held item, built only by `notice`, so it always has words: its key, what it is, who asks, what it says, the details behind its disclosure (none unless `detailed` gives them), its answers (the first leads) and putting it aside.
 -}
 type Notice msg
-    = Notice { key : String, held : Held, about : String, text : String, answers : List (Action msg), aside : Action msg }
+    = Notice { key : String, held : Held, about : String, text : String, details : List String, answers : List (Action msg), aside : Action msg }
 
 
 {-| How many more wait behind the item shown, and what showing them does.
@@ -533,7 +534,12 @@ notice raw =
             Nothing
 
         text ->
-            Just (Notice { raw | text = text })
+            Just (Notice { key = raw.key, held = raw.held, about = raw.about, text = text, details = [], answers = raw.answers, aside = raw.aside })
+
+
+detailed : List String -> Notice msg -> Notice msg
+detailed lines (Notice inner) =
+    Notice { inner | details = List.filter (\line -> not (String.isEmpty (String.trim line))) lines }
 
 
 noticed : Notice msg -> { key : String, held : Held, text : String }
@@ -579,17 +585,25 @@ held (Notice inner) behind =
     in
     [ Html.p [ class "hs-held-about" ] [ word tone label ]
     , Html.p [ class "hs-held-text" ] [ Html.text inner.text ]
-    , Html.div [ class "hs-held-actions" ]
-        (List.indexedMap answer inner.answers
-            ++ (if behind.count > 0 then
-                    [ Html.button [ class "hs-ghost hs-more", attribute "type" "button", attribute "data-more" "", tapped behind.onMore ] [ Html.text ("+" ++ String.fromInt behind.count ++ " more") ] ]
-
-                else
-                    []
-               )
-        )
-    , Html.button [ class "hs-aside", attribute "type" "button", attribute "aria-label" (inner.aside.label ++ ": " ++ inner.about), attribute "data-aside" inner.key, tapped inner.aside.onPress ] [ Html.text "✕" ]
     ]
+        ++ (case inner.details of
+                [] ->
+                    []
+
+                lines ->
+                    [ Html.node "details" [ class "hs-held-details" ] (Html.node "summary" [] [ Html.text "Details" ] :: List.map (\line -> Html.p [] [ Html.text line ]) lines) ]
+           )
+        ++ [ Html.div [ class "hs-held-actions" ]
+                (List.indexedMap answer inner.answers
+                    ++ (if behind.count > 0 then
+                            [ Html.button [ class "hs-ghost hs-more", attribute "type" "button", attribute "data-more" "", tapped behind.onMore ] [ Html.text ("+" ++ String.fromInt behind.count ++ " more") ] ]
+
+                        else
+                            []
+                       )
+                )
+           , Html.button [ class "hs-aside", attribute "type" "button", attribute "aria-label" (inner.aside.label ++ ": " ++ inner.about), attribute "data-aside" inner.key, tapped inner.aside.onPress ] [ Html.text "✕" ]
+           ]
 
 
 banner : Notice msg -> Behind msg -> Html msg

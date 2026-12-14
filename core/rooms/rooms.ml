@@ -245,6 +245,7 @@ and turn t conversation key message =
                 stepped = (fun step -> append t (Room_stepped { conversation; agent = key; step }));
                 acted = (fun action -> append t (Room_acted { conversation; agent = key; action }));
                 chat = keyed conversation ^ "/" ^ key;
+                asker = Asked_by_room { conversation; agent = key; name = agent.name };
                 next = Option.fold ~none:Native_session.Opening ~some:(fun place -> Native_session.Continuing place) (Hashtbl.find_opt t.sessions (keyed conversation ^ "/" ^ key));
                 settled = (fun place -> Hashtbl.replace t.sessions (keyed conversation ^ "/" ^ key) place);
                 steering =
@@ -476,6 +477,19 @@ and called t conversation (party : Protocol.room_party) ~hops ~tool arguments : 
               ])
       | ("say" | "claim"), Party_person _ | ("give" | "roles" | "narrow"), Party_agent _ | _, (Party_person _ | Party_agent _) ->
           Error (Protocol.Room_owner_only))
+
+type change = Write of string | Retitle of { task : int; title : string } | Give of { task : int; agent : string; lease : int option }
+
+let changed t conversation ~by change =
+  let tool, arguments =
+    match change with
+    | Write title -> ("plan", [ ("title", `String title) ])
+    | Retitle { task; title } -> ("retitle", [ ("task", `Int task); ("title", `String title) ])
+    | Give { task; agent; lease } -> ("give", [ ("task", `Int task); ("agent", `String agent) ] @ Option.fold ~none:[] ~some:(fun lease -> [ ("lease", `Int lease) ]) lease)
+  in
+  Lwt.map
+    (Result.map (fun answer -> Yojson.Safe.Util.(Option.value ~default:0 (to_int_option (member "task" answer)), to_int_option (member "lease" answer))))
+    (called t conversation (Party_person { by }) ~hops:0 ~tool (`Assoc arguments))
 
 let host t hub =
   let schema properties required =

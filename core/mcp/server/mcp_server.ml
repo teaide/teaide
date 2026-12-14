@@ -3,7 +3,7 @@ open Lwt.Syntax
 type person = {
   runs : Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t;
   tools : Integration.Surface.t;
-  calls : Integration.Surface.entry -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t;
+  calls : client:string -> Integration.Surface.entry -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t;
   heard : after:int -> int * Yojson.Safe.t list;
   later : int -> unit Lwt.t;
   drawn : Yojson.Safe.t -> Yojson.Safe.t;
@@ -17,10 +17,10 @@ type subscription = Unsubscribed | Subscribed
 (** Where a session's notifications go. *)
 type sink = Silent | Sink of (Yojson.Safe.t -> unit Lwt.t)
 
-type session = { mutable subscription : subscription; mutable sink : sink }
+type session = { mutable subscription : subscription; mutable sink : sink; mutable client : string }
 
 let events = "teaide://events"
-let session () = { subscription = Unsubscribed; sink = Silent }
+let session () = { subscription = Unsubscribed; sink = Silent; client = "An agent" }
 let notifying session send = session.sink <- Sink send
 
 let followed person session =
@@ -94,6 +94,7 @@ let answer resources person session message =
   match (field "id", field "method") with
   | `Null, _ -> Lwt.return_none
   | _, `String "initialize" ->
+      (match Yojson.Safe.Util.member "name" (param "clientInfo") with `String name when String.trim name <> "" -> session.client <- String.trim name | _ -> ());
       respond
         (`Assoc
           [
@@ -152,7 +153,7 @@ let answer resources person session message =
               | None, Error (`Protocol fault) ->
                   tool_result (Error (`Assoc [ ("refused", `String ("the arguments are no " ^ tool.call.kind)); ("fault", Protocol.fault_to_json fault) ]))
               | None, Ok _ -> tool_result (Error (`Assoc [ ("refused", `String ("the arguments are no " ^ tool.call.kind)) ])))
-          | None, Ok (entry, arguments) -> Lwt.bind (person.calls entry arguments) tool_result
+          | None, Ok (entry, arguments) -> Lwt.bind (person.calls ~client:session.client entry arguments) tool_result
           | None, Error _ -> failed (-32602) ("TeaIDE has no tool " ^ name ^ "."))
       | `String name, _ -> failed (-32602) ("The arguments of " ^ name ^ " are not an object.")
       | _, _ -> failed (-32602) "The call names no tool.")

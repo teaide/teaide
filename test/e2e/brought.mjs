@@ -11,9 +11,11 @@
 // Create link says what the invite would reach, Show lists it, and Asya's page reads [redacted] where Gleb's reads the
 // token; her Codex cannot read .env (a plain refusal), and cat through lane.run brings the key back redacted. MCP
 // (docs/mcp.md): a replay agent outside TeaIDE, through `teaide mcp` alone, writes, checks and installs a widget "Ask
-// Asya’s agent" (Room and Brought), which appears in Gleb's chat and asks her Codex; the outside client reads the room
-// with `listen` and says something in the chat as Gleb, and a client on Asya's invite token is held to her chat and
-// reads [redacted] where the token was. Replay and fakes only.
+// Asya’s agent" (Room and Brought), each write asking Gleb on his page in plain words (its arguments behind Details,
+// nothing overflowing at 1440 or 390) and going through once he allows it there; the widget appears in Gleb's chat
+// and asks her Codex; the outside client reads the room with `listen`, says something in the chat as Gleb, reads who
+// is here, and reorders the queue of a chat whose agent is working; a client on Asya's invite token is held to her
+// chat and reads [redacted] where the token was. Replay and fakes only.
 // Usage: node brought.mjs [build dir] [screenshots dir].
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -67,7 +69,8 @@ const opened = "Looking at the CTE schema.";
 const claudeScript = join(repo, ".teaide", "claude.json");
 const secretWords = "the deploy token is";
 const noted = "Noted, I won't repeat it.";
-writeFileSync(claudeScript, JSON.stringify({ agent: { name: "Claude", brand: "claude", model: "Claude Sonnet 5.5" }, questions: [{ question: secretWords, turns: Array.from({ length: 6 }, () => ({ reply: noted })) }, { question: opening.toLowerCase(), turns: Array.from({ length: 6 }, () => ({ reply: opened })) }], goals: [] }));
+const slowWords = "what takes the longest time";
+writeFileSync(claudeScript, JSON.stringify({ agent: { name: "Claude", brand: "claude", model: "Claude Sonnet 5.5" }, questions: [{ question: slowWords, turns: [{ reply: "Took my time.", wait: 25 }] }, { question: secretWords, turns: Array.from({ length: 6 }, () => ({ reply: noted })) }, { question: opening.toLowerCase(), turns: Array.from({ length: 6 }, () => ({ reply: opened })) }], goals: [] }));
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: claudeScript }));
 
 const asyaHome = join(scratch, "asya", "teaide");
@@ -342,22 +345,60 @@ try {
     tools.join(" "),
   );
   console.log(`mcp  ${tools.length} tools for the owner`);
-  const allowed = async (name, args) => {
-    const after = (await outside.call("listen", { after: 0, wait: 0 }))?.structuredContent?.cursor ?? 0;
-    const answer = outside.call(name, args);
-    for (let cursor = after, tries = 0; tries < 5; tries++) {
-      const heard = (await outside.call("listen", { after: cursor, kinds: ["consent.asked"], wait: 30 }))?.structuredContent;
-      const asked = heard?.events?.find((event) => event.payload.call?.tool === name.split("__")[1])?.payload;
-      if (asked) {
-        invoke(["permit", asked.consent, "once", "--project", repo]);
-        break;
+  const mcpCard = owner.locator(".hs-banner", { hasText: "replay over MCP:" });
+  const overflows = (on) =>
+    on.evaluate((card) => {
+      if (card.getClientRects().length === 0) return ["the card is not shown"];
+      const edge = card.getBoundingClientRect();
+      const outside = edge.left < -1 || edge.right > window.innerWidth + 1;
+      return [card, ...card.querySelectorAll("*")]
+        .filter((node) => node.getClientRects().length > 0)
+        .filter((node) => {
+          const box = node.getBoundingClientRect();
+          return outside || box.left < edge.left - 1 || box.right > edge.right + 1 || (node.matches("p, summary") && node.scrollWidth > node.clientWidth + 1);
+        })
+        .map((node) => node.className || node.tagName);
+    });
+  const allowed = async (name, args, look) => {
+    let answered = false;
+    let looked = false;
+    const answer = outside.call(name, args).then((result) => ((answered = true), result));
+    for (let tries = 0; tries < 150 && !answered; tries++) {
+      if (await mcpCard.count()) {
+        if (!looked) await look?.();
+        looked = true;
+        await mcpCard.locator("button.hs-primary").click({ timeout: 3000 }).catch(() => {});
+        await owner.waitForTimeout(300);
+        continue;
       }
-      cursor = heard?.cursor ?? cursor;
+      const other = owner.locator(".hs-banner .hs-aside");
+      if (await other.count()) await other.first().click({ timeout: 2000 }).catch(() => {});
+      await owner.waitForTimeout(200);
     }
     return answer;
   };
-  const made = await allowed("apps__new_app", { name: "ask-asyas-agent", kind: "view" });
-  check("through MCP the agent makes an app; it asks Gleb first", made?.isError === false, JSON.stringify(made));
+  const made = await allowed("apps__new_app", { name: "ask-asyas-agent", kind: "view" }, async () => {
+    const words = await mcpCard.locator(".hs-held-text").innerText();
+    check("the MCP call's card is on Gleb's page in plain words, from the tool's about line and its arguments", words.startsWith("replay over MCP: Makes a new app in your widgets folder") && words.includes("name ask-asyas-agent") && !/[{}]/.test(words), words);
+    check("its arguments wait behind Details", (await mcpCard.locator(".hs-held-details summary").innerText()) === "Details" && !(await mcpCard.locator(".hs-held-details p").first().isVisible()));
+    await mcpCard.locator(".hs-held-details summary").click();
+    check("Details shows them as lines, not JSON", (await mcpCard.locator(".hs-held-details").innerText()).includes("name: ask-asyas-agent"));
+    check("nothing on the card overflows at 1440", (await overflows(mcpCard)).length === 0, (await overflows(mcpCard)).join(", "));
+    await shoot(owner, "e2e-brought-mcp-consent-1440");
+    await owner.setViewportSize({ width: 390, height: 844 });
+    await owner.waitForTimeout(400);
+    await owner.locator(".hs-island-line").click();
+    const held = owner.locator(".hs-island-held", { hasText: "replay over MCP:" });
+    const onPhone = await held.waitFor({ timeout: 10000 }).then(() => true, () => false);
+    if (onPhone) await held.locator(".hs-held-details summary").click();
+    check("on the phone the island holds the same card, its Details too", onPhone && (await held.locator(".hs-held-details").innerText()).includes("name: ask-asyas-agent"));
+    check("nothing on the card overflows at 390", onPhone && (await overflows(held)).length === 0, onPhone ? (await overflows(held)).join(", ") : "no card");
+    await shoot(owner, "e2e-brought-mcp-consent-390");
+    await owner.locator(".hs-island-line").click().catch(() => {});
+    await owner.setViewportSize({ width: 1440, height: 900 });
+    await owner.waitForTimeout(400);
+  });
+  check("through MCP the agent makes an app; it asks Gleb on his page and his Allow lets it through", made?.isError === false, JSON.stringify(made));
   const appJson = {
     name: "ask-asyas-agent",
     title: "Ask Asya’s agent",
@@ -432,9 +473,19 @@ try {
   const card = (on) => on.locator(".ch-appeared[data-appeared=AskAsyasAgent]");
   check("Gleb allows it into his chats and its card appears in the thread", await card(owner).waitFor({ timeout: 60000 }).then(() => true, () => false));
   await card(owner).getByRole("button", { name: "Ask Asya’s agent" }).click();
+  const widgetAsk = owner.locator(".w-callout, .hs-banner", { hasText: "asks: ask Asya’s Codex" });
+  let seenAsk = false;
   const pressed = async () => {
     for (let tries = 0; tries < 60; tries++) {
       if (await inThread(owner, "Nothing new, heard through the widget.", 500)) return true;
+      if (!seenAsk && (await widgetAsk.count())) {
+        seenAsk = true;
+        const words = await widgetAsk.first().innerText();
+        check("the widget's call asks Gleb in plain words: ask Asya’s Codex and what it says, the arguments behind Details", words.includes("ask Asya’s Codex: “a widget asks: anything new in the room?”") && words.includes("Details") && !/[{}]/.test(words), words);
+        check("nothing on the widget's card overflows at 1440", (await overflows(widgetAsk.first())).length === 0, (await overflows(widgetAsk.first())).join(", "));
+        await shoot(owner, "e2e-brought-widget-consent-1440");
+        await narrow(owner, "e2e-brought-widget-consent", widgetAsk.first());
+      }
       const allow = card(owner).getByRole("button", { name: "Allow", exact: true });
       if (await allow.count()) await allow.first().click().catch(() => {});
       const asked = asya.locator(".hs-banner", { hasText: `${host} asks your Codex: a widget asks` });
@@ -458,6 +509,21 @@ try {
   const outsideWords = "an outside agent says hello";
   const said = await outside.call("chat__say", { text: outsideWords, session: { tag: "thread", conversation } });
   check("it says something in the chat as Gleb", said?.isError === false && (await inThread(owner, outsideWords)) && (await inThread(asya, outsideWords)), JSON.stringify(said));
+  const replied = (answer, kind) => answer?.structuredContent?.replies?.find((reply) => reply.kind === kind)?.payload;
+  const people = JSON.stringify(replied(await outside.call("presence__read", {}), "presence.listed") ?? {});
+  check("the outside client reads who is here: Asya, in the room", people.includes("Asya") && people.includes(conversation), people.slice(0, 400));
+  const slow = await outside.call("chat__say", { text: slowWords });
+  const busy = replied(slow, "chat.opened")?.session;
+  for (const words of ["queued first", "queued second"]) await outside.call("chat__say", { text: words, session: busy, delivery: { tag: "after_turn" } });
+  const queue = (answer) => replied(answer, "queue.listed")?.queued ?? [];
+  const texts = (answer) => queue(answer).map((item) => item.text);
+  const listed = await outside.call("queue__list", { session: busy });
+  check("while its agent works, two messages queue in another chat", JSON.stringify(texts(listed)) === JSON.stringify(["queued first", "queued second"]), JSON.stringify(listed));
+  const second = queue(listed).find((item) => item.text === "queued second")?.number;
+  const raised = await outside.call("queue__raise", { session: busy, number: second });
+  check("the outside client reorders the queue: the second moves up", JSON.stringify(texts(raised)) === JSON.stringify(["queued second", "queued first"]), JSON.stringify(raised));
+  for (const item of queue(raised)) await outside.call("queue__remove", { session: busy, number: item.number });
+  check("and empties it", texts(await outside.call("queue__list", { session: busy })).length === 0);
   const guest = mcp(["--url", link], asyaEnv);
   await guest.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "stub", version: "0" } });
   const guestTools = (await guest.request("tools/list", {})).result?.tools.map((tool) => tool.name) ?? [];

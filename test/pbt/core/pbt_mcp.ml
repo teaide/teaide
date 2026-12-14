@@ -78,6 +78,42 @@ let () =
           | Some (Ok _), (None | Some (Error _)) -> Test.fail_report "MCP ran what the widget host refused"
           | Some (Ok (_, ran)), Some (Ok (_, widget)) -> Protocol.command_to_json ran = Protocol.command_to_json widget || Test.fail_report "the two ran different commands"
           | (None | Some (Error _)), _ -> true);
+      Test.make ~name:"every call a generated tool makes is one a compiled widget library module hosts" ~count:(List.length Mcp_api.Call.all)
+        ~print:(fun (call : Mcp_api.Call.t) -> call.call)
+        (Gen.oneof_list Mcp_api.Call.all)
+        (fun (call : Mcp_api.Call.t) ->
+          List.exists (function Device.Hosted hosted -> List.mem_assoc call.call hosted.calls | _ -> false) Widgets.Host.hosted
+          || Test.fail_reportf "no widget library module hosts %s" call.call);
+      Test.make ~name:"a call's card says what it does in one plain line, never its arguments as JSON" ~count ~print:print_argued argued
+        (fun ((tool : Mcp_api.Tool.t), payload) ->
+          Option.fold ~none:true
+            ~some:(fun command ->
+              let said = Mcp_api.Said.command ~agent:(fun _ key -> key) command in
+              let json = Yojson.Safe.to_string payload in
+              let rec within at = at + String.length json <= String.length said && (String.sub said at (String.length json) = json || within (at + 1)) in
+              (String.trim said <> "" && not (String.contains said '\n'))
+              && (json = "{}" || not (within 0))
+              || Test.fail_reportf "%S" said)
+            (Mcp_api.Call.command tool.call (Mcp_api.Tool.command tool payload)));
+      Test.make ~name:"a guest held to one chat never reaches another chat's queue, plan or spend" ~count
+        ~print:(fun (held, other, kind) -> held ^ " / " ^ other ^ " / " ^ kind)
+        Gen.(triple (oneof_list [ "t1"; "t2" ]) (oneof_list [ "t1"; "t2"; "t3" ]) (oneof_list [ "queue.list"; "queue.raise"; "queue.send"; "queue.remove"; "plan.read"; "plan.write"; "plan.give"; "spend.read" ]))
+        (fun (held, other, kind) ->
+          let command : Protocol.command =
+            match kind with
+            | "queue.list" -> Queue_list { session = Thread_session { conversation = Conversation_id other } }
+            | "queue.raise" -> Queue_raise { session = Thread_session { conversation = Conversation_id other }; number = 1 }
+            | "queue.send" -> Queue_send { session = Thread_session { conversation = Conversation_id other }; number = 1 }
+            | "queue.remove" -> Queue_remove { session = Thread_session { conversation = Conversation_id other }; number = 1 }
+            | "plan.read" -> Plan_read { conversation = Conversation_id other }
+            | "plan.write" -> Plan_write { conversation = Conversation_id other; title = "a task" }
+            | "plan.give" -> Plan_give { conversation = Conversation_id other; task = 1; agent = "Codex"; lease = None }
+            | _ -> Spend_read { conversation = Conversation_id other }
+          in
+          match (admitted { role = Team.Role.Approver; held = Some ("thread:" ^ held); reader = Guest } command, held = other) with
+          | Ok _, true | Error _, false -> true
+          | Ok _, false -> Test.fail_report "reached another chat"
+          | Error problem, true -> Test.fail_reportf "refused in its own chat: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem)));
       Test.make ~name:"a guest held to one chat never says anything in another" ~count
         ~print:(fun (held, other, text) -> held ^ " / " ^ other ^ " / " ^ text)
         Gen.(triple (oneof_list [ "t1"; "t2" ]) (oneof_list [ "t1"; "t2"; "t3" ]) Pbt.utf8)

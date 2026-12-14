@@ -61,8 +61,14 @@ let named events = function
   | For_review (Pull_id pull) -> "The review of " ^ pull
   | For_teaide -> "TeaIDE"
 
-let offered log ~session asker ~who ~control call steered =
+(** What a card says: worded here from the call, or the caller's own plain words. *)
+type wording = From_call | Worded of string
+
+let offered log ~session asker ~who ~control ~wording call steered =
   let said =
+    match wording with
+    | Worded said -> said
+    | From_call -> (
     match call with
     | Protocol.Integration_call { integration; tool; arguments } -> (
         let field key = match arguments with `Assoc fields -> List.assoc_opt key fields | _ -> None in
@@ -106,7 +112,7 @@ let offered log ~session asker ~who ~control call steered =
     | App_rights { title; rights; _ } -> who ^ " wants the rights of " ^ title ^ ": " ^ String.concat ", " rights
     | Toolchain_switch { switch; _ } -> who ^ " wants to use the opam switch " ^ switch
     | App_install { title; step = Fresh_install; _ } -> who ^ " wants to install " ^ title
-    | App_install { title; step = Grown_rights _; _ } -> who ^ " wants to update " ^ title
+    | App_install { title; step = Grown_rights _; _ } -> who ^ " wants to update " ^ title)
   in
   let consent = Protocol.Consent_id (Printf.sprintf "c%d" (Log.last log + 1)) in
   let binds =
@@ -119,9 +125,9 @@ let offered log ~session asker ~who ~control call steered =
   ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call); said = Some said; control; binds }));
   consent
 
-let offer log ~session asker call = ignore (offered log ~session asker ~who:(named (Log.since log 0) asker) ~control:None call None)
+let offer log ~session asker call = ignore (offered log ~session asker ~who:(named (Log.since log 0) asker) ~control:None ~wording:From_call call None)
 
-let asked log ~session (asker : Protocol.asker) ~who ~control question =
+let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question =
   let events = Log.since log 0 in
   let scope = function
     | Protocol.For_widget (Widget_id widget) -> Some ("widget " ^ widget)
@@ -188,18 +194,20 @@ let asked log ~session (asker : Protocol.asker) ~who ~control question =
   | Some _ -> Lwt.return Device.Agrees
   | None ->
       let from = Log.last log in
-      let consent = match waiting with Some consent -> consent | None -> offered log ~session asker ~who:(who events) ~control call steered in
+      let consent = match waiting with Some consent -> consent | None -> offered log ~session asker ~who:(who events) ~control ~wording call steered in
       Log.awaited log ~from (function
         | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Device.Agrees
         | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Device.Declines
         | _ -> None)
 
-let ask log ~session asker question = asked log ~session asker ~who:(fun events -> named events asker) ~control:None question
+let ask log ~session asker question = asked log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:From_call question
+
+let ask_worded log ~session asker ~said question = asked log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:(Worded said) question
 
 let widget_ask log ~session (widget : widget) question =
   asked log ~session (For_widget widget.widget) ~who:(fun _ -> widget.title)
     ~control:(match widget.cause with Input { control; _ } -> Some control | Unattended -> None)
-    question
+    ~wording:From_call question
 
 let performed log ~session asker by question run =
   let call = match question with Plain call | Steered { call; _ } -> call in

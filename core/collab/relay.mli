@@ -56,5 +56,11 @@ val person : t -> string -> Person.t option
 val welcome : t -> Person.Name.t -> Person.t
 val remote : t -> Origin.t option
 
+(** Who is in the session's presence room now, and who types in which chat; nobody while no page is open. *)
+val here : t -> Room.presence list * (Person.t * string) list
+
+(** Tells the session's presence room this person types in a chat now, or stopped; nothing while no page is open. *)
+val typed : t -> Person.t -> string option -> unit
+
 val serve :
   t -> local:string -> ?vouched:Person.t -> ?door:door -> request -> Lwt_io.input_channel -> Lwt_io.output_channel -> unit Lwt.t

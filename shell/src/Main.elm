@@ -2270,6 +2270,21 @@ update msg model =
         FromSocket (Received (Replied (InviteMinted _))) ->
             ( model, Cmd.none )
 
+        FromSocket (Received (Replied (PresenceListed _))) ->
+            ( model, Cmd.none )
+
+        FromSocket (Received (Replied (QueueListed _))) ->
+            ( model, Cmd.none )
+
+        FromSocket (Received (Replied (SpendListed _))) ->
+            ( model, Cmd.none )
+
+        FromSocket (Received (Replied (PlanListed _))) ->
+            ( model, Cmd.none )
+
+        FromSocket (Received (Replied (PlanChanged _))) ->
+            ( model, Cmd.none )
+
         FromSocket (Received (Replied (CloudSignedIn _))) ->
             ( model, Cmd.none )
 
@@ -6115,7 +6130,7 @@ packView model toasting =
                                                                     said =
                                                                         Maybe.andThen
                                                                             (\words ->
-                                                                                case firstLine words of
+                                                                                case String.trim (Maybe.withDefault "" (List.head (String.lines (String.trim words)))) of
                                                                                     "" ->
                                                                                         Nothing
 
@@ -6124,7 +6139,8 @@ packView model toasting =
                                                                             )
                                                                             consent.said
                                                                 in
-                                                                Ui.Os.notice
+                                                                Maybe.map (Ui.Os.detailed (List.drop 1 (String.lines (Maybe.withDefault "" consent.said))))
+                                                                    (Ui.Os.notice
                                                                     { key = pendingKey pending
                                                                     , held = Ui.Os.Consent
                                                                     , about = about
@@ -6144,6 +6160,7 @@ packView model toasting =
                                                                             ++ [ { label = "Deny", onPress = Consent consent.id Deny }, review position ]
                                                                     , aside = { label = "Not now", onPress = Hushed (pendingKey pending) }
                                                                     }
+                                                                    )
 
                                                             Board.Requested access ->
                                                                 Ui.Os.notice
@@ -9231,7 +9248,8 @@ drawn drawing scope hosted =
                                 (Ui.Callout.asking
                                     { key = Protocol.consentIdToString waiting.consent
                                     , label = "Waiting for your OK"
-                                    , words = waiting.said
+                                    , words = Maybe.withDefault waiting.said (List.head (String.lines waiting.said))
+                                    , details = List.drop 1 (String.lines waiting.said)
                                     , allow = Consent waiting.consent Once
                                     , deny = Consent waiting.consent Deny
                                     }

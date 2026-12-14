@@ -8,7 +8,8 @@ type person = {
   runs : Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t;
       (** A command as this person, the path their widgets' calls take. *)
   tools : Integration.Surface.t;  (** The hand-written tools of TeaIDE's integrations. *)
-  calls : Integration.Surface.entry -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t;  (** One of them, as this person. *)
+  calls : client:string -> Integration.Surface.entry -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t;
+      (** One of them, as this person, for the client that calls it (its [clientInfo] name, which a card names). *)
   heard : after:int -> int * Yojson.Safe.t list;
       (** The events after a cursor that this person's page gets, as [event_to_json] writes them, and the cursor after them. *)
   later : int -> unit Lwt.t;  (** Resolves once the log holds an event after this cursor. *)

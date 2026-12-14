@@ -45,7 +45,7 @@
 
 (rule
  (targets library.ml)
- (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm lib/Chat.elm lib/People.elm lib/Phone.elm lib/Cloud.elm lib/Room.elm lib/Brought.elm lib/Browse.elm)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm lib/Chat.elm lib/People.elm lib/Phone.elm lib/Cloud.elm lib/Room.elm lib/Brought.elm lib/Presence.elm lib/Queue.elm lib/Spend.elm lib/Plan.elm lib/Browse.elm)
  (action
   (with-stdout-to
    library.ml
@@ -78,6 +78,14 @@
     (cat lib/Room.elm)
     (echo "|elm}\n\nlet brought = {elm|")
     (cat lib/Brought.elm)
+    (echo "|elm}\n\nlet presence = {elm|")
+    (cat lib/Presence.elm)
+    (echo "|elm}\n\nlet queue = {elm|")
+    (cat lib/Queue.elm)
+    (echo "|elm}\n\nlet spend = {elm|")
+    (cat lib/Spend.elm)
+    (echo "|elm}\n\nlet plan = {elm|")
+    (cat lib/Plan.elm)
     (echo "|elm}\n\nlet browse = {elm|")
     (cat lib/Browse.elm)
     (echo "|elm}\n")))))

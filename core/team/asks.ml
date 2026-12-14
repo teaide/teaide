@@ -117,8 +117,12 @@ let command held (command : Protocol.command) =
   | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back -> Ok command
   | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
   | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_offers { conversation } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ }
-  | Room_owner_answer { conversation; _ } ->
+  | Room_owner_answer { conversation; _ }
+  | Spend_read { conversation } | Plan_read { conversation } | Plan_write { conversation; _ } | Plan_retitle { conversation; _ } | Plan_give { conversation; _ } ->
       ours (Thread_session { conversation })
+  | Queue_list { session } | Queue_raise { session; _ } | Queue_send { session; _ } | Queue_remove { session; _ } -> ours session
+  | Presence_read | Presence_typing { state = Typing_stopped } -> Ok command
+  | Presence_typing { state = Typing_in { item } } -> Option.to_result ~none:(beyond Beyond_other_chat) (Option.map (fun _ -> command) (Room.names (Sight.room held) item))
   | Tool_call { integration; tool; arguments; _ } -> Result.map (fun _ -> command) (call held ~integration ~tool arguments)
   | File_save { path; _ } | File_external { path } -> Error (beyond (Beyond_file { path }))
   | Input_submit _ | Chat_say { session = None; _ } | Chat_start _ | Chat_new _ | Chat_relay _ | Conversation_ask _ | Conversation_fork _ -> Error (beyond Beyond_other_chat)
@@ -139,7 +143,19 @@ let reply held ~called (reply : Protocol.reply) =
   | Tool_answered { call; result } -> Option.map (fun read -> Protocol.Tool_answered { call; result = narrowed held read result }) (called call)
   | Source_changed { source = watched; value } -> Result.to_option (Result.map (fun read -> Protocol.Source_changed { source = watched; value = narrowed held read value }) (source held watched))
   | Chat_opened { session } | Chat_model_changed { session; _ } -> ours session reply
-  | Conversation_recorded { conversation; _ } -> ours (Thread_session { conversation }) reply
+  | Conversation_recorded { conversation; _ } | Spend_listed { conversation; _ } | Plan_listed { conversation; _ } | Plan_changed { conversation; _ } ->
+      ours (Thread_session { conversation }) reply
+  | Queue_listed { session; _ } -> ours session reply
+  | Presence_listed { people } ->
+      let here item = Option.bind item (fun item -> Option.map (fun _ -> item) (Room.names (Sight.room held) item)) in
+      Some
+        (Protocol.Presence_listed
+           {
+             people =
+               List.filter_map
+                 (fun (person : Protocol.presence_person) -> Option.map (fun item -> { person with item = Some item; typing = here person.typing }) (here person.item))
+                 people;
+           })
   | Display_frame { surface; _ } -> Option.map (fun _ -> reply) (Sight.desk surface)
   | Browser_frame _ | Browser_hit _ | Browser_picked _ -> Some reply
   | Browser_logged logged -> Some (Protocol.Browser_logged { logged with sites = [] })
