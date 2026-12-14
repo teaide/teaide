@@ -2219,6 +2219,7 @@ type Grant
     = Once
     | Always
     | Deny
+    | GrantRevoked
 
 grantDecoder : Decode.Decoder Grant
 grantDecoder =
@@ -2234,6 +2235,9 @@ grantDecoder =
 
                     "deny" ->
                         Decode.succeed Deny
+
+                    "revoked" ->
+                        Decode.succeed GrantRevoked
 
                     _ ->
                         Decode.fail ("unknown grant " ++ tag)
@@ -8254,7 +8258,6 @@ type Body
     | AgentFaulted { agent : AgentId, fault : AgentFault }
     | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, binds : Maybe ShellGrant }
     | ConsentAnswered { consent : ConsentId, grant : Grant, by : Maybe Steerer }
-    | ConsentRevoked { consent : ConsentId, by : Maybe Steerer }
     | IntegrationCalled { asker : Asker, call : ConsentCall, by : Maybe Steerer }
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
     | MergeConflicted { diff : DiffId, goal : GoalId, files : List String }
@@ -8860,11 +8863,6 @@ bodyDecoder kind =
                 (\consent grant by -> ConsentAnswered { consent = consent, grant = grant, by = by })
                 (Decode.field "consent" (Decode.map ConsentId Decode.string))
                 (Decode.field "grant" grantDecoder)
-                (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
-        "consent.revoked" ->
-            Decode.map2
-                (\consent by -> ConsentRevoked { consent = consent, by = by })
-                (Decode.field "consent" (Decode.map ConsentId Decode.string))
                 (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
         "integration.called" ->
             Decode.map3

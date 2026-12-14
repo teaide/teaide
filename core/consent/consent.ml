@@ -152,7 +152,7 @@ let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question 
         | None, Toolchain_switch { switch; _ } -> Some (`Scoped (scope, `Switch switch))
         | None, App_install { app; version; rights; _ } -> Some (`Scoped (scope, `Install (app, version, rights))))
   in
-  let revoked = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_revoked { consent; _ } -> Some consent | _ -> None) events in
+  let revoked = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_answered { consent; grant = Grant_revoked; _ } -> Some consent | _ -> None) events in
   let granted =
     List.filter_map
       (fun (event : Protocol.event) ->

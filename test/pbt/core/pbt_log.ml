@@ -172,7 +172,7 @@ let () =
           in
           ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = who granter; call = call granted granter; steered = None; reach = None; said = None; control = None; binds = None }));
           ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always; by = None }));
-          (match revoked with `Revoked -> ignore (Log.append log ~session (Consent_revoked { consent = Consent_id "c1"; by = None })) | `Kept -> ());
+          (match revoked with `Revoked -> ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Grant_revoked; by = None })) | `Kept -> ());
           let question = match steered with `Plain -> Consent.Plain (call asked asker) | `Steered -> Steered { call = call asked asker; by = ("fetch", []) } in
           let answers =
             List.mem (granted, asked)
@@ -205,7 +205,7 @@ let () =
           String.concat "\n"
             (List.map
                (fun (asker, call, grant) ->
-                 shown asker call ^ Option.fold ~none:" unanswered" ~some:(function Protocol.Once -> " once" | Always -> " always" | Deny -> " deny") grant)
+                 shown asker call ^ Option.fold ~none:" unanswered" ~some:(function Protocol.Once -> " once" | Always -> " always" | Deny -> " deny" | Grant_revoked -> " revoked") grant)
                past
             @ [ "then " ^ shown asker call ]))
         ask_scenario

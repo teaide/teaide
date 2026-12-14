@@ -112,7 +112,7 @@ let step held (body : Protocol.body) =
   | Decision_answered { decision; _ } -> within [ Decision decision ] held
   | Run_answered { ask; _ } | Capability_answered { ask; _ } -> within [ Decision ask ] held
   | Consent_asked { consent; asker; _ } -> adopt (asked_by asker) [ Consent consent ]
-  | Consent_answered { consent; _ } | Consent_revoked { consent; _ } -> within [ Consent consent ] held
+  | Consent_answered { consent; _ } -> within [ Consent consent ] held
   | Integration_called { asker; _ } -> within (asked_by asker) held
   | Goal_contexted { goal; items } -> within [ Goal goal ] { held with ids = attached items @ held.ids }
   | Question_asked { question; conversation; items; text; _ } -> (

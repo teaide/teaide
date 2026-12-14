@@ -788,9 +788,6 @@ settle ts body board =
                             board.hosted
             }
 
-        ConsentRevoked _ ->
-            board
-
         ConsentAnswered answered ->
             { board
                 | consents = Dict.update (consentIdToString answered.consent) (Maybe.map (\c -> { c | resolution = Granted answered.grant })) board.consents

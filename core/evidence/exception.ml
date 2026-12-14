@@ -21,7 +21,7 @@ let of_record (record : Record.t) =
         | Answered { grant = Always; _ }, Steered sources ->
             [ Granted_always { consent = consent.id; what = consent.what }; Steered_call_allowed { consent = consent.id; what = consent.what; sources } ]
         | Answered { grant = Once; _ }, Steered sources -> [ Steered_call_allowed { consent = consent.id; what = consent.what; sources } ]
-        | Answered { grant = Once | Deny; _ }, Plain | Answered { grant = Deny; _ }, Steered _ | Unanswered, _ -> [])
+        | Answered { grant = Once | Deny | Grant_revoked; _ }, Plain | Answered { grant = Deny | Grant_revoked; _ }, Steered _ | Unanswered, _ -> [])
       record.consents
   in
   let tests =

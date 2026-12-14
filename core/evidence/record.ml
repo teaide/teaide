@@ -462,7 +462,7 @@ let to_json t =
                      match consent.answer with
                      | Unanswered -> `Null
                      | Answered { grant; by; at } ->
-                         `Assoc ([ ("grant", `String (match grant with Once -> "once" | Always -> "always" | Deny -> "deny")); ("by", person by) ] @ moment at) );
+                         `Assoc ([ ("grant", `String (match grant with Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked")); ("by", person by) ] @ moment at) );
                  ])
              t.consents) );
       ("operators", `List (List.map Person.to_json t.operators));

@@ -373,10 +373,10 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
         pending
           (function Protocol.Consent_answered { consent = answered; grant = Always; _ } when answered = consent -> Some () | _ -> None)
           (function
-            | Protocol.Consent_revoked revoked when revoked.consent = consent -> `Settles
+            | Protocol.Consent_answered { consent = answered; grant = Grant_revoked; _ } when answered = consent -> `Settles
             | _ -> `Other)
       with
-      | Open () -> append (Consent_revoked { consent; by = Some by })
+      | Open () -> append (Consent_answered { consent; grant = Grant_revoked; by = Some by })
       | Closed Settled -> problem (Consent_settled { consent })
       | Closed Missing -> problem (Consent_not_found { consent }))
   | Merge_resolve { diff; side } -> (

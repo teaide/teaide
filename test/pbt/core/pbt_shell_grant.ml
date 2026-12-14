@@ -87,6 +87,14 @@ let () =
       "mkdir d";
       "tree -o out";
       "uniq a b";
+      "uniq - out";
+      "uniq -- -a -b";
+      "sort --output=out f";
+      "sort --outp=out f";
+      "sort --o out f";
+      "sort --compress-prog=sh f";
+      "file --comp -m f";
+      "git diff --outp=x";
       "rg --pre=sh x";
       "ls | sh";
       "dd if=a of=b";

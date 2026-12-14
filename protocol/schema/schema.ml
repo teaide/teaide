@@ -617,7 +617,7 @@ let protocol =
               named "installed" "store_installed_apps" [];
             ];
         };
-        { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
+        { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" []; named "revoked" "grant_revoked" [] ] };
         {
           name = "shell_grant";
           cases = [ named "programs" "shell_programs" [ field "programs" (List String) ]; named "command" "shell_command" [ field "command" String ] ];
@@ -1773,7 +1773,6 @@ let protocol =
             ];
         };
         { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant"); field "by" (Option (Record "steerer")) ] };
-        { kind = "consent.revoked"; fields = [ field "consent" (Id "consent"); field "by" (Option (Record "steerer")) ] };
         { kind = "integration.called"; fields = [ field "asker" (Variant "asker"); field "call" (Variant "consent_call"); field "by" (Option (Record "steerer")) ] };
         { kind = "diff.merged"; fields = [ field "diff" (Id "diff"); field "goal" (Id "goal"); field "commit" String ] };
         {

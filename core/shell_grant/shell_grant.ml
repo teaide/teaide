@@ -198,7 +198,10 @@ let of_command text =
   let starts prefix text = String.starts_with ~prefix text in
   let clustered forbidden arg = String.length arg > 1 && arg.[0] = '-' && arg.[1] <> '-' && String.exists (fun c -> String.contains forbidden c) arg in
   let refusing ~short ~long args =
-    match List.exists (fun arg -> clustered short arg || List.exists (fun prefix -> starts prefix arg) long) args with true -> raise Unsafe | false -> ()
+    let abbreviates arg full =
+      match String.split_on_char '=' arg with name :: _ when String.length name > 2 && starts "--" name -> starts name full || starts full name | _ -> false
+    in
+    match List.exists (fun arg -> clustered short arg || List.exists (abbreviates arg) long) args with true -> raise Unsafe | false -> ()
   in
   let sed_script script =
     let n = String.length script in
@@ -345,7 +348,14 @@ let of_command text =
     | "file" ->
         refusing ~short:"C" ~long:[ "--compile" ] (literals ());
         name
-    | "uniq" -> (match List.filter (fun arg -> not (starts "-" arg)) (literals ()) with _ :: _ :: _ -> raise Unsafe | [] | [ _ ] -> name)
+    | "uniq" -> (
+        let rec operands = function
+          | [] -> []
+          | "--" :: rest -> rest
+          | arg :: rest when arg <> "-" && starts "-" arg -> operands rest
+          | arg :: rest -> arg :: operands rest
+        in
+        match operands (literals ()) with _ :: _ :: _ -> raise Unsafe | [] | [ _ ] -> name)
     | "find" -> (
         match List.exists (fun arg -> List.mem arg [ "-exec"; "-execdir"; "-ok"; "-okdir"; "-delete"; "-fprint"; "-fprint0"; "-fprintf"; "-fls" ]) (literals ()) with
         | true -> raise Unsafe

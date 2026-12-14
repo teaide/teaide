@@ -357,11 +357,15 @@ let run (command : Node.Cli.t) =
   | Permit { consent; grant; scope } ->
       started Text (fun () ->
           project_of Text scope (fun project ->
-              let given = match grant with Once -> "once" | Always -> "always" | Deny -> "deny" in
-              let* sent =
-                ask ?host:scope.host
-                  (Command { project; command = `Assoc [ ("kind", `String "consent.answer"); ("payload", `Assoc [ ("consent", `String consent); ("grant", `String given) ]) ] })
+              let given, command =
+                match grant with
+                | Once -> ("once", "consent.answer")
+                | Always -> ("always", "consent.answer")
+                | Deny -> ("deny", "consent.answer")
+                | Grant_revoked -> ("revoke", "consent.revoke")
               in
+              let payload = ("consent", `String consent) :: (match grant with Grant_revoked -> [] | Once | Always | Deny -> [ ("grant", `String given) ]) in
+              let* sent = ask ?host:scope.host (Command { project; command = `Assoc [ ("kind", `String command); ("payload", `Assoc payload) ] }) in
               match sent with Ok _ -> shown Text `Null (fun _ -> [ consent ^ " " ^ given ]) | Error failure -> fail Text failure))
   | Threads { worktree; branch; scope; output } ->
       started output (fun () ->
