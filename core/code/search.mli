@@ -6,8 +6,7 @@
     when it has a capital. *)
 type query = private Name of string | Words of string
 
-(** None for blank text. *)
-val query : string -> query option
+val query : Derived.Words.t -> query
 
 (** What a matched line is to the search: the top-level definition of the name ([Outline]), another line that has
     it, or text when the query is not a name. *)
@@ -30,4 +29,5 @@ type t = { hits : hit list; more : int }
 
 (** Searches the index's folder; a line is a definition when the index or the file's outline says so. *)
 val run : engine -> index:Index.t -> staged:staged list -> glob:Assist.Glob.t option -> limit:int -> query -> t
-val json : t -> Yojson.Safe.t
+val to_json : t -> Yojson.Basic.t
+val t_jsonschema : Yojson.Basic.t

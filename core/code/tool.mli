@@ -1,9 +1,6 @@
 (** The tools of the core's [code] integration, [code.search] and [code.symbol]: what an agent's program and a widget
     see of them, and their arguments read at the boundary. *)
 
-val search : Integration.Client.tool
-val symbol : Integration.Client.tool
-
 (** What one search asks: the query, the files it is kept to, and how many hits it wants (40 unless it says, at most
     200). *)
 type asked = { query : Search.query; glob : Assist.Glob.t option; limit : int }
@@ -20,3 +17,6 @@ val named : Yojson.Safe.t -> (named, Yojson.Safe.t) result
 (** The answer to a symbol query from the definitions found ([Index.definitions]): at most as many as asked, and how
     many more. *)
 val defined : Index.definition list -> named -> Yojson.Safe.t
+
+val search : (asked -> Search.t Lwt.t) -> Integration.Hub.served
+val symbol : (named -> Yojson.Safe.t Lwt.t) -> Integration.Hub.served

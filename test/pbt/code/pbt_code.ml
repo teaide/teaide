@@ -170,7 +170,7 @@ let () =
               let engines = Code.Search.Scan :: (match Code.Search.engine () with Ripgrep _ as rg -> [ rg ] | Scan -> []) in
               List.for_all
                 (fun engine ->
-                  let found = Code.Search.run engine ~index:(Code.Index.built root) ~staged:changes ~glob:None ~limit:200 (Option.get (Code.Search.query plant)) in
+                  let found = Code.Search.run engine ~index:(Code.Index.built root) ~staged:changes ~glob:None ~limit:200 (Code.Search.query (Option.get (Derived.Words.of_string plant))) in
                   List.sort compare (List.map (fun (hit : Code.Search.hit) -> (hit.path, hit.line)) found.hits) = expected
                   && List.for_all
                        (fun (hit : Code.Search.hit) -> hit.kind = (match hit.path with "src/defines.ml" -> Code.Search.Definition | _ -> Use))
@@ -241,4 +241,15 @@ let () =
               && (not (List.exists (fun (entry : Code.Index.entry) -> outside entry.path) (Code.Index.entries index)))
               && List.for_all (fun name -> Code.Index.definitions index name = []) [ "made_a"; "made_b"; "made_x"; "made_y"; "made_trace" ]
               && List.for_all (fun (path, _) -> List.mem path !asked || Option.bind (Code.Language.of_path path) Code.Language.server = None) files));
+      Test.make ~name:"code: a search and a symbol are read with an option given, null or left out, and a blank one is refused" ~count:(Pbt.count 200)
+        ~print:Print.(triple string (option int) string)
+        Gen.(triple Pbt.utf8 (option (int_range (-5) 300)) (oneof_list [ "left out"; "null"; "" ]))
+        (fun (text, limit, glob) ->
+          let given key = `Assoc ((key, `String text) :: ("limit", Option.fold ~none:`Null ~some:(fun limit -> `Int limit) limit) :: (match glob with "null" -> [ ("glob", `Null) ] | "" -> [ ("glob", `String "") ] | _ -> [])) in
+          let within most default = max 1 (min most (Option.value ~default limit)) in
+          Option.fold (Derived.Words.of_string text)
+            ~none:(Result.is_error (Code.Tool.asked (given "query")) && Result.is_error (Code.Tool.named (given "name")))
+            ~some:(fun words ->
+              Code.Tool.asked (given "query") = Ok { query = Code.Search.query words; glob = None; limit = within 200 40 }
+              && Code.Tool.named (given "name") = Ok { name = String.trim text; most = within 100 20 }));
     ]

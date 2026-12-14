@@ -1,4 +1,7 @@
 (library
  (name code)
  (public_name teaide.code)
- (libraries assist integration unix yojson))
+ (libraries assist derived integration jsonkit lwt unix yojson)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) search tool))))

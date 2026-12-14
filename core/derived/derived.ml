@@ -1,6 +1,15 @@
 type fault = Misshapen | Unknown_case
 type 'a arguments = { schema : Yojson.Basic.t; of_json : Yojson.Basic.t -> 'a }
 
+module Words = struct
+  type t = string
+
+  let of_string text = match String.trim text with "" -> None | _ -> Some text
+  let of_json json = match json with `String text when String.trim text <> "" -> text | _ -> Jsonkit.of_json_error ~json "expected words"
+  let to_json words = `String words
+  let t_jsonschema = `Assoc [ ("type", `String "string") ]
+end
+
 let nothing = { schema = `Assoc [ ("type", `String "object"); ("properties", `Assoc []) ]; of_json = ignore }
 
 let read of_json json =
@@ -13,3 +22,14 @@ let given arguments json =
   match arguments.of_json (Yojson.Safe.to_basic json) with
   | value -> Ok value
   | exception Jsonkit.Of_json_error (Json_error why | Unexpected_variant why) -> Error (`Arguments why)
+
+let rec declared : Yojson.Basic.t -> Yojson.Safe.t = function
+  | `Assoc fields ->
+      `Assoc
+        (List.map
+           (function
+             | "properties", `Assoc properties -> ("properties", `Assoc (List.rev_map (fun (name, schema) -> (name, declared schema)) properties))
+             | key, value -> (key, declared value))
+           fields)
+  | `List items -> `List (List.map declared items)
+  | (`Null | `Bool _ | `Int _ | `Float _ | `String _) as plain -> plain

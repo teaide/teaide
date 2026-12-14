@@ -1,17 +1,19 @@
+open Jsonkit.Primitives
+
 type query = Name of string | Words of string
-type kind = Definition | Use | Text
-type hit = { path : string; line : int; snippet : string; kind : kind }
+
+type kind = Definition [@name "definition"] | Use [@name "use"] | Text [@name "text"]
+[@@deriving to_json, jsonschema] [@@compact_variants]
+
+type hit = { path : string; [@key "file"] line : int; snippet : string; kind : kind } [@@deriving to_json, jsonschema]
 type staged = Written of { path : string; text : string } | Deleted of string
 type engine = Ripgrep of string | Scan
-type t = { hits : hit list; more : int }
+type t = { hits : hit list; more : int } [@@deriving to_json, jsonschema]
 
-let query text =
-  let text = String.trim text in
+let query (words : Derived.Words.t) =
+  let text = String.trim (words :> string) in
   let word = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.' | '\'' | '$' -> true | _ -> false in
-  match (text, String.for_all word text) with
-  | "", _ -> None
-  | _, true when not (String.contains "0123456789.'" text.[0]) -> Some (Name text)
-  | _, (true | false) -> Some (Words text)
+  match String.for_all word text && not (String.contains "0123456789.'" text.[0]) with true -> Name text | false -> Words text
 
 let engine () =
   Option.fold ~none:Scan ~some:(fun (ran : Program.t) -> match ran.code with 0 -> Ripgrep "rg" | _ -> Scan) (Program.run "rg" [ "--version" ])
@@ -137,21 +139,3 @@ let run engine ~index ~staged ~glob ~limit query =
   let sorted = List.sort_uniq (fun one other -> compare (rank one.kind, weight one.path, one.path, one.line) (rank other.kind, weight other.path, other.path, other.line)) hits in
   let shown = List.filteri (fun at _ -> at < max 0 limit) sorted in
   { hits = shown; more = max 0 (List.length found - List.length shown) }
-
-let json t =
-  `Assoc
-    [
-      ( "hits",
-        `List
-          (List.map
-             (fun hit ->
-               `Assoc
-                 [
-                   ("file", `String hit.path);
-                   ("line", `Int hit.line);
-                   ("snippet", `String hit.snippet);
-                   ("kind", `String (match hit.kind with Definition -> "definition" | Use -> "use" | Text -> "text"));
-                 ])
-             t.hits) );
-      ("more", `Int t.more);
-    ]

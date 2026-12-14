@@ -5,6 +5,16 @@ type fault = Misshapen | Unknown_case
 
 val read : (Yojson.Basic.t -> 'a) -> Yojson.Safe.t -> ('a, [> `Derived of fault ]) result
 
+(** Words a tool cannot do without: a blank text is refused as it is read. *)
+module Words : sig
+  type t = private string
+
+  val of_string : string -> t option
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
+end
+
 (** What a tool takes, from one type: the schema a model sees, and the reader of what it sends. *)
 type 'a arguments = { schema : Yojson.Basic.t; of_json : Yojson.Basic.t -> 'a }
 
@@ -13,3 +23,6 @@ val nothing : unit arguments
 
 val given : 'a arguments -> Yojson.Safe.t -> ('a, [> `Arguments of string ]) result
 (** The arguments a model sent, or what is wrong in them; the words quote what it sent, so they go back to it only. *)
+
+val declared : Yojson.Basic.t -> Yojson.Safe.t
+(** A derived schema with the fields of each object in the order their type declares them: jsonkit writes them last first. *)

@@ -78,15 +78,11 @@ type bound = {
 (** A tool the core answers itself: what it offers, and how it answers arguments with a result or a coded error. *)
 type served = { tool : Client.tool; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
 
-let typed ~name ~about access (arguments : _ Derived.arguments) serve =
+let typed ?answer ~name ~about access (arguments : _ Derived.arguments) serve =
   {
-    tool = { name; about; access; schema = (arguments.schema :> Yojson.Safe.t); answer = None };
-    serve =
-      (fun given ->
-        Result.fold
-          ~ok:(fun read -> serve read ~given)
-          ~error:(fun (`Arguments why) -> Lwt.return_error (`Assoc [ ("code", `String "malformed_arguments"); ("report", `String (name ^ ": " ^ why)) ]))
-          (Derived.given arguments given));
+    tool =
+      { name; about; access; schema = Derived.declared arguments.schema; answer = Option.map (fun schema -> Schema.of_json (Derived.declared schema)) answer };
+    serve = (fun given -> Result.fold ~ok:(fun read -> serve read ~given) ~error:Lwt.return_error (Refusal.given name arguments given));
   }
 
 (** A source a widget listens to: one tool of one integration, with its arguments. *)

@@ -69,8 +69,10 @@ and standing =
 type served = { tool : Client.tool; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
 
 (** A tool that takes a derived type: its schema, its reading and its refusal of what does not fit are the type's.
-    [given] is the whole of what came, for what the core adds itself, such as who calls. *)
+    [given] is the whole of what came, for what the core adds itself, such as who calls; [answer] is the schema of its
+    answer, which types the widgets' calls. *)
 val typed :
+  ?answer:Yojson.Basic.t ->
   name:string -> about:string -> Client.access -> 'a Derived.arguments -> ('a -> given:Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t) -> served
 
 (** Module names a call module never takes: Dartea's core modules and TeaIDE's widget library. *)

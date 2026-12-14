@@ -31,10 +31,10 @@ let rec of_json (json : Yojson.Safe.t) =
       in
       match (alternatives, member "type") with
       | Some options, _ -> (
-          match (List.filter (fun option -> not (null option)) options, List.exists null options) with
-          | [ only ], true -> nullable (of_json only)
-          | [ only ], false -> of_json only
-          | _ -> Any)
+          let word (json : Yojson.Safe.t) = match json with `Assoc fields -> (match List.assoc_opt "const" fields with Some (`String _) -> true | _ -> false) | _ -> false in
+          let held = List.filter (fun option -> not (null option)) options in
+          let shape = match (held, List.for_all word held) with _ :: _, true -> Text | [ only ], false -> of_json only | _, _ -> Any in
+          match List.exists null options with true -> nullable shape | false -> shape)
       | None, Some (`String name) -> typed name
       | None, Some (`List names) -> (
           let names = List.filter_map (function `String name -> Some name | _ -> None) names in

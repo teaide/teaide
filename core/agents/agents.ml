@@ -600,18 +600,8 @@ let host t =
     (Integration.Hub.host t.hub ~name:"code" ~title:"Code" ~category:"TeaIDE"
        ~changed:(fun () -> fst (Lwt.wait ()))
        [
-         {
-           tool = Code.Tool.search;
-           serve =
-             (fun arguments ->
-               Result.fold ~error:Lwt.return_error
-                 ~ok:(fun asked -> Lwt.map (fun searched -> Ok (Code.Search.json searched)) (found t ~root:t.project ~staged:[] asked))
-                 (Code.Tool.asked arguments));
-         };
-         {
-           tool = Code.Tool.symbol;
-           serve = (fun arguments -> Result.fold ~error:Lwt.return_error ~ok:(fun named -> Lwt.map Result.ok (defined t ~root:t.project ~shown:(fun _ -> true) named)) (Code.Tool.named arguments));
-         };
+         Code.Tool.search (found t ~root:t.project ~staged:[]);
+         Code.Tool.symbol (defined t ~root:t.project ~shown:(fun _ -> true));
        ])
     (fun () ->
       let tool name about (access : Integration.Client.access) properties required : Integration.Hub.served =
@@ -1196,7 +1186,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                       in
                       Lwt.map
                         (fun (searched : Code.Search.t) ->
-                          Handler.Performed (Ok (Value.V_string (Yojson.Safe.to_string (Code.Search.json { searched with hits = List.filter visible searched.hits }))), state))
+                          Handler.Performed (Ok (Value.V_string (Yojson.Basic.to_string (Code.Search.to_json { searched with hits = List.filter visible searched.hits }))), state))
                         (found t ~root:(Worktree.directory tree) ~staged asked))
               | Some { integration = "commands"; tool; arguments; _ } -> (
                   match
