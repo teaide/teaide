@@ -326,7 +326,10 @@ try {
   check("after Allow the run reaches the fixture registry", await inThread(gleb, codexWords.fetched, 60000) && JSON.stringify(turn("fetch the fixture package")?.results ?? []).includes("fixture-pkg"), JSON.stringify(turn("fetch the fixture package")?.results ?? []).slice(0, 800));
 
   await say("@Codex start the dev docs");
-  check("starting a dev server asks on a card first", (await answerSheet("wants to start", "Allow once")).includes("keeps running until someone stops it"));
+  await settled(gleb, () => [...document.querySelectorAll(".hs-held-text")].some((shown) => shown.textContent.includes("wants to start")), undefined, 60000);
+  await shoot(gleb, "room-start-1440");
+  const startCard = await answerSheet("wants to start", "Allow once");
+  check("starting a dev server asks on a card first, naming the agent, the network and that it goes on running", startCard.includes("Codex wants to start a program that can reach the network and keeps running until someone stops it"), startCard);
   const serveCard = await allowBrowser();
   check("then the browser card names the server's own origin", serveCard.includes(`localhost:${servePort}`), serveCard);
   check("the agent answers once the server's page is open", await inThread(gleb, codexWords.served, 60000), JSON.stringify(turn("start the dev docs")?.results ?? []).slice(0, 800));

@@ -6150,7 +6150,15 @@ packView model toasting =
                                                                     , text =
                                                                         case ( consent.call, said ) of
                                                                             ( Protocol.IntegrationCall call, Just line ) ->
-                                                                                Maybe.withDefault line (Maybe.map (\_ -> wants) (Board.shellCommand call))
+                                                                                case ( Board.shellCommand call, List.drop 1 (String.lines (String.trim (Maybe.withDefault "" consent.said))) ) of
+                                                                                    ( Just _, [] ) ->
+                                                                                        wants
+
+                                                                                    ( Just command, _ ) ->
+                                                                                        line ++ ": " ++ firstLine command
+
+                                                                                    _ ->
+                                                                                        line
 
                                                                             ( _, Just line ) ->
                                                                                 line

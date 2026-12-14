@@ -594,9 +594,8 @@ view actions at drawn board =
                 , heading =
                     case ( at.frame, consent.call ) of
                         ( InSheet, IntegrationCall call ) ->
-                            asking
-                                ++ Maybe.withDefault (" wants to call " ++ call.integration ++ "." ++ call.tool)
-                                    (Maybe.map (\_ -> " wants to run a shell command") (Board.shellCommand call))
+                            Maybe.withDefault (asking ++ " wants to call " ++ call.integration ++ "." ++ call.tool)
+                                (Maybe.map (\_ -> Maybe.withDefault (asking ++ " wants to run a shell command") worded) (Board.shellCommand call))
 
                         ( InSheet, CommandCall call ) ->
                             asking ++ " wants to run " ++ call.title
@@ -626,7 +625,7 @@ view actions at drawn board =
                                         Maybe.withDefault body
                                             (Maybe.map
                                                 (\command ->
-                                                    [ Ui.Os.lede (Maybe.withDefault "It runs in this project's folder, with your rights." (Maybe.map (\( _, _, said ) -> said) (Board.containedNotice consent.asker consent.call consent.reach)))
+                                                    [ Ui.Os.lede (Maybe.withDefault ("It runs in " ++ Result.withDefault "this project's folder" (Decode.decodeValue (Decode.field "cwd" Decode.string) call.arguments) ++ ", with your rights.") (Maybe.map (\( _, _, said ) -> said) (Board.containedNotice consent.asker consent.call consent.reach)))
                                                     , Ui.Os.command command
                                                     ]
                                                 )

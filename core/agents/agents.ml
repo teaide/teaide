@@ -3975,7 +3975,7 @@ let lane t (lane : lane) =
       let ordered = [ ("name", `String name); ("command", `String command); ("cwd", `String lane.folder) ] in
       let asked () =
         Consent.ask_worded t.log ~session:t.session For_teaide
-          ~said:(Printf.sprintf "%s wants to start %s in its lane, outside the sandbox: it can reach the network and keeps running until someone stops it" who command)
+          ~said:(who ^ " wants to start a program that can reach the network and keeps running until someone stops it\nIt runs in the lane's folder, outside the sandbox.")
           (Plain (Integration_call { integration = "terminal"; tool = "start_process"; arguments = `Assoc ordered }))
       in
       let* allowed = match command with "" -> Lwt.return `No_command | _ -> Lwt.map (function Device.Agrees -> `Agreed | Declines -> `Declined) (asked ()) in

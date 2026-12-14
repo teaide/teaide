@@ -260,6 +260,7 @@ try {
   await owner.keyboard.press("Enter");
   check("Enter picks Codex: Message Codex…, the list shut", await settled(owner, () => document.querySelector(".ch-to")?.getAttribute("data-to") === "Codex · Asya’s" && document.querySelector("#ch-say")?.getAttribute("placeholder") === "Message Codex…" && !document.querySelector("#ch-to-list")), JSON.stringify(await chip(owner)));
   await owner.locator(".ch-to").click();
+  await owner.locator('#ch-to-list [aria-selected="true"]').waitFor();
   await owner.keyboard.press("ArrowUp");
   await owner.waitForTimeout(150);
   await owner.keyboard.press("ArrowUp");
