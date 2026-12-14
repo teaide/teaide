@@ -8,3 +8,6 @@ val given : string -> 'a Derived.arguments -> Yojson.Safe.t -> ('a, Yojson.Safe.
 (** The arguments sent to the tool of this name, or its refusal of them. *)
 
 val answer : string -> string -> ('answer, Yojson.Safe.t) result Lwt.t
+
+val shown : Yojson.Safe.t -> string
+(** A refusal in one line, whatever tool made it: its code, or itself when it is plain words. *)

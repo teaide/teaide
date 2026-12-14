@@ -580,10 +580,7 @@ let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
               | Ok _, Changes -> stirred t integration
               | Ok _, Reads | Error _, (Reads | Changes) -> ());
               Result.map_error
-                (fun error ->
-                  `Client
-                    (Client.Tool_failed
-                       { text = Option.value ~default:"failed" Yojson.Safe.Util.(to_string_option (member "code" error)); error }))
+                (fun error -> `Client (Client.Tool_failed { text = Refusal.shown error; error }))
                 result)
             (Telemetry.Span.lwt Nested
                ("integration.call " ^ integration ^ "." ^ tool)

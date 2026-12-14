@@ -837,9 +837,8 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
   in
   let viewing viewer = Lwt.return_ok (Assist.Viewer.json (Assist.Viewer.fold ~viewer (Log.since log 0))) in
   let notifying { viewer; kind = One kind; choice } ~given:_ =
-    let before = viewing viewer in
     ignore (Log.append log ~session (Viewer_set { viewer; setting = Set_notify { kind; choice = (match choice with On -> Notify_on | Off -> Notify_off) } }));
-    before
+    viewing viewer
   in
   let choosing ({ viewer; mode } : choosing) ~given:_ =
     appended (Viewer_set { viewer; setting = Set_mode { mode = (match mode with Goal -> Goal_mode | Ask -> Ask_mode) } }) (chosen_mode_to_json { mode })
