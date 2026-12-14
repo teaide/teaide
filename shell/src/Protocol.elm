@@ -4186,6 +4186,7 @@ type ChatAction
     | ActionWebSearched { query : String, results : Int, output : String }
     | ActionWebRead { url : String, words : Int, output : String }
     | ActionBrowsed { step : String, url : String, output : String }
+    | ActionServed { name : String, command : String, url : Maybe String }
 
 chatActionDecoder : Decode.Decoder ChatAction
 chatActionDecoder =
@@ -4276,6 +4277,13 @@ chatActionDecoder =
                             (Decode.field "step" Decode.string)
                             (Decode.field "url" Decode.string)
                             (Decode.field "output" Decode.string)
+
+                    "served" ->
+                        Decode.map3
+                            (\name command url -> ActionServed { name = name, command = command, url = url })
+                            (Decode.field "name" Decode.string)
+                            (Decode.field "command" Decode.string)
+                            (Decode.oneOf [ Decode.field "url" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     _ ->
                         Decode.fail ("unknown chat_action " ++ tag)

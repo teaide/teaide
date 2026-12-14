@@ -160,4 +160,26 @@ let network =
       && Option.is_none (Capability.Network.Host.of_string (one ^ ":443"))
       && Capability.Network.Host.of_string (String.uppercase_ascii one ^ ".") = Some (host one))
 
-let () = Pbt.run [ request; url; gate; remembered; readable; network ]
+let served =
+  let noise = Gen.(list_size (int_range 0 4) (oneof_list [ "[SUCCESS]"; "Docusaurus"; "website"; "is"; "running"; "at:"; "➜"; "ready"; "in"; "312ms"; "db"; "VITE" ])) in
+  let local = [ ("localhost", "localhost"); ("127.0.0.1", "127.0.0.1"); ("0.0.0.0", "localhost"); ("[::]", "localhost"); ("[::1]", "localhost") ] in
+  Test.make ~name:"a dev server's line yields its local address, and only a local one" ~count:(Pbt.count 1000)
+    ~print:(fun (before, after, (scheme, (host, _)), port, path, wrap, how) ->
+      Printf.sprintf "%s | %s | %s://%s:%d%s | %d | %d" (String.concat " " before) (String.concat " " after) scheme host port path wrap how)
+    Gen.(
+      tup7 noise noise
+        (pair (oneof_list [ "http"; "https" ]) (oneof_list local))
+        (int_range 1 65535)
+        (oneof_list [ ""; "/"; "/sqlgg/"; "/docs/intro"; "/a?b=1"; "#top" ])
+        (int_range 0 2) (int_range 0 3))
+    (fun (before, after, (scheme, (host, shown)), port, path, wrap, how) ->
+      let wrapped token = match wrap with 0 -> token | 1 -> "(" ^ token ^ ")." | _ -> "\"" ^ token ^ "\"," in
+      let line words = String.concat " " (before @ words @ after) in
+      let expected scheme = Some (Printf.sprintf "%s://%s:%d%s" scheme shown port (match path with "" -> "/" | path when path.[0] = '/' -> path | path -> path)) in
+      match how with
+      | 0 -> Served.address (line [ wrapped (Printf.sprintf "%s://%s:%d%s" scheme host port path) ]) = expected scheme
+      | 1 -> Served.address (line [ "Local:"; Printf.sprintf "%s:%d%s" host port path ]) = expected "http"
+      | 2 -> Served.address (line [ Printf.sprintf "%s:%d%s" host port path ]) = None
+      | _ -> Served.address (line [ Printf.sprintf "%s://example.com:%d%s" scheme port path; Printf.sprintf "%s://%s:%s" scheme host "x" ]) = None)
+
+let () = Pbt.run [ request; url; gate; remembered; readable; network; served ]

@@ -158,6 +158,7 @@ let check t events (scope : Invite.Scope.t) =
       | Action_web_read { url; _ } -> "Read " ^ hidden t url
       | Action_searched { pattern; _ } -> "Searched for " ^ hidden t pattern
       | Action_browsed { step; _ } -> hidden t step
+      | Action_served { command; _ } -> "Started " ^ hidden t command
       | Action_web_searched { query; _ } -> "Searched the web for " ^ hidden t query
       | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_failed _ -> "a step"
     in

@@ -1,3 +1,3 @@
 (test
  (name pbt_web)
- (libraries pbt capability web teagent.tools unix yojson qcheck-core))
+ (libraries pbt capability served web teagent.tools unix yojson qcheck-core))

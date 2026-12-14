@@ -131,7 +131,6 @@ module Line : sig
 
   val of_raw : string -> t
   val to_string : t -> string
-  val address : t -> string option
 end = struct
   type t = string
 
@@ -165,55 +164,12 @@ end = struct
     utf8 (Buffer.contents plain)
 
   let to_string t = t
-
-  let address t =
-    let after prefix text =
-      if String.starts_with ~prefix text then Some (String.sub text (String.length prefix) (String.length text - String.length prefix))
-      else None
-    in
-    let rec trimmed token =
-      let n = String.length token in
-      if n = 0 then token
-      else if String.contains "(<\"'" token.[0] then trimmed (String.sub token 1 (n - 1))
-      else if String.contains ")>\"'.,;" token.[n - 1] then trimmed (String.sub token 0 (n - 1))
-      else token
-    in
-    let located scheme rest =
-      List.find_map
-        (fun (host, shown) ->
-          Option.bind (after (host ^ ":") rest) (fun tail ->
-              let rec digits i = if i < String.length tail && tail.[i] >= '0' && tail.[i] <= '9' then digits (i + 1) else i in
-              let port = digits 0 in
-              let path = String.sub tail port (String.length tail - port) in
-              match (port, path) with
-              | 0, _ -> None
-              | _, "" -> Some (Printf.sprintf "%s://%s:%s/" scheme shown (String.sub tail 0 port))
-              | _, _ when String.contains "/?#" path.[0] -> Some (Printf.sprintf "%s://%s:%s%s" scheme shown (String.sub tail 0 port) path)
-              | _, _ -> None))
-        [ ("localhost", "localhost"); ("127.0.0.1", "127.0.0.1"); ("0.0.0.0", "localhost"); ("[::]", "localhost"); ("[::1]", "localhost") ]
-    in
-    let rec scan labelled tokens =
-      match tokens with
-      | [] -> None
-      | token :: rest -> (
-          let token = trimmed token in
-          let found =
-            match (List.find_map (fun scheme -> Option.map (fun tail -> (scheme, tail)) (after (scheme ^ "://") token)) [ "http"; "https" ], labelled) with
-            | Some (scheme, tail), _ -> located scheme tail
-            | None, `Labelled -> located "http" token
-            | None, `Unlabelled -> None
-          in
-          match found with
-          | Some _ -> found
-          | None -> scan (if String.lowercase_ascii token = "local:" then `Labelled else `Unlabelled) rest)
-    in
-    scan `Unlabelled (List.filter (fun token -> token <> "") (String.split_on_char ' ' (String.map (function '\t' -> ' ' | c -> c) t)))
 end
 
 (** A long-running process the server owns: a named session, on a terminal or a pipe, with the last lines it printed. *)
 module Process : sig
   (** What to run: the name a person knows it by, the shell command, and the port it serves on when given. *)
-  type order = private { name : string; command : string; port : int option }
+  type order = private { name : string; command : string; port : int option; cwd : string option  (** Where it runs, when not the project root. *) }
 
   (** How a process stands: running, asked to stop, or ended with its exit code by itself or on request. *)
   type state = Running | Stopping | Exited of int | Failed of int
@@ -231,7 +187,7 @@ module Process : sig
   val tail : t -> int -> string list
   val session : t -> Session.t
 end = struct
-  type order = { name : string; command : string; port : int option }
+  type order = { name : string; command : string; port : int option; cwd : string option }
   type state = Running | Stopping | Exited of int | Failed of int
   type view = { order : order; session : Session.view; state : state; address : string option }
 
@@ -248,12 +204,13 @@ end = struct
     match (String.trim name, String.trim command) with
     | "", _ -> Error (`Terminal Empty_name)
     | _, "" -> Error (`Terminal Empty_command)
-    | _, _ -> Ok { name; command; port = None }
+    | _, _ -> Ok { name; command; port = None; cwd = None }
 
   let order arguments =
     Result.bind (Tool.argument arguments "name") (fun name ->
         Result.bind (Tool.argument arguments "command") (fun command ->
             Result.bind (ordered ~name ~command) (fun order ->
+                let order = match Yojson.Safe.Util.member "cwd" arguments with `String cwd when String.trim cwd <> "" -> { order with cwd = Some cwd } | _ -> order in
                 match Yojson.Safe.Util.member "port" arguments with
                 | `Null -> Ok order
                 | `Int port when port > 0 && port < 65536 -> Ok { order with port = Some port }
@@ -291,7 +248,7 @@ end = struct
           Buffer.clear t.pending;
           Queue.push (Line.to_string line) t.lines;
           if Queue.length t.lines > lines then ignore (Queue.pop t.lines);
-          t.heard <- (match t.heard with Some _ as heard -> heard | None -> Line.address line)
+          t.heard <- (match t.heard with Some _ as heard -> heard | None -> Served.address (Line.to_string line))
         in
         ignore
           (Session.watch session (function
@@ -300,7 +257,8 @@ end = struct
                     String.iter (function '\n' -> heard () | c -> if Buffer.length t.pending < 4096 then Buffer.add_char t.pending c) text)
             | Session.Exit _ -> Mutex.protect t.lock (fun () -> if Buffer.length t.pending > 0 then heard ())));
         t)
-      (Session.start ~id ~title:order.name ~cwd:root
+      (Session.start ~id ~title:order.name
+         ~cwd:(Option.fold ~none:root ~some:(fun cwd -> if Filename.is_relative cwd then Filename.concat root cwd else cwd) order.cwd)
          ~env:(terminal_env @ Option.fold ~none:[] ~some:(fun port -> [ ("PORT", string_of_int port) ]) order.port)
          device Size.default (Session.Command order.command))
 
@@ -382,6 +340,7 @@ let terminal () =
       @ ended
       @ [ ("startedAt", stamp view.session.started); ("session", `String view.session.id) ]
       @ Option.fold ~none:[] ~some:(fun port -> [ ("port", `Int port) ]) view.order.port
+      @ Option.fold ~none:[] ~some:(fun cwd -> [ ("cwd", `String cwd) ]) view.order.cwd
       @ address)
   in
   let owner session =
@@ -475,6 +434,7 @@ let terminal () =
           name_field;
           Tool.required "command" `String "The command, for example \"npm run dev\"";
           Tool.optional "port" `Integer "The port it serves on: passed as PORT and used as its address until it prints one";
+          Tool.optional "cwd" `String "Where it runs, relative to the project root or absolute; the project root by default";
         ];
       run =
         (fun arguments ->

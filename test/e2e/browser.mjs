@@ -3,8 +3,12 @@
 // person opens the browser, turns Point on, picks Publish, writes a note and sends it: the chat shows the pin's card
 // with its crop and selector, the agent's recorded prompt carries the selector, the HTML, the styles and the crop as an
 // image part, and the pin stays on the page and in the Pins list until it is resolved. Asya, invited to the chat,
-// points at the page and her pointer shows on Gleb's page in her colour. Replay only, a scratch home, a scratch clone,
-// and the page served from this process.
+// points at the page and her pointer shows on Gleb's page in her colour. Then the chat becomes a room with Codex (the fake
+// Codex app server, a native runtime whose process lives across turns) in Gleb's lane: on its second turn it asks for the
+// browser and opens a local docs page after Gleb allows it on the card; its lane.run of curl against a local "registry"
+// is blocked by the sandbox, raises the network card, and after Allow once reaches it; it starts a dev server that keeps
+// running after the call, opens the URL the server printed, and Stop in the chat ends it. Replay and fakes only, a
+// scratch home, a scratch clone, and every server on this machine.
 // Usage: node browser.mjs [build dir] [screenshots dir].
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -12,14 +16,18 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { writeCodex } from "./fake-models.mjs";
 
 const build = resolve(process.argv[2] ?? "../../_build/default");
 const shots = process.argv[3];
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-browser-")));
 const core = join(build, "core/bin/main.exe");
 const home = join(scratch, "state");
+const fakes = join(scratch, "bin");
+mkdirSync(fakes);
 const env = {
   ...process.env,
+  PATH: fakes + ":" + process.env.PATH,
   TEAIDE_HOME: home,
   TEAIDE_CONFIG: join(scratch, "config"),
   XDG_CONFIG_HOME: join(scratch, "xdg"),
@@ -60,6 +68,39 @@ const server = createServer((request, response) => {
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const origin = `127.0.0.1:${server.address().port}`;
 const admin = `http://${origin}/admin/posts/new`;
+const listening = async (handler) => {
+  const made = createServer(handler);
+  await new Promise((done) => made.listen(0, done));
+  return made;
+};
+const docs = await listening((request, response) => {
+  response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  response.end("<!doctype html><title>sqlgg docs</title><h1>sqlgg</h1><p>SQL query parser and binding generator.</p>");
+});
+const docsUrl = `http://localhost:${docs.address().port}/docs/`;
+const registry = await listening((request, response) => {
+  response.writeHead(200, { "content-type": "application/json" });
+  response.end(JSON.stringify({ name: "fixture-pkg", version: "1.0.0", from: request.url }));
+});
+const registryUrl = `http://localhost:${registry.address().port}/fixture-pkg`;
+const spare = await listening(() => {});
+const servePort = spare.address().port;
+await new Promise((done) => spare.close(done));
+const serveUrl = `http://localhost:${servePort}/`;
+const serveScript = join(scratch, "serve.cjs");
+writeFileSync(serveScript, `require("node:http").createServer((q, r) => r.end("<!doctype html><title>Dev docs</title><h1>Dev docs</h1>")).listen(${servePort}, () => console.log("  Local:   http://localhost:${servePort}/"));\n`);
+const codexScenario = join(scratch, "codex.json");
+const codexWords = { joined: "Here, in Gleb’s lane.", docs: "The docs are open in the shared browser.", fetched: "Fetched the fixture package.", served: "The dev server runs; its page is open." };
+writeFileSync(codexScenario, JSON.stringify({
+  asks: [
+    { words: "start the dev docs", calls: [{ mcp: ["terminal__start_process", { name: "dev docs", command: `node ${serveScript}` }] }, { mcp: ["capabilities__request", { capability: "browser", why: `localhost:${servePort}` }] }, { mcp: ["browsertools__open", { url: serveUrl }] }], say: codexWords.served },
+    { words: "fetch the fixture package", calls: [{ mcp: ["lane__run", { command: `curl -sS ${registryUrl}` }] }], say: codexWords.fetched },
+    { words: "open the docs", calls: [{ mcp: ["capabilities__request", { capability: "browser", why: `localhost:${docs.address().port}` }] }, { mcp: ["browsertools__open", { url: docsUrl }] }], say: codexWords.docs },
+    { words: "join us here", calls: [], say: codexWords.joined },
+  ],
+  plans: [],
+}));
+writeCodex(fakes, codexScenario);
 
 const program = (said, lines, imports) => [
   said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", ...imports.map((name) => "import " + name), "", "",
@@ -87,7 +128,7 @@ git("config", "user.email", "fixture@example.invalid");
 writeFileSync(join(repo, "README.md"), "blog\n");
 git("add", "README.md");
 git("commit", "-q", "-m", "Fixture");
-writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
+writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay, profiles: [{ tag: "replay_model", script: replay }, { tag: "codex_model", model: "gpt-6-luna", effort: "medium" }] }));
 mkdirSync(join(home, "launcher", ".teaide"), { recursive: true, mode: 0o700 });
 writeFileSync(join(home, "launcher", ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
 
@@ -223,6 +264,88 @@ try {
   await gleb.locator('.br-pin[data-pin="1"] .br-resolve').click();
   check("Resolve takes the pin off the page and out of the list", await settled(gleb, () => !document.querySelector('.br-page [data-ov="mark"]') && !document.querySelector(".br-pins")));
 
+  const heard = () => {
+    try {
+      return readFileSync(codexScenario + ".heard.jsonl", "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((entry) => entry.ask);
+    } catch {
+      return [];
+    }
+  };
+  const turn = (words) => heard().find((entry) => entry.ask === words);
+  const say = async (words) => {
+    await gleb.locator("#ch-say").fill(words);
+    await gleb.locator("#ch-say").press("Enter");
+  };
+  const answerSheet = async (wanted, button) => {
+    for (let tries = 0; tries < 300; tries++) {
+      const said = await gleb.evaluate(({ wanted, button }) => {
+        const asks = [...document.querySelectorAll(".hs-held-text, .hs-sheet[role=dialog]:not(.hs-sheet-blocks)")].filter((shown) => shown.textContent.includes(wanted));
+        for (const ask of asks) {
+          const holder = ask.matches(".hs-sheet") ? ask : ask.parentElement;
+          const press = [...holder.querySelectorAll("button")].find((pressed) => pressed.textContent.trim() === button);
+          if (press) {
+            const text = holder.innerText;
+            press.click();
+            return text;
+          }
+        }
+        return null;
+      }, { wanted, button });
+      if (said !== null) return said;
+      await gleb.waitForTimeout(200);
+    }
+    return "";
+  };
+  const allowBrowser = async () => {
+    const card = gleb.locator('.ch-decision[data-capability="browser"]');
+    await card.waitFor({ timeout: 60000 });
+    const asked = await card.innerText();
+    await card.getByRole("button", { name: "Allow for this goal" }).click();
+    return asked;
+  };
+  await gleb.getByRole("button", { name: "Back to chat" }).first().click();
+  await say("@Codex join us here");
+  check("calling Codex makes the chat a room with Codex in Gleb's lane", await inThread(gleb, codexWords.joined, 60000), await gleb.locator(".ch-thread").innerText().catch(() => ""));
+  check("a lane agent's MCP lists the browser and capabilities tools", ["browsertools__open", "capabilities__request", "terminal__start_process"].every((name) => (turn("join us here")?.names ?? []).includes(name)), JSON.stringify(turn("join us here")?.names ?? []));
+
+  await say("@Codex open the docs");
+  const docsCard = await allowBrowser();
+  check("on its second turn the lane agent's browser request raises the card in the room", docsCard.includes(`Codex wants the browser for this goal, signed in as you on localhost:${docs.address().port}`), docsCard);
+  check("after Allow the lane agent opens the page and answers", await inThread(gleb, codexWords.docs, 60000), JSON.stringify(turn("open the docs")?.results ?? []).slice(0, 600));
+  const docsResults = turn("open the docs")?.results ?? [];
+  check("no call was refused as 'no turn of this lane is running'", docsResults.length === 2 && !JSON.stringify(docsResults).includes("no turn of this lane") && docsResults.every((result) => result.isError === false), JSON.stringify(docsResults).slice(0, 600));
+  check("the shared browser shows the docs page", await settled(gleb, (url) => [...document.querySelectorAll(".br-live .br-live-url")].some((shown) => shown.textContent.includes(url.replace("http://", "").replace(/\/$/, ""))), docsUrl), await gleb.locator(".br-live").innerText().catch(() => ""));
+  await shoot(gleb, "room-docs-1440");
+
+  await say("@Codex fetch the fixture package");
+  check("the lane run's consent card comes first", (await answerSheet("curl", "Allow once")) !== "");
+  const network = await answerSheet("wants to reach", "Allow once");
+  check("the blocked run raises the network card naming the host and the command", network.includes("Codex wants to reach localhost to run curl -sS"), network);
+  check("its card offers Always for this host here", network.includes("Always for this host here"), network);
+  check("after Allow the run reaches the fixture registry", await inThread(gleb, codexWords.fetched, 60000) && JSON.stringify(turn("fetch the fixture package")?.results ?? []).includes("fixture-pkg"), JSON.stringify(turn("fetch the fixture package")?.results ?? []).slice(0, 800));
+
+  await say("@Codex start the dev docs");
+  check("starting a dev server asks on a card first", (await answerSheet("wants to start", "Allow once")).includes("keeps running until someone stops it"));
+  const serveCard = await allowBrowser();
+  check("then the browser card names the server's own origin", serveCard.includes(`localhost:${servePort}`), serveCard);
+  check("the agent answers once the server's page is open", await inThread(gleb, codexWords.served, 60000), JSON.stringify(turn("start the dev docs")?.results ?? []).slice(0, 800));
+  const started = turn("start the dev docs")?.results?.[0]?.structuredContent ?? {};
+  check("start_process answers the URL the server printed", started.url === serveUrl && started.state === "running", JSON.stringify(started));
+  check("the server keeps running after the call returned", await fetch(serveUrl).then((answer) => answer.ok, () => false));
+  check("the shared browser shows the dev server's page", await settled(gleb, (port) => [...document.querySelectorAll(".br-live .br-live-url")].some((shown) => shown.textContent.includes(`localhost:${port}`)), servePort), await gleb.locator(".br-live").innerText().catch(() => ""));
+  const running = gleb.locator(".ch-thread [data-filed]", { hasText: "keeps running in this lane" });
+  check("the chat shows the process with Stop", await running.count().then((count) => count > 0) && (await running.last().innerText()).includes(serveUrl), await gleb.locator(".ch-thread").innerText().catch(() => ""));
+  await shoot(gleb, "room-serving-1440");
+  await running.last().getByRole("button", { name: "Stop" }).click();
+  check("Stop in the chat ends it", await (async () => {
+    for (let tries = 0; tries < 50; tries++) {
+      if (!(await fetch(serveUrl).then(() => true, () => false))) return true;
+      await gleb.waitForTimeout(200);
+    }
+    return false;
+  })());
+  check("and the line says it stopped", await inThread(gleb, `node ${serveScript} stopped.`));
+
   if (shots) {
     const phone = await open("phone", { width: 390, height: 844 });
     await phone.goto(url.href);
@@ -249,6 +372,8 @@ try {
 } finally {
   if (browser) await browser.close();
   server.close();
+  docs.close();
+  registry.close();
   try { invoke(["daemon", "stop"]); } catch {}
 }
 console.log(failed === 0 ? "browser: all passed" : `browser: ${failed} failed`);

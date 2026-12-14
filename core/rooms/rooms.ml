@@ -230,6 +230,15 @@ and turn t conversation key message =
                   Room.say { to = \"Name\", text = \"...\" } Room.sayOptions speaks to another agent here, and its answer comes to you in a \
                   turn of its own.";
                  "Room.read (MCP room__read, with from and count) reads any earlier message of this chat you may see, numbered from 1.";
+                 "Never tell a person to run a command, open a terminal or do a step themselves: do it with TeaIDE's tools. When it \
+                  needs their yes, call the tool anyway; TeaIDE asks them on a card, on their page and phone.";
+                 "Lane.run (lane__run) runs in a sandboxed copy of your lane: files git ignores, such as node_modules or _build, are \
+                  not kept, and a host on the network is reached only after the room's owner allows it on a card, which TeaIDE \
+                  raises by itself. A dev server or anything that keeps running (npm start, npm run dev, dune exec … serve) goes \
+                  through Terminal.startProcess (terminal__start_process) with the whole command, install included, such as \
+                  \"npm ci && npm start\": it runs in your lane, keeps running after your turn, and answers the local address it \
+                  serves. To show a page, call Capabilities.request { capability = \"browser\", why = its origin, such as \
+                  localhost:3000 }, then BrowserTools.open { url } (browsertools__open); the room sees it in the shared browser.";
                ]
               @ (match catchup with "" -> [] | told -> [ told ])
               @ [ Printf.sprintf "This message is from %s. End the turn with your answer in plain words." (party message.answering) ])

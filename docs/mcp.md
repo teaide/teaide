@@ -80,7 +80,7 @@ Written by hand:
 | Events | `listen` | `{"after": 0, "kinds": ["room.said"], "conversation": "c1", "wait": 30}` |
 | Apps | `apps__new_app`, `apps__write`, `apps__check` | `apps__new_app {"name": "ask-asyas-agent", "kind": "view"}` |
 | Room (agents inside one) | `room__say`, `room__read`, `room__plan`, `room__retitle`, `room__claim`, `room__give`, `room__roles`, `room__narrow` | `room__read {"from": 1}` |
-| Lane (a brought agent's own) | `lane__read`, `lane__write`, `lane__run` | `lane__run {"command": "dune test"}` |
+| Lane (a room agent's own) | `lane__read`, `lane__write`, `lane__edit`, `lane__run` (sandboxed; a blocked host raises the network card), plus `capabilities__request`, `browsertools__*` and, for the owner's agents, `terminal__start_process` (a dev server in the lane, after a card) | `lane__run {"command": "dune test"}` |
 | The rest of the hub | commands, design, agents, web, capabilities, layout, machines, machine, os, node, work, onboarding, store, and the project's integrations | `workspace__read_file {"path": "README.md"}` |
 
 ## The plan

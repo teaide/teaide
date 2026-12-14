@@ -199,12 +199,13 @@ type RoomAct
     | SheetClosed
     | RolesSet { agent : String, roles : List Protocol.RoomRole }
     | Narrowed { agent : String, allowed : Maybe (List Protocol.RoomRole) }
+    | ServingStopped String
 
 
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, the @ picker, and who answers in each room chat with the To chip's list.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, stopped : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker, chose who answers.
@@ -252,7 +253,7 @@ type Event
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], stopped = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut }
 
 
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -349,6 +350,11 @@ roomed act model =
 
         Narrowed narrowed ->
             ( model, called "narrow" (( "agent", Encode.string narrowed.agent ) :: Maybe.withDefault [] (Maybe.map (\allowed -> [ ( "allowed", roles allowed ) ]) narrowed.allowed)) )
+
+        ServingStopped name ->
+            ( { model | stopped = name :: model.stopped }
+            , Just (Protocol.ToolCall { call = "serving:stop:" ++ name, integration = "terminal", tool = "stop_process", arguments = Encode.object [ ( "name", Encode.string name ) ] })
+            )
 
 
 openWithToggled : String -> Model -> Model
@@ -2635,6 +2641,13 @@ view event drawn =
                     , output = ""
                     }
 
+                Protocol.ActionServed served ->
+                    { kind = Steps.Ran
+                    , target = served.command
+                    , result = Maybe.withDefault "running" served.url
+                    , output = ""
+                    }
+
                 Protocol.ActionRan ran ->
                     { kind = Steps.Ran
                     , target = ran.command
@@ -2852,7 +2865,23 @@ view event drawn =
                     [ spoken said.agent said.answering (Ui.Chat.Answer (Markdown.view (\_ -> Nothing) said.text)) ]
 
                 ChatAgentActed done ->
-                    [ spoken done.agent done.answering (Ui.Chat.Acted (acted done.action)) ]
+                    case done.action of
+                        Protocol.ActionServed served ->
+                            [ spoken done.agent
+                                done.answering
+                                (if List.member served.name model.stopped then
+                                    Ui.Chat.Filed { text = served.command ++ " stopped.", keep = Nothing }
+
+                                 else
+                                    Ui.Chat.Filed
+                                        { text = served.command ++ " keeps running in this lane" ++ Maybe.withDefault "" (Maybe.map (\url -> " at " ++ url) served.url) ++ "."
+                                        , keep = Just { label = "Stop", onPress = event (Roomed (ServingStopped served.name)) }
+                                        }
+                                )
+                            ]
+
+                        other ->
+                            [ spoken done.agent done.answering (Ui.Chat.Acted (acted other)) ]
 
                 ChatAgentEdited edited ->
                     [ spoken edited.agent edited.answering (Ui.Chat.Line { verb = "Edited", target = edited.path, counts = Just { added = edited.added, removed = edited.removed }, by = "", git = Nothing }) ]
@@ -2924,7 +2953,13 @@ view event drawn =
                 ChatNeedsCapability asked ->
                     [ Ui.Chat.Capability
                         { capability = asked.capability
-                        , agent = Maybe.withDefault "The agent" (Maybe.map (\face -> (Ui.Os.whose face).name) (agent drawn.chosen model))
+                        , agent =
+                            case asked.asker of
+                                Just named ->
+                                    named
+
+                                Nothing ->
+                                    Maybe.withDefault "The agent" (Maybe.map (\face -> (Ui.Os.whose face).name) (agent drawn.chosen model))
                         , why = asked.why
                         , place = Maybe.withDefault thisName (Maybe.map .name shownProject)
                         , answer = \reply -> event (CapabilityAnswered asked.ask reply)

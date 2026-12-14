@@ -31,6 +31,7 @@
   project_command
   projects
   capability
+  served
   shell_reach
   telemetry
   trace.core

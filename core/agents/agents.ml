@@ -3889,6 +3889,7 @@ let lane t (lane : lane) =
   in
   let performed result state = Handler.Performed (result, state) in
   let reach = reaching t in
+  let who = match lane.asker with Asked_by_room { name; _ } -> name | Asked_by_agent { agent = Agent_id agent } -> agent | Asked_by_question _ -> "The agent" in
   let room_calls (inner : Handler.Overlay.t Handler.t) =
     let local (handler : Handler.Overlay.t Handler.t) tool sources state =
       let began = Unix.gettimeofday () in
@@ -3902,7 +3903,6 @@ let lane t (lane : lane) =
     in
     let networked command sources state =
       let place = capability_place t and view = Os.view os in
-      let who = match lane.asker with Asked_by_room { name; _ } -> name | Asked_by_agent { agent = Agent_id agent } -> agent | Asked_by_question _ -> "The agent" in
       let output = function
         | Handler.Performed (Ok value, _) -> (
             match snd (Value.plain value) with
@@ -3941,6 +3941,77 @@ let lane t (lane : lane) =
       in
       ran (Capability.Network.remembered ~place) 3
     in
+    let terminal tool json = Integration.Hub.call t.hub ~integration:"terminal" ~tool json in
+    let field key json = match Yojson.Safe.Util.member key json with `String text -> Some text | _ -> None | exception Yojson.Safe.Util.Type_error _ -> None in
+    let process name =
+      Lwt.map
+        (fun listed ->
+          Option.bind (Result.to_option listed) (fun json ->
+              match Yojson.Safe.Util.member "processes" json with
+              | `List processes -> List.find_opt (fun process -> field "name" process = Some name && field "cwd" process = Some lane.folder) processes
+              | _ -> None))
+        (terminal "list_processes" (`Assoc []))
+    in
+    let stopping called arguments run state =
+      let name = Option.value ~default:"" (field "name" arguments) in
+      let* own = process name in
+      let* result =
+        Option.fold
+          ~none:(Lwt.return_error (Device.refused ~name:called (Printf.sprintf "no process named %S was started in this lane" name)))
+          ~some:(fun _ -> run ())
+          own
+      in
+      lane.acted (Acted.called called result);
+      Lwt.return (performed result state)
+    in
+    let serving arguments state =
+      let text field = match Yojson.Safe.Util.member field arguments with `String text -> String.trim text | _ -> "" in
+      let command = text "command" in
+      let name = match text "name" with "" -> who ^ ": " ^ command | named -> named in
+      let refused why = Lwt.return (performed (Error (Device.refused ~name:"terminal.start_process" why)) state) in
+      let ordered = [ ("name", `String name); ("command", `String command); ("cwd", `String lane.folder) ] in
+      let asked () =
+        Consent.ask_worded t.log ~session:t.session For_teaide
+          ~said:(Printf.sprintf "%s wants to start %s in its lane, outside the sandbox: it can reach the network and keeps running until someone stops it" who command)
+          (Plain (Integration_call { integration = "terminal"; tool = "start_process"; arguments = `Assoc ordered }))
+      in
+      let* allowed = match command with "" -> Lwt.return `No_command | _ -> Lwt.map (function Device.Agrees -> `Agreed | Declines -> `Declined) (asked ()) in
+      match allowed with
+      | `No_command -> refused "the call needs its command"
+      | `Declined -> refused "declined: the person did not let it start"
+      | `Agreed -> (
+          let* committed = Tools.commit workspace (Handler.Overlay.changes state) in
+          let* started =
+            match committed with
+            | Error (`Tools (Tools.Not_found why | Denied why | Conflict why | Unavailable why)) -> Lwt.return_error (`String why)
+            | Ok () ->
+                Lwt.map (Result.map_error Integration.Hub.json_of_error)
+                  (terminal "start_process" (`Assoc (ordered @ match Yojson.Safe.Util.member "port" arguments with `Int port -> [ ("port", `Int port) ] | _ -> [])))
+          in
+          match started with
+          | Error why -> refused (Yojson.Safe.to_string why)
+          | Ok _ ->
+              let rec listened left =
+                let* known = process name in
+                let* logs = terminal "process_logs" (`Assoc [ ("name", `String name); ("tail", `Int 40) ]) in
+                let lines = match logs with Ok json -> (match Yojson.Safe.Util.member "lines" json with `List lines -> List.filter_map (function `String line -> Some line | _ -> None) lines | _ -> []) | Error _ -> [] in
+                let now = Option.value ~default:"running" (Option.bind known (field "state")) in
+                match (List.find_map Served.address lines, now, left) with
+                | Some url, _, _ -> Lwt.return (Some url, now, lines)
+                | None, ("exited" | "failed"), _ | None, _, 0 -> Lwt.return (None, now, lines)
+                | None, _, _ -> Lwt.bind (Lwt_unix.sleep 0.5) (fun () -> listened (left - 1))
+              in
+              let* url, now, lines = listened 360 in
+              let answer =
+                `Assoc
+                  ([ ("name", `String name); ("state", `String now); ("output", `String (String.concat "\n" lines)) ]
+                  @ Option.fold ~none:[] ~some:(fun url -> [ ("url", `String url) ]) url)
+              in
+              (match now with
+              | "exited" | "failed" -> lane.acted (Acted.called "terminal.start_process" (Error (Value.V_json answer)))
+              | _ -> lane.acted (Action_served { name; command; url }));
+              Lwt.return (performed (Ok (Value.V_json answer)) Handler.Overlay.empty))
+    in
     {
       Handler.perform =
         (fun tool sources state ->
@@ -3975,6 +4046,8 @@ let lane t (lane : lane) =
                       | Agrees -> networked (text "command") sources state
                       | Declines -> Lwt.return (performed (Error (Device.refused ~name "declined: this command was not let run")) state))
                   | other -> Lwt.return (performed (Error (Device.refused ~name ("lanes have no tool " ^ other))) state))
+              | Some { integration = "terminal"; tool = "start_process"; arguments; _ } -> serving arguments state
+              | Some { integration = "terminal"; tool = "stop_process"; arguments; run } -> stopping name arguments run state
               | Some { integration = "room"; tool; arguments; _ } ->
                   Lwt.map
                     (fun result ->
