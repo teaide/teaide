@@ -20,3 +20,12 @@ val start :
 
 val run : t -> unit Lwt.t
 val answer : t -> by:string -> access:Protocol.access_id -> Protocol.access_answer -> note:string -> (unit, Protocol.problem) result
+
+(** Where an issue's status stands, whatever its name. *)
+type category = To_do | In_progress | Done
+
+(** What [work.update_issue] takes: an issue and the fields that change. *)
+type updated = { id : Derived.Words.t; title : string option; status : string option; category : category option; assignee : string option }
+
+val updated_of_json : Yojson.Basic.t -> updated
+val updated_to_json : updated -> Yojson.Basic.t

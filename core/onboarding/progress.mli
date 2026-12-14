@@ -15,8 +15,7 @@ val steps : step list
 val of_events : person:string -> Protocol.event list -> t
 val at : t -> step -> float option
 val first_merge : t -> (float * string) option
-val step_to_string : step -> string
-val to_json : t -> Yojson.Safe.t
+val to_json : t -> Yojson.Basic.t
 
 type error = Unwritable of { path : string; report : string }
 

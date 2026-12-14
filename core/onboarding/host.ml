@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 module Seen = Map.Make (String)
 
 type t = {
@@ -16,7 +18,6 @@ type t = {
 let now () = Unix.gettimeofday ()
 let millis () = int_of_float (now () *. 1000.)
 let append t body = ignore (Log.append t.log ~session:t.session body)
-let failed code fields = Error (`Assoc (("code", `String code) :: fields))
 
 let import t =
   let inbox = Filename.concat t.folder "imports" in
@@ -137,43 +138,161 @@ let reconcile t =
   List.iter (append t) bodies;
   match bodies with [] -> () | _ :: _ -> Lwt_condition.broadcast t.changed ()
 
+(** Why a tool did nothing, with what it names. *)
+type refusal = {
+  code : string;
+  id : string option; [@option] [@drop_default]
+  board : string option; [@option] [@drop_default]
+  path : string option; [@option] [@drop_default]
+  capability : string option; [@option] [@drop_default]
+  by : string option; [@option] [@drop_default]
+  report : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
 
-let schema properties required =
-  `Assoc
-    [
-      ("type", `String "object");
-      ("properties", `Assoc (List.map (fun (name, kind, about) -> (name, `Assoc [ ("type", `String kind); ("description", `String about) ])) properties));
-      ("required", `List (List.map (fun name -> `String name) required));
-    ]
+let refusal code = { code; id = None; board = None; path = None; capability = None; by = None; report = None }
+let refused refusal = Error (refusal_to_json refusal :> Yojson.Safe.t)
 
-let tool name about access properties required serve : Integration.Hub.served =
-  { tool = { name; about; access; schema = schema properties required; answer = None }; serve = (fun arguments -> Lwt.return (serve arguments)) }
+let said (words : Derived.Words.t) = String.trim (words :> string)
 
-let text key arguments = match Yojson.Safe.Util.member key arguments with `String value when String.trim value <> "" -> Some (String.trim value) | _ -> None
+let spoken text = Option.map said (Option.bind text Derived.Words.of_string)
 
-let origin_json = Option.fold ~none:`Null ~some:(fun (origin : Work.Event.origin) -> `Assoc [ ("source", `String (Work.Event.source_to_string origin.source)); ("key", `String origin.key); ("url", `String origin.url) ])
+type filtered = {
+  label : string option; [@option] [@description "Only issues with this label, such as good-first-issue."]
+  status : string option; [@option] [@description "Only issues in this status."]
+  query : string option; [@option] [@description "Words the title holds."]
+}
+[@@deriving json, jsonschema]
 
-let issue_json t (issue : Work.Issue.t) ~whole =
-  let issues = Work.Ledger.issues (Work.Store.ledger t.store) in
+type wanted = { id : Derived.Words.t [@description "The issue's id, or the key it kept from Jira (DREAM-12)."] } [@@deriving json, jsonschema]
+type opened = { path : Derived.Words.t [@description "The doc's path under docs/, as docs lists it."] } [@@deriving json, jsonschema]
+
+type filed = {
+  title : Derived.Words.t; [@description "What the issue is about, in a line."]
+  body : string option; [@option] [@description "Its description, in Markdown."]
+  labels : string option; [@option] [@description "Labels, separated by commas."]
+}
+[@@deriving json, jsonschema]
+
+type category =
+  | To_do [@name "to_do"]
+  | In_progress [@name "in_progress"]
+  | Done [@name "done"]
+[@@deriving json, jsonschema] [@@compact_variants]
+
+type updated = {
+  id : Derived.Words.t; [@description "The issue's id or key."]
+  title : string option; [@option] [@description "The new title."]
+  status : string option; [@option] [@description "The new status name."]
+  category : category option; [@option] [@description "to_do, in_progress or done."]
+  assignee : string option; [@option] [@description "Who works on it; an empty string unassigns it."]
+}
+[@@deriving json, jsonschema]
+
+type commented = {
+  id : Derived.Words.t; [@description "The issue's id or key."]
+  text : Derived.Words.t; [@description "The comment, in Markdown."]
+}
+[@@deriving json, jsonschema]
+
+type moved = {
+  board : Derived.Words.t; [@description "The board's id."]
+  issue : Derived.Words.t; [@description "The issue's id or key."]
+  column : string option; [@option] [@description "The column's name."]
+}
+[@@deriving json, jsonschema]
+
+type requested = {
+  capability : Derived.Words.t; [@description "The capability, as people lists it."]
+  reason : Derived.Words.t; [@description "Why the person needs it, in a sentence."]
+}
+[@@deriving json, jsonschema]
+
+(** Where an imported object came from. *)
+type origin = { source : string; key : string; url : string } [@@deriving to_json]
+
+type issue_row = {
+  id : string;
+  key : string;
+  title : string;
+  status : string;
+  category : string;
+  assignee : string option;
+  labels : string list;
+  links : int;
+  comments : int;
+  url : string;
+  origin : origin option;
+}
+[@@deriving to_json]
+
+(** An issue as another one's link names it; one outside the organization has an address instead of an id. *)
+type linked = {
+  relation : string;
+  id : string option;
+  key : string;
+  title : string option;
+  url : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type remark = { author : string; text : string; time : int } [@@deriving to_json]
+
+(** What one issue says beside its row. *)
+type issue_page = { body : string; linked : linked list; thread : remark list } [@@deriving to_json]
+
+type issues = { issues : issue_row list } [@@deriving to_json]
+type card = { issue : string; key : string; title : string; column : string; assignee : string option } [@@deriving to_json]
+type board = { id : string; title : string; columns : string list; origin : origin option; cards : card list } [@@deriving to_json]
+type boards = { boards : board list } [@@deriving to_json]
+
+type doc = {
+  path : string;
+  title : string;
+  origin : origin option;
+  markdown : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type docs = { docs : doc list } [@@deriving to_json]
+
+(** The object a change was written to, and how many of its fields changed when that can be none. *)
+type written = { id : string; changed : int option [@option] [@drop_default] } [@@deriving to_json]
+
+type placed = { board : string } [@@deriving to_json]
+
+let work_tools t =
+  let ledger () = Work.Store.ledger t.store in
+  let issues () = Work.Ledger.issues (ledger ()) in
   let ulid id = Chat.Ulid.to_string id in
-  let row =
-    [
-      ("id", `String (ulid issue.id));
-      ("key", `String (Work.Issue.handle issue));
-      ("title", `String issue.title);
-      ("status", `String issue.status.name);
-      ("category", `String (Work.Event.category_to_string issue.status.category));
-      ("assignee", Option.fold ~none:`Null ~some:(fun who -> `String who) issue.assignee);
-      ("labels", `List (List.map (fun label -> `String label) issue.labels));
-      ("links", `Int (List.length issue.links));
-      ("comments", `Int (List.length issue.comments));
-      ("url", `String (Option.fold ~none:("teaide:issue/" ^ ulid issue.id) ~some:(fun (origin : Work.Event.origin) -> origin.url) issue.origin));
-      ("origin", origin_json issue.origin);
-    ]
+  let find id = List.find_opt (fun (issue : Work.Issue.t) -> ulid issue.id = id || Work.Issue.handle issue = id) (issues ()) in
+  let docs_folder = Filename.concat t.folder "docs" in
+  let docs () =
+    List.filter_map
+      (fun name ->
+        if Filename.extension name <> ".md" then None
+        else match In_channel.with_open_bin (Filename.concat docs_folder name) In_channel.input_all with text -> Some (Work.Doc.of_markdown ~path:name text) | exception Sys_error _ -> None)
+      (match Sys.readdir docs_folder with names -> List.sort String.compare (Array.to_list names) | exception Sys_error _ -> [])
   in
-  let relation (link : Work.Issue.link) =
-    `String
-      (match (link.relation, link.direction) with
+  let origin = Option.map (fun (origin : Work.Event.origin) -> { source = Work.Event.source_to_string origin.source; key = origin.key; url = origin.url }) in
+  let row (issue : Work.Issue.t) : issue_row =
+    {
+      id = ulid issue.id;
+      key = Work.Issue.handle issue;
+      title = issue.title;
+      status = issue.status.name;
+      category = Work.Event.category_to_string issue.status.category;
+      assignee = issue.assignee;
+      labels = issue.labels;
+      links = List.length issue.links;
+      comments = List.length issue.comments;
+      url = Option.fold ~none:("teaide:issue/" ^ ulid issue.id) ~some:(fun (origin : Work.Event.origin) -> origin.url) issue.origin;
+      origin = origin issue.origin;
+    }
+  in
+  let page (issue : Work.Issue.t) =
+    let relation (link : Work.Issue.link) =
+      match (link.relation, link.direction) with
       | Blocks, Outward -> "blocks"
       | Blocks, Inward -> "is blocked by"
       | Relates, _ -> "relates to"
@@ -184,304 +303,292 @@ let issue_json t (issue : Work.Issue.t) ~whole =
       | Child_of, Outward -> "is a child of"
       | Child_of, Inward -> "is the parent of"
       | Named name, Outward -> name
-      | Named name, Inward -> name ^ " (inward)")
+      | Named name, Inward -> name ^ " (inward)"
+    in
+    let named relation (found : Work.Issue.t) = { relation; id = Some (ulid found.id); key = Work.Issue.handle found; title = Some found.title; url = None } in
+    let forward (link : Work.Issue.link) =
+      match link.target with
+      | Native id ->
+          Option.fold
+            ~none:{ relation = relation link; id = Some (ulid id); key = "teaide:issue/" ^ ulid id; title = None; url = None }
+            ~some:(named (relation link)) (find (ulid id))
+      | Foreign origin -> { relation = relation link; id = None; key = origin.key; title = None; url = Some origin.url }
+    in
+    let backward (other : Work.Issue.t) =
+      List.filter_map
+        (fun (link : Work.Issue.link) ->
+          match link.target with
+          | Native id when id = issue.id && other.id <> issue.id ->
+              Some (named (relation { link with direction = (match link.direction with Outward -> Inward | Inward -> Outward) }) other)
+          | Native _ | Foreign _ -> None)
+        other.links
+    in
+    {
+      body = issue.body;
+      linked = List.map forward issue.links @ List.concat_map backward (issues ());
+      thread =
+        List.map
+          (fun (comment : Work.Issue.comment) ->
+            { author = (match comment.author with Person { name; _ } -> name | Assistant { model } -> model); text = comment.text; time = comment.stamp.time })
+          issue.comments;
+    }
   in
-  let target (link : Work.Issue.link) =
-    match link.target with
-    | Native id ->
+  let record ~(written : Yojson.Basic.t) changes =
+    Lwt.return
+      (Result.fold
+         ~ok:(fun () ->
+           Lwt_condition.broadcast t.changed ();
+           Ok (written :> Yojson.Safe.t))
+         ~error:(fun (`Store (Work.Store.Unwritable { path; report })) -> refused { (refusal "unwritable") with path = Some path; report = Some report })
+         (Work.Store.record t.store
+            (List.map (fun (subject, change) -> ({ id = Chat.Ulid.fresh ~time:(millis ()); subject; stamp = Work.Store.stamp t.store; author = t.owner; change } : Work.Event.t)) changes)))
+  in
+  let known id found =
+    Option.fold ~none:(Lwt.return (refused { (refusal "unknown_issue") with id = Some (said id) })) ~some:found (find (said id))
+  in
+  let listing ({ label; status; query } : filtered) ~given:_ =
+    let lower = String.lowercase_ascii in
+    let contains haystack needle =
+      let hay = String.length haystack and size = String.length needle in
+      let rec at index = index + size <= hay && (String.sub haystack index size = needle || at (index + 1)) in
+      at 0
+    in
+    let words = Option.fold ~none:[] ~some:(fun query -> String.split_on_char ' ' (lower query)) (spoken query) in
+    Lwt.return_ok
+      (issues_to_json
+         {
+           issues =
+             List.map row
+               (List.filter
+                  (fun (issue : Work.Issue.t) ->
+                    Option.fold ~none:true ~some:(fun label -> List.mem label issue.labels) (spoken label)
+                    && Option.fold ~none:true ~some:(fun status -> lower status = lower issue.status.name) (spoken status)
+                    && List.for_all (fun word -> word = "" || contains (lower issue.title) word) words)
+                  (List.sort (fun (one : Work.Issue.t) (other : Work.Issue.t) -> Chat.Stamp.compare other.created one.created) (issues ())));
+         }
+        :> Yojson.Safe.t)
+  in
+  let opening ({ id } : wanted) ~given:_ =
+    known id (fun issue ->
+        let fields json = Yojson.Basic.Util.to_assoc json in
+        Lwt.return_ok ((`Assoc (fields (issue_row_to_json (row issue)) @ fields (issue_page_to_json (page issue))) : Yojson.Basic.t) :> Yojson.Safe.t))
+  in
+  let boarding () ~given:_ =
+    let card (id, column) =
+      Option.map
+        (fun (issue : Work.Issue.t) -> { issue = ulid id; key = Work.Issue.handle issue; title = issue.title; column; assignee = issue.assignee })
+        (find (ulid id))
+    in
+    Lwt.return_ok
+      (boards_to_json
+         {
+           boards =
+             List.map
+               (fun (board : Work.Board.t) ->
+                 { id = ulid board.id; title = board.title; columns = board.columns; origin = origin board.origin; cards = List.filter_map card board.cards })
+               (Work.Ledger.boards (ledger ()));
+         }
+        :> Yojson.Safe.t)
+  in
+  let documented () ~given:_ =
+    Lwt.return_ok
+      (docs_to_json { docs = List.map (fun (doc : Work.Doc.t) -> { path = doc.path; title = doc.title; origin = origin doc.origin; markdown = None }) (docs ()) }
+        :> Yojson.Safe.t)
+  in
+  let reading ({ path } : opened) ~given:_ =
+    Lwt.return
+      (Option.fold
+         ~none:(refused { (refusal "unknown_doc") with path = Some (said path) })
+         ~some:(fun (doc : Work.Doc.t) ->
+           Ok (doc_to_json { path = doc.path; title = doc.title; origin = origin doc.origin; markdown = Some doc.body } :> Yojson.Safe.t))
+         (List.find_opt (fun (doc : Work.Doc.t) -> doc.path = said path) (docs ())))
+  in
+  let filing ({ title; body; labels } : filed) ~given:_ =
+    let subject = Chat.Ulid.fresh ~time:(millis ()) in
+    let labels = List.filter (fun label -> label <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" labels))) in
+    record
+      ~written:(written_to_json { id = ulid subject; changed = None })
+      [
+        (subject, Work.Event.Created Issue);
+        (subject, Set (Title (said title)));
+        (subject, Set (Body (Option.value ~default:"" (spoken body))));
+        (subject, Set (Labels labels));
+      ]
+  in
+  let updating ({ id; title; status; category; assignee } : updated) ~given:_ =
+    let category = match category with None | Some To_do -> Work.Event.To_do | Some In_progress -> In_progress | Some Done -> Done in
+    known id (fun issue ->
+        let changes =
+          List.filter_map
+            (Option.map (fun field -> (issue.id, Work.Event.Set field)))
+            [
+              Option.map (fun title -> Work.Event.Title title) (spoken title);
+              Option.map (fun name -> Work.Event.Status { name; category }) (spoken status);
+              Option.map (fun assignee -> Work.Event.Assignee (spoken (Some assignee))) assignee;
+            ]
+        in
+        record ~written:(written_to_json { id = ulid issue.id; changed = Some (List.length changes) }) changes)
+  in
+  let commenting ({ id; text } : commented) ~given:_ =
+    known id (fun issue -> record ~written:(written_to_json { id = ulid issue.id; changed = None }) [ (issue.id, Commented (said text)) ])
+  in
+  let moving ({ board; issue; column } : moved) ~given:_ =
+    let board = said board in
+    known issue (fun issue ->
         Option.fold
-          ~none:[ ("id", `String (ulid id)); ("key", `String ("teaide:issue/" ^ ulid id)); ("title", `Null) ]
-          ~some:(fun (found : Work.Issue.t) -> [ ("id", `String (ulid id)); ("key", `String (Work.Issue.handle found)); ("title", `String found.title) ])
-          (List.find_opt (fun (found : Work.Issue.t) -> found.id = id) issues)
-    | Foreign origin -> [ ("id", `Null); ("key", `String origin.key); ("title", `Null); ("url", `String origin.url) ]
-  in
-  let backward =
-    List.concat_map
-      (fun (other : Work.Issue.t) ->
-        List.filter_map
-          (fun (link : Work.Issue.link) ->
-            match link.target with
-            | Native id when id = issue.id && other.id <> issue.id ->
-                Some
-                  (`Assoc
-                     [
-                       ("relation", relation { link with direction = (match link.direction with Outward -> Inward | Inward -> Outward) });
-                       ("id", `String (ulid other.id));
-                       ("key", `String (Work.Issue.handle other));
-                       ("title", `String other.title);
-                     ])
-            | Native _ | Foreign _ -> None)
-          other.links)
-      issues
-  in
-  match whole with
-  | `Row -> `Assoc row
-  | `Whole ->
-      `Assoc
-        (row
-        @ [
-            ("body", `String issue.body);
-            ("linked", `List (List.map (fun link -> `Assoc (("relation", relation link) :: target link)) issue.links @ backward));
-            ( "thread",
-              `List
-                (List.map
-                   (fun (comment : Work.Issue.comment) ->
-                     `Assoc
-                       [
-                         ("author", `String (match comment.author with Person { name; _ } -> name | Assistant { model } -> model));
-                         ("text", `String comment.text);
-                         ("time", `Int comment.stamp.time);
-                       ])
-                   issue.comments) );
-          ])
-
-let work_tools t =
-  let ledger () = Work.Store.ledger t.store in
-  let issues () = Work.Ledger.issues (ledger ()) in
-  let find id = List.find_opt (fun (issue : Work.Issue.t) -> Chat.Ulid.to_string issue.id = id || Work.Issue.handle issue = id) (issues ()) in
-  let docs_folder = Filename.concat t.folder "docs" in
-  let docs () =
-    List.filter_map
-      (fun name ->
-        if Filename.extension name <> ".md" then None
-        else match In_channel.with_open_bin (Filename.concat docs_folder name) In_channel.input_all with text -> Some (Work.Doc.of_markdown ~path:name text) | exception Sys_error _ -> None)
-      (match Sys.readdir docs_folder with names -> List.sort String.compare (Array.to_list names) | exception Sys_error _ -> [])
-  in
-  let record changes =
-    Result.fold
-      ~ok:(fun () ->
-        Lwt_condition.broadcast t.changed ();
-        Ok ())
-      ~error:(fun (`Store (Work.Store.Unwritable { path; report })) -> failed "unwritable" [ ("path", `String path); ("report", `String report) ])
-      (Work.Store.record t.store
-         (List.map (fun (subject, change) -> ({ id = Chat.Ulid.fresh ~time:(millis ()); subject; stamp = Work.Store.stamp t.store; author = t.owner; change } : Work.Event.t)) changes))
-  in
-  let known id found = Option.fold ~none:(failed "unknown_issue" [ ("id", `String id) ]) ~some:found (find id) in
-  let needed key arguments found = Option.fold ~none:(failed "missing_argument" [ ("argument", `String key) ]) ~some:found (text key arguments) in
-  let lower = String.lowercase_ascii in
-  let contains haystack needle =
-    let hay = String.length haystack and size = String.length needle in
-    let rec at index = index + size <= hay && (String.sub haystack index size = needle || at (index + 1)) in
-    at 0
+          ~none:(Lwt.return (refused { (refusal "unknown_board") with board = Some board }))
+          ~some:(fun (found : Work.Board.t) ->
+            record ~written:(placed_to_json { board }) [ (found.id, Set (Card { issue = issue.id; column = spoken column })) ])
+          (List.find_opt (fun (found : Work.Board.t) -> ulid found.id = board) (Work.Ledger.boards (ledger ()))))
   in
   [
-    tool "issues" "The organization's native issues (imported from Jira or made here), newest first; filter by label, status name or words of the title."
+    Integration.Hub.typed ~name:"issues"
+      ~about:"The organization's native issues (imported from Jira or made here), newest first; filter by label, status name or words of the title." Reads
+      { schema = filtered_jsonschema; of_json = filtered_of_json }
+      listing;
+    Integration.Hub.typed ~name:"issue"
+      ~about:
+        "One issue with its description, its links both ways (each with the linked issue's key and title, or the Jira address of one outside the organization) and its comments."
       Reads
-      [ ("label", "string", "Only issues with this label, such as good-first-issue."); ("status", "string", "Only issues in this status."); ("query", "string", "Words the title holds.") ]
-      []
-      (fun arguments ->
-        let words = Option.fold ~none:[] ~some:(fun query -> String.split_on_char ' ' (lower query)) (text "query" arguments) in
-        Ok
-          (`Assoc
-             [
-               ( "issues",
-                 `List
-                   (List.map
-                      (fun issue -> issue_json t issue ~whole:`Row)
-                      (List.filter
-                         (fun (issue : Work.Issue.t) ->
-                           Option.fold ~none:true ~some:(fun label -> List.mem label issue.labels) (text "label" arguments)
-                           && Option.fold ~none:true ~some:(fun status -> lower status = lower issue.status.name) (text "status" arguments)
-                           && List.for_all (fun word -> word = "" || contains (lower issue.title) word) words)
-                         (List.sort (fun (one : Work.Issue.t) (other : Work.Issue.t) -> Chat.Stamp.compare other.created one.created) (issues ())))) );
-             ]));
-    tool "issue" "One issue with its description, its links both ways (each with the linked issue's key and title, or the Jira address of one outside the organization) and its comments."
-      Reads
-      [ ("id", "string", "The issue's id, or the key it kept from Jira (DREAM-12).") ]
-      [ "id" ]
-      (fun arguments -> needed "id" arguments (fun id -> known id (fun issue -> Ok (issue_json t issue ~whole:`Whole))));
-    tool "boards" "The organization's boards: their columns and each card's issue." Reads [] [] (fun _ ->
-        Ok
-          (`Assoc
-             [
-               ( "boards",
-                 `List
-                   (List.map
-                      (fun (board : Work.Board.t) ->
-                        `Assoc
-                          [
-                            ("id", `String (Chat.Ulid.to_string board.id));
-                            ("title", `String board.title);
-                            ("columns", `List (List.map (fun column -> `String column) board.columns));
-                            ("origin", origin_json board.origin);
-                            ( "cards",
-                              `List
-                                (List.filter_map
-                                   (fun (id, column) ->
-                                     Option.map
-                                       (fun (issue : Work.Issue.t) ->
-                                         `Assoc
-                                           [
-                                             ("issue", `String (Chat.Ulid.to_string id));
-                                             ("key", `String (Work.Issue.handle issue));
-                                             ("title", `String issue.title);
-                                             ("column", `String column);
-                                             ("assignee", Option.fold ~none:`Null ~some:(fun who -> `String who) issue.assignee);
-                                           ])
-                                       (List.find_opt (fun (issue : Work.Issue.t) -> issue.id = id) (issues ())))
-                                   board.cards) );
-                          ])
-                      (Work.Ledger.boards (ledger ()))) );
-             ]));
-    tool "docs" "The organization's docs: Markdown under docs/ of its workspace, each with its title and the page it was imported from." Reads [] [] (fun _ ->
-        Ok (`Assoc [ ("docs", `List (List.map (fun (doc : Work.Doc.t) -> `Assoc [ ("path", `String doc.path); ("title", `String doc.title); ("origin", origin_json doc.origin) ]) (docs ()))) ]));
-    tool "doc" "One doc's Markdown (without its front matter); a ```widget Name fence in it draws that widget in place." Reads
-      [ ("path", "string", "The doc's path under docs/, as docs lists it.") ]
-      [ "path" ]
-      (fun arguments ->
-        needed "path" arguments (fun path ->
-            Option.fold ~none:(failed "unknown_doc" [ ("path", `String path) ])
-              ~some:(fun (doc : Work.Doc.t) -> Ok (`Assoc [ ("path", `String doc.path); ("title", `String doc.title); ("origin", origin_json doc.origin); ("markdown", `String doc.body) ]))
-              (List.find_opt (fun (doc : Work.Doc.t) -> doc.path = path) (docs ()))));
-    tool "create_issue" "Files a native issue in the organization's workspace." Changes
-      [ ("title", "string", "What the issue is about, in a line."); ("body", "string", "Its description, in Markdown."); ("labels", "string", "Labels, separated by commas.") ]
-      [ "title" ]
-      (fun arguments ->
-        needed "title" arguments (fun title ->
-            let subject = Chat.Ulid.fresh ~time:(millis ()) in
-            let labels = Option.fold ~none:[] ~some:(fun labels -> List.filter (fun label -> label <> "") (List.map String.trim (String.split_on_char ',' labels))) (text "labels" arguments) in
-            Result.map
-              (fun () -> `Assoc [ ("id", `String (Chat.Ulid.to_string subject)) ])
-              (record
-                 [ (subject, Work.Event.Created Issue); (subject, Set (Title title)); (subject, Set (Body (Option.value ~default:"" (text "body" arguments)))); (subject, Set (Labels labels)) ])));
-    tool "update_issue" "Changes an issue's title, status (by name, with its category: to_do, in_progress or done) or assignee." Changes
-      [
-        ("id", "string", "The issue's id or key.");
-        ("title", "string", "The new title.");
-        ("status", "string", "The new status name.");
-        ("category", "string", "to_do, in_progress or done.");
-        ("assignee", "string", "Who works on it; an empty string unassigns it.");
-      ]
-      [ "id" ]
-      (fun arguments ->
-        needed "id" arguments (fun id ->
-            known id (fun issue ->
-                let changes =
-                  List.filter_map Fun.id
-                    [
-                      Option.map (fun title -> (issue.id, Work.Event.Set (Title title))) (text "title" arguments);
-                      Option.map
-                        (fun name -> (issue.id, Work.Event.Set (Status { name; category = Work.Event.category_of_string (Option.value ~default:"to_do" (text "category" arguments)) })))
-                        (text "status" arguments);
-                      (match Yojson.Safe.Util.member "assignee" arguments with `String _ -> Some (issue.id, Work.Event.Set (Assignee (text "assignee" arguments))) | _ -> None);
-                    ]
-                in
-                Result.map (fun () -> `Assoc [ ("id", `String (Chat.Ulid.to_string issue.id)); ("changed", `Int (List.length changes)) ]) (record changes))));
-    tool "comment" "Comments on an issue." Changes
-      [ ("id", "string", "The issue's id or key."); ("text", "string", "The comment, in Markdown.") ]
-      [ "id"; "text" ]
-      (fun arguments ->
-        needed "id" arguments (fun id -> needed "text" arguments (fun said -> known id (fun issue -> Result.map (fun () -> `Assoc [ ("id", `String (Chat.Ulid.to_string issue.id)) ]) (record [ (issue.id, Commented said) ])))));
-    tool "move_card" "Moves an issue's card to a column of a board (no column takes it off the board)." Changes
-      [ ("board", "string", "The board's id."); ("issue", "string", "The issue's id or key."); ("column", "string", "The column's name.") ]
-      [ "board"; "issue" ]
-      (fun arguments ->
-        needed "board" arguments (fun board ->
-            needed "issue" arguments (fun id ->
-                known id (fun issue ->
-                    Option.fold ~none:(failed "unknown_board" [ ("board", `String board) ])
-                      ~some:(fun (found : Work.Board.t) ->
-                        Result.map (fun () -> `Assoc [ ("board", `String board) ]) (record [ (found.id, Set (Card { issue = issue.id; column = text "column" arguments })) ]))
-                      (List.find_opt (fun (found : Work.Board.t) -> Chat.Ulid.to_string found.id = board) (Work.Ledger.boards (ledger ())))))));
+      { schema = wanted_jsonschema; of_json = wanted_of_json }
+      opening;
+    Integration.Hub.typed ~name:"boards" ~about:"The organization's boards: their columns and each card's issue." Reads Derived.nothing boarding;
+    Integration.Hub.typed ~name:"docs"
+      ~about:"The organization's docs: Markdown under docs/ of its workspace, each with its title and the page it was imported from." Reads Derived.nothing
+      documented;
+    Integration.Hub.typed ~name:"doc" ~about:"One doc's Markdown (without its front matter); a ```widget Name fence in it draws that widget in place." Reads
+      { schema = opened_jsonschema; of_json = opened_of_json }
+      reading;
+    Integration.Hub.typed ~name:"create_issue" ~about:"Files a native issue in the organization's workspace." Changes
+      { schema = filed_jsonschema; of_json = filed_of_json }
+      filing;
+    Integration.Hub.typed ~name:"update_issue"
+      ~about:"Changes an issue's title, status (by name, with its category: to_do, in_progress or done) or assignee." Changes
+      { schema = updated_jsonschema; of_json = updated_of_json }
+      updating;
+    Integration.Hub.typed ~name:"comment" ~about:"Comments on an issue." Changes { schema = commented_jsonschema; of_json = commented_of_json } commenting;
+    Integration.Hub.typed ~name:"move_card" ~about:"Moves an issue's card to a column of a board (no column takes it off the board)." Changes
+      { schema = moved_jsonschema; of_json = moved_of_json }
+      moving;
   ]
+
+type hire = { person : string; name : string; seconds : float } [@@deriving to_json]
+
+(** What [progress] says beside the person's steps. *)
+type standing = { name : string; role : string; team : string; hires : hire list; median_seconds : float option } [@@deriving to_json]
+
+type member = { handle : string; name : string; email : string; team : string; title : string } [@@deriving to_json]
+type capability = { capability : string; title : string; approvers : string list; granted : string option } [@@deriving to_json]
+type people = { you : string; members : member list; capabilities : capability list } [@@deriving to_json]
+type state = Waiting [@name "waiting"] | Granted [@name "granted"] | Denied [@name "denied"] [@@deriving to_json] [@@compact_variants]
+
+type access = { access : string; capability : string; reason : string; state : state; by : string option; note : string option } [@@deriving to_json]
+type accesses = { requests : access list } [@@deriving to_json]
+type asked = { access : string; approvers : string list; state : state } [@@deriving to_json]
 
 let onboarding_tools t =
   let person = t.profile.person in
   let access_folder = Filename.concat t.folder "access" in
   let mine () = List.filter (fun (request : Access.request) -> request.person = person) (Access.read ~folder:access_folder) in
-  let state (request : Access.request) =
-    match request.state with
-    | Waiting -> [ ("state", `String "waiting"); ("by", `Null); ("note", `Null) ]
-    | Granted { by } -> [ ("state", `String "granted"); ("by", `String (Org.name t.org by)); ("note", `Null) ]
-    | Refused { by; note } -> [ ("state", `String "denied"); ("by", `String (Org.name t.org by)); ("note", `String note) ]
+  let progressing () ~given:_ =
+    let hires = Progress.team ~folder:(Filename.concat t.folder "onboarding") in
+    let times = List.sort Float.compare (List.map (fun (_, _, seconds) -> seconds) hires) in
+    let count = List.length times in
+    let fields json = Yojson.Basic.Util.to_assoc json in
+    Lwt.return_ok
+      ((`Assoc
+          (fields (Progress.to_json (Progress.of_events ~person (Log.since t.log 0)))
+          @ fields
+              (standing_to_json
+                 {
+                   name = Org.name t.org person;
+                   role = t.profile.role;
+                   team = t.profile.team;
+                   hires = List.map (fun (person, name, seconds) -> { person; name; seconds }) hires;
+                   median_seconds =
+                     (match times with
+                     | [] -> None
+                     | _ :: _ when count mod 2 = 1 -> Some (List.nth times (count / 2))
+                     | _ :: _ -> Some ((List.nth times ((count / 2) - 1) +. List.nth times (count / 2)) /. 2.));
+                 }))
+         : Yojson.Basic.t)
+        :> Yojson.Safe.t)
   in
-  let needed key arguments found = Option.fold ~none:(failed "missing_argument" [ ("argument", `String key) ]) ~some:found (text key arguments) in
+  let peopled () ~given:_ =
+    Lwt.return_ok
+      (people_to_json
+         {
+           you = person;
+           members =
+             List.map
+               (fun (member : Org.member) -> { handle = member.handle; name = member.name; email = member.email; team = member.team; title = member.title })
+               t.org.members;
+           capabilities =
+             List.map
+               (fun (found : Org.capability) ->
+                 {
+                   capability = found.capability;
+                   title = found.title;
+                   approvers = List.map (Org.name t.org) found.approvers;
+                   granted = Option.map (fun (grant : Org.grant) -> Org.name t.org grant.by) (Org.granted t.org ~person ~capability:found.capability);
+                 })
+               t.org.capabilities;
+         }
+        :> Yojson.Safe.t)
+  in
+  let accessing () ~given:_ =
+    Lwt.return_ok
+      (accesses_to_json
+         {
+           requests =
+             List.map
+               (fun (request : Access.request) ->
+                 let state, by, note =
+                   match request.state with
+                   | Waiting -> (Waiting, None, None)
+                   | Granted { by } -> (Granted, Some (Org.name t.org by), None)
+                   | Refused { by; note } -> (Denied, Some (Org.name t.org by), Some note)
+                 in
+                 { access = Chat.Ulid.to_string request.id; capability = request.capability; reason = request.reason; state; by; note })
+               (mine ());
+         }
+        :> Yojson.Safe.t)
+  in
+  let requesting ({ capability; reason } : requested) ~given:_ =
+    let capability = said capability and reason = said reason in
+    Lwt.return
+      (match (Org.capability t.org capability, Org.granted t.org ~person ~capability) with
+      | None, _ -> refused { (refusal "unknown_capability") with capability = Some capability }
+      | Some _, Some grant -> refused { (refusal "already_granted") with capability = Some capability; by = Some (Org.name t.org grant.by) }
+      | Some found, None -> (
+          let waiting id = Ok (asked_to_json { access = Chat.Ulid.to_string id; approvers = List.map (Org.name t.org) found.approvers; state = Waiting } :> Yojson.Safe.t) in
+          match List.find_opt (fun (request : Access.request) -> request.capability = capability && request.state = Waiting) (mine ()) with
+          | Some open_ -> waiting open_.id
+          | None -> (
+              let request = Chat.Ulid.fresh ~time:(millis ()) in
+              let stamp = Option.get (Chat.Stamp.make ~time:(millis ()) ~count:0) in
+              match Access.append ~folder:access_folder { id = request; request; stamp; change = Requested { person; capability; reason } } with
+              | Error (`Access (Access.Unwritable { path; report })) -> refused { (refusal "unwritable") with path = Some path; report = Some report }
+              | Error (`Access (Access.Unreadable _)) -> refused { (refusal "unwritable") with path = Some access_folder }
+              | Ok () ->
+                  reconcile t;
+                  waiting request)))
+  in
   [
-    tool "progress"
-      "The person's way in, from the journal: when they joined, toured the codebase, had a question answered, were granted access, started a goal, accepted a change and saw it merged; their time from joining to the first merged change, and the team's."
-      Reads [] []
-      (fun _ ->
-        let progress = Progress.of_events ~person (Log.since t.log 0) in
-        let hires = Progress.team ~folder:(Filename.concat t.folder "onboarding") in
-        let times = List.sort Float.compare (List.map (fun (_, _, seconds) -> seconds) hires) in
-        let count = List.length times in
-        let median =
-          match times with
-          | [] -> `Null
-          | _ :: _ -> `Float (if count mod 2 = 1 then List.nth times (count / 2) else (List.nth times ((count / 2) - 1) +. List.nth times (count / 2)) /. 2.)
-        in
-        Ok
-          (match Progress.to_json progress with
-          | `Assoc fields ->
-              `Assoc
-                (fields
-                @ [
-                    ("name", `String (Org.name t.org person));
-                    ("role", `String t.profile.role);
-                    ("team", `String t.profile.team);
-                    ("hires", `List (List.map (fun (handle, name, seconds) -> `Assoc [ ("person", `String handle); ("name", `String name); ("seconds", `Float seconds) ]) hires));
-                    ("median_seconds", median);
-                  ])
-          | other -> other));
-    tool "people" "The organization's people (handle, name, team, title), who approves each capability, and who this person is." Reads [] [] (fun _ ->
-        Ok
-          (`Assoc
-             [
-               ("you", `String person);
-               ( "members",
-                 `List
-                   (List.map
-                      (fun (member : Org.member) ->
-                        `Assoc [ ("handle", `String member.handle); ("name", `String member.name); ("email", `String member.email); ("team", `String member.team); ("title", `String member.title) ])
-                      t.org.members) );
-               ( "capabilities",
-                 `List
-                   (List.map
-                      (fun (capability : Org.capability) ->
-                        `Assoc
-                          [
-                            ("capability", `String capability.capability);
-                            ("title", `String capability.title);
-                            ("approvers", `List (List.map (fun handle -> `String (Org.name t.org handle)) capability.approvers));
-                            ("granted", Option.fold ~none:`Null ~some:(fun (grant : Org.grant) -> `String (Org.name t.org grant.by)) (Org.granted t.org ~person ~capability:capability.capability));
-                          ])
-                      t.org.capabilities) );
-             ]));
-    tool "access" "This person's access requests and where each stands (waiting, granted or denied, by whom)." Reads [] [] (fun _ ->
-        Ok
-          (`Assoc
-             [
-               ( "requests",
-                 `List
-                   (List.map
-                      (fun (request : Access.request) ->
-                        `Assoc ([ ("access", `String (Chat.Ulid.to_string request.id)); ("capability", `String request.capability); ("reason", `String request.reason) ] @ state request))
-                      (mine ())) );
-             ]));
-    tool "request_access"
-      "Asks the organization's approvers of a capability (an integration such as sentry) for access to it. The request waits in each approver's review queue; nothing changes until one of them allows it, which turns the integration on for this person. Answers {access, approvers}, or the open request for it."
+    Integration.Hub.typed ~name:"progress"
+      ~about:
+        "The person's way in, from the journal: when they joined, toured the codebase, had a question answered, were granted access, started a goal, accepted a change and saw it merged; their time from joining to the first merged change, and the team's."
+      Reads Derived.nothing progressing;
+    Integration.Hub.typed ~name:"people"
+      ~about:"The organization's people (handle, name, team, title), who approves each capability, and who this person is." Reads Derived.nothing peopled;
+    Integration.Hub.typed ~name:"access" ~about:"This person's access requests and where each stands (waiting, granted or denied, by whom)." Reads
+      Derived.nothing accessing;
+    Integration.Hub.typed ~name:"request_access"
+      ~about:
+        "Asks the organization's approvers of a capability (an integration such as sentry) for access to it. The request waits in each approver's review queue; nothing changes until one of them allows it, which turns the integration on for this person. Answers {access, approvers}, or the open request for it."
       Reads
-      [ ("capability", "string", "The capability, as people lists it."); ("reason", "string", "Why the person needs it, in a sentence.") ]
-      [ "capability"; "reason" ]
-      (fun arguments ->
-        needed "capability" arguments (fun capability ->
-            needed "reason" arguments (fun reason ->
-                match (Org.capability t.org capability, Org.granted t.org ~person ~capability) with
-                | None, _ -> failed "unknown_capability" [ ("capability", `String capability) ]
-                | Some _, Some grant -> failed "already_granted" [ ("capability", `String capability); ("by", `String (Org.name t.org grant.by)) ]
-                | Some found, None -> (
-                    let approvers = `List (List.map (fun handle -> `String (Org.name t.org handle)) found.approvers) in
-                    match List.find_opt (fun (request : Access.request) -> request.capability = capability && request.state = Waiting) (mine ()) with
-                    | Some waiting -> Ok (`Assoc [ ("access", `String (Chat.Ulid.to_string waiting.id)); ("approvers", approvers); ("state", `String "waiting") ])
-                    | None -> (
-                        let request = Chat.Ulid.fresh ~time:(millis ()) in
-                        let stamp = Option.get (Chat.Stamp.make ~time:(millis ()) ~count:0) in
-                        match Access.append ~folder:access_folder { id = request; request; stamp; change = Requested { person; capability; reason } } with
-                        | Error (`Access (Access.Unwritable { path; report })) -> failed "unwritable" [ ("path", `String path); ("report", `String report) ]
-                        | Error (`Access (Access.Unreadable _)) -> failed "unwritable" [ ("path", `String access_folder) ]
-                        | Ok () ->
-                            reconcile t;
-                            Ok (`Assoc [ ("access", `String (Chat.Ulid.to_string request)); ("approvers", approvers); ("state", `String "waiting") ]))))));
+      { schema = requested_jsonschema; of_json = requested_of_json }
+      requesting;
   ]
 
 let start log ~session ~config ~owner hub =

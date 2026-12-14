@@ -1,4 +1,7 @@
 (library
  (name onboarding)
  (public_name teaide.onboarding)
- (libraries protocol log chat work integration lwt lwt.unix unix yojson))
+ (libraries protocol derived log chat work integration jsonkit lwt lwt.unix unix yojson)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) host progress))))

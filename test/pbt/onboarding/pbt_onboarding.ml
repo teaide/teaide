@@ -87,4 +87,14 @@ let metric =
       && (Onboarding.Progress.at progress Allowed = None
          || List.exists (fun (event : Protocol.event) -> match event.body with Access_requested _ -> true | _ -> false) events))
 
-let () = Pbt.run [ converge; earliest; lines; metric ]
+let update =
+  Test.make ~name:"a change to an issue written from its type reads back the same, with null as a field left out" ~count:(Pbt.count 300)
+    Gen.(tup4 (option Pbt.utf8) (option Pbt.utf8) (option (oneof_list Onboarding.Host.[ To_do; In_progress; Done ])) (option Pbt.utf8))
+    (fun (title, status, category, assignee) ->
+      let asked = { Onboarding.Host.id = Option.get (Derived.Words.of_string "DREAM-12"); title; status; category; assignee } in
+      let nulls = List.map (fun key -> (key, `Null)) [ "title"; "status"; "category"; "assignee" ] in
+      let given = Yojson.Basic.Util.to_assoc (Onboarding.Host.updated_to_json asked) in
+      Onboarding.Host.updated_of_json (`Assoc given) = asked
+      && Onboarding.Host.updated_of_json (`Assoc (given @ List.filter (fun (key, _) -> not (List.mem_assoc key given)) nulls)) = asked)
+
+let () = Pbt.run [ converge; earliest; lines; metric; update ]

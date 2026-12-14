@@ -1,18 +1,20 @@
-type step = Joined | Toured | Asked | Allowed | Started | Accepted | Merged
+open Jsonkit.Primitives
+
+type step =
+  | Joined [@name "joined"]
+  | Toured [@name "toured"]
+  | Asked [@name "asked"]
+  | Allowed [@name "allowed"]
+  | Started [@name "started"]
+  | Accepted [@name "accepted"]
+  | Merged [@name "merged"]
+[@@deriving to_json] [@@compact_variants]
+
 type t = { person : string; reached : (step * float) list; commit : string option }
 type error = Unwritable of { path : string; report : string }
 
 let tour = ("Tour/step", "done")
 let steps = [ Joined; Toured; Asked; Allowed; Started; Accepted; Merged ]
-
-let step_to_string = function
-  | Joined -> "joined"
-  | Toured -> "toured"
-  | Asked -> "asked"
-  | Allowed -> "allowed"
-  | Started -> "started"
-  | Accepted -> "accepted"
-  | Merged -> "merged"
 
 let of_events ~person events =
   let host, last = tour in
@@ -36,21 +38,20 @@ let of_events ~person events =
        ({ person; reached = []; commit = None }, [])
        events)
 
-let at t step = List.assoc_opt step t.reached
+let at (t : t) step = List.assoc_opt step t.reached
 
-let first_merge t =
+let first_merge (t : t) =
   match (at t Joined, at t Merged, t.commit) with Some joined, Some merged, Some commit -> Some (merged -. joined, commit) | _ -> None
 
-let to_json t =
-  `Assoc
-    [
-      ("person", `String t.person);
-      ("steps", `List (List.map (fun step -> `Assoc [ ("step", `String (step_to_string step)); ("at", Option.fold ~none:`Null ~some:(fun at -> `Float at) (at t step)) ]) steps));
-      ( "first_merge",
-        Option.fold ~none:`Null ~some:(fun (seconds, commit) -> `Assoc [ ("seconds", `Float seconds); ("commit", `String commit) ]) (first_merge t) );
-    ]
+type reached = { step : step; at : float option } [@@deriving to_json]
+type first_merged = { seconds : float; commit : string } [@@deriving to_json]
+type told = { person : string; steps : reached list; first_merge : first_merged option } [@@deriving to_json]
 
-let record ~folder ~name t =
+let to_json (t : t) =
+  told_to_json
+    { person = t.person; steps = List.map (fun step -> { step; at = at t step }) steps; first_merge = Option.map (fun (seconds, commit) -> { seconds; commit }) (first_merge t) }
+
+let record ~folder ~name (t : t) =
   Option.fold ~none:(Ok ())
     ~some:(fun (seconds, commit) ->
       let path = Filename.concat folder (t.person ^ ".json") in
