@@ -1,4 +1,4 @@
-module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Mark, Outline, Part(..), Pick, Pinned, PinState(..), Pointer, Problem(..), Request, Site, Target(..), fit, forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, pins, resolve)
+module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Mark, Outline, Part(..), Pick, Pinned, PinState(..), Pointer, Problem(..), Request, Site, Take(..), Target(..), copy, fit, forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, pins, resolve)
 
 {-| The project's shared browser (board I), as the person running the widget, with that person's rights: one Chrome
 the people and the agent of a chat watch and drive together. `Browse.look after` waits up to 2 s for a frame newer
@@ -84,6 +84,16 @@ type Input
     | Wheel Float Float Float Float
     | Text String
     | Key String
+    | SelectAll
+    | Undo
+    | Redo
+
+
+{-| Whether selected text stays on the page or is taken out of its field.
+-}
+type Take
+    = Copy
+    | Cut
 
 
 {-| Back, forward or reload.
@@ -278,6 +288,9 @@ input given =
         point word x y =
             tag word [ ( "x", Encode.float x ), ( "y", Encode.float y ) ]
 
+        edit word =
+            tag "edit" [ ( "edit", tag word [] ) ]
+
         value =
             case given of
                 Down x y ->
@@ -297,6 +310,15 @@ input given =
 
                 Key key ->
                     tag "key" [ ( "key", Encode.string key ) ]
+
+                SelectAll ->
+                    edit "select_all"
+
+                Undo ->
+                    edit "undo"
+
+                Redo ->
+                    edit "redo"
     in
     (Elm.Kernel.Agent.call "browse.input" (Encode.object [ ( "kind", Encode.string "browser.input" ), ( "payload", Encode.object [ ( "input", value ) ] ) ]) |> Agent.mapErr problem) |> Agent.map (\_ -> ())
 
@@ -317,6 +339,21 @@ go where_ =
     in
     (Elm.Kernel.Agent.call "browse.go" (Encode.object [ ( "kind", Encode.string "browser.go" ), ( "payload", Encode.object [ ( "go", tag named [] ) ] ) ]) |> Agent.mapErr problem)
         |> Agent.map (\_ -> ())
+
+
+copy : Take -> Task Problem String
+copy take =
+    let
+        named =
+            case take of
+                Copy ->
+                    "copy"
+
+                Cut ->
+                    "cut"
+    in
+    (Elm.Kernel.Agent.call "browse.copy" (Encode.object [ ( "kind", Encode.string "browser.copy" ), ( "payload", Encode.object [ ( "take", tag named [] ) ] ) ]) |> Agent.mapErr problem)
+        |> Agent.andThen (replied "browser.copied" (Decode.field "text" Decode.string))
 
 
 handBack : Task Problem ()

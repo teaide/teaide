@@ -1255,6 +1255,9 @@ update msg model =
         FromSocket (Received (Replied ((Protocol.BrowserLogged _) as reply))) ->
             browserReplied reply model
 
+        FromSocket (Received (Replied (Protocol.BrowserCopied copied))) ->
+            ( model, browser (Encode.object [ ( "action", Encode.string "page-text" ), ( "text", Encode.string copied.text ) ]) )
+
         FromChats event ->
             case event of
                 Chats.Picked chat ->

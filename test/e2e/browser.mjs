@@ -297,6 +297,28 @@ try {
   }, " Žluťoučký Привет");
   check("letters of any layout reach it, in order", await reads("hello World Žluťoučký Привет"), typed);
   await shoot(gleb, "typed-1440");
+  await gleb.evaluate(() => {
+    window.clips = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { write: async ([item]) => window.clips.push(await (await item.getType("text/plain")).text()) } });
+  });
+  const clipped = (words) => settled(gleb, (words) => window.clips.at(-1) === words, words, 5000);
+  const clips = () => gleb.evaluate(() => JSON.stringify(window.clips));
+  const paste = (words) => gleb.evaluate((words) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", words);
+    document.body.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, words);
+  await gleb.keyboard.press("ControlOrMeta+a");
+  await gleb.keyboard.press("ControlOrMeta+c");
+  check("select all and copy put the field's words on this computer's clipboard", await clipped("hello World Žluťoučký Привет"), await clips());
+  await gleb.keyboard.press("ControlOrMeta+x");
+  check("cut empties the field", await reads(""), typed);
+  await paste("Вставка: pasted");
+  check("paste types this computer's clipboard into the field", await reads("Вставка: pasted"), typed);
+  await gleb.keyboard.press("ControlOrMeta+z");
+  check("undo takes back the last run of edits, the cut and the paste", await reads("hello World Žluťoučký Привет"), typed);
+  await gleb.keyboard.press("ControlOrMeta+Shift+z");
+  check("redo does them again", await reads("Вставка: pasted"), typed);
   await gleb.locator(".br-hand").click();
   check("Hand back gives the page to the agent", await settled(gleb, () => !document.querySelector(".br-hand")));
 

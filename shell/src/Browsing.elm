@@ -101,6 +101,8 @@ type Msg
     | Left
     | Wheeled Float Float Float Float
     | Keyed String
+    | Chorded Ui.Browser.Chord
+    | Pasted String
     | Drafted String
     | Dropped Protocol.BrowserPart
     | Crumbed Int
@@ -453,6 +455,40 @@ update room msg model =
             case model.point of
                 Off ->
                     ( model, [ Protocol.BrowserInput { input = Protocol.InputWheel { x = x, y = y, dx = dx, dy = dy } } ], Stay )
+
+                _ ->
+                    ( model, [], Stay )
+
+        Chorded chord ->
+            case model.point of
+                Off ->
+                    ( model
+                    , [ case chord of
+                            Ui.Browser.SelectAll ->
+                                Protocol.BrowserInput { input = Protocol.InputEdit { edit = Protocol.EditSelectAll } }
+
+                            Ui.Browser.Undo ->
+                                Protocol.BrowserInput { input = Protocol.InputEdit { edit = Protocol.EditUndo } }
+
+                            Ui.Browser.Redo ->
+                                Protocol.BrowserInput { input = Protocol.InputEdit { edit = Protocol.EditRedo } }
+
+                            Ui.Browser.Copy ->
+                                Protocol.BrowserCopy { take = Protocol.TakeCopy }
+
+                            Ui.Browser.Cut ->
+                                Protocol.BrowserCopy { take = Protocol.TakeCut }
+                      ]
+                    , Stay
+                    )
+
+                _ ->
+                    ( model, [], Stay )
+
+        Pasted text ->
+            case model.point of
+                Off ->
+                    ( model, [ Protocol.BrowserInput { input = Protocol.InputText { text = text } } ], Stay )
 
                 _ ->
                     ( model, [], Stay )
@@ -963,6 +999,8 @@ view wrap chrome room model =
             , left = wrap Left
             , wheeled = \x y dx dy -> wrap (Wheeled x y dx dy)
             , keyed = \key -> wrap (Keyed key)
+            , chorded = \chord -> wrap (Chorded chord)
+            , pasted = \text -> wrap (Pasted text)
             }
         , composer = composer
         , loupe = loupe

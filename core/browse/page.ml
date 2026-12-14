@@ -34,6 +34,7 @@ type telling = Told | Telling
 type t = {
   mutable hand : Hand.t;
   mutable telling : telling;
+  told : unit Lwt_condition.t;
   mutable rested : float;  (** When Chrome last heard all the hand did. *)
   mutable viewport : Viewport.t;
   mutable marks : Protocol.browser_mark list;  (** Where the open pins' elements were when the page last answered. *)
@@ -68,6 +69,7 @@ let create ~profile ~console ~journal ~past =
   {
     hand = Hand.still;
     telling = Told;
+    told = Lwt_condition.create ();
     rested = 0.;
     viewport = Viewport.default;
     marks = [];
@@ -432,6 +434,9 @@ let input t ~by (input : Protocol.browser_input) =
     | Input_wheel { x; y; dx; dy } -> mouse "mouseWheel" x y [ ("deltaX", `Float dx); ("deltaY", `Float dy) ]
     | Input_text { text } -> Lwt.map (Result.map ignore) (send run "Input.insertText" (`Assoc [ ("text", `String text) ]))
     | Input_key { key } -> pressed_key run key
+    | Input_edit { edit } ->
+        let command = match edit with Edit_select_all -> "selectAll" | Edit_undo -> "undo" | Edit_redo -> "redo" in
+        Lwt.map (Result.map ignore) (send run "Input.dispatchKeyEvent" (`Assoc [ ("type", `String "rawKeyDown"); ("commands", `List [ `String command ]) ]))
   in
   let shown_at_rest run =
     let rested = Unix.gettimeofday () in
@@ -454,6 +459,7 @@ let input t ~by (input : Protocol.browser_input) =
     match Hand.next t.hand with
     | None ->
         t.telling <- Told;
+        Lwt_condition.broadcast t.told ();
         shown_at_rest run
     | Some (first, rest) ->
         t.hand <- rest;
@@ -471,6 +477,7 @@ let input t ~by (input : Protocol.browser_input) =
      | Input_wheel _ -> takes t ~by "scrolled the page" `When_taken
      | Input_text _ -> takes t ~by "typed on the page" `When_taken
      | Input_key { key } -> takes t ~by ("pressed " ^ key) `When_taken
+     | Input_edit _ -> takes t ~by "edited the page" `When_taken
      | Input_up _ | Input_move _ -> ());
      t.hand <- Hand.add input t.hand;
      (match t.telling with
@@ -479,6 +486,31 @@ let input t ~by (input : Protocol.browser_input) =
          t.telling <- Telling;
          Lwt.async (fun () -> telling run));
      Lwt.return_ok ())
+
+let copied t ~by (take : Protocol.browser_take) =
+  let selected =
+    {|(() => {
+      let page = document, at = page.activeElement;
+      for (;;) {
+        if (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+        else if (at?.contentDocument) { page = at.contentDocument; at = page.activeElement; }
+        else break;
+      }
+      if (at?.type === "password") return "";
+      if (typeof at?.selectionStart === "number") return at.value.slice(at.selectionStart, at.selectionEnd);
+      return String(page.getSelection() ?? "");
+    })()|}
+  in
+  let* read =
+    problem "copy"
+      (let*! run = running t in
+       let* () = match t.telling with Told -> Lwt.return_unit | Telling -> Lwt.pick [ Lwt_condition.wait t.told; Lwt_unix.sleep 3. ] in
+       Lwt.map (Result.map (function `String text -> text | _ -> "")) (evaluate run selected))
+  in
+  match (take, read) with
+  | _, Error problem -> Lwt.return_error problem
+  | Take_copy, Ok text | Take_cut, Ok ("" as text) -> Lwt.return_ok (Protocol.Browser_copied { text })
+  | Take_cut, Ok text -> Lwt.map (Result.map (fun () -> Protocol.Browser_copied { text })) (input t ~by (Input_key { key = "Delete" }))
 
 let went t ~by (go : Protocol.browser_go) =
   problem "go"

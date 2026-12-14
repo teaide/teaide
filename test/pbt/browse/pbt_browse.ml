@@ -82,6 +82,7 @@ let () =
                  (1, map2 (fun x y -> Protocol.Input_down { x; y }) at at);
                  (1, map2 (fun x y -> Protocol.Input_up { x; y }) at at);
                  (1, map (fun key -> Protocol.Input_key { key }) (oneof_list [ "Enter"; "a" ]));
+                 (1, map (fun edit -> Protocol.Input_edit { edit }) (oneof_list [ Protocol.Edit_select_all; Edit_undo; Edit_redo ]));
                ]))
         (fun did ->
           let rec told hand = Option.fold ~none:[] ~some:(fun (first, rest) -> first :: told rest) (Browse.Hand.next hand) in

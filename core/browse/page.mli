@@ -21,6 +21,10 @@ val look : t -> by:Protocol.steerer -> after:int -> (Protocol.reply, Protocol.pr
 val fit : t -> width:int -> height:int -> (unit, Protocol.problem) result Lwt.t
 val opened : t -> by:Protocol.steerer -> string -> (unit, Protocol.problem) result Lwt.t
 val input : t -> by:Protocol.steerer -> Protocol.browser_input -> (unit, Protocol.problem) result Lwt.t
+
+(** The text selected on the page once it has taken all the hand did; a password is never read. *)
+val copied : t -> by:Protocol.steerer -> Protocol.browser_take -> (Protocol.reply, Protocol.problem) result Lwt.t
+
 val went : t -> by:Protocol.steerer -> Protocol.browser_go -> (unit, Protocol.problem) result Lwt.t
 val hand_back : t -> by:Protocol.steerer -> unit
 val hover : t -> by:Protocol.steerer -> x:float -> y:float -> Protocol.browser_aim -> (Protocol.reply, Protocol.problem) result Lwt.t

@@ -7370,6 +7370,7 @@ type BrowserInput
     | InputWheel { x : Float, y : Float, dx : Float, dy : Float }
     | InputText { text : String }
     | InputKey { key : String }
+    | InputEdit { edit : BrowserEdit }
 
 browserInputDecoder : Decode.Decoder BrowserInput
 browserInputDecoder =
@@ -7413,8 +7414,57 @@ browserInputDecoder =
                             (\key -> InputKey { key = key })
                             (Decode.field "key" Decode.string)
 
+                    "edit" ->
+                        Decode.map
+                            (\edit -> InputEdit { edit = edit })
+                            (Decode.field "edit" browserEditDecoder)
+
                     _ ->
                         Decode.fail ("unknown browser_input " ++ tag)
+            )
+
+type BrowserEdit
+    = EditSelectAll
+    | EditUndo
+    | EditRedo
+
+browserEditDecoder : Decode.Decoder BrowserEdit
+browserEditDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "select_all" ->
+                        Decode.succeed EditSelectAll
+
+                    "undo" ->
+                        Decode.succeed EditUndo
+
+                    "redo" ->
+                        Decode.succeed EditRedo
+
+                    _ ->
+                        Decode.fail ("unknown browser_edit " ++ tag)
+            )
+
+type BrowserTake
+    = TakeCopy
+    | TakeCut
+
+browserTakeDecoder : Decode.Decoder BrowserTake
+browserTakeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "copy" ->
+                        Decode.succeed TakeCopy
+
+                    "cut" ->
+                        Decode.succeed TakeCut
+
+                    _ ->
+                        Decode.fail ("unknown browser_take " ++ tag)
             )
 
 type BrowserGo
@@ -8170,6 +8220,32 @@ encodeBrowserInput value =
         InputKey fields ->
             Encode.object [ ( "tag", Encode.string "key" ), ( "key", Encode.string fields.key ) ]
 
+        InputEdit fields ->
+            Encode.object [ ( "tag", Encode.string "edit" ), ( "edit", (encodeBrowserEdit fields.edit) ) ]
+
+
+encodeBrowserEdit : BrowserEdit -> Encode.Value
+encodeBrowserEdit value =
+    case value of
+        EditSelectAll ->
+            Encode.object [ ( "tag", Encode.string "select_all" ) ]
+
+        EditUndo ->
+            Encode.object [ ( "tag", Encode.string "undo" ) ]
+
+        EditRedo ->
+            Encode.object [ ( "tag", Encode.string "redo" ) ]
+
+
+encodeBrowserTake : BrowserTake -> Encode.Value
+encodeBrowserTake value =
+    case value of
+        TakeCopy ->
+            Encode.object [ ( "tag", Encode.string "copy" ) ]
+
+        TakeCut ->
+            Encode.object [ ( "tag", Encode.string "cut" ) ]
+
 
 encodeBrowserGo : BrowserGo -> Encode.Value
 encodeBrowserGo value =
@@ -8506,6 +8582,7 @@ type Command
     | BrowserOpen { url : String }
     | BrowserInput { input : BrowserInput }
     | BrowserGo { go : BrowserGo }
+    | BrowserCopy { take : BrowserTake }
     | BrowserHandBack {}
     | BrowserHover { x : Float, y : Float, aim : BrowserAim }
     | BrowserPick { at : BrowserAt }
@@ -8551,6 +8628,7 @@ type Reply
     | PlanChanged { conversation : ConversationId, task : Int, lease : Maybe Int }
     | BrowserFrame { project : Maybe String, seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : BrowserDriver, pointers : List BrowserPointer, marks : List BrowserMark, pins : Int, console : Int, network : Int }
     | BrowserHit { outline : Maybe BrowserOutline }
+    | BrowserCopied { text : String }
     | BrowserPicked { pick : PagePick }
     | BrowserPinnedAll { project : Maybe String, pins : List PagePinned }
     | BrowserLogged { console : List BrowserLine, network : List BrowserRequest, sites : List BrowserSite }
@@ -9775,6 +9853,10 @@ replyDecoder kind =
             Decode.map
                 (\outline -> BrowserHit { outline = outline })
                 (Decode.oneOf [ Decode.field "outline" (Decode.nullable browserOutlineDecoder), Decode.succeed Nothing ])
+        "browser.copied" ->
+            Decode.map
+                (\text -> BrowserCopied { text = text })
+                (Decode.field "text" Decode.string)
         "browser.picked" ->
             Decode.map
                 (\pick -> BrowserPicked { pick = pick })
@@ -10335,6 +10417,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "browser.go" )
                 , ( "payload", Encode.object [ ( "go", (encodeBrowserGo payload.go) ) ] )
+                ]
+        BrowserCopy payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.copy" )
+                , ( "payload", Encode.object [ ( "take", (encodeBrowserTake payload.take) ) ] )
                 ]
         BrowserHandBack payload ->
             Encode.object

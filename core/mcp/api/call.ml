@@ -37,6 +37,7 @@ let all =
       ("browse.open", "browser.open", Changes);
       ("browse.input", "browser.input", Changes);
       ("browse.go", "browser.go", Changes);
+      ("browse.copy", "browser.copy", Changes);
       ("browse.hand_back", "browser.hand_back", Changes);
       ("browse.hover", "browser.hover", Shows);
       ("browse.pick", "browser.pick", Reads);

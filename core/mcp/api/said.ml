@@ -72,6 +72,11 @@ let command ~agent (command : Protocol.command) =
   | Browser_go { go = Go_back } -> "go back in the shared browser"
   | Browser_go { go = Go_forward } -> "go forward in the shared browser"
   | Browser_go { go = Go_reload } -> "reload the shared browser's page"
+  | Browser_input { input = Input_edit { edit = Edit_select_all } } -> "select everything on the shared browser's page"
+  | Browser_input { input = Input_edit { edit = Edit_undo } } -> "undo on the shared browser's page"
+  | Browser_input { input = Input_edit { edit = Edit_redo } } -> "redo on the shared browser's page"
+  | Browser_copy { take = Take_copy } -> "read the text selected on the shared browser's page"
+  | Browser_copy { take = Take_cut } -> "cut the text selected on the shared browser's page"
   | Browser_hand_back -> "hand the shared browser back to the agent"
   | Browser_pin { words; _ } -> "pin " ^ quoted words ^ " on the shared browser's page and send it to this chat"
   | Browser_resolve { pin } -> Printf.sprintf "resolve pin %d on the shared browser's page" pin

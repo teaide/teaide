@@ -1571,8 +1571,11 @@ let protocol =
               named "wheel" "input_wheel" [ field "x" Float; field "y" Float; field "dx" Float; field "dy" Float ];
               named "text" "input_text" [ field "text" String ];
               named "key" "input_key" [ field "key" String ];
+              named "edit" "input_edit" [ field "edit" (Variant "browser_edit") ];
             ];
         };
+        { name = "browser_edit"; cases = [ named "select_all" "edit_select_all" []; named "undo" "edit_undo" []; named "redo" "edit_redo" [] ] };
+        { name = "browser_take"; cases = [ named "copy" "take_copy" []; named "cut" "take_cut" [] ] };
         { name = "browser_go"; cases = [ named "back" "go_back" []; named "forward" "go_forward" []; named "reload" "go_reload" [] ] };
         {
           name = "pin_resolver";
@@ -2285,6 +2288,7 @@ let protocol =
         { kind = "browser.open"; about = "Open an address in the project's shared browser."; fields = [ field "url" String ] };
         { kind = "browser.input"; about = "Press, move, scroll or type on the shared browser's page, taking it from the agent."; fields = [ field "input" (Variant "browser_input") ] };
         { kind = "browser.go"; about = "Go back, forward or reload in the shared browser."; fields = [ field "go" (Variant "browser_go") ] };
+        { kind = "browser.copy"; about = "Read the text selected on the shared browser's page, and take it out of its field when cut."; fields = [ field "take" (Variant "browser_take") ] };
         { kind = "browser.hand_back"; about = "Hand the shared browser back to the agent that was driving it."; fields = [] };
         { kind = "browser.hover"; about = "Share where your pointer is on the shared browser's page and learn what is under it."; fields = [ field "x" Float; field "y" Float; field "aim" (Variant "browser_aim") ] };
         { kind = "browser.pick"; about = "Pick an element or a region of the shared browser's page: its selector, HTML, styles, crop and source."; fields = [ field "at" (Variant "browser_at") ] };
@@ -2418,6 +2422,7 @@ let protocol =
             ];
         };
         { kind = "browser.hit"; fields = [ field "outline" (Option (Record "browser_outline")) ] };
+        { kind = "browser.copied"; fields = [ field "text" String ] };
         { kind = "browser.picked"; fields = [ field "pick" (Record "page_pick") ] };
         { kind = "browser.pinned_all"; fields = [ field "project" (Option String); field "pins" (List (Record "page_pinned")) ] };
         {

@@ -49,6 +49,7 @@
   home.js
   shot.js
   chat-attach.js
+  page-hand.js
   chat-dictation.mjs
   sw.js
   manifest.webmanifest

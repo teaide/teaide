@@ -190,6 +190,8 @@ app.ports.browser.subscribe(async (order) => {
       if (target?.isConnected) target.focus();
       else document.querySelector(".hs-indicator")?.focus();
     });
+  } else if (order.action === "page-text") {
+    document.querySelector("x-page-hand")?.taken(order.text);
   } else if (order.action === "caret-end") {
     // A field opened on words of its own (the palette on a prefix): the caret after them, once they are drawn.
     const apply = (tries) => {

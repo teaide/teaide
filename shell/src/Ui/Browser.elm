@@ -1,4 +1,4 @@
-module Ui.Browser exposing (App, Box, Chip, Composer, Crumb, Current(..), Driver(..), Form(..), Glass, Hand(..), Level(..), Line(..), Live, Loupe, Mark, Mono(..), Overlay(..), Panel(..), PinCard, PinRow, PinState(..), Pointing(..), Request, Site, Step, StepState(..), Tab, app, live, pinCard, pinLine, room, stage)
+module Ui.Browser exposing (App, Box, Chip, Chord(..), Composer, Crumb, Current(..), Driver(..), Form(..), Glass, Hand(..), Level(..), Line(..), Live, Loupe, Mark, Mono(..), Overlay(..), Panel(..), PinCard, PinRow, PinState(..), Pointing(..), Request, Site, Step, StepState(..), Tab, app, live, pinCard, pinLine, room, stage)
 
 {-| The shared browser of board I (desktop) and I phone: the browser app (its bar, the live page as the screencast draws it with everyone's outlines, pointers and numbered pins over it, the composer pinned to what was picked, the Pins list and the tabs of steps, console, network and sites), the live panel a chat shows while an agent works in the browser, a pin's card in the chat and the line under it. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -90,7 +90,19 @@ type alias Glass msg =
     , left : msg
     , wheeled : Float -> Float -> Float -> Float -> msg
     , keyed : String -> msg
+    , chorded : Chord -> msg
+    , pasted : String -> msg
     }
+
+
+{-| What a chord of the keyboard does to the page's text.
+-}
+type Chord
+    = SelectAll
+    | Undo
+    | Redo
+    | Copy
+    | Cut
 
 
 {-| The phone's loupe: the press magnified over the page, with what it outlines.
@@ -588,8 +600,32 @@ app shown =
                                 else
                                     Json.Decode.succeed ( shown.glass.keyed key, True )
                             )
+
+                chorded =
+                    Json.Decode.at [ "detail", "chord" ] Json.Decode.string
+                        |> Json.Decode.andThen
+                            (\chord ->
+                                case chord of
+                                    "select_all" ->
+                                        Json.Decode.succeed SelectAll
+
+                                    "undo" ->
+                                        Json.Decode.succeed Undo
+
+                                    "redo" ->
+                                        Json.Decode.succeed Redo
+
+                                    "copy" ->
+                                        Json.Decode.succeed Copy
+
+                                    "cut" ->
+                                        Json.Decode.succeed Cut
+
+                                    other ->
+                                        Json.Decode.fail other
+                            )
             in
-            Html.div
+            Html.node "x-page-hand"
                 [ class "br-glass"
                 , attribute "tabindex" "0"
                 , attribute "role" "application"
@@ -600,6 +636,8 @@ app shown =
                 , Html.Events.on "pointerleave" (Json.Decode.succeed shown.glass.left)
                 , Html.Events.preventDefaultOn "wheel" wheel
                 , Html.Events.preventDefaultOn "keydown" keyed
+                , Html.Events.on "page-chord" (Json.Decode.map shown.glass.chorded chorded)
+                , Html.Events.on "page-pasted" (Json.Decode.map shown.glass.pasted (Json.Decode.at [ "detail", "text" ] Json.Decode.string))
                 , Html.Events.preventDefaultOn "contextmenu" (Json.Decode.succeed ( shown.glass.left, True ))
                 ]
                 []

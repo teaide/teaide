@@ -196,6 +196,7 @@ let hosted =
             ("browse.open", Value.Pure);
             ("browse.input", Value.Pure);
             ("browse.go", Value.Pure);
+            ("browse.copy", Value.Pure);
             ("browse.hand_back", Value.Pure);
             ("browse.hover", Value.Pure);
             ("browse.pick", Value.Pure);

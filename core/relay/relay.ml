@@ -31,7 +31,7 @@ module Command = struct
     | Diff_file_rule _ | Chat_edits_choose _
     | Tool_call { integration = "agents"; tool = "chat_tree" | "chat_file" | "chat_search"; _ } ->
         Some (Chat command)
-    | Browser_look _ | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back | Browser_hover _ | Browser_pick _ | Browser_pin _ | Browser_resolve _
+    | Browser_look _ | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_copy _ | Browser_hand_back | Browser_hover _ | Browser_pick _ | Browser_pin _ | Browser_resolve _
     | Browser_logs | Browser_pins | Browser_forget _ ->
         Some (Browser command)
     | _ -> None
@@ -81,7 +81,7 @@ let rec linked t project =
     | Ok (Tool_answered { call; _ } | Tool_refused { call; _ }) when call = ready -> None
     | Ok
         (( Problem _ | Info _ | Trust_asked _ | Chat_opened _ | Model_settings_read _ | Model_configured _ | Chat_model_changed _
-         | Model_settings_refused _ | Tool_answered _ | Tool_refused _ | Browser_hit _ | Browser_picked _ | Browser_logged _ ) as reply) ->
+         | Model_settings_refused _ | Tool_answered _ | Tool_refused _ | Browser_hit _ | Browser_picked _ | Browser_copied _ | Browser_logged _ ) as reply) ->
         Some reply
     | Ok (Browser_frame frame) -> Some (Browser_frame { frame with project = Some project })
     | Ok (Browser_pinned_all known) -> Some (Browser_pinned_all { known with project = Some project })

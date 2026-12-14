@@ -750,6 +750,7 @@ let () =
                   | Browser_open { url } -> quiet (Browse.Page.opened browser ~by url)
                   | Browser_input { input } -> quiet (Browse.Page.input browser ~by input)
                   | Browser_go { go } -> quiet (Browse.Page.went browser ~by go)
+                  | Browser_copy { take } -> answered (Browse.Page.copied browser ~by take)
                   | Browser_hand_back -> Lwt.return (Browse.Page.hand_back browser ~by)
                   | Browser_hover { x; y; aim } -> answered (Browse.Page.hover browser ~by ~x ~y aim)
                   | Browser_pick { at } -> answered (Browse.Page.pick browser ~by at)
