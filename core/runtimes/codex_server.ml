@@ -93,7 +93,7 @@ let opened wire =
 let turn t settings ~thread ~operation ~heard ~control =
   let ( let*? ) promise run = Lwt.bind promise (function Ok value -> run value | Error _ as error -> Lwt.return error) in
   let input ?(images = []) text = `List (obj [ ("type", str "text"); ("text", str text) ] :: List.map (fun path -> obj [ ("type", str "localImage"); ("path", str path) ]) images) in
-  let common =
+  let common theirs =
     [
       ("cwd", str settings.cwd);
       ("model", str settings.model);
@@ -123,24 +123,42 @@ let turn t settings ~thread ~operation ~heard ~control =
                              ("default_tools_approval_mode", str "approve");
                            ] );
                      ])
-                   settings.tools) );
+                   settings.tools
+                @ List.map (fun name -> (name, obj [ ("enabled", `Bool false) ])) theirs) );
           ] );
     ]
+  in
+  let theirs () =
+    Lwt.map
+      (function
+        | Ok result -> (
+            match field "mcp_servers" (field "config" result) with
+            | `Assoc servers -> Ok (List.filter (fun name -> name <> "teaide") (List.map fst servers))
+            | _ -> Ok [])
+        | Error report -> Error ("Codex did not show its configuration, so its own MCP servers could not be kept off: " ^ report))
+      (request t "config/read" (obj [ ("cwd", str settings.cwd) ]))
   in
   let identified result = Option.to_result ~none:"Codex did not identify its thread." (string "id" (field "thread" result)) in
   let*? thread_id =
     match thread with
     | Resumed id when Hashtbl.mem t.loaded id -> Lwt.return_ok id
-    | Resumed id -> Lwt.map (Result.map (fun _ -> id)) (request t "thread/resume" (obj ((("threadId", str id) :: common) @ [ ("excludeTurns", `Bool true) ])))
-    | Fresh Kept -> Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (obj common))
-    | Fresh Ephemeral -> Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (obj (common @ [ ("ephemeral", `Bool true) ])))
+    | Resumed id ->
+        let*? theirs = theirs () in
+        Lwt.map (Result.map (fun _ -> id)) (request t "thread/resume" (obj ((("threadId", str id) :: common theirs) @ [ ("excludeTurns", `Bool true) ])))
+    | Fresh Kept ->
+        let*? theirs = theirs () in
+        Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (obj (common theirs)))
+    | Fresh Ephemeral ->
+        let*? theirs = theirs () in
+        Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (obj (common theirs @ [ ("ephemeral", `Bool true) ])))
     | Forked { parent; through } ->
+        let*? theirs = theirs () in
         Lwt.map
           (fun result ->
             Result.bind (Result.bind result identified) (fun id ->
                 match String.equal id parent with true -> Error "Codex gave the fork its parent's thread." | false -> Ok id))
           (request t "thread/fork"
-             (obj (([ ("threadId", str parent); ("lastTurnId", str through); ("ephemeral", `Bool false) ] @ common) @ [ ("excludeTurns", `Bool true) ])))
+             (obj (([ ("threadId", str parent); ("lastTurnId", str through); ("ephemeral", `Bool false) ] @ common theirs) @ [ ("excludeTurns", `Bool true) ])))
   in
   Hashtbl.replace t.loaded thread_id ();
   let native_turn = ref None and answer = ref Streaming.Reply.empty and messages = Hashtbl.create 4 and spent = ref Llm.unused in

@@ -61,7 +61,8 @@ const credential = "sk-asya-fake-login-7f3c9a1e5b2d";
 writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { access_token: credential, account_id: "asya-account" } }));
 mkdirSync(join(codexHome, "skills", "sql-review"), { recursive: true });
 writeFileSync(join(codexHome, "skills", "sql-review", "SKILL.md"), "---\nname: sql-review\ndescription: Review SQL.\n---\nRead every query twice.\n");
-writeFileSync(join(asyaHome, "AGENTS.md"), "Keep tests small.\n");
+writeFileSync(join(asyaHome, "AGENTS.md"), "Keep tests small. (Asya's AGENTS.md)\n");
+writeFileSync(join(codexHome, "config.toml"), '[mcp_servers.her-notes]\ncommand = "her-notes-server"\n');
 writeFileSync(join(asyaHome, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-6-luna", effort: "medium" }));
 const testsWords = "add the union test";
 const added = "Added the UNION test in my lane.";
@@ -207,6 +208,7 @@ try {
   check("her Codex answers from her device", await inThread(owner, added, 60000), heard.join("\n"));
   const prompts = () => readFileSync(scenarioFile + ".heard.jsonl", "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.prompt);
   const first = prompts().find((entry) => entry.ask === testsWords)?.prompt ?? "";
+  check("her Codex reads her project's AGENTS.md", first.includes("Keep tests small. (Asya's AGENTS.md)"), first.slice(0, 400));
   check("its first turn reads a short summary of the chat before it", first.includes("The room before your first turn, in short:") && first.includes(opening) && first.includes(opened) && first.includes("room__read") && !first.includes("Asya: @Codex " + testsWords), first);
   const relayed = heard.filter((line) => line.startsWith("relayed "));
   check("its MCP calls went up the link and were answered", relayed.some((line) => line.includes("tools/call")), relayed.join("\n"));
@@ -252,6 +254,7 @@ try {
   check("the command ran in her lane and its output went back to her Codex", JSON.stringify(runs?.results ?? []).includes("1") && !(runs?.results?.[0]?.isError ?? true), JSON.stringify(runs));
   const codexHeard = readFileSync(scenarioFile + ".heard.jsonl", "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
   check("Codex runs TeaIDE's tools without its own approval gate", codexHeard.some((entry) => entry.ask) && !JSON.stringify(codexHeard).includes("requires approval"), JSON.stringify(codexHeard));
+  check("her own MCP servers start disabled: only TeaIDE's tools run", codexHeard.filter((entry) => entry.thread).every((entry) => entry.thread.config?.mcp_servers?.["her-notes"]?.enabled === false && entry.thread.config?.mcp_servers?.teaide), JSON.stringify(codexHeard.filter((entry) => entry.thread).map((entry) => entry.thread.config?.mcp_servers)));
   const ownTools = ["exec_command", "write_stdin", "view_image", "web_search"];
   check("Codex is offered no shell, image or web tool of its own, in a read-only sandbox", codexHeard.every((entry) => !(entry.offered ?? entry.thread?.offered ?? []).some((tool) => ownTools.includes(tool))) && codexHeard.filter((entry) => entry.thread).every((entry) => entry.thread.sandbox === "read-only"), JSON.stringify(codexHeard.map((entry) => entry.offered ?? entry.thread?.offered)));
 

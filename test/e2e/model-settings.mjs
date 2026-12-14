@@ -32,6 +32,9 @@ createInterface({ input: process.stdin }).on("line", async line => {
     case "initialize":
       reply({});
       break;
+    case "config/read":
+      reply({ config: { mcp_servers: {} }, origins: {} });
+      break;
     case "thread/start":
       if (params.cwd !== process.cwd() || params.sandbox !== "read-only" || params.approvalPolicy !== "never" || params.config?.web_search !== "disabled") process.exit(4);
       tools = params.config.mcp_servers.teaide;
