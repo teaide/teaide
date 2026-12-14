@@ -3595,7 +3595,7 @@ placeRefusalDecoder =
 type ChatState
     = ChatNeedsYou { decision : DecisionId, question : String, options : List String }
     | ChatNeedsRun { ask : DecisionId, commands : List String, folder : String }
-    | ChatNeedsCapability { ask : DecisionId, capability : TurnCapability, why : String }
+    | ChatNeedsCapability { ask : DecisionId, capability : TurnCapability, why : String, asker : Maybe String }
     | ChatWorking { step : Maybe String, question : Maybe QuestionId, goal : Maybe GoalId }
     | ChatDone
     | ChatFailed
@@ -3622,11 +3622,12 @@ chatStateDecoder =
                             (Decode.field "folder" Decode.string)
 
                     "needs_capability" ->
-                        Decode.map3
-                            (\ask capability why -> ChatNeedsCapability { ask = ask, capability = capability, why = why })
+                        Decode.map4
+                            (\ask capability why asker -> ChatNeedsCapability { ask = ask, capability = capability, why = why, asker = asker })
                             (Decode.field "ask" (Decode.map DecisionId Decode.string))
                             (Decode.field "capability" turnCapabilityDecoder)
                             (Decode.field "why" Decode.string)
+                            (Decode.oneOf [ Decode.field "asker" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     "working" ->
                         Decode.map3

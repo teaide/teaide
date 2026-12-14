@@ -3940,7 +3940,7 @@ let lane t (lane : lane) =
                 Result.iter_error (fun (`Capability (Capability.Remembered.Unwritable { path; report })) -> Logs.warn (fun m -> m "could not keep the hosts in %s: %s" path report))
                   (Capability.Network.remember ~place wanted);
                 ran (hosts @ wanted) (asks - 1)
-            | Deny -> Lwt.return performed)
+            | Deny | Grant_revoked -> Lwt.return performed)
       in
       ran (Capability.Network.remembered ~place) 3
     in
@@ -4050,7 +4050,7 @@ let lane t (lane : lane) =
                       | Declines -> Lwt.return (performed (Error (Device.refused ~name "declined: this command was not let run")) state))
                   | other -> Lwt.return (performed (Error (Device.refused ~name ("lanes have no tool " ^ other))) state))
               | Some { integration = "terminal"; tool = "start_process"; arguments; _ } -> serving arguments state
-              | Some { integration = "terminal"; tool = "stop_process"; arguments; run } -> stopping name arguments run state
+              | Some { integration = "terminal"; tool = "stop_process"; arguments; run; _ } -> stopping name arguments run state
               | Some { integration = "room"; tool; arguments; _ } ->
                   Lwt.map
                     (fun result ->
