@@ -30,6 +30,14 @@ type identity = Owners_integration | Token of string
 val rule :
   t -> by:Protocol.person_id -> name:string -> identity:identity -> Protocol.pull_id -> Protocol.pull_ruling -> (unit, Protocol.problem) result Lwt.t
 
+(** Which pull requests [queue.pulls] lists: where they stand, or all. *)
+type wanted = Waiting | Approved | Changes_requested | Merged | Closed | All
+
+(** What it takes: one vendor's only, and the waiting ones unless it says. *)
+type listing = { vendor : Queue.Row.vendor option; standing : wanted option }
+
+val listing_of_json : Yojson.Basic.t -> listing
+val listing_to_json : listing -> Yojson.Basic.t
 val host : t -> (unit, [> `Hub of Integration.Hub.problem ]) result
 
 val run : t -> unit Lwt.t

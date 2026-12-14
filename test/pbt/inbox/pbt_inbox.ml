@@ -287,6 +287,16 @@ let tests =
         | None ->
             Inbox.Queue.items (Inbox.Queue.add snapshot queue) = Inbox.Queue.items queue
             || Option.fold ~none:false ~some:(fun (item : Inbox.Queue.item) -> item.ending <> None) (Inbox.Queue.find (Inbox.Queue.add snapshot queue) snapshot.pull));
+    Test.make ~name:"a listing of pull requests written from its type reads back the same, its words as a person says them" ~count
+      Gen.(
+        pair
+          (option (oneof_list Inbox.Queue.Row.[ Claude_code; Codex; Cursor; Copilot; Devin; Other_bot; Human ]))
+          (option (oneof_list Inbox.Pulls.[ Waiting; Approved; Changes_requested; Merged; Closed; All ])))
+      (fun (vendor, standing) ->
+        let words = String.split_on_char '"' (Yojson.Basic.to_string (Inbox.Pulls.listing_to_json { vendor; standing })) in
+        Inbox.Pulls.listing_of_json (Inbox.Pulls.listing_to_json { vendor; standing }) = { vendor; standing }
+        && (standing <> Some All || List.mem "all" words)
+        && (vendor <> Some Other_bot || List.mem "other_bot" words));
     Test.make ~name:"a ruling maps to exactly one GitHub review, and the review maps back to it" ~count
       ~print:(fun (s, r, _) -> Printf.sprintf "%d %s %s" s.Protocol.number s.revision (Yojson.Safe.to_string (Protocol.pull_ruling_to_json r)))
       Gen.(

@@ -1,4 +1,7 @@
 (library
  (name inbox)
  (public_name teaide.inbox)
- (libraries protocol log consent integration lwt lwt.unix yojson unix teagent.device))
+ (libraries protocol log consent derived integration jsonkit lwt lwt.unix yojson unix teagent.device)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) pulls queue))))

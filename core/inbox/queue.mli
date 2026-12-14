@@ -32,4 +32,46 @@ val standing : item -> standing
 
 val news : t -> Protocol.pull_snapshot -> Protocol.pull_snapshot option
 
-val row : item -> Yojson.Safe.t
+(** An item as widgets and the [queue] integration read it. *)
+module Row : sig
+  type vendor = Claude_code | Codex | Cursor | Copilot | Devin | Other_bot | Human
+
+  val vendor_of_json : Yojson.Basic.t -> vendor
+  val vendor_to_json : vendor -> Yojson.Basic.t
+  val vendor_jsonschema : Yojson.Basic.t
+
+  (** Where it stands, by the person's last ruling on its revision or by how it ended. *)
+  type standing = Waiting | Approved | Changes_requested | Merged | Closed
+
+  (** How many of its checks ended each way. *)
+  type checks = { passed : int; failed : int; pending : int }
+
+  type file = { path : string; additions : int; deletions : int }
+
+  type t = {
+    pull : string;
+    repository : string;
+    number : int;
+    title : string;
+    url : string;
+    author : string;
+    vendor : vendor;
+    agent : string;  (** The vendor's name as people write it. *)
+    signal : string;  (** What gave the vendor away. *)
+    asked_by : string option;
+    task : string option;
+    task_link : string option;
+    revision : string;
+    standing : standing;
+    ruled_by : string option;
+    checks : checks;
+    files : file list;
+    additions : int;
+    deletions : int;
+    issues : int list;
+  }
+
+  val to_json : t -> Yojson.Basic.t
+end
+
+val row : item -> Row.t

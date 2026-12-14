@@ -59,51 +59,102 @@ let news t (snapshot : Protocol.pull_snapshot) =
   | Some { known = Some known; _ } when compare (order known) (order snapshot) >= 0 -> None
   | Some _ | None -> Some snapshot
 
-let row item =
+module Row = struct
+  open Jsonkit.Primitives
+
+  type vendor =
+    | Claude_code [@name "claude_code"]
+    | Codex [@name "codex"]
+    | Cursor [@name "cursor"]
+    | Copilot [@name "copilot"]
+    | Devin [@name "devin"]
+    | Other_bot [@name "other_bot"]
+    | Human [@name "human"]
+  [@@deriving json, jsonschema] [@@compact_variants]
+
+  type standing =
+    | Waiting [@name "waiting"]
+    | Approved [@name "approved"]
+    | Changes_requested [@name "changes_requested"]
+    | Merged [@name "merged"]
+    | Closed [@name "closed"]
+  [@@deriving to_json] [@@compact_variants]
+
+  type checks = { passed : int; failed : int; pending : int } [@@deriving to_json]
+  type file = { path : string; additions : int; deletions : int } [@@deriving to_json]
+
+  type t = {
+    pull : string;
+    repository : string;
+    number : int;
+    title : string;
+    url : string;
+    author : string;
+    vendor : vendor;
+    agent : string;
+    signal : string;
+    asked_by : string option;
+    task : string option;
+    task_link : string option;
+    revision : string;
+    standing : standing;
+    ruled_by : string option;
+    checks : checks;
+    files : file list;
+    additions : int;
+    deletions : int;
+    issues : int list;
+  }
+  [@@deriving to_json]
+end
+
+let row item : Row.t =
   let snapshot = item.snapshot in
   let (Protocol.Pull_id pull) = snapshot.pull in
-  let optional = Option.fold ~none:`Null ~some:(fun text -> `String text) in
-  let counted state = `Int (List.length (List.filter (fun (check : Protocol.pull_check) -> check.state = state) snapshot.checks)) in
-  let standing, ruled_by =
+  let counted state = List.length (List.filter (fun (check : Protocol.pull_check) -> check.state = state) snapshot.checks) in
+  let summed count = List.fold_left (fun sum (file : Protocol.pull_file) -> sum + count file) 0 snapshot.files in
+  let (standing : Row.standing), ruled_by =
     match standing item with
-    | Waiting -> ("waiting", `Null)
-    | Ruled { ruling = Approve_pull; name; _ } -> ("approved", `String name)
-    | Ruled { ruling = Ask_changes _ | Comment_pull _; name; _ } -> ("changes_requested", `String name)
-    | Ended Ended_merged -> ("merged", `Null)
-    | Ended Ended_closed -> ("closed", `Null)
+    | Waiting -> (Waiting, None)
+    | Ruled { ruling = Approve_pull; name; _ } -> (Approved, Some name)
+    | Ruled { ruling = Ask_changes _ | Comment_pull _; name; _ } -> (Changes_requested, Some name)
+    | Ended Ended_merged -> (Merged, None)
+    | Ended Ended_closed -> (Closed, None)
   in
-  let said : Protocol.signal -> string = function
-    | By_author { login } -> "opened by " ^ login
-    | By_trailer { trailer } -> trailer
-    | By_marker { marker } -> "the description says " ^ marker
-    | By_check { app } -> "a check run by the app " ^ app
-    | By_label { label } -> "the label " ^ label
-    | By_branch { branch } -> "the branch " ^ branch
-  in
-  `Assoc
-    [
-      ("pull", `String pull);
-      ("repository", `String snapshot.repository);
-      ("number", `Int snapshot.number);
-      ("title", `String snapshot.title);
-      ("url", `String snapshot.url);
-      ("author", `String snapshot.author);
-      ("vendor", Yojson.Safe.Util.member "tag" (Protocol.vendor_to_json snapshot.attribution.vendor));
-      ("agent", `String (Attribution.label snapshot.attribution.vendor));
-      ("signal", `String (said snapshot.attribution.signal));
-      ("asked_by", optional snapshot.asked_by);
-      ("task", optional snapshot.task);
-      ("task_link", optional snapshot.task_link);
-      ("revision", `String snapshot.revision);
-      ("standing", `String standing);
-      ("ruled_by", ruled_by);
-      ("checks", `Assoc [ ("passed", counted Check_passed); ("failed", counted Check_failed); ("pending", counted Check_pending) ]);
-      ( "files",
-        `List
-          (List.map
-             (fun (file : Protocol.pull_file) -> `Assoc [ ("path", `String file.path); ("additions", `Int file.additions); ("deletions", `Int file.deletions) ])
-             snapshot.files) );
-      ("additions", `Int (List.fold_left (fun sum (file : Protocol.pull_file) -> sum + file.additions) 0 snapshot.files));
-      ("deletions", `Int (List.fold_left (fun sum (file : Protocol.pull_file) -> sum + file.deletions) 0 snapshot.files));
-      ("issues", `List (List.map (fun (issue : Protocol.linked_issue) -> `Int issue.number) snapshot.issues));
-    ]
+  {
+    pull;
+    repository = snapshot.repository;
+    number = snapshot.number;
+    title = snapshot.title;
+    url = snapshot.url;
+    author = snapshot.author;
+    vendor =
+      (match snapshot.attribution.vendor with
+      | Claude_code -> Claude_code
+      | Codex -> Codex
+      | Cursor -> Cursor
+      | Copilot -> Copilot
+      | Devin -> Devin
+      | Other_bot -> Other_bot
+      | Human -> Human);
+    agent = Attribution.label snapshot.attribution.vendor;
+    signal =
+      (match snapshot.attribution.signal with
+      | By_author { login } -> "opened by " ^ login
+      | By_trailer { trailer } -> trailer
+      | By_marker { marker } -> "the description says " ^ marker
+      | By_check { app } -> "a check run by the app " ^ app
+      | By_label { label } -> "the label " ^ label
+      | By_branch { branch } -> "the branch " ^ branch);
+    asked_by = snapshot.asked_by;
+    task = snapshot.task;
+    task_link = snapshot.task_link;
+    revision = snapshot.revision;
+    standing;
+    ruled_by;
+    checks = { passed = counted Check_passed; failed = counted Check_failed; pending = counted Check_pending };
+    files = List.map (fun (file : Protocol.pull_file) : Row.file -> { path = file.path; additions = file.additions; deletions = file.deletions }) snapshot.files;
+    additions = summed (fun file -> file.additions);
+    deletions = summed (fun file -> file.deletions);
+    issues = List.map (fun (issue : Protocol.linked_issue) -> issue.number) snapshot.issues;
+  }

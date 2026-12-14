@@ -1,5 +1,6 @@
 type identity = Owners_integration | Token of string
 open Lwt.Syntax
+open Jsonkit.Primitives
 
 type t = {
   log : Log.t;
@@ -207,72 +208,90 @@ let rule (t : t) ~by ~name ~identity pull ruling =
                   ignore (Log.append t.log ~session:t.session (Pull_ruled { pull; revision = item.snapshot.revision; ruling = Write.ruling write; by; name; review }));
                   Lwt.return_ok ())))
 
+type wanted =
+  | Waiting [@name "waiting"]
+  | Approved [@name "approved"]
+  | Changes_requested [@name "changes_requested"]
+  | Merged [@name "merged"]
+  | Closed [@name "closed"]
+  | All [@name "all"]
+[@@deriving json, jsonschema] [@@compact_variants]
+
+type listing = {
+  vendor : Queue.Row.vendor option; [@option] [@description "Only this vendor's pull requests."]
+  standing : wanted option; [@option] [@description "waiting, approved, changes_requested, merged, closed or all."]
+}
+[@@deriving json, jsonschema]
+
+type listed = { pulls : Queue.Row.t list } [@@deriving to_json]
+type read_now = { repository : string; landed : string list; ended : string list } [@@deriving to_json]
+
+(** Why a refresh read nothing, as a caller reads it. *)
+type unread = {
+  code : string;
+  why : string option; [@option] [@drop_default]
+  tool : string option; [@option] [@drop_default]
+  report : string option; [@option] [@drop_default]
+  number : int option; [@option] [@drop_default]
+  part : string option; [@option] [@drop_default]
+  found : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
 let host (t : t) =
-  let failed code fields = `Assoc (("code", `String code) :: fields) in
-  let text key arguments = to_string_option (member key arguments) in
-  let pulls arguments =
-    let wanted = text "vendor" arguments and standing = Option.value ~default:"waiting" (text "standing" arguments) in
-    let rows =
-      List.filter_map
-        (fun (item : Queue.item) ->
-          let row = Queue.row item in
-          let field key = to_string_option (member key row) in
-          if Option.fold ~none:true ~some:(fun vendor -> field "vendor" = Some vendor) wanted && (standing = "all" || field "standing" = Some standing) then Some row else None)
-        (Queue.items (Queue.of_events (Log.since t.log 0)))
+  let pulls { vendor; standing } ~given:_ =
+    let stands : Queue.Row.standing option =
+      match standing with
+      | None | Some Waiting -> Some Waiting
+      | Some Approved -> Some Approved
+      | Some Changes_requested -> Some Changes_requested
+      | Some Merged -> Some Merged
+      | Some Closed -> Some Closed
+      | Some All -> None
     in
-    Lwt.return_ok (`Assoc [ ("pulls", `List rows) ])
+    let fits wanted found = Option.fold ~none:true ~some:(fun wanted -> wanted = found) wanted in
+    Lwt.return_ok
+      (listed_to_json
+         {
+           pulls =
+             List.filter
+               (fun (row : Queue.Row.t) -> fits vendor row.vendor && fits stands row.standing)
+               (List.map Queue.row (Queue.items (Queue.of_events (Log.since t.log 0))));
+         }
+        :> Yojson.Safe.t)
   in
-  let refreshing _ =
+  let refreshing () ~given:_ =
+    let unread code = { code; why = None; tool = None; report = None; number = None; part = None; found = None } in
     Lwt.map
-      (function
-        | Ok { repository; landed; ended } ->
-            let ids = List.map (fun (Protocol.Pull_id id) -> `String id) in
-            Ok (`Assoc [ ("repository", `String repository); ("landed", `List (ids landed)); ("ended", `List (ids ended)) ])
-        | Error (`Pulls No_repository) -> Error (failed "no_repository" [ ("why", `String "the project has no github.com remote") ])
-        | Error (`Pulls (Unreachable { tool; report })) -> Error (failed "unreachable" [ ("tool", `String tool); ("report", `String report) ])
-        | Error (`Pulls (Unparsed { number; part; found })) -> Error (failed "unparsed" [ ("number", `Int number); ("part", `String part); ("found", `String found) ]))
+      (Result.fold
+         ~ok:(fun ({ repository; landed; ended } : refreshed) ->
+           let ids = List.map (fun (Protocol.Pull_id id) -> id) in
+           Ok (read_now_to_json { repository; landed = ids landed; ended = ids ended } :> Yojson.Safe.t))
+         ~error:(fun (`Pulls error) ->
+           Error
+             (unread_to_json
+                (match error with
+                | No_repository -> { (unread "no_repository") with why = Some "the project has no github.com remote" }
+                | Unreachable { tool; report } -> { (unread "unreachable") with tool = Some tool; report = Some report }
+                | Unparsed { number; part; found } -> { (unread "unparsed") with number = Some number; part = Some part; found = Some found })
+               :> Yojson.Safe.t)))
       (refresh t)
   in
-  let empty = `Assoc [ ("type", `String "object"); ("properties", `Assoc []) ] in
   Integration.Hub.host t.hub ~name:"queue" ~title:"Review queue" ~category:"TeaIDE"
     ~changed:(fun () -> Lwt.map ignore (Log.after t.log (Log.last t.log)))
     [
-      {
-        tool =
-          {
-            name = "pulls";
-            about =
-              "The pull requests in the review queue, from any agent or person: {pulls: [{pull, repository, number, title, url, author, vendor, agent, \
-               signal, asked_by, task, task_link, revision, standing, ruled_by, checks: {passed, failed, pending}, files, additions, deletions, issues}]}. \
-               vendor is claude_code, codex, cursor, copilot, devin, other_bot or human; standing is waiting (the default), approved, changes_requested, \
-               merged, closed or all.";
-            access = Integration.Client.Reads;
-            schema =
-              `Assoc
-                [
-                  ("type", `String "object");
-                  ( "properties",
-                    `Assoc
-                      [
-                        ("vendor", `Assoc [ ("type", `String "string"); ("description", `String "Only this vendor's pull requests.") ]);
-                        ("standing", `Assoc [ ("type", `String "string"); ("description", `String "waiting, approved, changes_requested, merged, closed or all.") ]);
-                      ] );
-                ];
-            answer = None;
-          };
-        serve = pulls;
-      };
-      {
-        tool =
-          {
-            name = "refresh";
-            about = "Reads the open pull requests of the project's GitHub repository now and lands new ones in the review queue: {repository, landed, ended}.";
-            access = Integration.Client.Reads;
-            schema = empty;
-            answer = None;
-          };
-        serve = refreshing;
-      };
+      Integration.Hub.typed ~name:"pulls"
+        ~about:
+          "The pull requests in the review queue, from any agent or person: {pulls: [{pull, repository, number, title, url, author, vendor, agent, \
+           signal, asked_by, task, task_link, revision, standing, ruled_by, checks: {passed, failed, pending}, files, additions, deletions, issues}]}. \
+           vendor is claude_code, codex, cursor, copilot, devin, other_bot or human; standing is waiting (the default), approved, changes_requested, \
+           merged, closed or all."
+        Reads
+        { schema = listing_jsonschema; of_json = listing_of_json }
+        pulls;
+      Integration.Hub.typed ~name:"refresh"
+        ~about:"Reads the open pull requests of the project's GitHub repository now and lands new ones in the review queue: {repository, landed, ended}." Reads
+        Derived.nothing refreshing;
     ]
 
 let run (t : t) =

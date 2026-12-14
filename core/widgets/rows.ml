@@ -601,7 +601,7 @@ let sources ~standing events =
                         (Sessions.Wheel.said wheel)) );
                ])
            folded.goals) );
-    ("pulls", `List (List.map Inbox.Queue.row (Inbox.Queue.items (Inbox.Queue.of_events events))));
+    ("pulls", `List (List.map (fun item -> (Inbox.Queue.Row.to_json (Inbox.Queue.row item) :> Yojson.Safe.t)) (Inbox.Queue.items (Inbox.Queue.of_events events))));
     ( "sessions",
       let pinned session = List.mem session folded.pinned in
       let goal_row (g : goal) =
