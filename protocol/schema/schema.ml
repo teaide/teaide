@@ -356,6 +356,7 @@ let protocol =
               field "crop" String;
             ];
         };
+        { name = "page_pinned"; fields = [ field "pin" (Record "page_pin"); field "resolved" (Option (Variant "pin_resolver")) ] };
         { name = "browser_line"; fields = [ field "level" String; field "text" String ] };
         { name = "browser_request"; fields = [ field "verb" String; field "status" Int; field "path" String; field "ms" Int ] };
         { name = "browser_site"; fields = [ field "origin" String; field "cookies" Int ] };
@@ -2294,6 +2295,7 @@ let protocol =
         };
         { kind = "browser.resolve"; about = "Resolve a pin on the shared browser's page."; fields = [ field "pin" Int ] };
         { kind = "browser.logs"; about = "Read the shared browser's console, network requests and signed-in sites."; fields = [] };
+        { kind = "browser.pins"; about = "Read every pin put on the shared browser's pages, with who resolved it."; fields = [] };
         { kind = "browser.forget"; about = "Sign the shared browser out of one site, or of every site."; fields = [ field "origin" (Option String) ] };
       ];
     replies =
@@ -2400,6 +2402,7 @@ let protocol =
           kind = "browser.frame";
           fields =
             [
+              field "project" (Option String);
               field "seq" Int;
               field "image" (Option String);
               field "width" Int;
@@ -2409,12 +2412,14 @@ let protocol =
               field "driver" (Variant "browser_driver");
               field "pointers" (List (Record "browser_pointer"));
               field "marks" (List (Record "browser_mark"));
+              field "pins" Int;
               field "console" Int;
               field "network" Int;
             ];
         };
         { kind = "browser.hit"; fields = [ field "outline" (Option (Record "browser_outline")) ] };
         { kind = "browser.picked"; fields = [ field "pick" (Record "page_pick") ] };
+        { kind = "browser.pinned_all"; fields = [ field "project" (Option String); field "pins" (List (Record "page_pinned")) ] };
         {
           kind = "browser.logged";
           fields = [ field "console" (List (Record "browser_line")); field "network" (List (Record "browser_request")); field "sites" (List (Record "browser_site")) ];

@@ -87,6 +87,7 @@ let messages text =
       (Replied
          (Browser_frame
             {
+              project = None;
               seq = 4;
               image = Some "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
               width = 960;
@@ -96,6 +97,7 @@ let messages text =
               driver = Person_drives { by = { person = "asya"; name = "Asya" } };
               pointers = [ { person = "asya"; name = "Asya"; x = 1.; y = 2.; outline = Some { box = { x = 1.; y = 2.; width = 3.; height = 4. }; tag = text } } ];
               marks = [];
+              pins = 0;
               console = 1;
               network = 1;
             }));

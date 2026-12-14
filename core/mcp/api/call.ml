@@ -42,6 +42,7 @@ let all =
       ("browse.pick", "browser.pick", Reads);
       ("browse.pin", "browser.pin", Changes);
       ("browse.resolve", "browser.resolve", Changes);
+      ("browse.pins", "browser.pins", Reads);
       ("browse.logs", "browser.logs", Reads);
       ("browse.forget", "browser.forget", Changes);
     ]

@@ -2252,7 +2252,7 @@ give : String -> Int -> String -> Maybe Int -> Task Problem Changed
 The project's shared browser, one Chrome the people and the agent of a chat watch and drive together, as the person running the widget: `Browse.look after` waits up to 10 s for a frame newer than `after` (a JPEG data URL, who drives, the others' pointers); `Browse.open url`, `Browse.input (Browse.Down x y)`, `Browse.go Browse.Back` drive it and take it from the agent, `Browse.handBack` gives it back; `Browse.hover x y Browse.Picking` shares the pointer and answers the outline under it; `Browse.pick (Browse.AtPoint x y)` answers the element's selector, HTML, styles, crop and source; `Browse.pin (Browse.Thread conversation) words parts Nothing` sends the last pick to a chat as a pin; `Browse.resolve n`, `Browse.logs`, `Browse.forget (Just origin)`; `Browse.listen GotPins` gives `browser.pinned`, `browser.pin_resolved` and `browser.driven`. It needs `"browse": "acts"` in app.json's rights.modules.
 
 ```elm
-module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Mark, Outline, Part(..), Pick, Pointer, Problem(..), Request, Site, Target(..), fit, forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, resolve)
+module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Mark, Outline, Part(..), Pick, Pinned, PinState(..), Pointer, Problem(..), Request, Site, Target(..), fit, forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, pins, resolve)
 
 {-| A box on the page, in its CSS pixels: a frame's width and height say how many there are.
 -}
@@ -2273,6 +2273,17 @@ type alias Pointer =
 -}
 type alias Mark =
     { pin : Int, box : Box }
+
+{-| A pin someone put on a page: its number, who by, the page, what it points at and the words.
+-}
+type alias Pinned =
+    { pin : Int, by : String, url : String, selector : String, words : String, state : PinState }
+
+{-| Whether a pin still waits.
+-}
+type PinState
+    = Open
+    | Resolved
 
 {-| Who drives the page.
 -}
@@ -2405,6 +2416,8 @@ resolve : Int -> Task Problem ()
 logs : Task Problem Logged
 
 forget : Maybe String -> Task Problem ()
+
+pins : Task Problem (List Pinned)
 
 listen : (List Happened -> msg) -> Sub msg
 ```

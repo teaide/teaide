@@ -1,4 +1,4 @@
-module Browsing exposing (After(..), Model, Msg(..), Pace(..), Room, address, empty, keys, live, logged, look, pinLines, pinned, replied, update, view)
+module Browsing exposing (After(..), Model, Msg(..), Pace(..), Room, address, empty, entered, keys, live, pinLines, pinned, replied, resumed, update, view)
 
 {-| The shared browser as the shell drives it: the page the core's screencast sends (asked for again as each frame lands), what the person's hand does on it (drives the page, or points at something and pins it with words for the chat), everyone's pins on it, and its logs.
 -}
@@ -14,7 +14,9 @@ import Ui.Os
 {-| The browser as this screen knows it.
 -}
 type alias Model =
-    { frame : Maybe Frame
+    { project : Maybe String
+    , awaited : List (Maybe String)
+    , frame : Maybe Frame
     , address : Address
     , point : Point
     , hovering : Hovering
@@ -27,7 +29,7 @@ type alias Model =
 
 
 type alias Frame =
-    { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Protocol.BrowserDriver, pointers : List Protocol.BrowserPointer, marks : List Protocol.BrowserMark, console : Int, network : Int }
+    { project : Maybe String, seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Protocol.BrowserDriver, pointers : List Protocol.BrowserPointer, marks : List Protocol.BrowserMark, pins : Int, console : Int, network : Int }
 
 
 {-| The address field: following the page, or what the person types.
@@ -147,12 +149,29 @@ type Pace
 
 empty : Model
 empty =
-    { frame = Nothing, address = Following, point = Off, hovering = Settled, pressed = Up, pins = [], tab = StepsTab, fitted = Nothing, logs = Nothing }
+    { project = Nothing, awaited = [], frame = Nothing, address = Following, point = Off, hovering = Settled, pressed = Up, pins = [], tab = StepsTab, fitted = Nothing, logs = Nothing }
 
 
-look : Model -> Protocol.Command
-look model =
-    Protocol.BrowserLook { after = Maybe.withDefault 0 (Maybe.map .seq model.frame) }
+{-| Turns to the browser of a project (`Nothing` for this window's): its pins are asked for, and its next frame unless one is on its way.
+-}
+entered : Maybe String -> Model -> ( Model, List Protocol.Command )
+entered project model =
+    ( { empty | project = project, awaited = project :: List.filter (\known -> known /= project) model.awaited }
+    , Protocol.BrowserPins {}
+        :: (if List.member project model.awaited then
+                []
+
+            else
+                [ Protocol.BrowserLook { after = 0 } ]
+           )
+    )
+
+
+{-| Asks again after the socket came back, keeping what the person was doing.
+-}
+resumed : Model -> ( Model, List Protocol.Command )
+resumed model =
+    ( { model | awaited = [ model.project ] }, [ Protocol.BrowserPins {}, Protocol.BrowserLook { after = 0 } ] )
 
 
 replied : Protocol.Reply -> Model -> Maybe ( Model, List Protocol.Command )
@@ -181,7 +200,18 @@ replied reply model =
     in
     case reply of
         Protocol.BrowserFrame frame ->
+            if frame.project /= model.project then
+                Just ( { model | awaited = List.filter (\known -> known /= frame.project) model.awaited }, [] )
+
+            else
             let
+                pinsAsked =
+                    if Maybe.map .pins model.frame == Just frame.pins then
+                        []
+
+                    else
+                        [ Protocol.BrowserPins {} ]
+
                 logsAsked =
                     case ( model.tab, model.frame ) of
                         ( StepsTab, _ ) ->
@@ -214,7 +244,7 @@ replied reply model =
                                 )
                             )
                   }
-                , Protocol.BrowserLook { after = frame.seq } :: logsAsked
+                , Protocol.BrowserLook { after = frame.seq } :: pinsAsked ++ logsAsked
                 )
 
         Protocol.BrowserHit hit ->
@@ -245,35 +275,30 @@ replied reply model =
                 _ ->
                     Just ( model, [] )
 
+        Protocol.BrowserPinnedAll known ->
+            Just
+                ( if known.project /= model.project then
+                    model
+
+                  else
+                    { model
+                    | pins =
+                        List.map
+                            (\one ->
+                                { pin = one.pin
+                                , state = Maybe.withDefault PinOpen (Maybe.map (\_ -> PinResolved) one.resolved)
+                                }
+                            )
+                            known.pins
+                  }
+                , []
+                )
+
         Protocol.BrowserLogged logs ->
             Just ( { model | logs = Just logs }, [] )
 
         _ ->
             Nothing
-
-
-logged : Protocol.Body -> Model -> Model
-logged body model =
-    case body of
-        Protocol.BrowserPinned pinned_ ->
-            { model | pins = List.filter (\known -> known.pin.pin /= pinned_.pin.pin) model.pins ++ [ { pin = pinned_.pin, state = PinOpen } ] }
-
-        Protocol.BrowserPinResolved resolved ->
-            { model
-                | pins =
-                    List.map
-                        (\known ->
-                            if known.pin.pin == resolved.pin then
-                                { known | state = PinResolved }
-
-                            else
-                                known
-                        )
-                        model.pins
-            }
-
-        _ ->
-            model
 
 
 update : Room -> Msg -> Model -> ( Model, List Protocol.Command, After )

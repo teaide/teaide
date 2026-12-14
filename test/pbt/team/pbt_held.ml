@@ -287,6 +287,20 @@ let narrowed =
       && Team.Asks.reply held ~called:(fun _ -> None) (Display_frame { surface = Widget_id "w1"; version = 1; base = 0; edits = `Null }) = None
       && Team.Asks.reply held ~called:(fun _ -> None) (Source_changed { source = "mcp:agents/chat?{\"goal\":\"g2\"}"; value = `Null }) = None
       && Team.Asks.reply held ~called:(fun _ -> None) (Tool_answered { call = "unknown"; result = `Null }) = None
+      && (let pinned number session : Protocol.page_pinned =
+            let box : Protocol.browser_box = { x = 0.; y = 0.; width = 1.; height = 1. } in
+            {
+              pin =
+                {
+                  pin = number; by = { person = "gleb"; name = "Gleb" }; session; url = "http://localhost/"; target = Browser_element { node = 1 }; selector = "b"; tag = "b"; box; words = "w"; parts = [];
+                  source = None; crop = "";
+                };
+              resolved = None;
+            }
+          in
+          let pins = List.mapi (fun at goal -> pinned (at + 1) (Goal_session { goal = Goal_id goal })) goals in
+          Team.Asks.reply held ~called:(fun _ -> None) (Browser_pinned_all { project = None; pins })
+          = Some (Browser_pinned_all { project = None; pins = List.filter (fun (known : Protocol.page_pinned) -> known.pin.session = Goal_session { goal = Goal_id "g1" }) pins }))
       && kept_paths (Team.Asks.narrowed held Chat_tree (Protocol.chat_tree_to_json tree)) = List.filter (fun path -> List.mem path model.touched) files)
 
 let crew_hers =

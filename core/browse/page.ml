@@ -223,6 +223,7 @@ let rec running t =
               ("Emulation.setDeviceMetricsOverride", metrics t.viewport);
             ]
         in
+        Lwt_condition.broadcast t.changed ();
         Lwt.return_ok run in
   match t.started with
   | None ->
@@ -343,15 +344,16 @@ let look t ~(by : Protocol.steerer) ~after =
         Lwt.async watched;
         filmed t run in
   problem "look"
-    (let*! run = running t in
-     let*! () = casting t run in
+    (let*! run = match t.started with None -> Lwt.return_ok None | Some _ -> Lwt.map (Result.map Option.some) (running t) in
+     let*! () = Option.fold ~none:(Lwt.return_ok ()) ~some:(casting t) run in
      let* () = match t.seq > after with true -> Lwt.return_unit | false -> Lwt.pick [ Lwt_condition.wait t.changed; Lwt_unix.sleep 2. ] in
-     let* marks = Lwt.pick [ marked run; Lwt.map (fun () -> t.marks) (Lwt_unix.sleep 0.3) ] in
+     let* marks = Option.fold ~none:(Lwt.return []) ~some:(fun run -> Lwt.pick [ marked run; Lwt.map (fun () -> t.marks) (Lwt_unix.sleep 0.3) ]) run in
      t.marks <- marks;
      let now = Unix.gettimeofday () in
      Lwt.return_ok
        (Protocol.Browser_frame
           {
+            project = None;
             seq = t.seq;
             image = (match t.seq > after && t.jpeg <> "" with true -> Some ("data:image/jpeg;base64," ^ t.jpeg) | false -> None);
             width = t.viewport.width;
@@ -361,6 +363,7 @@ let look t ~(by : Protocol.steerer) ~after =
             driver = t.driver;
             pointers = List.filter_map (fun ((pointer : Protocol.browser_pointer), at) -> if pointer.person <> by.person && now -. at < 30. then Some pointer else None) t.pointers;
             marks;
+            pins = List.fold_left (fun said (_, resolved) -> said + Option.fold ~none:1 ~some:(fun _ -> 2) resolved) 0 t.pins;
             console = List.length t.console;
             network = List.length t.network;
           }))
@@ -621,6 +624,7 @@ let pin t ~(by : Protocol.steerer) ~words ~parts ~session ~keep =
                 in
                 t.journal (Browser_pinned { pin });
                 t.pins <- t.pins @ [ (pin, None) ];
+                Lwt_condition.broadcast t.changed ();
                 ( pin,
                   { Protocol.name = Printf.sprintf "pin-%d.json" number; media = "application/vnd.teaide.pin+json"; data = Base64.encode_string (Yojson.Safe.to_string (`Assoc fields)) }
                   :: Option.fold ~none:[] ~some:(fun _ -> [ crop_upload ]) kept )))
@@ -636,8 +640,10 @@ let resolve t ~(by : Protocol.pin_resolver) number =
       | Resolved_by_person _ | Resolved_by_agent _ ->
           t.journal (Browser_pin_resolved { pin = number; by });
           t.pins <- List.map (fun ((kept : Protocol.page_pin), resolved) -> if kept.pin = number then (kept, Some by) else (kept, resolved)) t.pins;
+          Lwt_condition.broadcast t.changed ();
           Ok ())
 
+let pinned t = Protocol.Browser_pinned_all { project = None; pins = List.map (fun (pin, resolved) -> { Protocol.pin; resolved }) t.pins }
 let pins t = List.filter_map (fun (pin, resolved) -> Option.fold ~none:(Some pin) ~some:(fun _ -> None) resolved) t.pins
 
 let acting t ~agent =

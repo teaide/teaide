@@ -10,7 +10,8 @@ module Source : sig
   val to_string : t -> string
 end
 
-(** A chat command another project's core runs: the closed set a chat needs, with the reads of its checkout. *)
+(** A chat command another project's core runs: the closed set a chat needs, with the reads of its checkout and the
+    shared browser of its project. *)
 module Command : sig
   type t
 

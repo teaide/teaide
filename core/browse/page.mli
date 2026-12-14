@@ -1,5 +1,4 @@
-(** The shared browser of one project: one Chrome, started when someone first looks at it or an agent first opens a
-    page, with one tab laid out at its [Viewport] at scale 1. People watch it as a JPEG screencast that runs only while
+(** The shared browser of one project: one Chrome, started when someone or an agent first opens a page, with one tab laid out at its [Viewport] at scale 1. People watch it as a JPEG screencast that runs only while
     someone looked in the last 3 seconds, drive it with their pointer and keys, point at its elements and pin them to
     a chat. An agent drives it through the [browser] integration ([Tools]); while a person drives, the agent waits
     until they hand it back. Who drives, the pins and their resolution are journaled; frames, outlines and logs are
@@ -56,6 +55,8 @@ val agent_screenshot : t -> agent:string -> (done_ * string, string) result Lwt.
 
 val agent_console : t -> (done_, string) result Lwt.t
 val agent_network : t -> (done_, string) result Lwt.t
+
+val pinned : t -> Protocol.reply
 
 (** The pins not yet resolved. *)
 val pins : t -> Protocol.page_pin list

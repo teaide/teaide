@@ -20,6 +20,8 @@ let command =
         map (fun runs -> Protocol.Trust_grant { runs }) (list_size (int_range 0 2) Pbt.utf8);
         map (fun n -> Protocol.Widget_drop { widget = Widget_id (Printf.sprintf "w%d" n) }) (int_range 1 9);
         map (fun seq -> Protocol.Log_since { seq }) (int_range 0 9);
+        map (fun after -> Protocol.Browser_look { after }) (int_range 0 9);
+        map (fun url -> Protocol.Browser_open { url }) Pbt.utf8;
       ])
 
 let scene = Gen.(pair (list_size (int_range 0 12) (pair (oneof_list (window :: unknown :: others)) command)) (list_size (int_range 0 4) (pair (oneof_list others) Pbt.utf8)))
@@ -44,6 +46,11 @@ let routed =
                     heard (frame (Trust_asked { runs = [ "greeting" ]; folder = Some project }));
                     heard (frame (Source_changed { source = "greeting"; value = `Null }));
                     heard (frame (Tool_answered { call; result = `Assoc [] }))
+                | `String "browser.look", _ ->
+                    heard
+                      (frame
+                         (Browser_frame
+                            { project = None; seq = port project; image = None; width = 1; height = 1; url = ""; title = ""; driver = Nobody_drives; pointers = []; marks = []; pins = 0; console = 0; network = 0 }))
                 | _ -> ());
                 Lwt.return_unit);
             closed;
@@ -86,6 +93,9 @@ let routed =
       && List.length (List.filter (function Protocol.Problem { problem = Relay_refused _ } -> true | _ -> false) !replies)
          = List.length (List.filter (fun (to_, command) -> to_ = unknown && chat command) sent)
       && List.for_all (function Protocol.Trust_asked _ | Source_changed _ -> false | _ -> true) !replies
+      && List.for_all
+           (function Protocol.Browser_frame { project; seq; _ } -> Option.map port project = Some seq | _ -> true)
+           !replies
       && List.for_all
            (fun (command : Protocol.command) -> match command with Widget_drop _ | Log_since _ -> not (chat command) | _ -> chat command)
            (List.map snd sent)

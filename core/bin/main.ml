@@ -753,6 +753,7 @@ let () =
                   | Browser_hand_back -> Lwt.return (Browse.Page.hand_back browser ~by)
                   | Browser_hover { x; y; aim } -> answered (Browse.Page.hover browser ~by ~x ~y aim)
                   | Browser_pick { at } -> answered (Browse.Page.pick browser ~by at)
+                  | Browser_pins -> answered (Lwt.return_ok (Browse.Page.pinned browser))
                   | Browser_logs -> answered (Browse.Page.logs browser)
                   | Browser_forget { origin } -> quiet (Browse.Page.forget browser origin)
                   | Browser_resolve { pin } -> quiet (Lwt.return (Browse.Page.resolve browser ~by:(Resolved_by_person { by }) pin))

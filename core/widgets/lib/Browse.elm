@@ -1,4 +1,4 @@
-module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Mark, Outline, Part(..), Pick, Pointer, Problem(..), Request, Site, Target(..), fit, forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, resolve)
+module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Mark, Outline, Part(..), Pick, Pinned, PinState(..), Pointer, Problem(..), Request, Site, Target(..), fit, forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, pins, resolve)
 
 {-| The project's shared browser (board I), as the person running the widget, with that person's rights: one Chrome
 the people and the agent of a chat watch and drive together. `Browse.look after` waits up to 2 s for a frame newer
@@ -7,7 +7,7 @@ counts of console lines and requests); `Browse.fit` lays the page out for a wind
 `Browse.open`, `Browse.input` and `Browse.go` drive the page and take it from the agent, `Browse.handBack` gives it
 back; `Browse.hover` shares the pointer and tells what is under it; `Browse.pick` picks an element or a region
 (selector, HTML, styles, crop, source); `Browse.pin` sends the last pick to a chat with words, `Browse.resolve`
-resolves a pin; `Browse.logs` reads the console, the requests and the signed-in sites, `Browse.forget` signs out of
+resolves a pin; `Browse.pins` reads every pin; `Browse.logs` reads the console, the requests and the signed-in sites, `Browse.forget` signs out of
 one site or all. `Browse.listen` gives the journal's `browser.pinned`, `browser.pin_resolved` and `browser.driven`.
 It needs `"browse": "acts"` in app.json's rights.modules, and `"listen": "reads"` to listen.
 
@@ -46,6 +46,19 @@ type alias Pointer =
 -}
 type alias Mark =
     { pin : Int, box : Box }
+
+
+{-| A pin someone put on a page: its number, who by, the page, what it points at and the words.
+-}
+type alias Pinned =
+    { pin : Int, by : String, url : String, selector : String, words : String, state : PinState }
+
+
+{-| Whether a pin still waits.
+-}
+type PinState
+    = Open
+    | Resolved
 
 
 {-| Who drives the page.
@@ -438,6 +451,30 @@ logs =
 forget : Maybe String -> Task Problem ()
 forget origin =
     (Elm.Kernel.Agent.call "browse.forget" (Encode.object [ ( "kind", Encode.string "browser.forget" ), ( "payload", Encode.object [ ( "origin", Maybe.withDefault Encode.null (Maybe.map Encode.string origin) ) ] ) ]) |> Agent.mapErr problem) |> Agent.map (\_ -> ())
+
+
+pins : Task Problem (List Pinned)
+pins =
+    (Elm.Kernel.Agent.call "browse.pins" (Encode.object [ ( "kind", Encode.string "browser.pins" ), ( "payload", Encode.object [] ) ]) |> Agent.mapErr problem)
+        |> Agent.andThen
+            (replied "browser.pinned_all"
+                (Decode.field "pins"
+                    (Decode.list
+                        (Decode.map2 (\made resolved -> made (Maybe.withDefault Open (Maybe.map (\_ -> Resolved) resolved)))
+                            (Decode.field "pin"
+                                (Decode.map5 (\number by url selector words -> Pinned number by url selector words)
+                                    (Decode.field "pin" Decode.int)
+                                    (Decode.field "by" (Decode.field "name" Decode.string))
+                                    (Decode.field "url" Decode.string)
+                                    (Decode.field "selector" Decode.string)
+                                    (Decode.field "words" Decode.string)
+                                )
+                            )
+                            (maybeField "resolved" Decode.value)
+                        )
+                    )
+                )
+            )
 
 
 listen : (List Happened -> msg) -> Sub msg

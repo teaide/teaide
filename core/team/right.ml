@@ -28,7 +28,7 @@ let needed : Protocol.command -> t = function
   | Log_since _ | Display_attach _ | Display_acks _ | Surface_visibility _ | File_list _ | File_open _ | Editor_focused _ | Ref_focused _
   | Auto_view _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Widget_event _ | Widget_pointer _ | Device_pair _ | Device_revoke _ | Wifi_set _ | Push_subscribe _
   | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Github_connect _ | Integration_secret _ | Evidence_export _ | Model_settings _ | Model_configure _ | Chat_model _ | Dictation_configure _ | Chat_present _
-  | Presence_read | Queue_list _ | Spend_read _ | Plan_read _ | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs ->
+  | Presence_read | Queue_list _ | Spend_read _ | Plan_read _ | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs | Browser_pins ->
       View
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Presence_typing _ -> Comment
   | Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _ | Dictation_prepare | Dictation_audio _ -> Ask

@@ -13,7 +13,7 @@
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -112,12 +112,14 @@ const goal = "Check that I can publish a post from the admin on the dev server."
 const opened = "The admin's New post page is open. Point at anything on it and tell me what should change.";
 const note = "This shouldn't be clickable while the title is empty.";
 const answer = "Pin 1 is button.publish. It has no disabled attribute, so an empty title still posts.";
+const generalAsk = "Show me the docs from here.";
 const replay = join(scratch, "replay.json");
 const turns = (...replies) => replies.map((reply) => ({ reply }));
 writeFileSync(replay, JSON.stringify({
   filings: [goal, note].map((words) => ({ words, turns: turns(["```json", JSON.stringify({ chat: "new" }), "```"].join("\n")) })),
   questions: [
     { question: goal, turns: turns(program("I'll ask for the browser.", [`    Capabilities.request { capability = "browser", why = "${origin}" }`, '        |> mapErr (\\_ -> "not allowed")'], ["Capabilities"]), program("I'll open the admin in the browser.", [`    BrowserTools.open { url = "${admin}" }`, '        |> mapErr (\\_ -> "the page did not open")'], ["BrowserTools"]), opened) },
+    { question: generalAsk, turns: turns(program("I'll ask for the browser.", [`    Capabilities.request { capability = "browser", why = "localhost:${docs.address().port}" }`, '        |> mapErr (\\_ -> "not allowed")'], ["Capabilities"]), program("I'll open the docs.", [`    BrowserTools.open { url = "${docsUrl}" }`, '        |> mapErr (\\_ -> "the page did not open")'], ["BrowserTools"]), codexWords.docs) },
     { question: "clickable while the title is empty", turns: turns(answer, answer, answer, answer) },
   ],
 }));
@@ -164,6 +166,8 @@ try {
   watched = gleb;
   await gleb.goto(url.href);
   await gleb.locator('.hs-dock [data-dock="view:threads"]').click();
+  await gleb.waitForTimeout(2500);
+  check("no Chrome starts for a window where nobody opened a page", !existsSync(join(scratch, "config", "projects")) || !readdirSync(join(scratch, "config", "projects")).some((project) => existsSync(join(scratch, "config", "projects", project, "browser", "profile"))));
   await gleb.getByRole("button", { name: "New chat in blog", exact: true }).click();
   await gleb.locator("#ch-say").fill(goal);
   await gleb.locator("#ch-say").press("Enter");
@@ -259,6 +263,8 @@ try {
   check("the mark moves with its element when the page scrolls", await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? before) - (before - 30)) <= 2, before), `${before} → ${await markTop()}`);
   await gleb.mouse.wheel(0, -30);
   await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - before) <= 2, before);
+  await gleb.locator(".br-hand").click();
+  check("Hand back gives the page to the agent", await settled(gleb, () => !document.querySelector(".br-hand")));
 
   const invited = await (async () => {
     await gleb.locator(".br-pins .br-link", { hasText: "Open the chat" }).click();
@@ -401,6 +407,23 @@ try {
     await phone.locator('.br-composer[data-sheet="1"]').waitFor({ timeout: 20000 }).catch(() => {});
     await shoot(phone, "picked-390");
   }
+  const shows = (where, address) => settled(gleb, ({ where, address }) => (document.querySelector(where)?.textContent ?? document.querySelector(where)?.value ?? "").includes(address), { where, address });
+  const docsHost = `localhost:${docs.address().port}`;
+  await gleb.getByRole("button", { name: "New chat in General", exact: true }).click();
+  await say(generalAsk);
+  await allowBrowser();
+  check("an agent in a General chat opens a page", await inThread(gleb, codexWords.docs, 60000));
+  check("that chat's live panel shows General's browser, not this window's project's", await shows(".br-live .br-live-url", docsHost), await gleb.locator(".br-live").innerText().catch(() => ""));
+  await gleb.locator(".br-live").getByRole("button", { name: "Open", exact: true }).click();
+  check("the browser app draws General's page, fitted to the window", await settled(gleb, (address) => {
+    const shown = document.querySelector(".br-app .br-page");
+    const shot = shown?.querySelector("img.br-shot");
+    return !!shot && shot.naturalWidth === shown.clientWidth && document.querySelector(".hs-appbar")?.textContent.includes(address);
+  }, docsHost), await gleb.locator(".hs-appbar").innerText().catch(() => ""));
+  await shoot(gleb, "general-1440");
+  await gleb.getByRole("button", { name: "Back to chat" }).first().click();
+  await gleb.locator(".ch-row[data-chat]", { hasText: goal.slice(0, 20) }).first().click();
+  check("back in the project's chat the panel shows the project's browser again", await settled(gleb, (address) => [...document.querySelectorAll(".br-live .br-live-url")].some((shown) => shown.textContent !== "" && !shown.textContent.includes(address)), docsHost), await gleb.locator(".br-live").innerText().catch(() => ""));
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {
   failed += 1;

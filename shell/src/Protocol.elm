@@ -1036,6 +1036,16 @@ pagePinDecoder =
         |> Decode.map2 (|>) (Decode.field "crop" Decode.string)
     )
 
+type alias PagePinned =
+    { pin : PagePin, resolved : Maybe PinResolver }
+
+pagePinnedDecoder : Decode.Decoder PagePinned
+pagePinnedDecoder =
+    Decode.map2
+        (\pin resolved ->  { pin = pin, resolved = resolved })
+        (Decode.field "pin" pagePinDecoder)
+        (Decode.oneOf [ Decode.field "resolved" (Decode.nullable pinResolverDecoder), Decode.succeed Nothing ])
+
 type alias BrowserLine =
     { level : String, text : String }
 
@@ -8502,6 +8512,7 @@ type Command
     | BrowserPin { words : String, parts : List BrowserPart, session : SessionRef, addressed : Maybe String }
     | BrowserResolve { pin : Int }
     | BrowserLogs {}
+    | BrowserPins {}
     | BrowserForget { origin : Maybe String }
 
 type Reply
@@ -8538,9 +8549,10 @@ type Reply
     | SpendListed { conversation : ConversationId, spent : List SpendLine }
     | PlanListed { conversation : ConversationId, tasks : List RoomTask, nextLease : Int }
     | PlanChanged { conversation : ConversationId, task : Int, lease : Maybe Int }
-    | BrowserFrame { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : BrowserDriver, pointers : List BrowserPointer, marks : List BrowserMark, console : Int, network : Int }
+    | BrowserFrame { project : Maybe String, seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : BrowserDriver, pointers : List BrowserPointer, marks : List BrowserMark, pins : Int, console : Int, network : Int }
     | BrowserHit { outline : Maybe BrowserOutline }
     | BrowserPicked { pick : PagePick }
+    | BrowserPinnedAll { project : Maybe String, pins : List PagePinned }
     | BrowserLogged { console : List BrowserLine, network : List BrowserRequest, sites : List BrowserSite }
 
 type Inbound
@@ -9744,7 +9756,8 @@ replyDecoder kind =
                 (Decode.oneOf [ Decode.field "lease" (Decode.nullable Decode.int), Decode.succeed Nothing ])
         "browser.frame" ->
             (Decode.succeed
-                (\seq image width height url title driver pointers marks console network -> BrowserFrame { seq = seq, image = image, width = width, height = height, url = url, title = title, driver = driver, pointers = pointers, marks = marks, console = console, network = network })
+                (\project seq image width height url title driver pointers marks pins console network -> BrowserFrame { project = project, seq = seq, image = image, width = width, height = height, url = url, title = title, driver = driver, pointers = pointers, marks = marks, pins = pins, console = console, network = network })
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "project" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                 |> Decode.map2 (|>) (Decode.field "seq" Decode.int)
                 |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "image" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                 |> Decode.map2 (|>) (Decode.field "width" Decode.int)
@@ -9754,6 +9767,7 @@ replyDecoder kind =
                 |> Decode.map2 (|>) (Decode.field "driver" browserDriverDecoder)
                 |> Decode.map2 (|>) (Decode.field "pointers" (Decode.list browserPointerDecoder))
                 |> Decode.map2 (|>) (Decode.field "marks" (Decode.list browserMarkDecoder))
+                |> Decode.map2 (|>) (Decode.field "pins" Decode.int)
                 |> Decode.map2 (|>) (Decode.field "console" Decode.int)
                 |> Decode.map2 (|>) (Decode.field "network" Decode.int)
             )
@@ -9765,6 +9779,11 @@ replyDecoder kind =
             Decode.map
                 (\pick -> BrowserPicked { pick = pick })
                 (Decode.field "pick" pagePickDecoder)
+        "browser.pinned_all" ->
+            Decode.map2
+                (\project pins -> BrowserPinnedAll { project = project, pins = pins })
+                (Decode.oneOf [ Decode.field "project" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.field "pins" (Decode.list pagePinnedDecoder))
         "browser.logged" ->
             Decode.map3
                 (\console network sites -> BrowserLogged { console = console, network = network, sites = sites })
@@ -10345,6 +10364,11 @@ encodeCommand command =
         BrowserLogs payload ->
             Encode.object
                 [ ( "kind", Encode.string "browser.logs" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        BrowserPins payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.pins" )
                 , ( "payload", Encode.object [  ] )
                 ]
         BrowserForget payload ->

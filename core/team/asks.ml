@@ -114,7 +114,7 @@ let command held (command : Protocol.command) =
   | Editor_focused { path } -> Option.fold ~none:(Ok command) ~some:(fun path -> Result.map (fun _ -> command) (file held path)) path
   | Chat_say { session = Some session; _ } | Browser_pin { session; _ } -> ours session
   | Browser_resolve { pin } -> within (Pin pin)
-  | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back -> Ok command
+  | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs | Browser_pins | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back -> Ok command
   | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
   | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_offers { conversation } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ }
   | Room_owner_answer { conversation; _ }
@@ -157,7 +157,10 @@ let reply held ~called (reply : Protocol.reply) =
                  people;
            })
   | Display_frame { surface; _ } -> Option.map (fun _ -> reply) (Sight.desk surface)
-  | Browser_frame _ | Browser_hit _ | Browser_picked _ -> Some reply
+  | Browser_frame frame ->
+      Some (Protocol.Browser_frame { frame with marks = List.filter_map (fun (mark : Protocol.browser_mark) -> Option.map (fun _ -> mark) (Sight.holds held (Pin mark.pin))) frame.marks })
+  | Browser_hit _ | Browser_picked _ -> Some reply
+  | Browser_pinned_all known -> Some (Protocol.Browser_pinned_all { known with pins = List.filter_map (fun (pinned : Protocol.page_pinned) -> ours pinned.pin.session pinned) known.pins })
   | Browser_logged logged -> Some (Protocol.Browser_logged { logged with sites = [] })
   | File_listed _ | Trust_asked _ | Dictation_offered _ | Dictation_heard _ | Invite_minted _ | Pairing_minted _ | Cloud_signed_in _ | Auto_viewed _
   | Conversation_started _ | Model_settings_read _ | Model_configured _ | Layout_saved _ ->

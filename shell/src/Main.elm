@@ -882,6 +882,28 @@ main =
                 , Cmd.batch [ command, restoring, commits, staging, firings, send (EditorFocused { path = active }) ]
                 )
 
+        turned ( after, issued ) =
+            let
+                shown =
+                    case Chats.route after.chats of
+                        Chats.InProject project ->
+                            Just project
+
+                        Chats.InWindow ->
+                            Nothing
+
+                ( browsing, commands ) =
+                    Browsing.entered shown after.browsing
+
+                next =
+                    { after | browsing = browsing }
+            in
+            if after.connection /= Live || shown == after.browsing.project then
+                ( after, issued )
+
+            else
+                ( next, Cmd.batch (issued :: List.map (send << toBrowser next) commands) )
+
         followed before ( after, issued ) =
             let
                 known =
@@ -1060,7 +1082,7 @@ main =
                   }
                 , Cmd.none
                 )
-        , update = \msg model -> Tuple.mapFirst (recomposed << startListed) (observed model (followed model (landing (update msg model))))
+        , update = \msg model -> Tuple.mapFirst (recomposed << startListed) (observed model (followed model (turned (landing (update msg model)))))
         , view = view
         , subscriptions = subscriptions
         }
@@ -1070,7 +1092,7 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         FromSocket Opened ->
-            ( { model | connection = Live }
+            ( { model | connection = Live, browsing = Tuple.first (Browsing.resumed model.browsing) }
             , Cmd.batch
                 ((case model.room of
                     InLauncher ->
@@ -1094,12 +1116,7 @@ update msg model =
 
                     InLauncher ->
                         Cmd.none
-                , case model.room of
-                    InProject ->
-                        send (Browsing.look model.browsing)
-
-                    InLauncher ->
-                        Cmd.none
+                , Cmd.batch (List.map (send << toBrowser model) (Tuple.second (Browsing.resumed model.browsing)))
                    ]
                 )
             )
@@ -1204,7 +1221,7 @@ update msg model =
                     { model | browsing = browsing }
 
                 issued =
-                    List.map send commands
+                    List.map (send << toBrowser model) commands
             in
             case after of
                 Browsing.Stay ->
@@ -1230,6 +1247,9 @@ update msg model =
             browserReplied reply model
 
         FromSocket (Received (Replied ((Protocol.BrowserPicked _) as reply))) ->
+            browserReplied reply model
+
+        FromSocket (Received (Replied ((Protocol.BrowserPinnedAll _) as reply))) ->
             browserReplied reply model
 
         FromSocket (Received (Replied ((Protocol.BrowserLogged _) as reply))) ->
@@ -1765,7 +1785,6 @@ update msg model =
             Tuple.mapFirst setAside <|
             ( { model
                 | board = board
-                , browsing = Browsing.logged event.body model.browsing
                 , devices =
                     if event.seq > model.board.last then
                         Devices.apply event model.devices
@@ -7674,12 +7693,19 @@ browserReplied reply model =
                         _ ->
                             Cmd.none
                      )
-                        :: List.map send commands
+                        :: List.map (send << toBrowser model) commands
                     )
                 )
             )
             (Browsing.replied reply model.browsing)
         )
+
+
+{-| A browser command for the project of the chat on screen: its own core runs that project's browser.
+-}
+toBrowser : Model -> Protocol.Command -> Protocol.Command
+toBrowser model command =
+    Maybe.withDefault command (Maybe.map (\project -> Protocol.ChatRelay { project = project, command = Protocol.encodeCommand command }) model.browsing.project)
 
 
 browserRoom : Model -> Browsing.Room
