@@ -6,7 +6,9 @@
 // where a call is { elm: "Node.startWork { work = Just \"new\" }", imports: ["Node"], mcp: ["node__start_work", { work: "new" }] }.
 // No network: the endpoint listens on 127.0.0.1, the fake Codex is a local script. Like codex-cli 0.177.4, the fake
 // Codex offers its own shell, images and web search unless the thread's config turns them off, and under approval
-// policy never refuses an MCP call unless the server's tools are approved.
+// policy never refuses an MCP call unless the server's tools are approved. It reads AGENTS.md as Codex does, from
+// CODEX_HOME and from the project's root (the nearest folder with .git, else the thread's cwd) down to the cwd, and puts
+// them before each turn's words in the prompt it records; config/read names the MCP servers in CODEX_HOME/config.toml.
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -95,6 +97,22 @@ const threadId = "fake-thread";
 const turnId = "fake-turn";
 let config = {};
 let policy = "never";
+let instructions = "";
+const { dirname } = require("node:path");
+const codexHome = process.env.CODEX_HOME ?? "";
+const read = (path) => { try { return fs.readFileSync(path, "utf8"); } catch { return null; } };
+const theirs = () => Object.fromEntries([...(read(codexHome + "/config.toml") ?? "").matchAll(/^\\[mcp_servers\\.([^\\].]+)\\]/gm)].map((found) => [found[1], { enabled: true }]));
+const agents = (cwd) => {
+  const up = (folder) => (fs.existsSync(folder + "/.git") ? folder : dirname(folder) === folder ? null : up(dirname(folder)));
+  const root = up(cwd) ?? cwd;
+  const chain = [];
+  for (let folder = cwd; ; folder = dirname(folder)) {
+    chain.unshift(folder);
+    if (folder === root || dirname(folder) === folder) break;
+  }
+  const found = [read(codexHome + "/AGENTS.md"), ...chain.map((folder) => read(folder + "/AGENTS.md"))].filter((text) => text !== null);
+  return found.length === 0 ? "" : "# AGENTS.md instructions for " + cwd + "\\n\\n<INSTRUCTIONS>\\n" + found.join("\\n") + "\\n</INSTRUCTIONS>\\n\\n";
+};
 const offered = () => [
   ...(config.features?.shell_tool === false ? [] : ["exec_command", "write_stdin"]),
   ...(config.features?.view_image === false ? [] : ["view_image"]),
@@ -118,21 +136,27 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     case "initialize":
       reply({});
       break;
+    case "config/read":
+      reply({ config: { mcp_servers: theirs() }, origins: {} });
+      break;
     case "thread/start":
       config = params.config ?? {};
       policy = params.approvalPolicy ?? policy;
+      instructions = agents(params.cwd ?? process.cwd());
       record({ thread: { sandbox: params.sandbox, approvalPolicy: params.approvalPolicy, config, offered: offered(), args: process.argv.slice(2) } });
       reply({ thread: { id: threadId } });
       break;
     case "thread/resume":
       config = params.config ?? config;
       policy = params.approvalPolicy ?? policy;
+      instructions = agents(params.cwd ?? process.cwd());
       record({ resumed: params.threadId });
       reply({ thread: { id: params.threadId } });
       break;
     case "thread/fork":
       config = params.config ?? config;
       policy = params.approvalPolicy ?? policy;
+      instructions = agents(params.cwd ?? process.cwd());
       record({ forked: params.threadId, through: params.lastTurnId });
       reply({ thread: { id: params.threadId + "-fork", forkedFromId: params.threadId } });
       break;
@@ -140,14 +164,15 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       reply({});
       break;
     case "turn/start": {
-      const prompt = params.input.map((part) => part.text ?? "").join("");
+      const said = params.input.map((part) => part.text ?? "").join("");
+      const prompt = instructions + said;
       reply({ turn: { id: turnId } });
       notify("turn/started", { turn: { id: turnId } });
-      const planning = prompt.includes("Plan this goal for a team of coding agents");
-      const entry = (planning ? scenario.plans : scenario.asks).find((known) => lower(prompt).includes(lower(known.words)));
+      const planning = said.includes("Plan this goal for a team of coding agents");
+      const entry = (planning ? scenario.plans : scenario.asks).find((known) => lower(said).includes(lower(known.words)));
       if (!entry) return answer("The fake has no turn for this request.");
       if (planning) {
-        const told = Math.max(0, prompt.split("## You").length - 2);
+        const told = Math.max(0, said.split("## You").length - 2);
         return answer(hosted(entry.turns[Math.min(told, entry.turns.length - 1)]));
       }
       const server = config.mcp_servers?.teaide;

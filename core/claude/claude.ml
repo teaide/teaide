@@ -1,4 +1,4 @@
-type t = { program : string; model : string option; fallback : string option; effort : string option }
+type t = { program : string; model : string option; fallback : string option; effort : string option; off : string list }
 type prefix = { file : string; text : string }
 type run = { argv : string list; environment : string array; prefix : prefix; input : string }
 
@@ -20,9 +20,11 @@ let of_args ~program args =
           rest
     | [] -> t
   in
-  kept { program; model = None; fallback = None; effort = None } args
+  kept { program; model = None; fallback = None; effort = None; off = [] } args
 
 let named t chosen = { t with model = Some chosen }
+let without_skills t names = { t with off = names }
+let off t = t.off
 let model t = t.model
 let program t = t.program
 
@@ -68,8 +70,7 @@ let prefix_of ~folder text =
   let text = match text with "" -> "You answer TeaIDE's harness." | text -> text in
   { file = Filename.concat folder (Digest.to_hex (Digest.string text) ^ ".md"); text }
 
-let filtered environment =
-  let switched = [ "CLAUDE_CODE_DISABLE_CLAUDE_MDS"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY" ] in
+let filtered ~switched environment =
   let passed =
     [
       "PATH"; "HOME"; "USER"; "LOGNAME"; "TMPDIR"; "LANG"; "LANGUAGE"; "TZ";
@@ -99,7 +100,7 @@ let run t ~folder ~environment ?stable ~system history =
   let prefix = prefix_of ~folder (Option.value stable ~default:system) in
   {
     argv = (argv t prefix.file @ match images with [] -> [] | _ :: _ -> [ "--input-format"; "stream-json" ]);
-    environment = filtered environment;
+    environment = filtered ~switched:[ "CLAUDE_CODE_DISABLE_CLAUDE_MDS"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY" ] environment;
     prefix;
     input =
       (let text = String.concat "\n\n" (List.filter (fun part -> part <> "") [ Option.fold ~none:"" ~some:(fun _ -> system) stable; transcript history ]) in
@@ -131,11 +132,15 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
      :: [
           "-p";
           "--setting-sources";
-          "";
+          "user,project,local";
+          "--settings";
+          Yojson.Safe.to_string
+            (`Assoc
+              ([ ("disableAllHooks", `Bool true); ("disableSkillShellExecution", `Bool true) ]
+              @ match t.off with [] -> [] | names -> [ ("skillOverrides", `Assoc (List.map (fun name -> (name, `String "off")) names)) ]));
           "--strict-mcp-config";
-          "--disable-slash-commands";
           "--tools";
-          "";
+          "Skill";
           "--mcp-config";
           Yojson.Safe.to_string
             (`Assoc
@@ -155,7 +160,7 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
       | Opening session -> [ "--session-id"; id session ]
       | Resuming session -> [ "--resume"; id session ]
       | Forking { parent; at; session } -> [ "--resume"; id parent; "--fork-session"; "--session-id"; id session; "--resume-session-at"; at ]);
-    environment = filtered environment;
+    environment = filtered ~switched:[ "CLAUDE_CODE_DISABLE_AUTO_MEMORY"; "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS" ] environment;
     prefix;
   }
 

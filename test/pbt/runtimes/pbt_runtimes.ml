@@ -38,6 +38,10 @@ let codex_start () =
                       && (not (List.mem_assoc "thread/resume" (methods wire)) || Test.fail_report "a loaded thread was resumed again")
                       && (Option.fold ~none:false ~some:(fun params -> field "ephemeral" params = `Null) started || Test.fail_report "a chat's thread was started ephemeral")
                       && (Option.fold ~none:false ~some:(fun params -> field "mcp_servers" (field "config" params) <> `Null) started || Test.fail_report "TeaIDE's MCP server is not the thread's")
+                      && (List.assoc_opt "config/read" (methods wire) = Some (`Assoc [ ("cwd", `String "/work") ]) || Test.fail_report "Codex's configuration was not read for the thread's folder")
+                      && (Option.fold ~none:false ~some:(fun params -> field "personal" (field "mcp_servers" (field "config" params)) = `Assoc [ ("enabled", `Bool false) ]) started
+                         || Test.fail_report "the person's own MCP server was not turned off")
+                      && (List.length (List.filter (fun (method_, _) -> method_ = "config/read") (methods wire)) = 1 || Test.fail_report "a loaded thread read the configuration again")
                       && List.for_all
                            (fun (turned : Runtimes.Codex_server.turned) ->
                              Streaming.Reply.usage turned.reply = { Llm.input = 15; cached = 5; output = 7; written = 0 } || Test.fail_report "a turn's usage is not its own")
@@ -70,8 +74,9 @@ let codex_resume () =
                            (fun (method_, params) ->
                              let config = field "config" params in
                              (field "shell_tool" (field "features" config) = `Bool false
-                             && field "default_tools_approval_mode" (field "teaide" (field "mcp_servers" config)) = `String "approve")
-                             || Test.fail_reportf "%s gives Codex its own shell or gates TeaIDE's tools" method_)
+                             && field "default_tools_approval_mode" (field "teaide" (field "mcp_servers" config)) = `String "approve"
+                             && field "enabled" (field "personal" (field "mcp_servers" config)) = `Bool false)
+                             || Test.fail_reportf "%s gives Codex its own shell or MCP servers, or gates TeaIDE's tools" method_)
                            (List.filter (fun (method_, _) -> List.mem method_ [ "thread/resume"; "thread/fork" ]) (methods wire))
                   | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" report)
                 (Runtimes.Codex_server.turn server settings ~thread:(Forked { parent = thread; through = first_turn }) ~operation:(Prompt { text = "after fork"; images = [] })
@@ -137,28 +142,70 @@ let recorded_argv name =
     (fun line -> match Yojson.Safe.from_string line with `Assoc [ ("argv", `List argv) ] -> Some (List.filter_map Yojson.Safe.Util.to_string_option argv) | _ -> None)
     (In_channel.with_open_text (Filename.concat "tapes" name) In_channel.input_lines)
 
+let pairs argv =
+  let rec paired = function flag :: value :: rest when String.starts_with ~prefix:"--" flag -> (flag, value) :: paired (value :: rest) | _ :: rest -> paired rest | [] -> [] in
+  paired argv
+
+let claude = Claude.of_args ~program:"claude" [ "--model"; "claude-opus-5-5" ]
+let live ?(claude = claude) session = Claude.live claude ~folder:"/tmp/prompts" ~environment:[| "PATH=/bin"; "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" |] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session
+let opening = Claude.Opening (Option.get (Native_session.Id.of_string "cccccccc-2222-4333-8444-555555555555"))
+
 let flags_as_recorded () =
   let id text = Option.get (Native_session.Id.of_string text) in
-  let claude = Claude.of_args ~program:"claude" [ "--model"; "claude-opus-5-5" ] in
-  let live session = (Claude.live claude ~folder:"/tmp/prompts" ~environment:[||] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session).argv in
+  let setup = Option.value ~default:[] (recorded_argv "claude-own-setup.jsonl") in
   List.for_all
     (fun (tape, session) ->
       let recorded = Option.value ~default:[] (recorded_argv tape) in
-      let ours = live session in
+      let ours = (live session).argv in
       List.for_all
-        (fun flag -> (not (String.starts_with ~prefix:"--" flag)) || flag = "--system-prompt-file" || List.mem flag recorded || Test.fail_reportf "%s was not in the run the CLI accepted (%s)" flag tape)
+        (fun flag ->
+          (not (String.starts_with ~prefix:"--" flag)) || flag = "--system-prompt-file" || List.mem flag recorded || List.mem flag setup
+          || Test.fail_reportf "%s was not in a run the CLI accepted (%s)" flag tape)
         ours
-      &&
-      let rec pairs = function flag :: value :: rest when String.starts_with ~prefix:"--" flag -> (flag, value) :: pairs (value :: rest) | _ :: rest -> pairs rest | [] -> [] in
-      List.for_all
-        (fun flag -> List.assoc_opt flag (pairs ours) = List.assoc_opt flag (pairs recorded) || Test.fail_reportf "%s differs from the run the CLI accepted" flag)
-        [ "--session-id"; "--resume"; "--resume-session-at"; "--allowedTools"; "--input-format"; "--output-format"; "--permission-prompts" ])
+      && List.for_all
+           (fun flag -> List.assoc_opt flag (pairs ours) = List.assoc_opt flag (pairs recorded) || Test.fail_reportf "%s differs from the run the CLI accepted" flag)
+           [ "--session-id"; "--resume"; "--resume-session-at"; "--allowedTools"; "--input-format"; "--output-format"; "--permission-prompts" ]
+      && List.for_all
+           (fun flag -> List.assoc_opt flag (pairs ours) = List.assoc_opt flag (pairs setup) || Test.fail_reportf "%s differs from the run that loaded the person's setup" flag)
+           [ "--setting-sources"; "--settings"; "--tools"; "--allowedTools"; "--permission-prompts" ])
     [
       ("claude-start.jsonl", Claude.Opening (id "aaaaaaaa-2222-4333-8444-555555555555"));
       ("claude-resume.jsonl", Resuming (id "aaaaaaaa-2222-4333-8444-555555555555"));
       ( "claude-fork.jsonl",
         Forking { parent = id "aaaaaaaa-2222-4333-8444-555555555555"; at = "19179bd2-a995-42e9-8b56-bc450953ec06"; session = id "bbbbbbbb-2222-4333-8444-555555555555" } );
+      ("claude-own-setup.jsonl", opening);
     ]
+
+let claude_own_setup () =
+  let tools = ref [] in
+  let heard = function Streaming.Event.Tool { name; _ } -> tools := name :: !tools | _ -> () in
+  let init =
+    List.find_map
+      (function Runtimes.Wire.From json when field "subtype" json = `String "init" -> Some json | From _ | To _ -> None)
+      (Runtimes.Wire.tape_of_file (Filename.concat "tapes" "claude-own-setup.jsonl"))
+  in
+  let names key = Option.fold ~none:[] ~some:(fun init -> List.filter_map Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.to_list (field key init))) init in
+  let servers = Option.fold ~none:[] ~some:(fun init -> List.map (fun server -> field "name" server) (Yojson.Safe.Util.to_list (field "mcp_servers" init))) init in
+  let ours = live opening in
+  let settings = Option.fold ~none:`Null ~some:Yojson.Safe.from_string (List.assoc_opt "--settings" (pairs ours.argv)) in
+  let off = Option.fold ~none:`Null ~some:Yojson.Safe.from_string (List.assoc_opt "--settings" (pairs (live ~claude:(Claude.without_skills claude [ "sql-review"; "probe" ]) opening).argv)) in
+  let switched = Array.to_list ours.environment in
+  (match Lwt_main.run (Runtimes.Claude_live.turn (Runtimes.Claude_live.opened (tape "claude-own-setup.jsonl")) (said "use your skill") ~heard ~control:ignore) with
+  | Ok turned -> Streaming.Reply.text turned.reply = "done" && List.mem "Skill" !tools || Test.fail_reportf "the turn %S, tools %s" (Streaming.Reply.text turned.reply) (String.concat ", " !tools)
+  | Error report -> Test.fail_reportf "the turn failed: %s" report)
+  && (List.for_all (fun skill -> List.mem skill (names "skills")) [ "probe-claude-skill"; "probe-user-claude-skill" ] || Test.fail_report "the project's and the person's skills were not loaded")
+  && (servers = [ `String "teaide" ] || Test.fail_report "an MCP server of the person's started")
+  && (names "tools" = [ "Skill"; "mcp__teaide__lane__run" ] || Test.fail_report "Claude Code kept a built-in tool besides Skill")
+  && (field "disableAllHooks" settings = `Bool true && field "disableSkillShellExecution" settings = `Bool true || Test.fail_report "hooks or skills' shell lines may run")
+  && (field "skillOverrides" settings = `Null || Test.fail_report "a skill is off with no term asking")
+  && (field "skillOverrides" off = `Assoc [ ("sql-review", `String "off"); ("probe", `String "off") ] || Test.fail_report "her skills are not off when her term turns them off")
+  && (List.for_all (fun flag -> not (List.mem flag ours.argv)) [ "--safe-mode"; "--disable-slash-commands"; "--bare" ] || Test.fail_report "the live process still drops the person's setup")
+  && (List.mem "--strict-mcp-config" ours.argv || Test.fail_report "the person's MCP servers are not kept out")
+  && (not (List.mem "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" switched) || Test.fail_report "CLAUDE.md is switched off")
+  && (List.for_all (fun switch -> List.mem switch switched) [ "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"; "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1" ] || Test.fail_report "auto memory or the bundled skills are on")
+  && List.for_all
+       (fun flag -> List.mem flag (Claude.run claude ~folder:"/tmp/prompts" ~environment:[||] ~system:"s" (said "x")).argv || Test.fail_reportf "a one-shot run lost %s" flag)
+       [ "--safe-mode"; "--disable-slash-commands" ]
 
 let idle_server_stops () =
   let started = ref 0 in
@@ -295,13 +342,14 @@ let bookkeeping =
 let () =
   Pbt.run
     [
-      once "Codex tape: start a kept thread, a second turn on it without resuming, each turn's own usage" codex_start;
+      once "Codex tape: start a kept thread with the person's MCP servers off, a second turn on it without resuming, each turn's own usage" codex_start;
       once "Codex tape: resume on a new server, steer the running turn, fork through the first turn" codex_resume;
       once "Codex tape: its own shell, images, apps and plugins off, TeaIDE's MCP tool runs under approval policy never" codex_tools;
       once "Claude Code tape: a new session, an MCP call, a second turn in the same process, cost per turn" claude_start;
       once "Claude Code tape: resume, a queued message to stdin answered within the same TeaIDE turn" claude_resume;
       once "Claude Code tape: a fork at a message is a new session" claude_fork;
       once "Claude Code's live flags are the ones the installed CLI accepted on tape" flags_as_recorded;
+      once "Claude Code tape: the live process loads the person's CLAUDE.md and skills, a skill loads by Skill, no hook or MCP server of theirs" claude_own_setup;
       once "a chat's live process is reused between turns and stops once idle" idle_server_stops;
       idle_policy;
       bookkeeping;

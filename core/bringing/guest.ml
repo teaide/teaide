@@ -122,9 +122,6 @@ let run ~project ~author ~answers ~say ~relayed link =
                 answer
               in
               let thought turn text (agent : Model.agent) =
-                let folder = List.fold_left Filename.concat project [ ".teaide"; "brought" ] in
-                (try Unix.mkdir (Filename.dirname folder) 0o755 with Unix.Unix_error (EEXIST, _, _) -> ());
-                (try Unix.mkdir folder 0o755 with Unix.Unix_error (EEXIST, _, _) -> ());
                 let chat =
                   {
                     Model.live;
@@ -141,7 +138,7 @@ let run ~project ~author ~answers ~say ~relayed link =
                   }
                 in
                 let* answered =
-                  Model.turn (Model.working_in agent.model ~folder) ~cue:(Asking { question = text }) ~chat ~limit:16000 ~system:""
+                  Model.turn (Model.working_in agent.model ~folder:project) ~cue:(Asking { question = text }) ~chat ~limit:16000 ~system:""
                     [ { Llm.role = User; parts = [ Text text ] } ]
                 in
                 match answered with

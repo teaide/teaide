@@ -31,7 +31,7 @@ type critiqued = { subject : string; answers : turn list }
 
 type provider =
   | Command of { command : string; args : string list; speaks : speech }  (** A program that reads the prompt on stdin and prints the answer. *)
-  | Claude of Claude.t  (** [claude -p], apart from the person's own Claude Code. *)
+  | Claude of Claude.t  (** [claude -p]: a chat's live process keeps the person's CLAUDE.md and skills, not their hooks or MCP. *)
   | Codex of { model : string; effort : string; off : string list }
       (** Codex's app server, on the person's own Codex login; [off] names the skills it starts with disabled. *)
   | Anthropic of { model : string; key : string; project : string }
@@ -297,7 +297,11 @@ let chosen t =
 
 let absent = { provider = Absent; tape = None; cwd = None }
 let working_in t ~folder = { t with cwd = Some folder }
-let without_skills t names = match t.provider with Codex codex -> { t with provider = Codex { codex with off = names } } | Command _ | Claude _ | Anthropic _ | Openai _ | Replay _ | Absent -> t
+let without_skills t names =
+  match t.provider with
+  | Codex codex -> { t with provider = Codex { codex with off = names } }
+  | Claude claude -> { t with provider = Claude (Claude.without_skills claude names) }
+  | Command _ | Anthropic _ | Openai _ | Replay _ | Absent -> t
 
 type chat_transport = Native | Hosted
 
@@ -907,7 +911,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
             Runtimes.Live.using chat.live ~chat:chat.conversation
               {
                 runtime = Claude_code;
-                started_with = String.concat " " (Claude.shown claude @ [ Option.value ~default:"" t.cwd ]);
+                started_with = String.concat " " (Claude.shown claude @ [ Option.value ~default:"" t.cwd ] @ Claude.off claude);
                 session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
               }
               ~start:(fun () ->
