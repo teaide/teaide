@@ -17,18 +17,47 @@ body{margin:0;background:#161616}
 @keyframes fade{from{opacity:0}}
 .push{animation:push .25s cubic-bezier(0,0,.3,1)}
 @keyframes push{from{transform:translateX(40px);opacity:0}}
+.rise{animation:rise .24s cubic-bezier(0,0,.3,1)}
+@keyframes rise{from{transform:translateY(40px);opacity:0}}
 .pri{all:unset;cursor:pointer;box-sizing:border-box;height:44px;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;background:#0f62fe;color:#fff;font-size:15px}
 .sec{all:unset;cursor:pointer;box-sizing:border-box;height:44px;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #8d8d8d;color:#f4f4f4;font-size:15px}
 .gh{all:unset;cursor:pointer;height:44px;padding:0 12px;display:inline-flex;align-items:center;color:#78a9ff;font-size:15px}
 .btn{all:unset;cursor:pointer;font-size:14px;color:#c6c6c6;min-height:44px;padding:0 10px;border-radius:8px;display:inline-flex;gap:6px;align-items:center}
 .nav{all:unset;cursor:pointer;width:44px;height:44px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:#c6c6c6;font-size:18px}
+.nav[aria-pressed="true"]{background:#393939;color:#f4f4f4}
 .seg{all:unset;cursor:pointer;flex:1;height:36px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;color:#a8a8a8;border-radius:8px}
 .seg.on{background:#393939;color:#f4f4f4}
 .stop{all:unset;cursor:pointer;box-sizing:border-box;height:44px;display:inline-flex;gap:6px;align-items:center;justify-content:center;font-size:14px;color:#c6c6c6;padding:0 12px;border-radius:8px;border:1px solid #393939}
 .hl{position:absolute;border:2px solid #4589ff;border-radius:6px;box-shadow:0 0 0 4px rgba(69,137,255,.25);pointer-events:none}
 .mono{font-family:'IBM Plex Mono',monospace;font-size:12px}
-.pri:focus-visible,.sec:focus-visible,.gh:focus-visible,.btn:focus-visible,.nav:focus-visible,.seg:focus-visible,.stop:focus-visible{outline:2px solid #fff;outline-offset:2px}
-@media (prefers-reduced-motion:reduce){.msg,.pop,.push{animation:none}}
+.ic{display:inline-block;flex:none;width:16px;height:16px;background:currentColor;-webkit-mask:var(--g) center/contain no-repeat;mask:var(--g) center/contain no-repeat}
+.ic.big{width:20px;height:20px}
+.chip{box-sizing:border-box;display:flex;align-items:center;gap:8px;height:44px;padding:0 0 0 12px;border-radius:22px;background:#393939;font-size:14px;color:#c6c6c6;min-width:0}
+.chip > span:nth-child(2){flex:1;min-width:0;white-space:nowrap}
+.chip button{all:unset;cursor:pointer;width:44px;height:44px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:22px;color:#c6c6c6}
+.crumb{all:unset;cursor:pointer;height:44px;padding:0 8px;display:inline-flex;align-items:center;font-family:'IBM Plex Mono',monospace;font-size:12px;color:#a8a8a8;border-radius:8px;white-space:nowrap}
+.crumb[aria-current="true"]{color:#f4f4f4;background:#393939}
+.av{display:inline-grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;color:#161616;font-size:12px;line-height:16px;font-weight:600}
+.mk{display:inline-grid;place-items:center;flex:none;width:20px;height:20px;border-radius:50%;color:#161616;font-size:12px;font-weight:600}
+.lnk{all:unset;cursor:pointer;color:#78a9ff;font-size:14px;min-height:44px;padding:0 8px;display:inline-flex;align-items:center}
+.card{all:unset;cursor:pointer;box-sizing:border-box;display:flex;gap:10px;align-items:center;padding:8px;background:#393939;border-radius:8px;text-align:left;width:100%;min-height:44px}
+.crop{position:relative;flex:none;width:96px;height:56px;overflow:hidden;background:#f4f4f4;border-radius:4px}
+.field{all:unset;box-sizing:border-box;display:block;width:100%;min-height:64px;padding:10px 12px;background:#393939;border-bottom:1px solid #6f6f6f;color:#f4f4f4;font:15px/22px 'IBM Plex Sans',sans-serif;resize:none;white-space:pre-wrap}
+.field::placeholder{color:#a8a8a8}
+.try{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:16px;font-size:13px;color:#c6c6c6;border-top:1px solid #262626}
+.try button{all:unset;cursor:pointer;box-sizing:border-box;height:44px;padding:0 12px;display:inline-flex;align-items:center;border:1px solid #6f6f6f;color:#f4f4f4;font-size:13px}
+.try button[aria-pressed="true"]{background:#393939;border-color:#f4f4f4}
+.pri:focus-visible,.sec:focus-visible,.gh:focus-visible,.btn:focus-visible,.nav:focus-visible,.seg:focus-visible,.stop:focus-visible,.chip button:focus-visible,.crumb:focus-visible,.lnk:focus-visible,.card:focus-visible,.try button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.field:focus{outline:2px solid #fff;outline-offset:-2px}
+.i-pick{--g:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M8,26H4a2.0021,2.0021,0,0,1-2-2V20H4v4H8Z%22/%3E%3Cpath d=%22M2 12H4V16H2z%22/%3E%3Cpath d=%22M26,8H24V4H20V2h4a2.0021,2.0021,0,0,1,2,2Z%22/%3E%3Cpath d=%22M12 2H16V4H12z%22/%3E%3Cpath d=%22M4,8H2V4A2.0021,2.0021,0,0,1,4,2H8V4H4Z%22/%3E%3Cpath d=%22M27,32a.9967.9967,0,0,1-.707-.293l-6.1377-6.1377L16.832,30.5547a1,1,0,0,1-1.79-.2676l-6-20A1,1,0,0,1,10.2871,9.042l20,6a1,1,0,0,1,.2676,1.79l-4.9854,3.3233L31.707,26.293a.9994.9994,0,0,1,0,1.414l-4,4A.9967.9967,0,0,1,27,32Zm0-2.4141L29.5859,27,22.431,19.845l5.2458-3.4978L11.4917,11.4917l4.8555,16.1851L19.845,22.431Z%22/%3E%3C/svg%3E")}
+.i-touch{--g:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M20,8H18A5,5,0,0,0,8,8H6A7,7,0,0,1,20,8Z%22/%3E%3Cpath d=%22M25,15a2.94,2.94,0,0,0-1.47.4A3,3,0,0,0,21,14a2.94,2.94,0,0,0-1.47.4A3,3,0,0,0,16,13.18V8h0a3,3,0,0,0-6,0V19.1L7.77,17.58h0A2.93,2.93,0,0,0,6,17a3,3,0,0,0-2.12,5.13l8,7.3A6.16,6.16,0,0,0,16,31h5a7,7,0,0,0,7-7V18A3,3,0,0,0,25,15Zm1,9a5,5,0,0,1-5,5H16a4.17,4.17,0,0,1-2.76-1L5.29,20.7A1,1,0,0,1,5,20a1,1,0,0,1,1.6-.8L12,22.9V8a1,1,0,0,1,2,0h0V19h2V16a1,1,0,0,1,2,0v3h2V17a1,1,0,0,1,2,0v2h2V18a1,1,0,0,1,2,0Z%22/%3E%3C/svg%3E")}
+.i-el{--g:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M23,28a1,1,0,0,1-.71-.29l-6.13-6.14-3.33,5a1,1,0,0,1-1,.44,1,1,0,0,1-.81-.7l-6-20A1,1,0,0,1,6.29,5l20,6a1,1,0,0,1,.7.81,1,1,0,0,1-.44,1l-5,3.33,6.14,6.13a1,1,0,0,1,0,1.42l-4,4A1,1,0,0,1,23,28Zm0-2.41L25.59,23l-7.16-7.15,5.25-3.5L7.49,7.49l4.86,16.19,3.5-5.25Z%22/%3E%3C/svg%3E")}
+.i-html{--g:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M31 16 24 23 22.59 21.59 28.17 16 22.59 10.41 24 9 31 16z%22/%3E%3Cpath d=%22M1 16 8 9 9.41 10.41 3.83 16 9.41 21.59 8 23 1 16z%22/%3E%3Cpath d=%22M5.91 15H26.080000000000002V17H5.91z%22 transform=%22rotate%28-75 15.996 16%29%22/%3E%3C/svg%3E")}
+.i-styles{--g:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2210%22 cy=%2212%22 r=%222%22/%3E%3Ccircle cx=%2216%22 cy=%229%22 r=%222%22/%3E%3Ccircle cx=%2222%22 cy=%2212%22 r=%222%22/%3E%3Ccircle cx=%2223%22 cy=%2218%22 r=%222%22/%3E%3Ccircle cx=%2219%22 cy=%2223%22 r=%222%22/%3E%3Cpath d=%22M16.54,2A14,14,0,0,0,2,16a4.82,4.82,0,0,0,6.09,4.65l1.12-.31A3,3,0,0,1,13,23.24V27a3,3,0,0,0,3,3A14,14,0,0,0,30,15.46,14.05,14.05,0,0,0,16.54,2Zm8.11,22.31A11.93,11.93,0,0,1,16,28a1,1,0,0,1-1-1V23.24a5,5,0,0,0-5-5,5.07,5.07,0,0,0-1.33.18l-1.12.31A2.82,2.82,0,0,1,4,16,12,12,0,0,1,16.47,4,12.18,12.18,0,0,1,28,15.53,11.89,11.89,0,0,1,24.65,24.32Z%22/%3E%3C/svg%3E")}
+.i-crop{--g:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M25,20H23V9H12V7H23a2,2,0,0,1,2,2Z%22/%3E%3Cpath d=%22M9,23V2H7V7H2V9H7V23a2,2,0,0,0,2,2H23v5h2V25h5V23Z%22/%3E%3C/svg%3E")}
+.i-x{--g:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M17.4141 16 24 9.4141 22.5859 8 16 14.5859 9.4143 8 8 9.4141 14.5859 16 8 22.5859 9.4143 24 16 17.4141 22.5859 24 24 22.5859 17.4141 16z%22/%3E%3C/svg%3E")}
+.i-send{--g:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath d=%22M27.45,15.11l-22-11a1,1,0,0,0-1.08.12,1,1,0,0,0-.33,1L7,16,4,26.74A1,1,0,0,0,5,28a1,1,0,0,0,.45-.11l22-11a1,1,0,0,0,0-1.78Zm-20.9,10L8.76,17H18V15H8.76L6.55,6.89,24.76,16Z%22/%3E%3C/svg%3E")}
+@media (prefers-reduced-motion:reduce){.msg,.pop,.push,.rise{animation:none}}
 </style>
 </helmet>
 <div style="width:390px;height:844px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
@@ -39,9 +68,9 @@ body{margin:0;background:#161616}
 <header style="position:absolute;top:54px;left:0;right:0;height:48px;display:flex;align-items:center;gap:4px;padding:0 8px;box-sizing:border-box;border-bottom:1px solid #262626">
 <button class="btn" style="font-size:15px;color:#78a9ff" onClick="{{ noop }}">‹ Chats</button>
 <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center"><span style="font-size:14px;font-weight:500;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Check the posts admin</span><span style="font-size:11px;color:{{ stateColor }}">{{ stateWord }}</span></span>
-<span style="width:72px"></span>
+<span style="width:72px;display:flex;justify-content:flex-end;gap:4px"><sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span class="av" role="img" aria-label="Gleb" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></sc-if></span>
 </header>
-<div style="position:absolute;top:102px;left:0;right:0;bottom:100px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end">
+<div data-feed="1" style="position:absolute;top:102px;left:0;right:0;bottom:100px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end">
 <div style="padding:12px 16px;display:flex;flex-direction:column">
 <p class="msg" style="align-self:flex-end;max-width:290px;margin:20px 0 0;padding:10px 14px;background:#262626;border-radius:14px;font-size:15px;line-height:22px">Check that I can publish a post from the admin on the dev server.</p>
 <p class="msg" style="margin:16px 0 0;font-size:15px;line-height:24px">I'll open the admin in the browser and publish a test post.</p>
@@ -57,9 +86,15 @@ body{margin:0;background:#161616}
 <section class="msg" aria-label="The browser, live" style="margin-top:14px;border:1px solid #393939;border-radius:14px;overflow:hidden">
 <button onClick="{{ toApp }}" aria-label="Open the browser" style="all:unset;cursor:pointer;display:block;position:relative;width:356px;height:222px;background:#f4f4f4;overflow:hidden">
 <div style="transform:scale(.37);transform-origin:0 0;width:960px;height:600px;position:absolute;top:0;left:0;color:#161616">
+<sc-if value="{{ oldPage }}" hint-placeholder-val="{{ true }}">
 <div style="padding:40px 56px;font-size:16px"><p style="margin:0 0 20px;font-size:28px;font-weight:600">{{ pageHead }}</p>
 <sc-for list="{{ pageRows }}" as="r" hint-placeholder-count="3"><div style="height:44px;border-bottom:1px solid #e0e0e0;display:flex;align-items:center;justify-content:space-between"><span>{{ r.title }}</span><span style="color:#6f6f6f">{{ r.state }}</span></div></sc-for></div>
 <sc-if value="{{ hlOn }}" hint-placeholder-val="{{ false }}"><div class="hl" style="{{ hlStyle }}"></div></sc-if>
+</sc-if>
+<sc-if value="{{ newPage }}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{ pageEls }}" as="e"><span style="{{ e.style }}">{{ e.text }}</span></sc-for>
+<sc-for list="{{ ovThumb }}" as="o"><span class="{{ o.cls }}" data-ov="{{ o.k }}" style="{{ o.style }}">{{ o.text }}</span></sc-for>
+</sc-if>
 </div>
 </button>
 <div style="padding:12px 14px;display:flex;flex-direction:column;gap:4px">
@@ -73,6 +108,21 @@ body{margin:0;background:#161616}
 <sc-if value="{{ finished }}" hint-placeholder-val="{{ false }}">
 <p class="msg" style="margin:16px 0 0;font-size:15px;line-height:24px">Publishing works: the test post shows as Published and POST /api/posts answered 201. One console warning in PostList.</p>
 </sc-if>
+<sc-for list="{{ pinMsgs }}" as="m" hint-placeholder-count="1">
+<div class="msg" style="{{ m.wrapStyle }}">
+<sc-if value="{{ m.theirs }}" hint-placeholder-val="{{ false }}"><span style="display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:{{ m.ink }}"><span class="av" style="background:{{ m.ink }}">{{ m.initial }}</span>{{ m.name }}</span></sc-if>
+<div style="{{ m.bubbleStyle }}">
+<button class="card" onClick="{{ m.show }}" aria-label="{{ m.cardLabel }}">
+<span class="crop" aria-hidden="true"><span style="{{ m.cropStyle }}"><sc-for list="{{ pageEls }}" as="e"><span style="{{ e.style }}">{{ e.text }}</span></sc-for><sc-for list="{{ m.cropOv }}" as="o"><span class="{{ o.cls }}" style="{{ o.style }}">{{ o.text }}</span></sc-for></span></span>
+<span style="display:flex;flex-direction:column;gap:2px;min-width:0"><span class="mono" style="color:#f4f4f4">{{ m.sel }}</span><span style="font-size:12px;line-height:16px;color:#c6c6c6">{{ m.where }}</span><span style="font-size:12px;line-height:16px;color:#a8a8a8">{{ m.parts }}</span></span>
+</button>
+<sc-if value="{{ m.hasWords }}" hint-placeholder-val="{{ true }}"><span>{{ m.words }}</span></sc-if>
+</div>
+</div>
+<sc-if value="{{ m.reading }}" hint-placeholder-val="{{ false }}"><p class="msg" style="margin:12px 0 0;font-size:14px;color:#c6c6c6">Checker is reading pin {{ m.n }}…</p></sc-if>
+<sc-if value="{{ m.answered }}" hint-placeholder-val="{{ true }}"><p class="msg" style="margin:12px 0 0;font-size:15px;line-height:24px">{{ m.answer }}</p></sc-if>
+<p class="msg" style="margin:4px 0 0;display:flex;align-items:center;gap:8px;font-size:13px;line-height:20px;color:#a8a8a8"><span class="mk" style="background:{{ m.markInk }}">{{ m.n }}</span><span style="flex:1">{{ m.pinLine }}</span><sc-if value="{{ m.open }}" hint-placeholder-val="{{ true }}"><button class="lnk" onClick="{{ m.show }}">Show</button><button class="lnk" onClick="{{ m.resolve }}">Resolve</button></sc-if></p>
+</sc-for>
 </div>
 </div>
 <div style="position:absolute;left:16px;right:16px;bottom:40px"><input aria-label="Message" placeholder="Tell Checker something…" style="width:100%;height:48px;box-sizing:border-box;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:15px"></div>
@@ -83,27 +133,56 @@ body{margin:0;background:#161616}
 <header style="height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid #262626">
 <button class="btn" style="font-size:15px;color:#78a9ff" onClick="{{ toThread }}">‹ Chat</button>
 <span style="flex:1;text-align:center;font-size:14px;font-weight:500">Playwright</span>
-<span style="width:72px"></span>
+<span style="width:72px;display:flex;justify-content:flex-end;gap:4px"><sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span class="av" role="img" aria-label="Gleb" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></sc-if></span>
 </header>
 <div style="height:52px;flex:none;display:flex;align-items:center;gap:2px;padding:0 4px">
 <button class="nav" aria-label="Back" onClick="{{ touch }}">‹</button><button class="nav" aria-label="Reload" onClick="{{ touch }}">⟳</button>
-<div style="flex:1;min-width:0;height:36px;display:flex;align-items:center;gap:6px;padding:0 10px;background:#262626;border-radius:8px"><span style="font-size:11px">🔒</span><span class="mono" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ url }}</span></div>
+<div style="flex:1;min-width:0;height:36px;display:flex;align-items:center;gap:6px;padding:0 10px;background:#262626;border-radius:8px"><span class="mono" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ url }}</span></div>
+<button class="nav" aria-label="Point at something" aria-pressed="{{ pickOn }}" onClick="{{ togglePick }}"><span class="ic big i-touch" aria-hidden="true"></span></button>
 </div>
+<sc-if value="{{ hintOn }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="height:44px;flex:none;margin:0 12px 8px;display:flex;align-items:center;gap:8px;padding:0 0 0 12px;border-radius:22px;background:#262626;font-size:13px;color:#c6c6c6"><span class="ic i-touch" aria-hidden="true" style="color:#f4f4f4"></span><span style="flex:1;min-width:0">Press and hold to pick · drag for a region</span><button class="gh" onClick="{{ togglePick }}" style="padding:0 16px">Done</button></div>
+</sc-if>
+<sc-if value="{{ chipOn }}" hint-placeholder-val="{{ true }}">
 <div style="height:36px;flex:none;margin:0 12px 8px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:18px;background:{{ chipBg }};font-size:13px;color:{{ chipColor }}"><span style="width:8px;height:8px;border-radius:50%;background:{{ chipDot }}"></span><span style="flex:1">{{ chip }}</span><sc-if value="{{ youDrive }}" hint-placeholder-val="{{ false }}"><button class="gh" onClick="{{ handBack }}" style="height:36px;color:#fddc69">Hand back</button></sc-if></div>
-<div onClick="{{ touch }}" style="flex:none;position:relative;margin:0 12px;height:228px;background:#f4f4f4;color:#161616;overflow:hidden;border-radius:4px">
+</sc-if>
+<div data-page="phone" onClick="{{ touch }}" onPointerDown="{{ pageDown }}" style="flex:none;position:relative;margin:0 12px;height:228px;background:#f4f4f4;color:#161616;overflow:hidden;border-radius:4px;touch-action:{{ touchAction }};user-select:none">
 <div style="transform:scale(.381);transform-origin:0 0;width:960px;height:600px;position:absolute;top:0;left:0">
+<sc-if value="{{ oldPage }}" hint-placeholder-val="{{ true }}">
 <div style="padding:40px 56px;font-size:16px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px"><p style="margin:0;font-size:28px;font-weight:600">{{ pageHead }}</p><span style="background:#0f62fe;color:#fff;padding:10px 16px">{{ pageAction }}</span></div>
 <sc-for list="{{ pageRows }}" as="r" hint-placeholder-count="3"><div style="height:44px;border-bottom:1px solid #e0e0e0;display:flex;align-items:center;justify-content:space-between"><span>{{ r.title }}</span><span style="color:{{ r.color }}">{{ r.state }}</span></div></sc-for></div>
 <sc-if value="{{ hlOn }}" hint-placeholder-val="{{ false }}"><div class="hl" style="{{ hlStyle }}"></div></sc-if>
+</sc-if>
+<sc-if value="{{ newPage }}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{ pageEls }}" as="e"><span style="{{ e.style }}">{{ e.text }}</span></sc-for>
+<sc-for list="{{ ovApp }}" as="o"><span class="{{ o.cls }}" data-ov="{{ o.k }}" style="{{ o.style }}">{{ o.text }}</span></sc-for>
+</sc-if>
 </div>
-<span style="position:absolute;right:6px;bottom:4px;font-size:11px;color:#525252;background:rgba(255,255,255,.85);padding:1px 6px;border-radius:4px">Fit · pinch to zoom</span>
+<sc-if value="{{ loupeOn }}" hint-placeholder-val="{{ false }}">
+<div class="pop" data-ov="loupe" aria-hidden="true" style="{{ loupeStyle }}"><div style="{{ loupeInner }}"><sc-for list="{{ pageEls }}" as="e"><span style="{{ e.style }}">{{ e.text }}</span></sc-for><sc-for list="{{ loupeOv }}" as="o"><span class="{{ o.cls }}" style="{{ o.style }}">{{ o.text }}</span></sc-for></div></div>
+</sc-if>
+<sc-if value="{{ fitOn }}" hint-placeholder-val="{{ true }}"><span style="position:absolute;right:6px;bottom:4px;font-size:11px;color:#525252;background:rgba(255,255,255,.85);padding:1px 6px;border-radius:4px">Fit · pinch to zoom</span></sc-if>
 </div>
-<div style="flex:1;min-height:0;margin-top:12px;background:#262626;border-radius:20px 20px 0 0;display:flex;flex-direction:column">
+<div style="flex:1;min-height:0;margin-top:12px;background:#262626;border-radius:20px 20px 0 0;display:flex;flex-direction:column;visibility:{{ sheetVis }}">
 <div style="width:36px;height:5px;border-radius:3px;background:#525252;margin:8px auto"></div>
 <div role="tablist" style="display:flex;gap:4px;margin:0 12px;padding:3px;background:#161616;border-radius:10px">
 <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4"><button class="{{ t.cls }}" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for>
 </div>
 <div style="flex:1;overflow:hidden;padding:8px 16px">
+<sc-if value="{{ tabPins }}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{ pinRows }}" as="p" hint-placeholder-count="2">
+<div style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid #393939">
+<span class="mk" style="background:{{ p.ink }};margin-top:2px">{{ p.n }}</span>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+<span style="font-size:12px;line-height:16px;color:{{ p.ink }}">{{ p.name }} · <span class="mono" style="color:#c6c6c6">{{ p.sel }}</span></span>
+<span style="font-size:14px;line-height:20px">{{ p.words }}</span>
+<span style="font-size:12px;line-height:16px;color:#a8a8a8">{{ p.status }}</span>
+</span>
+<button class="gh" onClick="{{ p.resolve }}" style="font-size:14px">Resolve</button>
+</div>
+</sc-for>
+<sc-if value="{{ noOpenPins }}" hint-placeholder-val="{{ false }}"><p style="margin:8px 0 0;font-size:14px;color:#a8a8a8">No open pins. Tap the hand above to point at something.</p></sc-if>
+</sc-if>
 <sc-if value="{{ tabSteps }}" hint-placeholder-val="{{ true }}">
 <sc-for list="{{ allSteps }}" as="d" hint-placeholder-count="5"><p style="margin:0;padding:6px 0;display:flex;gap:10px;font-size:14px;line-height:20px;color:{{ d.textColor }}"><span style="color:{{ d.color }};width:12px">{{ d.glyph }}</span>{{ d.text }}</p></sc-for>
 </sc-if>
@@ -120,6 +199,23 @@ body{margin:0;background:#161616}
 </sc-if>
 </div>
 </div>
+<sc-if value="{{ pinned }}" hint-placeholder-val="{{ false }}">
+<section class="rise" data-sheet="1" role="dialog" aria-label="{{ composerLabel }}" style="position:absolute;left:0;right:0;bottom:0;z-index:25;box-sizing:border-box;padding:0 16px 34px;background:#262626;border-radius:20px 20px 0 0;box-shadow:0 -8px 24px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:8px">
+<div style="width:36px;height:5px;border-radius:3px;background:#525252;margin:8px auto 0"></div>
+<div style="display:flex;align-items:center;gap:8px;min-height:44px"><span class="mk" style="background:{{ meInk }}">{{ nextN }}</span><span style="flex:1;min-width:0;font-size:15px;line-height:22px">{{ pickName }}</span><button class="nav" aria-label="Cancel" onClick="{{ cancelPin }}"><span class="ic i-x" aria-hidden="true"></span></button></div>
+<sc-if value="{{ hasCrumbs }}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Pick the element around it or inside it" style="display:flex;align-items:center;gap:2px;margin:0 -8px;overflow:hidden">
+<sc-for list="{{ crumbs }}" as="c" hint-placeholder-count="3"><sc-if value="{{ c.sep }}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="color:#6f6f6f;font-size:12px">›</span></sc-if><button class="crumb" aria-current="{{ c.on }}" onClick="{{ c.go }}">{{ c.label }}</button></sc-for>
+</nav>
+</sc-if>
+<div role="group" aria-label="Sent with your words" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+<sc-for list="{{ chips }}" as="c" hint-placeholder-count="4"><span class="chip"><span class="ic {{ c.icon }}" aria-hidden="true"></span><span class="{{ c.cls }}">{{ c.label }}</span><button aria-label="{{ c.removeLabel }}" onClick="{{ c.remove }}"><span class="ic i-x" aria-hidden="true"></span></button></span></sc-for>
+</div>
+<sc-if value="{{ noChips }}" hint-placeholder-val="{{ false }}"><p style="margin:0;font-size:13px;color:#a8a8a8">Only your words go, with no element</p></sc-if>
+<textarea class="field" data-composer="1" rows="2" aria-label="What should change here?" placeholder="What should change here?" onInput="{{ typeDraft }}">{{ draft }}</textarea>
+<div style="display:flex;gap:8px;margin-top:4px"><button class="sec" onClick="{{ cancelPin }}" style="flex:1">Cancel</button><button class="pri" onClick="{{ send }}" style="flex:1">Send</button></div>
+</section>
+</sc-if>
 </section>
 </sc-if>
 
@@ -128,19 +224,127 @@ body{margin:0;background:#161616}
 </sc-if>
 <div aria-hidden="true" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#f4f4f4;z-index:30"></div>
 </div>
+<nav class="try" aria-label="Board states" style="width:390px;box-sizing:border-box">
+<span>I phone · draft · Try</span>
+<sc-for list="{{ tries }}" as="t" hint-placeholder-count="7"><button aria-pressed="{{ t.on }}" onClick="{{ t.go }}">{{ t.label }}</button></sc-for>
+<span style="color:#a8a8a8">Or ?s=pick, band, picked, sent, two; add &amp;view=app or &amp;view=thread.</span>
+</nav>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const INK = { gleb: '#be95ff', anna: '#3ddbd9' };
+const WHO = { gleb: 'Gleb', anna: 'Asya' };
+const K = 0.381;
+const T = {
+  form: { r: [56, 40, 848, 376], tag: 'form "New post"', sel: 'form.post-editor', crumb: 'form', path: ['form'] },
+  header: { r: [56, 40, 848, 44], tag: 'header', sel: 'header.editor-bar', crumb: 'header', path: ['form', 'header'] },
+  heading: { r: [56, 40, 200, 44], tag: 'heading "New post"', sel: 'h1', crumb: 'h1', path: ['form', 'header', 'heading'] },
+  save: { r: [672, 40, 120, 44], tag: 'button "Save draft"', sel: 'button.save-draft', crumb: 'button.save-draft', path: ['form', 'header', 'save'] },
+  publish: { r: [808, 40, 96, 44], tag: 'button "Publish"', sel: 'button.publish', crumb: 'button.publish', path: ['form', 'header', 'publish'] },
+  title: { r: [56, 132, 848, 40], tag: 'textbox "Title"', sel: 'input#title', crumb: 'input#title', path: ['form', 'title'] },
+  body: { r: [56, 216, 848, 200], tag: 'textbox "Body"', sel: 'textarea#body', crumb: 'textarea#body', path: ['form', 'body'] }
+};
+const LEAVES = ['heading', 'save', 'publish', 'title', 'body'];
+const ABS = 'position:absolute;box-sizing:border-box;';
+const PAGE = [
+  [ABS + 'left:56px;top:40px;height:44px;line-height:44px;font-size:28px;font-weight:600', 'New post'],
+  [ABS + 'left:672px;top:40px;width:120px;height:44px;border:1px solid #8d8d8d;display:flex;align-items:center;justify-content:center;font-size:16px', 'Save draft'],
+  [ABS + 'left:808px;top:40px;width:96px;height:44px;background:#0f62fe;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px', 'Publish'],
+  [ABS + 'left:56px;top:112px;font-size:12px;line-height:16px;color:#525252', 'Title'],
+  [ABS + 'left:56px;top:132px;width:848px;height:40px;background:#fff;border-bottom:1px solid #8d8d8d;padding:0 12px;display:flex;align-items:center;font-size:16px;color:#6f6f6f', 'Untitled'],
+  [ABS + 'left:56px;top:196px;font-size:12px;line-height:16px;color:#525252', 'Body'],
+  [ABS + 'left:56px;top:216px;width:848px;height:200px;background:#fff;border-bottom:1px solid #8d8d8d;padding:12px;font-size:16px;color:#6f6f6f', 'Write the post…'],
+  [ABS + 'left:56px;top:436px;font-size:14px;line-height:20px;color:#525252', 'Publish makes the post public at /blog.']
+].map(([style, text]) => ({ style: style.includes('color:') ? style : style + ';color:#161616', text }));
+const ALL = ['el', 'html', 'styles', 'crop'];
+const ANSWER = {
+  publish: 'Pin 1 is button.publish on /admin/posts/new. Nothing disables it, so an empty Title still posts and the server answers 422. It\'s rendered in components/post-editor.tsx:42; the change is disabled={!title} there.',
+  title: 'Asya, pin 2 is input#title. Its maxlength is 120 and nothing on the page says so. Helper text under it, "Up to 120 characters", would.'
+};
+const P1 = { n: 1, who: 'gleb', target: { id: 'publish' }, words: 'This shouldn\'t be clickable while the title is empty.', parts: ALL, status: 'answered' };
+const P2 = { n: 2, who: 'anna', target: { id: 'title' }, words: 'Say how long a title can be.', parts: ALL, status: 'answered' };
+const BASE = { view: 'app', phase: 'done', step: 5, driver: 'agent', touched: '', page: 'new', pick: 'off', press: null, band: null, target: null, chips: ALL, draft: '', pins: [], room: false, other: null, tab: 'steps', preset: '' };
+const PRESETS = {
+  pick: { pick: 'on', press: { id: 'publish', at: [856, 62] } },
+  band: { pick: 'on', band: [640, 24, 280, 76] },
+  picked: { pick: 'pinned', target: { id: 'publish' } },
+  sent: { view: 'thread', pins: [P1] },
+  two: { room: true, pins: [P1, P2], other: { who: 'gleb', hover: 'save', at: [690, 56] }, tab: 'pins' }
+};
+const rectOf = (t) => t.id ? T[t.id].r : t.region;
+const selOf = (t) => t.id ? T[t.id].sel : 'region ' + t.region[2] + ' × ' + t.region[3];
+const nameOf = (t) => t.id ? T[t.id].tag : 'Region · ' + t.count + (t.count === 1 ? ' element' : ' elements');
+const hit = (x, y) => Object.keys(T).filter((k) => { const r = T[k].r; return x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3]; }).sort((a, b) => T[a].r[2] * T[a].r[3] - T[b].r[2] * T[b].r[3])[0] || null;
+const inside = (b) => LEAVES.filter((k) => { const r = T[k].r; return r[0] < b[0] + b[2] && r[1] < b[1] + b[3] && r[0] + r[2] > b[0] && r[1] + r[3] > b[1]; }).length;
+const ov = (k) => {
+  const out = [], px = (v) => (v / k).toFixed(2) + 'px';
+  const box = (r, ink, line) => out.push({ k: 'box', cls: '', text: '', style: `position:absolute;pointer-events:none;left:${r[0] - 2 / k}px;top:${r[1] - 2 / k}px;width:${r[2]}px;height:${r[3]}px;border:${px(2)} ${line} ${ink};background:${ink}26;border-radius:${px(2)}` });
+  const tag = (r, ink, text) => {
+    const above = r[1] >= 28 / k, right = r[0] + 180 / k > 960;
+    out.push({ k: 'tag', cls: 'mono', text, style: `position:absolute;pointer-events:none;${above ? 'top:' + (r[1] - 26 / k) : 'top:' + (r[1] + r[3] + 6 / k)}px;${right ? 'right:' + (960 - r[0] - r[2] - 2 / k) : 'left:' + (r[0] - 2 / k)}px;height:${px(20)};line-height:${px(20)};padding:0 ${px(6)};border-radius:${px(4)};background:${ink};color:#161616;font-size:${px(12)};white-space:nowrap` });
+  };
+  const mark = (r, ink, n) => out.push({ k: 'mark', cls: '', text: String(n), style: `position:absolute;pointer-events:none;left:${Math.min(r[0] + r[2] - 10 / k, 960 - 22 / k)}px;top:${Math.max(r[1] - 10 / k, 2 / k)}px;width:${px(20)};height:${px(20)};border-radius:50%;background:${ink};color:#161616;font:600 ${px(12)}/${px(20)} 'IBM Plex Sans',sans-serif;text-align:center;box-shadow:0 0 0 ${px(2)} #161616` });
+  const pointer = (at, ink, name) => {
+    out.push({ k: 'pointer', cls: 'ic i-el', text: '', style: `position:absolute;pointer-events:none;left:${at[0]}px;top:${at[1]}px;width:${px(20)};height:${px(20)};color:${ink};filter:drop-shadow(0 0 ${px(1)} #161616)` });
+    out.push({ k: 'name', cls: '', text: name, style: `position:absolute;pointer-events:none;left:${at[0] + 16 / k}px;top:${at[1] + 18 / k}px;height:${px(20)};line-height:${px(20)};padding:0 ${px(8)};border-radius:${px(10)};background:${ink};color:#161616;font-size:${px(12)};white-space:nowrap` });
+  };
+  const ring = (at, ink) => out.push({ k: 'ring', cls: '', text: '', style: `position:absolute;pointer-events:none;left:${at[0] - 22 / k}px;top:${at[1] - 22 / k}px;width:${px(40)};height:${px(40)};box-sizing:border-box;border-radius:50%;border:${px(2)} solid ${ink};background:${ink}33` });
+  return { box, tag, mark, pointer, ring, out };
+};
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tick: 0, view: 'thread', phase: 'asking', step: 0, t0: 0, driver: 'agent', touched: '', tab: 'steps', signed: ['127.0.0.1:3000', 'github.com'], toast: '', toastAt: 0 }; }
+  constructor(props) {
+    super(props);
+    const q = new URLSearchParams(location.search), s = q.get('s');
+    this.state = Object.assign({ tick: 0, view: 'thread', phase: 'asking', step: 0, t0: 0, driver: 'agent', touched: '', tab: 'steps', signed: ['127.0.0.1:3000', 'github.com'], toast: '', toastAt: 0, page: null, pick: 'off', press: null, band: null, target: null, chips: ALL, draft: '', pins: [], room: false, other: null, preset: '' },
+      PRESETS[s] ? Object.assign({}, BASE, PRESETS[s], { preset: s }, (q.get('view') === 'app' || q.get('view') === 'thread') && q.get('view') !== (PRESETS[s].view || 'app') ? { view: q.get('view'), preset: s + q.get('view'), tab: q.get('view') === 'app' ? 'pins' : 'steps' } : {}) : {});
+    document.addEventListener('pointermove', (e) => this.move(e));
+    document.addEventListener('pointerup', () => this.up());
+    setTimeout(() => this.componentDidMount(), 0);
+  }
   componentDidMount() {
+    if (this.timer) return;
     this.timer = setInterval(() => {
       const s = this.state, t = s.tick + 1, n = { tick: t };
-      if (s.phase === 'working' && s.driver === 'agent' && t - s.t0 >= 2) Object.assign(n, s.step >= 5 ? { phase: 'done' } : { step: s.step + 1, t0: t });
+      const busy = s.phase === 'working' && s.driver === 'agent' && t - s.t0 >= 2;
+      if (busy) Object.assign(n, s.step >= 5 ? { phase: 'done' } : { step: s.step + 1, t0: t });
       if (s.toast && t - s.toastAt >= 2) n.toast = '';
-      this.setState(n);
+      if (busy || 'toast' in n || s.phase === 'working') this.setState(n); else s.tick = t;
     }, 1200);
   }
   componentWillUnmount() { clearInterval(this.timer); }
+  local(e) {
+    const box = document.querySelector('[data-page]');
+    if (!box) return null;
+    const b = box.getBoundingClientRect();
+    return [(e.clientX - b.left) / K, (e.clientY - b.top) / K];
+  }
+  move(e) {
+    const s = this.state;
+    if (!this.down || s.pick !== 'on') return;
+    const p = this.local(e);
+    if (!p) return;
+    const x = Math.max(0, Math.min(this.down[0], p[0])), y = Math.max(0, Math.min(this.down[1], p[1]));
+    const w = Math.min(960, Math.max(this.down[0], p[0])) - x, h = Math.min(600, Math.max(this.down[1], p[1])) - y;
+    if (w > 20 || h > 20) this.setState({ band: [Math.round(x), Math.round(y), Math.round(w), Math.round(h)], press: null });
+  }
+  up() {
+    if (!this.down) return;
+    this.down = null;
+    clearTimeout(this.hold);
+    const s = this.state, b = s.band;
+    if (b && b[2] > 30 && b[3] > 30) this.setState({ pick: 'pinned', target: { region: b, count: inside(b) }, band: null, press: null, chips: ALL, draft: '' });
+    else if (s.press) this.setState({ pick: 'pinned', target: { id: s.press.id }, band: null, press: null, chips: ALL, draft: '' });
+    else this.setState({ band: null });
+  }
+  togglePick() {
+    const s = this.state;
+    this.setState(s.pick === 'off' ? { pick: 'on', page: s.page || 'new', press: null, band: null } : { pick: 'off', press: null, band: null, target: null, draft: '' });
+  }
+  send() {
+    const s = this.state, n = s.pins.reduce((m, p) => Math.max(m, p.n), 0) + 1, me = s.room ? 'anna' : 'gleb';
+    const pin = { n, who: me, target: s.target, words: (s.draft || '').trim(), parts: s.chips.slice(), status: 'reading' };
+    this.setState({ pins: s.pins.concat([pin]), pick: 'off', target: null, draft: '', tab: 'pins' });
+    setTimeout(() => this.setState({ pins: this.state.pins.map((p) => p.n === n ? Object.assign({}, p, { status: 'answered' }) : p) }), 1600);
+  }
   renderVals() {
     const s = this.state, set = (o) => this.setState(o), tick = s.tick;
     const steps = [
@@ -156,29 +360,108 @@ class Component extends DCLogic {
     const glyph = (i) => i < at || s.phase === 'done' ? ['✓', '#42be65', '#c6c6c6'] : i === at ? (youDrive ? ['‖', '#f1c21b', '#f4f4f4'] : ['◐', '#78a9ff', '#f4f4f4']) : ['○', '#6f6f6f', '#6f6f6f'];
     const all = steps.map((st, i) => ({ text: st[0], glyph: glyph(i)[0], color: glyph(i)[1], textColor: glyph(i)[2] }));
     if (s.touched) all.splice(at, 0, { text: 'You: ' + s.touched, glyph: '●', color: '#f1c21b', textColor: '#f4f4f4' });
+    const newPage = s.page === 'new', picking = s.pick !== 'off', me = s.room ? 'anna' : 'gleb';
+    const open = s.pins.filter((p) => p.status !== 'resolved');
+    const nextN = s.pins.reduce((m, p) => Math.max(m, p.n), 0) + 1;
+    const resolve = (n) => () => set({ pins: s.pins.map((p) => p.n === n ? Object.assign({}, p, { status: 'resolved' }) : p) });
+    const show = () => set({ view: 'app', pick: 'off', tab: 'pins' });
+    const paint = (k, others) => {
+      const o = ov(k);
+      open.forEach((p) => o.mark(rectOf(p.target), INK[p.who], p.n));
+      if (s.other && others) { o.box(T[s.other.hover].r, INK[s.other.who], 'solid'); o.pointer(s.other.at, INK[s.other.who], WHO[s.other.who]); }
+      if (s.pick === 'on' && s.press && others) { o.box(T[s.press.id].r, INK[me], 'solid'); o.ring(s.press.at, INK[me]); }
+      if (s.pick === 'on' && s.band) { const n = inside(s.band); o.box(s.band, INK[me], 'dashed'); o.tag(s.band, INK[me], 'Region · ' + n + (n === 1 ? ' element' : ' elements')); }
+      if (s.pick === 'pinned' && s.target) { const r = rectOf(s.target); o.box(r, INK[me], s.target.id ? 'solid' : 'dashed'); o.mark(r, INK[me], nextN); }
+      return o.out;
+    };
+    const pr = s.press ? T[s.press.id].r : null;
+    const lw = 200, lh = 96;
+    const lx0 = pr ? pr[0] + pr[2] / 2 - lw / 2 : 0, ly0 = pr ? Math.max(0, pr[1] + pr[3] / 2 - lh / 2 - 4) : 0;
+    const lLeft = pr ? Math.max(4, Math.min(366 - lw - 8, (pr[0] + pr[2] / 2) * K - lw / 2)) : 0;
+    const lTop = pr ? Math.min(228 - lh - 8, (pr[1] + pr[3]) * K + 16) : 0;
+    const loupeOv = (() => { if (!pr) return []; const o = ov(1); o.box(pr, INK[me], 'solid'); o.tag(pr, INK[me], T[s.press.id].tag); return o.out; })();
+    const partsWord = (parts) => parts.filter((p) => p !== 'el').map((p) => ({ html: 'HTML', styles: 'styles', crop: 'crop' })[p]).join(' · ') || 'the element only';
+    const cropFor = (r) => {
+      const w = 160, h = 93.3, x0 = Math.max(0, Math.min(960 - w, r[2] > w - 24 ? r[0] - 12 : r[0] + r[2] / 2 - w / 2)), y0 = Math.max(0, Math.min(600 - h, r[1] + r[3] / 2 - h / 2));
+      return 'position:absolute;left:0;top:0;width:960px;height:600px;transform-origin:0 0;transform:scale(.6) translate(' + (-x0) + 'px,' + (-y0) + 'px)';
+    };
+    const pinMsgs = s.pins.map((p) => {
+      const mine = p.who === me, r = rectOf(p.target), o = ov(0.6);
+      if (p.status !== 'resolved') o.mark(r, INK[p.who], p.n);
+      return {
+        n: p.n, theirs: !mine, ink: INK[p.who], initial: WHO[p.who][0], name: WHO[p.who],
+        wrapStyle: 'margin:16px 0 0;max-width:310px;display:flex;flex-direction:column;gap:4px;' + (mine ? 'align-self:flex-end;align-items:flex-end' : 'align-self:flex-start;align-items:flex-start'),
+        bubbleStyle: 'padding:8px;background:#262626;border-radius:14px;font-size:15px;line-height:22px;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;width:100%' + (mine ? '' : ';box-shadow:inset 2px 0 ' + INK[p.who]),
+        cardLabel: 'Pin ' + p.n + ', ' + selOf(p.target) + ': show it in the browser',
+        cropStyle: cropFor(r), cropOv: o.out,
+        sel: p.parts.includes('el') ? selOf(p.target) : 'An area of the page',
+        where: '/admin/posts/new · pin ' + p.n, parts: partsWord(p.parts),
+        hasWords: !!p.words, words: p.words,
+        reading: p.status === 'reading', answered: p.status !== 'reading',
+        answer: p.target.id && ANSWER[p.target.id] && (p.target.id !== 'title' || p.who === 'anna') ? ANSWER[p.target.id] : (p.who === 'anna' ? 'Asya, pin ' : 'Pin ') + p.n + ' is ' + selOf(p.target) + ' on /admin/posts/new. I have ' + (p.parts.length > 1 ? 'its ' + partsWord(p.parts) : 'only its selector') + ', and I\'m reading it against your words.',
+        open: p.status !== 'resolved', markInk: p.status === 'resolved' ? '#6f6f6f' : INK[p.who],
+        pinLine: p.status === 'resolved' ? 'Pin ' + p.n + ' is resolved.' : 'Pin ' + p.n + ' stays until resolved.',
+        show, resolve: resolve(p.n)
+      };
+    });
+    const chips = s.chips.map((c) => {
+      const label = c === 'el' ? (s.target && s.target.id ? T[s.target.id].sel : s.target ? 'Region' : '') : ({ html: 'HTML', styles: 'Styles', crop: 'Crop' })[c];
+      return { icon: 'i-' + c, label, cls: c === 'el' ? 'mono' : '', removeLabel: 'Don\'t send ' + (c === 'el' ? 'the element' : c === 'html' ? 'its HTML' : c === 'styles' ? 'its styles' : 'the crop'), remove: () => set({ chips: s.chips.filter((x) => x !== c) }) };
+    });
+    const path = s.target && s.target.id ? T[s.target.id].path : [];
+    const crumbs = path.map((id, i) => ({ sep: i > 0, label: T[id].crumb, on: id === s.target.id, go: () => set({ target: { id } }) }));
+    const tabs = (open.length || s.tab === 'pins' ? [['pins', 'Pins · ' + open.length]] : []).concat([['steps', 'Steps'], ['console', 'Console'], ['network', 'Network'], ['sites', 'Sites']]);
+    const go = (k, v) => () => {
+      const view = v || (PRESETS[k] && PRESETS[k].view) || 'app';
+      history.replaceState(null, '', k ? '?s=' + k + (v ? '&view=' + v : '') : location.pathname);
+      set(k ? Object.assign({}, BASE, PRESETS[k], { preset: v ? k + v : k, view, toast: '' }, v === 'app' ? { tab: 'pins' } : {}) : { view: 'thread', phase: 'asking', step: 0, driver: 'agent', touched: '', page: null, pick: 'off', press: null, band: null, target: null, pins: [], room: false, other: null, tab: 'steps', preset: '' });
+    };
     return {
       inThread: s.view === 'thread', inApp: s.view === 'app',
-      toApp: () => set({ view: 'app' }), toThread: () => set({ view: 'thread' }), noop: () => {},
+      toApp: () => set({ view: 'app' }), toThread: () => set({ view: 'thread', pick: 'off', press: null, band: null, target: null }), noop: () => {},
       island: s.phase === 'working' ? (youDrive ? 'You are driving' : 'Checker · browser') : 'Nothing running', liveDot: youDrive ? '#f1c21b' : s.phase === 'working' ? '#78a9ff' : '#6f6f6f',
-      story: () => set({ view: 'thread', phase: 'asking', step: 0, driver: 'agent', touched: '' }),
+      story: go(''),
       stateWord: s.phase === 'asking' ? '▲ needs you' : s.phase === 'done' ? '✓ done' : youDrive ? '‖ you are driving' : '◐ working', stateColor: s.phase === 'asking' ? '#ff7eb6' : youDrive ? '#f1c21b' : s.phase === 'done' ? '#c6c6c6' : '#78a9ff',
       asking: s.phase === 'asking', allowed: s.phase === 'working' || s.phase === 'done', finished: s.phase === 'done',
       allow: () => set({ phase: 'working', t0: tick }), deny: () => set({ phase: 'denied', toast: 'Denied. Checker answers without the browser.', toastAt: tick }),
-      url: (at === 1 || at === 2) ? '127.0.0.1:3000/admin/posts/new' : '127.0.0.1:3000/admin/posts',
+      url: newPage || at === 1 || at === 2 ? '127.0.0.1:3000/admin/posts/new' : '127.0.0.1:3000/admin/posts',
       pageHead: cur[2], pageAction: cur[3], pageRows: rows, hlOn: !!cur[1] && s.phase === 'working' && !youDrive, hlStyle: cur[1] || '',
-      stepNow: youDrive ? 'Paused before: ' + cur[0].toLowerCase() : s.phase === 'done' ? 'Done' : cur[0], youDrive,
+      stepNow: newPage && s.phase === 'done' ? 'New post is open' + (open.length ? ' · ' + open.length + (open.length === 1 ? ' pin' : ' pins') : '') : youDrive ? 'Paused before: ' + cur[0].toLowerCase() : s.phase === 'done' ? 'Done' : cur[0], youDrive,
       driverWord: youDrive ? 'You are driving · Checker waits' : s.phase === 'done' ? 'Checker is done' : 'Checker is driving · 12 fps', driverColor: youDrive ? '#f1c21b' : '#a8a8a8',
       chip: youDrive ? 'You are driving · Checker waits' : s.phase === 'working' ? 'Checker is driving · touch the page to take it' : 'Nobody is driving',
       chipBg: youDrive ? '#3d3300' : '#262626', chipColor: youDrive ? '#fddc69' : '#c6c6c6', chipDot: youDrive ? '#f1c21b' : s.phase === 'working' ? '#78a9ff' : '#6f6f6f',
-      touch: () => { if (s.phase === 'working' && !youDrive) set({ driver: 'you', touched: 'tapped the page' }); },
+      touch: () => { if (picking) return; if (s.phase === 'working' && !youDrive) set({ driver: 'you', touched: 'tapped the page' }); },
       handBack: () => set({ driver: 'agent', t0: tick, touched: '', toast: 'Checker hears: “You tapped the page at the Posts heading.”', toastAt: tick }),
       stop: () => set({ phase: 'done', toast: 'Stopped. The page stays as it is.', toastAt: tick }),
-      tabs: [['steps', 'Steps'], ['console', 'Console'], ['network', 'Network'], ['sites', 'Sites']].map(([k, label]) => ({ label, on: s.tab === k, cls: s.tab === k ? 'seg on' : 'seg', pick: () => set({ tab: k }) })),
-      tabSteps: s.tab === 'steps', tabConsole: s.tab === 'console', tabNetwork: s.tab === 'network', tabSites: s.tab === 'sites',
+      tabs: tabs.map(([k, label]) => ({ label, on: s.tab === k, cls: s.tab === k ? 'seg on' : 'seg', pick: () => set({ tab: k }) })),
+      tabPins: s.tab === 'pins', tabSteps: s.tab === 'steps', tabConsole: s.tab === 'console', tabNetwork: s.tab === 'network', tabSites: s.tab === 'sites',
       allSteps: all,
       signedIn: s.signed.map((o) => ({ origin: o, who: o === 'github.com' ? 'as dev-maya' : 'as dev@taxonomy.test', out: () => set({ signed: s.signed.filter((x) => x !== o), toast: 'Signed out of ' + o + '.', toastAt: tick }) })),
       forget: () => set({ signed: [], toast: 'Forgot all sign-ins.', toastAt: tick }),
-      toast: s.toast !== '', toastText: s.toast
+      toast: s.toast !== '', toastText: s.toast,
+      oldPage: !newPage, newPage, pageEls: PAGE, ovApp: paint(K, true), ovThumb: paint(0.37, false),
+      pickOn: picking, togglePick: () => this.togglePick(), hintOn: s.pick === 'on', chipOn: s.pick !== 'on', fitOn: !picking,
+      touchAction: s.pick === 'on' ? 'none' : 'auto',
+      pageDown: (e) => {
+        if (s.pick !== 'on') return;
+        e.preventDefault();
+        const p = this.local(e), id = p && hit(p[0], p[1]);
+        this.down = p;
+        if (id) set({ press: { id, at: [Math.round(p[0]), Math.round(p[1])] }, band: null });
+      },
+      loupeOn: s.pick === 'on' && !!s.press,
+      loupeStyle: 'position:absolute;left:' + lLeft + 'px;top:' + lTop + 'px;width:' + lw + 'px;height:' + lh + 'px;overflow:hidden;border-radius:12px;background:#f4f4f4;border:1px solid #525252;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:none',
+      loupeInner: 'position:absolute;left:' + (-lx0) + 'px;top:' + (-ly0) + 'px;width:960px;height:600px', loupeOv,
+      pinned: s.pick === 'pinned' && !!s.target, sheetVis: s.pick === 'pinned' && s.target ? 'hidden' : 'visible', nextN, meInk: INK[me], pickName: s.target ? nameOf(s.target) : '',
+      composerLabel: 'Pin ' + nextN + ': what should change here?',
+      hasCrumbs: crumbs.length > 0, crumbs,
+      draft: s.draft, typeDraft: (e) => { s.draft = e.target.value; },
+      chips, noChips: s.chips.length === 0,
+      cancelPin: () => set({ pick: 'on', target: null, draft: '', press: null }), send: () => this.send(),
+      pinRows: open.map((p) => ({ n: p.n, ink: INK[p.who], name: WHO[p.who], sel: selOf(p.target), words: p.words || 'No words, only the element', status: p.status === 'reading' ? 'Checker is reading it' : 'Checker answered ' + WHO[p.who] + ' in the chat', resolve: resolve(p.n) })),
+      noOpenPins: open.length === 0,
+      pinMsgs, room: s.room,
+      tries: [['', '', 'Story'], ['pick', '', 'Pick'], ['band', '', 'Region'], ['picked', '', 'Picked'], ['sent', '', 'Sent'], ['sent', 'app', 'Sent · browser'], ['two', '', 'Two people']].map(([k, v, label]) => ({ label, on: s.preset === k + v, go: go(k, v) }))
     };
   }
 }
