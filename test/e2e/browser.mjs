@@ -263,6 +263,22 @@ try {
   check("the mark moves with its element when the page scrolls", await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? before) - (before - 30)) <= 2, before), `${before} → ${await markTop()}`);
   await gleb.mouse.wheel(0, -30);
   await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - before) <= 2, before);
+  const burst = gleb.evaluate(() => new Promise((done) => {
+    const seen = new Set();
+    const ends = performance.now() + 1500;
+    const look = () => {
+      seen.add(document.querySelector(".br-shot")?.src.length);
+      if (performance.now() < ends) requestAnimationFrame(look);
+      else done({ frames: seen.size, top: document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? null });
+    };
+    look();
+  }));
+  for (let step = 0; step < 150; step++) gleb.mouse.wheel(0, 4);
+  const rolled = await burst;
+  check("a trackpad's 150 scrolls draw as they go", rolled.frames >= 5, JSON.stringify(rolled));
+  check("and end exactly where the hand left them, at once", await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - (before - 600)) <= 1, before, 1000), `${before} → ${await markTop()}`);
+  await gleb.mouse.wheel(0, -600);
+  await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - before) <= 2, before);
   await gleb.locator(".br-hand").click();
   check("Hand back gives the page to the agent", await settled(gleb, () => !document.querySelector(".br-hand")));
 

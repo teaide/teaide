@@ -70,6 +70,32 @@ let () =
           List.map (fun (element : Browse.Region.element) -> element.path) taken = List.sort compare (List.map (fun (element : Browse.Region.element) -> element.path) outermost)
           && List.for_all inside taken
           && List.for_all (fun element -> List.exists (fun (top : Browse.Region.element) -> top.path = element.Browse.Region.path || above top.path element.path) taken) within);
+      Test.make ~name:"a hand's queue keeps all it did: the whole distance scrolled, every press, key and word in order, and the last place before each" ~count:(Pbt.count 500)
+        ~print:Print.(list (fun input -> Yojson.Safe.to_string (Protocol.browser_input_to_json input)))
+        Gen.(
+          let at = map float_of_int (int_range 0 900) in
+          list_size (int_range 0 60)
+            (oneof_weighted
+               [
+                 (6, map2 (fun (x, y) (dx, dy) -> Protocol.Input_wheel { x; y; dx; dy }) (pair at at) (pair at at));
+                 (4, map2 (fun x y -> Protocol.Input_move { x; y }) at at);
+                 (1, map2 (fun x y -> Protocol.Input_down { x; y }) at at);
+                 (1, map2 (fun x y -> Protocol.Input_up { x; y }) at at);
+                 (1, map (fun key -> Protocol.Input_key { key }) (oneof_list [ "Enter"; "a" ]));
+               ]))
+        (fun did ->
+          let rec told hand = Option.fold ~none:[] ~some:(fun (first, rest) -> first :: told rest) (Browse.Hand.next hand) in
+          let queued = told (List.fold_left (fun hand input -> Browse.Hand.add input hand) Browse.Hand.still did) in
+          let distance = List.fold_left (fun (dx, dy) input -> match input with Protocol.Input_wheel wheel -> (dx +. wheel.dx, dy +. wheel.dy) | _ -> (dx, dy)) (0., 0.) in
+          let rec ends = function
+            | Protocol.Input_wheel _ :: (Protocol.Input_wheel _ :: _ as rest) | Input_move _ :: (Input_move _ :: _ as rest) -> ends rest
+            | Input_wheel { x; y; _ } :: rest -> Protocol.Input_wheel { x; y; dx = 0.; dy = 0. } :: ends rest
+            | input :: rest -> input :: ends rest
+            | [] -> []
+          in
+          distance queued = distance did
+          && ends queued = ends did
+          && List.length queued = List.length (ends did));
       Test.make ~name:"a window's viewport is the window itself when a page can be read at that size, and the nearest such size otherwise" ~count:(Pbt.count 500)
         ~print:Print.(pair int int)
         Gen.(pair (int_range (-100) 4000) (int_range (-100) 3000))

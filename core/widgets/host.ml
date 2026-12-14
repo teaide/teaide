@@ -191,6 +191,8 @@ let hosted =
         ~calls:
           [
             ("browse.look", Value.Pure);
+            ("browse.fit", Value.Pure);
+            ("browse.pins", Value.Pure);
             ("browse.open", Value.Pure);
             ("browse.input", Value.Pure);
             ("browse.go", Value.Pure);

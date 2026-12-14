@@ -28,7 +28,13 @@ type found = {
   crumbs : Protocol.browser_crumb list;
 }
 
+(** Whether Chrome is being told what the hand did. *)
+type telling = Told | Telling
+
 type t = {
+  mutable hand : Hand.t;
+  mutable telling : telling;
+  mutable rested : float;  (** When Chrome last heard all the hand did. *)
   mutable viewport : Viewport.t;
   mutable marks : Protocol.browser_mark list;  (** Where the open pins' elements were when the page last answered. *)
   profile : string;
@@ -60,6 +66,9 @@ let failed tool report = Protocol.Tool_failed { integration = "browser"; tool; r
 
 let create ~profile ~console ~journal ~past =
   {
+    hand = Hand.still;
+    telling = Told;
+    rested = 0.;
     viewport = Viewport.default;
     marks = [];
     profile;
@@ -327,6 +336,11 @@ let look t ~(by : Protocol.steerer) ~after =
             | Ok _ | Error _ -> t.marks)
           (probe run ("boxes(" ^ Yojson.Safe.to_string (`List (List.map (fun (pin : Protocol.page_pin) -> `String pin.selector) pins)) ^ ")"))
   in
+  let settled run =
+    let seq = t.seq in
+    let* marks = marked run in
+    match t.seq = seq with true -> Lwt.return marks | false -> marked run
+  in
   let casting t run =
     t.looked <- Unix.gettimeofday ();
     match t.cast with
@@ -347,7 +361,7 @@ let look t ~(by : Protocol.steerer) ~after =
     (let*! run = match t.started with None -> Lwt.return_ok None | Some _ -> Lwt.map (Result.map Option.some) (running t) in
      let*! () = Option.fold ~none:(Lwt.return_ok ()) ~some:(casting t) run in
      let* () = match t.seq > after with true -> Lwt.return_unit | false -> Lwt.pick [ Lwt_condition.wait t.changed; Lwt_unix.sleep 2. ] in
-     let* marks = Option.fold ~none:(Lwt.return []) ~some:(fun run -> Lwt.pick [ marked run; Lwt.map (fun () -> t.marks) (Lwt_unix.sleep 0.3) ]) run in
+     let* marks = Option.fold ~none:(Lwt.return []) ~some:(fun run -> Lwt.pick [ settled run; Lwt.map (fun () -> t.marks) (Lwt_unix.sleep 0.3) ]) run in
      t.marks <- marks;
      let now = Unix.gettimeofday () in
      Lwt.return_ok
@@ -404,27 +418,63 @@ let clicked run (x, y) =
   Lwt.map (Result.map ignore) (mouse "mouseReleased" [ ("button", `String "left"); ("clickCount", `Int 1) ])
 
 let input t ~by (input : Protocol.browser_input) =
+  let heard run (input : Protocol.browser_input) =
+    let mouse kind x y extra = Lwt.map (Result.map ignore) (send run "Input.dispatchMouseEvent" (`Assoc ([ ("type", `String kind); ("x", `Float x); ("y", `Float y) ] @ extra))) in
+    match input with
+    | Input_down { x; y } ->
+        t.pressed <- Down;
+        mouse "mousePressed" x y [ ("button", `String "left"); ("clickCount", `Int 1) ]
+    | Input_up { x; y } ->
+        t.pressed <- Up;
+        mouse "mouseReleased" x y [ ("button", `String "left"); ("clickCount", `Int 1) ]
+    | Input_move { x; y } -> mouse "mouseMoved" x y [ ("button", `String (match t.pressed with Down -> "left" | Up -> "none")) ]
+    | Input_wheel { x; y; dx; dy } -> mouse "mouseWheel" x y [ ("deltaX", `Float dx); ("deltaY", `Float dy) ]
+    | Input_text { text } -> Lwt.map (Result.map ignore) (send run "Input.insertText" (`Assoc [ ("text", `String text) ]))
+    | Input_key { key } -> pressed_key run key
+  in
+  let shown_at_rest run =
+    let rested = Unix.gettimeofday () in
+    t.rested <- rested;
+    let* () = Lwt_unix.sleep 0.12 in
+    match (t.telling, t.cast, t.rested = rested) with
+    | Told, Casting, true ->
+        let viewport = t.viewport in
+        Lwt.map
+          (function
+            | Ok shot when t.viewport = viewport ->
+                t.seq <- t.seq + 1;
+                t.jpeg <- text "data" shot;
+                Lwt_condition.broadcast t.changed ()
+            | Ok _ | Error _ -> ())
+          (send run "Page.captureScreenshot" (`Assoc [ ("format", `String "jpeg"); ("quality", `Int 70) ]))
+    | (Told | Telling), (Still | Casting), _ -> Lwt.return_unit
+  in
+  let rec telling run =
+    match Hand.next t.hand with
+    | None ->
+        t.telling <- Told;
+        shown_at_rest run
+    | Some (first, rest) ->
+        t.hand <- rest;
+        let* told = Lwt.pick [ heard run first; Lwt.map Result.ok (Lwt_unix.sleep 1.) ] in
+        Result.iter_error (fun report -> prerr_endline ("teaide: the shared browser did not take an input: " ^ report)) told;
+        telling run
+  in
   problem "input"
     (let*! run = running t in
-     let mouse kind x y extra = Lwt.map (Result.map ignore) (send run "Input.dispatchMouseEvent" (`Assoc ([ ("type", `String kind); ("x", `Float x); ("y", `Float y) ] @ extra))) in
-     match input with
-     | Input_down { x; y } ->
-         t.pressed <- Down;
-         takes t ~by (Printf.sprintf "clicked the page at %.0f, %.0f" x y) `Always;
-         mouse "mousePressed" x y [ ("button", `String "left"); ("clickCount", `Int 1) ]
-     | Input_up { x; y } ->
-         t.pressed <- Up;
-         mouse "mouseReleased" x y [ ("button", `String "left"); ("clickCount", `Int 1) ]
-     | Input_move { x; y } -> mouse "mouseMoved" x y [ ("button", `String (match t.pressed with Down -> "left" | Up -> "none")) ]
-     | Input_wheel { x; y; dx; dy } ->
-         takes t ~by "scrolled the page" `When_taken;
-         mouse "mouseWheel" x y [ ("deltaX", `Float dx); ("deltaY", `Float dy) ]
-     | Input_text { text } ->
-         takes t ~by "typed on the page" `When_taken;
-         Lwt.map (Result.map ignore) (send run "Input.insertText" (`Assoc [ ("text", `String text) ]))
-     | Input_key { key } ->
-         takes t ~by ("pressed " ^ key) `When_taken;
-         pressed_key run key)
+     (match input with
+     | Input_down { x; y } -> takes t ~by (Printf.sprintf "clicked the page at %.0f, %.0f" x y) `Always
+     | Input_wheel _ -> takes t ~by "scrolled the page" `When_taken
+     | Input_text _ -> takes t ~by "typed on the page" `When_taken
+     | Input_key { key } -> takes t ~by ("pressed " ^ key) `When_taken
+     | Input_up _ | Input_move _ -> ());
+     t.hand <- Hand.add input t.hand;
+     (match t.telling with
+     | Telling -> ()
+     | Told ->
+         t.telling <- Telling;
+         Lwt.async (fun () -> telling run));
+     Lwt.return_ok ())
 
 let went t ~by (go : Protocol.browser_go) =
   problem "go"
