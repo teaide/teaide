@@ -120,8 +120,8 @@ const turns = (...replies) => replies.map((reply) => ({ reply }));
 writeFileSync(replay, JSON.stringify({
   filings: [goal, note].map((words) => ({ words, turns: turns(["```json", JSON.stringify({ chat: "new" }), "```"].join("\n")) })),
   questions: [
-    { question: goal, turns: turns(program("I'll ask for the browser.", [`    Capabilities.request { capability = "browser", why = "${origin}" }`, '        |> mapErr (\\_ -> "not allowed")'], ["Capabilities"]), program("I'll open the admin in the browser.", [`    BrowserTools.open { url = "${admin}" }`, '        |> mapErr (\\_ -> "the page did not open")'], ["BrowserTools"]), opened) },
-    { question: generalAsk, turns: turns(program("I'll ask for the browser.", [`    Capabilities.request { capability = "browser", why = "localhost:${docs.address().port}" }`, '        |> mapErr (\\_ -> "not allowed")'], ["Capabilities"]), program("I'll open the docs.", [`    BrowserTools.open { url = "${docsUrl}" }`, '        |> mapErr (\\_ -> "the page did not open")'], ["BrowserTools"]), codexWords.docs) },
+    { question: goal, turns: turns(program("I'll ask for the browser.", [`    Capabilities.request { capability = Capabilities.Browser, why = "${origin}" }`, '        |> mapErr (\\_ -> "not allowed")'], ["Capabilities"]), program("I'll open the admin in the browser.", [`    BrowserTools.open { url = "${admin}" }`, '        |> mapErr (\\_ -> "the page did not open")'], ["BrowserTools"]), opened) },
+    { question: generalAsk, turns: turns(program("I'll ask for the browser.", [`    Capabilities.request { capability = Capabilities.Browser, why = "localhost:${docs.address().port}" }`, '        |> mapErr (\\_ -> "not allowed")'], ["Capabilities"]), program("I'll open the docs.", [`    BrowserTools.open { url = "${docsUrl}" }`, '        |> mapErr (\\_ -> "the page did not open")'], ["BrowserTools"]), codexWords.docs) },
     { question: "clickable while the title is empty", turns: turns(answer, answer, answer, answer) },
   ],
 }));

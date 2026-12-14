@@ -19,7 +19,6 @@ end
 
 type t = Web | Browser of Origin.t
 
-let offered = [ "web"; "browser" ]
 let name = function Web -> "web" | Browser _ -> "browser"
 let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin
 
@@ -57,34 +56,55 @@ end
 type tool = Search of string | Fetch of Url.t | Browse of { origin : Origin.t option; tool : string }
 
 type call = Request of { capability : t; why : string } | Use of tool
-type error = Not_a_capability_call | Unknown_capability of string | Missing of string | Not_a_url of string
+type error = Not_a_capability_call | Malformed of string | No_origin | Not_a_url of string
+
+module Arguments = struct
+  open Jsonkit.Primitives
+
+  type offer = Web [@name "web"] | Browser [@name "browser"] [@@deriving json, jsonschema] [@@compact_variants]
+
+  type request = {
+    capability : offer; [@description "The capability: web or browser."]
+    why : Derived.Words.t;
+        [@description
+          "For web, what you want to look up, as the search words, in the person's language; the person reads it in \"search the web for …\". \
+           For browser, the page's origin, such as 127.0.0.1:3000."]
+  }
+  [@@deriving json, jsonschema]
+
+  type search = { query : Derived.Words.t [@description "What to search for, in the words a search engine wants."] } [@@deriving json, jsonschema]
+  type page = { url : Derived.Words.t [@description "The page's address."] } [@@deriving json, jsonschema]
+  type place = { origin : string option [@option] } [@@deriving of_json]
+
+  let request = { Derived.schema = request_jsonschema; of_json = request_of_json }
+  let search = { Derived.schema = search_jsonschema; of_json = search_of_json }
+  let page = { Derived.schema = page_jsonschema; of_json = page_of_json }
+end
 
 let read ~integration ~tool arguments =
-  let text key =
-    match Yojson.Safe.Util.member key arguments with
-    | `String value when String.trim value <> "" -> Ok (String.trim value)
-    | _ -> Error (Missing key)
-    | exception Yojson.Safe.Util.Type_error _ -> Error (Missing key)
-  in
+  let given kind found = Result.bind (Result.map_error (fun (`Arguments why) -> Malformed why) (Derived.given kind arguments)) found in
+  let said (words : Derived.Words.t) = String.trim (words :> string) in
   match (integration, tool) with
   | "capabilities", "request" ->
-      Result.bind (text "capability") (fun named ->
-          Result.bind (text "why") (fun why ->
-              match String.lowercase_ascii named with
-              | "web" -> Ok (Request { capability = Web; why })
-              | "browser" ->
-                  let origin =
-                    List.find_map Origin.of_string
-                      (Result.fold ~ok:(fun origin -> [ origin ]) ~error:(fun _ -> []) (text "origin")
-                      @ List.filter (fun word -> String.contains word ':' || String.contains word '.') (String.split_on_char ' ' why))
-                  in
-                  Option.to_result ~none:(Missing "origin") (Option.map (fun origin -> Request { capability = Browser origin; why }) origin)
-              | _ -> Error (Unknown_capability named)))
-  | "web", "search" -> Result.map (fun query -> Use (Search query)) (text "query")
+      given Arguments.request (fun { capability; why } ->
+          let why = said why in
+          match capability with
+          | Web -> Ok (Request { capability = Web; why })
+          | Browser ->
+              let named = Result.fold ~ok:(fun ({ origin } : Arguments.place) -> Option.to_list origin) ~error:(fun (`Derived _) -> []) (Derived.read Arguments.place_of_json arguments) in
+              Option.to_result ~none:No_origin
+                (Option.map
+                   (fun origin -> Request { capability = Browser origin; why })
+                   (List.find_map Origin.of_string
+                      (named @ List.filter (fun word -> String.contains word ':' || String.contains word '.') (String.split_on_char ' ' why)))))
+  | "web", "search" -> given Arguments.search (fun { query } -> Ok (Use (Search (said query))))
   | "web", "fetch" ->
-      Result.bind (text "url") (fun url -> Option.to_result ~none:(Not_a_url url) (Option.map (fun url -> Use (Fetch url)) (Url.of_string url)))
+      given Arguments.page (fun { url } ->
+          let url = said url in
+          Option.to_result ~none:(Not_a_url url) (Option.map (fun url -> Use (Fetch url)) (Url.of_string url)))
   | "browser", "open" ->
-      Result.bind (text "url") (fun url ->
+      given Arguments.page (fun { url } ->
+          let url = said url in
           Option.to_result ~none:(Not_a_url url) (Option.map (fun origin -> Use (Browse { origin = Some origin; tool })) (Origin.of_string url)))
   | "browser", ("read" | "click" | "type" | "screenshot" | "console" | "network") -> Ok (Use (Browse { origin = None; tool }))
   | _ -> Error Not_a_capability_call
@@ -136,15 +156,15 @@ let allowed (Allowed tool) = tool
 
 let explained = function
   | Not_requested Web ->
-      "this turn cannot reach the web yet: call Capabilities.request { capability = \"web\", why = <what you want to look up> } and the \
+      "this turn cannot reach the web yet: call Capabilities.request with the capability web and why = <what you want to look up>, and the \
        person will answer; once they allow it, Web.search and Web.fetch work in this same turn"
   | Put_off Web -> "the person did not allow the web now: answer from what you already know, and say plainly that you did not check the web"
   | Not_requested (Browser origin) ->
-      "this turn cannot use the browser on " ^ origin ^ " yet: call Capabilities.request { capability = \"browser\", why = \"" ^ origin
-      ^ "\" } and the person will answer; once they allow it, BrowserTools.open and the other browser tools work in this same turn"
+      "this turn cannot use the browser on " ^ origin ^ " yet: call Capabilities.request with the capability browser and why = \"" ^ origin
+      ^ "\", and the person will answer; once they allow it, BrowserTools.open and the other browser tools work in this same turn"
   | Put_off (Browser origin) -> "the person did not allow the browser on " ^ origin ^ " now: answer without it, and say plainly that you did not look"
   | Not_any_page ->
-      "this turn has no page to act on: call Capabilities.request { capability = \"browser\", why = <the page's origin, such as \"127.0.0.1:3000\"> }, then BrowserTools.open { url = ... }"
+      "this turn has no page to act on: call Capabilities.request with the capability browser and why = <the page's origin, such as \"127.0.0.1:3000\">, then BrowserTools.open { url = ... }"
 
 module Remembered = struct
   type error = Unwritable of { path : string; report : string }

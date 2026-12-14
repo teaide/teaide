@@ -237,8 +237,8 @@ and turn t conversation key message =
                   raises by itself. A dev server or anything that keeps running (npm start, npm run dev, dune exec … serve) goes \
                   through Terminal.startProcess (terminal__start_process) with the whole command, install included, such as \
                   \"npm ci && npm start\": it runs in your lane, keeps running after your turn, and answers the local address it \
-                  serves. To show a page, call Capabilities.request { capability = \"browser\", why = its origin, such as \
-                  localhost:3000 }, then BrowserTools.open { url } (browsertools__open); the room sees it in the shared browser.";
+                  serves. To show a page, call Capabilities.request with the capability browser and why = its origin, such as \
+                  localhost:3000, then BrowserTools.open { url } (browsertools__open); the room sees it in the shared browser.";
                ]
               @ (match catchup with "" -> [] | told -> [ told ])
               @ [ Printf.sprintf "This message is from %s. End the turn with your answer in plain words." (party message.answering) ])

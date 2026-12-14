@@ -22,17 +22,24 @@ let request =
       in
       match (integration, tool, Capability.read ~integration ~tool arguments) with
       | "capabilities", "request", Ok (Request { capability = Web; why = read }) ->
-          named <> `Absent
-          && (match named with `Named name -> String.lowercase_ascii name = "web" | `Absent -> false)
-          && (match why with `Why why -> String.trim why = read && read <> "" | `Absent -> false)
-      | "capabilities", "request", Error (Missing "capability") -> (match named with `Named name -> String.trim name = "" | `Absent -> true)
-      | "capabilities", "request", Error (Unknown_capability name) -> String.lowercase_ascii name <> "web" && String.trim name <> ""
-      | "capabilities", "request", Error (Missing "why") -> (match why with `Why why -> String.trim why = "" | `Absent -> true)
+          named = `Named "web" && (match why with `Why why -> String.trim why = read && read <> "" | `Absent -> false)
+      | "capabilities", "request", Error (Malformed _) -> named <> `Named "web" || (match why with `Why why -> String.trim why = "" | `Absent -> true)
       | "capabilities", "request", (Ok (Use _) | Error _) -> false
-      | "web", ("search" | "fetch"), Error (Missing _) -> true
+      | "web", ("search" | "fetch"), Error (Malformed _) -> true
       | "web", ("search" | "fetch"), (Ok _ | Error _) -> false
       | _, _, Error Not_a_capability_call -> true
       | _, _, (Ok _ | Error _) -> false)
+
+let written =
+  Test.make ~name:"a request written from its type reads back as the same capability, words and origin" ~count:(Pbt.count 300)
+    Gen.(pair (oneof_list Capability.Arguments.[ Web; Browser ]) (map (fun port -> Printf.sprintf "localhost:%d" port) (int_range 1 65535)))
+    ~print:snd
+    (fun (capability, why) ->
+      let request = { Capability.Arguments.capability; why = Option.get (Derived.Words.of_string why) } in
+      match (capability, Capability.read ~integration:"capabilities" ~tool:"request" (Capability.Arguments.request_to_json request :> Yojson.Safe.t)) with
+      | Web, Ok (Request { capability = Web; why = read }) -> read = why
+      | Browser, Ok (Request { capability = Browser origin; why = read }) -> read = why && Capability.Origin.to_string origin = why
+      | (Web | Browser), (Ok _ | Error _) -> false)
 
 let url =
   Test.make ~name:"a page address is http or https with a host, shown without its scheme" ~count:(Pbt.count 500)
@@ -182,4 +189,4 @@ let served =
       | 2 -> Served.address (line [ Printf.sprintf "%s:%d%s" host port path ]) = None
       | _ -> Served.address (line [ Printf.sprintf "%s://example.com:%d%s" scheme port path; Printf.sprintf "%s://%s:%s" scheme host "x" ]) = None)
 
-let () = Pbt.run [ request; url; gate; remembered; readable; network; served ]
+let () = Pbt.run [ request; written; url; gate; remembered; readable; network; served ]

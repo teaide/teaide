@@ -684,9 +684,8 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
   in
   match Capability.read ~integration:bound.integration ~tool:bound.tool bound.arguments with
   | Error Not_a_capability_call -> ( match bound.integration with "browser" -> Some (browsed ()) | _ -> None)
-  | Error (Missing key) -> Some (refused ("the call needs its argument " ^ key))
-  | Error (Unknown_capability named) ->
-      Some (refused (named ^ " is no capability TeaIDE offers; it offers " ^ String.concat ", " Capability.offered))
+  | Error (Malformed why) -> Some (refused why)
+  | Error No_origin -> Some (refused "the call needs the page's origin as its why, such as 127.0.0.1:3000")
   | Error (Not_a_url url) -> Some (refused (url ^ " is not an http or https address"))
   | Ok (Request { capability; why }) ->
       let granted = Lwt.return_ok (Value.V_string ("the person allowed " ^ Capability.name capability ^ " for this turn: its tools work now")) in

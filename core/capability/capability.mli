@@ -14,9 +14,6 @@ type t =
   | Web  (** Searching the web and reading its pages. *)
   | Browser of Origin.t  (** The shared browser, on pages of one origin, signed in as the person. *)
 
-(** The names a request may ask for. *)
-val offered : string list
-
 val name : t -> string
 val shown : t -> string
 val of_protocol : Protocol.turn_capability -> t
@@ -43,9 +40,24 @@ type call = Request of { capability : t; why : string } | Use of tool
 (** Why a call is not a capability call TeaIDE can act on. *)
 type error =
   | Not_a_capability_call  (** A tool of another integration. *)
-  | Unknown_capability of string
-  | Missing of string  (** An argument the tool needs. *)
+  | Malformed of string  (** Its arguments are not what the tool takes, and why. *)
+  | No_origin  (** The browser, with no page's origin. *)
   | Not_a_url of string
+
+(** What the tools of [capabilities] and [web] take. *)
+module Arguments : sig
+  (** The catalogue, as a request names it. *)
+  type offer = Web | Browser
+
+  type request = { capability : offer; why : Derived.Words.t }
+  type search = { query : Derived.Words.t }
+  type page = { url : Derived.Words.t }
+
+  val request : request Derived.arguments
+  val search : search Derived.arguments
+  val page : page Derived.arguments
+  val request_to_json : request -> Yojson.Basic.t
+end
 
 val read : integration:string -> tool:string -> Yojson.Safe.t -> (call, error) result
 

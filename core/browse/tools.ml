@@ -47,7 +47,7 @@ let host hub page =
       Integration.Hub.typed ~name:"open"
         ~about:
           "Opens an address in the project's shared browser, where the people of this chat watch and can take over. Needs the browser \
-           capability of the address's origin: call Capabilities.request { capability = \"browser\", why = \"127.0.0.1:3000\" } first; \
+           capability of the address's origin: call Capabilities.request with the capability browser and why = \"127.0.0.1:3000\" first; \
            another origin asks again. While a person drives the browser this waits until they hand it back."
         Changes
         { schema = opened_jsonschema; of_json = opened_of_json }

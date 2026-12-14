@@ -1,9 +1,25 @@
 open Lwt.Syntax
+open Jsonkit.Primitives
 
-type hit = { title : string; url : string; snippet : string }
+type hit = { title : string; url : string; snippet : string } [@@deriving to_json]
 type readable = { title : string; text : string }
 type backend = Stubbed of string option | Endpoint of string | Claude_code of string | Unavailable
 type error = No_search | Unrecorded of string | Unreached of string | Answered of int | Unreadable of string | Not_text of string
+
+(** A refusal as a program reads it: its code, and what that code carries. *)
+type refusal = {
+  code : string;
+  asked : string option; [@option] [@drop_default]
+  url : string option; [@option] [@drop_default]
+  report : string option; [@option] [@drop_default]
+  status : int option; [@option] [@drop_default]
+  media : string option; [@option] [@drop_default]
+  fix : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type found = { query : string; results : hit list } [@@deriving to_json]
+type read = { url : string; title : string; words : int; text : string } [@@deriving to_json]
 
 let backend () =
   let set name = Option.bind (Sys.getenv_opt name) (function "" -> None | value -> Some value) in
@@ -205,86 +221,69 @@ let fetch backend url =
           | 2, other -> Error (`Web (Not_text other))
           | _, _ -> Error (`Web (Answered response.status)))
 
+let refused code = { code; asked = None; url = None; report = None; status = None; media = None; fix = None }
+
 let json_of_error error =
-  let failure code fields = `Assoc (("code", `String code) :: fields) in
-  match error with
-  | No_search ->
-      failure "no_search_backend"
-        [ ("fix", `String "TeaIDE searches with Claude Code when it is on the path, or with a SearXNG-compatible endpoint set in TEAIDE_WEB_SEARCH") ]
-  | Unrecorded what -> failure "scratch_web" [ ("asked", `String what); ("fix", `String "a scratch run answers only the searches and pages its TEAIDE_WEB_STUB file names") ]
-  | Unreached report -> failure "unreachable" [ ("report", `String report) ]
-  | Answered status -> failure "http_status" [ ("status", `Int status) ]
-  | Unreadable report -> failure "unreadable_results" [ ("report", `String report) ]
-  | Not_text media -> failure "not_text" [ ("media", `String media) ]
+  (refusal_to_json
+     (match error with
+     | No_search ->
+         {
+           (refused "no_search_backend") with
+           fix = Some "TeaIDE searches with Claude Code when it is on the path, or with a SearXNG-compatible endpoint set in TEAIDE_WEB_SEARCH";
+         }
+     | Unrecorded what ->
+         { (refused "scratch_web") with asked = Some what; fix = Some "a scratch run answers only the searches and pages its TEAIDE_WEB_STUB file names" }
+     | Unreached report -> { (refused "unreachable") with report = Some report }
+     | Answered status -> { (refused "http_status") with status = Some status }
+     | Unreadable report -> { (refused "unreadable_results") with report = Some report }
+     | Not_text media -> { (refused "not_text") with media = Some media })
+    :> Yojson.Safe.t)
 
 let host hub backend =
-  let schema properties =
-    `Assoc
-      [
-        ("type", `String "object");
-        ("properties", `Assoc (List.map (fun (key, about) -> (key, `Assoc [ ("type", `String "string"); ("description", `String about) ])) properties));
-        ("required", `List (List.map (fun (key, _) -> `String key) properties));
-      ]
-  in
-  let served name about properties serve : Integration.Hub.served = { tool = { name; about; access = Reads; schema = schema properties; answer = None }; serve } in
-  let answered = Lwt.map (Result.map_error (fun (`Web error) -> json_of_error error)) in
-  let misread = function
-    | Capability.Missing key -> `Assoc [ ("code", `String "missing_argument"); ("argument", `String key) ]
-    | Not_a_url url -> `Assoc [ ("code", `String "not_a_url"); ("url", `String url); ("fix", `String "an http or https address") ]
-    | Unknown_capability named -> `Assoc [ ("code", `String "unknown_capability"); ("capability", `String named) ]
-    | Not_a_capability_call -> `Assoc [ ("code", `String "unknown_tool") ]
-  in
-  let used tool arguments =
-    match Capability.read ~integration:"web" ~tool arguments with
-    | Ok (Use (Search query)) ->
-        answered
-          (Lwt.map
-             (Result.map (fun found ->
-                  `Assoc
-                    [
-                      ("query", `String query);
-                      ("results", `List (List.map (fun (hit : hit) -> `Assoc [ ("title", `String hit.title); ("url", `String hit.url); ("snippet", `String hit.snippet) ]) found));
-                    ]))
-             (search backend query))
+  let refusing refusal = Lwt.return_error (refusal_to_json refusal :> Yojson.Safe.t) in
+  let answered (to_json : _ -> Yojson.Basic.t) = Lwt.map (Result.fold ~ok:(fun found -> Ok (to_json found :> Yojson.Safe.t)) ~error:(fun (`Web error) -> Error (json_of_error error))) in
+  let used tool _ ~given =
+    match Capability.read ~integration:"web" ~tool given with
+    | Ok (Use (Search query)) -> answered (fun results -> found_to_json { query; results }) (search backend query)
     | Ok (Use (Fetch url)) ->
         answered
-          (Lwt.map
-             (Result.map (fun (page : readable) ->
-                  let words = List.length (List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.map (function '\n' -> ' ' | c -> c) page.text))) in
-                  `Assoc
-                    [
-                      ("url", `String (Capability.Url.to_string url));
-                      ("title", `String page.title);
-                      ("words", `Int words);
-                      ("text", `String (String.sub page.text 0 (min (String.length page.text) 24_000)));
-                    ]))
-             (fetch backend url))
-    | Ok (Request _ | Use (Browse _)) -> Lwt.return_error (misread Not_a_capability_call)
-    | Error error -> Lwt.return_error (misread error)
+          (fun (page : readable) ->
+            read_to_json
+              {
+                url = Capability.Url.to_string url;
+                title = page.title;
+                words = List.length (List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.map (function '\n' -> ' ' | c -> c) page.text)));
+                text = String.sub page.text 0 (min (String.length page.text) 24_000);
+              })
+          (fetch backend url)
+    | Ok (Request _ | Use (Browse _)) | Error (Not_a_capability_call | No_origin) -> refusing (refused "unknown_tool")
+    | Error (Malformed report) -> refusing { (refused "malformed_arguments") with report = Some report }
+    | Error (Not_a_url url) -> refusing { (refused "not_a_url") with url = Some url; fix = Some "an http or https address" }
   in
   let never () = fst (Lwt.wait ()) in
   Result.bind
     (Integration.Hub.host hub ~name:"web" ~title:"The web" ~category:"TeaIDE" ~changed:never
        [
-         served "search"
-           "Searches the web; answers each result's title, address and snippet. Needs the web capability: until the person allows it, \
-            this answers that you must call Capabilities.request first."
-           [ ("query", "What to search for, in the words a search engine wants.") ]
-           (used "search");
-         served "fetch"
-           "Reads one http or https page as text: its title, its number of words and its text without markup (the first 24 000 \
-            characters). Needs the web capability, as Web.search does."
-           [ ("url", "The page's address.") ]
-           (used "fetch");
+         Integration.Hub.typed ~name:"search"
+           ~about:
+             "Searches the web; answers each result's title, address and snippet. Needs the web capability: until the person allows it, \
+              this answers that you must call Capabilities.request first."
+           Reads Capability.Arguments.search (used "search");
+         Integration.Hub.typed ~name:"fetch"
+           ~about:
+             "Reads one http or https page as text: its title, its number of words and its text without markup (the first 24 000 \
+              characters). Needs the web capability, as Web.search does."
+           Reads Capability.Arguments.page (used "fetch");
        ])
     (fun () ->
       Integration.Hub.host hub ~name:"capabilities" ~title:"Capabilities on request" ~category:"TeaIDE" ~changed:never
         [
-          served "request"
-            "Asks the person, in this chat, for a capability this turn does not have, and waits for their answer. The catalogue: web, to \
-             search the web (Web.search) and read pages (Web.fetch); browser, to drive the project's shared browser on one origin \
-             (BrowserTools.open, read, click, type, screenshot, console, network), with why = the origin, such as 127.0.0.1:3000. Ask only when you need it to answer well; once allowed, its tools \
-             work in this same turn. If the person says not now, answer from what you know and say you did not check."
-            [ ("capability", "The capability: web or browser."); ("why", "For web, what you want to look up, as the search words, in the person's language; the person reads it in \"search the web for …\". For browser, the page's origin, such as 127.0.0.1:3000.") ]
-            (fun _ -> Lwt.return_error (`Assoc [ ("code", `String "asked_in_a_turn"); ("fix", `String "only an agent's or a question's call asks the person") ]));
+          Integration.Hub.typed ~name:"request"
+            ~about:
+              "Asks the person, in this chat, for a capability this turn does not have, and waits for their answer. The catalogue: web, to \
+               search the web (Web.search) and read pages (Web.fetch); browser, to drive the project's shared browser on one origin \
+               (BrowserTools.open, read, click, type, screenshot, console, network), with why = the origin, such as 127.0.0.1:3000. Ask only when you need it to answer well; once allowed, its tools \
+               work in this same turn. If the person says not now, answer from what you know and say you did not check."
+            Reads Capability.Arguments.request
+            (fun _ ~given:_ -> refusing { (refused "asked_in_a_turn") with fix = Some "only an agent's or a question's call asks the person" });
         ])

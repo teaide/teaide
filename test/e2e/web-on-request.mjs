@@ -54,7 +54,7 @@ const program = (said, lines, imports) => [
   said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", ...imports.map((name) => "import " + name), "", "",
   "main : Task String String", "main =", ...lines, "```",
 ];
-const request = (query) => program("I'll check the web.", [`    Capabilities.request { capability = "web", why = "${query}" }`, '        |> mapErr (\\_ -> "not allowed")'], ["Capabilities"]);
+const request = (query) => program("I'll check the web.", [`    Capabilities.request { capability = Capabilities.Web, why = "${query}" }`, '        |> mapErr (\\_ -> "not allowed")'], ["Capabilities"]);
 const search = (query) => program("Searching.", [`    Web.search { query = "${query}" }`, '        |> mapErr (\\_ -> "the search failed")'], ["Web"]);
 const fetch = (url) => program("Reading the top result.", [`    Web.fetch { url = "${url}" }`, '        |> mapErr (\\_ -> "the page did not load")'], ["Web"]);
 

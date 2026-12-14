@@ -41,7 +41,7 @@ const scenario = {
     {
       words: words.web,
       calls: [
-        call(`Capabilities.request { capability = "web", why = "${soft}" }`, ["Capabilities"], "capabilities__request", { capability: "web", why: soft }),
+        call(`Capabilities.request { capability = Capabilities.Web, why = "${soft}" }`, ["Capabilities"], "capabilities__request", { capability: "web", why: soft }),
         call(`Web.search { query = "${soft}" }`, ["Web"], "web__search", { query: soft }),
         call('Web.fetch { url = "https://example.com/eggs" }', ["Web"], "web__fetch", { url: "https://example.com/eggs" }),
       ],
