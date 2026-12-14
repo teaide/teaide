@@ -567,7 +567,6 @@ app shown =
                                 else
                                     at shown.glass.pressed
                             )
-                        |> Json.Decode.map (\msg -> ( msg, True ))
 
                 wheel =
                     Json.Decode.map3 (\toMsg dx dy -> ( toMsg dx dy, True ))
@@ -576,10 +575,14 @@ app shown =
                         (Json.Decode.field "deltaY" Json.Decode.float)
 
                 keyed =
-                    Json.Decode.map2 Tuple.pair (Json.Decode.field "key" Json.Decode.string) (Json.Decode.field "metaKey" Json.Decode.bool)
+                    Json.Decode.map4 (\key meta ctrl alt -> ( key, meta || (ctrl && not alt) ))
+                        (Json.Decode.field "key" Json.Decode.string)
+                        (Json.Decode.field "metaKey" Json.Decode.bool)
+                        (Json.Decode.field "ctrlKey" Json.Decode.bool)
+                        (Json.Decode.field "altKey" Json.Decode.bool)
                         |> Json.Decode.andThen
-                            (\( key, meta ) ->
-                                if meta then
+                            (\( key, shortcut ) ->
+                                if shortcut then
                                     Json.Decode.fail "a shortcut"
 
                                 else
@@ -592,7 +595,7 @@ app shown =
                 , attribute "role" "application"
                 , attribute "aria-label" "The page"
                 , Html.Events.on "pointermove" (at shown.glass.moved)
-                , Html.Events.preventDefaultOn "pointerdown" pressing
+                , Html.Events.on "pointerdown" pressing
                 , Html.Events.on "pointerup" (at shown.glass.released)
                 , Html.Events.on "pointerleave" (Json.Decode.succeed shown.glass.left)
                 , Html.Events.preventDefaultOn "wheel" wheel

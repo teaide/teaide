@@ -402,10 +402,11 @@ let opened t ~by url =
      takes t ~by ("opened " ^ shown (address url)) `Always;
      navigated t run url)
 
+let keys = [ ("Enter", (13, "\r")); ("Backspace", (8, "")); ("Tab", (9, "\t")); ("Escape", (27, "")); ("ArrowLeft", (37, "")); ("ArrowUp", (38, "")); ("ArrowRight", (39, "")); ("ArrowDown", (40, "")); ("Delete", (46, "")); ("Home", (36, "")); ("End", (35, "")); ("PageUp", (33, "")); ("PageDown", (34, "")) ]
+
 let pressed_key run key =
-  let keys = [ ("Enter", (13, "\r")); ("Backspace", (8, "")); ("Tab", (9, "\t")); ("Escape", (27, "")); ("ArrowLeft", (37, "")); ("ArrowUp", (38, "")); ("ArrowRight", (39, "")); ("ArrowDown", (40, "")); ("Delete", (46, "")); ("Home", (36, "")); ("End", (35, "")); ("PageUp", (33, "")); ("PageDown", (34, "")) ] in
   match List.assoc_opt key keys with
-  | None -> Lwt.map (Result.map ignore) (send run "Input.insertText" (`Assoc [ ("text", `String key) ]))
+  | None -> Lwt.return_ok ()
   | Some (code, typed) ->
       let event kind extra = send run "Input.dispatchKeyEvent" (`Assoc ([ ("type", `String kind); ("key", `String key); ("code", `String key); ("windowsVirtualKeyCode", `Int code) ] @ extra)) in
       let*! _ = match typed with "" -> event "rawKeyDown" [] | typed -> event "keyDown" [ ("text", `String typed) ] in
@@ -460,6 +461,9 @@ let input t ~by (input : Protocol.browser_input) =
         Result.iter_error (fun report -> prerr_endline ("teaide: the shared browser did not take an input: " ^ report)) told;
         telling run
   in
+  match input with
+  | Input_key { key } when not (List.mem_assoc key keys) -> Lwt.return_ok ()
+  | _ ->
   problem "input"
     (let*! run = running t in
      (match input with

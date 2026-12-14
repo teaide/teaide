@@ -62,8 +62,10 @@ label{position:absolute;left:0;font-size:12px;line-height:16px;color:#525252}
 <label style="top:156px" for="body">Body</label><textarea id="body" placeholder="Write the post…"></textarea>
 <p style="position:absolute;left:0;top:396px;margin:0;font-size:14px;line-height:20px;color:#525252">Publish makes the post public at /blog.</p></form>
 <p style="position:absolute;left:56px;top:1800px;margin:0">The end.</p>
-<script>console.warn('Each child in a list should have a unique "key" prop. (PostList)')</script></body></html>`;
+<script>document.getElementById("title").addEventListener("input", (event) => fetch("/typed?" + encodeURIComponent(event.target.value)));console.warn('Each child in a list should have a unique "key" prop. (PostList)')</script></body></html>`;
+let typed = "";
 const server = createServer((request, response) => {
+  if (request.url.startsWith("/typed?")) typed = decodeURIComponent(request.url.slice(7));
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   response.end(fixture);
 });
@@ -279,6 +281,22 @@ try {
   check("and end exactly where the hand left them, at once", await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - (before - 600)) <= 1, before, 1000), `${before} → ${await markTop()}`);
   await gleb.mouse.wheel(0, -600);
   await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - before) <= 2, before);
+  const title = at(56 + 200, 40 + 112);
+  const reads = async (words) => {
+    for (let tries = 0; tries < 50 && typed !== words; tries++) await gleb.waitForTimeout(100);
+    return typed === words;
+  };
+  await gleb.mouse.click(title.x, title.y);
+  await gleb.keyboard.type("hello ", { delay: 30 });
+  await gleb.keyboard.press("Shift+W");
+  await gleb.keyboard.type("orldd", { delay: 30 });
+  await gleb.keyboard.press("Backspace");
+  check("a click on the page's field takes the keyboard, and Shift types no word of its own", await reads("hello World"), typed);
+  await gleb.evaluate((words) => {
+    for (const key of words) document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  }, " Žluťoučký Привет");
+  check("letters of any layout reach it, in order", await reads("hello World Žluťoučký Привет"), typed);
+  await shoot(gleb, "typed-1440");
   await gleb.locator(".br-hand").click();
   check("Hand back gives the page to the agent", await settled(gleb, () => !document.querySelector(".br-hand")));
 
