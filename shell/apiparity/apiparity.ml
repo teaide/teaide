@@ -78,7 +78,7 @@ let catalogue (schema : Schema.t) =
   List.concat_map
     (fun (union, message, (messages : Schema.message list)) ->
       List.map (fun (found : Schema.message) -> (Names.elm_constructor found.kind, (union, { message; kind = found.kind }))) messages)
-    [ ("Command", Command, schema.commands); ("Body", Event, schema.events); ("Reply", Reply, schema.replies) ]
+    [ ("Command", Command, (List.map Schema.message_of_command schema.commands)); ("Body", Event, schema.events); ("Reply", Reply, schema.replies) ]
 
 let shell schema text =
   let constructors = catalogue schema in
@@ -131,7 +131,7 @@ let shell schema text =
 
 let widget (schema : Schema.t) text =
   let kinds message (messages : Schema.message list) = List.map (fun (found : Schema.message) -> (found.kind, { message; kind = found.kind })) messages in
-  let commands = kinds Command schema.commands @ kinds Reply schema.replies and events = kinds Event schema.events in
+  let commands = kinds Command (List.map Schema.message_of_command schema.commands) @ kinds Reply schema.replies and events = kinds Event schema.events in
   let rec definitions current kept = function
     | [] -> List.rev (List.rev current :: kept)
     | ({ place = Leading 0; _ } as token) :: rest -> definitions [ token ] (List.rev current :: kept) rest
@@ -151,7 +151,15 @@ let widget (schema : Schema.t) text =
   let found = tokens text in
   List.sort_uniq compare (listened found @ List.concat_map called (definitions [] [] found))
 
-let unreached ~shell ~widget = List.sort_uniq compare (List.filter (fun entry -> not (List.mem entry widget)) shell)
+let mcp (schema : Schema.t) ~tools =
+  List.sort_uniq compare
+    (List.filter_map (fun (command : Schema.command) -> if List.mem command.kind tools then Some { message = Command; kind = command.kind } else None) schema.commands
+    @ List.map (fun (event : Schema.message) -> { message = Event; kind = event.kind }) schema.events
+    @ List.map (fun (reply : Schema.message) -> { message = Reply; kind = reply.kind }) schema.replies)
+
+let unreached ~used ~reached = List.sort_uniq compare (List.filter (fun entry -> not (List.mem entry reached)) used)
+
+type column = Widgets | Mcp
 
 let named entry = (match entry.message with Command -> "command " | Event -> "event " | Reply -> "reply ") ^ entry.kind
 
@@ -169,12 +177,12 @@ let baseline text =
     (String.split_on_char '\n' text) (Ok [])
   |> Result.map (List.sort_uniq compare)
 
-let to_baseline entries =
+let to_baseline column entries =
   String.concat "\n"
-    ([
-       "# The API parity ratchet (docs/dev.md): what built-in apps use that no widget can reach yet. It may only shrink;";
-       "# lower it with `dune exec shell/apiparity/main.exe -- write shell/src core/widgets/lib shell/apiparity/baseline`.";
-     ]
+    ((match column with
+     | Widgets -> "# The API parity ratchet (docs/dev.md): what built-in apps use that no widget can reach yet. It may only shrink;"
+     | Mcp -> "# The API parity ratchet (docs/mcp.md): what widgets use that no MCP tool reaches yet. It may only shrink;")
+     :: [ "# lower it with `dune exec shell/apiparity/main.exe -- write shell/src core/widgets/lib shell/apiparity/baseline shell/apiparity/baseline-mcp`." ]
     @ List.map named (List.sort_uniq compare entries))
   ^ "\n"
 

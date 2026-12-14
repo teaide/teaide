@@ -1,5 +1,7 @@
-(** The API parity ratchet (docs/dev.md): every protocol message a built-in app of the shell uses, a widget can use too,
-    through the widget library. What the shell uses and no widget reaches yet is private; that list may only shrink. *)
+(** The API parity ratchet (docs/dev.md, docs/mcp.md): shell ⊆ widgets ⊆ MCP. Every protocol message a built-in app of
+    the shell uses, a widget can use too, through the widget library; and every one a widget can use, an agent can
+    over MCP. What a column uses and the next does not reach yet is listed in that column's baseline, which may only
+    shrink. *)
 
 (** The union of the protocol a message belongs to. *)
 type message =
@@ -23,8 +25,17 @@ val shell : Schema.t -> string -> entry list
     [Elm.Kernel.Agent.call], and an event kind a [Live.listen] follows. *)
 val widget : Schema.t -> string -> entry list
 
-val unreached : shell:entry list -> widget:entry list -> entry list
+(** What MCP reaches: the commands its generated tools send (by kind), every event (the listen tool follows them all)
+    and every reply (a tool answers the replies its command got). *)
+val mcp : Schema.t -> tools:string list -> entry list
+
+(** What [used] names that [reached] does not. *)
+val unreached : used:entry list -> reached:entry list -> entry list
+
+(** A step of the ratchet: what the shell uses against the widgets, or what the widgets use against MCP. *)
+type column = Widgets | Mcp
+
 val baseline : string -> (entry list, [> `Apiparity of string ]) result
-val to_baseline : entry list -> string
+val to_baseline : column -> entry list -> string
 val changes : baseline:entry list -> entry list -> change list
 val named : entry -> string

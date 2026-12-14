@@ -6,58 +6,87 @@ let () =
            let path = Filename.concat folder name in
            if Sys.is_directory path then modules path else if Filename.check_suffix name ".elm" && name <> "Protocol.elm" then [ path ] else [])
   in
-  let unreached shell widgets =
-    Apiparity.unreached
-      ~shell:(List.concat_map (fun path -> Apiparity.shell Schema.protocol (read path)) (modules shell))
-      ~widget:(List.concat_map (fun path -> Apiparity.widget Schema.protocol (read path)) (modules widgets))
+  let columns shell widgets =
+    let used = List.concat_map (fun path -> Apiparity.shell Schema.protocol (read path)) (modules shell)
+    and reached = List.concat_map (fun path -> Apiparity.widget Schema.protocol (read path)) (modules widgets) in
+    [
+      (Apiparity.Widgets, Apiparity.unreached ~used ~reached);
+      ( Mcp,
+        Apiparity.unreached ~used:reached
+          ~reached:(Apiparity.mcp Schema.protocol ~tools:(List.map (fun (tool : Mcp_api.Tool.t) -> tool.call.kind) Mcp_api.Tool.all)) );
+    ]
   in
   let added = List.filter_map (function Apiparity.Added entry -> Some entry | Dropped _ -> None) in
+  let risen column entry =
+    match column with
+    | Apiparity.Widgets -> "api parity: a built-in app uses " ^ Apiparity.named entry ^ ", which no widget can reach"
+    | Mcp -> "api parity: a widget uses " ^ Apiparity.named entry ^ ", which no MCP tool reaches"
+  in
+  let lower = "`dune exec shell/apiparity/main.exe -- write shell/src core/widgets/lib shell/apiparity/baseline shell/apiparity/baseline-mcp`" in
   match Sys.argv with
-  | [| _; mode; shell; widgets; baseline_file |] -> (
-      match (mode, Apiparity.baseline (read baseline_file)) with
+  | [| _; mode; shell; widgets; baseline_file; mcp_file |] -> (
+      let files = [ (Apiparity.Widgets, baseline_file); (Mcp, mcp_file) ] in
+      let read_baselines =
+        List.fold_right
+          (fun (column, file) kept -> Result.bind kept (fun kept -> Result.map (fun baseline -> (column, baseline) :: kept) (Apiparity.baseline (read file))))
+          files (Ok [])
+      in
+      match (mode, read_baselines) with
       | _, Error (`Apiparity why) ->
           prerr_endline ("api parity: " ^ why);
           exit 2
-      | "check", Ok baseline -> (
-          let changes = Apiparity.changes ~baseline (unreached shell widgets) in
-          match (added changes, changes) with
-          | [], [] -> ()
-          | [], _ :: _ ->
-              List.iter
-                (function Apiparity.Dropped entry -> prerr_endline ("api parity: a widget reaches " ^ Apiparity.named entry ^ " now") | Added _ -> ())
-                changes;
-              prerr_endline
-                "api parity: the baseline is stale; lower it with `dune exec shell/apiparity/main.exe -- write shell/src \
-                 core/widgets/lib shell/apiparity/baseline`";
-              exit 1
-          | (_ :: _ as risen), _ ->
-              List.iter (fun entry -> prerr_endline ("api parity: a built-in app uses " ^ Apiparity.named entry ^ ", which no widget can reach")) risen;
-              prerr_endline
-                "api parity: no private API (docs/design/DESIGN.md): give the widget library a module that reaches it with \
-                 the same rights first (docs/dev.md)";
-              exit 1)
-      | "write", Ok baseline -> (
-          let current = unreached shell widgets in
-          match added (Apiparity.changes ~baseline current) with
+      | "check", Ok baselines ->
+          let failed =
+            List.fold_left
+              (fun failed (column, current) ->
+                let changes = Apiparity.changes ~baseline:(List.assoc column baselines) current in
+                match (added changes, changes) with
+                | [], [] -> failed
+                | [], _ :: _ ->
+                    List.iter
+                      (function
+                        | Apiparity.Dropped entry -> prerr_endline ("api parity: the next column reaches " ^ Apiparity.named entry ^ " now") | Added _ -> ())
+                      changes;
+                    prerr_endline ("api parity: a baseline is stale; lower it with " ^ lower);
+                    true
+                | (_ :: _ as up), _ ->
+                    List.iter (fun entry -> prerr_endline (risen column entry)) up;
+                    prerr_endline
+                      (match column with
+                      | Widgets ->
+                          "api parity: no private API (docs/design/DESIGN.md): give the widget library a module that reaches it with the same rights first (docs/dev.md)"
+                      | Mcp -> "api parity: every widget call is an MCP tool (docs/mcp.md): add it to core/mcp/api/call.ml");
+                    true)
+              false (columns shell widgets)
+          in
+          if failed then exit 1
+      | "write", Ok baselines -> (
+          let current = columns shell widgets in
+          match List.concat_map (fun (column, entries) -> List.map (fun entry -> (column, entry)) (added (Apiparity.changes ~baseline:(List.assoc column baselines) entries))) current with
           | [] ->
-              Out_channel.with_open_bin baseline_file (fun channel -> Out_channel.output_string channel (Apiparity.to_baseline current));
-              let areas =
-                List.fold_left
-                  (fun counted (entry : Apiparity.entry) ->
-                    let area = List.hd (String.split_on_char '.' entry.kind) in
-                    (area, 1 + Option.value ~default:0 (List.assoc_opt area counted)) :: List.remove_assoc area counted)
-                  [] current
-              in
-              print_endline
-                (Printf.sprintf "api parity: %d private (%s)" (List.length current)
-                   (String.concat ", " (List.map (fun (area, count) -> Printf.sprintf "%s %d" area count) (List.sort compare areas))))
-          | risen ->
-              List.iter (fun entry -> prerr_endline ("api parity: a built-in app uses " ^ Apiparity.named entry ^ ", which no widget can reach")) risen;
+              List.iter
+                (fun (column, entries) ->
+                  Out_channel.with_open_bin (List.assoc column files) (fun channel -> Out_channel.output_string channel (Apiparity.to_baseline column entries));
+                  let areas =
+                    List.fold_left
+                      (fun counted (entry : Apiparity.entry) ->
+                        let area = List.hd (String.split_on_char '.' entry.kind) in
+                        (area, 1 + Option.value ~default:0 (List.assoc_opt area counted)) :: List.remove_assoc area counted)
+                      [] entries
+                  in
+                  print_endline
+                    (Printf.sprintf "api parity: %s %d (%s)"
+                       (match column with Widgets -> "private to the shell" | Mcp -> "out of MCP's reach")
+                       (List.length entries)
+                       (String.concat ", " (List.map (fun (area, count) -> Printf.sprintf "%s %d" area count) (List.sort compare areas)))))
+                current
+          | up ->
+              List.iter (fun (column, entry) -> prerr_endline (risen column entry)) up;
               prerr_endline "api parity: refusing to write a baseline that grows";
               exit 1)
       | _, Ok _ ->
           prerr_endline "api parity: the mode is check or write";
           exit 2)
   | _ ->
-      prerr_endline "usage: main.exe (check|write) <shell src> <widget library> <baseline>";
+      prerr_endline "usage: main.exe (check|write) <shell src> <widget library> <baseline> <mcp baseline>";
       exit 2

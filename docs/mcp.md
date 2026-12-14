@@ -6,21 +6,22 @@ This page is the plan. Related: [apps.md](apps.md) (widgets), [harness.md](harne
 
 ## Today
 
-- **Shell ⊆ widgets.**
-  - A built-in app has no private API. The ratchet in `shell/apiparity` fails the build when the shell uses a protocol command or event that no widget can reach.
+- **Three-way parity: shell ⊆ widgets ⊆ MCP.**
+  - A built-in app has no private API. `shell/apiparity` fails the build when the shell uses a protocol command or event no widget can reach (`baseline`), and when a widget-reachable command has no MCP tool (`baseline-mcp`, empty). Both baselines may only fall.
   - Widget library modules: Chat, Room, Brought, People, Phone, Cloud, Desktop, Feed, Bus, Action, Auto and Widget.
-- **MCP for agents inside TeaIDE.** `Integration.Hub` hosts these integrations to models:
-  - commands, design, agents, web, capabilities;
-  - layout, machines, machine;
-  - lane, room;
-  - apps, os, node;
-  - work, onboarding, store.
-
-  They are hand-picked, not the whole protocol.
+- **Generated tools** (`core/mcp/api`). `Mcp_api.Call` lists the commands the widget library sends, by call; the widget host runs exactly these and MCP lists exactly these, named by the call: `people__invite`, `phone__pair`, `cloud__sign_in`, `brought__bring`, `chat__say` (from `Brought.ask`) and so on, 16 in all. Each tool's description is the command's `about` line in `Schema.protocol` and its input schema is the payload's, written out by `Mcp_api.Tool.shape`.
+- **Events.** The `listen` tool reads the log after a cursor, filtered by kinds and conversation, waiting up to 60 s for the first new event. The `teaide://events` resource answers `resources/subscribe` with `notifications/resources/updated`.
+- **Hand-written tools stay.** `Integration.Hub` hosts the rest to models and to MCP alike: commands, design, agents, web, capabilities, layout, machines, machine, lane, room, apps, os, node, work, onboarding, store and the project's integrations. `apps__new_app`, `apps__write` and `apps__check` are an agent's loop for a widget: `apps__check` answers `running`, `loading` or `broken` with the compiler's report as data.
+- **One rights model.** A widget's command and an MCP call pass the same `Team.Admission.command`: the person's role, the one chat a guest is held to (`Team.Asks`), and the veil. A hub tool that changes something still raises the consent card. Every result for a guest passes `Team.Veil.drawn Guest`, and the events a guest reads pass `Team.Sight` first.
+- **Outside agents.** The core serves MCP over streamable HTTP at `/mcp` on the loopback, as the person whose token comes with it: the owner's launch token, or a member's invite code (held to their chat if the invite was). `teaide mcp` carries a client's stdio there:
+  - Claude Code: `claude mcp add teaide -- teaide mcp --project ~/code/sqlgg`
+  - Codex, in `~/.codex/config.toml`: `[mcp_servers.teaide]` with `command = "teaide"` and `args = ["mcp", "--project", "/path/to/sqlgg"]`
+  - Cursor, in `.cursor/mcp.json`: `{"mcpServers": {"teaide": {"command": "teaide", "args": ["mcp", "--project", "/path/to/sqlgg"]}}}`
+  - A member: `teaide mcp --url "<invite link>"`, or `--token`. `teaide mcp --http` prints the endpoint, the bearer and these lines for a client that speaks HTTP itself.
+- **Agents know the API.** Resources: `teaide://api/reference` (generated from the schema), `teaide://widgets/llms.txt` and the widget library's modules. Prompts: `build_widget`, `listen_to_room`, `ask_person`, `share_agent`.
 - **Not there yet:**
-  - **Collaboration over MCP:** people, invites, presence, chats, the queue, asks/consent, devices and brought agents are not tools.
-  - **No outside entry point:** an agent running outside TeaIDE has no supported way in.
-  - **The person's own MCP servers are off** under the harness.
+  - **The person's own MCP servers are off** under the harness (step 5 below, waiting for the maintainer).
+  - Presence and typing, the queue, spend and breakouts are not generated tools yet: the widget library does not send them either.
 
 ## The plan
 
@@ -60,9 +61,9 @@ This page is the plan. Related: [apps.md](apps.md) (widgets), [harness.md](harne
 
 ## Order
 
-1. Generated MCP tools and `listen` from the schema, plus the parity column.
-2. The rights model shared with widgets.
-3. `teaide mcp` for outside agents.
-4. Resources and prompts.
+1. Generated MCP tools and `listen` from the schema, plus the parity column. Done.
+2. The rights model shared with widgets. Done.
+3. `teaide mcp` for outside agents. Done.
+4. Resources and prompts. Done.
 5. The person's MCP servers through TeaIDE, with consent cards. Cards reuse the existing consent UI. A settings screen for servers needs a board first.
-6. The proof scenario.
+6. The proof scenario: `test/e2e/brought.mjs`.

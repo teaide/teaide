@@ -171,7 +171,7 @@ let module_ (schema : Schema.t) =
     in
     List.fold_left
       (fun found (message : Schema.message) -> List.fold_left (fun found (field : Schema.field) -> named field.ty found) found message.fields)
-      [] schema.commands
+      [] (List.map Schema.message_of_command schema.commands)
   in
   let carried = List.filter (fun (variant : Schema.variant) -> List.mem variant.name reachable) schema.variants in
   let variant_encoders =
@@ -235,7 +235,7 @@ let module_ (schema : Schema.t) =
     @ [
         "type alias Event =\n    { seq : Int, ts : Float, session : SessionId, body : Body }\n";
         custom "Body" schema.events [ "Unknown String" ];
-        custom "Command" schema.commands [];
+        custom "Command" (List.map Schema.message_of_command schema.commands) [];
         custom "Reply" schema.replies [];
         "type Inbound\n    = Logged Event\n    | Replied Reply\n";
         "inboundDecoder : Decode.Decoder Inbound\ninboundDecoder =\n    Decode.oneOf\n        [ Decode.map Logged (Decode.field \"event\" eventDecoder)\n        , Decode.map Replied (Decode.field \"reply\" (Decode.field \"kind\" Decode.string |> Decode.andThen (\\kind -> Decode.field \"payload\" (replyDecoder kind))))\n        ]\n";
@@ -243,5 +243,5 @@ let module_ (schema : Schema.t) =
         kind_decoder "bodyDecoder" "Body" schema.events "Decode.succeed (Unknown kind)";
         kind_decoder "replyDecoder" "Reply" schema.replies "Decode.fail (\"unknown reply \" ++ kind)";
         "encodeCommand : Command -> Encode.Value\nencodeCommand command =\n    case command of\n"
-        ^ String.concat "" (List.map command_case schema.commands);
+        ^ String.concat "" (List.map command_case (List.map Schema.message_of_command schema.commands));
       ])

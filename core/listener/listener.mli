@@ -21,6 +21,23 @@ type team = {
   veil : Team.Veil.t;  (** What of every message a guest never gets: the secrets the core found or holds. *)
 }
 
+(** Where a hand-written tool of TeaIDE's integrations is answered, and whether it changes something. *)
+type placed = { integration : string; tool : string; access : Integration.Client.access }
+
+(** The person's answer on the card an agent's changing call raises. *)
+type allowed = Allowed | Declined
+
+(** What the core's MCP endpoint serves beside the protocol's own tools (docs/mcp.md). [POST /mcp] on the loopback
+    answers JSON-RPC as the person whose token the [Authorization: Bearer] header carries (the owner's launch token,
+    or a member's own invite token), through the same checks as their page and their widgets; [GET /mcp] streams the
+    session's notifications; [DELETE /mcp] ends it. *)
+type mcp = {
+  tools : unit -> Integration.Surface.t;  (** The hand-written tools of TeaIDE's integrations. *)
+  placed : string -> placed option;  (** One of them, by its call name, such as [apps.new_app]. *)
+  asked : Protocol.consent_call -> allowed Lwt.t;  (** A consent card on the owner's page. *)
+  resources : Mcp_server.resource list;
+}
+
 (** What the core does with a command other than [log.since]; [reply] reaches only the sender. Every command is
     checked against the sender's role first ([not_permitted]). [runs] carries out a command as the sender, with the
     sender's own rights, and answers what their socket would get: how a widget they press acts for them. *)
@@ -49,6 +66,7 @@ type commands = {
   pages : (string * string) list;  (** Plain text the core serves by path besides the shell, such as [/llms.txt]. *)
   relay : here:(Protocol.command -> unit Lwt.t) -> reply:(Protocol.reply -> unit Lwt.t) -> Relay.t;
       (** A page's relays to the cores of other projects' chats; [here] runs a command for this core's own project. *)
+  mcp : mcp;
 }
 
 (** The VAPID public key a browser subscribes with, and a sentence for the person when it is kept somewhere unusual. *)

@@ -106,7 +106,7 @@ let types (schema : Schema.t) =
         "type event = { seq : int; ts : float; session : session_id; body : body }";
         "";
         "type command =";
-        String.concat "\n" (List.map constructor schema.commands);
+        String.concat "\n" (List.map constructor (List.map Schema.message_of_command schema.commands));
         "";
         "type reply =";
         String.concat "\n" (List.map constructor schema.replies);
@@ -262,10 +262,10 @@ let list decode = function
 |};
       String.concat "\n" (List.map (function Declared_record record -> record_codecs record | Declared_variant variant -> variant_codecs variant) (ordered schema));
       to_json "body_to_json" schema.events;
-      to_json "command_body_to_json" schema.commands;
+      to_json "command_body_to_json" (List.map Schema.message_of_command schema.commands);
       to_json "reply_to_json" schema.replies;
       of_json "body_of_json" schema.events;
-      of_json "command_of_json_by_kind" schema.commands;
+      of_json "command_of_json_by_kind" (List.map Schema.message_of_command schema.commands);
       of_json "reply_of_json_by_kind" schema.replies;
       {|let event_to_json { seq; ts; session = Session_id session; body } =
   let kind, payload = body_to_json body in

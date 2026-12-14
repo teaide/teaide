@@ -63,6 +63,13 @@ type app =
   | Publish of { package : string; store : string; title : string option; key : string option }
   | Listed
 
+(** Which core [teaide mcp] attaches to: a project's on this machine, through the daemon (the current folder when
+    none is named), or one at an address, such as a room's invite link. *)
+type core = Of_project of string option | At of string
+
+(** How [teaide mcp] serves: MCP over its own stdio, or the core's streamable HTTP endpoint printed to give a client. *)
+type transport = Stdio | Http
+
 type t =
   | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode }
       (** One core in the foreground, as before the daemon; [packs] is a folder of workspace packs besides the project's own;
@@ -90,6 +97,9 @@ type t =
   | New_app of { name : Apps.App.Name.t; starter : Apps.Starter.t; within : string option }
       (** Makes an app's folder from the example of its kind, in the person's widgets folder or [within]. *)
   | Bundle of { out : string }  (** Writes this build as a tar, for a remote of this platform that cannot get it over ssh. *)
+  | Mcp of { core : core; token : string option; transport : transport }
+      (** TeaIDE's MCP server for an agent outside TeaIDE (docs/mcp.md), as the owner or as the member whose own token is
+          given. *)
   | Bring of { link : string; project : string option; name : string option; email : string option }
       (** Links this device's TeaIDE to a room by its invite link, to bring an agent of the person's own there. *)
   | Evidence_export of { project : string; period : Evidence.Period.t; filters : Evidence.Pack.filters; format : Evidence.Export.format; out : string }

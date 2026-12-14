@@ -1,5 +1,6 @@
-; The API parity ratchet (docs/dev.md): protocol messages the shell's built-in apps use that no widget can reach through
-; core/widgets/lib, listed in baseline; @runtest fails when one is added or the baseline is stale
+; The API parity ratchet (docs/dev.md, docs/mcp.md): protocol messages the shell's built-in apps use that no widget can
+; reach through core/widgets/lib, listed in baseline, and those widgets use that no MCP tool reaches (core/mcp/api),
+; listed in baseline-mcp; @runtest fails when one is added or a baseline is stale
 (library
  (name apiparity)
  (modules apiparity)
@@ -8,7 +9,7 @@
 (executable
  (name main)
  (modules main)
- (libraries apiparity protocol_schema))
+ (libraries apiparity protocol_schema mcp_api))
 
 (test
  (name test_apiparity)
@@ -20,6 +21,7 @@
  (deps
   (source_tree ../src)
   (glob_files ../../core/widgets/lib/*.elm)
-  baseline)
+  baseline
+  baseline-mcp)
  (action
-  (run %{exe:main.exe} check ../src ../../core/widgets/lib baseline)))
+  (run %{exe:main.exe} check ../src ../../core/widgets/lib baseline baseline-mcp)))

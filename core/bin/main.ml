@@ -453,7 +453,8 @@ let () =
             (Widgets.Proposals.host host log ~session hub);
           Result.iter_error
             (fun (`Hub problem) -> prerr_endline ("teaide: the apps integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-            (Widgets.Scaffold.host hub ~within:(Filename.concat config "widgets") ~author:(Team.Handle.to_string (Team.Door.owner door).profile.handle));
+            (Widgets.Scaffold.host hub ~within:(Filename.concat config "widgets") ~author:(Team.Handle.to_string (Team.Door.owner door).profile.handle)
+               ~checked:(fun folder -> Widgets.Host.checked host ~folder));
           Result.iter_error
             (fun (`Hub problem) -> prerr_endline ("teaide: the store integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Store.Service.host store hub);
@@ -922,6 +923,34 @@ let () =
                             ignore (adopted ());
                             Lwt.map Result.ok (Integration.Hub.reload hub));
                     pages = [ ("/llms.txt", Widgets.Llms.page) ];
+                    mcp =
+                      {
+                        tools =
+                          (fun () ->
+                            Integration.Hub.surface hub ~skipped:(List.map (fun (double : Integration.Hub.unconnected) -> double.name) (Integration.Hub.unconnected hub)));
+                        placed =
+                          (fun call ->
+                            Option.map
+                              (fun (bound : Integration.Hub.bound) -> { Listener.integration = bound.integration; tool = bound.tool; access = bound.access })
+                              (Integration.Hub.bound hub ~name:call (Value.V_json `Null)));
+                        asked =
+                          (fun call ->
+                            Lwt.map (function Device.Agrees -> Listener.Allowed | Declines -> Declined) (Consent.ask log ~session For_teaide (Plain call)));
+                        resources =
+                          { Mcp_server.uri = "teaide://api/reference"; name = "TeaIDE's API"; about = "Every tool, event and type, generated from the protocol's schema."; mime = "text/markdown"; text = Mcp_api.Reference.page }
+                          :: { uri = "teaide://widgets/llms.txt"; name = "Writing a TeaIDE app"; about = "The widget library, app.json and the examples: read it before writing a widget."; mime = "text/markdown"; text = Widgets.Llms.page }
+                          :: List.map
+                               (fun (name, text) -> { Mcp_server.uri = "teaide://widgets/lib/" ^ name ^ ".elm"; name = name ^ ".elm"; about = "The widget library's " ^ name ^ " module, whole."; mime = "text/x-elm"; text })
+                               [
+                                 ("Widget", Widgets.Library.widget);
+                                 ("Room", Widgets.Library.room);
+                                 ("Brought", Widgets.Library.brought);
+                                 ("Chat", Widgets.Library.chat);
+                                 ("People", Widgets.Library.people);
+                                 ("Bus", Widgets.Library.bus);
+                                 ("Auto", Widgets.Library.auto);
+                               ];
+                      };
                     secret =
                       (fun ~integration ~variable value ->
                         Lwt.map
@@ -978,6 +1007,34 @@ let () =
       let author = Team.Handle.to_string (owner_handle (Result.to_option (Onboarding.Profile.read ~config)) (owner_name ())) in
       exit (Verbs.code (Lwt_main.run (App_verbs.run ~config ~author verb)))
   | Ok (Cloud verb) -> exit (Verbs.code (Lwt_main.run (Cloud_verbs.run ~config:(Layers.Stack.config ()) verb)))
+  | Ok (Mcp { core; token; transport }) -> (
+      let home = Node.Home.resolve () in
+      let folder = Option.map (fun folder -> match Filename.is_relative folder with true -> Filename.concat (Sys.getcwd ()) folder | false -> folder) in
+      let addressed =
+        match core with
+        | At url -> Lwt.return_ok url
+        | Of_project project ->
+            Lwt.bind (Node.Daemon.start home ~executable:Sys.executable_name) (function
+              | Error failure -> Lwt.return_error (Yojson.Safe.to_string failure)
+              | Ok _ ->
+                  Lwt.map
+                    (Result.fold
+                       ~ok:(fun json -> Ok Yojson.Safe.Util.(to_string (member "url" (member "project" json))))
+                       ~error:(fun failure -> Error (Yojson.Safe.to_string failure)))
+                    (Node.Client.request ~socket:(Node.Home.socket home) (Open { folder = Option.value ~default:(Sys.getcwd ()) (folder project) })))
+      in
+      match Result.bind (Lwt_main.run addressed) (fun address -> Result.map_error Mcp_verb.explained (Mcp_verb.of_address address ~token)) with
+      | Error report ->
+          prerr_endline ("teaide: " ^ report);
+          exit 1
+      | Ok endpoint -> (
+          match transport with
+          | Http ->
+              print_endline (Yojson.Safe.pretty_to_string (Mcp_verb.shown endpoint ~project:(match core with Of_project project -> folder project | At _ -> None)));
+              exit 0
+          | Stdio ->
+              Lwt_main.run (Mcp_verb.bridged endpoint);
+              exit 0))
   | Ok (Bring { link; project; name; email }) -> (
       let name = Option.value ~default:(owner_name ()) name in
       let author = { Bringing.Guest.name; email = Option.value ~default:(Team.Handle.to_string (Team.Handle.of_name name) ^ "@people.teaide.invalid") email } in

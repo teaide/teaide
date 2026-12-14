@@ -1,5 +1,5 @@
 # The API parity ratchet (docs/dev.md): what built-in apps use that no widget can reach yet. It may only shrink;
-# lower it with `dune exec shell/apiparity/main.exe -- write shell/src core/widgets/lib shell/apiparity/baseline`.
+# lower it with `dune exec shell/apiparity/main.exe -- write shell/src core/widgets/lib shell/apiparity/baseline shell/apiparity/baseline-mcp`.
 command access.answer
 command agent.retry
 command agent.stop
@@ -15,7 +15,6 @@ command chat.opener
 command chat.place
 command chat.present
 command chat.relay
-command chat.say
 command chat.start
 command consent.answer
 command conversation.ask
