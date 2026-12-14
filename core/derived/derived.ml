@@ -13,6 +13,8 @@ module Words = struct
   type t = string
 
   let of_string text = match String.trim text with "" -> None | _ -> Some text
+  let said words = String.trim words
+  let spoken text = Option.bind text (fun text -> Option.map said (of_string text))
   let of_json json = match json with `String text when String.trim text <> "" -> text | _ -> Jsonkit.of_json_error ~json "expected words"
   let to_json words = `String words
   let t_jsonschema = `Assoc [ ("type", `String "string") ]

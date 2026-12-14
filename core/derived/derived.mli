@@ -10,6 +10,13 @@ module Words : sig
   type t = private string
 
   val of_string : string -> t option
+
+  (** The words without the space around them. *)
+  val said : t -> string
+
+  (** The same of an optional text, where a blank one says nothing. *)
+  val spoken : string option -> string option
+
   val of_json : Yojson.Basic.t -> t
   val to_json : t -> Yojson.Basic.t
   val t_jsonschema : Yojson.Basic.t

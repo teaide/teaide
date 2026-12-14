@@ -3,7 +3,7 @@
 // endpoint (Qwen through Ollama, vLLM or OpenRouter). A scenario names turns by the person's words:
 //   asks:  [{ words, calls: [call], say }]   a chat's turn: the calls in order, then the answer
 //   plans: [{ words, turns: [{ call } | { say }] }]   a goal's planner, one reply per turn
-// where a call is { elm: "Node.startWork { work = Just \"new\" }", imports: ["Node"], mcp: ["node__start_work", { work: "new" }] }.
+// where a call is { elm: "Node.startWork { work = Just Node.New }", imports: ["Node"], mcp: ["node__start_work", { work: "new" }] }.
 // No network: the endpoint listens on 127.0.0.1, the fake Codex is a local script. Like codex-cli 0.177.4, the fake
 // Codex offers its own shell, images and web search unless the thread's config turns them off, and under approval
 // policy never refuses an MCP call unless the server's tools are approved. It reads AGENTS.md as Codex does, from

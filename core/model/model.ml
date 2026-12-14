@@ -682,14 +682,14 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                                  "";
                                  "main : Task String String";
                                  "main =";
-                                 "    Node.startWork { work = Just \"" ^ work ^ "\" } |> mapErr (\\_ -> \"the work did not start\") |> map (\\_ -> \"started\")";
+                                 "    Node.startWork { work = Just Node." ^ work ^ " } |> mapErr (\\_ -> \"the work did not start\") |> map (\\_ -> \"started\")";
                                  "```";
                                ]);
                           working "On it.";
                         ])
                       (Option.fold
-                         ~none:(Option.map (fun _ -> "same") (picked (fun (made : made) -> made.wish) question widgets))
-                         ~some:(fun _ -> Some "new") (recorded question)))
+                         ~none:(Option.map (fun _ -> "Same") (picked (fun (made : made) -> made.wish) question widgets))
+                         ~some:(fun _ -> Some "New") (recorded question)))
                  ~some:(fun (recorded : question) -> Some recorded.replies)
                  (picked (fun (recorded : question) -> recorded.question) question questions))
         | Arranging { words } ->

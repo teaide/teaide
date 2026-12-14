@@ -1,11 +1,137 @@
 open Lwt.Syntax
+open Jsonkit.Primitives
 
 (** What one worktree is for, as its branch tells: the person's checkout, a goal's, an agent's of a goal, or another. *)
 type role = Main | Of_goal of string | Of_agent of { goal : string; agent : string } | Other
 
 type room = Launcher of { started_in : string } | Project
 
+(** Why a call did nothing, with what its code needs beside it. *)
+type refusal = {
+  code : string;
+  name : string option; [@option] [@drop_default]
+  path : string option; [@option] [@drop_default]
+  url : string option; [@option] [@drop_default]
+  line : string option; [@option] [@drop_default]
+  step : string option; [@option] [@drop_default]
+  argument : string option; [@option] [@drop_default]
+  remote_home : string option; [@option] [@drop_default]
+  report : string option; [@option] [@drop_default]
+  fix : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type on_host = { host : string option [@option] [@description "A connected host's id or name; this machine when left out."] } [@@deriving json, jsonschema]
+
+type of_project = {
+  project : string option; [@option] [@description "A project id or folder; this project when left out."]
+  host : string option; [@option] [@description "A connected host's id or name; this machine when left out."]
+}
+[@@deriving json, jsonschema]
+
+type of_thread = {
+  thread : Derived.Words.t; [@description "The thread's id."]
+  project : string option; [@option] [@description "A project id or folder; this project when left out."]
+  host : string option; [@option] [@description "A connected host's id or name; this machine when left out."]
+}
+[@@deriving json, jsonschema]
+
+type closing = {
+  project : Derived.Words.t; [@description "A project id or folder."]
+  host : string option; [@option] [@description "A connected host's id or name; this machine when left out."]
+}
+[@@deriving json, jsonschema]
+
+type cloning = {
+  url : Derived.Words.t; [@description "The repository: an https or ssh URL, or a local path."]
+  folder : Derived.Words.t; [@description "The new folder; ~ is the home folder."]
+}
+[@@deriving json, jsonschema]
+
+type connecting = {
+  target : Derived.Words.t; [@description "user@host, user@host:port, or an alias from the ssh config."]
+  accept_new : Cli.accept_new option; [@option] [@description "yes to trust a host key never seen before (ssh's accept-new)."]
+  remote_home : string option; [@option] [@description "Where TeaIDE lives on the host, relative to its home folder; .teaide by default."]
+}
+[@@deriving json, jsonschema]
+
+type disconnecting = { host : Derived.Words.t [@description "The host's id or name."] } [@@deriving json, jsonschema]
+type change = { status : string; path : string } [@@deriving to_json]
+type kind = Main_checkout [@name "main"] | Goal_tree [@name "goal"] | Agent_tree [@name "agent"] | Other_tree [@name "other"] [@@deriving to_json] [@@compact_variants]
+
+(** A worktree with the threads, the goal and the agents the agents integration tells of it; a goal or an agent it no longer
+    knows is null. *)
+type worktree = {
+  path : string;
+  relative : string;
+  branch : string option;
+  head : string;
+  changes : change list;
+  threads : Derived.Foreign.t;
+  kind : kind;
+  goal : Derived.Foreign.t option; [@option] [@drop_default]
+  agents : Derived.Foreign.t list option; [@option] [@drop_default]
+  agent : Derived.Foreign.t option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type hosted_project = { id : string option; path : string } [@@deriving to_json]
+type threads = Supported [@name "supported"] | Unsupported [@name "unsupported"] [@@deriving to_json] [@@compact_variants]
+type worktrees = { project : hosted_project; threads : threads; worktrees : worktree list } [@@deriving to_json]
+type found = { path : string; name : string; branch : Derived.Foreign.t; remote : string option } [@@deriving to_json]
+type searched = { searched : string list; projects : found list } [@@deriving to_json]
+type folder_kind = A_project [@name "project"] | A_repository [@name "repository"] | A_folder [@name "folder"] [@@deriving to_json] [@@compact_variants]
+type folder = { name : string; path : string; kind : folder_kind } [@@deriving to_json]
+type folders = { path : string; folders : folder list } [@@deriving to_json]
+type ran = { line : string; code : int; output : string } [@@deriving to_json]
+type missing = { tool : string; used_for : string [@key "for"] } [@@deriving to_json]
+type room_kind = A_launcher [@name "launcher"] | An_open_project [@name "project"] [@@deriving to_json] [@@compact_variants]
+
+type here = {
+  kind : room_kind;
+  started_in : string option;
+  project : string option;
+  path : string;
+  name : string;
+  machine : string;
+  home : string;
+  daemon : bool;
+  repository : Derived.Foreign.t;
+  model : Derived.Foreign.t;
+  environment : Derived.Foreign.t;
+  version : string;
+  missing : missing list;
+}
+[@@deriving to_json]
+
+type waiting = { kind : Derived.Foreign.t; title : Derived.Foreign.t } [@@deriving to_json]
+
+(** A project the daemon knows; what runs and waits in it is told only while its core runs. *)
+type known = {
+  id : string;
+  path : string;
+  name : string;
+  branch : Derived.Foreign.t;
+  active : float option;
+  state : string option;
+  model : Derived.Foreign.t;
+  running : int option; [@option] [@drop_default]
+  waiting : waiting list option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type recent = { now : float; projects : known list } [@@deriving to_json]
+type initialized = { repository : Derived.Foreign.t } [@@deriving to_json]
+type suggestions = { suggestions : Derived.Foreign.t list } [@@deriving to_json]
+type machine = { id : string; name : string; state : string } [@@deriving to_json]
+type hosts = { hosts : Derived.Foreign.t list } [@@deriving to_json]
+
 let host hub ~project ~room =
+  let refusal code =
+    { code; name = None; path = None; url = None; line = None; step = None; argument = None; remote_home = None; report = None; fix = None }
+  in
+  let refused refusal = Lwt.return_error (refusal_to_json refusal :> Yojson.Safe.t) in
+  let foreign json = Derived.Foreign.Foreign (Yojson.Safe.to_basic json) in
   let socket =
     match room with
     | Project -> Option.bind (Sys.getenv_opt "TEAIDE_DAEMON_SOCKET") (function "" -> None | path -> Some path)
@@ -13,7 +139,6 @@ let host hub ~project ~room =
   in
   let id = Sys.getenv_opt "TEAIDE_PROJECT_ID" in
   let root = try Unix.realpath project with Unix.Unix_error _ -> project in
-  let text key arguments = match Yojson.Safe.Util.member key arguments with `String "" -> None | `String value -> Some value | _ -> None in
   let registry () =
     match Yojson.Safe.from_file (Home.registry (Home.resolve ())) with
     | exception (Sys_error _ | Yojson.Json_error _) -> []
@@ -21,7 +146,7 @@ let host hub ~project ~room =
   in
   let daemon ?host request =
     Option.fold
-      ~none:(Lwt.return_error (Control.failure "no_daemon" [ ("fix", `String "start this project with teaide open, so the daemon runs it") ]))
+      ~none:(refused { (refusal "no_daemon") with fix = Some "start this project with teaide open, so the daemon runs it" })
       ~some:(fun socket ->
         let* answered = Client.request ~socket ?host request in
         match (answered, room) with
@@ -106,10 +231,10 @@ let host hub ~project ~room =
           let* status = git path [ "status"; "--porcelain" ] in
           let changes =
             List.filter_map
-              (fun line -> match String.split_on_char '\t' line with [ state; file ] -> Some (`Assoc [ ("status", `String state); ("path", `String file) ]) | _ -> None)
+              (fun line -> match String.split_on_char '\t' line with [ state; file ] -> Some { status = state; path = file } | _ -> None)
               (lines diff)
             @ List.filter_map
-                (fun line -> if String.starts_with ~prefix:"?? " line then Some (`Assoc [ ("status", `String "?"); ("path", `String (String.sub line 3 (String.length line - 3))) ]) else None)
+                (fun line -> if String.starts_with ~prefix:"?? " line then Some { status = "?"; path = String.sub line 3 (String.length line - 3) } else None)
                 (lines status)
           in
           let relative =
@@ -123,72 +248,55 @@ let host hub ~project ~room =
                   (Integration.Hub.call hub ~integration:"agents" ~tool:"threads" (`Assoc [ ("worktree", `String (match relative with "" -> "." | relative -> relative)); ("state", `String "all") ]))
             | Error _ -> Lwt.return `Null
           in
-          let optional = Option.fold ~none:`Null ~some:(fun row -> row) in
+          let told key rows = Some (foreign (Option.value ~default:`Null (found "id" key rows))) in
+          let kind, goal, agents, agent =
+            match role with
+            | Main -> (Main_checkout, None, None, None)
+            | Other -> (Other_tree, None, None, None)
+            | Of_goal goal ->
+                (Goal_tree, told goal goals, Some (List.map foreign (List.filter (fun agent -> Yojson.Safe.Util.member "goal" agent = `String goal) agents)), None)
+            | Of_agent { goal; agent } -> (Agent_tree, told goal goals, None, told agent agents)
+          in
           Lwt.return
-            (`Assoc
-              ([
-                 ("path", `String path);
-                 ("relative", `String relative);
-                 ("branch", Option.fold ~none:`Null ~some:(fun branch -> `String branch) branch);
-                 ("head", `String (Option.value ~default:"" (List.assoc_opt "HEAD" block)));
-                 ("changes", `List (List.filteri (fun at _ -> at < 300) changes));
-                 ("threads", thread_list);
-               ]
-              @
-              match role with
-              | Main -> [ ("kind", `String "main") ]
-              | Other -> [ ("kind", `String "other") ]
-              | Of_goal goal ->
-                  [
-                    ("kind", `String "goal");
-                    ("goal", optional (found "id" goal goals));
-                    ("agents", `List (List.filter (fun agent -> Yojson.Safe.Util.member "goal" agent = `String goal) agents));
-                  ]
-              | Of_agent { goal; agent } -> [ ("kind", `String "agent"); ("goal", optional (found "id" goal goals)); ("agent", optional (found "id" agent agents)) ])))
+            {
+              path;
+              relative;
+              branch;
+              head = Option.value ~default:"" (List.assoc_opt "HEAD" block);
+              changes = List.filteri (fun at _ -> at < 300) changes;
+              threads = foreign thread_list;
+              kind;
+              goal;
+              agents;
+              agent;
+            })
         blocks
     in
     Lwt.return_ok
-      (`Assoc
-        [
-          ("project", `Assoc [ ("id", Option.fold ~none:`Null ~some:(fun id -> `String id) id); ("path", `String root) ]);
-          ("threads", `String (match threads with Ok _ -> "supported" | Error _ -> "unsupported"));
-          ("worktrees", `List entries);
-        ])
+      (worktrees_to_json
+         { project = { id; path = root }; threads = (match threads with Ok _ -> Supported | Error _ -> Unsupported); worktrees = entries }
+        :> Yojson.Safe.t)
   in
-  let schema properties required =
-    `Assoc
-      [
-        ("type", `String "object");
-        ("properties", `Assoc (List.map (fun (key, about) -> (key, `Assoc [ ("type", `String "string"); ("description", `String about) ])) properties));
-        ("required", `List (List.map (fun key -> `String key) required));
-      ]
-  in
-  let tool name about access properties required serve : Integration.Hub.served = { tool = { name; about; access; schema = schema properties required; answer = None }; serve } in
-  let host_argument = ("host", "A connected host's id or name; this machine when left out.") in
-  let needed key arguments found = Option.fold ~none:(Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String key) ])) ~some:found (text key arguments) in
   let cloned url wanted =
     let taken path = Sys.file_exists path && ((not (Sys.is_directory path)) || Sys.readdir path <> [||]) in
     match List.find_opt (fun path -> not (taken path)) (wanted :: List.init 98 (fun at -> Printf.sprintf "%s-%d" wanted (at + 2))) with
-    | None -> Lwt.return_error (Control.failure "folder_not_empty" [ ("path", `String wanted) ])
+    | None -> refused { (refusal "folder_not_empty") with path = Some wanted }
     | Some folder ->
         let* () = Lwt.catch (fun () -> Lwt_unix.mkdir (Filename.dirname folder) 0o755) (fun _ -> Lwt.return_unit) in
         let* cloned = run_git (Filename.dirname folder) [ "clone"; "--"; url; folder ] in
         Result.fold
-          ~error:(fun report -> Lwt.return_error (Control.failure "clone_failed" [ ("url", `String url); ("report", `String report) ]))
+          ~error:(fun report -> refused { (refusal "clone_failed") with url = Some url; report = Some report })
           ~ok:(fun () -> daemon (Open { folder }))
           cloned
   in
-  let looked tool arguments =
+  let looked asked ~given:_ =
     let scope = Projects.Scope.of_environment () in
-    let refused code path = Lwt.return_error (Control.failure code [ ("path", `String path) ]) in
-    match Projects.Lookup.read scope ~projects:(Projects.Lookup.projects ()) ~tool arguments with
-    | Error (Missing key) -> Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String key) ])
-    | Error (Outside path) -> refused "outside_search_roots" path
-    | Error (Not_a_folder path) -> refused "not_a_folder" path
-    | Error (Not_a_name name) -> Lwt.return_error (Control.failure "not_a_name" [ ("name", `String name) ])
-    | Error (Not_a_lookup tool) -> Lwt.return_error (Control.failure "unknown_tool" [ ("tool", `String tool) ])
-    | Error (Not_a_work work) -> Lwt.return_error (Control.failure "not_a_work" [ ("work", `String work); ("fix", `String "new or same") ])
-    | Error (Not_a_branch name) -> Lwt.return_error (Control.failure "not_a_branch" [ ("name", `String name) ])
+    let only_agents code fix = refused { (refusal code) with fix = Some fix } in
+    match Projects.Lookup.resolved scope ~projects:(Projects.Lookup.projects ()) asked with
+    | Error (Outside path) -> refused { (refusal "outside_search_roots") with path = Some path }
+    | Error (Not_a_folder path) -> refused { (refusal "not_a_folder") with path = Some path }
+    | Error (Not_a_name name) -> refused { (refusal "not_a_name") with name = Some name }
+    | Error (Not_a_branch name) -> refused { (refusal "not_a_branch") with name = Some name }
     | Ok (Find { name; under }) ->
         let current = match room with Project -> [ root ] | Launcher _ -> [] in
         let reached paths = List.filter_map (fun path -> Option.map Projects.Scope.path (Projects.Scope.place scope path)) paths in
@@ -204,55 +312,47 @@ let host hub ~project ~room =
                 (Lwt_preemptive.detach (Discovery.named ~roots:(List.map (fun place -> (Projects.Scope.path place, 4)) searched)) name)
         in
         Ok
-          (`Assoc
-            [
-              ("searched", `List (List.map (fun path -> `String path) within));
-              ( "projects",
-                `List
-                  (List.map
-                     (fun path ->
-                       `Assoc
-                         [
-                           ("path", `String path);
-                           ("name", `String (Filename.basename path));
-                           ("branch", Recent.branch_to_json (Recent.read path).branch);
-                           ("remote", Option.fold ~none:`Null ~some:(fun url -> `String url) (Discovery.remote path));
-                         ])
-                     paths) );
-            ])
+          (searched_to_json
+             {
+               searched = within;
+               projects =
+                 List.map
+                   (fun path ->
+                     { path; name = Filename.basename path; branch = foreign (Recent.branch_to_json (Recent.read path).branch); remote = Discovery.remote path })
+                   paths;
+             }
+            :> Yojson.Safe.t)
     | Ok (Listing place) -> (
         let path = Projects.Scope.path place in
         match Sys.readdir path with
         | exception Sys_error _ -> Lwt.return_error (Registry.Folder.json_of_error (Registry.Folder.Missing path))
         | names ->
+            let entered name =
+              let full = Filename.concat path name in
+              match String.starts_with ~prefix:"." name || not (try Sys.is_directory full with Sys_error _ -> false) with
+              | true -> None
+              | false ->
+                  let kind =
+                    match (Sys.file_exists (Filename.concat full ".teaide"), Sys.file_exists (Filename.concat full ".git")) with
+                    | true, _ -> A_project
+                    | false, true -> A_repository
+                    | false, false -> A_folder
+                  in
+                  Some { name; path = full; kind }
+            in
             Lwt.return_ok
-              (`Assoc
-                [
-                  ("path", `String path);
-                  ( "folders",
-                    `List
-                      (List.filteri
-                         (fun at _ -> at < 500)
-                         (List.filter_map
-                            (fun name ->
-                              let full = Filename.concat path name in
-                              if String.starts_with ~prefix:"." name || not (try Sys.is_directory full with Sys_error _ -> false) then None
-                              else
-                                Some
-                                  (`Assoc
-                                    [
-                                      ("name", `String name);
-                                      ("path", `String full);
-                                      ( "kind",
-                                        `String
-                                          (if Sys.file_exists (Filename.concat full ".teaide") then "project"
-                                           else if Sys.file_exists (Filename.concat full ".git") then "repository"
-                                           else "folder") );
-                                    ]))
-                            (List.sort (fun left right -> compare (String.lowercase_ascii left) (String.lowercase_ascii right)) (Array.to_list names)))) );
-                ]))
+              (folders_to_json
+                 {
+                   path;
+                   folders =
+                     List.filteri
+                       (fun at _ -> at < 500)
+                       (List.filter_map entered
+                          (List.sort (fun left right -> compare (String.lowercase_ascii left) (String.lowercase_ascii right)) (Array.to_list names)));
+                 }
+                :> Yojson.Safe.t))
     | Ok (Run line) -> (
-        let answered code output = Ok (`Assoc [ ("line", `String line); ("code", `Int code); ("output", `String output) ]) in
+        let answered code output = Ok (ran_to_json { line; code; output } :> Yojson.Safe.t) in
         match scope with
         | Scratch _ -> (
             let stub = Option.value ~default:"" (Sys.getenv_opt "TEAIDE_COMMAND_STUB") in
@@ -268,7 +368,7 @@ let host hub ~project ~room =
                   (answered
                      (match Yojson.Safe.Util.member "code" row with `Int code -> code | _ -> 0)
                      (match Yojson.Safe.Util.member "output" row with `String output -> output | _ -> ""))
-            | None -> Lwt.return_error (Control.failure "scratch_command" [ ("line", `String line); ("fix", `String "a scratch run answers only the commands its TEAIDE_COMMAND_STUB file names") ]))
+            | None -> refused { (refusal "scratch_command") with line = Some line; fix = Some "a scratch run answers only the commands its TEAIDE_COMMAND_STUB file names" })
         | Person { home } ->
             Lwt.catch
               (fun () ->
@@ -279,316 +379,254 @@ let host hub ~project ~room =
                     let output = out ^ err in
                     let output = match String.length output > 65_536 with true -> String.sub output 0 65_536 | false -> output in
                     answered (match status with Unix.WEXITED code -> code | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 124) output))
-              (fun failure -> Lwt.return_error (Control.failure "command_failed" [ ("line", `String line); ("report", `String (Printexc.to_string failure)) ])))
+              (fun failure -> refused { (refusal "command_failed") with line = Some line; report = Some (Printexc.to_string failure) }))
     | Ok (Open place) -> open_folder (Projects.Scope.path place)
     | Ok (Clone { url; into }) -> cloned url (Projects.Scope.path into)
-    | Ok (Ask _) -> Lwt.return_error (Control.failure "only_agents_ask" [ ("fix", `String "an agent's call asks the person in its chat") ])
-    | Ok (Move _) -> Lwt.return_error (Control.failure "only_agents_move" [ ("fix", `String "an agent's call moves the chat it works for") ])
-    | Ok (Work _) -> Lwt.return_error (Control.failure "only_agents_work" [ ("fix", `String "a chat's turn starts work on its request") ])
-    | Ok (Worktree _) -> Lwt.return_error (Control.failure "only_agents_branch" [ ("fix", `String "an agent's call moves the chat it works for into a new worktree") ])
-    | Ok (Unworktree _) -> Lwt.return_error (Control.failure "only_agents_unbranch" [ ("fix", `String "an agent's call removes a worktree of the project its chat is in") ])
+    | Ok (Ask _) -> only_agents "only_agents_ask" "an agent's call asks the person in its chat"
+    | Ok (Move _) -> only_agents "only_agents_move" "an agent's call moves the chat it works for"
+    | Ok (Work _) -> only_agents "only_agents_work" "a chat's turn starts work on its request"
+    | Ok (Worktree _) -> only_agents "only_agents_branch" "an agent's call moves the chat it works for into a new worktree"
+    | Ok (Unworktree _) -> only_agents "only_agents_unbranch" "an agent's call removes a worktree of the project its chat is in"
+  in
+  let here () ~given:_ =
+    let checkout = Recent.read root in
+    let missing (tool, used_for, found) = Option.fold ~none:(Some { tool; used_for }) ~some:(fun _ -> None) found in
+    let on_path program =
+      List.find_map
+        (fun folder -> let path = Filename.concat folder program in if folder <> "" && Sys.file_exists path then Some path else None)
+        (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH")))
+    in
+    Lwt.return_ok
+      (here_to_json
+         {
+           kind = (match room with Launcher _ -> A_launcher | Project -> An_open_project);
+           started_in =
+             (match room with
+             | Launcher { started_in } when started_in <> Option.value ~default:"" (Sys.getenv_opt "HOME") && (Recent.read started_in).branch <> Recent.No_repository ->
+                 Some started_in
+             | Launcher _ | Project -> None);
+           project = id;
+           path = root;
+           name = checkout.name;
+           machine = Unix.gethostname ();
+           home = Option.value ~default:"" (Sys.getenv_opt "HOME");
+           daemon = Option.is_some socket;
+           repository = foreign (Recent.branch_to_json checkout.branch);
+           model = foreign (Model_status.to_json (Model_status.read ~project:root));
+           environment = foreign (Model_status.environment ());
+           version = Release.version;
+           missing =
+             List.filter_map missing
+               [
+                 ("git", "projects and their history", on_path "git");
+                 ("claude", "Claude Code as the agents' model", on_path "claude");
+                 ("Chrome", "the widget maker's design review", Design.Browser.chrome ());
+                 ("node", "JavaScript and TypeScript projects", on_path "node");
+                 ("opam", "OCaml projects", on_path "opam");
+               ];
+         }
+        :> Yojson.Safe.t)
+  in
+  let recently () ~given:_ =
+    let registry = registry () in
+    let ask request =
+      Option.fold ~none:Lwt.return_none
+        ~some:(fun socket ->
+          Lwt.pick [ Lwt.map Result.to_option (Client.request ~socket request); Lwt.map (fun () -> None) (Lwt_unix.sleep 2.) ])
+        socket
+    in
+    let* listed = ask Projects in
+    let states =
+      Option.fold ~none:[]
+        ~some:(fun json ->
+          List.filter_map
+            (fun row ->
+              match (Yojson.Safe.Util.member "id" row, Yojson.Safe.Util.member "state" row) with
+              | `String id, `String state -> Some (id, state)
+              | _ -> None)
+            (match Yojson.Safe.Util.member "projects" json with `List rows -> rows | _ -> []))
+        listed
+    in
+    let* facts =
+      Lwt_list.map_p
+        (fun (entry : Registry.entry) ->
+          let rows tool key =
+            Lwt.map
+              (Option.map (fun json -> match Yojson.Safe.Util.member key json with `List rows -> rows | _ -> []))
+              (ask (Call { project = entry.id; integration = "agents"; tool; arguments = `Assoc [] }))
+          in
+          let state = List.assoc_opt entry.id states in
+          let* running, waiting =
+            match state with
+            | Some "running" ->
+                let* agents = rows "agents" "agents" and* waiting = rows "waiting" "waiting" in
+                Lwt.return
+                  ( Option.map (fun agents -> List.length (List.filter (fun agent -> Yojson.Safe.Util.member "state" agent = `String "running") agents)) agents,
+                    Option.map
+                      (List.map (fun row -> { kind = foreign (Yojson.Safe.Util.member "waiting" row); title = foreign (Yojson.Safe.Util.member "title" row) }))
+                      waiting )
+            | Some _ | None -> Lwt.return (None, None)
+          in
+          Lwt.return (entry.folder.real, (entry.id, state, running, waiting)))
+        registry
+    in
+    let known (recent : Recent.t) =
+      Option.map
+        (fun (id, state, running, waiting) ->
+          {
+            id;
+            path = recent.path;
+            name = recent.name;
+            branch = foreign (Recent.branch_to_json recent.branch);
+            active = (match recent.activity with Recent.Last time -> Some time | Never -> None);
+            state;
+            model = foreign (Model_status.to_json (Model_status.read ~project:recent.path));
+            running;
+            waiting;
+          })
+        (List.assoc_opt recent.path facts)
+    in
+    Lwt.return_ok
+      (recent_to_json
+         {
+           now = Unix.gettimeofday ();
+           projects = List.filter_map known (Recent.order (List.map (fun (entry : Registry.entry) -> Recent.read entry.folder.real) registry));
+         }
+        :> Yojson.Safe.t)
+  in
+  let initializing () ~given:_ =
+    let step name arguments next =
+      Lwt.bind (run_git root arguments) (function
+        | Ok () -> next ()
+        | Error report -> refused { (refusal "git_failed") with step = Some name; report = Some report })
+    in
+    match (room, (Recent.read root).branch) with
+    | Launcher _, _ -> refused (refusal "no_project")
+    | Project, (On _ | Detached _) -> refused { (refusal "already_a_repository") with path = Some root }
+    | Project, (Unborn _ | No_repository) ->
+        step "init" [ "init" ] (fun () ->
+            Result.fold
+              ~error:(fun (`Local_state report | `Project_ignores report) ->
+                refused { (refusal "git_failed") with step = Some "ignore"; report = Some report })
+              ~ok:(fun () ->
+                step "add" [ "add"; "-A" ] (fun () ->
+                    step "commit" [ "commit"; "--allow-empty"; "-m"; "Start the repository" ] (fun () ->
+                        Lwt.return_ok (initialized_to_json { repository = foreign (Recent.branch_to_json (Recent.read root).branch) } :> Yojson.Safe.t))))
+              (Result.bind (Project_ignores.write_if_missing ~project:root) (fun () -> Local_state.keep_out_of_git ~project:root)))
+  in
+  let suggesting () ~given:_ =
+    let* grepped =
+      git root
+        [
+          "grep"; "-n"; "-I"; "-w"; "-E"; "TODO|FIXME|HACK|XXX"; "--"; "."; ":(exclude)*.min.*"; ":(exclude)*.lock"; ":(exclude)*lock.json";
+          ":(exclude)*lock.yaml"; ":(exclude)vendor/**"; ":(exclude)node_modules/**"; ":(exclude)dist/**"; ":(exclude)_build/**";
+        ]
+    in
+    let* tests = Integration.Hub.call hub ~integration:"tests" ~tool:"tests_results" (`Assoc [ ("run", `String "latest") ]) in
+    let failing =
+      Result.fold
+        ~error:(fun _ -> [])
+        ~ok:(fun json ->
+          List.filter_map
+            (fun result ->
+              let field key = match Yojson.Safe.Util.member key result with `String value -> Some value | _ -> None in
+              match (field "status", field "name") with
+              | Some "failed", Some test -> Some (Suggestion.Failing { test; path = field "path"; message = Option.value ~default:"" (field "message") })
+              | _ -> None)
+            (match Yojson.Safe.Util.member "results" json with `List results -> results | _ -> []))
+        tests
+    in
+    let markers = List.filter_map Suggestion.marker_of_grep (List.filteri (fun at _ -> at < 2000) (lines grepped)) in
+    Lwt.return_ok
+      (suggestions_to_json { suggestions = List.map (fun suggestion -> foreign (Suggestion.to_json suggestion)) (Suggestion.derive (failing @ markers)) } :> Yojson.Safe.t)
+  in
+  let hosting () ~given:_ =
+    let* answered = Option.fold ~none:(refused (refusal "no_daemon")) ~some:(fun socket -> Client.request ~socket Hosts) socket in
+    let remote = match answered with Ok json -> (match Yojson.Safe.Util.member "hosts" json with `List hosts -> hosts | _ -> []) | Error _ -> [] in
+    let local = { id = "local"; name = Unix.gethostname (); state = (match answered with Ok _ -> "connected" | Error _ -> "no_daemon") } in
+    Lwt.return_ok (hosts_to_json { hosts = Foreign (machine_to_json local) :: List.map foreign remote } :> Yojson.Safe.t)
+  in
+  let beyond ~project ~host ~here ~tool ~integration arguments =
+    let project = Derived.Words.spoken project and host = Derived.Words.spoken host in
+    match (project, host) with
+    | None, None -> here ()
+    | Some project, None when Some project = id || project = root -> here ()
+    | project, host ->
+        Option.fold
+          ~none:(refused { (refusal "missing_argument") with argument = Some "project" })
+          ~some:(fun project -> daemon ?host (Call { project; integration; tool; arguments }))
+          project
+  in
+  let working ({ project; host } : of_project) ~given:_ =
+    beyond ~project ~host ~here:worktrees ~integration:"node" ~tool:"worktrees" (`Assoc [])
+  in
+  let threading { thread; project; host } ~given:_ =
+    let asked = `Assoc [ ("thread", `String (Derived.Words.said thread)) ] in
+    beyond ~project ~host ~integration:"agents" ~tool:"thread" asked ~here:(fun () ->
+        Lwt.map (Result.map_error Integration.Hub.json_of_error) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked))
+  in
+  let connecting { target; accept_new; remote_home } ~given:_ =
+    match (Target.parse (Derived.Words.said target), Option.map Remote_home.parse (Derived.Words.spoken remote_home)) with
+    | Error (`Target error), _ -> Lwt.return_error (Target.json_of_error error)
+    | Ok _, Some (Error (`Remote_home (Remote_home.Unsafe found))) -> refused { (refusal "unsafe_remote_home") with remote_home = Some found }
+    | Ok target, ((None | Some (Ok _)) as home) ->
+        daemon (Connect { target; config = None; home = Option.map Result.get_ok home; trust = Cli.trusting accept_new; jump = []; env = [] })
   in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
-    [
-      tool "here"
-        "Where this core runs: the launcher, with no project open, or a project with its id on this machine's daemon, its folder, \
-         whether a daemon runs it, what its checkout is on, the model its agents use, TeaIDE's version and the tools this machine lacks."
-        Reads [] [] (fun _ ->
-          let checkout = Recent.read root in
-          Lwt.return_ok
-            (`Assoc
-              [
-                ("kind", `String (match room with Launcher _ -> "launcher" | Project -> "project"));
-                ( "started_in",
-                  match room with
-                  | Launcher { started_in }
-                    when started_in <> Option.value ~default:"" (Sys.getenv_opt "HOME") && (Recent.read started_in).branch <> Recent.No_repository ->
-                      `String started_in
-                  | Launcher _ | Project -> `Null );
-                ("project", Option.fold ~none:`Null ~some:(fun id -> `String id) id);
-                ("path", `String root);
-                ("name", `String checkout.name);
-                ("machine", `String (Unix.gethostname ()));
-                ("home", `String (Option.value ~default:"" (Sys.getenv_opt "HOME")));
-                ("daemon", `Bool (Option.is_some socket));
-                ("repository", Recent.branch_to_json checkout.branch);
-                ("model", Model_status.to_json (Model_status.read ~project:root));
-                ("environment", Model_status.environment ());
-                ("version", `String Release.version);
-                ( "missing",
-                  let on_path program =
-                    List.find_map
-                      (fun folder -> let path = Filename.concat folder program in if folder <> "" && Sys.file_exists path then Some path else None)
-                      (String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH")))
-                  in
-                  `List
-                    (List.filter_map
-                       (fun (tool, needed_for, found) ->
-                         Option.fold ~none:(Some (`Assoc [ ("tool", `String tool); ("for", `String needed_for) ])) ~some:(fun _ -> None) found)
-                       [
-                         ("git", "projects and their history", on_path "git");
-                         ("claude", "Claude Code as the agents' model", on_path "claude");
-                         ("Chrome", "the widget maker's design review", Design.Browser.chrome ());
-                         ("node", "JavaScript and TypeScript projects", on_path "node");
-                         ("opam", "OCaml projects", on_path "opam");
-                       ]) );
-              ]));
-      tool "recent"
-        "The projects this machine's daemon knows, most recently worked on first: folder, branch, when TeaIDE last wrote its log, \
-         whether its core runs, its agents at work, what waits for the person, and the model it names."
-        Reads [] [] (fun _ ->
-          let registry = registry () in
-          let ask request =
-            Option.fold ~none:Lwt.return_none
-              ~some:(fun socket ->
-                Lwt.pick [ Lwt.map Result.to_option (Client.request ~socket request); Lwt.map (fun () -> None) (Lwt_unix.sleep 2.) ])
-              socket
-          in
-          let* listed = ask Projects in
-          let states =
-            Option.fold ~none:[]
-              ~some:(fun json ->
-                List.filter_map
-                  (fun row ->
-                    match (Yojson.Safe.Util.member "id" row, Yojson.Safe.Util.member "state" row) with
-                    | `String id, `String state -> Some (id, state)
-                    | _ -> None)
-                  (match Yojson.Safe.Util.member "projects" json with `List rows -> rows | _ -> []))
-              listed
-          in
-          let* facts =
-            Lwt_list.map_p
-              (fun (entry : Registry.entry) ->
-                let rows tool key =
-                  Lwt.map
-                    (Option.map (fun json -> match Yojson.Safe.Util.member key json with `List rows -> rows | _ -> []))
-                    (ask (Call { project = entry.id; integration = "agents"; tool; arguments = `Assoc [] }))
-                in
-                let state = List.assoc_opt entry.id states in
-                let* running, waiting =
-                  match state with
-                  | Some "running" ->
-                      let* agents = rows "agents" "agents" and* waiting = rows "waiting" "waiting" in
-                      Lwt.return
-                        ( Option.map (fun agents -> `Int (List.length (List.filter (fun agent -> Yojson.Safe.Util.member "state" agent = `String "running") agents))) agents,
-                          Option.map
-                            (fun waiting ->
-                              `List
-                                (List.map
-                                   (fun row -> `Assoc [ ("kind", Yojson.Safe.Util.member "waiting" row); ("title", Yojson.Safe.Util.member "title" row) ])
-                                   waiting))
-                            waiting )
-                  | Some _ | None -> Lwt.return (None, None)
-                in
-                Lwt.return (entry.folder.real, (entry.id, state, running, waiting)))
-              registry
-          in
-          let known key = Option.fold ~none:[] ~some:(fun value -> [ (key, value) ]) in
-          Lwt.return_ok
-            (`Assoc
-              [
-                ("now", `Float (Unix.gettimeofday ()));
-                ( "projects",
-                  `List
-                    (List.filter_map
-                       (fun (recent : Recent.t) ->
-                         Option.map
-                           (fun (id, state, running, waiting) ->
-                             `Assoc
-                               ([
-                                  ("id", `String id);
-                                  ("path", `String recent.path);
-                                  ("name", `String recent.name);
-                                  ("branch", Recent.branch_to_json recent.branch);
-                                  ("active", match recent.activity with Recent.Last time -> `Float time | Never -> `Null);
-                                  ("state", Option.fold ~none:`Null ~some:(fun state -> `String state) state);
-                                  ("model", Model_status.to_json (Model_status.read ~project:recent.path));
-                                ]
-                               @ known "running" running @ known "waiting" waiting))
-                           (List.assoc_opt recent.path facts))
-                       (Recent.order (List.map (fun (entry : Registry.entry) -> Recent.read entry.folder.real) registry))) );
-              ]));
-      tool "find_project"
-        "Finds git repositories and TeaIDE projects whose folder name, or the repository name of their origin remote, matches a name or a glob in any case: among the projects TeaIDE knows, or under one folder. Answers each one's path, branch and remote, and where it looked."
-        Reads
-        [ ("name", "The project's name, or a glob such as sql*."); ("under", "A folder to look under, a few levels deep; ~ is the home folder. The projects TeaIDE knows, then the home folder, when left out.") ]
-        [ "name" ] (looked "find_project");
-      tool "folders" "The folders inside one: each one's name, path and whether it is a git repository or a TeaIDE project already."
-        Reads
-        [ ("path", "A folder; ~ is the home folder. The home folder when left out.") ]
-        [] (looked "folders");
-      tool "command" "Runs one shell command line on this computer from the home folder, for at most 20 seconds, and answers its exit code and output. A line that may change anything runs only after the person allows it."
-        Changes [ ("line", "The command line.") ] [ "line" ] (looked "command");
-      tool "ask_person"
-        "Asks the person a question in this chat and answers with what they write back, for what only they know, such as where a project is. Only an agent's call asks."
-        Reads [ ("question", "The question, in the person's language.") ] [ "question" ] (looked "ask_person");
-      tool "open_project" "Opens a folder on this computer as a project in this window: its chats join the list."
-        Changes [ ("path", "The folder; ~ is the home folder.") ] [ "path" ] (looked "open_project");
-      tool "move_chat"
-        "Moves the chat you work for into a project, when the person's request is about that project's files: the chat is listed there from now on, and the request goes on in that project's checkout in a turn of its own. Use it once, before you work on the files; do nothing more after it. A general question needs no project: answer it and do not move the chat."
-        Changes
-        [ ("project", "A project TeaIDE lists, by its name, or its folder; ~ is the home folder. Find or open it first when TeaIDE does not list it.") ]
-        [ "project" ] (looked "move_chat");
-      tool "start_work"
-        "Starts work on the person's request in this chat: agents plan it, change files, run commands, and find, open or clone projects. Use it when the request needs more than reading and answering, and only then; a question, or text to write, needs no work. The work goes on in a turn of its own: after this call, end your turn with one short sentence."
-        Changes
-        [ ("work", "\"new\" (the default) starts new work; \"same\" goes on with this chat's last work and its files, such as changing a widget it made.") ]
-        [] (looked "start_work");
-      tool "chat_worktree"
-        "Moves the chat you work for into a new worktree of its project, made from base (a branch; origin/<branch> fetches it \
-         first; the project's default branch when left out), named after the chat when name is left out. Use it when the person \
-         asks for a fresh worktree or branch to work in; then the request goes on there."
-        Changes
-        [
-          ("base", "The branch the worktree starts from, such as origin/master; the project's default branch when left out.");
-          ("name", "The new branch and worktree's name; named after the chat when left out.");
-        ]
-        [] (looked "chat_worktree");
-      tool "remove_worktree"
-        "Removes a worktree of the project the chat you work for is in, when the person asks for it: git worktree remove, with \
-         the person's own git, outside your sandbox. Your shell cannot do this: it runs in a copy, and what it changes outside \
-         the project's files is thrown away. The main folder, TeaIDE's own worktrees for running work, a worktree another chat \
-         is in, and one with uncommitted changes stay; the answer says why. When this chat is in the worktree, the chat moves \
-         to the main folder first. Its branch stays. Find the worktrees with git worktree list."
-        Changes [ ("path", "The worktree's folder, as git worktree list shows it; ~ is the home folder.") ] [ "path" ] (looked "remove_worktree");
-      tool "clone_project"
-        "Clones a git repository with the person's own git and credentials into a new folder of their projects folder, named after the repository (with -2, -3… when it is taken), then opens it as a project in this window. TeaIDE asks the person before it clones."
-        Changes [ ("url", "The repository: an https or ssh URL.") ] [ "url" ] (looked "clone_project");
-      tool "clone"
-        "Clones a git repository into a new folder with the person's own git and credentials (the folder's name with -2, -3… when it is taken), then opens it as a project."
-        Changes
-        [ ("url", "The repository: an https or ssh URL, or a local path."); ("folder", "The new folder; ~ is the home folder.") ]
-        [ "url"; "folder" ]
-        (fun arguments -> needed "url" arguments (fun url -> needed "folder" arguments (fun folder -> cloned url (expand folder))));
-      tool "init_repository"
-        "Makes this project a git repository: git init, a .gitignore for dependencies, build output and secrets when the folder \
-         has none, TeaIDE's own state kept out of git, and a first commit of every file git does not ignore, so agents have a \
-         commit to branch from."
-        Changes [] [] (fun _ ->
-          let step name arguments next =
-            Lwt.bind (run_git root arguments) (function
-              | Ok () -> next ()
-              | Error report -> Lwt.return_error (Control.failure "git_failed" [ ("step", `String name); ("report", `String report) ]))
-          in
-          match (room, (Recent.read root).branch) with
-          | Launcher _, _ -> Lwt.return_error (Control.failure "no_project" [])
-          | Project, (On _ | Detached _) -> Lwt.return_error (Control.failure "already_a_repository" [ ("path", `String root) ])
-          | Project, (Unborn _ | No_repository) ->
-              step "init" [ "init" ] (fun () ->
-                  Result.fold
-                    ~error:(fun (`Local_state report | `Project_ignores report) ->
-                      Lwt.return_error (Control.failure "git_failed" [ ("step", `String "ignore"); ("report", `String report) ]))
-                    ~ok:(fun () ->
-                      step "add" [ "add"; "-A" ] (fun () ->
-                          step "commit" [ "commit"; "--allow-empty"; "-m"; "Start the repository" ] (fun () ->
-                              Lwt.return_ok (`Assoc [ ("repository", Recent.branch_to_json (Recent.read root).branch) ]))))
-                    (Result.bind (Project_ignores.write_if_missing ~project:root) (fun () -> Local_state.keep_out_of_git ~project:root))));
-      tool "suggestions"
-        "Goals this project's repository suggests, at most three: a failing test of the latest run, then marker comments (FIXME, TODO, \
-         HACK, XXX) in tracked files, each with where it was found."
-        Reads [] [] (fun _ ->
-          let* grepped =
-            git root
-              [
-                "grep"; "-n"; "-I"; "-w"; "-E"; "TODO|FIXME|HACK|XXX"; "--"; "."; ":(exclude)*.min.*"; ":(exclude)*.lock"; ":(exclude)*lock.json";
-                ":(exclude)*lock.yaml"; ":(exclude)vendor/**"; ":(exclude)node_modules/**"; ":(exclude)dist/**"; ":(exclude)_build/**";
-              ]
-          in
-          let* tests = Integration.Hub.call hub ~integration:"tests" ~tool:"tests_results" (`Assoc [ ("run", `String "latest") ]) in
-          let failing =
-            Result.fold
-              ~error:(fun _ -> [])
-              ~ok:(fun json ->
-                List.filter_map
-                  (fun result ->
-                    let field key = match Yojson.Safe.Util.member key result with `String value -> Some value | _ -> None in
-                    match (field "status", field "name") with
-                    | Some "failed", Some test -> Some (Suggestion.Failing { test; path = field "path"; message = Option.value ~default:"" (field "message") })
-                    | _ -> None)
-                  (match Yojson.Safe.Util.member "results" json with `List results -> results | _ -> []))
-              tests
-          in
-          let markers = List.filter_map Suggestion.marker_of_grep (List.filteri (fun at _ -> at < 2000) (lines grepped)) in
-          Lwt.return_ok (`Assoc [ ("suggestions", `List (List.map Suggestion.to_json (Suggestion.derive (failing @ markers)))) ]));
-      tool "hosts" "This machine and every remote host it connects to over ssh, with each one's connection state." Reads [] [] (fun _ ->
-          let* answered =
-            Option.fold
-              ~none:(Lwt.return_error (Control.failure "no_daemon" []))
-              ~some:(fun socket -> Client.request ~socket Hosts)
-              socket
-          in
-          let remote = match answered with Ok json -> (match Yojson.Safe.Util.member "hosts" json with `List hosts -> hosts | _ -> []) | Error _ -> [] in
-          Lwt.return_ok
-            (`Assoc
-              [
-                ( "hosts",
-                  `List
-                    (`Assoc [ ("id", `String "local"); ("name", `String (Unix.gethostname ())); ("state", `String (match answered with Ok _ -> "connected" | Error _ -> "no_daemon")) ]
-                    :: remote) );
-              ]));
-      tool "projects" "The projects open on a machine: folder, state and address." Reads [ host_argument ] [] (fun arguments -> daemon ?host:(text "host" arguments) Projects);
-      tool "worktrees" "A project's worktrees: the main checkout and each goal's and agent's, with branch, changes, goal, agents and threads."
-        Reads
-        [ ("project", "A project id or folder; this project when left out."); host_argument ]
-        [] (fun arguments ->
-          match (text "project" arguments, text "host" arguments) with
-          | None, None -> worktrees ()
-          | Some project, None when Some project = id || project = root -> worktrees ()
-          | project, host ->
-              Option.fold
-                ~none:(Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String "project") ]))
-                ~some:(fun project -> daemon ?host (Call { project; integration = "node"; tool = "worktrees"; arguments = `Assoc [] }))
-                project);
-      tool "thread" "One Ask thread with every turn, from this project or, through the daemon, from another project or host."
-        Reads
-        [ ("thread", "The thread's id."); ("project", "A project id or folder; this project when left out."); host_argument ]
-        [ "thread" ]
-        (fun arguments ->
-          needed "thread" arguments (fun thread ->
-              let asked = `Assoc [ ("thread", `String thread) ] in
-              match (text "project" arguments, text "host" arguments) with
-              | None, None ->
-                  Lwt.map (Result.map_error (fun error -> Integration.Hub.json_of_error error)) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked)
-              | Some project, None when Some project = id || project = root ->
-                  Lwt.map (Result.map_error (fun error -> Integration.Hub.json_of_error error)) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked)
-              | project, host ->
-                  Option.fold
-                    ~none:(Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String "project") ]))
-                    ~some:(fun project -> daemon ?host (Call { project; integration = "agents"; tool = "thread"; arguments = asked }))
-                    project));
-      tool "open" "Opens a folder as a project on a machine and answers its address; on a remote host, through a local port that ssh carries."
-        Changes
-        [ ("folder", "The project's folder on that machine."); host_argument ]
-        [ "folder" ]
-        (fun arguments -> needed "folder" arguments (fun folder -> open_folder ?host:(text "host" arguments) folder));
-      tool "close" "Closes a project: its core stops; its log, worktrees and files stay." Changes [ ("project", "A project id or folder."); host_argument ] [ "project" ]
-        (fun arguments -> needed "project" arguments (fun project -> daemon ?host:(text "host" arguments) (Close { project })));
-      tool "connect" "Connects to a host over the person's own ssh, installs or updates TeaIDE there, and starts or reuses its daemon."
-        Changes
-        [
-          ("target", "user@host, user@host:port, or an alias from the ssh config.");
-          ("accept_new", "yes to trust a host key never seen before (ssh's accept-new).");
-          ("remote_home", "Where TeaIDE lives on the host, relative to its home folder; .teaide by default.");
-        ]
-        [ "target" ]
-        (fun arguments ->
-          needed "target" arguments (fun given ->
-              match Target.parse given with
-              | Error (`Target error) -> Lwt.return_error (Target.json_of_error error)
-              | Ok target -> (
-                  match Option.map Remote_home.parse (text "remote_home" arguments) with
-                  | Some (Error (`Remote_home (Remote_home.Unsafe found))) -> Lwt.return_error (Control.failure "unsafe_remote_home" [ ("remote_home", `String found) ])
-                  | (None | Some (Ok _)) as home ->
-                  daemon
-                    (Connect
-                       {
-                         target;
-                         config = None;
-                         home = Option.map Result.get_ok home;
-                         trust = (match text "accept_new" arguments with Some ("yes" | "true") -> Accept_new | Some _ | None -> Known_hosts);
-                         jump = [];
-                         env = [];
-                       }))));
-      tool "disconnect" "Drops the ssh connection to a host; its daemon and agents keep running there." Changes [ ("host", "The host's id or name.") ] [ "host" ]
-        (fun arguments -> needed "host" arguments (fun host -> daemon (Disconnect { host })));
+    ([
+      Integration.Hub.typed ~name:"here"
+        ~about:
+          "Where this core runs: the launcher, with no project open, or a project with its id on this machine's daemon, its folder, \
+           whether a daemon runs it, what its checkout is on, the model its agents use, TeaIDE's version and the tools this machine lacks."
+        Reads Derived.nothing here;
+      Integration.Hub.typed ~name:"recent"
+        ~about:
+          "The projects this machine's daemon knows, most recently worked on first: folder, branch, when TeaIDE last wrote its log, \
+           whether its core runs, its agents at work, what waits for the person, and the model it names."
+        Reads Derived.nothing recently;
     ]
+    @ List.map (Integration.Offer.served looked) Projects.Lookup.offers
+    @ [
+        Integration.Hub.typed ~name:"clone"
+          ~about:
+            "Clones a git repository into a new folder with the person's own git and credentials (the folder's name with -2, -3… when it is taken), then opens it as a project."
+          Changes { schema = cloning_jsonschema; of_json = cloning_of_json } (fun { url; folder } ~given:_ -> cloned (Derived.Words.said url) (expand (Derived.Words.said folder)));
+        Integration.Hub.typed ~name:"init_repository"
+          ~about:
+            "Makes this project a git repository: git init, a .gitignore for dependencies, build output and secrets when the folder \
+             has none, TeaIDE's own state kept out of git, and a first commit of every file git does not ignore, so agents have a \
+             commit to branch from."
+          Changes Derived.nothing initializing;
+        Integration.Hub.typed ~name:"suggestions"
+          ~about:
+            "Goals this project's repository suggests, at most three: a failing test of the latest run, then marker comments (FIXME, TODO, \
+             HACK, XXX) in tracked files, each with where it was found."
+          Reads Derived.nothing suggesting;
+        Integration.Hub.typed ~name:"hosts"
+          ~about:"This machine and every remote host it connects to over ssh, with each one's connection state."
+          Reads Derived.nothing hosting;
+        Integration.Hub.typed ~name:"projects"
+          ~about:"The projects open on a machine: folder, state and address."
+          Reads { schema = on_host_jsonschema; of_json = on_host_of_json } (fun ({ host } : on_host) ~given:_ -> daemon ?host:(Derived.Words.spoken host) Projects);
+        Integration.Hub.typed ~name:"worktrees"
+          ~about:
+            "A project's worktrees: the main checkout and each goal's and agent's, with branch, changes, goal, agents and threads."
+          Reads { schema = of_project_jsonschema; of_json = of_project_of_json } working;
+        Integration.Hub.typed ~name:"thread"
+          ~about:"One Ask thread with every turn, from this project or, through the daemon, from another project or host."
+          Reads { schema = of_thread_jsonschema; of_json = of_thread_of_json } threading;
+        Integration.Hub.typed ~name:"open"
+          ~about:
+            "Opens a folder as a project on a machine and answers its address; on a remote host, through a local port that ssh carries."
+          Changes Projects.Lookup.placing (fun { folder; host } ~given:_ -> open_folder ?host:(Derived.Words.spoken host) (Derived.Words.said folder));
+        Integration.Hub.typed ~name:"close"
+          ~about:"Closes a project: its core stops; its log, worktrees and files stay."
+          Changes { schema = closing_jsonschema; of_json = closing_of_json } (fun { project; host } ~given:_ -> daemon ?host:(Derived.Words.spoken host) (Close { project = Derived.Words.said project }));
+        Integration.Hub.typed ~name:"connect"
+          ~about:
+            "Connects to a host over the person's own ssh, installs or updates TeaIDE there, and starts or reuses its daemon."
+          Changes { schema = connecting_jsonschema; of_json = connecting_of_json } connecting;
+        Integration.Hub.typed ~name:"disconnect"
+          ~about:"Drops the ssh connection to a host; its daemon and agents keep running there."
+          Changes { schema = disconnecting_jsonschema; of_json = disconnecting_of_json } (fun ({ host } : disconnecting) ~given:_ -> daemon (Disconnect { host = Derived.Words.said host }));
+      ])

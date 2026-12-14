@@ -1,5 +1,7 @@
+open Jsonkit.Primitives
+
 type destination = Named of string | Folder of Scope.place
-type work = New_work | Same_work
+type work = New_work [@name "new"] | Same_work [@name "same"] [@@deriving json, jsonschema] [@@compact_variants]
 type base = Default_branch | From of Ownership.Branch.t
 type branch_name = After_chat | Called of Ownership.Branch.t
 type worktree = { base : base; name : branch_name }
@@ -16,27 +18,174 @@ type t =
   | Worktree of worktree
   | Unworktree of string
 
-type error =
-  | Missing of string
-  | Outside of string
-  | Not_a_folder of string
-  | Not_a_name of string
-  | Not_a_lookup of string
-  | Not_a_work of string
-  | Not_a_branch of string
+type unfit = Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_branch of string
+type error = Not_a_lookup of string | Malformed of string | Unfit of unfit
+
+type finding = {
+  name : Derived.Words.t; [@description "The project's name, or a glob such as sql*."]
+  under : string option;
+      [@option]
+      [@description "A folder to look under, a few levels deep; ~ is the home folder. The projects TeaIDE knows, then the home folder, when left out."]
+}
+[@@deriving json, jsonschema]
+
+type entering = { path : string option [@option] [@description "A folder; ~ is the home folder. The home folder when left out."] } [@@deriving json, jsonschema]
+type running = { line : Derived.Words.t [@description "The command line."] } [@@deriving json, jsonschema]
+type asking = { question : Derived.Words.t [@description "The question, in the person's language."] } [@@deriving json, jsonschema]
+type opening = { path : Derived.Words.t [@description "The folder; ~ is the home folder."] } [@@deriving json, jsonschema]
+
+type moving = {
+  project : Derived.Words.t;
+      [@description "A project TeaIDE lists, by its name, or its folder; ~ is the home folder. Find or open it first when TeaIDE does not list it."]
+}
+[@@deriving json, jsonschema]
+
+type starting = {
+  work : work option;
+      [@option]
+      [@description
+        "\"new\" (the default) starts new work; \"same\" goes on with this chat's last work and its files, such as changing a widget it made."]
+}
+[@@deriving json, jsonschema]
+
+type branching = {
+  base : string option;
+      [@option] [@description "The branch the worktree starts from, such as origin/master; the project's default branch when left out."]
+  name : string option; [@option] [@description "The new branch and worktree's name; named after the chat when left out."]
+}
+[@@deriving json, jsonschema]
+
+type removing = { path : Derived.Words.t [@description "The worktree's folder, as git worktree list shows it; ~ is the home folder."] }
+[@@deriving json, jsonschema]
+
+type cloning = { url : Derived.Words.t [@description "The repository: an https or ssh URL."] } [@@deriving json, jsonschema]
+
+type placing = {
+  folder : Derived.Words.t; [@description "The project's folder on that machine."]
+  host : string option; [@option] [@description "A connected host's id or name; this machine when left out."]
+}
+[@@deriving json, jsonschema]
+
+type asked =
+  | Finding of finding
+  | Entering of entering
+  | Running of running
+  | Asking of asking
+  | Opening of opening
+  | Moving of moving
+  | Starting of starting
+  | Branching of branching
+  | Removing of removing
+  | Cloning of cloning
+
+let offers : asked Integration.Offer.t list =
+  [
+    Offer
+      {
+        name = "find_project";
+        about =
+          "Finds git repositories and TeaIDE projects whose folder name, or the repository name of their origin remote, matches a name or a glob in any case: among the projects TeaIDE knows, or under one folder. Answers each one's path, branch and remote, and where it looked.";
+        access = Reads;
+        arguments = { schema = finding_jsonschema; of_json = finding_of_json };
+        call = (fun asked -> Finding asked);
+      };
+    Offer
+      {
+        name = "folders";
+        about =
+          "The folders inside one: each one's name, path and whether it is a git repository or a TeaIDE project already.";
+        access = Reads;
+        arguments = { schema = entering_jsonschema; of_json = entering_of_json };
+        call = (fun asked -> Entering asked);
+      };
+    Offer
+      {
+        name = "command";
+        about =
+          "Runs one shell command line on this computer from the home folder, for at most 20 seconds, and answers its exit code and output. A line that may change anything runs only after the person allows it.";
+        access = Changes;
+        arguments = { schema = running_jsonschema; of_json = running_of_json };
+        call = (fun asked -> Running asked);
+      };
+    Offer
+      {
+        name = "ask_person";
+        about =
+          "Asks the person a question in this chat and answers with what they write back, for what only they know, such as where a project is. Only an agent's call asks.";
+        access = Reads;
+        arguments = { schema = asking_jsonschema; of_json = asking_of_json };
+        call = (fun asked -> Asking asked);
+      };
+    Offer
+      {
+        name = "open_project";
+        about =
+          "Opens a folder on this computer as a project in this window: its chats join the list.";
+        access = Changes;
+        arguments = { schema = opening_jsonschema; of_json = opening_of_json };
+        call = (fun asked -> Opening asked);
+      };
+    Offer
+      {
+        name = "move_chat";
+        about =
+          "Moves the chat you work for into a project, when the person's request is about that project's files: the chat is listed there from now on, and the request goes on in that project's checkout in a turn of its own. Use it once, before you work on the files; do nothing more after it. A general question needs no project: answer it and do not move the chat.";
+        access = Changes;
+        arguments = { schema = moving_jsonschema; of_json = moving_of_json };
+        call = (fun asked -> Moving asked);
+      };
+    Offer
+      {
+        name = "start_work";
+        about =
+          "Starts work on the person's request in this chat: agents plan it, change files, run commands, and find, open or clone projects. Use it when the request needs more than reading and answering, and only then; a question, or text to write, needs no work. The work goes on in a turn of its own: after this call, end your turn with one short sentence.";
+        access = Changes;
+        arguments = { schema = starting_jsonschema; of_json = starting_of_json };
+        call = (fun asked -> Starting asked);
+      };
+    Offer
+      {
+        name = "chat_worktree";
+        about =
+          "Moves the chat you work for into a new worktree of its project, made from base (a branch; origin/<branch> fetches it \
+           first; the project's default branch when left out), named after the chat when name is left out. Use it when the person \
+           asks for a fresh worktree or branch to work in; then the request goes on there.";
+        access = Changes;
+        arguments = { schema = branching_jsonschema; of_json = branching_of_json };
+        call = (fun asked -> Branching asked);
+      };
+    Offer
+      {
+        name = "remove_worktree";
+        about =
+          "Removes a worktree of the project the chat you work for is in, when the person asks for it: git worktree remove, with \
+           the person's own git, outside your sandbox. Your shell cannot do this: it runs in a copy, and what it changes outside \
+           the project's files is thrown away. The main folder, TeaIDE's own worktrees for running work, a worktree another chat \
+           is in, and one with uncommitted changes stay; the answer says why. When this chat is in the worktree, the chat moves \
+           to the main folder first. Its branch stays. Find the worktrees with git worktree list.";
+        access = Changes;
+        arguments = { schema = removing_jsonschema; of_json = removing_of_json };
+        call = (fun asked -> Removing asked);
+      };
+    Offer
+      {
+        name = "clone_project";
+        about =
+          "Clones a git repository with the person's own git and credentials into a new folder of their projects folder, named after the repository (with -2, -3… when it is taken), then opens it as a project in this window. TeaIDE asks the person before it clones.";
+        access = Changes;
+        arguments = { schema = cloning_jsonschema; of_json = cloning_of_json };
+        call = (fun asked -> Cloning asked);
+      };
+  ]
+
+let placing = { Derived.schema = placing_jsonschema; of_json = placing_of_json }
 
 let clone_folder ~projects url =
   let trimmed = List.fold_left (fun url suffix -> Option.value ~default:url (Filename.chop_suffix_opt ~suffix url)) (String.trim url) [ "/"; ".git"; "/" ] in
   let last = List.nth_opt (List.rev (String.split_on_char '/' (String.map (function ':' -> '/' | c -> c) trimmed))) 0 in
   Filename.concat projects (match Option.value ~default:"" last with "" | "." | ".." -> "project" | name -> name)
 
-let read scope ~projects ~tool arguments =
-  let text key =
-    match arguments with
-    | `Assoc fields -> (match List.assoc_opt key fields with Some (`String value) when String.trim value <> "" -> Some (String.trim value) | _ -> None)
-    | _ -> None
-  in
-  let needed key = Option.to_result ~none:(Missing key) (text key) in
+let resolved scope ~projects asked =
   let placed words = Option.to_result ~none:(Outside words) (Scope.place scope words) in
   let folder words =
     Result.bind (placed words) (fun place ->
@@ -44,59 +193,64 @@ let read scope ~projects ~tool arguments =
         | true -> Ok place
         | false | (exception Sys_error _) -> Error (Not_a_folder words))
   in
-  match tool with
-  | "find_project" ->
-      Result.bind (needed "name") (fun name ->
-          match (String.contains name '/', text "under") with
-          | true, _ -> Error (Not_a_name name)
-          | false, None -> Ok (Find { name; under = None })
-          | false, Some under -> Result.map (fun under -> Find { name; under = Some under }) (folder under))
-  | "folders" -> Result.map (fun place -> Listing place) (placed (Option.value ~default:"~" (text "path")))
-  | "command" -> Result.map (fun line -> Run line) (needed "line")
-  | "ask_person" -> Result.map (fun question -> Ask question) (needed "question")
-  | "move_chat" ->
-      Result.bind (needed "project") (fun project ->
-          match String.contains project '/' || String.starts_with ~prefix:"~" project with
-          | true -> Result.map (fun place -> Move (Folder place)) (folder project)
-          | false -> Ok (Move (Named project)))
-  | "start_work" -> (
-      match text "work" with
-      | None | Some "new" -> Ok (Work New_work)
-      | Some "same" -> Ok (Work Same_work)
-      | Some other -> Error (Not_a_work other))
-  | "chat_worktree" ->
-      let parsed key ~none ~some =
+  match asked with
+  | Finding { name; under } -> (
+      let name = Derived.Words.said name in
+      match (String.contains name '/', Derived.Words.spoken under) with
+      | true, _ -> Error (Not_a_name name)
+      | false, None -> Ok (Find { name; under = None })
+      | false, Some under -> Result.map (fun under -> Find { name; under = Some under }) (folder under))
+  | Entering { path } -> Result.map (fun place -> Listing place) (placed (Option.value ~default:"~" (Derived.Words.spoken path)))
+  | Running { line } -> Ok (Run (Derived.Words.said line))
+  | Asking { question } -> Ok (Ask (Derived.Words.said question))
+  | Moving { project } -> (
+      let project = Derived.Words.said project in
+      match String.contains project '/' || String.starts_with ~prefix:"~" project with
+      | true -> Result.map (fun place -> Move (Folder place)) (folder project)
+      | false -> Ok (Move (Named project)))
+  | Starting { work } -> Ok (Work (Option.value ~default:New_work work))
+  | Branching { base; name } ->
+      let parsed words ~none ~some =
         Option.fold ~none:(Ok none)
           ~some:(fun words -> Result.map some (Result.map_error (fun (`Branch name) -> Not_a_branch name) (Ownership.Branch.of_string words)))
-          (text key)
+          (Derived.Words.spoken words)
       in
       Result.bind
-        (parsed "base" ~none:Default_branch ~some:(fun branch -> From branch))
-        (fun base -> Result.map (fun name -> Worktree { base; name }) (parsed "name" ~none:After_chat ~some:(fun branch -> Called branch)))
-  | "remove_worktree" ->
-      Result.map
-        (fun path ->
-          Unworktree
-            (match String.starts_with ~prefix:"~" path with
-            | true -> Option.value ~default:"/" (Sys.getenv_opt "HOME") ^ String.sub path 1 (String.length path - 1)
-            | false -> path))
-        (needed "path")
-  | "open_project" -> Result.bind (needed "path") (fun path -> Result.map (fun place -> Open place) (folder path))
+        (parsed base ~none:Default_branch ~some:(fun branch -> From branch))
+        (fun base -> Result.map (fun name -> Worktree { base; name }) (parsed name ~none:After_chat ~some:(fun branch -> Called branch)))
+  | Removing { path } ->
+      let path = Derived.Words.said path in
+      Ok
+        (Unworktree
+           (match String.starts_with ~prefix:"~" path with
+           | true -> Option.value ~default:"/" (Sys.getenv_opt "HOME") ^ String.sub path 1 (String.length path - 1)
+           | false -> path))
+  | Opening { path } -> Result.map (fun place -> Open place) (folder (Derived.Words.said path))
+  | Cloning { url } ->
+      let url = Derived.Words.said url in
+      let reached =
+        match scope with
+        | Scope.Person _ -> Ok url
+        | Scratch _ ->
+            let local = match String.starts_with ~prefix:"file://" url with true -> String.sub url 7 (String.length url - 7) | false -> url in
+            Result.map (fun _ -> url) (placed local)
+      in
+      Result.bind reached (fun url -> Result.map (fun into -> Clone { url; into }) (placed (clone_folder ~projects url)))
+
+let read scope ~projects ~tool arguments =
+  let looked asked = Result.map_error (fun unfit -> Unfit unfit) (resolved scope ~projects asked) in
+  match tool with
   | "open" ->
-      Option.fold (text "host")
-        ~none:(Result.bind (needed "folder") (fun path -> Result.map (fun place -> Open place) (folder path)))
-        ~some:(fun _ -> Error (Not_a_lookup "open"))
-  | "clone_project" ->
-      Result.bind (needed "url") (fun url ->
-          let reached =
-            match scope with
-            | Person _ -> Ok url
-            | Scratch _ ->
-                let local = match String.starts_with ~prefix:"file://" url with true -> String.sub url 7 (String.length url - 7) | false -> url in
-                Result.map (fun _ -> url) (placed local)
-          in
-          Result.bind reached (fun url -> Result.map (fun into -> Clone { url; into }) (placed (clone_folder ~projects url))))
-  | other -> Error (Not_a_lookup other)
+      Result.bind
+        (Result.map_error (fun (`Arguments why) -> Malformed ("open: " ^ why)) (Derived.given placing arguments))
+        (fun { folder; host } ->
+          Option.fold ~none:(looked (Opening { path = folder })) ~some:(fun _ -> Error (Not_a_lookup "open")) (Derived.Words.spoken host))
+  | tool ->
+      Result.bind
+        (Result.map_error
+           (function `Offer (Integration.Offer.Unoffered tool) -> Not_a_lookup tool | `Offer (Malformed why) -> Malformed why)
+           (Integration.Offer.read offers ~tool arguments))
+        looked
 
 let projects () =
   Option.value

@@ -28,15 +28,30 @@ type t =
   | Worktree of worktree  (** The chat of the call moves into a new worktree of its project. *)
   | Unworktree of string  (** A worktree of the chat's project to remove, by its folder. *)
 
-(** Why a call is no lookup. *)
-type error =
-  | Missing of string  (** An argument the tool needs. *)
+(** What a call names that cannot be looked up. *)
+type unfit =
   | Outside of string  (** A path or repository the scope does not reach. *)
   | Not_a_folder of string
   | Not_a_name of string  (** A project's name with a slash in it. *)
-  | Not_a_lookup of string  (** A tool of the node integration that is none of these. *)
-  | Not_a_work of string  (** A kind of work that is neither new nor the same. *)
   | Not_a_branch of string  (** A base or a name git does not take as a branch. *)
+
+(** Why a call is no lookup. *)
+type error =
+  | Not_a_lookup of string  (** A tool of the node integration that is none of these. *)
+  | Malformed of string  (** What is wrong in the arguments, in words for who sent them. *)
+  | Unfit of unfit
+
+(** The arguments of one of these tools as they came, before the scope says what they reach. *)
+type asked
+
+(** The tools of the node integration that ask for a lookup. *)
+val offers : asked Integration.Offer.t list
+
+(** What [node.open] takes: a folder, and the machine it is on. *)
+type placing = { folder : Derived.Words.t; host : string option }
+
+val placing : placing Derived.arguments
+val resolved : Scope.t -> projects:string -> asked -> (t, unfit) result
 
 (** The call of [tool] with these arguments; [projects] is the folder clones go into. *)
 val read : Scope.t -> projects:string -> tool:string -> Yojson.Safe.t -> (t, error) result

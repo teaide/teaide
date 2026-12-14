@@ -639,7 +639,7 @@ let lookups =
         blank;
       ]
   in
-  Test.make ~name:"a lookup call is read into exactly the request its tool and arguments name, or refused for the first thing missing"
+  Test.make ~name:"a lookup call is read into exactly the request its tool and arguments name, or refused for what is missing or wrong in them"
     ~count:(Pbt.count 500)
     ~print:(fun (tool, name, under, (path, url)) ->
       String.concat " | " (tool :: List.map (Option.fold ~none:"-" ~some:(Printf.sprintf "%S")) [ name; under; path; url ]))
@@ -661,31 +661,31 @@ let lookups =
           match (tool, Projects.Lookup.read scope ~projects ~tool arguments) with
           | "projects", Error (Not_a_lookup other) -> other = tool
           | "open", Ok (Open place) -> same (Option.bind (present path) folder) (Some place)
-          | "open", Error (Missing "folder") -> present path = None
-          | "open", Error (Not_a_folder _ | Outside _) -> Option.bind (present path) folder = None
-          | "find_project", Error (Missing "name") -> present name = None
-          | "find_project", Error (Not_a_name named) -> present name = Some named && String.contains named '/'
-          | "find_project", Error (Not_a_folder words) -> present under = Some words && folder words = None
-          | "find_project", Error (Outside words) -> present under = Some words && Projects.Scope.place scope words = None
+          | "open", Error (Malformed _) -> present path = None
+          | "open", Error (Unfit (Not_a_folder _ | Outside _)) -> Option.bind (present path) folder = None
+          | "find_project", Error (Malformed _) -> present name = None
+          | "find_project", Error (Unfit (Not_a_name named)) -> present name = Some named && String.contains named '/'
+          | "find_project", Error (Unfit (Not_a_folder words)) -> present under = Some words && folder words = None
+          | "find_project", Error (Unfit (Outside words)) -> present under = Some words && Projects.Scope.place scope words = None
           | "find_project", Ok (Find { name = found; under = place }) -> present name = Some found && same place (Option.bind (present under) folder)
           | "folders", Ok (Listing place) -> same (Some place) (Projects.Scope.place scope (Option.value ~default:"~" (present path)))
-          | "folders", Error (Outside words) -> Projects.Scope.place scope words = None
+          | "folders", Error (Unfit (Outside words)) -> Projects.Scope.place scope words = None
           | "command", Ok (Run line) -> present name = Some line
-          | "command", Error (Missing "line") -> present name = None
+          | "command", Error (Malformed _) -> present name = None
           | "ask_person", Ok (Ask question) -> present under = Some question
-          | "ask_person", Error (Missing "question") -> present under = None
+          | "ask_person", Error (Malformed _) -> present under = None
           | "open_project", Ok (Open place) -> same (Option.bind (present path) folder) (Some place)
-          | "open_project", Error (Missing "path") -> present path = None
-          | "open_project", Error (Not_a_folder _ | Outside _) -> Option.bind (present path) folder = None
+          | "open_project", Error (Malformed _) -> present path = None
+          | "open_project", Error (Unfit (Not_a_folder _ | Outside _)) -> Option.bind (present path) folder = None
           | "clone_project", Ok (Clone { url = cloned; into }) -> present url = Some cloned && Projects.Scope.path into = Projects.Lookup.clone_folder ~projects cloned
           | "move_chat", Ok (Move (Named named)) -> present path = Some named && not (foldered named)
           | "move_chat", Ok (Move (Folder place)) -> Option.fold ~none:false ~some:foldered (present path) && same (Option.bind (present path) folder) (Some place)
-          | "move_chat", Error (Missing "project") -> present path = None
-          | "move_chat", Error (Not_a_folder words | Outside words) -> present path = Some words && foldered words && folder words = None
-          | "clone_project", Error (Missing "url") -> present url = None
-          | "start_work", Ok (Work New_work) -> List.mem (present url) [ None; Some "new" ]
-          | "start_work", Ok (Work Same_work) -> present url = Some "same"
-          | "start_work", Error (Not_a_work work) -> present url = Some work && not (List.mem work [ "new"; "same" ])
+          | "move_chat", Error (Malformed _) -> present path = None
+          | "move_chat", Error (Unfit (Not_a_folder words | Outside words)) -> present path = Some words && foldered words && folder words = None
+          | "clone_project", Error (Malformed _) -> present url = None
+          | "start_work", Ok (Work New_work) -> List.mem url [ None; Some "new" ]
+          | "start_work", Ok (Work Same_work) -> url = Some "same"
+          | "start_work", Error (Malformed _) -> not (List.mem url [ None; Some "new"; Some "same" ])
           | "chat_worktree", Ok (Worktree { base; name = named }) ->
               present under = (match base with Default_branch -> None | From branch -> Some (Projects.Ownership.Branch.to_string branch))
               && present name = (match named with After_chat -> None | Called branch -> Some (Projects.Ownership.Branch.to_string branch))
@@ -697,8 +697,8 @@ let lookups =
                     | true -> Option.value ~default:"/" (Sys.getenv_opt "HOME") ^ String.sub given 1 (String.length given - 1)
                     | false -> given)
                 (present path)
-          | "remove_worktree", Error (Missing "path") -> present path = None
-          | "chat_worktree", Error (Not_a_branch words) ->
+          | "remove_worktree", Error (Malformed _) -> present path = None
+          | "chat_worktree", Error (Unfit (Not_a_branch words)) ->
               List.mem (Some words) [ present under; present name ] && Result.is_error (Projects.Ownership.Branch.of_string words)
           | _, (Ok _ | Error _) -> false))
 
@@ -719,7 +719,7 @@ let scratch_clone =
           in
           match (where, Projects.Lookup.read scope ~projects:(Filename.concat root "Work") ~tool:"clone_project" (`Assoc [ ("url", `String url) ])) with
           | (`Inside | `Inside_url), Ok (Clone { into; _ }) -> Projects.Scope.path into = Filename.concat root "Work/p"
-          | (`Network | `Elsewhere), Error (Outside _) -> true
+          | (`Network | `Elsewhere), Error (Unfit (Outside _)) -> true
           | _, (Ok _ | Error _) -> false))
 
 

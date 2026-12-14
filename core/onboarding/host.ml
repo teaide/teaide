@@ -153,10 +153,6 @@ type refusal = {
 let refusal code = { code; id = None; board = None; path = None; capability = None; by = None; report = None }
 let refused refusal = Error (refusal_to_json refusal :> Yojson.Safe.t)
 
-let said (words : Derived.Words.t) = String.trim (words :> string)
-
-let spoken text = Option.map said (Option.bind text Derived.Words.of_string)
-
 type filtered = {
   label : string option; [@option] [@description "Only issues with this label, such as good-first-issue."]
   status : string option; [@option] [@description "Only issues in this status."]
@@ -344,7 +340,7 @@ let work_tools t =
             (List.map (fun (subject, change) -> ({ id = Chat.Ulid.fresh ~time:(millis ()); subject; stamp = Work.Store.stamp t.store; author = t.owner; change } : Work.Event.t)) changes)))
   in
   let known id found =
-    Option.fold ~none:(Lwt.return (refused { (refusal "unknown_issue") with id = Some (said id) })) ~some:found (find (said id))
+    Option.fold ~none:(Lwt.return (refused { (refusal "unknown_issue") with id = Some (Derived.Words.said id) })) ~some:found (find (Derived.Words.said id))
   in
   let listing ({ label; status; query } : filtered) ~given:_ =
     let lower = String.lowercase_ascii in
@@ -353,7 +349,7 @@ let work_tools t =
       let rec at index = index + size <= hay && (String.sub haystack index size = needle || at (index + 1)) in
       at 0
     in
-    let words = Option.fold ~none:[] ~some:(fun query -> String.split_on_char ' ' (lower query)) (spoken query) in
+    let words = Option.fold ~none:[] ~some:(fun query -> String.split_on_char ' ' (lower query)) (Derived.Words.spoken query) in
     Lwt.return_ok
       (issues_to_json
          {
@@ -361,8 +357,8 @@ let work_tools t =
              List.map row
                (List.filter
                   (fun (issue : Work.Issue.t) ->
-                    Option.fold ~none:true ~some:(fun label -> List.mem label issue.labels) (spoken label)
-                    && Option.fold ~none:true ~some:(fun status -> lower status = lower issue.status.name) (spoken status)
+                    Option.fold ~none:true ~some:(fun label -> List.mem label issue.labels) (Derived.Words.spoken label)
+                    && Option.fold ~none:true ~some:(fun status -> lower status = lower issue.status.name) (Derived.Words.spoken status)
                     && List.for_all (fun word -> word = "" || contains (lower issue.title) word) words)
                   (List.sort (fun (one : Work.Issue.t) (other : Work.Issue.t) -> Chat.Stamp.compare other.created one.created) (issues ())));
          }
@@ -398,10 +394,10 @@ let work_tools t =
   let reading ({ path } : opened) ~given:_ =
     Lwt.return
       (Option.fold
-         ~none:(refused { (refusal "unknown_doc") with path = Some (said path) })
+         ~none:(refused { (refusal "unknown_doc") with path = Some (Derived.Words.said path) })
          ~some:(fun (doc : Work.Doc.t) ->
            Ok (doc_to_json { path = doc.path; title = doc.title; origin = origin doc.origin; markdown = Some doc.body } :> Yojson.Safe.t))
-         (List.find_opt (fun (doc : Work.Doc.t) -> doc.path = said path) (docs ())))
+         (List.find_opt (fun (doc : Work.Doc.t) -> doc.path = Derived.Words.said path) (docs ())))
   in
   let filing ({ title; body; labels } : filed) ~given:_ =
     let subject = Chat.Ulid.fresh ~time:(millis ()) in
@@ -410,8 +406,8 @@ let work_tools t =
       ~written:(written_to_json { id = ulid subject; changed = None })
       [
         (subject, Work.Event.Created Issue);
-        (subject, Set (Title (said title)));
-        (subject, Set (Body (Option.value ~default:"" (spoken body))));
+        (subject, Set (Title (Derived.Words.said title)));
+        (subject, Set (Body (Option.value ~default:"" (Derived.Words.spoken body))));
         (subject, Set (Labels labels));
       ]
   in
@@ -422,23 +418,23 @@ let work_tools t =
           List.filter_map
             (Option.map (fun field -> (issue.id, Work.Event.Set field)))
             [
-              Option.map (fun title -> Work.Event.Title title) (spoken title);
-              Option.map (fun name -> Work.Event.Status { name; category }) (spoken status);
-              Option.map (fun assignee -> Work.Event.Assignee (spoken (Some assignee))) assignee;
+              Option.map (fun title -> Work.Event.Title title) (Derived.Words.spoken title);
+              Option.map (fun name -> Work.Event.Status { name; category }) (Derived.Words.spoken status);
+              Option.map (fun assignee -> Work.Event.Assignee (Derived.Words.spoken (Some assignee))) assignee;
             ]
         in
         record ~written:(written_to_json { id = ulid issue.id; changed = Some (List.length changes) }) changes)
   in
   let commenting ({ id; text } : commented) ~given:_ =
-    known id (fun issue -> record ~written:(written_to_json { id = ulid issue.id; changed = None }) [ (issue.id, Commented (said text)) ])
+    known id (fun issue -> record ~written:(written_to_json { id = ulid issue.id; changed = None }) [ (issue.id, Commented (Derived.Words.said text)) ])
   in
   let moving ({ board; issue; column } : moved) ~given:_ =
-    let board = said board in
+    let board = Derived.Words.said board in
     known issue (fun issue ->
         Option.fold
           ~none:(Lwt.return (refused { (refusal "unknown_board") with board = Some board }))
           ~some:(fun (found : Work.Board.t) ->
-            record ~written:(placed_to_json { board }) [ (found.id, Set (Card { issue = issue.id; column = spoken column })) ])
+            record ~written:(placed_to_json { board }) [ (found.id, Set (Card { issue = issue.id; column = Derived.Words.spoken column })) ])
           (List.find_opt (fun (found : Work.Board.t) -> ulid found.id = board) (Work.Ledger.boards (ledger ()))))
   in
   [
@@ -555,7 +551,7 @@ let onboarding_tools t =
         :> Yojson.Safe.t)
   in
   let requesting ({ capability; reason } : requested) ~given:_ =
-    let capability = said capability and reason = said reason in
+    let capability = Derived.Words.said capability and reason = Derived.Words.said reason in
     Lwt.return
       (match (Org.capability t.org capability, Org.granted t.org ~person ~capability) with
       | None, _ -> refused { (refusal "unknown_capability") with capability = Some capability }

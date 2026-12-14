@@ -1245,7 +1245,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | Some ({ integration = "node"; tool; arguments; run = call; _ } as bound) -> (
                   match Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool arguments with
                   | Error (Not_a_lookup _) -> integrated bound name
-                  | Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_work _ | Not_a_branch _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
+                  | Error (Malformed _ | Unfit _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
                   | Ok lookup -> (
                       let answer = function
                         | Ok (Value.V_string text) -> (match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
@@ -3522,7 +3522,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | None, _, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
                       | Some _, Unwired, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
                       | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Worktree _ | Unworktree _)) ->
-                          Lwt.return (Handler.Performed (Error (Value.V_string "give work as \"new\" or \"same\""), state))
+                          Lwt.return (Handler.Performed (Error (Value.V_string "give work as new or same"), state))
                       | Some thread, Wired { work; _ }, Ok (Work kind) ->
                           Lwt.map
                             (fun started ->
@@ -3538,7 +3538,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
-                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _ | Not_a_work _ | Not_a_branch _)
+                      | Some _, Error (Malformed _ | Unfit _ | Not_a_lookup _)
                       | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _ | Unworktree _) ->
                           Lwt.return (performed (Error "name a project TeaIDE lists, or its folder, as project"))
                       | Some thread, Ok (Move into) ->
@@ -3554,8 +3554,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"chat_worktree" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to put in a worktree"))
-                      | Some _, Error (Not_a_branch name) -> Lwt.return (performed (Error ("git does not take " ^ name ^ " as a branch name")))
-                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _ | Not_a_work _)
+                      | Some _, Error (Unfit (Not_a_branch name)) -> Lwt.return (performed (Error ("git does not take " ^ name ^ " as a branch name")))
+                      | Some _, Error (Malformed _ | Not_a_lookup _ | Unfit (Outside _ | Not_a_folder _ | Not_a_name _))
                       | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Unworktree _) ->
                           Lwt.return (performed (Error "give base and name as branches, or leave them out"))
                       | Some thread, Ok (Worktree worktree) ->

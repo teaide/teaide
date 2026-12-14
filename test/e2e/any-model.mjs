@@ -36,7 +36,7 @@ const soft = "how long to boil eggs soft yolk";
 const scenario = {
   asks: [
     { words: words.general, calls: [], say: said.general },
-    { words: words.fix, calls: [call('Node.startWork { work = Just "new" }', ["Node"], "node__start_work", { work: "new" })], say: said.started },
+    { words: words.fix, calls: [call('Node.startWork { work = Just Node.New }', ["Node"], "node__start_work", { work: "new" })], say: said.started },
     { words: words.open, calls: [call('Node.moveChat { project = "sqlgg" }', ["Node"], "node__move_chat", { project: "sqlgg" })], say: said.opened },
     {
       words: words.web,
