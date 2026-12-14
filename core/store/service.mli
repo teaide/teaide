@@ -6,6 +6,11 @@
 type t
 
 val create : Log.t -> session:Protocol.session_id -> config:string -> changed:(unit -> unit) -> t
+(** What [store.remove] takes: an installed app, and what becomes of its data. *)
+type removed = { name : Derived.Words.t; data : Installed.data }
+
+val removed_of_json : Yojson.Basic.t -> removed
+val removed_to_json : removed -> Yojson.Basic.t
 val host : t -> Integration.Hub.t -> (unit, [> `Hub of Integration.Hub.problem ]) result
 
 (** What the person's words came to: a proposal on its card, updates done or asked, or why not. *)

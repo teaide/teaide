@@ -12,6 +12,10 @@ type t = private { app : Apps.App.t; hash : Package.Hash.t; verdict : Verdict.t;
 (** What uninstalling does with the app's data. *)
 type data = Keep_data | Delete_data
 
+val data_of_json : Yojson.Basic.t -> data
+val data_to_json : data -> Yojson.Basic.t
+val data_jsonschema : Yojson.Basic.t
+
 type error =
   | Refused of Verdict.mismatch
   | Already of string  (** That app is installed already: update it instead. *)

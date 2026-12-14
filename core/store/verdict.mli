@@ -22,5 +22,21 @@ val of_package : Authors.t -> listed:Package.Hash.t option -> Package.t -> t
 val sealed : t -> Protocol.app_seal
 
 val said : t -> string
+
+(** A verdict as a caller reads it. *)
+module Told : sig
+  type seal = Verified | Unknown_author | Unsigned | Refused
+
+  type t = {
+    seal : seal;
+    author : string option;
+    key : string option;
+    said : string option;  (** What TeaIDE says of it, on the app's page. *)
+  }
+
+  val to_json : t -> Yojson.Basic.t
+end
+
+val told : t -> Told.t
 val to_json : t -> Yojson.Safe.t
 val of_json : Yojson.Safe.t -> t option

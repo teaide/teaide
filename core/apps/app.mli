@@ -28,6 +28,9 @@ module Kind : sig
   val all : t list
   val of_string : string -> t option
   val to_string : t -> string
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
 end
 
 (** The scheme a server or filesystem app answers, and the folder [/<scheme>] it is mounted as: lowercase letters and

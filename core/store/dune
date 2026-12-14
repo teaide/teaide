@@ -14,11 +14,16 @@
   lwt
   lwt.unix
   unix
+  derived
   integration
+  jsonkit
   teagent.os
   teagent.tools
   teagent.kernel
   teagent.scheme
   log
   consent
-  teagent.device))
+  teagent.device)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) installed service verdict))))

@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = {
   log : Log.t;
   session : Protocol.session_id;
@@ -16,8 +18,6 @@ let catalog t =
          catalog))
     (Catalog.read ~config:t.config)
 
-let failed code why = `Assoc [ ("code", `String code); ("why", `String why) ]
-let strings items = `List (List.map (fun item -> `String item) items)
 let ordered (version : Apps.App.Version.t) = (version.major, version.minor, version.patch)
 
 let journaled t body =
@@ -120,237 +120,277 @@ let listed t =
       | Error (`Sources _) -> [])
     (catalog t)
 
+(** Why a call did nothing. *)
+type refusal = { code : string; why : string } [@@deriving to_json]
+
+type searched = {
+  words : string option; [@option] [@description "Words the app's name, title, summary or tags hold; empty lists everything."]
+  kind : Apps.App.Kind.t option; [@option] [@description "view, canvas, server, filesystem, agent, layer or game."]
+}
+[@@deriving json, jsonschema]
+
+type named = { name : Derived.Words.t [@description "The app, such as snake, or store/snake."] } [@@deriving json, jsonschema]
+type updated = { name : string option [@option] [@description "One installed app; none updates them all."] } [@@deriving json, jsonschema]
+
+type removed = {
+  name : Derived.Words.t; [@description "The installed app."]
+  data : Installed.data; [@description "keep or delete."]
+}
+[@@deriving json, jsonschema]
+
+type said = { said : string } [@@deriving to_json]
+
+(** An app as its store lists it, with what of it is installed. *)
+type entry = {
+  icon : string option;
+  category : string;
+  name : string;
+  title : string;
+  summary : string;
+  author : string;
+  store : string;
+  kinds : Apps.App.Kind.t list;
+  tags : string list;
+  licence : string;
+  version : string;
+  size : int;
+  installed : string option;
+  opens : string option;
+  update : string option;
+}
+[@@deriving to_json]
+
+type store = { name : string; title : string; apps : int } [@@deriving to_json]
+type unread = { store : string; why : string } [@@deriving to_json]
+type found = { stores : store list; pinned : bool; unread : unread list; apps : entry list } [@@deriving to_json]
+type release = { version : string; size : int; hash : string } [@@deriving to_json]
+
+(** What an app's page says beside its entry. *)
+type page = {
+  server : string option;
+  rights : string list;
+  key : string;
+  seal : Verdict.Told.t;
+  releases : release list;
+  screenshots : string list;
+  data : int option;
+}
+[@@deriving to_json]
+
+type app = {
+  name : string;
+  title : string;
+  opens : string;
+  version : string;
+  author : string;
+  kinds : Apps.App.Kind.t list;
+  source : string;
+  seal : Verdict.Told.t;
+  granted : bool;
+  data : int;
+  update : string option;
+}
+[@@deriving to_json]
+
+type apps = { apps : app list } [@@deriving to_json]
+type outcome = { name : string option; result : string } [@@deriving to_json]
+type outcomes = { apps : outcome list } [@@deriving to_json]
+
 let host t hub =
   t.hub <- Some hub;
   List.iter (served t) (Installed.all ~config:t.config);
-  let text arguments key = match arguments with `Assoc fields -> (match List.assoc_opt key fields with Some (`String text) -> Some text | _ -> None) | _ -> None in
+  let refused code why = Error (refusal_to_json { code; why } :> Yojson.Safe.t) in
+  let unread (`Sources error) = Lwt.return (refused "sources_unread" (Sources.explained error)) in
+  let kinds (first, rest) = first :: rest in
+  let newer latest installed =
+    match compare (ordered latest) (ordered installed) > 0 with true -> Some (Apps.App.Version.to_string latest) | false -> None
+  in
+  let used (installed : Installed.t) = Storage.used (Storage.of_app ~config:t.config installed.app.name) in
   let pictured (source : Sources.t) path =
     let kind = match Filename.extension path with ".svg" -> "image/svg+xml" | ".jpg" | ".jpeg" -> "image/jpeg" | _ -> "image/png" in
-    Lwt.map (Result.fold ~error:(fun _ -> None) ~ok:(fun bytes -> Some (`String ("data:" ^ kind ^ ";base64," ^ Base64.encode_string bytes)))) (Sources.fetched source path)
+    Lwt.map (Result.fold ~error:(fun _ -> None) ~ok:(fun bytes -> Some ("data:" ^ kind ^ ";base64," ^ Base64.encode_string bytes))) (Sources.fetched source path)
   in
-  let entry_json (source : Sources.t) (entry : Index.entry) =
+  let listing (source : Sources.t) (entry : Index.entry) =
     let latest = Index.latest entry in
     let installed = Installed.find ~config:t.config entry.name in
     Lwt.map
       (fun icon ->
-        [
-          ("icon", Option.value ~default:`Null icon);
-          ("category", `String (Index.Category.to_string entry.category));
-          ("name", `String (Apps.App.Name.to_string entry.name));
-          ("title", `String entry.title);
-          ("summary", `String entry.summary);
-          ("author", `String entry.author);
-          ("store", `String source.name);
-          ("kinds", strings (List.map Apps.App.Kind.to_string (fst entry.kinds :: snd entry.kinds)));
-          ("tags", strings entry.tags);
-          ("licence", `String entry.licence);
-          ("version", `String (Apps.App.Version.to_string latest.version));
-          ("size", `Int latest.size);
-          ("installed", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (Apps.App.Version.to_string installed.app.version)) installed);
-          ("opens", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (fst installed.app.entries)) installed);
-          ( "update",
-            match installed with
-            | Some installed when compare (ordered latest.version) (ordered installed.app.version) > 0 -> `String (Apps.App.Version.to_string latest.version)
-            | Some _ | None -> `Null );
-        ])
+        {
+          icon;
+          category = Index.Category.to_string entry.category;
+          name = Apps.App.Name.to_string entry.name;
+          title = entry.title;
+          summary = entry.summary;
+          author = entry.author;
+          store = source.name;
+          kinds = kinds entry.kinds;
+          tags = entry.tags;
+          licence = entry.licence;
+          version = Apps.App.Version.to_string latest.version;
+          size = latest.size;
+          installed = Option.map (fun (installed : Installed.t) -> Apps.App.Version.to_string installed.app.version) installed;
+          opens = Option.map (fun (installed : Installed.t) -> fst installed.app.entries) installed;
+          update = Option.bind installed (fun (installed : Installed.t) -> newer latest.version installed.app.version);
+        })
       (Option.fold ~none:Lwt.return_none ~some:(pictured source) entry.icon)
   in
-  let search arguments =
+  let search { words; kind } ~given:_ =
     Lwt.bind (catalog t)
-      (function
-        | Error (`Sources error) -> Lwt.return_error (failed "sources_unread" (Sources.explained error))
-        | Ok (catalog : Catalog.t) ->
-            Lwt.map
-              (fun apps ->
-                Ok
-                  (`Assoc
-                     [
-                       ( "stores",
-                         `List
-                           (List.map
-                              (fun (listed : Catalog.listed) -> `Assoc [ ("name", `String listed.source.name); ("title", `String listed.index.store); ("apps", `Int (List.length listed.index.entries)) ])
-                              catalog.listed) );
-                       ("pinned", `Bool (match catalog.policy with Pinned _ -> true | Open _ -> false));
-                       ("unread", `List (List.map (fun (store, why) -> `Assoc [ ("store", `String store); ("why", `String why) ]) catalog.unread));
-                       ("apps", `List apps);
-                     ]))
-              (Lwt_list.map_p
-                 (fun (source, entry) -> Lwt.map (fun fields -> `Assoc fields) (entry_json source entry))
-                 (Catalog.search catalog ~words:(Option.value ~default:"" (text arguments "words"))
-                    ~kind:(Option.bind (text arguments "kind") Apps.App.Kind.of_string))))
+      (Result.fold ~error:unread ~ok:(fun (catalog : Catalog.t) ->
+           Lwt.map
+             (fun apps ->
+               Ok
+                 (found_to_json
+                    {
+                      stores =
+                        List.map
+                          (fun (listed : Catalog.listed) -> { name = listed.source.name; title = listed.index.store; apps = List.length listed.index.entries })
+                          catalog.listed;
+                      pinned = (match catalog.policy with Pinned _ -> true | Open _ -> false);
+                      unread = List.map (fun (store, why) -> { store; why }) catalog.unread;
+                      apps;
+                    }
+                   :> Yojson.Safe.t))
+             (Lwt_list.map_p (fun (source, entry) -> listing source entry) (Catalog.search catalog ~words:(Option.value ~default:"" words) ~kind))))
   in
-  let page arguments =
-    match text arguments "name" with
-    | None -> Lwt.return_error (failed "no_name" "Name the app, such as snake.")
-    | Some name ->
-        Lwt.bind (catalog t) (function
-          | Error (`Sources error) -> Lwt.return_error (failed "sources_unread" (Sources.explained error))
-          | Ok catalog -> (
-              match Catalog.entry catalog name with
-              | None -> Lwt.return_error (failed "not_listed" ("No store in your settings lists " ^ name ^ "."))
-              | Some (source, entry) ->
-                  Lwt.map
-                    (fun ((shots, fields), package) ->
-                      let verdict =
-                        Result.fold
-                          ~error:(fun _ -> `Assoc [ ("seal", `String "unsigned"); ("said", `String "The package could not be fetched from its store.") ])
-                          ~ok:(fun package ->
-                            let verdict = Verdict.of_package (Catalog.authors ~config:t.config catalog) ~listed:(Some (Index.latest entry).hash) package in
-                            match (verdict, Verdict.to_json verdict) with
-                            | Mismatch _, _ -> `Assoc [ ("seal", `String "refused"); ("said", `String (Verdict.said verdict)) ]
-                            | (Verified _ | Unknown_author _ | Unsigned), `Assoc fields -> `Assoc (fields @ [ ("said", `String (Verdict.said verdict)) ])
-                            | (Verified _ | Unknown_author _ | Unsigned), other -> other)
-                          package
-                      in
-                      let installed = Installed.find ~config:t.config entry.name in
-                      Ok
-                        (`Assoc
-                           (fields
-                           @ [
-                               ("server", Option.fold ~none:`Null ~some:(fun (server : Apps.App.Server.t) -> `String (server.package ^ " " ^ Apps.App.Version.to_string server.version)) (Option.bind (Result.to_option package) (fun package -> (Package.app package).server)));
-                               ("rights", strings entry.rights);
-                               ("key", `String (Key.Public.to_string entry.key));
-                               ("seal", verdict);
-                               ( "releases",
-                                 `List
-                                   (List.map
-                                      (fun (release : Index.release) ->
-                                        `Assoc
-                                          [
-                                            ("version", `String (Apps.App.Version.to_string release.version));
-                                            ("size", `Int release.size);
-                                            ("hash", `String (Package.Hash.to_string release.hash));
-                                          ])
-                                      (fst entry.releases :: snd entry.releases)) );
-                               ("screenshots", `List (List.filter_map Fun.id shots));
-                               ( "data",
-                                 Option.fold ~none:`Null
-                                   ~some:(fun (installed : Installed.t) -> `Int (Storage.used (Storage.of_app ~config:t.config installed.app.name)))
-                                   installed );
-                             ])))
-                    (Lwt.both (Lwt.both (Lwt_list.map_s (pictured source) entry.screenshots) (entry_json source entry)) (Catalog.package source entry))))
+  let paged ({ name } : named) ~given:_ =
+    let name = (name :> string) in
+    Lwt.bind (catalog t)
+      (Result.fold ~error:unread ~ok:(fun catalog ->
+           Option.fold (Catalog.entry catalog name)
+             ~none:(Lwt.return (refused "not_listed" ("No store in your settings lists " ^ name ^ ".")))
+             ~some:(fun (source, (entry : Index.entry)) ->
+               Lwt.map
+                 (fun ((shots, listed), package) ->
+                   let installed = Installed.find ~config:t.config entry.name in
+                   let judged package : Verdict.Told.t =
+                     let verdict = Verdict.of_package (Catalog.authors ~config:t.config catalog) ~listed:(Some (Index.latest entry).hash) package in
+                     let told = { (Verdict.told verdict) with said = Some (Verdict.said verdict) } in
+                     match verdict with Mismatch _ -> { told with seal = Refused } | Verified _ | Unknown_author _ | Unsigned -> told
+                   in
+                   let page =
+                     {
+                       server =
+                         Option.map
+                           (fun (server : Apps.App.Server.t) -> server.package ^ " " ^ Apps.App.Version.to_string server.version)
+                           (Option.bind (Result.to_option package) (fun package -> (Package.app package).server));
+                       rights = entry.rights;
+                       key = Key.Public.to_string entry.key;
+                       seal =
+                         Result.fold
+                           ~error:(fun _ : Verdict.Told.t -> { seal = Unsigned; author = None; key = None; said = Some "The package could not be fetched from its store." })
+                           ~ok:judged package;
+                       releases =
+                         List.map
+                           (fun (release : Index.release) ->
+                             { version = Apps.App.Version.to_string release.version; size = release.size; hash = Package.Hash.to_string release.hash })
+                           (fst entry.releases :: snd entry.releases);
+                       screenshots = List.filter_map Fun.id shots;
+                       data = Option.map used installed;
+                     }
+                   in
+                   let fields json = Yojson.Basic.Util.to_assoc json in
+                   Ok ((`Assoc (fields (entry_to_json listed) @ fields (page_to_json page)) : Yojson.Basic.t) :> Yojson.Safe.t))
+                 (Lwt.both (Lwt.both (Lwt_list.map_s (pictured source) entry.screenshots) (listing source entry)) (Catalog.package source entry)))))
   in
-  let installed _ =
+  let installed () ~given:_ =
     Lwt.map
       (fun catalog ->
         Ok
-          (`Assoc
-             [
-               ( "apps",
-                 `List
-                   (List.map
-                      (fun (installed : Installed.t) ->
-                        let newer =
-                          Option.bind (Result.to_option catalog) (fun catalog ->
-                              Option.bind (Catalog.entry catalog (installed.source ^ "/" ^ Apps.App.Name.to_string installed.app.name)) (fun (_, entry) ->
-                                  let latest = Index.latest entry in
-                                  match compare (ordered latest.version) (ordered installed.app.version) > 0 with
-                                  | true -> Some (`String (Apps.App.Version.to_string latest.version))
-                                  | false -> None))
-                        in
-                        `Assoc
-                          [
-                            ("name", `String (Apps.App.Name.to_string installed.app.name));
-                            ("title", `String installed.app.title);
-                            ("opens", `String (fst installed.app.entries));
-                            ("version", `String (Apps.App.Version.to_string installed.app.version));
-                            ("author", `String installed.app.author);
-                            ("kinds", strings (List.map Apps.App.Kind.to_string (fst installed.app.kinds :: snd installed.app.kinds)));
-                            ("source", `String installed.source);
-                            ("seal", Verdict.to_json installed.verdict);
-                            ("granted", `Bool (match installed.grant with Consented _ -> true | Unasked -> false));
-                            ("data", `Int (Storage.used (Storage.of_app ~config:t.config installed.app.name)));
-                            ("update", Option.value ~default:`Null newer);
-                          ])
-                      (Installed.all ~config:t.config)) );
-             ]))
+          (apps_to_json
+             {
+               apps =
+                 List.map
+                   (fun (installed : Installed.t) ->
+                     let name = Apps.App.Name.to_string installed.app.name in
+                     {
+                       name;
+                       title = installed.app.title;
+                       opens = fst installed.app.entries;
+                       version = Apps.App.Version.to_string installed.app.version;
+                       author = installed.app.author;
+                       kinds = kinds installed.app.kinds;
+                       source = installed.source;
+                       seal = Verdict.told installed.verdict;
+                       granted = (match installed.grant with Consented _ -> true | Unasked -> false);
+                       data = used installed;
+                       update =
+                         Option.bind (Result.to_option catalog) (fun catalog ->
+                             Option.bind (Catalog.entry catalog (installed.source ^ "/" ^ name)) (fun (_, entry) ->
+                                 newer (Index.latest entry).version installed.app.version));
+                     })
+                   (Installed.all ~config:t.config);
+             }
+            :> Yojson.Safe.t))
       (catalog t)
   in
-  let install_tool arguments =
-    match text arguments "name" with
-    | None -> Lwt.return_error (failed "no_name" "Name the app, such as snake.")
-    | Some name -> Lwt.map (Result.fold ~ok:(fun said -> Ok (`Assoc [ ("said", `String said) ])) ~error:(fun why -> Error (failed "not_installed" why))) (install t name)
+  let installing ({ name } : named) ~given:_ =
+    Lwt.map (Result.fold ~ok:(fun said -> Ok (said_to_json { said } :> Yojson.Safe.t)) ~error:(refused "not_installed")) (install t (name :> string))
   in
-  let update_tool arguments =
-    let chosen = text arguments "name" in
+  let updating ({ name } : updated) ~given:_ =
     Lwt.map
       (fun results ->
         Ok
-          (`Assoc
-             [
-               ( "apps",
-                 `List
-                   (List.map
-                      (fun (installed, result) ->
-                        `Assoc
-                          [
-                            ("name", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (Apps.App.Name.to_string installed.app.name)) installed);
-                            ( "result",
-                              `String
-                                (match result with
-                                | `Done said | `Asked said -> said
-                                | `Current -> "up to date"
-                                | `Failed why -> why) );
-                          ])
-                      results) );
-             ]))
-      (updates t (fun (installed : Installed.t) -> Option.fold ~none:true ~some:(String.equal (Apps.App.Name.to_string installed.app.name)) chosen))
+          (outcomes_to_json
+             {
+               apps =
+                 List.map
+                   (fun (installed, result) ->
+                     {
+                       name = Option.map (fun (installed : Installed.t) -> Apps.App.Name.to_string installed.app.name) installed;
+                       result = (match result with `Done said | `Asked said -> said | `Current -> "up to date" | `Failed why -> why);
+                     })
+                   results;
+             }
+            :> Yojson.Safe.t))
+      (updates t (fun (installed : Installed.t) -> Option.fold ~none:true ~some:(String.equal (Apps.App.Name.to_string installed.app.name)) name))
   in
-  let remove_tool arguments =
+  let removing ({ name; data } : removed) ~given:_ =
     Lwt.return
-      (let data = match text arguments "data" with Some "keep" -> Some Installed.Keep_data | Some "delete" -> Some Installed.Delete_data | Some _ | None -> None in
-       match (Option.bind (text arguments "name") Apps.App.Name.of_string, data) with
-      | None, _ -> Error (failed "no_name" "Name an installed app.")
-      | Some _, None -> Error (failed "data_unsaid" "Say what happens to its data: keep or delete.")
-      | Some name, Some data -> (
-          match Installed.find ~config:t.config name with
-          | None -> Error (failed "not_installed" (Apps.App.Name.to_string name ^ " is not installed."))
-          | Some installed -> (
-              match Installed.remove ~config:t.config installed data with
-              | Ok () ->
-                  journaled t (Installed.removed installed data);
-                  Option.iter
-                    (fun (server : Apps.App.Server.t) -> Option.iter (fun hub -> Integration.Hub.withdraw hub (Apps.App.Name.to_string server.name)) t.hub)
-                    installed.app.server;
-                  Ok (`Assoc [ ("said", `String (installed.app.title ^ " is removed" ^ match data with Keep_data -> "; its data is kept." | Delete_data -> ", with its data.")) ])
-              | Error (`Installed error) -> Error (failed "not_removed" (Installed.explained error)))))
+      (Option.fold
+         (Apps.App.Name.of_string (name :> string))
+         ~none:(refused "no_name" "Name an installed app.")
+         ~some:(fun name ->
+           Option.fold
+             (Installed.find ~config:t.config name)
+             ~none:(refused "not_installed" (Apps.App.Name.to_string name ^ " is not installed."))
+             ~some:(fun (installed : Installed.t) ->
+               Result.fold
+                 (Installed.remove ~config:t.config installed data)
+                 ~error:(fun (`Installed error) -> refused "not_removed" (Installed.explained error))
+                 ~ok:(fun () ->
+                   journaled t (Installed.removed installed data);
+                   Option.iter
+                     (fun (server : Apps.App.Server.t) -> Option.iter (fun hub -> Integration.Hub.withdraw hub (Apps.App.Name.to_string server.name)) t.hub)
+                     installed.app.server;
+                   let kept = match data with Installed.Keep_data -> "; its data is kept." | Delete_data -> ", with its data." in
+                   Ok (said_to_json { said = installed.app.title ^ " is removed" ^ kept } :> Yojson.Safe.t)))))
   in
-  let tool name about access properties required serve =
-    {
-      Integration.Hub.tool =
-        {
-          name;
-          about;
-          access;
-          schema =
-            `Assoc
-              [
-                ("type", `String "object");
-                ("properties", `Assoc (List.map (fun (key, description) -> (key, `Assoc [ ("type", `String "string"); ("description", `String description) ])) properties));
-                ("required", strings required);
-              ];
-          answer = None;
-        };
-      serve;
-    }
-  in
+  let naming = { Derived.schema = named_jsonschema; of_json = named_of_json } in
   Integration.Hub.host hub ~name:"store" ~title:"IDE Store" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
     [
-      tool "search" "Searches the stores in the person's settings for apps. Answers {stores, pinned, unread, apps: [{name, title, summary, author, store, kinds, tags, version, installed, update}]}."
+      Integration.Hub.typed ~name:"search"
+        ~about:
+          "Searches the stores in the person's settings for apps. Answers {stores, pinned, unread, apps: [{name, title, summary, author, store, kinds, tags, version, installed, update}]}."
         Reads
-        [ ("words", "Words the app's name, title, summary or tags hold; empty lists everything."); ("kind", "view, canvas, server, filesystem, agent, layer or game.") ]
-        [] search;
-      tool "app" "An app's page in its store: everything search gives, with its rights as the consent card lists them, its seal, its releases and screenshots."
-        Reads [ ("name", "The app, such as snake, or store/snake.") ] [ "name" ] page;
-      tool "installed" "The apps installed for the person, with their seal, data size and any newer version." Reads [] [] installed;
-      tool "install"
-        "Proposes installing an app from a store. It never installs by itself: the person gets a consent card with the app's rights and seal, and it is installed only when they allow it. Answers {said}."
-        Reads [ ("name", "The app, such as snake, or store/snake.") ] [ "name" ] install_tool;
-      tool "update"
-        "Updates installed apps from their stores: an update whose rights do not grow is done at once, one whose rights grow is proposed on a consent card listing only the new rights."
-        Reads [ ("name", "One installed app; none updates them all.") ] [] update_tool;
-      tool "remove" "Removes an installed app, keeping or deleting its data." Changes
-        [ ("name", "The installed app."); ("data", "keep or delete.") ]
-        [ "name"; "data" ] remove_tool;
+        { schema = searched_jsonschema; of_json = searched_of_json }
+        search;
+      Integration.Hub.typed ~name:"app"
+        ~about:"An app's page in its store: everything search gives, with its rights as the consent card lists them, its seal, its releases and screenshots."
+        Reads naming paged;
+      Integration.Hub.typed ~name:"installed" ~about:"The apps installed for the person, with their seal, data size and any newer version." Reads Derived.nothing installed;
+      Integration.Hub.typed ~name:"install"
+        ~about:
+          "Proposes installing an app from a store. It never installs by itself: the person gets a consent card with the app's rights and seal, and it is installed only when they allow it. Answers {said}."
+        Reads naming installing;
+      Integration.Hub.typed ~name:"update"
+        ~about:
+          "Updates installed apps from their stores: an update whose rights do not grow is done at once, one whose rights grow is proposed on a consent card listing only the new rights."
+        Reads
+        { schema = updated_jsonschema; of_json = updated_of_json }
+        updating;
+      Integration.Hub.typed ~name:"remove" ~about:"Removes an installed app, keeping or deleting its data." Changes
+        { schema = removed_jsonschema; of_json = removed_of_json }
+        removing;
     ]

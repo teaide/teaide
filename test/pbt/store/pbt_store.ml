@@ -242,6 +242,12 @@ let () =
   print_endline "the self map resolves an app in the store";
   Pbt.run
     [
+      Test.make ~name:"a call to remove an app written from its type reads back the same, its data kept or deleted in words" ~count:(Pbt.count 200)
+        Gen.(pair (string_size ~gen:(char_range 'a' 'z') (int_range 1 12)) (oneof_list [ ("keep", Store.Installed.Keep_data); ("delete", Delete_data) ]))
+        (fun (name, (word, data)) ->
+          let asked = { Store.Service.name = Option.get (Derived.Words.of_string name); data } in
+          Store.Service.removed_to_json asked = `Assoc [ ("name", `String name); ("data", `String word) ]
+          && Store.Service.removed_of_json (Store.Service.removed_to_json asked) = asked);
       Test.make ~name:"packing a folder is deterministic: file order, times, hidden files and read bits do not change its bytes" ~count:(Pbt.count 100)
         Gen.(pair tree (int_range 0 1000))
         (fun (files, seed) ->

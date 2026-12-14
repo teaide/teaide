@@ -2,4 +2,4 @@
  (names pbt_store)
  (deps
   (source_tree ../../../examples))
- (libraries pbt apps store self unix yojson qcheck-core teagent.handler))
+ (libraries pbt derived apps store self unix yojson qcheck-core teagent.handler))

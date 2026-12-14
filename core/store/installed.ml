@@ -1,6 +1,6 @@
 type grant = Consented of string list | Unasked
 type t = { app : Apps.App.t; hash : Package.Hash.t; verdict : Verdict.t; source : string; grant : grant; at : float }
-type data = Keep_data | Delete_data
+type data = Keep_data [@name "keep"] | Delete_data [@name "delete"] [@@deriving json, jsonschema] [@@compact_variants]
 
 type error =
   | Refused of Verdict.mismatch

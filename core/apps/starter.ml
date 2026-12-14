@@ -1,4 +1,10 @@
-type t = View | Canvas | Server | Filesystem | Game
+type t =
+  | View [@name "view"]
+  | Canvas [@name "canvas"]
+  | Server [@name "server"]
+  | Filesystem [@name "filesystem"]
+  | Game [@name "game"]
+[@@deriving json, jsonschema] [@@compact_variants]
 
 let all = [ View; Canvas; Server; Filesystem; Game ]
 let kind : t -> App.Kind.t = function View -> View | Canvas -> Canvas | Server -> Server | Filesystem -> Filesystem | Game -> Game

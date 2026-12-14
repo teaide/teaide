@@ -27,19 +27,18 @@ module Version = struct
 end
 
 module Kind = struct
-  type t = View | Canvas | Server | Filesystem | Agent | Layer | Game
+  type t =
+    | View [@name "view"]
+    | Canvas [@name "canvas"]
+    | Server [@name "server"]
+    | Filesystem [@name "filesystem"]
+    | Agent [@name "agent"]
+    | Layer [@name "layer"]
+    | Game [@name "game"]
+  [@@deriving json, jsonschema] [@@compact_variants]
 
   let all = [ View; Canvas; Server; Filesystem; Agent; Layer; Game ]
-
-  let to_string = function
-    | View -> "view"
-    | Canvas -> "canvas"
-    | Server -> "server"
-    | Filesystem -> "filesystem"
-    | Agent -> "agent"
-    | Layer -> "layer"
-    | Game -> "game"
-
+  let to_string kind = Yojson.Basic.Util.to_string (to_json kind)
   let of_string text = List.find_opt (fun kind -> to_string kind = text) all
 end
 
