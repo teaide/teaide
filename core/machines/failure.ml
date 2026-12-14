@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t =
   | Unreachable of { host : string; report : string }
   | Key_unknown of { host : string }
@@ -6,6 +8,9 @@ type t =
   | No_key of { host : string }
   | No_daemon
   | Refused of { code : string; report : string }
+
+(** A failure as a caller reads it. *)
+type told = { code : string; exit : int; why : string } [@@deriving to_json]
 
 let of_json ~host json =
   let text key = match Yojson.Safe.Util.member key json with `String text -> Some text | _ -> None | exception Yojson.Safe.Util.Type_error _ -> None in
@@ -39,18 +44,17 @@ let explained = function
 let exit_code = function Unreachable _ -> 10 | Key_unknown _ | Key_changed _ -> 11 | No_build _ -> 12 | No_key _ -> 13 | No_daemon -> 3 | Refused _ -> 1
 
 let to_json failure =
-  `Assoc
-    [
-      ( "code",
-        `String
-          (match failure with
-          | Unreachable _ -> "unreachable"
-          | Key_unknown _ -> "host_key_unknown"
-          | Key_changed _ -> "host_key_changed"
-          | No_build _ -> "no_build"
-          | No_key _ -> "no_key"
-          | No_daemon -> "no_daemon"
-          | Refused { code; _ } -> code) );
-      ("exit", `Int (exit_code failure));
-      ("why", `String (explained failure));
-    ]
+  told_to_json
+    {
+      code =
+        (match failure with
+        | Unreachable _ -> "unreachable"
+        | Key_unknown _ -> "host_key_unknown"
+        | Key_changed _ -> "host_key_changed"
+        | No_build _ -> "no_build"
+        | No_key _ -> "no_key"
+        | No_daemon -> "no_daemon"
+        | Refused { code; _ } -> code);
+      exit = exit_code failure;
+      why = explained failure;
+    }

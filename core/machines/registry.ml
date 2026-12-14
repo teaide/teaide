@@ -1,4 +1,5 @@
 open Lwt.Syntax
+open Jsonkit.Primitives
 
 type state = Connecting | Connected of { mount : string } | Offline of { mount : string; why : string } | Failed of Failure.t
 
@@ -197,84 +198,111 @@ let known t =
            | _ -> None)
          (Log.since t.log 0))
 
-let to_json machine =
-  `Assoc
-    ([
-       ("alias", `String machine.alias);
-       ("target", `String machine.target);
-       ("path", `String machine.path);
-       ("access", `String (match machine.access with Machine_reads -> "reads" | Machine_writes -> "writes"));
-       ("host", `String machine.key);
-     ]
-    @ (match machine.state with
-      | Connecting -> [ ("state", `String "connecting") ]
-      | Connected { mount } -> [ ("state", `String "connected"); ("mount", `String mount); ("handle", `String (handle_of machine.alias)) ]
-      | Offline { mount; why } -> [ ("state", `String "offline"); ("mount", `String mount); ("handle", `String (handle_of machine.alias)); ("why", `String why) ]
-      | Failed failure -> [ ("state", `String "failed"); ("why", `String (Failure.explained failure)); ("failure", Failure.to_json failure) ])
-    @ [ ("asked", `Assoc (List.map (fun (kind, count) -> (kind, `Int count)) (List.sort compare machine.asked))) ])
+type access = Reads [@name "reads"] | Writes [@name "writes"] [@@deriving json, jsonschema] [@@compact_variants]
+
+(** How many of each request a machine's mount sent. *)
+type counts = Counts of (string * int) list
+
+let counts_to_json (Counts counts) = `Assoc (List.map (fun (kind, count) -> (kind, `Int count)) counts)
+
+(** A machine as a caller reads it: where it is mounted while it is, and why it is not reached. *)
+type told = {
+  alias : string;
+  target : string;
+  path : string;
+  access : access;
+  host : string;
+  state : string;
+  mount : string option; [@option] [@drop_default]
+  handle : string option; [@option] [@drop_default]
+  why : string option; [@option] [@drop_default]
+  failure : Failure.t option; [@option] [@drop_default]
+  asked : counts;
+}
+[@@deriving to_json]
+
+type connecting = {
+  host : Derived.Words.t; [@description "An ssh alias, user@host or user@host:port."]
+  path : string option; [@option] [@description "The folder there; the home folder when left out."]
+  jump : string option; [@option] [@description "A host to jump through (ssh -J), besides any ProxyJump of the ssh config."]
+  accept_new : Node.Cli.accept_new option;
+      [@option] [@description "yes to trust a host key never seen before (ssh's accept-new); never a changed one."]
+  access : access option; [@option] [@description "reads (the default) or writes: writes reach the machine only through a review the person accepts."]
+}
+[@@deriving json, jsonschema]
+
+(** The same call as an agent makes it: with no host, the person names the machine. *)
+type approach = { host : string option; [@option] path : string option; [@option] access : access option [@option] } [@@deriving of_json]
+
+type disconnecting = { machine : Derived.Words.t [@description "The machine's alias or mount."] } [@@deriving json, jsonschema]
+type disconnected = { disconnected : string } [@@deriving to_json]
+type places = { known : Known.t list } [@@deriving to_json]
+type listed = { machines : told list } [@@deriving to_json]
+
+let granted = function Some Writes -> Protocol.Machine_writes | Some Reads | None -> Machine_reads
+
+let approached arguments =
+  Result.map
+    (fun { host; path; access } ->
+      let said = Fun.flip Option.bind (function "" -> None | text -> Some text) in
+      (said host, said path, granted access))
+    (Integration.Refusal.given "connect" { schema = connecting_jsonschema; of_json = approach_of_json } arguments)
+
+let told (machine : machine) =
+  let state, mount, why, failure =
+    match machine.state with
+    | Connecting -> ("connecting", None, None, None)
+    | Connected { mount } -> ("connected", Some mount, None, None)
+    | Offline { mount; why } -> ("offline", Some mount, Some why, None)
+    | Failed failure -> ("failed", None, Some (Failure.explained failure), Some failure)
+  in
+  {
+    alias = machine.alias;
+    target = machine.target;
+    path = machine.path;
+    access = (match machine.access with Machine_reads -> Reads | Machine_writes -> Writes);
+    host = machine.key;
+    state;
+    mount;
+    handle = Option.map (fun _ -> handle_of machine.alias) mount;
+    why;
+    failure;
+    asked = Counts (List.sort compare machine.asked);
+  }
+
+let to_json machine : Yojson.Safe.t = (told_to_json (told machine) :> Yojson.Safe.t)
 
 let host t hub =
-  let schema properties required =
-    `Assoc
-      [
-        ("type", `String "object");
-        ("properties", `Assoc (List.map (fun (key, about) -> (key, `Assoc [ ("type", `String "string"); ("description", `String about) ])) properties));
-        ("required", `List (List.map (fun key -> `String key) required));
-      ]
-  in
-  let tool name about (access : Integration.Client.access) properties required serve : Integration.Hub.served =
-    { tool = { name; about; access; schema = schema properties required; answer = None }; serve }
-  in
-  let text key arguments = match Yojson.Safe.Util.member key arguments with `String "" -> None | `String value -> Some value | _ -> None in
-  let failed (`Machine failure) = Failure.to_json failure in
+  let answered to_json = Result.fold ~ok:(fun found -> Ok (to_json found)) ~error:(fun (`Machine failure) -> Error (Failure.to_json failure :> Yojson.Safe.t)) in
   Result.bind
     (Integration.Hub.host hub ~name:"machines" ~title:"Machines" ~category:"TeaIDE"
        ~changed:(fun () -> fst (Lwt.wait ()))
        [
-         tool "known"
-           "The places your own ssh knows, to connect to: Host aliases of ~/.ssh/config, plain names of ~/.ssh/known_hosts, \
-            machines connected before and the project's git remotes over ssh. Aliases and host names only."
-           Reads [] [] (fun _ -> Lwt.return_ok (`Assoc [ ("known", `List (List.map Known.to_json (known t))) ]));
-         tool "list" "The machines connected from here: where each stands, the folder it serves and the mount it is in."
-           Reads [] [] (fun _ -> Lwt.return_ok (`Assoc [ ("machines", `List (List.map to_json (machines t))) ]));
+         Integration.Hub.typed ~name:"known"
+           ~about:
+             "The places your own ssh knows, to connect to: Host aliases of ~/.ssh/config, plain names of ~/.ssh/known_hosts, \
+              machines connected before and the project's git remotes over ssh. Aliases and host names only."
+           Reads Derived.nothing
+           (fun () ~given:_ -> Lwt.return_ok (places_to_json { known = known t } :> Yojson.Safe.t));
+         Integration.Hub.typed ~name:"list" ~about:"The machines connected from here: where each stands, the folder it serves and the mount it is in." Reads Derived.nothing
+           (fun () ~given:_ -> Lwt.return_ok (listed_to_json { machines = List.map told (machines t) } :> Yojson.Safe.t));
        ])
     (fun () ->
       Integration.Hub.host hub ~name:"machine" ~title:"Machine" ~category:"TeaIDE"
         ~changed:(fun () -> fst (Lwt.wait ()))
         [
-          tool "connect"
-            "Connects to a machine over the person's own ssh and mounts a folder there as /<name>, for agents to read, and to write \
-             through review. Answers the mount; never a key, a password or a token."
+          Integration.Hub.typed ~name:"connect"
+            ~about:
+              "Connects to a machine over the person's own ssh and mounts a folder there as /<name>, for agents to read, and to write \
+               through review. Answers the mount; never a key, a password or a token."
             Changes
-            [
-              ("host", "An ssh alias, user@host or user@host:port.");
-              ("path", "The folder there; the home folder when left out.");
-              ("jump", "A host to jump through (ssh -J), besides any ProxyJump of the ssh config.");
-              ("accept_new", "yes to trust a host key never seen before (ssh's accept-new); never a changed one.");
-              ("access", "reads (the default) or writes: writes reach the machine only through a review the person accepts.");
-            ]
-            [ "host" ]
-            (fun arguments ->
-              Option.fold
-                ~none:(Lwt.return_error (Node.Control.failure "missing_argument" [ ("argument", `String "host") ]))
-                ~some:(fun host ->
-                  Lwt.map
-                    (Result.fold ~ok:(fun machine -> Ok (to_json machine)) ~error:(fun error -> Error (failed error)))
-                    (connect t
-                       {
-                         host;
-                         path = text "path" arguments;
-                         jump = text "jump" arguments;
-                         trust = (match text "accept_new" arguments with Some ("yes" | "true") -> Accept_new | Some _ | None -> Known_hosts);
-                         access = (match text "access" arguments with Some "writes" -> Machine_writes | Some _ | None -> Machine_reads);
-                       }))
-                (text "host" arguments));
-          tool "disconnect" "Unmounts a machine and drops its ssh connection; its daemon and agents keep running there." Changes
-            [ ("machine", "The machine's alias or mount.") ]
-            [ "machine" ]
-            (fun arguments ->
-              Option.fold
-                ~none:(Lwt.return_error (Node.Control.failure "missing_argument" [ ("argument", `String "machine") ]))
-                ~some:(fun machine -> Lwt.map (Result.fold ~ok:(fun () -> Ok (`Assoc [ ("disconnected", `String machine) ])) ~error:(fun error -> Error (failed error))) (disconnect t machine))
-                (text "machine" arguments));
+            { schema = connecting_jsonschema; of_json = connecting_of_json }
+            (fun { host; path; jump; accept_new; access } ~given:_ ->
+              Lwt.map (answered to_json) (connect t { host = (host :> string); path; jump; trust = Node.Cli.trusting accept_new; access = granted access }));
+          Integration.Hub.typed ~name:"disconnect" ~about:"Unmounts a machine and drops its ssh connection; its daemon and agents keep running there." Changes
+            { schema = disconnecting_jsonschema; of_json = disconnecting_of_json }
+            (fun { machine } ~given:_ ->
+              Lwt.map
+                (answered (fun () -> (disconnected_to_json { disconnected = (machine :> string) } :> Yojson.Safe.t)))
+                (disconnect t (machine :> string)));
         ])

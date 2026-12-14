@@ -6,9 +6,14 @@
   log
   node
   servers
+  derived
+  jsonkit
   integration
   teagent.scheme
   lwt
   lwt.unix
   unix
-  yojson))
+  yojson)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) failure known registry))))

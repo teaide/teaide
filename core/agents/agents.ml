@@ -1217,29 +1217,30 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                               | performed -> performed)
                             (inner.perform (Shell (Project_command.script call)) sources state)))
               | Some { integration = "machine"; tool = "connect"; arguments; _ } ->
-                  let text key = match Yojson.Safe.Util.member key arguments with `String "" -> None | `String value -> Some value | _ -> None in
-                  let+ ended_as =
-                    reached t
-                      ~ask:(fun question options elsewhere ->
-                        let decision = Protocol.Decision_id (fresh t "q") in
-                        Lwt.map
-                          (fun choice -> `Chose choice)
-                          (awaited
-                             (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                             (Decision_asked { decision; agent; question; options; elsewhere })))
-                      ~allow:(fun arguments ->
-                        consent (steered sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
-                      ~step:ignore ~host:(text "host") ~path:(text "path")
-                      ~access:(match text "access" with Some "writes" -> Machine_writes | Some _ | None -> Machine_reads)
-                  in
-                  Handler.Performed
-                    ( (match ended_as with
-                      | Reached machine -> Ok (Value.V_json (Machines.Registry.to_json machine))
-                      | Unnamed_by_person -> Error (Value.V_string "the person will name the machine: ask them for an ssh alias or user@host")
-                      | Declined -> Error (Device.refused ~name "the person did not allow this call")
-                      | Unreached failure -> Error (Value.V_string (Machines.Failure.explained failure))
-                      | Interrupted _ -> Error (Value.V_string "stopped while the person was asked")),
-                      state )
+                  Result.fold
+                    ~error:(fun refusal -> Lwt.return (Handler.Performed (Error (Value.V_string (Yojson.Safe.to_string refusal)), state)))
+                    ~ok:(fun (host, path, access) ->
+                      let+ ended_as =
+                        reached t
+                          ~ask:(fun question options elsewhere ->
+                            let decision = Protocol.Decision_id (fresh t "q") in
+                            Lwt.map
+                              (fun choice -> `Chose choice)
+                              (awaited
+                                 (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                                 (Decision_asked { decision; agent; question; options; elsewhere })))
+                          ~allow:(fun arguments -> consent (steered sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
+                          ~step:ignore ~host ~path ~access
+                      in
+                      Handler.Performed
+                        ( (match ended_as with
+                          | Reached machine -> Ok (Value.V_json (Machines.Registry.to_json machine))
+                          | Unnamed_by_person -> Error (Value.V_string "the person will name the machine: ask them for an ssh alias or user@host")
+                          | Declined -> Error (Device.refused ~name "the person did not allow this call")
+                          | Unreached failure -> Error (Value.V_string (Machines.Failure.explained failure))
+                          | Interrupted _ -> Error (Value.V_string "stopped while the person was asked")),
+                          state ))
+                    (Machines.Registry.approached arguments)
               | Some ({ integration = "node"; tool; arguments; run = call; _ } as bound) -> (
                   match Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool arguments with
                   | Error (Not_a_lookup _) -> integrated bound name

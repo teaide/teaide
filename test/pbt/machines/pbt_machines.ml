@@ -107,7 +107,7 @@ let () =
                @ List.map (fun secret -> "|1|" ^ secret ^ "=|c2VjcmV0= ssh-ed25519 AAAA") secrets
                @ [ "@cert-authority *.lan ssh-ed25519 AAAA" ^ List.hd secrets ]));
           let proposed =
-            Yojson.Safe.to_string
+            Yojson.Basic.to_string
               (`List (List.map Machines.Known.to_json (Machines.Known.gathered ~home ~project:home ~connected:[ ("old", "old.lan") ])))
           in
           let contains needle =
@@ -117,4 +117,11 @@ let () =
           match (List.find_opt contains secrets, List.find_opt contains [ ".ssh"; "/keys/"; "ssh-ed25519"; "AAAA"; home ]) with
           | None, None -> true
           | Some found, _ | None, Some found -> Test.fail_reportf "%S leaked into %s" found proposed);
+      Test.make ~name:"a call to connect written from its type reads back the same, and an agent's call reads the same host, folder and access" ~count:(Pbt.count 300)
+        Gen.(tup5 lower (option lower) (option lower) (option (oneof_list Node.Cli.[ Yes; No ])) (option (oneof_list Machines.Registry.[ Reads; Writes ])))
+        (fun (host, path, jump, accept_new, access) ->
+          let asked = { Machines.Registry.host = Option.get (Derived.Words.of_string host); path; jump; accept_new; access } in
+          let json = Machines.Registry.connecting_to_json asked in
+          let writes = match access with Some Writes -> Protocol.Machine_writes | Some Reads | None -> Machine_reads in
+          Machines.Registry.connecting_of_json json = asked && Machines.Registry.approached (json :> Yojson.Safe.t) = Ok (Some host, path, writes));
     ]

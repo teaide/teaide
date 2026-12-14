@@ -1,4 +1,12 @@
-type source = Connected_before | Ssh_config | Known_hosts | Git_remote
+open Jsonkit.Primitives
+
+type source =
+  | Connected_before [@name "connected before"]
+  | Ssh_config [@name "ssh config"]
+  | Known_hosts [@name "known_hosts"]
+  | Git_remote [@name "git remote"]
+[@@deriving to_json] [@@compact_variants]
+
 type t = { alias : string; host : string option; jump : string option; sources : source list }
 
 let gathered ~home ~project ~connected =
@@ -78,16 +86,14 @@ let gathered ~home ~project ~connected =
 
 let label place = place.alias ^ Option.fold ~none:"" ~some:(fun host -> match host = place.alias with true -> "" | false -> " (" ^ host ^ ")") place.host
 
-let to_json place =
-  `Assoc
-    ([ ("alias", `String place.alias); ("label", `String (label place)) ]
-    @ Option.fold ~none:[] ~some:(fun host -> [ ("host", `String host) ]) place.host
-    @ Option.fold ~none:[] ~some:(fun jump -> [ ("jump", `String jump) ]) place.jump
-    @ [
-        ( "from",
-          `List
-            (List.map
-               (fun source ->
-                 `String (match source with Connected_before -> "connected before" | Ssh_config -> "ssh config" | Known_hosts -> "known_hosts" | Git_remote -> "git remote"))
-               place.sources) );
-      ])
+(** A place as a caller reads it, with the label it is offered under. *)
+type told = {
+  alias : string;
+  label : string;
+  host : string option; [@option] [@drop_default]
+  jump : string option; [@option] [@drop_default]
+  from : source list;
+}
+[@@deriving to_json]
+
+let to_json (place : t) = told_to_json { alias = place.alias; label = label place; host = place.host; jump = place.jump; from = place.sources }

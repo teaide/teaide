@@ -25,6 +25,14 @@ type person = Give_up | Keep_waiting
 (** Whether ssh may trust a host key it has not seen before. *)
 type trust = Known_hosts | Accept_new
 
+(** The same, as a tool's [accept_new] says it. *)
+type accept_new = Yes | No
+
+val accept_new_of_json : Yojson.Basic.t -> accept_new
+val accept_new_to_json : accept_new -> Yojson.Basic.t
+val accept_new_jsonschema : Yojson.Basic.t
+val trusting : accept_new option -> trust
+
 (** [teaide remote …]: the destination, and how to reach and set up the TeaIDE there. *)
 type remote = {
   target : Target.t;

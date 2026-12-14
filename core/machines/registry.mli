@@ -34,4 +34,16 @@ val disconnect : t -> string -> (unit, [> `Machine of Failure.t ]) result Lwt.t
 val machines : t -> machine list
 val known : t -> Known.t list
 val to_json : machine -> Yojson.Safe.t
+
+(** What agents may do on a machine, as a call says it. *)
+type access = Reads | Writes
+
+(** What [machine.connect] takes; the folder, the jump and the rest are optional. *)
+type connecting = { host : Derived.Words.t; path : string option; jump : string option; accept_new : Node.Cli.accept_new option; access : access option }
+
+val connecting_of_json : Yojson.Basic.t -> connecting
+val connecting_to_json : connecting -> Yojson.Basic.t
+
+(** The host, the folder and the access an agent's call of it names; with no host, the person names the machine. *)
+val approached : Yojson.Safe.t -> (string option * string option * Protocol.machine_access, Yojson.Safe.t) result
 val host : t -> Integration.Hub.t -> (unit, [> `Hub of Integration.Hub.problem ]) result

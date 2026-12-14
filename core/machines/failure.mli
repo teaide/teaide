@@ -13,4 +13,4 @@ type t =
 val of_json : host:string -> Yojson.Safe.t -> t
 val explained : t -> string
 val exit_code : t -> int
-val to_json : t -> Yojson.Safe.t
+val to_json : t -> Yojson.Basic.t

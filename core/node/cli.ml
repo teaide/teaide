@@ -5,7 +5,10 @@ type recipient = To_question of string | To_agent of string | To_goal of string
 type cores = End_cores | Keep_cores
 type daemon = Start | Stop of cores | Status | Run | Attach
 type person = Give_up | Keep_waiting
+type accept_new = Yes [@name "yes"] | No [@name "no"] [@@deriving json, jsonschema] [@@compact_variants]
 type trust = Known_hosts | Accept_new
+
+let trusting = function Some Yes -> Accept_new | Some No | None -> Known_hosts
 
 type remote = {
   target : Target.t;

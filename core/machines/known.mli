@@ -12,4 +12,4 @@ type t = private { alias : string; host : string option; jump : string option; s
 
 val gathered : home:string -> project:string -> connected:(string * string) list -> t list
 val label : t -> string
-val to_json : t -> Yojson.Safe.t
+val to_json : t -> Yojson.Basic.t
