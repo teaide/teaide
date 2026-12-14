@@ -353,7 +353,23 @@ let failure : [< Live.error ] -> Protocol.widget_failure = function
   | `Undeclared (global : Value.global) -> Undeclared { module_name = global.module_name; name = global.name }
   | `Live report -> Misshaped { report }
 
-let devices t = (Device.Fetch :: t.teaide) @ Integration.Hub.devices t.hub
+(** The widget library's modules: those every widget gets, and those it gets when it imports them. *)
+type shipped = { always : (string * string) list; imported : (string * string) list }
+
+let shipped =
+  {
+    always = [ ("Action", Library.action); ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ];
+    imported = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Room", Library.room) ];
+  }
+
+let devices t =
+  (Device.Fetch :: t.teaide)
+  @ List.filter
+      (fun device ->
+        match String.split_on_char ' ' (Device.source device) with
+        | "module" :: name :: _ -> not (List.mem_assoc name (shipped.always @ shipped.imported))
+        | _ -> true)
+      (Integration.Hub.devices t.hub)
 
 let outlines t =
   List.filter_map
@@ -1111,7 +1127,6 @@ let moved t name (running : running) =
     (listened t name running.manifest running.program running.live running.fed)
 
 let libraries sources =
-  let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Room", Library.room) ] in
   let imports text =
     List.filter_map
       (fun line -> match String.split_on_char ' ' (String.trim line) with "import" :: module_name :: _ -> Some module_name | _ -> None)
@@ -1120,12 +1135,11 @@ let libraries sources =
   let rec closure found = function
     | [] -> found
     | text :: rest ->
-        let fresh = List.filter (fun (name, _) -> List.mem name (imports text) && not (List.mem_assoc name found)) optional in
+        let fresh = List.filter (fun (name, _) -> List.mem name (imports text) && not (List.mem_assoc name found)) shipped.imported in
         closure (found @ fresh) (rest @ List.map snd fresh)
   in
   let picked = closure [] sources in
-  [ ("Action", Library.action); ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ]
-  @ List.filter (fun (name, _) -> List.mem_assoc name picked) optional
+  shipped.always @ List.filter (fun (name, _) -> List.mem_assoc name picked) shipped.imported
 
 let build (t : t) name modules ceiling ~path ~config =
   Telemetry.Span.lwt Entry "widget.build" [ ("teaide.widget", `String name) ] @@ fun span ->

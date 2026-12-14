@@ -1984,7 +1984,7 @@ revoke : Device -> Task Problem ()
 
 ### Room
 
-The rooms of the person's chats, where several agents work at once, each in its own lane: `Room.listen GotRoom` in subscriptions gives each kind of a room's events as a list of `{ seq, kind, payload }` (`room.opened`, `room.claimed`, `room.said`, `room.checkpoint`, …), the events the built-in chat draws its lanes, plan and checkpoints from. It needs a `chat` section with `"reads": "words"` in app.json and the person's Allow.
+The rooms of the person's chats, where several agents work at once, each in its own lane: `Room.listen GotRoom` in subscriptions gives each kind of a room's events as a list of `{ seq, kind, payload }` (`room.opened`, `room.claimed`, `room.said`, `room.checkpoint`, …), the events the built-in chat draws its lanes, plan and checkpoints from. It needs `"room": "reads"` in app.json's rights.modules, a `chat` section with `"reads": "words"` and the person's Allow.
 
 ```elm
 module Room exposing (Happened, listen)
