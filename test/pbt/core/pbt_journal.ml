@@ -35,6 +35,33 @@ let print (changes, texts) =
 
 let lines dir = List.filter (fun line -> line <> "") (String.split_on_char '\n' (In_channel.with_open_bin (file dir) In_channel.input_all))
 
+let journal shapes =
+  List.mapi
+    (fun at shape ->
+      match shape with
+      | `Good -> Yojson.Safe.to_string (Protocol.event_to_json { seq = at + 1; ts = 1.; session; body = Agent_finished { agent = Agent_id "a1"; summary = "ok" } })
+      | `Bad text -> String.map (function '\n' -> ' ' | c -> c) text)
+    shapes
+
+let loads given =
+  let dir = Filename.temp_dir "teaide-pbt-journal" "" in
+  ignore (Log.open_ ~dir);
+  Out_channel.with_open_bin (file dir) (fun channel -> List.iter (fun line -> output_string channel (line ^ "\n")) given);
+  match Log.open_ ~dir with
+  | Error _ -> Test.fail_report "the journal did not open"
+  | Ok log ->
+      let events = Log.since log 0 in
+      List.length events = List.length given
+      && List.for_all2
+           (fun (event : Protocol.event) line ->
+             match event.body with
+             | Log_set_aside { file; _ } -> In_channel.with_open_bin file In_channel.input_all = line
+             | _ -> String.equal (Yojson.Safe.to_string (Protocol.event_to_json event)) line)
+           events given
+      && List.for_all String.is_valid_utf_8 (lines dir)
+      && (match Log.open_ ~dir with Ok again -> Log.since again 0 = events | Error _ -> false)
+      || Test.fail_report "a line was lost, kept wrong, or the journal does not reopen the same"
+
 let () =
   Pbt.run
     [
@@ -71,35 +98,12 @@ let () =
                [
                  (4, pure `Good);
                  (2, map (fun text -> `Bad text) (string_size ~gen:char (int_range 1 80)));
+                 (1, map (fun blank -> `Bad blank) (oneof_list [ " "; "\t"; "\r"; "  \t " ]));
                  (1, pure (`Bad "{\"seq\":\"x\"}"));
                  (1, map (fun size -> `Bad (String.make size '\xff')) (int_range 1 40));
                ])
-          |> map (fun shapes ->
-                 List.mapi
-                   (fun at shape ->
-                     match shape with
-                     | `Good ->
-                         Yojson.Safe.to_string
-                           (Protocol.event_to_json { seq = at + 1; ts = 1.; session; body = Agent_finished { agent = Agent_id "a1"; summary = "ok" } })
-                     | `Bad text -> String.map (function '\n' -> ' ' | c -> c) text)
-                   shapes)
-          |> map (fun lines -> List.filter (fun line -> String.trim line <> "") lines))
-        (fun given ->
-          let dir = Filename.temp_dir "teaide-pbt-journal" "" in
-          ignore (Log.open_ ~dir);
-          Out_channel.with_open_bin (file dir) (fun channel -> List.iter (fun line -> output_string channel (line ^ "\n")) given);
-          match Log.open_ ~dir with
-          | Error _ -> Test.fail_report "the journal did not open"
-          | Ok log ->
-              let events = Log.since log 0 in
-              List.length events = List.length given
-              && List.for_all2
-                   (fun (event : Protocol.event) line ->
-                     match event.body with
-                     | Log_set_aside { file; _ } -> In_channel.with_open_bin file In_channel.input_all = line
-                     | _ -> String.equal (Yojson.Safe.to_string (Protocol.event_to_json event)) line)
-                   events given
-              && List.for_all String.is_valid_utf_8 (lines dir)
-              && (match Log.open_ ~dir with Ok again -> Log.since again 0 = events | Error _ -> false)
-              || Test.fail_report "a line was lost, kept wrong, or the journal does not reopen the same");
+          |> map journal)
+        loads;
+      Test.make ~name:"PBT_SEED=743467934: a corrupt line of blanks between two events is set aside at its own seq" ~count:1 Gen.unit (fun () ->
+          loads (journal [ `Good; `Bad " "; `Good ]));
     ]
