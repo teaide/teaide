@@ -743,13 +743,7 @@ let () =
               browser =
                 (fun ~by command ~reply ->
                   let answered answer = Lwt.bind answer (function Ok answer -> reply answer | Error problem -> reply (Protocol.Problem { problem })) in
-                  let quiet answer =
-                    Lwt.async (fun () ->
-                        Lwt.catch
-                          (fun () -> Lwt.bind answer (function Ok () -> Lwt.return_unit | Error problem -> reply (Protocol.Problem { problem })))
-                          (fun _ -> Lwt.return_unit));
-                    Lwt.return_unit
-                  in
+                  let quiet answer = Lwt.bind answer (function Ok () -> Lwt.return_unit | Error problem -> reply (Protocol.Problem { problem })) in
                   match command with
                   | Browser_look { after } -> answered (Browse.Page.look browser ~by ~after)
                   | Browser_fit { width; height } -> quiet (Browse.Page.fit browser ~width ~height)

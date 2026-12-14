@@ -21,20 +21,22 @@ module Source = struct
 end
 
 module Command = struct
-  type t = Protocol.command
+  (** A chat's own command, which may start a turn, or a hand on the project's browser, many a second. *)
+  type t = Chat of Protocol.command | Browser of Protocol.command
 
   let of_protocol (command : Protocol.command) =
     match command with
     | Chat_say _ | Chat_new _ | Chat_start _ | Chat_place _ | Chat_model _ | Model_settings _ | Model_configure _ | Run_answer _ | Capability_answer _ | Goal_stop _ | Goal_continue _
     | Question_stop _ | Agent_stop _ | Agent_retry _ | Decision_answer _ | Consent_answer _ | Consent_revoke _ | Trust_review _ | Trust_grant _ | Diff_accept _ | Diff_reject _
     | Diff_file_rule _ | Chat_edits_choose _
-    | Browser_look _ | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back | Browser_hover _ | Browser_pick _ | Browser_pin _ | Browser_resolve _
-    | Browser_logs | Browser_pins | Browser_forget _
     | Tool_call { integration = "agents"; tool = "chat_tree" | "chat_file" | "chat_search"; _ } ->
-        Some command
+        Some (Chat command)
+    | Browser_look _ | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back | Browser_hover _ | Browser_pick _ | Browser_pin _ | Browser_resolve _
+    | Browser_logs | Browser_pins | Browser_forget _ ->
+        Some (Browser command)
     | _ -> None
 
-  let to_protocol command = command
+  let to_protocol = function Chat command | Browser command -> command
 end
 
 type socket = { post : Yojson.Safe.t -> unit Lwt.t; closed : unit Lwt.t; close : unit -> unit Lwt.t }
@@ -149,7 +151,7 @@ let watch t sources =
     (List.sort_uniq String.compare (before @ List.map (fun (source : Source.t) -> source.project) sources))
 
 let send t ~project command =
-  let* () = t.ready project in
+  let* () = match command with Command.Chat _ -> t.ready project | Browser _ -> Lwt.return_unit in
   let posted link =
     Lwt.bind link (function
       | Ok link -> link.socket.post (Protocol.command_to_json (Command.to_protocol command))

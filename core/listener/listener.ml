@@ -915,7 +915,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                             (( "caller", Protocol.steerer_to_json speaker )
                             :: List.remove_assoc "caller" fields);
                       }))
-          | (Protocol.Browser_look _ | Browser_open _ | Browser_go _ | Browser_pick _), _, _ ->
+          | (Protocol.Browser_look _ | Browser_fit _ | Browser_open _ | Browser_go _ | Browser_pick _ | Browser_hover _ | Browser_logs), _, _ ->
               Lwt.async (fun () -> Lwt.catch (fun () -> commands.handle ~by:speaker ~runs ~reply:say command) (fun _ -> Lwt.return_unit));
               Some Lwt.return_unit
           | (Protocol.Input_submit _ | Chat_say _ | Chat_start _ | Chat_new _), _, _ ->

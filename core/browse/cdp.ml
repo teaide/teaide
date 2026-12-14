@@ -61,6 +61,34 @@ let start ~profile ~heard =
       in
       let t = { process; pending = Hashtbl.create 16; next = 1; state = `Running } in
       let buffer = Buffer.create 65536 in
+      let told message =
+        match Yojson.Safe.from_string message with
+        | exception Yojson.Json_error _ -> ()
+        | json -> (
+            let open Yojson.Safe.Util in
+            match (to_int_option (member "id" json), to_string_option (member "method" json)) with
+            | Some id, _ ->
+                Option.iter
+                  (fun answered ->
+                    Hashtbl.remove t.pending id;
+                    Lwt.wakeup_later answered
+                      (match member "error" json with
+                      | `Null -> Ok (member "result" json)
+                      | error -> Error (Said (Option.value ~default:(Yojson.Safe.to_string error) (to_string_option (member "message" error))))))
+                  (Hashtbl.find_opt t.pending id)
+            | None, Some name -> (try heard ~session:(to_string_option (member "sessionId" json)) name (member "params" json) with _ -> ())
+            | None, None -> ())
+      in
+      let rec taken chunk from =
+        match String.index_from_opt chunk from '\000' with
+        | None -> Buffer.add_substring buffer chunk from (String.length chunk - from)
+        | Some at ->
+            Buffer.add_substring buffer chunk from (at - from);
+            let message = Buffer.contents buffer in
+            Buffer.clear buffer;
+            told message;
+            taken chunk (at + 1)
+      in
       let rec loop () =
         let* chunk = Lwt.catch (fun () -> Lwt_io.read ~count:65536 process#stdout) (fun _ -> Lwt.return "") in
         match chunk with
@@ -70,30 +98,7 @@ let start ~profile ~heard =
             Hashtbl.reset t.pending;
             Lwt.return_unit
         | chunk ->
-            Buffer.add_string buffer chunk;
-            let messages = String.split_on_char '\000' (Buffer.contents buffer) in
-            let rest = List.nth messages (List.length messages - 1) in
-            Buffer.clear buffer;
-            Buffer.add_string buffer rest;
-            List.iteri
-              (fun at message ->
-                match (at < List.length messages - 1, Yojson.Safe.from_string message) with
-                | false, _ | (exception Yojson.Json_error _) -> ()
-                | true, json -> (
-                    let open Yojson.Safe.Util in
-                    match (to_int_option (member "id" json), to_string_option (member "method" json)) with
-                    | Some id, _ ->
-                        Option.iter
-                          (fun answered ->
-                            Hashtbl.remove t.pending id;
-                            Lwt.wakeup_later answered
-                              (match member "error" json with
-                              | `Null -> Ok (member "result" json)
-                              | error -> Error (Said (Option.value ~default:(Yojson.Safe.to_string error) (to_string_option (member "message" error))))))
-                          (Hashtbl.find_opt t.pending id)
-                    | None, Some name -> (try heard ~session:(to_string_option (member "sessionId" json)) name (member "params" json) with _ -> ())
-                    | None, None -> ()))
-              messages;
+            taken chunk 0;
             loop ()
       in
       Lwt.async loop;
