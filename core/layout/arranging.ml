@@ -36,7 +36,7 @@ let read answer =
                        Result.fold
                          ~ok:(fun op -> Ok (ops @ [ op ]))
                          ~error:(fun (`Protocol _) -> Error (Malformed ("no such operation: " ^ Yojson.Safe.to_string item)))
-                         (Protocol.arrangement_op_of_json (normal item))))
+                         (Protocol.arrangement_op_parsed (normal item))))
                  (Ok []))
           in
           match read with

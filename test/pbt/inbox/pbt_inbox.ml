@@ -260,8 +260,8 @@ let tests =
             parsed.number = number && parsed.title = title && parsed.author = author && parsed.revision = sha
             && parsed.pull = Inbox.Snapshot.key ~repository:"o/r" number
             && List.map (fun (file : Protocol.pull_file) -> file.path) parsed.files = paths
-            && Protocol.pull_snapshot_of_json (Protocol.pull_snapshot_to_json parsed) = Ok parsed
-            && Protocol.event_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event))) = Ok event
+            && Protocol.pull_snapshot_parsed (Protocol.pull_snapshot_to_json parsed) = Ok parsed
+            && Protocol.event_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event))) = Ok event
             && List.map (fun (item : Inbox.Queue.item) -> item.snapshot) (Inbox.Queue.items (Inbox.Queue.of_events [ event ])) = [ parsed ]);
     Test.make ~name:"queue items deduplicate: any refresh order, and any repeat, lands on the same queue" ~count ~print:(fun (a, _) -> print_saids a)
       Gen.(list_size (int_range 0 20) said >>= fun saids -> map (fun other -> (saids, other)) (shuffle_list saids))

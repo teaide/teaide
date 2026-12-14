@@ -54,7 +54,7 @@ let open_ ~dir =
                          match Yojson.Safe.from_string text with
                          | exception Yojson.Json_error report -> Error (Set_aside_not_json { report }, None)
                          | json -> (
-                             match Protocol.event_of_json json with
+                             match Protocol.event_parsed json with
                              | Ok event -> Ok event
                              | Error (`Protocol fault) ->
                                  Error
@@ -148,7 +148,7 @@ let append t ~session body =
     | true ->
         set_aside ~aside:t.aside ~seq:given.seq ~ts:given.ts ~session ~kind:Yojson.Safe.Util.(to_string_option (member "kind" json)) ~reason:Set_aside_too_large
           line
-    | false -> Result.value ~default:given (Protocol.event_of_json json)
+    | false -> Result.value ~default:given (Protocol.event_parsed json)
   in
   Out_channel.output_string t.channel (Yojson.Safe.to_string (Protocol.event_to_json event) ^ "\n");
   Out_channel.flush t.channel;

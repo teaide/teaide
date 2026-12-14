@@ -149,7 +149,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
   in
   let by = match (owner : Chat.Author.t) with Person { name; _ } -> name | Assistant { model } -> model in
   let caller arguments =
-    Result.to_option (Protocol.steerer_of_json (Yojson.Safe.Util.member "caller" arguments))
+    Result.to_option (Protocol.steerer_parsed (Yojson.Safe.Util.member "caller" arguments))
   in
   let steering arguments act =
     Option.fold
@@ -585,7 +585,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
                   let* rows = Converse.chat_rows converse in
                   let sessions =
                     List.filter_map
-                      (fun row -> Result.to_option (Result.map (fun (row : Protocol.chat_row) -> row.session) (Protocol.chat_row_of_json row)))
+                      (fun row -> Result.to_option (Result.map (fun (row : Protocol.chat_row) -> row.session) (Protocol.chat_row_parsed row)))
                       (match Yojson.Safe.Util.member "chats" rows with `List rows -> rows | _ -> [])
                   in
                   let rec sampled = function
@@ -594,9 +594,9 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
                         let* thread = Converse.chat converse session in
                         let changes =
                           Result.fold ~error:(fun _ -> []) ~ok:(fun (changes : Protocol.chat_changes) -> changes.files)
-                            (Result.bind (Result.map_error (fun _ -> ()) (Converse.changes converse session)) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_changes_of_json json)))
+                            (Result.bind (Result.map_error (fun _ -> ()) (Converse.changes converse session)) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_changes_parsed json)))
                         in
-                        match Result.bind (Result.map_error (fun _ -> ()) thread) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_thread_of_json json)) with
+                        match Result.bind (Result.map_error (fun _ -> ()) thread) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_thread_parsed json)) with
                         | Error () -> sampled rest
                         | Ok (thread : Protocol.chat_thread) ->
                             let checkout = Option.fold ~none:"" ~some:(fun (place : Protocol.chat_location) -> place.checkout.path) thread.place in

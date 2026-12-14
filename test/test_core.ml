@@ -66,7 +66,7 @@ let () =
       expect
         (Printf.sprintf "event %d survives JSON" (at + 1))
         (Ok event)
-        (Protocol.event_of_json (Yojson.Safe.from_string json)))
+        (Protocol.event_parsed (Yojson.Safe.from_string json)))
     (bodies @ live_bodies);
   let failed =
     {
@@ -76,16 +76,16 @@ let () =
       body = Widget_failed { widget = Widget_id "Board"; failure = Undeclared { module_name = "Board"; name = "view" } };
     }
   in
-  expect "a widget failure survives JSON" (Ok failed) (Protocol.event_of_json (Protocol.event_to_json failed));
+  expect "a widget failure survives JSON" (Ok failed) (Protocol.event_parsed (Protocol.event_to_json failed));
   List.iter
     (fun command ->
-      expect "command survives JSON" (Ok command) (Protocol.command_of_json (Protocol.command_to_json command)))
+      expect "command survives JSON" (Ok command) (Protocol.command_parsed (Protocol.command_to_json command)))
     [ Protocol.Input_submit { text = "do X" }; Log_since { seq = 42 } ];
   List.iter
     (fun reply ->
       expect "reply survives JSON" (Ok reply)
         (match Protocol.inbound_to_json (Replied reply) with
-        | `Assoc [ ("reply", json) ] -> Protocol.reply_of_json json
+        | `Assoc [ ("reply", json) ] -> Protocol.reply_parsed json
         | json -> Error (`Protocol (Protocol.Mismatch { expected = "reply"; got = Yojson.Safe.to_string json }))))
     [
       Protocol.Problem { problem = File_too_large { path = "big.bin"; size = 3_000_000 } };
@@ -98,10 +98,10 @@ let () =
     ];
   expect "a payload of the wrong shape is a typed mismatch"
     (Error (`Protocol (Protocol.Mismatch { expected = "int"; got = "\"x\"" })))
-    (Protocol.command_of_json (`Assoc [ ("kind", `String "log.since"); ("payload", `Assoc [ ("seq", `String "x") ]) ]));
+    (Protocol.command_parsed (`Assoc [ ("kind", `String "log.since"); ("payload", `Assoc [ ("seq", `String "x") ]) ]));
   expect "unknown kind is refused"
     (Error (`Protocol (Protocol.Unknown_kind { kind = "agent.danced" })))
-    (Protocol.event_of_json
+    (Protocol.event_parsed
           (`Assoc
             [
               ("seq", `Int 1);

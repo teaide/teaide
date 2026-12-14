@@ -789,7 +789,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           match (command, pairing, notifier) with
           | Protocol.Chat_relay { project; command = inner }, _, _ ->
               Some
-                (match (principal, Option.bind (Result.to_option (Protocol.command_of_json inner)) Relay.Command.of_protocol) with
+                (match (principal, Option.bind (Result.to_option (Protocol.command_parsed inner)) Relay.Command.of_protocol) with
                 | (Launch | Phone _), Some relayed -> Relay.send (relay ()) ~project relayed
                 | (Launch | Phone _), None -> problem (Relay_refused { project; report = "Only a chat's own commands go to the core of its project." })
                 | Member _, _ -> problem Owner_only)
@@ -1013,7 +1013,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                   | json -> (
                       let gated =
                         Result.bind
-                          (Result.map_error (fun (`Protocol fault) -> Protocol.Command_unreadable { fault }) (Protocol.command_of_json json))
+                          (Result.map_error (fun (`Protocol fault) -> Protocol.Command_unreadable { fault }) (Protocol.command_parsed json))
                           (fun asked ->
                             Option.fold chat ~none:(Ok asked) ~some:(fun room ->
                                 let seen = now room in

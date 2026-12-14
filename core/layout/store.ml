@@ -92,7 +92,7 @@ let open_ log ~session ~owner ~dir =
             (List.fold_left
                (fun found item ->
                  Result.bind found (fun map ->
-                     match (member "person" item, Protocol.device_form_of_json (member "form" item)) with
+                     match (member "person" item, Protocol.device_form_parsed (member "form" item)) with
                      | `String person, Ok form -> Result.map (fun sheets -> Forms.add (Protocol.Person_id person, form) sheets map) (Arrangement.sheets_of_json (member "sheets" item))
                      | _ -> Error (`Protocol (Protocol.Mismatch { expected = "a form's sheets"; got = Yojson.Safe.to_string item }))))
                (Ok Forms.empty) forms)
@@ -153,7 +153,7 @@ let host t ~owner hub =
   let text key arguments = Yojson.Safe.Util.(to_string_option (member key arguments)) in
   let failed code fields = `Assoc (("code", `String code) :: fields) in
   let viewer arguments found =
-    match (text "device" arguments, Protocol.device_form_of_json (Yojson.Safe.Util.member "form" arguments)) with
+    match (text "device" arguments, Protocol.device_form_parsed (Yojson.Safe.Util.member "form" arguments)) with
     | Some device, Ok form -> found { person = owner; device; form }
     | None, _ -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "device") ])
     | Some _, Error (`Protocol _) -> Lwt.return_error (failed "malformed_form" [ ("form", Yojson.Safe.Util.member "form" arguments) ])
@@ -207,7 +207,7 @@ let host t ~owner hub =
               | Some layout, `List items -> (
                   match
                     List.fold_right
-                      (fun item rest -> Result.bind rest (fun rest -> Result.map (fun change -> change :: rest) (Protocol.layout_change_of_json item)))
+                      (fun item rest -> Result.bind rest (fun rest -> Result.map (fun change -> change :: rest) (Protocol.layout_change_parsed item)))
                       items (Ok [])
                   with
                   | Ok changes ->

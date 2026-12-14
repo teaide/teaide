@@ -38,7 +38,7 @@ let message (messages : Schema.message list) =
 let body =
   Gen.map
     (fun (kind, payload) ->
-      match Protocol.event_of_json (`Assoc [ ("seq", `Int 1); ("ts", `Float 0.); ("session", `String "s"); ("kind", `String kind); ("payload", payload) ]) with
+      match Protocol.event_parsed (`Assoc [ ("seq", `Int 1); ("ts", `Float 0.); ("session", `String "s"); ("kind", `String kind); ("payload", payload) ]) with
       | Ok event -> event.body
       | Error _ -> failwith ("an undecodable " ^ kind))
     (message Schema.protocol.events)

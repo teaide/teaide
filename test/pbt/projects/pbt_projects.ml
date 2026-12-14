@@ -136,9 +136,8 @@ let verdict =
     Gen.(triple owner (oneof_list Projects.Ownership.[ Open; Merged; Discarded ]) (oneof [ pure Projects.Ownership.Clean; map (fun n -> Projects.Ownership.Uncommitted n) (int_range 1 9) ]))
     (fun (who, work, changes) ->
       let made chat =
-        Option.get
-          (Projects.Ownership.made_of_json
-             (`Assoc [ ("path", `String "/w"); ("branch", `String "b"); ("base", `String "main"); ("project", `String "/r/.git"); ("chat", Protocol.session_ref_to_json chat) ]))
+        Projects.Ownership.made_of_json
+             (`Assoc [ ("path", `String "/w"); ("branch", `String "b"); ("base", `String "main"); ("project", `String "/r/.git"); ("chat", Protocol.session_ref_to_json chat) ])
       in
       let owner = match who with `Persons -> Projects.Ownership.Persons | `Made chat -> Made_for (made chat) in
       match (Projects.Ownership.verdict owner work changes, owner, work, changes) with
@@ -148,6 +147,38 @@ let verdict =
       | Keep Work_open, Made_for _, Open, _ -> true
       | Keep (Has_changes n), Made_for _, (Merged | Discarded), Uncommitted m -> n = m
       | Keep _, _, _, _ -> false)
+
+let journalled =
+  let text = Gen.(oneof [ string; string_printable; oneof_list [ ""; "\xd0\xb2\xd0\xb5\xd1\x82\xd0\xba\xd0\xb0"; "a\"b\\c\n" ] ]) in
+  Test.make ~name:"a worktree's record is written byte for byte as before jsonkit, and what was written before reads the same" ~count:(Pbt.count 1000)
+    Gen.(pair (quad text text text text) session)
+    (fun ((path, branch, base, project), chat) ->
+      let before : Yojson.Safe.t =
+        `Assoc
+          [ ("path", `String path); ("branch", `String branch); ("base", `String base); ("project", `String project); ("chat", Protocol.session_ref_to_json chat) ]
+      in
+      match Derived.read Projects.Ownership.made_of_json before with
+      | Error (`Derived _) -> Test.fail_report "a record written before does not read"
+      | Ok made ->
+          (made.path, made.branch, made.base, made.project, made.chat) = (path, branch, base, project, chat)
+          && Yojson.Safe.to_string (Projects.Ownership.made_to_json made :> Yojson.Safe.t) = Yojson.Safe.to_string before)
+
+let damaged =
+  let rec json depth =
+    let open Gen in
+    let plain = oneof [ pure `Null; map (fun n -> `Int n) int; map (fun text -> `String text) string_printable; pure (`Intlit "99999999999999999999999"); pure (`Float 1.5) ] in
+    let key = oneof_list [ "path"; "branch"; "base"; "project"; "chat"; "tag"; "goal"; "other" ] in
+    if depth = 0 then plain
+    else
+      oneof
+        [ plain; map (fun items -> `List items) (list_size (int_range 0 4) (json (depth - 1))); map (fun fields -> `Assoc fields) (list_size (int_range 0 7) (pair key (json (depth - 1)))) ]
+  in
+  Test.make ~name:"a damaged record of any shape is an error, never an exception" ~count:(Pbt.count 2000) (json 3) (fun given ->
+      match Derived.read Projects.Ownership.made_of_json given with
+      | Error (`Derived _) -> true
+      | Ok made ->
+          let text key = Option.bind (match given with `Assoc fields -> List.assoc_opt key fields | _ -> None) (function `String text -> Some text | _ -> None) in
+          List.exists (fun written -> written = Some made.path) [ text "path" ] || Test.fail_reportf "read a path that was not there: %s" made.path)
 
 let retired =
   Test.make
@@ -365,12 +396,12 @@ let wire =
 
 let protocol =
   Test.make ~name:"the new chat place messages survive the wire" ~count:(Pbt.count 300) wire (function
-    | `Command command -> Protocol.command_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.command_to_json command))) = Ok command
+    | `Command command -> Protocol.command_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.command_to_json command))) = Ok command
     | `Event body ->
         let event : Protocol.event = { seq = 7; ts = 1.5; session = Session_id "s1"; body } in
-        Protocol.event_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event))) = Ok event
-    | `Row row -> Protocol.chat_row_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_row_to_json row))) = Ok row
-    | `Thread thread -> Protocol.chat_thread_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_thread_to_json thread))) = Ok thread)
+        Protocol.event_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event))) = Ok event
+    | `Row row -> Protocol.chat_row_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_row_to_json row))) = Ok row
+    | `Thread thread -> Protocol.chat_thread_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_thread_to_json thread))) = Ok thread)
 
 let runs_in =
   let checkout path kind = Projects.Checkout.of_porcelain (Printf.sprintf "worktree %s\nHEAD %s\nbranch refs/heads/%s\n\n" path (String.make 40 '1') kind) in
@@ -692,4 +723,4 @@ let scratch_clone =
           | _, (Ok _ | Error _) -> false))
 
 
-let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; scratch_clone ]
+let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; journalled; damaged; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; scratch_clone ]

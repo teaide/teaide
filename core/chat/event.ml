@@ -132,24 +132,24 @@ let of_json json =
     match member changed "tag" with
     | Some (`String "said") ->
         let* text = text changed "text" in
-        let* context = parts changed "context" Protocol.context_item_of_json in
+        let* context = parts changed "context" Protocol.context_item_parsed in
         turn (Said { text; context })
     | Some (`String "answered") ->
         let* reply_to = ulid changed "reply_to" in
         let* text = text changed "text" in
-        let* sources = parts changed "sources" Protocol.citation_of_json in
+        let* sources = parts changed "sources" Protocol.citation_parsed in
         let* tokens = number changed "tokens" in
         turn (Answered { reply_to; text; sources; tokens })
     | Some (`String "unanswered") ->
         let* reply_to = ulid changed "reply_to" in
-        let* fault = part changed "fault" Protocol.question_fault_of_json in
+        let* fault = part changed "fault" Protocol.question_fault_parsed in
         turn (Unanswered { reply_to; fault })
     | Some (`String "moved") ->
         let* into = text changed "into" in
-        let* kind = part changed "kind" Protocol.project_kind_of_json in
-        let* by = part changed "by" Protocol.chat_mover_of_json in
+        let* kind = part changed "kind" Protocol.project_kind_parsed in
+        let* by = part changed "by" Protocol.chat_mover_parsed in
         turn (Moved { into; kind; by })
-    | Some (`String "acted") -> Result.bind (part changed "action" Protocol.chat_action_of_json) (fun action -> turn (Acted action))
+    | Some (`String "acted") -> Result.bind (part changed "action" Protocol.chat_action_parsed) (fun action -> turn (Acted action))
     | Some (`String "forked") ->
         let* source = ulid changed "source" in
         let* through = ulid changed "through" in

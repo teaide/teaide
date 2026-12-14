@@ -278,11 +278,11 @@ let narrowed =
         }
       in
       let kept_paths json =
-        Result.fold ~error:(fun _ -> []) ~ok:(fun (tree : Protocol.chat_tree) -> List.filter_map (fun (entry : Protocol.chat_tree_entry) -> match entry.kind with Tree_file -> Some entry.path | Tree_folder -> None) tree.entries) (Protocol.chat_tree_of_json json)
+        Result.fold ~error:(fun _ -> []) ~ok:(fun (tree : Protocol.chat_tree) -> List.filter_map (fun (entry : Protocol.chat_tree_entry) -> match entry.kind with Tree_file -> Some entry.path | Tree_folder -> None) tree.entries) (Protocol.chat_tree_parsed json)
       in
       (match Team.Asks.reply held ~called:(fun _ -> None) (Source_changed { source; value = window }) with
       | Some (Source_changed { value; _ }) -> (
-          match Yojson.Safe.Util.member "chats" value with `List [ only ] -> Protocol.chat_row_of_json only = Ok (row "g1") | _ -> false)
+          match Yojson.Safe.Util.member "chats" value with `List [ only ] -> Protocol.chat_row_parsed only = Ok (row "g1") | _ -> false)
       | Some _ | None -> false)
       && Team.Asks.reply held ~called:(fun _ -> None) (Display_frame { surface = Widget_id "w1"; version = 1; base = 0; edits = `Null }) = None
       && Team.Asks.reply held ~called:(fun _ -> None) (Source_changed { source = "mcp:agents/chat?{\"goal\":\"g2\"}"; value = `Null }) = None

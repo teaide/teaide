@@ -76,7 +76,7 @@ let () =
         (fun (steps, at, edits, person) ->
           let events =
             List.map
-              (fun event -> Result.get_ok (Protocol.event_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event)))))
+              (fun event -> Result.get_ok (Protocol.event_parsed (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event)))))
               (logged steps)
           in
           Sessions.Oversight.review edits (Sessions.Oversight.of_events (List.nth sessions at) events) person = expected steps at edits person);

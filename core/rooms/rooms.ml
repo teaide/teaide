@@ -449,7 +449,7 @@ and called t conversation (party : Protocol.room_party) ~hops ~tool arguments : 
           | None -> Error (Protocol.Room_agent_unknown { agent = Option.value ~default:"" (text "agent") })
           | Some agent when agent.owner.person <> by.person -> Error (Room_roles_not_yours { agent = agent.name; owner = agent.owner.name })
           | Some agent ->
-              let roles = List.filter_map (fun role -> Result.to_option (Protocol.room_role_of_json (`Assoc [ ("tag", `String role) ]))) (listed "roles") in
+              let roles = List.filter_map (fun role -> Result.to_option (Protocol.room_role_parsed (`Assoc [ ("tag", `String role) ]))) (listed "roles") in
               append t (Room_roles { conversation; agent = agent.key; roles });
               Ok (`Assoc [ ("roles", `List (List.map (fun role -> Yojson.Safe.Util.member "tag" (Protocol.room_role_to_json role)) roles)) ]))
       | "narrow", Party_person { by } -> (
@@ -459,7 +459,7 @@ and called t conversation (party : Protocol.room_party) ~hops ~tool arguments : 
           | Some agent ->
               let allowed =
                 match member "allowed" with
-                | `List _ -> Some (List.filter_map (fun role -> Result.to_option (Protocol.room_role_of_json (`Assoc [ ("tag", `String role) ]))) (listed "allowed"))
+                | `List _ -> Some (List.filter_map (fun role -> Result.to_option (Protocol.room_role_parsed (`Assoc [ ("tag", `String role) ]))) (listed "allowed"))
                 | _ -> None
               in
               append t (Room_narrowed { conversation; agent = agent.key; allowed });
@@ -515,7 +515,7 @@ let host t hub =
       tool = { name; about; access; schema = schema (thread :: properties) required; answer = None };
       serve =
         (fun arguments ->
-          let caller = Result.to_option (Protocol.steerer_of_json (Yojson.Safe.Util.member "caller" arguments)) in
+          let caller = Result.to_option (Protocol.steerer_parsed (Yojson.Safe.Util.member "caller" arguments)) in
           match (Yojson.Safe.Util.member "thread" arguments, caller) with
           | `String thread, Some by ->
               Lwt.map

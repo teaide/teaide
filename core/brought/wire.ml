@@ -74,12 +74,12 @@ let up_of_json json =
       let* device = text json "device" in
       let* author = text json "author" in
       let* email = text json "email" in
-      let* offers = match member json "offers" with `List offers -> Some (List.filter_map (fun offer -> Result.to_option (Protocol.agent_offer_of_json offer)) offers) | _ -> None in
+      let* offers = match member json "offers" with `List offers -> Some (List.filter_map (fun offer -> Result.to_option (Protocol.agent_offer_parsed offer)) offers) | _ -> None in
       Some (Offer { device; author; email; offers })
   | "brought" ->
-      let* runtime = parsed Protocol.brought_runtime_of_json json "runtime" in
+      let* runtime = parsed Protocol.brought_runtime_parsed json "runtime" in
       let* model = text json "model" in
-      let* terms = parsed Protocol.brought_terms_of_json json "terms" in
+      let* terms = parsed Protocol.brought_terms_parsed json "terms" in
       Some (Brought { runtime; model; terms; shared = (match member json "shared" with `List names -> List.filter_map (function `String name -> Some name | _ -> None) names | _ -> []) })
   | "not_brought" -> Option.map (fun why -> Not_brought { why }) (text json "why")
   | "mcp" -> Option.map (fun call -> Mcp { call; message = member json "message" }) (number json "call")
@@ -94,7 +94,7 @@ let up_of_json json =
   | "spent" ->
       let* tokens = number json "tokens" in
       Some (Spent { tokens; cost = (match member json "cost" with `Float cost -> Some cost | `Int cost -> Some (float_of_int cost) | _ -> None) })
-  | "paused" -> Option.map (fun state -> Paused state) (parsed Protocol.brought_state_of_json json "state")
+  | "paused" -> Option.map (fun state -> Paused state) (parsed Protocol.brought_state_parsed json "state")
   | "taken_back" -> Some Taken_back
   | "owner_answered" ->
       let* ask = number json "ask" in
@@ -110,8 +110,8 @@ let down_of_json json =
       let* room = text json "room" in
       Some (Welcome { owner; room })
   | "bring_asked" ->
-      let* runtime = parsed Protocol.brought_runtime_of_json json "runtime" in
-      let* terms = parsed Protocol.brought_terms_of_json json "terms" in
+      let* runtime = parsed Protocol.brought_runtime_parsed json "runtime" in
+      let* terms = parsed Protocol.brought_terms_parsed json "terms" in
       Some (Bring_asked { runtime; terms })
   | "granted" ->
       let* agent = text json "agent" in
@@ -123,7 +123,7 @@ let down_of_json json =
       Some (Turn { turn; text })
   | "mcp_answer" ->
       Option.map (fun call -> Mcp_answer { call; answer = (match member json "answer" with `Null -> None | answer -> Some answer) }) (number json "call")
-  | "pause_asked" -> Option.map (fun state -> Pause_asked state) (parsed Protocol.brought_state_of_json json "state")
+  | "pause_asked" -> Option.map (fun state -> Pause_asked state) (parsed Protocol.brought_state_parsed json "state")
   | "take_back_asked" -> Some Take_back_asked
   | "stopped" -> Option.map (fun why -> Stopped { why }) (text json "why")
   | "owner_asked" -> (

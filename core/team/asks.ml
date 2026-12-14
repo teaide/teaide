@@ -52,7 +52,7 @@ let narrowed held call json =
             `List
               (List.filter
                  (fun row ->
-                   match Protocol.chat_row_of_json row with
+                   match Protocol.chat_row_parsed row with
                    | Ok row -> (
                        row.session = Room.session room
                        && match (Room.project room, row.place) with Some project, Some place -> place.project = project | (Some _ | None), (Some _ | None) -> true)
@@ -67,7 +67,7 @@ let narrowed held call json =
       in
       `Assoc
         [
-          ("projects", `List (List.filter (fun project -> Result.fold ~ok:(fun (project : Protocol.chat_project) -> project.key = key) ~error:(fun _ -> false) (Protocol.chat_project_of_json project)) (listed "projects")));
+          ("projects", `List (List.filter (fun project -> Result.fold ~ok:(fun (project : Protocol.chat_project) -> project.key = key) ~error:(fun _ -> false) (Protocol.chat_project_parsed project)) (listed "projects")));
           ("this", `String key);
           ("home", Option.value ~default:(`String "") (field "home"));
         ]
@@ -86,12 +86,12 @@ let narrowed held call json =
                   tree.entries;
               more = 0;
             })
-        (Protocol.chat_tree_of_json json)
+        (Protocol.chat_tree_parsed json)
   | Chat_search ->
       Result.fold ~error:(fun _ -> `Assoc [ ("hits", `List []); ("more", `Int 0) ])
         ~ok:(fun (hits : Protocol.chat_hits) ->
           Protocol.chat_hits_to_json { hits = List.filter_map (fun (hit : Protocol.chat_hit) -> Option.map (fun _ -> hit) (Sight.touched held hit.file)) hits.hits; more = 0 })
-        (Protocol.chat_hits_of_json json)
+        (Protocol.chat_hits_parsed json)
   | Chat_thread | Chat_changes | Chat_file _ | Room_act -> json
 
 let command held (command : Protocol.command) =

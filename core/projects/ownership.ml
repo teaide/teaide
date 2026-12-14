@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 module Branch = struct
   type t = string
 
@@ -24,7 +26,7 @@ module Branch = struct
   let to_string t = t
 end
 
-type made = { path : string; branch : string; base : string; project : string; chat : Protocol.session_ref }
+type made = { path : string; branch : string; base : string; project : string; chat : Protocol.session_ref } [@@deriving json]
 type owner = Persons | Made_for of made
 type work = Open | Merged | Discarded
 type changes = Clean | Uncommitted of int
@@ -149,22 +151,3 @@ let asked_away project owner path =
 let owner_to_protocol : owner -> Protocol.checkout_owner = function
   | Persons -> Persons_checkout
   | Made_for { chat; base; branch; _ } -> Made_for_chat { chat; base; branch }
-
-let made_to_json { path; branch; base; project; chat } =
-  `Assoc
-    [
-      ("path", `String path);
-      ("branch", `String branch);
-      ("base", `String base);
-      ("project", `String project);
-      ("chat", Protocol.session_ref_to_json chat);
-    ]
-
-let made_of_json json =
-  let text key = match Yojson.Safe.Util.member key json with `String value -> Some value | _ -> None in
-  match (json, text "path", text "branch", text "base", text "project") with
-  | `Assoc fields, Some path, Some branch, Some base, Some project ->
-      Option.map
-        (fun chat -> { path; branch; base; project; chat })
-        (Result.to_option (Protocol.session_ref_of_json (Option.value ~default:`Null (List.assoc_opt "chat" fields))))
-  | _ -> None

@@ -51,5 +51,5 @@ let all =
 
 let of_call call = List.find_opt (fun known -> known.call = call) all
 let command call json =
-  Option.bind (Result.to_option (Protocol.command_of_json json)) (fun command ->
+  Option.bind (Result.to_option (Protocol.command_parsed json)) (fun command ->
       match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) when kind = call.kind -> Some command | _ -> None)

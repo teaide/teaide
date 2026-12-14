@@ -73,7 +73,7 @@ let settings ~project =
   in
   let profiles =
     match Yojson.Safe.Util.member "profiles" json with
-    | `List rows -> List.filter_map (fun row -> Result.to_option (configured_model_of_json row)) rows
+    | `List rows -> List.filter_map (fun row -> Result.to_option (configured_model_parsed row)) rows
     | _ -> Option.to_list default_choice
   in
   {
@@ -158,7 +158,7 @@ let session_key = function
 
 let choice ~project session =
   let path = local_file ~project "chats.json" in
-  Option.bind (read path) (fun json -> Result.to_option (configured_model_of_json (Yojson.Safe.Util.member (session_key session) json)))
+  Option.bind (read path) (fun json -> Result.to_option (configured_model_parsed (Yojson.Safe.Util.member (session_key session) json)))
 
 let record ~project session selected =
   let path = local_file ~project "chats.json" in

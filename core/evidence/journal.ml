@@ -15,7 +15,7 @@ let of_lines lines =
        (fun line ->
          match Yojson.Safe.from_string line with
          | exception Yojson.Json_error _ -> None
-         | json -> Option.map (fun event -> (event, line)) (Result.to_option (Protocol.event_of_json json)))
+         | json -> Option.map (fun event -> (event, line)) (Result.to_option (Protocol.event_parsed json)))
        lines)
 
 let read file =

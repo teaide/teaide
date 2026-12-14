@@ -21,7 +21,7 @@ let entry_to_json entry =
   match entry with
   | Checked_out { chat; path } -> `Assoc [ ("tag", `String "checked_out"); ("chat", chat_json chat); ("path", `String path) ]
   | Filed { chat; filing } -> `Assoc [ ("tag", `String "filed"); ("chat", chat_json chat); ("filing", Protocol.chat_filing_to_json filing) ]
-  | Made made -> `Assoc [ ("tag", `String "made"); ("made", Ownership.made_to_json made) ]
+  | Made made -> `Assoc [ ("tag", `String "made"); ("made", (Ownership.made_to_json made :> Yojson.Safe.t)) ]
   | Retired { path } -> `Assoc [ ("tag", `String "retired"); ("path", `String path) ]
   | Held { chat; message } ->
       `Assoc
@@ -39,20 +39,20 @@ let entry_of_json json =
   let chat () =
     let given = member "chat" json in
     Option.bind (text "project" given) (fun project ->
-        Option.map (fun session -> { project; session }) (Result.to_option (Protocol.session_ref_of_json (member "session" given))))
+        Option.map (fun session -> { project; session }) (Result.to_option (Protocol.session_ref_parsed (member "session" given))))
   in
   match json with
   | `Assoc _ -> (
       match text "tag" json with
       | Some "checked_out" -> Option.bind (chat ()) (fun chat -> Option.map (fun path -> Checked_out { chat; path }) (text "path" json))
       | Some "filed" ->
-          Option.bind (chat ()) (fun chat -> Option.map (fun filing -> Filed { chat; filing }) (Result.to_option (Protocol.chat_filing_of_json (member "filing" json))))
-      | Some "made" -> Option.map (fun made -> Made made) (Ownership.made_of_json (member "made" json))
+          Option.bind (chat ()) (fun chat -> Option.map (fun filing -> Filed { chat; filing }) (Result.to_option (Protocol.chat_filing_parsed (member "filing" json))))
+      | Some "made" -> Option.map (fun made -> Made made) (Result.to_option (Derived.read Ownership.made_of_json (member "made" json)))
       | Some "retired" -> Option.map (fun path -> Retired { path }) (text "path" json)
       | Some "held" ->
           let attachments =
             List.filter_map
-              (fun item -> Result.to_option (Protocol.chat_attachment_of_json item))
+              (fun item -> Result.to_option (Protocol.chat_attachment_parsed item))
               (match member "attachments" json with `List items -> items | _ -> [])
           in
           Option.bind (chat ()) (fun chat -> Option.map (fun text -> Held { chat; message = { text; attachments } }) (text "text" json))

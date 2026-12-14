@@ -29,4 +29,13 @@
   dream
   sqlite3
   sqlgg
-  kdf))
+  kdf
+  jsonkit
+  trace
+  mtime
+  ocurl
+  opentelemetry
+  opentelemetry-client
+  opentelemetry-client-ocurl
+  ambient-context-lwt
+  (qcheck-core :with-test)))

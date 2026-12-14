@@ -22,7 +22,7 @@ let parse project frame =
   in
   let started target body = Result.map (fun text -> Start { target; text }) (text body) in
   let read command = Result.map (fun parsed -> (command, parsed)) in
-  match Protocol.command_of_json (Yojson.Safe.from_string frame) with
+  match Protocol.command_parsed (Yojson.Safe.from_string frame) with
   | exception Yojson.Json_error report -> Error (Protocol.Command_not_json { report })
   | Error (`Protocol fault) -> Error (Protocol.Command_unreadable { fault })
   | Ok command -> (

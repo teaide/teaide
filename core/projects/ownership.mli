@@ -36,5 +36,5 @@ val work : made -> [ `Discarded | `Claimed_merged ] -> work Lwt.t
 val remove : removable -> (made, [> `Git of string ]) result Lwt.t
 val asked_away : Project.t -> owner -> string -> (unit, [> `Git of string ]) result Lwt.t
 val owner_to_protocol : owner -> Protocol.checkout_owner
-val made_to_json : made -> Yojson.Safe.t
-val made_of_json : Yojson.Safe.t -> made option
+val made_to_json : made -> Yojson.Basic.t
+val made_of_json : Yojson.Basic.t -> made

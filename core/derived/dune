@@ -1,0 +1,4 @@
+(library
+ (name derived)
+ (public_name teaide.derived)
+ (libraries jsonkit yojson))

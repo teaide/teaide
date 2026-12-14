@@ -72,7 +72,7 @@ let watching t project =
 let rec linked t project =
   let ready = "relay-ready" and refused report = Protocol.Relay_refused { project; report } in
   let answered frame =
-    match Protocol.reply_of_json (Yojson.Safe.Util.member "reply" frame) with
+    match Protocol.reply_parsed (Yojson.Safe.Util.member "reply" frame) with
     | Error (`Protocol _) -> None
     | Ok (Source_changed { source; value }) ->
         Option.map

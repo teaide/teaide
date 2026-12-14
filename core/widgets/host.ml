@@ -759,7 +759,7 @@ let ran bus program task =
   let devices = devices bus.host and untrusted = "fetch" :: Integration.Hub.untrusted bus.host.hub in
   let commanded ~name argument =
     let json = match snd (Value.plain argument) with Value.V_json json -> json | plain -> Wire.json plain in
-    match (name, Protocol.command_of_json json) with
+    match (name, Protocol.command_parsed json) with
     | "cloud.revoke", Ok (Cloud_revoke { device })
       when List.mem (Manifest.devices bus.manifest) [ Pair_devices; Reach_devices ]
            && List.exists (fun ({ device = Protocol.Device_id id; _ } : paired) -> String.equal id device) (bus.host.workspace.paired ()) ->

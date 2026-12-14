@@ -20,6 +20,15 @@ depends: [
   "sqlite3"
   "sqlgg"
   "kdf"
+  "jsonkit"
+  "trace"
+  "mtime"
+  "ocurl"
+  "opentelemetry"
+  "opentelemetry-client"
+  "opentelemetry-client-ocurl"
+  "ambient-context-lwt"
+  "qcheck-core" {with-test}
   "odoc" {with-doc}
 ]
 build: [

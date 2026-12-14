@@ -30,35 +30,35 @@ let () =
         (fun message ->
           let json = event message in
           List.for_all
-            (fun json -> decoded "event" (Protocol.event_of_json json) (fun event -> Yojson.Safe.equal (Protocol.event_to_json event) json))
+            (fun json -> decoded "event" (Protocol.event_parsed json) (fun event -> Yojson.Safe.equal (Protocol.event_to_json event) json))
             [ json; textually json ]);
       Test.make ~name:"every command decodes and encodes back to the same JSON" ~count ~print (Arbitrary.message (List.map Schema.message_of_command Schema.protocol.commands))
         (fun message ->
           let json = command message in
           List.for_all
             (fun json ->
-              decoded "command" (Protocol.command_of_json json) (fun command ->
+              decoded "command" (Protocol.command_parsed json) (fun command ->
                   Yojson.Safe.equal (Protocol.command_to_json command) json))
             [ json; textually json ]);
       Test.make ~name:"every reply, problems and infos included, decodes and encodes back" ~count ~print (Arbitrary.message Schema.protocol.replies)
         (fun message ->
           let json = command message in
-          decoded "reply" (Protocol.reply_of_json json) (fun reply ->
+          decoded "reply" (Protocol.reply_parsed json) (fun reply ->
               Yojson.Safe.equal (Protocol.inbound_to_json (Replied reply)) (`Assoc [ ("reply", json) ])));
       Test.make ~name:"the order of payload fields does not matter" ~count ~print (Arbitrary.message Schema.protocol.events) (fun (kind, payload) ->
-          decoded "event" (Protocol.event_of_json (event (kind, shuffled payload))) (fun event' ->
+          decoded "event" (Protocol.event_parsed (event (kind, shuffled payload))) (fun event' ->
               Yojson.Safe.equal (Protocol.event_to_json event') (event (kind, payload))));
       Test.make ~name:"an unknown kind is refused as unknown_kind" ~count ~print:Fun.id Pbt.utf8 (fun kind ->
           List.exists (fun (message : Schema.message) -> message.kind = kind) Schema.protocol.events
           ||
-          match Protocol.event_of_json (event (kind, `Assoc [])) with
+          match Protocol.event_parsed (event (kind, `Assoc [])) with
           | Error (`Protocol (Unknown_kind { kind = refused })) -> refused = kind
           | Ok _ | Error (`Protocol (Mismatch _ | Unknown_tag _)) -> false);
       Test.make ~name:"a payload field of the wrong type is refused, never accepted" ~count ~print (Arbitrary.message Schema.protocol.events)
         (fun (kind, payload) ->
           match payload with
           | `Assoc ((name, `String _) :: rest) ->
-              Result.is_error (Protocol.event_of_json (event (kind, `Assoc ((name, `List [ `Bool true ]) :: rest)))) |> fun refused ->
+              Result.is_error (Protocol.event_parsed (event (kind, `Assoc ((name, `List [ `Bool true ]) :: rest)))) |> fun refused ->
               refused || Test.fail_reportf "%s accepted a list for %s" kind name
           | _ -> true);
       Test.make ~name:"any JSON a widget draws, NaN and infinities included, prints as standard JSON" ~count

@@ -135,7 +135,7 @@ let answer resources person session message =
           match (Mcp_api.Tool.named name, Integration.Surface.called person.tools (field "params")) with
           | Some tool, _ -> (
               let json = Mcp_api.Tool.command tool arguments in
-              match (Mcp_api.Call.command tool.call json, Protocol.command_of_json json) with
+              match (Mcp_api.Call.command tool.call json, Protocol.command_parsed json) with
               | Some command, _ ->
                   let* ran = person.runs command in
                   tool_result

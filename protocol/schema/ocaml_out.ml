@@ -24,7 +24,7 @@ let rec decoder : Schema.ty -> string = function
   | Float -> "float"
   | Option inner -> Printf.sprintf "(option %s)" (decoder inner)
   | List inner -> Printf.sprintf "(list %s)" (decoder inner)
-  | Record name | Variant name -> name ^ "_of_json"
+  | Record name | Variant name -> name ^ "_parsed"
   | Json -> "(fun json -> Ok json)"
   | Id id ->
       Printf.sprintf "(fun json -> Result.map (fun value -> %s value) (string json))"
@@ -116,21 +116,53 @@ let types (schema : Schema.t) =
         "";
       ])
 
+(** Whether a type of the schema carries JSON of any shape, which only [Yojson.Safe] holds without loss. *)
+type carrying = Plain | Any_json
+
+let carrying (schema : Schema.t) name =
+  let rec carried : Schema.ty -> carrying = function
+    | Json -> Any_json
+    | String | Int | Float | Id _ -> Plain
+    | Option inner | List inner -> carried inner
+    | Record name | Variant name -> named name
+  and fields given = if List.exists (fun (field : Schema.field) -> carried field.ty = Any_json) given then Any_json else Plain
+  and named name =
+    match List.find_opt (fun (record : Schema.record) -> record.name = name) schema.records with
+    | Some record -> fields record.fields
+    | None ->
+        Option.fold ~none:Plain
+          ~some:(fun (variant : Schema.variant) ->
+            fields
+              (List.concat_map
+                 (fun (case : Schema.case) ->
+                   match case.carries with Bare -> [] | Value ty -> [ { Schema.name = "value"; ty } ] | Fields (first, rest) -> first :: rest)
+                 variant.cases))
+          (List.find_opt (fun (variant : Schema.variant) -> variant.name = name) schema.variants)
+  in
+  named name
+
 let signature schema =
   types schema
   ^ {|
 val event_to_json : event -> Yojson.Safe.t
-val event_of_json : Yojson.Safe.t -> (event, [> `Protocol of fault ]) result
+val event_parsed : Yojson.Safe.t -> (event, [> `Protocol of fault ]) result
 val command_to_json : command -> Yojson.Safe.t
-val command_of_json : Yojson.Safe.t -> (command, [> `Protocol of fault ]) result
+val command_parsed : Yojson.Safe.t -> (command, [> `Protocol of fault ]) result
 val inbound_to_json : inbound -> Yojson.Safe.t
-val reply_of_json : Yojson.Safe.t -> (reply, [> `Protocol of fault ]) result
+val reply_parsed : Yojson.Safe.t -> (reply, [> `Protocol of fault ]) result
+
+(** Each type's [_parsed] answers a [result]; its [_to_json] and [_of_json] are what [[@@deriving json]] calls for a
+    field of that type, so [_of_json] raises [Jsonkit.Of_json_error]. *)
+
 |}
   ^ String.concat ""
       (List.map
          (fun name ->
-           Printf.sprintf "val %s_to_json : %s -> Yojson.Safe.t\nval %s_of_json : Yojson.Safe.t -> (%s, [> `Protocol of fault ]) result\n" name name
-             name name)
+           Printf.sprintf "val %s_to_json : %s -> %s\nval %s_parsed : Yojson.Safe.t -> (%s, [> `Protocol of fault ]) result\nval %s_of_json : Yojson.Basic.t -> %s\n" name name
+             (match carrying schema name with
+             | Any_json -> "Yojson.Safe.t"
+             | Plain -> "([> `Null | `Int of int | `Float of float | `String of string | `List of 'json list | `Assoc of (string * 'json) list ] as 'json)")
+             name name name name)
          (List.map (fun (variant : Schema.variant) -> variant.name) schema.Schema.variants
          @ List.map (fun (record : Schema.record) -> record.name) schema.records))
 
@@ -176,10 +208,12 @@ let of_json name (messages : Schema.message list) =
     (String.concat "\n" (List.map case messages))
     (String.concat "; " (List.map (fun (message : Schema.message) -> Printf.sprintf "%S" message.kind) messages))
 
+let derived name = Printf.sprintf "\nlet %s_of_json (json : Yojson.Basic.t) = derived %S (%s_parsed (json :> Yojson.Safe.t))\n" name name name
+
 let record_codecs (record : Schema.record) =
   let names = String.concat "; " (List.map (fun (field : Schema.field) -> field.name) record.fields) in
   Printf.sprintf
-    "let %s_to_json ({ %s } : %s) =\n  `Assoc [ %s ]\n\nlet %s_of_json = function\n  | `Assoc fields ->\n      %s\n  | json -> mismatch %S json\n"
+    "let %s_to_json ({ %s } : %s) =\n  `Assoc [ %s ]\n\nlet %s_parsed = function\n  | `Assoc fields ->\n      %s\n  | json -> mismatch %S json\n%s"
     record.name names record.name
     (String.concat "; "
        (List.map
@@ -187,7 +221,7 @@ let record_codecs (record : Schema.record) =
           record.fields))
     record.name
     (bound record.fields (Printf.sprintf "Ok ({ %s } : %s)" names record.name))
-    record.name
+    record.name (derived record.name)
 
 let variant_codecs (variant : Schema.variant) =
   let encoded (case : Schema.case) =
@@ -222,12 +256,12 @@ let variant_codecs (variant : Schema.variant) =
                 (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) fields))))
   in
   Printf.sprintf
-    "let %s_to_json = function\n%s\n\nlet %s_of_json = function\n  | `Assoc fields ->\n      Result.bind (string (field \"tag\" fields)) (function\n%s\n        | given -> Error (`Protocol (Unknown_tag { variant = %S; given })))\n  | json -> mismatch %S json\n"
+    "let %s_to_json = function\n%s\n\nlet %s_parsed = function\n  | `Assoc fields ->\n      Result.bind (string (field \"tag\" fields)) (function\n%s\n        | given -> Error (`Protocol (Unknown_tag { variant = %S; given })))\n  | json -> mismatch %S json\n%s"
     variant.name
     (String.concat "\n" (List.map encoded variant.cases))
     variant.name
     (String.concat "\n" (List.map decoded variant.cases))
-    variant.name variant.name
+    variant.name variant.name (derived variant.name)
 
 let structure schema =
   String.concat "\n"
@@ -250,6 +284,8 @@ let rec standard : Yojson.Safe.t -> Yojson.Safe.t = function
   | `List items -> `List (List.map standard items)
   | `Assoc members -> `Assoc (List.map (fun (key, value) -> (key, standard value)) members)
   | (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _ | `String _) as json -> json
+
+let derived expected = function Ok value -> value | Error (`Protocol _) -> Jsonkit.of_json_msg_error ("expected " ^ expected)
 
 let option decode = function `Null -> Ok None | json -> Result.map Option.some (decode json)
 
@@ -278,7 +314,7 @@ let list decode = function
       ("payload", payload);
     ]
 
-let event_of_json = function
+let event_parsed = function
   | `Assoc fields ->
       Result.bind (int (field "seq" fields)) (fun seq ->
           Result.bind (float (field "ts" fields)) (fun ts ->
@@ -293,13 +329,13 @@ let command_to_json command =
   let kind, payload = command_body_to_json command in
   `Assoc [ ("kind", `String kind); ("payload", payload) ]
 
-let command_of_json = function
+let command_parsed = function
   | `Assoc fields ->
       Result.bind (string (field "kind" fields)) (fun kind ->
           command_of_json_by_kind kind (field "payload" fields))
   | json -> mismatch "command" json
 
-let reply_of_json = function
+let reply_parsed = function
   | `Assoc fields ->
       Result.bind (string (field "kind" fields)) (fun kind -> reply_of_json_by_kind kind (field "payload" fields))
   | json -> mismatch "reply" json

@@ -318,7 +318,7 @@ let to_json (t : t) =
 let of_json json =
   let open Yojson.Safe.Util in
   let layer json =
-    match (Protocol.layer_scope_of_json (member "scope" json), member "path" json, member "module" json, member "source" json) with
+    match (Protocol.layer_scope_parsed (member "scope" json), member "path" json, member "module" json, member "source" json) with
     | Ok scope, `String path, `String module_name, `String source -> Some { scope; path; module_name; source }
     | _ -> None
   in

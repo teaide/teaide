@@ -236,7 +236,7 @@ let () =
         | _ -> Error "granted"));
   let recorded =
     List.filter_map
-      (fun line -> Result.to_option (Protocol.event_of_json (Yojson.Safe.from_string line)))
+      (fun line -> Result.to_option (Protocol.event_parsed (Yojson.Safe.from_string line)))
       (In_channel.with_open_bin "sqlgg-g71.jsonl" In_channel.input_lines)
   in
   let course = Agents.Course.of_events (Goal_id "g71") recorded in

@@ -27,10 +27,10 @@ let read ~home =
         let open Yojson.Safe.Util in
         let rows =
           match member "chats" json with
-          | `List rows -> List.fold_right (fun row kept -> Option.bind kept (fun kept -> Option.map (fun row -> row :: kept) (Result.to_option (Protocol.chat_row_of_json row)))) rows (Some [])
+          | `List rows -> List.fold_right (fun row kept -> Option.bind kept (fun kept -> Option.map (fun row -> row :: kept) (Result.to_option (Protocol.chat_row_parsed row)))) rows (Some [])
           | _ -> None
         in
-        match (Result.to_option (Protocol.chat_project_of_json (member "project" json)), rows) with
+        match (Result.to_option (Protocol.chat_project_parsed (member "project" json)), rows) with
         | Some project, Some rows -> Some (project, rows)
         | None, _ | _, None -> None)
   in

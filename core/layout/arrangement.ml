@@ -156,7 +156,7 @@ let sheets_of_json json =
   match json with
   | `List items ->
       List.fold_left
-        (fun found item -> Result.bind found (fun sheets -> Result.map (fun sheet -> sheet :: sheets) (Protocol.layout_sheet_of_json item)))
+        (fun found item -> Result.bind found (fun sheets -> Result.map (fun sheet -> sheet :: sheets) (Protocol.layout_sheet_parsed item)))
         (Ok []) items
       |> Result.map
            (List.fold_left
@@ -169,7 +169,7 @@ let sheets_of_json json =
 let documents_json (documents : documents) = Protocol.tab_documents_to_json { groups = documents.groups; focused = documents.focused }
 
 let documents_of_json json =
-  Result.map (fun (read : Protocol.tab_documents) -> { groups = read.groups; focused = read.focused }) (Protocol.tab_documents_of_json json)
+  Result.map (fun (read : Protocol.tab_documents) -> { groups = read.groups; focused = read.focused }) (Protocol.tab_documents_parsed json)
 
 let equal_sheets =
   Names.equal (fun a b ->
