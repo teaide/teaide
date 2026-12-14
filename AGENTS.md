@@ -29,7 +29,7 @@ These rules are for every coding agent (Codex, Claude Code, Cursor, Gemini) and 
 - Prefer `Option.map`/`bind`/`value`/`fold` and `List.find_map` to a `match` on an option.
 - Never comment functions. Only types, constructors, fields and modules get a comment: one short line.
 - Property-based tests (qcheck, fast-check) come with serious code. Test in proportion: e2e and live runs are costly, so keep them few.
-- All JSON goes through `[@@deriving json]` from jsonkit, read with `Derived.read`. No hand-written codecs: no `Yojson.Safe.Util`, no `` `Assoc `` built by hand. Old code moves over module by module.
+- All JSON goes through `[@@deriving json]` from jsonkit, read with `Derived.read`. No hand-written codecs: no `Yojson.Safe.Util`, no `` `Assoc `` built by hand. `@runtest` counts what is left per file (`core/derived/by_hand`), and the counts may only fall.
 - Everything a model sees (tool arguments, structured answers) takes its schema from `[@@deriving jsonschema]` on the same type that reads the answer.
 - No keyword lists for reading people's words; use the existing readers.
 
@@ -39,11 +39,12 @@ These rules are for every coding agent (Codex, Claude Code, Cursor, Gemini) and 
 eval $(opam env --switch=test54 --set-switch)
 export DARTEA=<absolute path to the pinned dartea main.exe>   # docs/dev.md
 dune build @default
-dune build @runtest            # includes Law 0
+dune build @runtest            # includes Law 0 and the ratchet of JSON by hand
 cd test/e2e && node workspace-home.mjs   # plus the suite for what you touched
 ```
 
 To lower the Law 0 baseline after a count falls: `dune exec shell/law0/main.exe -- write shell shell/law0/baseline shell/law0/allowed`.
+To lower the one of JSON by hand: `dune exec core/derived/by_hand/main.exe -- write . core/derived/by_hand/baseline core/derived/by_hand/allowed`.
 
 ## Process
 

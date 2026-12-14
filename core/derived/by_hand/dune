@@ -1,0 +1,29 @@
+; The ratchet of JSON by hand (AGENTS.md): objects built and fields taken by name where [@@deriving json] should do it,
+; counted per file against baseline; @runtest fails when a count rises or the baseline is stale
+(library
+ (name by_hand)
+ (modules by_hand)
+ (libraries compiler-libs.common))
+
+(executable
+ (name main)
+ (modules main)
+ (libraries by_hand))
+
+(test
+ (name test_by_hand)
+ (modules test_by_hand)
+ (libraries by_hand pbt qcheck-core))
+
+(rule
+ (alias runtest)
+ (deps
+  (source_tree ../../../cloud)
+  (source_tree ../../../core)
+  (source_tree ../../../integrations)
+  (source_tree ../../../protocol)
+  baseline
+  allowed
+  (sandbox always))
+ (action
+  (run %{exe:main.exe} check ../../.. baseline allowed)))

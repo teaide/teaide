@@ -1,0 +1,3 @@
+# JSON that has no type of ours: the file, then the reason.
+core/derived/derived.ml it is where derived codecs meet other people's schemas
+core/older/older.ml it turns what was written before 2026-12-14 into today's form, by the protocol's schema
