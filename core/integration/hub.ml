@@ -78,6 +78,17 @@ type bound = {
 (** A tool the core answers itself: what it offers, and how it answers arguments with a result or a coded error. *)
 type served = { tool : Client.tool; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
 
+let typed ~name ~about access (arguments : _ Derived.arguments) serve =
+  {
+    tool = { name; about; access; schema = (arguments.schema :> Yojson.Safe.t); answer = None };
+    serve =
+      (fun given ->
+        Result.fold
+          ~ok:(fun read -> serve read ~given)
+          ~error:(fun (`Arguments why) -> Lwt.return_error (`Assoc [ ("code", `String "malformed_arguments"); ("report", `String (name ^ ": " ^ why)) ]))
+          (Derived.given arguments given));
+  }
+
 (** A source a widget listens to: one tool of one integration, with its arguments. *)
 type source = { integration : string; tool : string; arguments : Yojson.Safe.t }
 
@@ -312,6 +323,7 @@ let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) 
     let fields =
       List.map
         (fun (key, field) ->
+          let field = Schema.bare field in
           Printf.sprintf "    %s : %s%s%s" key
             (Option.value ~default:"any" (to_string_option (member "type" field)))
             (if List.mem key required then "" else " (optional)")

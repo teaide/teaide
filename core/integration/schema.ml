@@ -45,3 +45,15 @@ let rec of_json (json : Yojson.Safe.t) =
       | None, (Some _ | None) -> (
           match (member "properties", member "items") with Some _, _ -> typed "object" | None, Some _ -> typed "array" | None, None -> Any))
   | _ -> Any
+
+let bare (property : Yojson.Safe.t) : Yojson.Safe.t =
+  let null = function `Assoc fields -> List.assoc_opt "type" fields = Some (`String "null") | _ -> false in
+  match property with
+  | `Assoc fields -> (
+      let beside = List.filter (fun (key, _) -> not (List.mem key [ "type"; "anyOf"; "oneOf" ])) fields in
+      match (List.assoc_opt "type" fields, List.find_map (fun key -> List.assoc_opt key fields) [ "anyOf"; "oneOf" ]) with
+      | Some (`List ([ only; `String "null" ] | [ `String "null"; only ])), _ -> `Assoc (("type", only) :: beside)
+      | _, Some (`List options) when List.exists null options -> (
+          match List.filter (fun option -> not (null option)) options with [ `Assoc only ] -> `Assoc (only @ beside) | _ -> property)
+      | _, _ -> property)
+  | _ -> property

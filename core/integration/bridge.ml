@@ -8,16 +8,20 @@ let api ~module_name ~integration (tools : Client.tool list) =
           Some (`Assoc (("$defs", `Assoc (own @ List.filter (fun (name, _) -> not (List.mem_assoc name own)) definitions)) :: List.remove_assoc "$defs" fields))
       | _ -> None
     in
-    let typed =
-      match (Option.bind (path [ "type" ] schema) text, Option.bind (path [ "items"; "type" ] schema) text) with
-      | Some (("string" | "integer" | "number" | "boolean") as kind), _ -> `Assoc [ ("type", `String kind) ]
-      | Some "array", Some (("string" | "integer" | "number" | "boolean") as item) ->
+    let rec typed schema =
+      match (path [ "type" ] schema, Option.bind (path [ "items"; "type" ] schema) text) with
+      | Some (`String (("string" | "integer" | "number" | "boolean") as kind)), _ -> `Assoc [ ("type", `String kind) ]
+      | Some (`String "array"), Some (("string" | "integer" | "number" | "boolean") as item) ->
           `Assoc [ ("type", `String "array"); ("items", `Assoc [ ("type", `String item) ]) ]
-      | Some "array", None ->
+      | Some (`String "array"), None ->
           Option.fold
             ~none:(`Assoc [ ("type", `String "object") ])
             ~some:(fun item -> `Assoc [ ("type", `String "array"); ("items", item) ])
             (Option.bind (path [ "items" ] schema) composed)
+      | Some (`List _), _ -> (
+          match Schema.bare schema with
+          | `Assoc fields as bare when bare <> schema && List.mem_assoc "type" fields -> `Assoc [ ("anyOf", `List [ typed bare; `Assoc [ ("type", `String "null") ] ]) ]
+          | _ -> `Assoc [ ("type", `String "object") ])
       | _ -> Option.value ~default:(`Assoc [ ("type", `String "object") ]) (composed schema)
     in
     `Assoc
@@ -25,7 +29,7 @@ let api ~module_name ~integration (tools : Client.tool list) =
         ("name", `String key);
         ("in", `String "query");
         ("required", `Bool (List.mem key required));
-        ("schema", typed);
+        ("schema", typed schema);
       ]
   in
   Api.parsed ~name:module_name

@@ -2,6 +2,8 @@
  (name integration)
  (public_name teaide.integration)
  (libraries
+  derived
+  jsonkit
   yojson
   lwt
   lwt.unix
@@ -17,4 +19,7 @@
   teagent.api
   teagent.tools
   teagent.device
-  teagent.value))
+  teagent.value)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) refusal))))

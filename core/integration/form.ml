@@ -8,15 +8,24 @@ let of_schema schema =
   let needed = match member "required" schema with `List names -> List.filter_map text names | _ -> [] in
   List.map
     (fun (name, property) ->
+      let property = Schema.bare property in
+      let words =
+        match member "anyOf" property with
+        | `List (_ :: _ as options) ->
+            let found = List.filter_map (fun option -> text (member "const" option)) options in
+            (match List.compare_lengths found options with 0 -> Some found | _ -> None)
+        | _ -> None
+      in
       {
         name;
         kind =
-          (match (text (member "type" property), member "enum" property) with
-          | _, `List options -> Choice (List.map (function `String text -> text | other -> Yojson.Safe.to_string other) options)
-          | Some "string", _ -> Text
-          | Some ("integer" | "number"), _ -> Number
-          | Some "boolean", _ -> Toggle
-          | Some "array", _ when text (member "type" (member "items" property)) = Some "string" -> Strings
+          (match (text (member "type" property), member "enum" property, words) with
+          | _, _, Some words -> Choice words
+          | _, `List options, None -> Choice (List.map (function `String text -> text | other -> Yojson.Safe.to_string other) options)
+          | Some "string", _, None -> Text
+          | Some ("integer" | "number"), _, None -> Number
+          | Some "boolean", _, None -> Toggle
+          | Some "array", _, None when text (member "type" (member "items" property)) = Some "string" -> Strings
           | _ -> Json);
         need = (if List.mem name needed then Required else Optional);
         default = (match member "default" property with `Null -> None | found -> Some found);

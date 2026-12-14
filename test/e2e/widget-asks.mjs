@@ -143,7 +143,7 @@ const asked = async (words, name) => {
   const made = logged("widget.made").find((event) => event.payload.goal === goal)?.payload;
   check(`${name} lands in the person's own TeaIDE`, !!made && !made.path.startsWith(project) && made.path.endsWith(join("widgets", `${name}.elm`)) && existsSync(join(config, "widgets", `${name}.elm`)), JSON.stringify(made));
   const asking = cues().slice(cuesBefore);
-  check(`no planner turn for “${words}”, only the maker's`, asking.length > 0 && asking.every((cue) => cue.startsWith("widget: ")), JSON.stringify(asking));
+  check(`no planner turn for “${words}”, only the maker's and its critic's`, asking.length > 0 && asking.every((cue) => /^(widget|critic): /.test(cue)), JSON.stringify(asking));
   check(`“${words}” finishes in under 2 minutes`, Date.now() - began < 120000, `${Date.now() - began} ms`);
   return goal;
 };

@@ -16,3 +16,6 @@ and field = { key : string; need : need; shape : t }
 and need = Required | Optional
 
 val of_json : Yojson.Safe.t -> t
+
+val bare : Yojson.Safe.t -> Yojson.Safe.t
+(** The schema of one property without the [null] beside it: what is given when it is given. *)
