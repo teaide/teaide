@@ -364,7 +364,7 @@
                 "",
                 "main : Task String String",
                 "main =",
-                "    Os.proposeLayer { scope = \"person\", source = \"module Personal exposing (layer)\\n\\nimport Action exposing (Action(..))\\nimport Desktop exposing (Side(..), StatusShows(..))\\nimport Layer\\nimport Widget\\n\\n\\nlayer : Layer.Layer msg\\nlayer =\\n    Layer.make \\\"Deploys\\\"\\n        (\\\\_ desktop ->\\n            Layer.addStatus\\n                { id = \\\"deploys\\\"\\n                , side = Leading\\n                , rank = 6\\n                , shows = Fact { icon = Just Widget.RunningIcon, text = \\\"Deploys: 2 running\\\", tip = \\\"Deploys of the project now running\\\", run = Just (Show \\\"output\\\") }\\n                }\\n                desktop\\n        )\\n\" }",
+                "    Os.proposeLayer { scope = Os.Person, source = \"module Personal exposing (layer)\\n\\nimport Action exposing (Action(..))\\nimport Desktop exposing (Side(..), StatusShows(..))\\nimport Layer\\nimport Widget\\n\\n\\nlayer : Layer.Layer msg\\nlayer =\\n    Layer.make \\\"Deploys\\\"\\n        (\\\\_ desktop ->\\n            Layer.addStatus\\n                { id = \\\"deploys\\\"\\n                , side = Leading\\n                , rank = 6\\n                , shows = Fact { icon = Just Widget.RunningIcon, text = \\\"Deploys: 2 running\\\", tip = \\\"Deploys of the project now running\\\", run = Just (Show \\\"output\\\") }\\n                }\\n                desktop\\n        )\\n\" }",
                 "        |> mapErr (\\_ -> \"The workspace layer did not build\")",
                 "        |> map (\\_ -> \"The workspace change waits in the review queue\")",
                 "```"

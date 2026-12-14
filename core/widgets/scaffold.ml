@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type order = { name : Apps.App.Name.t; starter : Apps.Starter.t; author : string }
 type refusal = Exists of string | Unwritable of { path : string; report : string } | Unmade of string
 type made = { app : Apps.App.t; folder : string }
@@ -97,131 +99,113 @@ let explained = function
   | Unwritable { path; report } -> "Could not write " ^ path ^ ": " ^ report
   | Unmade report -> "The example did not give an app: " ^ report
 
+type ordered = {
+  name : string; [@description "Lowercase words joined by hyphens, such as star-field."]
+  kind : Apps.Starter.t; [@default Apps.Starter.View] [@description "The example it starts from."]
+}
+[@@deriving json, jsonschema]
+
+type written = {
+  app : string; [@description "The app's name, such as star-field."]
+  file : string; [@description "app.json, store.json, tests/replay.json or a module such as StarField.elm."]
+  text : string; [@description "The file's whole text."]
+}
+[@@deriving json, jsonschema]
+
+type checked = { app : string [@description "The app's name, such as star-field."] } [@@deriving json, jsonschema]
+
+(** Why a call did nothing: what it should have named, or what went wrong. *)
+type failed = {
+  code : string;
+  expected : string option; [@option] [@drop_default]
+  why : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type failure = { code : string; report : string } [@@deriving to_json]
+
+(** How an app stands, as [check] answers it. *)
+type standing = {
+  state : string;
+  next : string option; [@option] [@drop_default]
+  failure : failure option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type wrote = { written : string; next : string } [@@deriving to_json]
+
 let host hub ~within ~author ~checked =
-  let failed code fields = `Assoc (("code", `String code) :: fields) in
-  let make arguments =
-    let text key = Yojson.Safe.Util.(to_string_option (member key arguments)) in
+  let expecting code expected = Error (failed_to_json { code; expected = Some expected; why = None } :> Yojson.Safe.t) in
+  let undone code why = Error (failed_to_json { code; expected = None; why = Some why } :> Yojson.Safe.t) in
+  let make { name; kind } ~given:_ =
     Lwt.return
-      (match
-         ( Option.bind (text "name") Apps.App.Name.of_string,
-           Apps.Starter.of_string (Option.value (text "kind") ~default:"view") )
-       with
-      | None, _ -> Error (failed "bad_name" [ ("expected", `String "lowercase words joined by hyphens, such as star-field") ])
-      | _, None -> Error (failed "unknown_kind" [ ("kinds", `List (List.map (fun starter -> `String (Apps.Starter.to_string starter)) Apps.Starter.all)) ])
-      | Some name, Some starter ->
-          Result.fold
-            ~ok:(fun { app; folder } ->
-              Ok
-                (`Assoc
-                   [
-                     ("folder", `String folder);
-                     ("app", Apps.App.to_json app);
-                     ("next", `String "The core loads it live from there and asks the person once for its rights.");
-                   ]))
-            ~error:(fun (`Scaffold refusal) -> Error (failed "not_made" [ ("why", `String (explained refusal)) ]))
-            (write { name; starter; author } ~within))
+      (Option.fold
+         (Apps.App.Name.of_string name)
+         ~none:(expecting "bad_name" "lowercase words joined by hyphens, such as star-field")
+         ~some:(fun name ->
+           Result.fold
+             ~ok:(fun { app; folder } ->
+               Ok
+                 (`Assoc
+                    [
+                      ("folder", `String folder);
+                      ("app", Apps.App.to_json app);
+                      ("next", `String "The core loads it live from there and asks the person once for its rights.");
+                    ]))
+             ~error:(fun (`Scaffold refusal) -> undone "not_made" (explained refusal))
+             (write { name; starter = kind; author } ~within)))
   in
-  let property key about = (key, `Assoc [ ("type", `String "string"); ("description", `String about) ]) in
-  let schema properties = `Assoc [ ("type", `String "object"); ("properties", `Assoc properties); ("required", `List (List.map (fun (key, _) -> `String key) properties)) ] in
-  let folder arguments =
-    Option.bind
-      (Option.bind Yojson.Safe.Util.(to_string_option (member "app" arguments)) Apps.App.Name.of_string)
-      (fun name -> match Filename.concat within (Apps.App.Name.to_string name) with folder when Sys.file_exists folder -> Some folder | _ -> None)
+  let found app =
+    Option.bind (Apps.App.Name.of_string app) (fun name ->
+        match Filename.concat within (Apps.App.Name.to_string name) with folder when Sys.file_exists folder -> Some folder | _ -> None)
   in
-  let unknown_app = Error (failed "unknown_app" [ ("expected", `String "the name of an app new_app made, such as star-field") ]) in
-  let write arguments =
-    let text key = Yojson.Safe.Util.(to_string_option (member key arguments)) in
-    let placed file =
+  let unknown_app = expecting "unknown_app" "the name of an app new_app made, such as star-field" in
+  let write { app; file; text } ~given:_ =
+    let placed =
       match String.split_on_char '/' file with
       | [ "tests"; "replay.json" ] | [ "app.json" ] | [ "store.json" ] -> Some file
       | [ name ] when Filename.extension name = ".elm" && String.length name > 4 && Char.uppercase_ascii name.[0] = name.[0] && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '.' -> true | _ -> false) name -> Some file
       | _ -> None
     in
     Lwt.return
-      (match (folder arguments, Option.bind (text "file") placed, text "text") with
-      | None, _, _ -> unknown_app
-      | Some _, None, _ -> Error (failed "bad_file" [ ("expected", `String "app.json, store.json, tests/replay.json or a module such as StarField.elm") ])
-      | Some _, Some _, None -> Error (failed "no_text" [])
-      | Some folder, Some file, Some text -> (
+      (match (found app, placed) with
+      | None, _ -> unknown_app
+      | Some _, None -> expecting "bad_file" "app.json, store.json, tests/replay.json or a module such as StarField.elm"
+      | Some folder, Some file -> (
           match Out_channel.with_open_bin (Filename.concat folder file) (fun channel -> Out_channel.output_string channel text) with
-          | () -> Ok (`Assoc [ ("written", `String (Filename.concat folder file)); ("next", `String "apps.check {app} compiles it and tells how it stands.") ])
-          | exception Sys_error report -> Error (failed "unwritable" [ ("why", `String report) ])))
+          | () -> Ok (wrote_to_json { written = Filename.concat folder file; next = "apps.check {app} compiles it and tells how it stands." } :> Yojson.Safe.t)
+          | exception Sys_error report -> undone "unwritable" report))
   in
-  let check arguments =
+  let check ({ app } : checked) ~given:_ =
+    let stands standing = Lwt.return_ok (standing_to_json standing :> Yojson.Safe.t) in
     let rec settled tries folder =
       match (checked folder, tries) with
-      | Loading, 0 -> Lwt.return (Ok (`Assoc [ ("state", `String "loading"); ("next", `String "It compiles; the core has not loaded it yet. Check again.") ]))
+      | Loading, 0 -> stands { state = "loading"; next = Some "It compiles; the core has not loaded it yet. Check again."; failure = None }
       | Loading, _ -> Lwt.bind (Lwt_unix.sleep 0.5) (fun () -> settled (tries - 1) folder)
-      | Running, _ -> Lwt.return (Ok (`Assoc [ ("state", `String "running"); ("next", `String "It runs. The person allows its rights once, on a card, if it asks for any.") ]))
-      | Broken { code; report }, _ -> Lwt.return (Ok (`Assoc [ ("state", `String "broken"); ("failure", `Assoc [ ("code", `String code); ("report", `String report) ]) ]))
+      | Running, _ -> stands { state = "running"; next = Some "It runs. The person allows its rights once, on a card, if it asks for any."; failure = None }
+      | Broken { code; report }, _ -> stands { state = "broken"; next = None; failure = Some { code; report } }
     in
-    Option.fold ~none:(Lwt.return unknown_app) ~some:(settled 30) (folder arguments)
+    Option.fold ~none:(Lwt.return unknown_app) ~some:(settled 30) (found app)
   in
   Integration.Hub.host hub ~name:"apps" ~title:"Apps" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
     [
-      {
-        tool =
-          {
-            name = "write";
-            about =
-              "Writes one file of an app new_app made: its app.json, store.json, tests/replay.json or an Elm module. Then \
-               check it.";
-            access = Integration.Client.Changes;
-            schema =
-              schema
-                [
-                  property "app" "The app's name, such as star-field.";
-                  property "file" "app.json, store.json, tests/replay.json or a module such as StarField.elm.";
-                  property "text" "The file's whole text.";
-                ];
-            answer = None;
-          };
-        serve = write;
-      };
-      {
-        tool =
-          {
-            name = "check";
-            about =
-              "Compiles an app as the core loads it and tells how it stands: {state: running}, {state: loading}, or \
-               {state: broken, failure: {code, report}} with the compiler's report as data.";
-            access = Integration.Client.Reads;
-            schema = schema [ property "app" "The app's name, such as star-field." ];
-            answer = None;
-          };
-        serve = check;
-      };
-      {
-        tool =
-          {
-            name = "new_app";
-            about =
-              "Makes a new app in the person's widgets folder from the example of its kind: app.json, its entry module and \
-               a replay test (docs/llms.txt). The core loads it live and asks the person once for its rights. Answers \
-               {folder, app}.";
-            access = Integration.Client.Changes;
-            schema =
-              `Assoc
-                [
-                  ("type", `String "object");
-                  ( "properties",
-                    `Assoc
-                      [
-                        ("name", `Assoc [ ("type", `String "string"); ("description", `String "Lowercase words joined by hyphens, such as star-field.") ]);
-                        ( "kind",
-                          `Assoc
-                            [
-                              ("type", `String "string");
-                              ("enum", `List (List.map (fun starter -> `String (Apps.Starter.to_string starter)) Apps.Starter.all));
-                              ("default", `String "view");
-                              ("description", `String "The example it starts from.");
-                            ] );
-                      ] );
-                  ("required", `List [ `String "name" ]);
-                ];
-            answer = None;
-          };
-        serve = make;
-      };
+      Integration.Hub.typed ~name:"write"
+        ~about:"Writes one file of an app new_app made: its app.json, store.json, tests/replay.json or an Elm module. Then check it." Changes
+        { schema = written_jsonschema; of_json = written_of_json }
+        write;
+      Integration.Hub.typed ~name:"check"
+        ~about:
+          "Compiles an app as the core loads it and tells how it stands: {state: running}, {state: loading}, or {state: broken, failure: {code, \
+           report}} with the compiler's report as data."
+        Reads
+        { schema = checked_jsonschema; of_json = checked_of_json }
+        check;
+      Integration.Hub.typed ~name:"new_app"
+        ~about:
+          "Makes a new app in the person's widgets folder from the example of its kind: app.json, its entry module and a replay test \
+           (docs/llms.txt). The core loads it live and asks the person once for its rights. Answers {folder, app}."
+        Changes
+        { schema = ordered_jsonschema; of_json = ordered_of_json }
+        make;
     ]

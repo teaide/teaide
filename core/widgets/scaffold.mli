@@ -20,6 +20,12 @@ type state = Running | Loading | Broken of { code : string; report : string }
 val write : order -> within:string -> (made, [> `Scaffold of refusal ]) result
 val explained : refusal -> string
 
+(** What [new_app] takes: the app's name, not read yet, and the example it starts from, a panel unless it says. *)
+type ordered = { name : string; kind : Apps.Starter.t }
+
+val ordered_of_json : Yojson.Basic.t -> ordered
+val ordered_to_json : ordered -> Yojson.Basic.t
+
 (** The core-hosted [apps] integration, an agent's loop for writing a widget: [new_app {name, kind}] (the palette's
     "New app" form too) writes the app into [within] for [author], [write {app, file, text}] one of its files, and
     [check {app}] answers how it stands as [checked] tells it, waiting up to 15 s while it loads. *)

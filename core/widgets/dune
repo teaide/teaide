@@ -5,8 +5,10 @@
   protocol
   toolchain
   log
+  derived
   display
   integration
+  jsonkit
   telemetry
   workspace
   layers
@@ -41,7 +43,10 @@
   project_command
   chat_api
   mcp_api
-  team))
+  team)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) proposals scaffold))))
 
 (rule
  (targets library.ml)

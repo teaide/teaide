@@ -138,6 +138,13 @@ let () =
         (triple (triple name line line) (triple (int_range 0 20) (int_range 0 20) (int_range 0 99)) (triple kinds entries (pair rights (pair chat bar))))) in
   Pbt.run
     [
+      Test.make ~name:"a call to make an app written from its type reads back the same, and one that names no kind starts a panel" ~count:(Pbt.count 200)
+        Gen.(pair Pbt.utf8 (oneof_list Apps.Starter.all))
+        (fun (name, kind) ->
+          let asked = { Widgets.Scaffold.name; kind } in
+          Widgets.Scaffold.ordered_of_json (Widgets.Scaffold.ordered_to_json asked) = asked
+          && Widgets.Scaffold.ordered_of_json (`Assoc [ ("name", `String name) ]) = { asked with kind = View }
+          && Widgets.Scaffold.ordered_of_json (`Assoc [ ("name", `String name); ("kind", `String (Apps.Starter.to_string kind)) ]) = asked);
       Test.make ~name:"words that ask for a new app give its name and kind, in English and in Russian" ~count:(Pbt.count 300)
         ~print:(fun (words, starter, form) -> Printf.sprintf "%s, %s, form %d" (String.concat " " words) (Apps.Starter.to_string starter) form)
         Gen.(triple (list_size (int_range 1 3) (string_size ~gen:(char_range 'a' 'z') (int_range 1 6))) (oneof_list Apps.Starter.all) (int_range 0 3))
