@@ -604,51 +604,11 @@ let host t =
          Code.Tool.symbol (defined t ~root:t.project ~shown:(fun _ -> true));
        ])
     (fun () ->
-      let tool name about (access : Integration.Client.access) properties required : Integration.Hub.served =
-        {
-          tool =
-            {
-              name;
-              about;
-              access;
-              schema =
-                `Assoc
-                  [
-                    ("type", `String "object");
-                    ("properties", `Assoc (List.map (fun (key, said) -> (key, `Assoc [ ("type", `String "string"); ("description", `String said) ])) properties));
-                    ("required", `List (List.map (fun key -> `String key) required));
-                  ];
-              answer = None;
-            };
-          serve =
-            (fun arguments ->
-              Lwt.return
-                (Option.fold
-                   ~none:(Error (`Assoc [ ("code", `String "agents_only"); ("detail", `String "ui.open opens for the person from an agent's call, through the consent card; the person opens by words") ]))
-                   ~some:(fun read -> Self.Directory.answered (catalogue t (Log.since t.log 0)) read arguments)
-                   (Self.Directory.read_of_tool name)));
-        }
-      in
-      let ref_ = ("ref", "A ref of the self map, such as teaide:file/README.md or teaide:widget/SentryIssues.") in
       Integration.Hub.host t.hub ~name:"ui" ~title:"TeaIDE's self map" ~category:"TeaIDE"
         ~changed:(fun () -> fst (Lwt.wait ()))
-        [
-          tool "list"
-            "The things TeaIDE can name that you may see, of one kind or all: each with its ref, kind, title, names, what it shows now (about), \
-             what can be done to it (acts, the messages its program accepts, the commands that take it) and where it is (open or closed, and who has it open)."
-            Reads
-            [ ("kind", "Only this kind: view, widget, layout, layer, pack, goal, agent, person, file, diff, comment, integration, setting, command, evidence, machine, terminal, thread or budget.") ]
-            [];
-          tool "resolve" "What words name in the self map, with no model: {found: entry}, {between: [two to four entries]} or {unknown}." Reads
-            [ ("words", "The words, as a person would say them: \"the review room\", \"Mira's comment\", \"терминал с тестами\".") ]
-            [ "words" ];
-          tool "entry" "One thing of the self map by its ref, as list gives it." Reads [ ref_ ] [ "ref" ];
-          tool "open"
-            "Opens a thing of the self map for the person (or for everyone), after the person allows it: a file in the editor, a view in its dock, a session's chat, a thread. Never silent."
-            Changes
-            [ ref_; ("for", "person (the default) or everyone.") ]
-            [ "ref" ];
-        ])
+        (List.map
+           (Integration.Offer.served (fun call ~given:_ -> Lwt.return (Self.Directory.hosted (catalogue t (Log.since t.log 0)) call)))
+           Self.Directory.offers))
 
 let performer t conversation ~idle =
   match Hashtbl.find_opt t.performers conversation with
@@ -1111,10 +1071,10 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | Some { integration = "ui"; tool; arguments; _ } -> (
                   let map = for_agent t (Job.os own) in
                   let told json = Value.V_string (Yojson.Safe.to_string json) in
-                  match (Self.Directory.read_of_tool tool, tool) with
-                  | Some read, _ -> Lwt.return (Handler.Performed (Result.map told (Result.map_error told (Self.Directory.answered map read arguments)), state))
-                  | None, "open" -> (
-                      match Self.Directory.opened map arguments with
+                  match Integration.Offer.read Self.Directory.offers ~tool arguments with
+                  | Ok (Read read) -> Lwt.return (Handler.Performed (Result.map told (Result.map_error told (Self.Directory.answered map read)), state))
+                  | Ok (Open opening) -> (
+                      match Self.Directory.opened map opening with
                       | Error json -> Lwt.return (Handler.Performed (Error (told json), state))
                       | Ok (entry, reach) -> (
                           let* consented =
@@ -1141,7 +1101,9 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                              ~audience:(Self.Summoning.audience reach (Some (Option.value ~default:{ Protocol.person = owner; name = "" } asker)))
                                              (said, ops))),
                                      state ))))
-                  | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string ("ui has no call " ^ tool)), state)))
+                  | Error (`Offer (Malformed report)) ->
+                      Lwt.return (Handler.Performed (Error (told (Integration.Refusal.to_json { code = "malformed_arguments"; report } :> Yojson.Safe.t)), state))
+                  | Error (`Offer (Unoffered tool)) -> Lwt.return (Handler.Performed (Error (Value.V_string ("ui has no call " ^ tool)), state)))
               | Some { integration = "code"; tool = "symbol"; arguments; _ } -> (
                   let os = Job.os own in
                   match (List.filter (fun call -> call = Os.Read || call = Os.Grep) (Os.view os).offers, Code.Tool.named arguments) with

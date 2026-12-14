@@ -6,10 +6,29 @@
     the root [/ui] (R-T183): a folder per kind ([/ui/file], [/ui/budget]), a file per entry by its id, holding the
     entry's JSON; read-only, so a write, a removal or a commit is refused. *)
 
-(** Which read a [ui] handle asks for. *)
-type read = List | Resolve | Entry
+(** A kind of ref, by its word. *)
+module Kind : sig
+  type t = One of Ref.kind
+end
 
-val read_of_tool : string -> read option
-val answered : Catalogue.t -> read -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result
-val opened : Catalogue.t -> Yojson.Safe.t -> (Catalogue.entry * Summoning.reach, Yojson.Safe.t) result
+type listing = { kind : Kind.t option }
+type resolving = { words : Derived.Words.t }
+type naming = { ref : Derived.Words.t }
+
+(** Which read a [ui] handle asks for. *)
+type read = List of listing | Resolve of resolving | Entry of naming
+
+(** What an [open] asks for, as it came. *)
+type opening
+
+(** A call of a [ui] handle. *)
+type call = Read of read | Open of opening
+
+val offers : call Integration.Offer.t list
+val answered : Catalogue.t -> read -> (Yojson.Safe.t, Yojson.Safe.t) result
+
+(** The same for a call through the hub, where nothing opens: [open] is an agent's, behind the consent card. *)
+val hosted : Catalogue.t -> call -> (Yojson.Safe.t, Yojson.Safe.t) result
+
+val opened : Catalogue.t -> opening -> (Catalogue.entry * Summoning.reach, Yojson.Safe.t) result
 val served : Catalogue.t -> Scheme.request -> Scheme.response

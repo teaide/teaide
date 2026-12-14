@@ -1,7 +1,7 @@
 (test
  (name pbt_self)
  (modules pbt_self)
- (libraries pbt protocol self route yojson qcheck-core))
+ (libraries pbt protocol integration self route yojson qcheck-core))
 
 (test
  (name pbt_object)

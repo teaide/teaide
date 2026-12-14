@@ -482,12 +482,18 @@ let () =
               in
               let seen = List.map Self.Ref.word allowed in
               let fits result = match result with Ok json -> List.for_all (fun kind -> List.mem kind seen) (kinds json) | Error _ -> true in
-              fits (Self.Directory.answered handle List (`Assoc []))
-              && List.for_all (fun kind -> fits (Self.Directory.answered handle List (`Assoc [ ("kind", `String (Self.Ref.word kind)) ]))) Self.Ref.kinds
+              fits (Self.Directory.answered handle (List { kind = None }))
+              && List.for_all (fun kind -> fits (Self.Directory.answered handle (List { kind = Some (One kind) }))) Self.Ref.kinds
               && List.for_all
                    (fun (entry : Self.Catalogue.entry) ->
-                     fits (Self.Directory.answered handle Resolve (`Assoc [ ("words", `String entry.title) ]))
-                     && fits (Self.Directory.answered handle Entry (`Assoc [ ("ref", `String (Self.Ref.to_uri entry.ref)) ])))
+                     let read tool argument text =
+                       match Integration.Offer.read Self.Directory.offers ~tool (`Assoc [ (argument, `String text) ]) with
+                       | Ok (Read read) -> fits (Self.Directory.answered handle read)
+                       | Ok (Open _) -> false
+                       | Error (`Offer (Malformed _)) -> String.trim text = ""
+                       | Error (`Offer (Unoffered _)) -> false
+                     in
+                     read "resolve" "words" entry.title && read "entry" "ref" (Self.Ref.to_uri entry.ref))
                    (Self.Catalogue.entries map));
       Test.make ~name:"terminals, Ask threads and budgets are in the map, and the words for them open them with no model" ~count:1 Gen.unit (fun () ->
           let map =
