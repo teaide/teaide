@@ -660,6 +660,14 @@ let host t =
             [ "ref" ];
         ])
 
+let performer t conversation ~idle =
+  match Hashtbl.find_opt t.performers conversation with
+  | Some current -> current
+  | None ->
+      let fresh = ref idle in
+      Hashtbl.replace t.performers conversation fresh;
+      fresh
+
 let capability_place t =
   Result.fold ~ok:Projects.Project.key ~error:(fun (`Project _) -> t.project)
     (Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project)
@@ -669,7 +677,9 @@ let reaching t = ref (Capability.standing ~remembered:(Capability.Remembered.rea
 let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bound) =
   let refused why = Lwt.return_error (Device.refused ~name why) in
   let browsed () =
-    let agent = match (asker : Protocol.capability_asker) with Asked_by_agent { agent = Agent_id agent } -> agent | Asked_by_question _ -> "Agent" in
+    let agent =
+      match (asker : Protocol.capability_asker) with Asked_by_agent { agent = Agent_id agent } -> agent | Asked_by_room { name; _ } -> name | Asked_by_question _ -> "Agent"
+    in
     let arguments = match bound.arguments with `Assoc fields -> `Assoc (("agent", `String agent) :: List.remove_assoc "agent" fields) | _ -> `Assoc [ ("agent", `String agent) ] in
     Lwt.map
       (function
@@ -3771,13 +3781,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 Option.map
                   (fun (thread : thread) ->
                     let (Protocol.Conversation_id key) = thread.conversation in
-                    let current =
-                      Option.value (Hashtbl.find_opt t.performers thread.conversation)
-                        ~default:
-                          (let fresh = ref refusing in
-                           Hashtbl.replace t.performers thread.conversation fresh;
-                           fresh)
-                    in
+                    let current = performer t thread.conversation ~idle:refusing in
                     current := performing;
                     ( current,
                       {
@@ -3846,6 +3850,7 @@ type lane = {
   stepped : string -> unit;
   acted : Protocol.chat_action -> unit;
   chat : string;
+  asker : Protocol.capability_asker;
   next : Native_session.next;
   settled : Native_session.place -> unit;
   steering : (string -> (unit, string) result Lwt.t) option -> unit;
@@ -3853,7 +3858,7 @@ type lane = {
 
 let answer t ~chat message =
   Integration.Mcp_host.answer
-    (Integration.Surface.keeping ~modules:[ "lane"; "room" ] (Integration.Hub.surface t.hub ~skipped:[]))
+    (Integration.Surface.keeping ~modules:[ "lane"; "room"; "capabilities"; "browsertools" ] (Integration.Hub.surface t.hub ~skipped:[]))
     (fun entry arguments ->
       Option.fold
         ~none:(Lwt.return_error (Device.refused ~name:entry.Integration.Surface.call "no turn of this lane is running"))
@@ -3883,6 +3888,7 @@ let lane t (lane : lane) =
     Lwt.return_unit
   in
   let performed result state = Handler.Performed (result, state) in
+  let reach = reaching t in
   let room_calls (inner : Handler.Overlay.t Handler.t) =
     let local tool sources state =
       let began = Unix.gettimeofday () in
@@ -3935,14 +3941,19 @@ let lane t (lane : lane) =
                       lane.acted (Acted.called name result);
                       performed result state)
                     (lane.room ~tool arguments)
-              | Some { access = Reads; run; _ } ->
-                  Lwt.map
-                    (fun result ->
-                      lane.acted (Acted.called name result);
-                      performed result state)
-                    (run ())
-              | Some { access = Changes; integration; tool; _ } ->
-                  Lwt.return (performed (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something outside this lane" integration tool))) state)
+              | Some bound -> (
+                  match capable t ~asker:lane.asker ~standing:reach ~waited:Fun.id ~acted:lane.acted ~name bound with
+                  | Some answered -> Lwt.map (fun result -> performed result state) answered
+                  | None -> (
+                      match bound with
+                      | { access = Reads; run; _ } ->
+                          Lwt.map
+                            (fun result ->
+                              lane.acted (Acted.called name result);
+                              performed result state)
+                            (run ())
+                      | { access = Changes; integration; tool; _ } ->
+                          Lwt.return (performed (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something outside this lane" integration tool))) state)))
               | None -> inner.perform tool sources state)
           | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local tool sources state);
     }
@@ -3961,14 +3972,7 @@ let lane t (lane : lane) =
           | Blocked | Exhausted -> Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"))
         (handler.perform (Call { name = entry.call; argument = V_json arguments }) [] !overlay)
     in
-    let current =
-      Option.value
-        (Hashtbl.find_opt t.performers (Protocol.Conversation_id lane.chat))
-        ~default:
-          (let fresh = ref refusing in
-           Hashtbl.replace t.performers (Protocol.Conversation_id lane.chat) fresh;
-           fresh)
-    in
+    let current = performer t (Protocol.Conversation_id lane.chat) ~idle:refusing in
     current := performing;
     (overlay, current, refusing)
   in
@@ -4031,7 +4035,7 @@ let lane t (lane : lane) =
                 | Error (`Killed _) -> Error (`Llm (Llm.Transport "stopped")))
               (Servers.Meter.turn meter ~cue:(Asking { question = lane.text }) ~stable:(listed ~unlisted:(unlisted t.hub) os system) ~system:lane.briefing history));
       approve = (fun _ -> Lwt.return Driver.Apply);
-      person = answering t.hub ~apis ~standing:(reaching t) ~asked:(fun _ -> Lwt.return Device.Declines);
+      person = answering t.hub ~apis ~standing:reach ~asked:(fun _ -> Lwt.return Device.Declines);
       handler = guarded t budget (room_calls (Handler.staged workspace Contained));
       commit = Tools.commit workspace;
       keep = Tools.keep workspace;

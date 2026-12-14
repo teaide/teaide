@@ -808,7 +808,12 @@ let protocol =
         };
         {
           name = "capability_asker";
-          cases = [ named "agent" "asked_by_agent" [ field "agent" (Id "agent") ]; named "question" "asked_by_question" [ field "question" (Id "question") ] ];
+          cases =
+            [
+              named "agent" "asked_by_agent" [ field "agent" (Id "agent") ];
+              named "question" "asked_by_question" [ field "question" (Id "question") ];
+              named "room" "asked_by_room" [ field "conversation" (Id "conversation"); field "agent" String; field "name" String ];
+            ];
         };
         { name = "new_chat_place"; cases = [ named "general" "new_in_general" []; named "in_project" "new_in_project" [ field "folder" String ] ] };
         {

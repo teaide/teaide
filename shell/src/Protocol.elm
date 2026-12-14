@@ -3270,6 +3270,7 @@ capabilityReplyDecoder =
 type CapabilityAsker
     = AskedByAgent { agent : AgentId }
     | AskedByQuestion { question : QuestionId }
+    | AskedByRoom { conversation : ConversationId, agent : String, name : String }
 
 capabilityAskerDecoder : Decode.Decoder CapabilityAsker
 capabilityAskerDecoder =
@@ -3286,6 +3287,13 @@ capabilityAskerDecoder =
                         Decode.map
                             (\question -> AskedByQuestion { question = question })
                             (Decode.field "question" (Decode.map QuestionId Decode.string))
+
+                    "room" ->
+                        Decode.map3
+                            (\conversation agent name -> AskedByRoom { conversation = conversation, agent = agent, name = name })
+                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                            (Decode.field "agent" Decode.string)
+                            (Decode.field "name" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown capability_asker " ++ tag)

@@ -106,8 +106,9 @@ let step held (body : Protocol.body) =
   | Merge_conflicted { diff; goal; files } -> within [ Diff diff; Goal goal ] (reading files held)
   | Decision_asked { decision; agent; _ } -> adopt [ Agent agent ] [ Decision decision ]
   | Run_asked { ask; agent; _ } -> adopt [ Agent agent ] [ Decision ask ]
-  | Capability_asked { ask; asker; _ } ->
-      adopt [ (match asker with Asked_by_agent { agent } -> Agent agent | Asked_by_question { question } -> Question question) ] [ Decision ask ]
+  | Capability_asked { ask; asker = Asked_by_agent { agent }; _ } -> adopt [ Agent agent ] [ Decision ask ]
+  | Capability_asked { ask; asker = Asked_by_question { question }; _ } -> adopt [ Question question ] [ Decision ask ]
+  | Capability_asked { ask; asker = Asked_by_room { conversation; _ }; _ } -> ours (Protocol.Thread_session { conversation }) { held with ids = Decision ask :: held.ids }
   | Decision_answered { decision; _ } -> within [ Decision decision ] held
   | Run_answered { ask; _ } | Capability_answered { ask; _ } -> within [ Decision ask ] held
   | Consent_asked { consent; asker; _ } -> adopt (asked_by asker) [ Consent consent ]

@@ -245,6 +245,7 @@ and turn t conversation key message =
                 stepped = (fun step -> append t (Room_stepped { conversation; agent = key; step }));
                 acted = (fun action -> append t (Room_acted { conversation; agent = key; action }));
                 chat = keyed conversation ^ "/" ^ key;
+                asker = Asked_by_room { conversation; agent = key; name = agent.name };
                 next = Option.fold ~none:Native_session.Opening ~some:(fun place -> Native_session.Continuing place) (Hashtbl.find_opt t.sessions (keyed conversation ^ "/" ^ key));
                 settled = (fun place -> Hashtbl.replace t.sessions (keyed conversation ^ "/" ^ key) place);
                 steering =

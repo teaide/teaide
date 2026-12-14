@@ -130,6 +130,7 @@ type lane = {
   stepped : string -> unit;
   acted : Protocol.chat_action -> unit;
   chat : string;  (** The lane's key among the live runtime processes. *)
+  asker : Protocol.capability_asker;  (** Who a capability card of this lane names: the room and its agent. *)
   next : Native_session.next;  (** How its turn meets a runtime that keeps sessions. *)
   settled : Native_session.place -> unit;  (** Where the turn left that session. *)
   steering : (string -> (unit, string) result Lwt.t) option -> unit;
@@ -141,7 +142,7 @@ type lane = {
 val lane : t -> lane -> (string, string) result Lwt.t
 
 (** The answer of a lane's MCP server to one JSON-RPC message of its runtime, by the lane's key ([lane.chat]): its
-    [lane] and [room] tools, each call performed by the lane's running turn, and refused between turns. *)
+    [lane], [room], [capabilities] and browser tools, each call performed by the lane's running turn, and refused between turns. *)
 val answer : t -> chat:string -> Yojson.Safe.t -> Yojson.Safe.t option Lwt.t
 
 (** Where a goal stands as the log tells it, and whether it can go on with a larger budget. *)
