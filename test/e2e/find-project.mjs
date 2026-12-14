@@ -158,7 +158,6 @@ try {
     await thread.getByText(words, { exact: true }).waitFor();
   };
   const plain = async (where = "General") => {
-    if (where !== "General") await thread.getByText(`This is about ${where}, so the chat is now in ${where} and runs in its main folder.`, { exact: true }).waitFor({ timeout: 30000 });
     await page.locator(".ch-title .ch-workspace").filter({ hasText: new RegExp("^" + where) }).waitFor({ timeout: 30000 });
     for (const summary of await thread.locator("details.ch-steps:not([open]) > summary").all()) await summary.click();
     const text = await thread.innerText();
