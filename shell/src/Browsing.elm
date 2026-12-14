@@ -21,12 +21,13 @@ type alias Model =
     , pressed : Pressed
     , pins : List Pinned
     , tab : Tab
+    , fitted : Maybe { width : Int, height : Int }
     , logs : Maybe { console : List Protocol.BrowserLine, network : List Protocol.BrowserRequest, sites : List Protocol.BrowserSite }
     }
 
 
 type alias Frame =
-    { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Protocol.BrowserDriver, pointers : List Protocol.BrowserPointer, console : Int, network : Int }
+    { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Protocol.BrowserDriver, pointers : List Protocol.BrowserPointer, marks : List Protocol.BrowserMark, console : Int, network : Int }
 
 
 {-| The address field: following the page, or what the person types.
@@ -111,6 +112,7 @@ type Msg
     | Shown Int
     | Opened
     | Chatted Protocol.SessionRef
+    | Measured (Maybe { width : Int, height : Int })
 
 
 {-| Where the screen goes after a message: nowhere, to the chat the pin went to, or to the browser app.
@@ -145,7 +147,7 @@ type Pace
 
 empty : Model
 empty =
-    { frame = Nothing, address = Following, point = Off, hovering = Settled, pressed = Up, pins = [], tab = StepsTab, logs = Nothing }
+    { frame = Nothing, address = Following, point = Off, hovering = Settled, pressed = Up, pins = [], tab = StepsTab, fitted = Nothing, logs = Nothing }
 
 
 look : Model -> Protocol.Command
@@ -404,6 +406,16 @@ update room msg model =
                 _ ->
                     ( { model | pressed = Up }, [], Stay )
 
+        Measured measured ->
+            ( { model | fitted = measured }
+            , if measured == model.fitted then
+                []
+
+              else
+                Maybe.withDefault [] (Maybe.map (\size -> [ Protocol.BrowserFit size ]) measured)
+            , Stay
+            )
+
         Left ->
             case model.point of
                 Aiming _ ->
@@ -552,15 +564,19 @@ host url =
 pinOverlays : Room -> Maybe Frame -> List Pinned -> List Ui.Browser.Overlay
 pinOverlays room frame pins =
     List.filterMap
-        (\known ->
-            case ( known.state, Maybe.map .url frame == Just known.pin.url ) of
-                ( PinOpen, True ) ->
-                    Just (Ui.Browser.Pinned { box = known.pin.box, ink = room.ink known.pin.by.name, number = known.pin.pin })
+        (\mark ->
+            Maybe.andThen
+                (\known ->
+                    case known.state of
+                        PinOpen ->
+                            Just (Ui.Browser.Pinned { box = mark.box, ink = room.ink known.pin.by.name, number = mark.pin })
 
-                _ ->
-                    Nothing
+                        PinResolved ->
+                            Nothing
+                )
+                (List.head (List.filter (\known -> known.pin.pin == mark.pin) pins))
         )
-        pins
+        (Maybe.withDefault [] (Maybe.map .marks frame))
 
 
 view : (Msg -> msg) -> { title : String, toChat : Maybe msg } -> Room -> Model -> Html msg

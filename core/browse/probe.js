@@ -120,6 +120,18 @@
       element.scrollIntoView({ block: 'center', inline: 'center' });
       return detail(element);
     },
+    boxes: (selectors) =>
+      selectors.map((selector) => {
+        try {
+          const boxes = Array.from(document.querySelectorAll(selector)).map(boxOf).filter((box) => box.width > 0 || box.height > 0);
+          if (boxes.length === 0) return null;
+          const x = Math.min(...boxes.map((box) => box.x));
+          const y = Math.min(...boxes.map((box) => box.y));
+          return { x, y, width: Math.max(...boxes.map((box) => box.x + box.width)) - x, height: Math.max(...boxes.map((box) => box.y + box.height)) - y };
+        } catch {
+          return null;
+        }
+      }),
     band: (band) =>
       Array.from(document.body.querySelectorAll('*'))
         .map((element) => ({ path: pathOf(element), box: boxOf(element) }))

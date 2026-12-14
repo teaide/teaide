@@ -746,6 +746,7 @@ let () =
                   let quiet answer = Lwt.bind answer (function Ok () -> Lwt.return_unit | Error problem -> reply (Protocol.Problem { problem })) in
                   match command with
                   | Browser_look { after } -> answered (Browse.Page.look browser ~by ~after)
+                  | Browser_fit { width; height } -> quiet (Browse.Page.fit browser ~width ~height)
                   | Browser_open { url } -> quiet (Browse.Page.opened browser ~by url)
                   | Browser_input { input } -> quiet (Browse.Page.input browser ~by input)
                   | Browser_go { go } -> quiet (Browse.Page.went browser ~by go)

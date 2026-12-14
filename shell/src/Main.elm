@@ -7660,7 +7660,26 @@ deviceOf model =
 browserReplied : Reply -> Model -> ( Model, Cmd Msg )
 browserReplied reply model =
     Maybe.withDefault ( model, Cmd.none )
-        (Maybe.map (\( browsing, commands ) -> ( { model | browsing = browsing }, Cmd.batch (List.map send commands) )) (Browsing.replied reply model.browsing))
+        (Maybe.map
+            (\( browsing, commands ) ->
+                ( { model | browsing = browsing }
+                , Cmd.batch
+                    ((case ( reply, deviceOf model, Maybe.map .role model.me ) of
+                        ( _, _, Just Protocol.RoleGuest ) ->
+                            Cmd.none
+
+                        ( Protocol.BrowserFrame _, Surface.Desk, _ ) ->
+                            Task.attempt (\measured -> FromBrowser (Browsing.Measured (Maybe.map (\found -> Ui.Browser.room found.element) (Result.toMaybe measured)))) (Browser.Dom.getElement Ui.Browser.stage)
+
+                        _ ->
+                            Cmd.none
+                     )
+                        :: List.map send commands
+                    )
+                )
+            )
+            (Browsing.replied reply model.browsing)
+        )
 
 
 browserRoom : Model -> Browsing.Room

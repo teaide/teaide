@@ -976,6 +976,16 @@ browserPointerDecoder =
         (Decode.field "y" Decode.float)
         (Decode.oneOf [ Decode.field "outline" (Decode.nullable browserOutlineDecoder), Decode.succeed Nothing ])
 
+type alias BrowserMark =
+    { pin : Int, box : BrowserBox }
+
+browserMarkDecoder : Decode.Decoder BrowserMark
+browserMarkDecoder =
+    Decode.map2
+        (\pin box ->  { pin = pin, box = box })
+        (Decode.field "pin" Decode.int)
+        (Decode.field "box" browserBoxDecoder)
+
 type alias BrowserCrumb =
     { node : Int, label : String }
 
@@ -8482,6 +8492,7 @@ type Command
     | PlanRetitle { conversation : ConversationId, task : Int, title : String }
     | PlanGive { conversation : ConversationId, task : Int, agent : String, lease : Maybe Int }
     | BrowserLook { after : Int }
+    | BrowserFit { width : Int, height : Int }
     | BrowserOpen { url : String }
     | BrowserInput { input : BrowserInput }
     | BrowserGo { go : BrowserGo }
@@ -8527,7 +8538,7 @@ type Reply
     | SpendListed { conversation : ConversationId, spent : List SpendLine }
     | PlanListed { conversation : ConversationId, tasks : List RoomTask, nextLease : Int }
     | PlanChanged { conversation : ConversationId, task : Int, lease : Maybe Int }
-    | BrowserFrame { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : BrowserDriver, pointers : List BrowserPointer, console : Int, network : Int }
+    | BrowserFrame { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : BrowserDriver, pointers : List BrowserPointer, marks : List BrowserMark, console : Int, network : Int }
     | BrowserHit { outline : Maybe BrowserOutline }
     | BrowserPicked { pick : PagePick }
     | BrowserLogged { console : List BrowserLine, network : List BrowserRequest, sites : List BrowserSite }
@@ -9733,7 +9744,7 @@ replyDecoder kind =
                 (Decode.oneOf [ Decode.field "lease" (Decode.nullable Decode.int), Decode.succeed Nothing ])
         "browser.frame" ->
             (Decode.succeed
-                (\seq image width height url title driver pointers console network -> BrowserFrame { seq = seq, image = image, width = width, height = height, url = url, title = title, driver = driver, pointers = pointers, console = console, network = network })
+                (\seq image width height url title driver pointers marks console network -> BrowserFrame { seq = seq, image = image, width = width, height = height, url = url, title = title, driver = driver, pointers = pointers, marks = marks, console = console, network = network })
                 |> Decode.map2 (|>) (Decode.field "seq" Decode.int)
                 |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "image" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                 |> Decode.map2 (|>) (Decode.field "width" Decode.int)
@@ -9742,6 +9753,7 @@ replyDecoder kind =
                 |> Decode.map2 (|>) (Decode.field "title" Decode.string)
                 |> Decode.map2 (|>) (Decode.field "driver" browserDriverDecoder)
                 |> Decode.map2 (|>) (Decode.field "pointers" (Decode.list browserPointerDecoder))
+                |> Decode.map2 (|>) (Decode.field "marks" (Decode.list browserMarkDecoder))
                 |> Decode.map2 (|>) (Decode.field "console" Decode.int)
                 |> Decode.map2 (|>) (Decode.field "network" Decode.int)
             )
@@ -10284,6 +10296,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "browser.look" )
                 , ( "payload", Encode.object [ ( "after", Encode.int payload.after ) ] )
+                ]
+        BrowserFit payload ->
+            Encode.object
+                [ ( "kind", Encode.string "browser.fit" )
+                , ( "payload", Encode.object [ ( "width", Encode.int payload.width ), ( "height", Encode.int payload.height ) ] )
                 ]
         BrowserOpen payload ->
             Encode.object

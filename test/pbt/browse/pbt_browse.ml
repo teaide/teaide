@@ -70,6 +70,13 @@ let () =
           List.map (fun (element : Browse.Region.element) -> element.path) taken = List.sort compare (List.map (fun (element : Browse.Region.element) -> element.path) outermost)
           && List.for_all inside taken
           && List.for_all (fun element -> List.exists (fun (top : Browse.Region.element) -> top.path = element.Browse.Region.path || above top.path element.path) taken) within);
+      Test.make ~name:"a window's viewport is the window itself when a page can be read at that size, and the nearest such size otherwise" ~count:(Pbt.count 500)
+        ~print:Print.(pair int int)
+        Gen.(pair (int_range (-100) 4000) (int_range (-100) 3000))
+        (fun (width, height) ->
+          let made = Browse.Viewport.of_window ~width ~height in
+          let nearest least most asked given = if asked < least then given = least else if asked > most then given = most else given = asked in
+          nearest 320 2560 width made.width && nearest 240 1600 height made.height);
       Test.make ~name:"a region's bounds hold every element and touch each side" ~count:(Pbt.count 300)
         Gen.(list_size (int_range 1 8) box)
         (fun boxes ->

@@ -1,5 +1,5 @@
 (** The shared browser of one project: one Chrome, started when someone first looks at it or an agent first opens a
-    page, with one tab of 960 × 600 CSS pixels at scale 1. People watch it as a JPEG screencast that runs only while
+    page, with one tab laid out at its [Viewport] at scale 1. People watch it as a JPEG screencast that runs only while
     someone looked in the last 3 seconds, drive it with their pointer and keys, point at its elements and pin them to
     a chat. An agent drives it through the [browser] integration ([Tools]); while a person drives, the agent waits
     until they hand it back. Who drives, the pins and their resolution are journaled; frames, outlines and logs are
@@ -19,6 +19,7 @@ type done_ = { step : string; url : string; output : string }
 val create : profile:string -> console:string -> journal:(Protocol.body -> unit) -> past:Protocol.body list -> t
 
 val look : t -> by:Protocol.steerer -> after:int -> (Protocol.reply, Protocol.problem) result Lwt.t
+val fit : t -> width:int -> height:int -> (unit, Protocol.problem) result Lwt.t
 val opened : t -> by:Protocol.steerer -> string -> (unit, Protocol.problem) result Lwt.t
 val input : t -> by:Protocol.steerer -> Protocol.browser_input -> (unit, Protocol.problem) result Lwt.t
 val went : t -> by:Protocol.steerer -> Protocol.browser_go -> (unit, Protocol.problem) result Lwt.t

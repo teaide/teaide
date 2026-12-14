@@ -61,6 +61,7 @@ label{position:absolute;left:0;font-size:12px;line-height:16px;color:#525252}
 <label style="top:72px" for="title">Title</label><input id="title" placeholder="Untitled" maxlength="120">
 <label style="top:156px" for="body">Body</label><textarea id="body" placeholder="Write the post…"></textarea>
 <p style="position:absolute;left:0;top:396px;margin:0;font-size:14px;line-height:20px;color:#525252">Publish makes the post public at /blog.</p></form>
+<p style="position:absolute;left:56px;top:1800px;margin:0">The end.</p>
 <script>console.warn('Each child in a list should have a unique "key" prop. (PostList)')</script></body></html>`;
 const server = createServer((request, response) => {
   response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -184,11 +185,35 @@ try {
   const app = gleb.locator(".br-app");
   await app.waitFor({ timeout: 20000 });
   check("the browser app draws the page", await settled(gleb, () => !!document.querySelector('.br-app .br-page img.br-shot[src^="data:image/"]')));
+  const laid = (page) =>
+    page.evaluate(() => {
+      const shown = document.querySelector(".br-app .br-page");
+      const stage = document.querySelector("#br-stage");
+      const [width, height] = shown.style.aspectRatio.split("/").map(Number);
+      return { width, height, drawn: [shown.clientWidth, shown.clientHeight], free: stage ? [stage.clientWidth - 32, stage.clientHeight - 48] : null };
+    });
+  const fits = (page) =>
+    settled(page, () => {
+      const shown = document.querySelector(".br-app .br-page");
+      const stage = document.querySelector("#br-stage");
+      const [width, height] = shown.style.aspectRatio.split("/").map(Number);
+      const free = [stage.clientWidth - 32, stage.clientHeight - 48];
+      const shot = shown.querySelector("img.br-shot");
+      return Math.abs(width - free[0]) <= 1 && Math.abs(height - free[1]) <= 1 && Math.abs(shown.clientWidth - free[0]) <= 1 && shot?.naturalWidth === width && shot?.naturalHeight === height;
+    }, undefined, 15000);
+  check("the page is laid out for Gleb's window and fills it at 1:1", await fits(gleb), JSON.stringify(await laid(gleb)));
+  await shoot(gleb, "fit-1440");
+  await gleb.setViewportSize({ width: 1180, height: 760 });
+  check("a smaller window lays it out again", await fits(gleb), JSON.stringify(await laid(gleb)));
+  await shoot(gleb, "fit-1180");
+  await gleb.setViewportSize({ width: 1440, height: 900 });
+  check("and back", await fits(gleb), JSON.stringify(await laid(gleb)));
+  const size = await laid(gleb);
   await gleb.keyboard.press("Meta+Shift+C");
   check("⌘⇧C turns Point on with its hint", await settled(gleb, () => document.querySelector(".br-point")?.getAttribute("aria-pressed") === "true" && !!document.querySelector(".br-hint")));
   const glass = gleb.locator(".br-glass");
   const box = await glass.boundingBox();
-  const at = (x, y) => ({ x: box.x + (x / 960) * box.width, y: box.y + (y / 600) * box.height });
+  const at = (x, y) => ({ x: box.x + (x / size.width) * box.width, y: box.y + (y / size.height) * box.height });
   const publish = at(56 + 752 + 48, 40 + 22);
   await gleb.mouse.move(publish.x - 20, publish.y);
   await gleb.mouse.move(publish.x, publish.y, { steps: 4 });
@@ -226,6 +251,14 @@ try {
   check("the pin's mark stays on the page", await settled(gleb, () => document.querySelector('.br-page [data-ov="mark"]')?.textContent === "1"));
   check("and in the Pins list", /Pins · 1 open/.test(await gleb.locator(".br-pins").innerText().catch(() => "")));
   await shoot(gleb, "sent-app-1440");
+  const markTop = () => gleb.evaluate(() => document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? null);
+  await fits(gleb);
+  const before = await markTop();
+  await gleb.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await gleb.mouse.wheel(0, 30);
+  check("the mark moves with its element when the page scrolls", await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? before) - (before - 30)) <= 2, before), `${before} → ${await markTop()}`);
+  await gleb.mouse.wheel(0, -30);
+  await settled(gleb, (before) => Math.abs((document.querySelector('.br-page [data-ov="mark"]')?.getBoundingClientRect().top ?? 0) - before) <= 2, before);
 
   const invited = await (async () => {
     await gleb.locator(".br-pins .br-link", { hasText: "Open the chat" }).click();
@@ -248,6 +281,7 @@ try {
   await asya.locator('.br-said[data-pin="1"]').waitFor({ timeout: 30000 });
   await asya.locator('.br-said[data-pin="1"] .br-card').click();
   await asya.locator(".br-app .br-glass").waitFor({ timeout: 20000 });
+  check("Asya sees the same page scaled into her window", await asya.evaluate(() => document.querySelector(".br-app .br-page").style.aspectRatio) === `${size.width} / ${size.height}`, JSON.stringify(await laid(asya)));
   const theirs = await asya.locator(".br-glass").boundingBox();
   await asya.mouse.move(theirs.x + theirs.width * 0.7, theirs.y + theirs.height * 0.1, { steps: 4 });
   await asya.mouse.move(theirs.x + theirs.width * 0.72, theirs.y + theirs.height * 0.11, { steps: 2 });
@@ -363,7 +397,7 @@ try {
     await phone.locator(".br-touch").click();
     await shoot(phone, "pick-390");
     const page = await phone.locator(".br-glass").boundingBox();
-    await phone.touchscreen.tap(page.x + page.width * (856 / 960), page.y + page.height * (62 / 600));
+    await phone.touchscreen.tap(page.x + page.width * (856 / size.width), page.y + page.height * (62 / size.height));
     await phone.locator('.br-composer[data-sheet="1"]').waitFor({ timeout: 20000 }).catch(() => {});
     await shoot(phone, "picked-390");
   }

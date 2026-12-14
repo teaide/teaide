@@ -33,6 +33,7 @@ let all =
       ("plan.retitle", "plan.retitle", Changes);
       ("plan.give", "plan.give", Changes);
       ("browse.look", "browser.look", Reads);
+      ("browse.fit", "browser.fit", Changes);
       ("browse.open", "browser.open", Changes);
       ("browse.input", "browser.input", Changes);
       ("browse.go", "browser.go", Changes);
