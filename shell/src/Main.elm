@@ -7379,6 +7379,9 @@ problemText owner problem =
                 Protocol.BeyondKind _ ->
                     "That is outside this chat. You were invited to one chat."
 
+        Protocol.HiddenFromGuests p ->
+            p.path ++ " holds secrets, so it stays with " ++ owner ++ "."
+
         Protocol.AdmissionEnded ->
             "This invite has ended."
 

@@ -143,6 +143,8 @@ let () =
                   github = None;
                 }
           in
+          let veil = Team.Veil.create ~folder:root_dir in
+          Lwt.async (fun () -> Lwt.map (Team.Veil.own veil) (Integration.Hub.secrets hub));
           let starters = [ "home" ] in
           let members () =
             let owner = Team.Door.owner door in
@@ -259,6 +261,17 @@ let () =
                   viewers = Organization.viewers ~door;
                   members;
                   invites;
+                  secrets =
+                    (let memo = Hashtbl.create 2 in
+                     fun scope ->
+                       let key = (Log.last log, int_of_float (Unix.gettimeofday () /. 30.), Team.Invite.Scope.to_string scope) in
+                       match Hashtbl.find_opt memo key with
+                       | Some found -> found
+                       | None ->
+                           let found = Team.Veil.check veil (Log.since log 0) scope in
+                           Hashtbl.reset memo;
+                           Hashtbl.replace memo key found;
+                           found);
                   paired;
                   account = signed;
                   enrolled;
@@ -335,7 +348,7 @@ let () =
                   : Rooms.chat))
               (Converse.room_place converse conversation)
           in
-          let bringing = Bringing.Host.create log ~session ~rooms ~agents ~door ~chat:room_chat in
+          let bringing = Bringing.Host.create log ~session ~rooms ~agents ~door ~veil ~chat:room_chat in
           crew := (fun room -> Team.Crew.in_chat room ~mark:(Converse.mark converse (Team.Room.session room)) (Log.since log 0));
           let author (person : Collab.Person.t) =
             Converse.person converse person.id ~name:(Collab.Person.Name.to_string person.name) ~colour:(Collab.Colour.to_string person.colour)
@@ -801,7 +814,7 @@ let () =
             }
           in
           let team =
-            Organization.team log ~session ~project:root_dir ~config ~door hub ~pulls
+            Organization.team log ~session ~project:root_dir ~config ~door ~veil hub ~pulls
               {
                 diff =
                   (fun command ->

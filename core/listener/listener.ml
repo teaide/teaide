@@ -8,6 +8,7 @@ type team = {
   layers : Team.Member.t -> string;
   surface : Team.Member.t -> string -> string;
   web : origin:string -> call -> page option Lwt.t;
+  veil : Team.Veil.t;
 }
 
 type commands = {
@@ -365,6 +366,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         | Member { entry = By_invite { scope = Chat room; _ }; _ } -> Some room
         | Member { entry = By_invite { scope = Project; _ } | Launch | By_sso _; _ } | Launch | Phone _ -> None
       in
+      let sees : _ -> Team.Veil.reader = function Launch | Phone _ -> Owner | Member _ -> Guest in
       let latest = Hashtbl.create 4 in
       let now room =
         let last = Log.last log in
@@ -420,11 +422,20 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         let member = who principal in
         {
           admitted = admission principal;
+          drawn = Team.Veil.drawn commands.team.veil (sees principal);
+          hides =
+            (fun doc ->
+              match doc with
+              | Collab.Doc.Session -> Ok doc
+              | File { path; _ } -> Result.map (fun _ -> doc) (Team.Veil.opens commands.team.veil (sees principal) (Workspace.Path.relative path)));
           may =
             (fun command ->
               Result.bind
                 (Result.map ignore (may member command))
-                (fun () -> Option.fold (held principal) ~none:(Ok ()) ~some:(fun room -> Result.map ignore (Team.Asks.command (now room) command))));
+                (fun () ->
+                  Result.bind
+                    (Option.fold (held principal) ~none:(Ok ()) ~some:(fun room -> Result.map ignore (Team.Asks.command (now room) command)))
+                    (fun () -> Result.map ignore (Team.Veil.command (sees principal) command))));
           reach =
             Option.fold (held principal) ~none:Collab.Relay.Whole ~some:(fun room ->
                 Collab.Relay.Held
@@ -605,7 +616,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
             (function Unix.Unix_error _ | Lwt_io.Channel_closed _ -> Lwt.return_unit | other -> Lwt.reraise other)
         in
         let inbound frame =
-          let json = Protocol.inbound_to_json frame in
+          let json = Team.Veil.drawn commands.team.veil (sees principal) (Protocol.inbound_to_json frame) in
           let text = Yojson.Safe.to_string json in
           match String.length text <= Log.cap && String.is_valid_utf_8 text with
           | true -> send text
@@ -933,6 +944,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                                     | _ -> ());
                                     admitted)
                                   (Team.Asks.command seen asked)))
+                        |> fun admitted -> Result.bind admitted (Team.Veil.command (sees principal))
                       in
                       match gated with
                       | Ok (Protocol.Log_since { seq }) ->

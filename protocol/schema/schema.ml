@@ -59,6 +59,7 @@ let protocol =
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
         { name = "blob"; fields = [ field "bytes" Int; field "digest" String ] };
         { name = "invited_chat"; fields = [ field "title" String; field "branch" (Option String) ] };
+        { name = "secret_found"; fields = [ field "kind" (Variant "secret_kind"); field "place" (Variant "secret_place") ] };
         {
           name = "invitation";
           fields =
@@ -354,6 +355,29 @@ let protocol =
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
         { name = "wifi_switch"; cases = [ named "on" "wifi_on" []; named "off" "wifi_off" [] ] };
         { name = "invite_scope"; cases = [ named "project" "scope_project" []; named "chat" "scope_chat" [ field "chat" String ] ] };
+        {
+          name = "secret_kind";
+          cases =
+            List.map
+              (fun tag -> named tag ("secret_" ^ tag) [])
+              [
+                "github_token";
+                "gitlab_token";
+                "slack_token";
+                "anthropic_key";
+                "openai_key";
+                "stripe_key";
+                "aws_key";
+                "google_key";
+                "npm_token";
+                "bearer_token";
+                "jwt";
+                "private_key";
+                "named_secret";
+                "secrets_file";
+              ];
+        };
+        { name = "secret_place"; cases = [ named "file" "secret_in_file" [ field "path" String ]; named "chat" "secret_in_chat" [ field "step" String ] ] };
         {
           name = "beyond_chat";
           cases =
@@ -1102,6 +1126,7 @@ let protocol =
               case "invite_role_above" [ field "role" (Variant "team_role"); field "inviter" (Variant "team_role") ];
               case "invite_chat_unknown" [ field "chat" String ];
               case "outside_chat" [ field "beyond" (Variant "beyond_chat") ];
+              case "hidden_from_guests" [ field "path" String ];
               case "admission_ended" [];
               case "roster_unwritten" [ field "path" String; field "report" String ];
               case "evidence_unexported" [ field "report" String ];

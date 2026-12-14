@@ -60,6 +60,7 @@ type workspace = {
   viewers : unit -> Layers.Stack.viewer list;
   members : unit -> member list;
   invites : unit -> invited list;
+  secrets : Team.Invite.Scope.t -> Protocol.secret_found list;
   paired : unit -> paired list;
   account : unit -> account;
   enrolled : unit -> enrolled list;
@@ -412,10 +413,23 @@ let role_word : Protocol.team_role -> string = function
   | Role_approver -> "approver"
 
 let data bus source =
+  let owners_chat () =
+    match !(bus.host.people) with
+    | `List people ->
+        List.find_map
+          (function
+            | `Assoc fields when List.assoc_opt "role" fields = Some (`String "owner") ->
+                Option.bind (List.assoc_opt "here" fields) (function
+                  | `Assoc here -> Option.bind (List.assoc_opt "item" here) (function `String item -> Result.to_option (Team.Room.of_key item) | _ -> None)
+                  | _ -> None)
+            | _ -> None)
+          people
+    | _ -> None
+  in
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
-         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ]))
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "people.secrets"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ]))
          && (not (String.starts_with ~prefix:"mcp:" source))
          && not (String.starts_with ~prefix:"room." source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
@@ -435,6 +449,8 @@ let data bus source =
           ])
   | _ when source = "people.invites" && Manifest.people bus.manifest <> Invite_people ->
       Some (`Assoc [ ("error", `String "no right to list invite links: app.json grants no \"people\": \"invite\" in rights") ])
+  | _ when source = "people.secrets" && Manifest.people bus.manifest <> Invite_people ->
+      Some (`Assoc [ ("error", `String "no right to check an invite for secrets: app.json grants no \"people\": \"invite\" in rights") ])
   | _ when (source = "phone.paired" || source = "phone.reach") && Manifest.devices bus.manifest = No_devices ->
       Some (`Assoc [ ("error", `String "no right to see paired devices: app.json grants no \"devices\" in rights") ])
   | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ] && Manifest.account bus.manifest = No_account ->
@@ -533,21 +549,17 @@ let data bus source =
            (List.map
               (fun ({ device = Protocol.Device_id device; name } : paired) -> `Assoc [ ("device", `String device); ("name", `String name) ])
               (bus.host.workspace.paired ())))
+  | _ when source = "people.secrets" ->
+      let found scope = `List (List.map Protocol.secret_found_to_json (bus.host.workspace.secrets scope)) in
+      Some
+        (`Assoc
+          [
+            ("chat", Option.fold ~none:`Null ~some:(fun room -> `String (Team.Room.to_key room)) (owners_chat ()));
+            ("this_chat", Option.fold ~none:(`List []) ~some:(fun room -> found (Team.Invite.Scope.Chat room)) (owners_chat ()));
+            ("project", found Team.Invite.Scope.Project);
+          ])
   | _ when source = "people.agents" ->
-      let chat =
-        match !(bus.host.people) with
-        | `List people ->
-            List.find_map
-              (function
-                | `Assoc fields when List.assoc_opt "role" fields = Some (`String "owner") ->
-                    Option.bind (List.assoc_opt "here" fields) (function
-                      | `Assoc here ->
-                          Option.bind (List.assoc_opt "item" here) (function `String item -> Result.to_option (Team.Room.of_key item) | _ -> None)
-                      | _ -> None)
-                | _ -> None)
-              people
-        | _ -> None
-      in
+      let chat = owners_chat () in
       Some
         (`List
            (List.map

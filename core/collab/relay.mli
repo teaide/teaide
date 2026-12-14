@@ -36,6 +36,8 @@ type door = {
   revoke : string -> (unit, Protocol.problem) result;
   admitted : Protocol.reply;
   reach : reach;
+  drawn : Yojson.Safe.t -> Yojson.Safe.t;  (** Every frame of the feed as they may read it: a guest never gets a secret. *)
+  hides : Doc.t -> (Doc.t, Protocol.problem) result;  (** The document, unless it is a file they may not open. *)
 }
 
 (** The parts of an HTTP request the relay reads. *)

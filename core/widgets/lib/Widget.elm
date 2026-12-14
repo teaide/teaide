@@ -24,6 +24,7 @@ module Widget exposing
     , listing
     , fact
     , obstacle
+    , flagged
     , scan
     , presses
     , entryField
@@ -818,6 +819,8 @@ type Widget msg
     | Fact { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String, presses : List (Press msg) }
       -- What stands in the way, with a warning mark, why, and the ways past it.
     | Obstacle { title : String, text : String, presses : List (Press msg) }
+      -- A line of small words after a warning mark, its presses as links at its end.
+    | Flagged { words : String, presses : List (Press msg) }
       -- A code to scan beside the same code to type: the image, the words before the code, the code, a helper line, the presses.
     | Scan { image : String, label : String, code : String, helper : String, presses : List (Press msg) }
       -- A sheet's row of buttons.
@@ -984,6 +987,11 @@ fact spec =
 obstacle : { title : String, text : String, presses : List (Press msg) } -> Widget msg
 obstacle spec =
     Obstacle spec
+
+
+flagged : { words : String, presses : List (Press msg) } -> Widget msg
+flagged spec =
+    Flagged spec
 
 
 scan : { image : String, label : String, code : String, helper : String, presses : List (Press msg) } -> Widget msg

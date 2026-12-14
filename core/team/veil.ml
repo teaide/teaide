@@ -1,0 +1,224 @@
+type reader = Owner | Guest
+
+module Hidden = struct
+  type t = string
+
+  let of_path path =
+    let name = String.lowercase_ascii (Filename.basename path) in
+    let shared = List.exists (fun suffix -> String.ends_with ~suffix name) [ "example"; "sample"; "template"; ".dist"; ".pub" ] in
+    let secrets =
+      name = ".env"
+      || String.starts_with ~prefix:".env." name
+      || List.exists (fun suffix -> String.ends_with ~suffix name) [ ".pem"; ".key"; ".p12"; ".pfx"; ".jks"; ".keystore"; ".ppk" ]
+      || List.exists (fun prefix -> String.starts_with ~prefix name) [ "id_rsa"; "id_dsa"; "id_ecdsa"; "id_ed25519"; "client_secret" ]
+      || List.mem name [ ".npmrc"; ".pypirc"; ".netrc"; ".pgpass"; ".git-credentials"; ".htpasswd"; "credentials"; ".secrets"; "secrets.json"; "secrets.yml"; "secrets.yaml" ]
+      || String.ends_with ~suffix:".json" name
+         && List.exists
+              (fun part ->
+                let size = String.length part in
+                let rec at from = from + size <= String.length name && (String.sub name from size = part || at (from + 1)) in
+                at 0)
+              [ "credentials"; "service-account"; "service_account" ]
+    in
+    match (secrets, shared) with true, false -> Some path | true, true | false, (true | false) -> None
+
+  let path t = t
+end
+
+type t = {
+  folder : string;
+  mutable files : (string * Protocol.secret_kind list) list;  (** Every file a secret was found in, with what was found. *)
+  mutable found : Chat.Redaction.secret list;  (** The values found in them. *)
+  mutable own : Chat.Redaction.secret list;
+  mutable scanned : float;
+}
+
+let known value = if String.exists (fun c -> c = '[' || c = ']') value || String.equal value "redacted" then None else Chat.Redaction.secret value
+
+let kind : Chat.Redaction.shape -> Protocol.secret_kind = function
+  | Github_token -> Secret_github_token
+  | Gitlab_token -> Secret_gitlab_token
+  | Slack_token -> Secret_slack_token
+  | Anthropic_key -> Secret_anthropic_key
+  | Openai_key -> Secret_openai_key
+  | Stripe_key -> Secret_stripe_key
+  | Aws_key -> Secret_aws_key
+  | Google_key -> Secret_google_key
+  | Npm_token -> Secret_npm_token
+  | Bearer_token -> Secret_bearer_token
+  | Jwt -> Secret_jwt
+  | Private_key -> Secret_private_key
+  | Named_secret -> Secret_named_secret
+
+let rescan t =
+  let skipped = [ ".git"; "node_modules"; "_build"; "_opam"; ".teaide"; ".direnv"; ".venv"; "venv"; "__pycache__"; "target"; ".next"; ".cache" ] in
+  let rec walk relative budget =
+    match Sys.readdir (Filename.concat t.folder relative) with
+    | exception Sys_error _ -> ([], budget)
+    | names ->
+        Array.sort String.compare names;
+        Array.fold_left
+          (fun (files, budget) name ->
+            let path = if relative = "" then name else relative ^ "/" ^ name in
+            let full = Filename.concat t.folder path in
+            match (budget, Unix.lstat full) with
+            | 0, _ -> (files, 0)
+            | _, { Unix.st_kind = S_DIR; _ } when not (List.mem name skipped) ->
+                let inner, left = walk path budget in
+                (List.rev_append inner files, left)
+            | _, { st_kind = S_REG; st_size; _ } when st_size <= 1_048_576 -> (path :: files, budget - 1)
+            | _, _ -> (files, budget)
+            | exception Unix.Unix_error _ -> (files, budget))
+          ([], budget) names
+  in
+  let read path =
+    match In_channel.with_open_bin (Filename.concat t.folder path) In_channel.input_all with
+    | text when not (String.contains (String.sub text 0 (min 8192 (String.length text))) '\000') -> Some text
+    | _ -> None
+    | exception Sys_error _ -> None
+  in
+  let assigned text =
+    List.filter_map
+      (fun line ->
+        let line = String.trim line in
+        let line = if String.starts_with ~prefix:"export " line then String.sub line 7 (String.length line - 7) else line in
+        Option.bind
+          (match (String.index_opt line '=', String.index_opt line ':') with
+          | Some equals, Some colon -> Some (min equals colon)
+          | Some at, None | None, Some at -> Some at
+          | None, None -> None)
+          (fun at ->
+            let value = String.trim (String.sub line (at + 1) (String.length line - at - 1)) in
+            let unquoted =
+              String.trim (String.concat "" (String.split_on_char '"' (String.concat "" (String.split_on_char '\'' value))))
+            in
+            match String.starts_with ~prefix:"#" line with true -> None | false -> Some unquoted))
+      (String.split_on_char '\n' text)
+  in
+  let looked =
+    List.filter_map
+      (fun path ->
+        let text = read path in
+        let spans = Option.fold ~none:[] ~some:Chat.Redaction.spans text in
+        let values =
+          Option.fold ~none:[]
+            ~some:(fun text ->
+              List.map (fun ({ first; last; _ } : Chat.Redaction.span) -> String.sub text first (last - first + 1)) spans
+              @ Option.fold ~none:[] ~some:(fun _ -> assigned text) (Hidden.of_path path))
+            text
+        in
+        let kinds = List.sort_uniq compare (List.map (fun ({ shape; _ } : Chat.Redaction.span) -> kind shape) spans) in
+        match (Hidden.of_path path, kinds) with
+        | Some _, _ -> Some ((path, [ Protocol.Secret_secrets_file ]), values)
+        | None, [] -> None
+        | None, kinds -> Some ((path, kinds), values))
+      (List.rev (fst (walk "" 20_000)))
+  in
+  t.scanned <- Unix.gettimeofday ();
+  t.files <- List.map fst looked;
+  t.found <- List.filter_map known (List.sort_uniq String.compare (List.concat_map snd looked))
+
+let create ~folder =
+  let t = { folder; files = []; found = []; own = []; scanned = 0. } in
+  rescan t;
+  t
+
+let own t secrets = t.own <- List.filter_map known secrets
+
+let hidden t text = Chat.Redaction.hidden (t.found @ t.own) text
+
+let check t events (scope : Invite.Scope.t) =
+  if Unix.gettimeofday () -. t.scanned > 30. then rescan t;
+  let reader : Sight.reader = match scope with Project -> Guest | Chat room -> Held (Sight.hold room) in
+  let shown = List.rev (snd (List.fold_left (fun (reader, kept) event -> let reader, shown = Sight.shown reader event in (reader, Option.fold ~none:kept ~some:(fun event -> event :: kept) shown)) (reader, []) events)) in
+  let files =
+    match scope with
+    | Project -> t.files
+    | Chat room ->
+        let touched = List.map Sight.Touched.path (Sight.files (Sight.seen room events)) in
+        List.filter (fun (path, _) -> List.mem path touched || Option.is_some (Hidden.of_path path)) t.files
+  in
+  let rec leaves (json : Yojson.Safe.t) =
+    match json with
+    | `String text -> [ text ]
+    | `Assoc fields -> List.concat_map (fun (_, value) -> leaves value) fields
+    | `List items -> List.concat_map leaves items
+    | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> []
+  in
+  let step (body : Protocol.body) =
+    let quoted text =
+      let words = List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.map (function '\n' | '\r' | '\t' -> ' ' | c -> c) (hidden t text))) in
+      let first = String.concat " " (List.filteri (fun at _ -> at < 6) words) in
+      if List.length words > 6 then first ^ "…" else first
+    in
+    let acted : Protocol.chat_action -> string = function
+      | Action_ran { command; _ } -> "Ran " ^ hidden t command
+      | Action_called { call; _ } -> "Called " ^ call
+      | Action_read { path; _ } -> "Read " ^ path
+      | Action_web_read { url; _ } -> "Read " ^ hidden t url
+      | Action_searched { pattern; _ } -> "Searched for " ^ hidden t pattern
+      | Action_web_searched { query; _ } -> "Searched the web for " ^ hidden t query
+      | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_failed _ -> "a step"
+    in
+    match body with
+    | Agent_acted { action; _ } | Question_acted { action; _ } | Room_acted { action; _ } -> acted action
+    | Agent_ran { command; _ } -> "Ran " ^ hidden t command
+    | Question_asked { text; _ } | Room_said { text; _ } | Chat_queued { text; _ } | Question_message { text; _ } | Room_spoke { text; _ } | Agent_message { text; _ } ->
+        quoted text
+    | Question_answered { answer; _ } -> quoted answer
+    | _ -> "a step"
+  in
+  let said =
+    List.concat_map
+      (fun (event : Protocol.event) ->
+        let texts = leaves (Protocol.event_to_json event) in
+        let shapes = List.concat_map (fun text -> List.map (fun ({ shape; _ } : Chat.Redaction.span) -> kind shape) (Chat.Redaction.spans text)) texts in
+        let values = List.exists (fun text -> not (String.equal (Chat.Redaction.scrub (t.found @ t.own) text) text)) texts in
+        List.map
+          (fun kind -> { Protocol.kind; place = Secret_in_chat { step = step event.body } })
+          (List.sort_uniq compare (shapes @ if values && shapes = [] then [ Protocol.Secret_named_secret ] else [])))
+      shown
+  in
+  let rec unique seen = function [] -> List.rev seen | found :: rest -> unique (if List.mem found seen then seen else found :: seen) rest in
+  unique [] (said @ List.concat_map (fun (path, kinds) -> List.map (fun kind -> { Protocol.kind; place = Secret_in_file { path } }) kinds) files)
+
+let drawn t reader json =
+  match reader with
+  | Owner -> json
+  | Guest ->
+      let rec mapped (json : Yojson.Safe.t) : Yojson.Safe.t =
+        match json with
+        | `String text -> `String (hidden t text)
+        | `Assoc fields -> `Assoc (List.map (fun (key, value) -> (key, mapped value)) fields)
+        | `List items -> `List (List.map mapped items)
+        | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> json
+      in
+      mapped json
+
+let opens t reader path =
+  match (reader, Hidden.of_path path, List.mem_assoc path t.files) with
+  | Owner, _, _ | Guest, None, false -> Ok path
+  | Guest, Some _, _ | Guest, None, true -> Error (Protocol.Hidden_from_guests { path })
+
+let command reader (command : Protocol.command) =
+  let refused path = Option.fold ~none:(Ok command) ~some:(fun _ -> Error (Protocol.Hidden_from_guests { path })) (Hidden.of_path path) in
+  let named (json : Yojson.Safe.t) = match json with `Assoc fields -> ( match List.assoc_opt "path" fields with Some (`String path) -> Some path | Some _ | None -> None) | _ -> None in
+  let sourced source =
+    Option.bind (String.index_opt source '?') (fun question ->
+        match Yojson.Safe.from_string (String.sub source (question + 1) (String.length source - question - 1)) with
+        | json -> named json
+        | exception Yojson.Json_error _ -> None)
+  in
+  match (reader, command) with
+  | Owner, _ -> Ok command
+  | Guest, (File_open { path } | File_save { path; _ } | File_external { path } | Editor_focused { path = Some path }) -> refused path
+  | Guest, Tool_call { arguments; _ } -> Option.fold ~none:(Ok command) ~some:refused (named arguments)
+  | Guest, Comment_on_file { room; _ } ->
+      Option.fold ~none:(Ok command)
+        ~some:refused
+        (match (String.index_opt room ':', String.rindex_opt room '@') with
+        | Some colon, Some at when at > colon -> Some (String.sub room (colon + 1) (at - colon - 1))
+        | Some _, (Some _ | None) | None, (Some _ | None) -> None)
+  | Guest, Source_watch { sources } ->
+      Ok (Source_watch { sources = List.filter (fun source -> Option.is_none (Option.bind (sourced source) Hidden.of_path)) sources })
+  | Guest, _ -> Ok command

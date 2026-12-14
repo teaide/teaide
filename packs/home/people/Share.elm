@@ -4,8 +4,9 @@ module Share exposing (main)
 the people and then the agents in the chat,
 makes an invite link for a named person, to this chat (the one the owner is in, as `People.here` says; the default) or
 to the whole project (named by `People.project`), with a role and a lifetime, shows the link once with Copy, and
-lists the links that still let people in, each revoked after it asks in its row. A factory widget: it uses only the
-public `People` and `Phone` modules and the rights in its app.json.
+lists the links that still let people in, each revoked after it asks in its row. Before the link exists it says which
+secrets the invite would reach (the secrets check): the guest reads them as [redacted]. A factory widget: it uses only
+the public `People` and `Phone` modules and the rights in its app.json.
 -}
 
 import Live
@@ -42,6 +43,11 @@ type Note
     | Told { title : String, words : String }
 
 
+type Showing
+    = Folded
+    | Unfolded
+
+
 type alias Model =
     { here : List People.Person
     , agents : List People.Agent
@@ -56,6 +62,8 @@ type alias Model =
     , stage : Stage
     , asking : Asking
     , note : Note
+    , secrets : People.Secrets
+    , showing : Showing
     }
 
 
@@ -79,15 +87,17 @@ type Msg
     | Unask
     | Revoke String
     | Revoked String (Result People.Problem ())
+    | GotSecrets People.Secrets
+    | Shows Showing
 
 
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { here = [], agents = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet }, Cmd.none )
+        { init = ( { here = [], agents = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet, secrets = { thisChat = [], project = [] }, showing = Folded }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.agents GotAgents, People.project GotProject, People.zone GotZone, People.invites GotInvites, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.agents GotAgents, People.project GotProject, People.zone GotZone, People.invites GotInvites, People.secrets GotSecrets, Phone.reach GotReach ]
         }
 
 
@@ -232,6 +242,12 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        GotSecrets secrets ->
+            ( { model | secrets = secrets }, Cmd.none )
+
+        Shows showing ->
+            ( { model | showing = showing }, Cmd.none )
+
         Revoked _ (Err problem) ->
             ( { model | note = Told { title = "The link still lets them in.", words = said problem } }, Cmd.none )
 
@@ -348,6 +364,92 @@ view model =
                             )
                         ]
                     ]
+
+        secrets guest =
+            let
+                found =
+                    case scopeWhere model of
+                        InThisChat ->
+                            model.secrets.thisChat
+
+                        InProject ->
+                            model.secrets.project
+
+                said secret =
+                    case secret.found of
+                        People.InChat step ->
+                            secret.what ++ " in “" ++ step ++ "”"
+
+                        People.InFile path ->
+                            secret.what ++ " in " ++ path
+
+                        People.FileOfSecrets path ->
+                            "the file " ++ path
+
+                count =
+                    List.length found
+
+                listed =
+                    case List.map said found of
+                        [ only ] ->
+                            only
+
+                        [ one, two ] ->
+                            one ++ " and " ++ two
+
+                        one :: two :: _ ->
+                            one ++ ", " ++ two ++ " and " ++ String.fromInt (count - 2) ++ " more"
+
+                        [] ->
+                            ""
+            in
+            case found of
+                [] ->
+                    []
+
+                _ ->
+                    Widget.flagged
+                        { words =
+                            String.fromInt count
+                                ++ (if count == 1 then
+                                        " secret in "
+
+                                    else
+                                        " secrets in "
+                                   )
+                                ++ (case scopeWhere model of
+                                        InThisChat ->
+                                            "this chat"
+
+                                        InProject ->
+                                            model.project
+                                   )
+                                ++ ": "
+                                ++ listed
+                                ++ ". "
+                                ++ (if String.isEmpty guest then
+                                        "Whoever you invite"
+
+                                    else
+                                        guest
+                                   )
+                                ++ " sees [redacted]."
+                        , presses =
+                            [ case model.showing of
+                                Folded ->
+                                    { label = "Show", weight = Widget.Quiet, onPress = Shows Unfolded }
+
+                                Unfolded ->
+                                    { label = "Hide", weight = Widget.Quiet, onPress = Shows Folded }
+                            ]
+                        }
+                        :: (case model.showing of
+                                Folded ->
+                                    []
+
+                                Unfolded ->
+                                    List.map (\secret -> Widget.helper (said secret)) found
+                           )
 
         noted =
             case model.note of
@@ -502,6 +604,7 @@ view model =
                     _ ->
                         Widget.notification Widget.Info "People can’t open a link yet." "Links work over Tailscale. The Wi-Fi switch is for your own phones. Until then the link opens on this computer only."
                  ]
+                    ++ secrets (String.trim model.name)
                     ++ noted
                     ++ [ making ]
                 )
@@ -520,7 +623,7 @@ view model =
 
                         Made made ->
                             [ Widget.section ("Link for " ++ made.name)
-                                [ Widget.linkField { label = "Link for " ++ made.name, link = made.link }
+                                ([ Widget.linkField { label = "Link for " ++ made.name, link = made.link }
                                 , Widget.helper
                                     ("Whoever opens it joins as "
                                         ++ made.name
@@ -539,8 +642,10 @@ view model =
                                         ++ made.name
                                         ++ "."
                                     )
-                                , Widget.presses [ { label = "Invite someone else", weight = Widget.Quiet, onPress = Again } ]
                                 ]
+                                    ++ secrets made.name
+                                    ++ [ Widget.presses [ { label = "Invite someone else", weight = Widget.Quiet, onPress = Again } ] ]
+                                )
                             ]
                    )
                 ++ (case model.stage of

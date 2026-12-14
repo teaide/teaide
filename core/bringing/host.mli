@@ -12,6 +12,7 @@ val create :
   rooms:Rooms.t ->
   agents:Agents.t ->
   door:Team.Door.t ->
+  veil:Team.Veil.t ->
   chat:(Protocol.conversation_id -> unit -> (Rooms.chat, Protocol.problem) result Lwt.t) ->
   t
 

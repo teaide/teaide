@@ -3768,6 +3768,9 @@ decoded depth wiring path =
                     "Obstacle" ->
                         at 1 (Decode.map3 (\title words presses -> Native (Ui.Os.obstacle { title = title, text = words, presses = presses })) (text "title") (text "text") (Decode.field "presses" (pressesAt [ int 1, key "presses" ])))
 
+                    "Flagged" ->
+                        at 1 (Decode.map2 (\words presses -> Native (Ui.Os.flagged { words = words, presses = presses })) (text "words") (Decode.field "presses" (pressesAt [ int 1, key "presses" ])))
+
                     "Scan" ->
                         at 1
                             (Decode.map5 (\image label code helper presses -> Native (Ui.Os.scan { image = image, label = label, code = code, helper = helper, presses = presses }))

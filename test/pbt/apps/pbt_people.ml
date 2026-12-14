@@ -16,7 +16,7 @@ let () =
     ignore (Lwt_main.run ((Widgets.Manifest.ceiled manifest devices handler).Handler.perform (Value.Call { name; argument = V_unit }) [] ()));
     !reached = `Passed
   in
-  let calls = [ "people.invite"; "people.revoke"; "phone.pair"; "phone.revoke"; "phone.wifi"; "listen.people.here"; "listen.people.agents"; "listen.people.invites"; "listen.phone.paired" ] in
+  let calls = [ "people.invite"; "people.revoke"; "phone.pair"; "phone.revoke"; "phone.wifi"; "listen.people.here"; "listen.people.agents"; "listen.people.invites"; "listen.people.secrets"; "listen.phone.paired" ] in
   let made =
     Gen.(
       map
@@ -49,14 +49,14 @@ let () =
                 (fun call ->
                   let expected =
                     match call with
-                    | "people.invite" | "people.revoke" | "listen.people.invites" -> people = Invite_people && (granted || call = "listen.people.invites")
+                    | "people.invite" | "people.revoke" | "listen.people.invites" | "listen.people.secrets" -> people = Invite_people && (granted || call = "listen.people.invites" || call = "listen.people.secrets")
                     | "phone.pair" | "phone.revoke" -> (devices_right = Pair_devices || devices_right = Reach_devices) && granted
                     | "phone.wifi" -> devices_right = Reach_devices && granted
                     | "listen.people.here" | "listen.people.agents" -> people <> No_people
                     | _ -> devices_right <> No_devices
                   in
                   match call with
-                  | "listen.people.here" | "listen.people.agents" | "listen.people.invites" | "listen.phone.paired" when List.mem_assoc "listen" rights.modules -> true
+                  | "listen.people.here" | "listen.people.agents" | "listen.people.invites" | "listen.people.secrets" | "listen.phone.paired" when List.mem_assoc "listen" rights.modules -> true
                   | _ -> passes manifest call = expected)
                 calls
               && Widgets.Manifest.people manifest = (match (standing, people) with Withheld, Invite_people -> See_people | _, people -> people)

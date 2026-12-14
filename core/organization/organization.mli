@@ -16,6 +16,7 @@ val team :
   project:string ->
   config:string ->
   door:Team.Door.t ->
+  veil:Team.Veil.t ->
   Integration.Hub.t ->
   pulls:Inbox.Pulls.t ->
   carry ->

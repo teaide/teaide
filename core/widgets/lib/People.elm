@@ -1,4 +1,4 @@
-module People exposing (Agent, Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, agents, here, invite, invites, project, revoke, zone)
+module People exposing (Agent, Found(..), Invite, Invited, Person, Problem(..), Role(..), Scope(..), Secret, Secrets, Standing(..), Where, agents, here, invite, invites, project, revoke, secrets, zone)
 
 {-| The people of this project, for a widget whose app.json holds `"people": "see"` (who is here) or
 `"people": "invite"` (also invite links) in its `rights`. A widget acts for the person who pressed it and never gets
@@ -26,6 +26,10 @@ when they stop (seconds since the epoch) and what they open; a link's secret is 
 (sees, writes nothing), `Comment`, `Drive` (the agents) and `RunAndApprove`. A link opens `ThisProject` or `ThisChat`
 (one chat by its key, as a person's `here.item` names it, such as "goal:g1@sqlgg"): whoever comes in with it sees that
 chat, its changes and the files it touches, and nothing else; `UnknownChat` says the key names no chat.
+`People.secrets` gives, before a link exists, the secrets an invite would let its guest reach: to the chat the owner is
+in, and to the whole project. Each `Secret` says what it is in plain words ("a GitHub token") and where (`InChat` a
+step as the chat shows it, `InFile` a path). A guest never gets any of them: they read [redacted], and files of secrets
+never open for them.
 
 -}
 
@@ -87,6 +91,27 @@ type alias Invited =
 -}
 type alias Invite =
     { id : String, person : String, name : String, link : String, role : Role, expires : Int, scope : Scope }
+
+
+{-| Where a secret is: in a step or a message of the chat (as the chat shows it, such as "Ran gh auth status"), in a
+file of the project, or a whole file of secrets such as .env (by its path).
+-}
+type Found
+    = InChat String
+    | InFile String
+    | FileOfSecrets String
+
+
+{-| A secret an invite would let its guest reach: what it is, in plain words ("a GitHub token"), and where.
+-}
+type alias Secret =
+    { what : String, found : Found }
+
+
+{-| The secrets an invite would let its guest reach: one to the chat the owner is in, and one to the whole project.
+-}
+type alias Secrets =
+    { thisChat : List Secret, project : List Secret }
 
 
 {-| Why an invite or a revoke did not happen.
@@ -248,6 +273,94 @@ invite order =
                     Err _ ->
                         Agent.fail (Failed "no invite came back")
             )
+
+
+secrets : (Secrets -> msg) -> Sub msg
+secrets toMsg =
+    let
+        what word =
+            case word of
+                "github_token" ->
+                    "a GitHub token"
+
+                "gitlab_token" ->
+                    "a GitLab token"
+
+                "slack_token" ->
+                    "a Slack token"
+
+                "anthropic_key" ->
+                    "an Anthropic key"
+
+                "openai_key" ->
+                    "an OpenAI key"
+
+                "stripe_key" ->
+                    "a Stripe key"
+
+                "aws_key" ->
+                    "an AWS key"
+
+                "google_key" ->
+                    "a Google key"
+
+                "npm_token" ->
+                    "an npm token"
+
+                "bearer_token" ->
+                    "a bearer token"
+
+                "jwt" ->
+                    "a sign-in token"
+
+                "private_key" ->
+                    "a private key"
+
+                "secrets_file" ->
+                    "a file of secrets"
+
+                _ ->
+                    "a password or key"
+
+        found =
+            Decode.field "tag" Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        if tag == "chat" then
+                            Decode.map InChat (Decode.field "step" Decode.string)
+
+                        else
+                            Decode.map InFile (Decode.field "path" Decode.string)
+                    )
+
+        listed =
+            Decode.list
+                (Decode.map2
+                    (\word at ->
+                        { what = what word
+                        , found =
+                            case ( word, at ) of
+                                ( "secrets_file", InFile path ) ->
+                                    FileOfSecrets path
+
+                                _ ->
+                                    at
+                        }
+                    )
+                    (Decode.at [ "kind", "tag" ] Decode.string)
+                    (Decode.field "place" found)
+                )
+
+        nothing =
+            { thisChat = [], project = [] }
+    in
+    Live.listen "people.secrets"
+        (\value ->
+            toMsg
+                (Result.withDefault nothing
+                    (Decode.decodeValue (Decode.map2 (\thisChat project -> { thisChat = thisChat, project = project }) (Decode.field "this_chat" listed) (Decode.field "project" listed)) value)
+                )
+        )
 
 
 revoke : String -> Task Problem ()
