@@ -55,5 +55,9 @@ val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.c
 
 val ask : Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> Device.consent Lwt.t
 
+(** As [ask], the card saying [said]: the caller's own plain words, its first line what the call does and the rest the
+    details behind a disclosure. *)
+val ask_worded : Log.t -> session:Protocol.session_id -> Protocol.asker -> said:string -> question -> Device.consent Lwt.t
+
 val gated :
   Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> (unit -> 'a Lwt.t) -> ('a, [> `Declined ]) result Lwt.t

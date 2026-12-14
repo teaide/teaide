@@ -198,6 +198,24 @@ let hosted =
             ("brought.answer", Value.Irreversible { question = "answer what your own agent asks you"; declined = Value.V_string "declined" });
             ("brought.ask", Value.Irreversible { question = "say this in the chat, as you, to one of its agents"; declined = Value.V_string "declined" });
           ];
+      Device.hosted ~name:"Presence" ~source:Library.presence ~calls:[ ("presence.read", Value.Pure); ("presence.typing", Value.Pure) ];
+      Device.hosted ~name:"Queue" ~source:Library.queue
+        ~calls:
+          [
+            ("queue.list", Value.Pure);
+            ("queue.raise", Value.Irreversible { question = "move a queued message of this chat one place up"; declined = Value.V_string "declined" });
+            ("queue.send", Value.Irreversible { question = "send a queued message of this chat now"; declined = Value.V_string "declined" });
+            ("queue.remove", Value.Irreversible { question = "take a queued message out of this chat's queue"; declined = Value.V_string "declined" });
+          ];
+      Device.hosted ~name:"Spend" ~source:Library.spend ~calls:[ ("spend.read", Value.Pure) ];
+      Device.hosted ~name:"Plan" ~source:Library.plan
+        ~calls:
+          [
+            ("plan.read", Value.Pure);
+            ("plan.write", Value.Irreversible { question = "add a task to this room's plan"; declined = Value.V_string "declined" });
+            ("plan.retitle", Value.Irreversible { question = "rename a task of this room's plan"; declined = Value.V_string "declined" });
+            ("plan.give", Value.Irreversible { question = "give a task of this room's plan to an agent"; declined = Value.V_string "declined" });
+          ];
       Device.hosted ~name:"Phone" ~source:Library.phone
         ~calls:
           [
@@ -918,7 +936,32 @@ let ran bus program task =
                              Option.fold ~none:device
                                ~some:(fun (enrolled : enrolled) -> enrolled.name)
                                (List.find_opt (fun (enrolled : enrolled) -> String.equal enrolled.device device) (bus.host.workspace.enrolled ())) )))
-               | `Command _ | `Malformed | `Other -> Handler.class_of devices tool)
+               | `Command command -> (
+                   match (Handler.class_of devices tool, Option.map (fun (call : Mcp_api.Call.t) -> call.reach) (Mcp_api.Call.of_call name)) with
+                   | declared, (None | Some (Reads | Shows)) | (Value.Pure | Staged | Contained | Egress _ as declared), Some Changes -> declared
+                   | Value.Irreversible _, Some Changes ->
+                       asked
+                         (Mcp_api.Said.command
+                            ~agent:(fun conversation key ->
+                              Option.fold ~none:key
+                                ~some:(fun (agent : Protocol.room_agent) ->
+                                  match (agent.host, bus.audience) with
+                                  | Some _, Person { by; _ } when by.person = agent.owner.person -> "your " ^ agent.name
+                                  | Some _, (Person _ | Nobody) -> agent.owner.name ^ "’s " ^ agent.name
+                                  | None, (Person _ | Nobody) -> agent.name)
+                                (List.find_map
+                                   (fun (event : Protocol.event) ->
+                                     match event.body with
+                                     | Room_joined { conversation = joined; agent }
+                                       when Option.fold ~none:true ~some:(( = ) joined) conversation
+                                            && (agent.key = key || String.lowercase_ascii agent.name = String.lowercase_ascii key) ->
+                                         Some agent
+                                     | _ -> None)
+                                   (Log.since bus.host.log 0)))
+                            command
+                         ^ "\n"
+                         ^ Mcp_api.Said.details (match Protocol.command_to_json command with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt "payload" fields) | json -> json)))
+               | `Malformed | `Other -> Handler.class_of devices tool)
            | _ -> Handler.class_of devices tool)
          ~rules:(fun _ _ -> Handler.Allow)
          ~person:(fun question ->

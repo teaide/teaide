@@ -65,7 +65,7 @@ let () =
                 folder = project;
                 host = (fun () -> "Owner");
                 trusted = (fun () -> Lwt.return_ok ());
-                mcp = { tools = (fun () -> Integration.Surface.of_integrations []); placed = (fun _ -> None); asked = (fun _ -> Lwt.return Listener.Declined); resources = [] };
+                mcp = { tools = (fun () -> Integration.Surface.of_integrations []); placed = (fun _ -> None); asked = (fun ~said:_ _ -> Lwt.return Listener.Declined); resources = [] };
                 pages = [];
                 secret = (fun ~integration ~variable _ -> Lwt.return_error (Protocol.Secret_refused { integration; variable; report = "no integrations here" }));
                 use = (fun ~integration _ -> Lwt.return_error (Protocol.Integration_unchanged { integration; report = "no integrations here" }));

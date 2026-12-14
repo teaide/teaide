@@ -214,4 +214,10 @@ let present_people t =
             (List.find_opt (fun (peer : peer) -> peer.number = number) t.peers))
     (List.of_seq (Hashtbl.to_seq_values t.states))
 
+let typing t = Typing.current t.typing ~at:(Unix.gettimeofday ())
+
+let typed t person item =
+  t.typing <- Typing.heard t.typing person ~at:(Unix.gettimeofday ()) item;
+  settle t
+
 let close t = Store.close t.store

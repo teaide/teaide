@@ -1,5 +1,11 @@
 type t = { log : Log.t; workspace : Workspace.t; toolchain : Toolchain.t; session : Protocol.session_id }
 
+(** What a person does to a chat's queue (board L): read it, move a message up one place, send it now, or take it out. *)
+type queue_act = Listed | Raised of int | Sent of int | Removed of int
+
+(** What a person does to a room's plan: read it, write a task, retitle one, or give one to an agent by the lease seen. *)
+type plan_act = Read | Written of string | Retitled of { task : int; title : string } | Given of { task : int; agent : string; lease : int option }
+
 type elsewhere = {
   widget_event :
     by:Protocol.steerer ->
@@ -83,6 +89,8 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
       (** A brought agent's owner answers what it asks her from her page, as her terminal could. *)
+  queue : by:Protocol.steerer -> session:Protocol.session_ref -> queue_act -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  plan : by:Protocol.steerer -> conversation:Protocol.conversation_id -> plan_act -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -181,6 +189,39 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Room_bring { conversation; runtime; terms } -> elsewhere.room_bring ~by ~conversation runtime terms ~reply
   | Room_owner_answer { conversation; agent; ask; answer } -> elsewhere.room_owner_answer ~by ~conversation ~agent ~ask answer ~reply
   | Room_offers { conversation } -> elsewhere.room_offers ~by ~conversation ~reply
+  | Queue_list { session } -> elsewhere.queue ~by ~session Listed ~reply
+  | Queue_raise { session; number } -> elsewhere.queue ~by ~session (Raised number) ~reply
+  | Queue_send { session; number } -> elsewhere.queue ~by ~session (Sent number) ~reply
+  | Queue_remove { session; number } -> elsewhere.queue ~by ~session (Removed number) ~reply
+  | Plan_read { conversation } -> elsewhere.plan ~by ~conversation Read ~reply
+  | Plan_write { conversation; title } -> elsewhere.plan ~by ~conversation (Written title) ~reply
+  | Plan_retitle { conversation; task; title } -> elsewhere.plan ~by ~conversation (Retitled { task; title }) ~reply
+  | Plan_give { conversation; task; agent; lease } -> elsewhere.plan ~by ~conversation (Given { task; agent; lease }) ~reply
+  | Spend_read { conversation } ->
+      reply
+        (Spend_listed
+           {
+             conversation;
+             spent =
+               List.fold_left
+                 (fun (lines : Protocol.spend_line list) (event : Protocol.event) ->
+                   match event.body with
+                   | Room_spent { conversation = spent; agent; payer; tokens; cost } when spent = conversation ->
+                       if List.exists (fun (line : Protocol.spend_line) -> line.payer.person = payer.person && line.agent = agent) lines then
+                         List.map
+                           (fun (line : Protocol.spend_line) ->
+                             if line.payer.person = payer.person && line.agent = agent then
+                               {
+                                 line with
+                                 tokens = line.tokens + tokens;
+                                 cost = (match (line.cost, cost) with Some a, Some b -> Some (a +. b) | known, None | None, known -> known);
+                               }
+                             else line)
+                           lines
+                       else lines @ [ { payer; agent; tokens; cost } ]
+                   | _ -> lines)
+                 [] (Log.since t.log 0);
+           })
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
   | Chat_new { text; place; attachments } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~reply
   | Chat_place { session; change } -> elsewhere.chat_place ~session ~change ~reply
@@ -199,7 +240,8 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       Lwt.return_unit
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ | Conversation_ask _
   | Conversation_reply _ | Conversation_fork _ | Conversation_set _
-  | Device_pair _ | Device_revoke _ | Wifi_set _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Invite_revoke _ ->
+  | Device_pair _ | Device_revoke _ | Wifi_set _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Invite_revoke _
+  | Presence_read | Presence_typing _ ->
       problem
         (Wrong_channel
            { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })

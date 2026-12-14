@@ -59,7 +59,7 @@ let listed tool =
       ("name", `String tool.name);
       ("description", `String tool.about);
       ("inputSchema", tool.input);
-      ("annotations", `Assoc [ ("readOnlyHint", `Bool (tool.call.kind = "room.offers")) ]);
+      ("annotations", `Assoc [ ("readOnlyHint", `Bool (match tool.call.reach with Reads -> true | Shows | Changes -> false)) ]);
     ]
 
 let command tool arguments = `Assoc [ ("kind", `String tool.call.kind); ("payload", arguments) ]

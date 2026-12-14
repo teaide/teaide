@@ -316,7 +316,7 @@ title notice =
                     Nothing ->
                         "Your consent is asked"
                 )
-                notice.said
+                (Maybe.andThen (\said -> List.head (String.lines said)) notice.said)
 
         AboutDiff ->
             "A diff to review"
@@ -343,7 +343,7 @@ body notice =
         said =
             case notice.detail of
                 Said text ->
-                    text
+                    Maybe.withDefault text (List.head (String.lines text))
 
                 Called call ->
                     "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"

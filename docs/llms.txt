@@ -2113,6 +2113,140 @@ ask : String -> String -> String -> Task Problem ()
 answer : String -> String -> Int -> Answer -> Task Problem ()
 ```
 
+### Presence
+
+Who is here and their typing, as the person running the widget: `Presence.read` (everyone here: id, name, screen, the item they look at and the chat they type in) and `Presence.typing item` or `Presence.stopped` (show the person who pressed typing in a chat, by its key) as tasks. A guest let into one chat sees and types only there. It needs `"presence": "reads"` or `"presence": "acts"` in app.json's rights.modules.
+
+```elm
+module Presence exposing (Person, Problem(..), read, stopped, typing)
+
+{-| Someone here: their id, name, the screen and item they look at, and the chat they type in.
+-}
+type alias Person =
+    { id : String, name : String, screen : Maybe String, item : Maybe String, typing : Maybe String }
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NotAllowed
+    | NobodyPressed
+    | NotGranted
+    | Failed String
+
+read : Task Problem (List Person)
+
+typing : String -> Task Problem ()
+
+stopped : Task Problem ()
+```
+
+### Queue
+
+A chat's queue of waiting messages, as the person running the widget: `Queue.list (Queue.Thread conversation)`, `Queue.raise chat number` (one place up), `Queue.sendNow chat number` and `Queue.remove chat number` as tasks, each answering the queue after; every change asks the person. Anyone in the room who may start work may change it. It needs `"queue": "reads"` or `"queue": "acts"` in app.json's rights.modules.
+
+```elm
+module Queue exposing (Chat(..), Problem(..), Queued, list, raise, remove, sendNow)
+
+{-| A chat by its id: a goal's, or a thread's (a room's conversation).
+-}
+type Chat
+    = Goal String
+    | Thread String
+
+{-| A waiting message: its number in the queue, its words, and the name of who wrote it.
+-}
+type alias Queued =
+    { number : Int, text : String, by : String }
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NotAllowed
+    | NotQueued
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+list : Chat -> Task Problem (List Queued)
+
+raise : Chat -> Int -> Task Problem (List Queued)
+
+sendNow : Chat -> Int -> Task Problem (List Queued)
+
+remove : Chat -> Int -> Task Problem (List Queued)
+```
+
+### Spend
+
+What a room's agents spent: `Spend.read conversation` as a task, one line per paying person and agent with its tokens and cost. It needs `"spend": "reads"` in app.json's rights.modules.
+
+```elm
+module Spend exposing (Problem(..), Spent, read)
+
+{-| One person's spend on one agent.
+-}
+type alias Spent =
+    { payer : String, name : String, agent : String, tokens : Int, cost : Maybe Float }
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NotAllowed
+    | NotGranted
+    | Failed String
+
+read : String -> Task Problem (List Spent)
+```
+
+### Plan
+
+A room's plan, as the person running the widget: `Plan.read conversation` (tasks, each open or held by an agent under a lease, and the next lease), `Plan.write conversation title`, `Plan.retitle conversation number title` and `Plan.give conversation number agent lease` (a lease from `next` takes it over) as tasks; every change needs the Steer right and asks the person. It needs `"plan": "reads"` or `"plan": "acts"` in app.json's rights.modules.
+
+```elm
+module Plan exposing (Changed, Claim(..), Planned, Plan, Problem(..), give, read, retitle, write)
+
+{-| Whether a task is open, or held by an agent (its key) under a lease.
+-}
+type Claim
+    = Open
+    | Held { agent : String, lease : Int }
+
+{-| A task of the plan: its number, title and claim.
+-}
+type alias Planned =
+    { number : Int, title : String, claim : Claim }
+
+{-| The tasks, and the lease number the next claim gets.
+-}
+type alias Plan =
+    { tasks : List Planned, next : Int }
+
+{-| A task just changed: its number, and its lease when an agent holds it.
+-}
+type alias Changed =
+    { task : Int, lease : Maybe Int }
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NotAllowed
+    | NoRoom
+    | Refused
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+read : String -> Task Problem Plan
+
+write : String -> String -> Task Problem Changed
+
+retitle : String -> Int -> String -> Task Problem Changed
+
+give : String -> Int -> String -> Maybe Int -> Task Problem Changed
+```
+
 ### Fetch
 
 The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.

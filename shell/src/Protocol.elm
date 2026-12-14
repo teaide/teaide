@@ -467,6 +467,31 @@ queuedChatMessageDecoder =
         (Decode.field "text" Decode.string)
         (Decode.field "by" steererDecoder)
 
+type alias PresencePerson =
+    { person : String, name : String, screen : Maybe String, item : Maybe String, typing : Maybe String }
+
+presencePersonDecoder : Decode.Decoder PresencePerson
+presencePersonDecoder =
+    Decode.map5
+        (\person name screen item typing ->  { person = person, name = name, screen = screen, item = item, typing = typing })
+        (Decode.field "person" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.oneOf [ Decode.field "screen" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "item" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "typing" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
+type alias SpendLine =
+    { payer : Steerer, agent : String, tokens : Int, cost : Maybe Float }
+
+spendLineDecoder : Decode.Decoder SpendLine
+spendLineDecoder =
+    Decode.map4
+        (\payer agent tokens cost ->  { payer = payer, agent = agent, tokens = tokens, cost = cost })
+        (Decode.field "payer" steererDecoder)
+        (Decode.field "agent" Decode.string)
+        (Decode.field "tokens" Decode.int)
+        (Decode.oneOf [ Decode.field "cost" (Decode.nullable Decode.float), Decode.succeed Nothing ])
+
 type alias ChatChange =
     { diff : DiffId, file : String, status : ChangeStatus, before : String, after : String, standing : ChangeStanding }
 
@@ -1193,6 +1218,28 @@ wifiSwitchDecoder =
 
                     _ ->
                         Decode.fail ("unknown wifi_switch " ++ tag)
+            )
+
+type TypingState
+    = TypingIn { item : String }
+    | TypingStopped
+
+typingStateDecoder : Decode.Decoder TypingState
+typingStateDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "typing" ->
+                        Decode.map
+                            (\item -> TypingIn { item = item })
+                            (Decode.field "item" Decode.string)
+
+                    "stopped" ->
+                        Decode.succeed TypingStopped
+
+                    _ ->
+                        Decode.fail ("unknown typing_state " ++ tag)
             )
 
 type InviteScope
@@ -7015,6 +7062,16 @@ encodeWifiSwitch value =
             Encode.object [ ( "tag", Encode.string "off" ) ]
 
 
+encodeTypingState : TypingState -> Encode.Value
+encodeTypingState value =
+    case value of
+        TypingIn fields ->
+            Encode.object [ ( "tag", Encode.string "typing" ), ( "item", Encode.string fields.item ) ]
+
+        TypingStopped ->
+            Encode.object [ ( "tag", Encode.string "stopped" ) ]
+
+
 encodeInviteScope : InviteScope -> Encode.Value
 encodeInviteScope value =
     case value of
@@ -7906,6 +7963,17 @@ type Command
     | RunAnswer { ask : DecisionId, answer : RunReply }
     | CapabilityAnswer { ask : DecisionId, answer : CapabilityReply }
     | EvidenceExport { scope : EvidenceScope }
+    | PresenceRead {}
+    | PresenceTyping { state : TypingState }
+    | QueueList { session : SessionRef }
+    | QueueRaise { session : SessionRef, number : Int }
+    | QueueSend { session : SessionRef, number : Int }
+    | QueueRemove { session : SessionRef, number : Int }
+    | SpendRead { conversation : ConversationId }
+    | PlanRead { conversation : ConversationId }
+    | PlanWrite { conversation : ConversationId, title : String }
+    | PlanRetitle { conversation : ConversationId, task : Int, title : String }
+    | PlanGive { conversation : ConversationId, task : Int, agent : String, lease : Maybe Int }
 
 type Reply
     = Problem { problem : Problem }
@@ -7936,6 +8004,11 @@ type Reply
     | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
     | ArrangementLoaded { sheets : List LayoutSheet, documents : Maybe TabDocuments }
     | LayoutSaved { pack : String, name : String, path : String }
+    | PresenceListed { people : List PresencePerson }
+    | QueueListed { session : SessionRef, queued : List QueuedChatMessage }
+    | SpendListed { conversation : ConversationId, spent : List SpendLine }
+    | PlanListed { conversation : ConversationId, tasks : List RoomTask, nextLease : Int }
+    | PlanChanged { conversation : ConversationId, task : Int, lease : Maybe Int }
 
 type Inbound
     = Logged Event
@@ -9095,6 +9168,32 @@ replyDecoder kind =
                 (Decode.field "pack" Decode.string)
                 (Decode.field "name" Decode.string)
                 (Decode.field "path" Decode.string)
+        "presence.listed" ->
+            Decode.map
+                (\people -> PresenceListed { people = people })
+                (Decode.field "people" (Decode.list presencePersonDecoder))
+        "queue.listed" ->
+            Decode.map2
+                (\session queued -> QueueListed { session = session, queued = queued })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "queued" (Decode.list queuedChatMessageDecoder))
+        "spend.listed" ->
+            Decode.map2
+                (\conversation spent -> SpendListed { conversation = conversation, spent = spent })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "spent" (Decode.list spendLineDecoder))
+        "plan.listed" ->
+            Decode.map3
+                (\conversation tasks nextLease -> PlanListed { conversation = conversation, tasks = tasks, nextLease = nextLease })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "tasks" (Decode.list roomTaskDecoder))
+                (Decode.field "next_lease" Decode.int)
+        "plan.changed" ->
+            Decode.map3
+                (\conversation task lease -> PlanChanged { conversation = conversation, task = task, lease = lease })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "task" Decode.int)
+                (Decode.oneOf [ Decode.field "lease" (Decode.nullable Decode.int), Decode.succeed Nothing ])
         _ ->
             Decode.fail ("unknown reply " ++ kind)
 
@@ -9555,4 +9654,59 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "evidence.export" )
                 , ( "payload", Encode.object [ ( "scope", (encodeEvidenceScope payload.scope) ) ] )
+                ]
+        PresenceRead payload ->
+            Encode.object
+                [ ( "kind", Encode.string "presence.read" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        PresenceTyping payload ->
+            Encode.object
+                [ ( "kind", Encode.string "presence.typing" )
+                , ( "payload", Encode.object [ ( "state", (encodeTypingState payload.state) ) ] )
+                ]
+        QueueList payload ->
+            Encode.object
+                [ ( "kind", Encode.string "queue.list" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ) ] )
+                ]
+        QueueRaise payload ->
+            Encode.object
+                [ ( "kind", Encode.string "queue.raise" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "number", Encode.int payload.number ) ] )
+                ]
+        QueueSend payload ->
+            Encode.object
+                [ ( "kind", Encode.string "queue.send" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "number", Encode.int payload.number ) ] )
+                ]
+        QueueRemove payload ->
+            Encode.object
+                [ ( "kind", Encode.string "queue.remove" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "number", Encode.int payload.number ) ] )
+                ]
+        SpendRead payload ->
+            Encode.object
+                [ ( "kind", Encode.string "spend.read" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ) ] )
+                ]
+        PlanRead payload ->
+            Encode.object
+                [ ( "kind", Encode.string "plan.read" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ) ] )
+                ]
+        PlanWrite payload ->
+            Encode.object
+                [ ( "kind", Encode.string "plan.write" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "title", Encode.string payload.title ) ] )
+                ]
+        PlanRetitle payload ->
+            Encode.object
+                [ ( "kind", Encode.string "plan.retitle" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "task", Encode.int payload.task ), ( "title", Encode.string payload.title ) ] )
+                ]
+        PlanGive payload ->
+            Encode.object
+                [ ( "kind", Encode.string "plan.give" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "task", Encode.int payload.task ), ( "agent", Encode.string payload.agent ), ( "lease", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) payload.lease)) ) ] )
                 ]

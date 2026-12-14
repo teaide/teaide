@@ -97,10 +97,10 @@ let run t =
     let at fields =
       List.fold_left (fun json name -> match json with `Assoc pairs -> Option.value ~default:`Null (List.assoc_opt name pairs) | _ -> `Null) json fields
     in
-    let text fields = match at fields with `String said -> Some said | _ -> None in
+    let text fields = match at fields with `String said -> Some (List.hd (String.split_on_char '\n' said)) | _ -> None in
     let detail =
       match (at [ "detail" ], text [ "detail"; "integration" ], text [ "detail"; "tool" ], text [ "detail"; "tag" ]) with
-      | `String said, _, _, _ -> said
+      | `String said, _, _, _ -> List.hd (String.split_on_char '\n' said)
       | `Assoc _, Some integration, Some tool, _ -> "Allow " ^ integration ^ "." ^ tool ^ "?"
       | `Assoc _, _, _, Some tag -> tag
       | `List files, _, _, _ -> "In " ^ String.concat ", " (List.filter_map (function `String file -> Some file | _ -> None) files)

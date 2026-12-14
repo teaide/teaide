@@ -21,7 +21,7 @@ type allowed = Allowed | Declined
 type mcp = {
   tools : unit -> Integration.Surface.t;  (** The hand-written tools of TeaIDE's integrations. *)
   placed : string -> placed option;  (** One of them, by its call name, such as [apps.new_app]. *)
-  asked : Protocol.consent_call -> allowed Lwt.t;  (** A consent card on the owner's page. *)
+  asked : said:string -> Protocol.consent_call -> allowed Lwt.t;  (** A consent card on the owner's page, saying [said]. *)
   resources : Mcp_server.resource list;
 }
 
@@ -703,6 +703,42 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                         | Opened { lan; port } -> "teaide: phones on this Wi-Fi may open " ^ Devices.Wifi.origin ~lan ~port ^ " (plain HTTP), until the owner turns it off"
                         | Closed _ | Unavailable _ -> "teaide: phones on this Wi-Fi no longer reach this computer");
                       Lwt.map (fun () -> Ok []) (!settle ()))
+          | Protocol.Presence_read, _, _ ->
+              let people, typists = Option.fold collab ~none:([], []) ~some:Collab.Relay.here in
+              let field key (here : Yojson.Safe.t) =
+                match here with `Assoc fields -> Option.bind (List.assoc_opt key fields) (function `String text -> Some text | _ -> None) | _ -> None
+              in
+              let listed =
+                List.fold_left
+                  (fun (kept : Protocol.presence_person list) (presence : Collab.Room.presence) ->
+                    let (Protocol.Person_id id) = presence.person.id in
+                    let shown : Protocol.presence_person =
+                      {
+                        person = id;
+                        name = Collab.Person.Name.to_string presence.person.name;
+                        screen = field "screen" presence.here;
+                        item = field "item" presence.here;
+                        typing = List.find_map (fun ((typist : Collab.Person.t), item) -> if typist.id = presence.person.id then Some item else None) typists;
+                      }
+                    in
+                    match List.find_opt (fun (known : Protocol.presence_person) -> known.person = id) kept with
+                    | Some { item = Some _; _ } -> kept
+                    | Some _ -> List.map (fun (known : Protocol.presence_person) -> if known.person = id then shown else known) kept
+                    | None -> kept @ [ shown ])
+                  [] people
+              in
+              Lwt.return_ok
+                (Option.to_list
+                   (Option.fold chat ~none:(Some (Protocol.Presence_listed { people = listed })) ~some:(fun room ->
+                        Team.Asks.reply (now room) ~called:(fun _ -> None) (Protocol.Presence_listed { people = listed }))))
+          | Protocol.Presence_typing { state }, _, _ ->
+              Option.iter
+                (fun relay ->
+                  Collab.Relay.typed relay
+                    (match principal with Member { person; _ } -> person | Launch | Phone _ -> Collab.Relay.owner relay)
+                    (match state with Typing_in { item } -> Some item | Typing_stopped -> None))
+                collab;
+              Lwt.return_ok []
           | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
           | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
           | Protocol.Cloud_sign_in { name }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in name))
@@ -1068,7 +1104,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           runs = (fun command -> (acting ~local principal (fun _ -> Lwt.return_unit)).runs command);
           tools = held_tools (commands.mcp.tools ());
           calls =
-            (fun entry arguments ->
+            (fun ~client entry arguments ->
               let refused problem = Lwt.return_error (`Assoc [ ("problem", Protocol.problem_to_json problem) ]) in
               match commands.mcp.placed entry.call with
               | None -> refused (Protocol.Wrong_channel { kind = "tool.call" })
@@ -1095,7 +1131,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       let* allowed =
                         match access with
                         | Integration.Client.Reads -> Lwt.return Allowed
-                        | Changes -> commands.mcp.asked (Integration_call { integration; tool; arguments })
+                        | Changes ->
+                            commands.mcp.asked
+                              ~said:
+                                (client ^ " over MCP: " ^ Mcp_api.Said.tool ~about:entry.tool.about arguments ^ "\n"
+                                ^ Mcp_api.Said.details arguments)
+                              (Integration_call { integration; tool; arguments })
                       in
                       match allowed with
                       | Declined -> refused (Protocol.Tool_failed { integration; tool; report = "the person declined" })

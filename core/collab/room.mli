@@ -24,4 +24,11 @@ val join : t -> Person.t -> Socket.t -> hand -> sight -> peer Lwt.t
 val receive : t -> peer -> string -> unit Lwt.t
 val leave : t -> peer -> left
 val present_people : t -> presence list
+
+(** Who is typing now, and in which chat. *)
+val typing : t -> (Person.t * string) list
+
+(** Tells the room this person types in a chat now, or stopped; told to everyone here, lapsing as a client's would. *)
+val typed : t -> Person.t -> string option -> unit
+
 val close : t -> unit

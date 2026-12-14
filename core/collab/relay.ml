@@ -63,6 +63,11 @@ let person t token = People.holder t.people token
 let welcome t name = People.welcome t.people name
 let remote (t : t) = t.remote
 
+let here (t : t) =
+  Option.fold ~none:([], []) ~some:(fun room -> (Room.present_people room, Room.typing room)) (Hashtbl.find_opt t.rooms (Doc.key Doc.Session))
+
+let typed (t : t) person item = Option.iter (fun room -> Room.typed room person item) (Hashtbl.find_opt t.rooms (Doc.key Doc.Session))
+
 let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
   let decoded text =
     let rec from at found =

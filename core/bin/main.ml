@@ -812,6 +812,48 @@ let () =
               room_owner_answer =
                 (fun ~by ~conversation ~agent ~ask answer ~reply ->
                   Result.fold ~ok:(fun () -> Lwt.return_unit) ~error:(fun problem -> reply (Protocol.Problem { problem })) (Bringing.Host.answered bringing ~by conversation ~agent ~ask answer));
+              queue =
+                (fun ~by ~session act ~reply ->
+                  let waiting () =
+                    List.filter_map
+                      (fun (item : Chats.Delivery.message) ->
+                        match item.phase with
+                        | Pending when item.chat = session -> Some { Protocol.number = item.number; text = item.text; by = item.by }
+                        | Pending | Dispatching | Failed _ -> None)
+                      (queued ())
+                  in
+                  let listed () = reply (Protocol.Queue_listed { session; queued = waiting () }) in
+                  let moved number delivery =
+                    match List.exists (fun (queued : Protocol.queued_chat_message) -> queued.number = number) (waiting ()) with
+                    | false -> reply (Protocol.Problem { problem = Correction_refused { report = "This message is no longer in the queue." } })
+                    | true ->
+                        chat_say ~by ~text:"" ~attachments:[] ~session:(Some session) ~delivery:(Some delivery) ~addressed:None ~reply:(function
+                          | Protocol.Problem _ as refused -> reply refused
+                          | _ -> listed ())
+                  in
+                  match (act : Commands.queue_act) with
+                  | Listed -> listed ()
+                  | Raised number -> moved number (Raise_queued { number })
+                  | Sent number -> moved number (Send_queued { number = Some number })
+                  | Removed number -> moved number (Remove_queued { number }));
+              plan =
+                (fun ~by ~conversation act ~reply ->
+                  let changed change =
+                    Lwt.bind (Rooms.changed rooms conversation ~by change)
+                      (Result.fold
+                         ~ok:(fun (task, lease) -> reply (Protocol.Plan_changed { conversation; task; lease }))
+                         ~error:(fun problem -> reply (Protocol.Problem { problem })))
+                  in
+                  match (act : Commands.plan_act) with
+                  | Read ->
+                      Option.fold (Rooms.found rooms conversation)
+                        ~none:(reply (Protocol.Problem { problem = Room_not_found { conversation } }))
+                        ~some:(fun room ->
+                          let shown = Lanes.Room.shown room in
+                          reply (Protocol.Plan_listed { conversation; tasks = shown.plan; next_lease = shown.next_lease }))
+                  | Written title -> changed (Rooms.Write title)
+                  | Retitled { task; title } -> changed (Rooms.Retitle { task; title })
+                  | Given { task; agent; lease } -> changed (Rooms.Give { task; agent; lease }));
             }
           in
           let team =
@@ -934,8 +976,8 @@ let () =
                               (fun (bound : Integration.Hub.bound) -> { Listener.integration = bound.integration; tool = bound.tool; access = bound.access })
                               (Integration.Hub.bound hub ~name:call (Value.V_json `Null)));
                         asked =
-                          (fun call ->
-                            Lwt.map (function Device.Agrees -> Listener.Allowed | Declines -> Declined) (Consent.ask log ~session For_teaide (Plain call)));
+                          (fun ~said call ->
+                            Lwt.map (function Device.Agrees -> Listener.Allowed | Declines -> Declined) (Consent.ask_worded log ~session For_teaide ~said (Plain call)));
                         resources =
                           { Mcp_server.uri = "teaide://api/reference"; name = "TeaIDE's API"; about = "Every tool, event and type, generated from the protocol's schema."; mime = "text/markdown"; text = Mcp_api.Reference.page }
                           :: { uri = "teaide://widgets/llms.txt"; name = "Writing a TeaIDE app"; about = "The widget library, app.json and the examples: read it before writing a widget."; mime = "text/markdown"; text = Widgets.Llms.page }
@@ -947,6 +989,10 @@ let () =
                                  ("Brought", Widgets.Library.brought);
                                  ("Chat", Widgets.Library.chat);
                                  ("People", Widgets.Library.people);
+                                 ("Presence", Widgets.Library.presence);
+                                 ("Queue", Widgets.Library.queue);
+                                 ("Spend", Widgets.Library.spend);
+                                 ("Plan", Widgets.Library.plan);
                                  ("Bus", Widgets.Library.bus);
                                  ("Auto", Widgets.Library.auto);
                                ];

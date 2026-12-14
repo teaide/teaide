@@ -26,6 +26,12 @@ val found : t -> Protocol.conversation_id -> Lanes.Room.t option
     [caller]; the room's agents' calls come through their own turns. *)
 val host : t -> Integration.Hub.t -> (unit, [> `Hub of Integration.Hub.problem ]) result
 
+(** A change a person makes to a room's plan, as the [room] integration's plan, retitle and give do it. *)
+type change = Write of string | Retitle of { task : int; title : string } | Give of { task : int; agent : string; lease : int option }
+
+(** The change made by this person: the task's number, and the lease it is held by when it moved. *)
+val changed : t -> Protocol.conversation_id -> by:Protocol.steerer -> change -> (int * int option, Protocol.problem) result Lwt.t
+
 (** A chat as its room starts: its checkout, its title, who owns it, and the agent of its own model. *)
 type chat = { checkout : string; title : string; owner : Protocol.steerer; agent : Model.agent option }
 

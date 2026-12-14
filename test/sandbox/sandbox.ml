@@ -255,6 +255,8 @@ let () =
           room_bring = (fun ~by:_ ~conversation:_ _ _ ~reply:_ -> Lwt.return_unit);
           room_owner_answer = (fun ~by:_ ~conversation:_ ~agent:_ ~ask:_ _ ~reply:_ -> Lwt.return_unit);
           room_offers = (fun ~by:_ ~conversation:_ ~reply:_ -> Lwt.return_unit);
+          queue = (fun ~by:_ ~session:_ _ ~reply:_ -> Lwt.return_unit);
+          plan = (fun ~by:_ ~conversation:_ _ ~reply:_ -> Lwt.return_unit);
         }
       in
       Lwt_main.run
@@ -298,7 +300,7 @@ let () =
                     match Trust.grant ~project with
                     | Error (`Trust (Trust.Unwritable { path; report })) -> Lwt.return_error (Protocol.Trust_unsaved { path; report })
                     | Ok () -> Lwt.map Result.ok (Integration.Hub.reload hub));
-                mcp = { tools = (fun () -> Integration.Surface.of_integrations []); placed = (fun _ -> None); asked = (fun _ -> Lwt.return Listener.Declined); resources = [] };
+                mcp = { tools = (fun () -> Integration.Surface.of_integrations []); placed = (fun _ -> None); asked = (fun ~said:_ _ -> Lwt.return Listener.Declined); resources = [] };
                 pages = [ ("/llms.txt", Widgets.Llms.page) ];
                 secret =
                   (fun ~integration ~variable value ->

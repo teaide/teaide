@@ -3,7 +3,11 @@
     lists exactly these as tools, named [tool] (the call with [__] for its dot; [chat__say] for [brought.ask], which
     says something in a chat), so the two never drift. *)
 
-type t = private { call : string; kind : string; tool : string }
+(** What a call does: reads, changes only how the person shows to others (typing), or changes something; only a
+    change asks the person on a card. *)
+type reach = Reads | Shows | Changes
+
+type t = private { call : string; kind : string; tool : string; reach : reach }
 
 val all : t list
 val of_call : string -> t option

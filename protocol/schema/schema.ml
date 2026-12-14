@@ -137,6 +137,11 @@ let protocol =
         { name = "chat_location"; fields = [ field "project" String; field "name" String; field "kind" (Variant "project_kind"); field "checkout" (Record "checkout") ] };
         { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String; field "by" (Record "steerer") ] };
         {
+          name = "presence_person";
+          fields = [ field "person" String; field "name" String; field "screen" (Option String); field "item" (Option String); field "typing" (Option String) ];
+        };
+        { name = "spend_line"; fields = [ field "payer" (Record "steerer"); field "agent" String; field "tokens" Int; field "cost" (Option Float) ] };
+        {
           name = "chat_change";
           fields =
             [ field "diff" (Id "diff"); field "file" String; field "status" (Variant "change_status"); field "before" String; field "after" String;
@@ -359,6 +364,7 @@ let protocol =
         { name = "access_answer"; cases = [ named "allow" "allow_access" []; named "deny" "deny_access" [] ] };
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
         { name = "wifi_switch"; cases = [ named "on" "wifi_on" []; named "off" "wifi_off" [] ] };
+        { name = "typing_state"; cases = [ named "typing" "typing_in" [ field "item" String ]; named "stopped" "typing_stopped" [] ] };
         { name = "invite_scope"; cases = [ named "project" "scope_project" []; named "chat" "scope_chat" [ field "chat" String ] ] };
         {
           name = "secret_kind";
@@ -2138,6 +2144,26 @@ let protocol =
         { kind = "run.answer"; about = "Answer whether a command may run."; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
         { kind = "capability.answer"; about = "Answer a capability an agent asked for."; fields = [ field "ask" (Id "decision"); field "answer" (Variant "capability_reply") ] };
         { kind = "evidence.export"; about = "Export the evidence of a scope."; fields = [ field "scope" (Variant "evidence_scope") ] };
+        { kind = "presence.read"; about = "Who is here now: each person, the screen and the chat they look at, and the chat they are typing in."; fields = [] };
+        {
+          kind = "presence.typing"; about = "Show yourself typing in a chat (its key, as presence names it), or stop; it lapses by itself 4 s after you last say it.";
+          fields = [ field "state" (Variant "typing_state") ];
+        };
+        { kind = "queue.list"; about = "The messages waiting in a chat's queue, in the order they will be sent."; fields = [ field "session" (Variant "session_ref") ] };
+        { kind = "queue.raise"; about = "Move a queued message one place up in its chat's queue."; fields = [ field "session" (Variant "session_ref"); field "number" Int ] };
+        { kind = "queue.send"; about = "Send a queued message now, without waiting for the turn to end."; fields = [ field "session" (Variant "session_ref"); field "number" Int ] };
+        { kind = "queue.remove"; about = "Take a message out of its chat's queue."; fields = [ field "session" (Variant "session_ref"); field "number" Int ] };
+        { kind = "spend.read"; about = "What a room's agents spent, by who pays and which agent: tokens and cost."; fields = [ field "conversation" (Id "conversation") ] };
+        { kind = "plan.read"; about = "A room's plan: each task, open or held by an agent with its lease, and the next lease."; fields = [ field "conversation" (Id "conversation") ] };
+        { kind = "plan.write"; about = "Write a task into a room's plan."; fields = [ field "conversation" (Id "conversation"); field "title" String ] };
+        {
+          kind = "plan.retitle"; about = "Retitle a task of a room's plan.";
+          fields = [ field "conversation" (Id "conversation"); field "task" Int; field "title" String ];
+        };
+        {
+          kind = "plan.give"; about = "Give a task of a room's plan to an agent: an open one, or a held one by the lease you saw.";
+          fields = [ field "conversation" (Id "conversation"); field "task" Int; field "agent" String; field "lease" (Option Int) ];
+        };
       ];
     replies =
       [
@@ -2234,5 +2260,10 @@ let protocol =
         { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
         { kind = "arrangement.loaded"; fields = [ field "sheets" (List (Record "layout_sheet")); field "documents" (Option (Record "tab_documents")) ] };
         { kind = "layout.saved"; fields = [ field "pack" String; field "name" String; field "path" String ] };
+        { kind = "presence.listed"; fields = [ field "people" (List (Record "presence_person")) ] };
+        { kind = "queue.listed"; fields = [ field "session" (Variant "session_ref"); field "queued" (List (Record "queued_chat_message")) ] };
+        { kind = "spend.listed"; fields = [ field "conversation" (Id "conversation"); field "spent" (List (Record "spend_line")) ] };
+        { kind = "plan.listed"; fields = [ field "conversation" (Id "conversation"); field "tasks" (List (Record "room_task")); field "next_lease" Int ] };
+        { kind = "plan.changed"; fields = [ field "conversation" (Id "conversation"); field "task" Int; field "lease" (Option Int) ] };
       ];
   }

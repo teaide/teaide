@@ -34,7 +34,7 @@ type allowed = Allowed | Declined
 type mcp = {
   tools : unit -> Integration.Surface.t;  (** The hand-written tools of TeaIDE's integrations. *)
   placed : string -> placed option;  (** One of them, by its call name, such as [apps.new_app]. *)
-  asked : Protocol.consent_call -> allowed Lwt.t;  (** A consent card on the owner's page. *)
+  asked : said:string -> Protocol.consent_call -> allowed Lwt.t;  (** A consent card on the owner's page, saying [said]. *)
   resources : Mcp_server.resource list;
 }
 

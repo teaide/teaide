@@ -2,6 +2,12 @@
 
 type t
 
+(** What a person does to a chat's queue (board L): read it, move a message up one place, send it now, or take it out. *)
+type queue_act = Listed | Raised of int | Sent of int | Removed of int
+
+(** What a person does to a room's plan: read it, write a task, retitle one, or give one to an agent by the lease seen. *)
+type plan_act = Read | Written of string | Retitled of { task : int; title : string } | Given of { task : int; agent : string; lease : int option }
+
 (** Where the commands that the kernel does not answer itself go. *)
 type elsewhere = {
   widget_event :
@@ -94,6 +100,8 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
       (** A brought agent's owner answers what it asks her from her page, as her terminal could. *)
+  queue : by:Protocol.steerer -> session:Protocol.session_ref -> queue_act -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  plan : by:Protocol.steerer -> conversation:Protocol.conversation_id -> plan_act -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
 
 val create : Log.t -> Workspace.t -> toolchain:Toolchain.t -> session:Protocol.session_id -> t

@@ -8,11 +8,12 @@ This page is the plan. Related: [apps.md](apps.md) (widgets), [harness.md](harne
 
 - **Three-way parity: shell ⊆ widgets ⊆ MCP.**
   - A built-in app has no private API. `shell/apiparity` fails the build when the shell uses a protocol command or event no widget can reach (`baseline`), and when a widget-reachable command has no MCP tool (`baseline-mcp`, empty). Both baselines may only fall.
-  - Widget library modules: Chat, Room, Brought, People, Phone, Cloud, Desktop, Feed, Bus, Action, Auto and Widget.
-- **Generated tools** (`core/mcp/api`). `Mcp_api.Call` lists the commands the widget library sends, by call; the widget host runs exactly these and MCP lists exactly these, named by the call: `people__invite`, `phone__pair`, `cloud__sign_in`, `brought__bring`, `chat__say` (from `Brought.ask`) and so on, 16 in all. Each tool's description is the command's `about` line in `Schema.protocol` and its input schema is the payload's, written out by `Mcp_api.Tool.shape`.
+  - Widget library modules: Chat, Room, Brought, People, Presence, Queue, Spend, Plan, Phone, Cloud, Desktop, Feed, Bus, Action, Auto and Widget.
+- **Generated tools** (`core/mcp/api`). `Mcp_api.Call` lists the commands the widget library sends, by call; the widget host runs exactly these and MCP lists exactly these, named by the call: `people__invite`, `phone__pair`, `cloud__sign_in`, `brought__bring`, `chat__say` (from `Brought.ask`) and so on, 27 in all (the list is below). Each tool's description is the command's `about` line in `Schema.protocol` and its input schema is the payload's, written out by `Mcp_api.Tool.shape`.
 - **Events.** The `listen` tool reads the log after a cursor, filtered by kinds and conversation, waiting up to 60 s for the first new event. The `teaide://events` resource answers `resources/subscribe` with `notifications/resources/updated`.
 - **Hand-written tools stay.** `Integration.Hub` hosts the rest to models and to MCP alike: commands, design, agents, web, capabilities, layout, machines, machine, lane, room, apps, os, node, work, onboarding, store and the project's integrations. `apps__new_app`, `apps__write` and `apps__check` are an agent's loop for a widget: `apps__check` answers `running`, `loading` or `broken` with the compiler's report as data.
-- **One rights model.** A widget's command and an MCP call pass the same `Team.Admission.command`: the person's role, the one chat a guest is held to (`Team.Asks`), and the veil. A hub tool that changes something still raises the consent card. Every result for a guest passes `Team.Veil.drawn Guest`, and the events a guest reads pass `Team.Sight` first.
+- **One rights model.** A widget's command and an MCP call pass the same `Team.Admission.command`: the person's role, the one chat a guest is held to (`Team.Asks`), and the veil. A hub tool that changes something still raises the consent card.
+- **Cards in plain words** (`Mcp_api.Said`). A card never shows a call's JSON. A widget's call reads "Ask Asya’s Codex: “…”" or "invite Asya to this chat as Builder for 24 hours". An outside client's hub call reads "<client> over MCP: " and the first clause of the tool's `about`, spoken to the person, with up to three short arguments. Every argument sits behind Details, one `key: value` line each. The card is on the person's page: the system banner over every app, at every width. Their phone inbox and push notifications get its first line. A call from outside belongs to no chat, so its card is the system's (TeaIDE · system) and not a callout in a thread. Every result for a guest passes `Team.Veil.drawn Guest`, and the events a guest reads pass `Team.Sight` first.
 - **Outside agents.** The core serves MCP over streamable HTTP at `/mcp` on the loopback, as the person whose token comes with it: the owner's launch token, or a member's invite code (held to their chat if the invite was). `teaide mcp` carries a client's stdio there:
   - Claude Code: `claude mcp add teaide -- teaide mcp --project ~/code/sqlgg`
   - Codex, in `~/.codex/config.toml`: `[mcp_servers.teaide]` with `command = "teaide"` and `args = ["mcp", "--project", "/path/to/sqlgg"]`
@@ -21,7 +22,54 @@ This page is the plan. Related: [apps.md](apps.md) (widgets), [harness.md](harne
 - **Agents know the API.** Resources: `teaide://api/reference` (generated from the schema), `teaide://widgets/llms.txt` and the widget library's modules. Prompts: `build_widget`, `listen_to_room`, `ask_person`, `share_agent`.
 - **Not there yet:**
   - **The person's own MCP servers are off** under the harness (step 5 below, waiting for the maintainer).
-  - Presence and typing, the queue, spend and breakouts are not generated tools yet: the widget library does not send them either.
+  - **Breakouts.** The protocol has no breakout (no command, event or room map), so neither widgets nor MCP can open one. It needs a board first.
+  - **Claim** stays an agent's own act (`room__claim` inside a room). A person reassigns with `plan__give` and the lease they saw.
+
+## Tools, by area
+
+`tools/list` gives everything a person reaches: the 27 generated tools, `listen`, and the hub's tools (about 270 for an owner with the default integrations). A guest gets the generated tools, `listen`, `agents__*` and `room__*`, held to their chat. Each generated tool is a widget library call with the same rights. Reads run at once. Changes made from a widget ask the person who pressed it on its card. The same changes over MCP run as the person whose token the client holds. Hub tools that change something ask on the person's page.
+
+Generated from the protocol (`Mcp_api.Call`), by widget library module:
+
+| Area | Tool | Example arguments |
+| --- | --- | --- |
+| People | `people__invite` | `{"name": "Asya", "role": {"tag": "builder"}, "hours": 24, "scope": {"tag": "chat", "chat": "thread:c1"}}` |
+| | `people__revoke` | `{"invite": "i-3"}` |
+| Presence | `presence__read` | `{}` |
+| | `presence__typing` | `{"state": {"tag": "typing", "item": "thread:c1"}}`, or `{"state": {"tag": "stopped"}}` |
+| Chat | `chat__say` | `{"text": "anything new?", "session": {"tag": "thread", "conversation": "c1"}, "addressed": "Codex"}` |
+| Queue | `queue__list` | `{"session": {"tag": "thread", "conversation": "c2"}}` |
+| | `queue__raise` | `{"session": {"tag": "thread", "conversation": "c2"}, "number": 418}` (one place up) |
+| | `queue__send` | `{"session": {"tag": "goal", "goal": "g1"}, "number": 418}` (now, ahead of the queue) |
+| | `queue__remove` | `{"session": {"tag": "thread", "conversation": "c2"}, "number": 418}` |
+| Spend | `spend__read` | `{"conversation": "c1"}` (tokens and cost per paying person and agent) |
+| Plan | `plan__read` | `{"conversation": "c1"}` (tasks, claims with their leases, the next lease) |
+| | `plan__write` | `{"conversation": "c1", "title": "Write the parser"}` |
+| | `plan__retitle` | `{"conversation": "c1", "task": 2, "title": "Parse UNION"}` |
+| | `plan__give` | `{"conversation": "c1", "task": 2, "agent": "codex-asya", "lease": 3}` (a held task by the lease seen) |
+| Brought agents | `brought__rule` | `{"conversation": "c1", "agents": {"tag": "room_agent_only"}}` |
+| | `brought__offers` | `{"conversation": "c1"}` |
+| | `brought__bring` | `{"conversation": "c1", "runtime": {"tag": "codex"}, "terms": {"sight": {"tag": "this_chat"}, "requests": {"tag": "ask_me"}, "skills": {"tag": "used_not_shown"}, "spend": 50000}}` |
+| | `brought__pause` | `{"conversation": "c1", "agent": "codex-asya", "state": {"tag": "paused"}}` |
+| | `brought__remove` | `{"conversation": "c1", "agent": "codex-asya"}` |
+| | `brought__answer` | `{"conversation": "c1", "agent": "codex-asya", "ask": 7, "answer": {"tag": "yes"}}` |
+| Phone | `phone__pair` | `{}` |
+| | `phone__revoke` | `{"device": "d-2"}` |
+| | `phone__test` | `{"device": "d-2"}` |
+| | `phone__wifi` | `{"switch": {"tag": "on"}}` |
+| Account | `cloud__sign_in` | `{"name": "Gleb’s MacBook"}` |
+| | `cloud__sign_out` | `{}` |
+| | `cloud__revoke` | `{"device": "d-5"}` |
+
+Written by hand:
+
+| Area | Tools | Example |
+| --- | --- | --- |
+| Events | `listen` | `{"after": 0, "kinds": ["room.said"], "conversation": "c1", "wait": 30}` |
+| Apps | `apps__new_app`, `apps__write`, `apps__check` | `apps__new_app {"name": "ask-asyas-agent", "kind": "view"}` |
+| Room (agents inside one) | `room__say`, `room__read`, `room__plan`, `room__retitle`, `room__claim`, `room__give`, `room__roles`, `room__narrow` | `room__read {"from": 1}` |
+| Lane (a brought agent's own) | `lane__read`, `lane__write`, `lane__run` | `lane__run {"command": "dune test"}` |
+| The rest of the hub | commands, design, agents, web, capabilities, layout, machines, machine, os, node, work, onboarding, store, and the project's integrations | `workspace__read_file {"path": "README.md"}` |
 
 ## The plan
 

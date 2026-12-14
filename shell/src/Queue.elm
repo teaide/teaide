@@ -432,10 +432,18 @@ view actions at drawn board =
                 snippet text =
                     Html.node "cds-code-snippet" [ attribute "type" "multi", attribute "hide-copy-button" "" ] [ Html.text text ]
 
+                ( worded, wordedDetails ) =
+                    case String.lines (String.trim (Maybe.withDefault "" consent.said)) of
+                        first :: ((_ :: _) as rest) ->
+                            ( Just first, Just (String.join "\n" rest) )
+
+                        _ ->
+                            ( Nothing, Nothing )
+
                 ( heading, body ) =
                     case consent.call of
                         IntegrationCall call ->
-                            ( Board.callTitle call
+                            ( Maybe.withDefault (Board.callTitle call) worded
                             , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "Integration" call.integration, field "Tool" call.tool ]
                               , Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text "Arguments" ]
                               , Html.div [ class "consent-arguments cds--layer-two" ]
@@ -462,10 +470,10 @@ view actions at drawn board =
                                                     Widget.view widget
 
                                                 Err _ ->
-                                                    snippet (Json.Encode.encode 2 call.arguments)
+                                                    snippet (Maybe.withDefault (Json.Encode.encode 2 call.arguments) wordedDetails)
 
                                         ( Nothing, Nothing ) ->
-                                            snippet (Json.Encode.encode 2 call.arguments)
+                                            snippet (Maybe.withDefault (Json.Encode.encode 2 call.arguments) wordedDetails)
                                     ]
                               ]
                             )
