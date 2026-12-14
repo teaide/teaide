@@ -35,7 +35,7 @@ for file in "$@"; do
   done
   case "$verdict" in
     OK) echo "OK   $name" ;;
-    FAIL) echo "FAIL $name"; grep "\"widget.failed\",\"payload\":{\"widget\":\"$name\"" "$work/.teaide/log/events.jsonl" | tail -1 | python3 -c 'import json,sys; f = json.loads(sys.stdin.read())["payload"]["failure"]; print(f.get("report", json.dumps(f)))' ;;
+    FAIL) echo "FAIL $name"; grep "\"widget.failed\",\"payload\":{\"widget\":\"$name\"" "$work/.teaide/log/events.jsonl" | tail -1 | python3 -c 'import json,sys; f = json.loads(sys.stdin.read())["payload"]["failure"]; print(f[1].get("report", json.dumps(f)) if isinstance(f, list) else f)' ;;
     *) echo "NONE $name (no verdict in 30 s)" ;;
   esac
 done

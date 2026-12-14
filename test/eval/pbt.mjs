@@ -140,7 +140,7 @@ const journal = fc
     const event = (kind, payload, ts = seq) => ({ seq: ++seq, ts, kind, payload });
     const mine = [event("goal.created", { goal: "g1", text: "x" }, 100)];
     const other = [event("goal.created", { goal: "g9", text: "y" }), event("agent.spawned", { agent: "b1", goal: "g9", parent: null, task: "t" })];
-    if (shape.routed !== "none") mine.push(event("goal.routed", { goal: "g1", target: { tag: shape.routed }, by: { tag: "hints" } }));
+    if (shape.routed !== "none") mine.push(event("goal.routed", { goal: "g1", target: shape.routed === "workspace" ? ["workspace", { place: "personal", surface: "widget" }] : "project", by: "hints" }));
     for (let index = 0; index < shape.agents; index++) mine.push(event("agent.spawned", { agent: `a${index}`, goal: "g1", parent: null, task: "t" }));
     for (const [agent, input, output] of shape.ticks) mine.push(event("budget.tick", { agent: `a${agent % shape.agents}`, input_tokens: input, output_tokens: output }));
     for (const [input, output] of shape.noise) other.push(event("budget.tick", { agent: "b1", input_tokens: input, output_tokens: output }));
@@ -152,13 +152,13 @@ const journal = fc
       mine.push(
         event("consent.asked", {
           consent: `c${index}`,
-          asker: { tag: "agent", value: "a0" },
-          call: call === "question" ? { tag: "teagent_question", question: "send content out?" } : { tag: "integration_call", integration, tool, arguments: {} },
+          asker: ["agent", "a0"],
+          call: call === "question" ? ["teagent_question", { question: "send content out?" }] : ["integration_call", { integration, tool, arguments: {} }],
         }),
       );
     });
-    other.push(event("consent.asked", { consent: "c99", asker: { tag: "agent", value: "b1" }, call: { tag: "teagent_question", question: "?" } }));
-    mine.push(event("goal.ended", { goal: "g1", ending: { tag: shape.ended } }, 160));
+    other.push(event("consent.asked", { consent: "c99", asker: ["agent", "b1"], call: ["teagent_question", { question: "?" }] }));
+    mine.push(event("goal.ended", { goal: "g1", ending: [shape.ended, {}] }, 160));
     const merged = [...mine, ...other].sort((a, b) => a.seq - b.seq);
     return { shape, events: merged };
   });

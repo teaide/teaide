@@ -103,12 +103,12 @@ const goalNamed = async (words) => {
 
 // D55: a verify-only self-review ends at once and asks Keep; the critic is never asked
 const kept = await goalNamed("Make a todo list widget");
-check("the todo list goes to the widget maker", logged("goal.routed").find((event) => event.payload.goal === kept)?.payload.target?.tag === "workspace");
+check("the todo list goes to the widget maker", logged("goal.routed").find((event) => event.payload.goal === kept)?.payload.target?.[0] === "workspace");
 const maker = await until(() => agentOf(kept), 10000);
 const asked = await until(() => logged("decision.asked").find((event) => event.payload.agent === maker), 60000);
 const steps = logged("agent.step").filter((event) => event.payload.agent === maker).map((event) => event.payload.description);
 check("a verify-only self-review asks Keep at once", !!asked && /Keep it\?/.test(asked.payload.question), JSON.stringify({ steps, problems }));
-const critiqued = logged("design.critiqued").flatMap((event) => event.payload.findings.map((finding) => finding.severity.tag));
+const critiqued = logged("design.critiqued").flatMap((event) => event.payload.findings.map((finding) => finding.severity));
 check("the self-review measured only verify findings", critiqued.length > 0 && critiqued.every((tag) => tag === "verify"), JSON.stringify(critiqued));
 check("the critic is not asked of verify-only findings", !cues().some((cue) => cue.startsWith("critic:")), JSON.stringify(cues()));
 check("it says it is checked with no must-fix findings", /Checked: no must-fix findings/.test(asked?.payload.question ?? ""), asked?.payload.question);
@@ -120,7 +120,7 @@ const stuck = await goalNamed("Make a stuck list widget");
 const hung = await until(() => agentOf(stuck), 10000);
 check("the stuck maker asks the model", !!(await until(() => cues().filter((cue) => cue.startsWith("widget:") && /stuck list/.test(cue)).length === 1, 10000)), JSON.stringify(cues()));
 const quiet = await until(() => logged("agent.unresponsive").find((event) => event.payload.agent === hung), 20000);
-check("it is reported as not responding, waiting on the model", quiet?.payload.waiting?.tag === "awaiting_model", JSON.stringify(quiet));
+check("it is reported as not responding, waiting on the model", quiet?.payload.waiting === "awaiting_model", JSON.stringify(quiet));
 const refusedBefore = problems.length;
 send("agent.retry", { agent: hung });
 check("Retry the turn is journaled for a maker", !!(await until(() => logged("agent.retried").find((event) => event.payload.agent === hung), 5000)), JSON.stringify(problems));
@@ -129,9 +129,9 @@ check("and is not refused", problems.length === refusedBefore, JSON.stringify(pr
 const stopAt = Date.now();
 send("goal.stop", { goal: stuck });
 const stopped = await until(() => logged("agent.stopped").find((event) => event.payload.agent === hung), 5000);
-check("Stop goal journals agent.stopped as the person's", stopped?.payload.cause?.tag === "person_stopped", JSON.stringify(stopped));
+check("Stop goal journals agent.stopped as the person's", stopped?.payload.cause === "person_stopped", JSON.stringify(stopped));
 const ended = await until(() => logged("goal.ended").find((event) => event.payload.goal === stuck), 5000);
-check("and the hung maker's goal ends as stopped within 5 s", ended?.payload.ending?.tag === "stopped" && Date.now() - stopAt <= 5000, JSON.stringify(ended));
+check("and the hung maker's goal ends as stopped within 5 s", ended?.payload.ending === "stopped" && Date.now() - stopAt <= 5000, JSON.stringify(ended));
 check("nothing of the stopped maker is journaled after it", await new Promise((later) => setTimeout(later, 1500)).then(() => !logged("agent.step").some((event) => event.payload.agent === hung && event.seq > stopped.seq)));
 
 socket.close();

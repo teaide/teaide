@@ -79,13 +79,13 @@ try {
   const address = new URL(JSON.parse(invoke(["open", alpha, "--json"])).project.url);
   const gone = join(scratch, "ghost");
   writeFileSync(gone, "a file where the project's folder was");
-  const checkout = { path: gone, head: { tag: "unversioned" }, kind: { tag: "main_folder" }, owner: { tag: "persons" } };
+  const checkout = { path: gone, head: "unversioned", kind: "main_folder", owner: "persons" };
   mkdirSync(join(home, "chats/projects"), { recursive: true });
   writeFileSync(
     join(home, "chats/projects/ghost.json"),
     JSON.stringify({
-      project: { key: gone, name: "ghost", folder: gone, kind: { tag: "folder" }, checkouts: [checkout] },
-      chats: [{ session: { tag: "thread", conversation: "01M9P0305GD9RP34Y3C4KZGHST" }, title: "Old ghost chat", state: { tag: "done" }, last_model: "replay", place: { project: gone, name: "ghost", kind: { tag: "folder" }, checkout }, filing: { tag: "kept" } }],
+      project: { key: gone, name: "ghost", folder: gone, kind: "folder", checkouts: [checkout] },
+      chats: [{ session: ["thread", { conversation: "01M9P0305GD9RP34Y3C4KZGHST" }], title: "Old ghost chat", state: "done", last_model: "replay", place: { project: gone, name: "ghost", kind: "folder", checkout }, filing: "kept" }],
     }),
   );
   address.searchParams.set("workspace", "home");

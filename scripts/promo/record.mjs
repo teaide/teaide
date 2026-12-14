@@ -465,7 +465,7 @@ const made = async (name, words, pace) => {
 
 const grant = async () => {
   const answered = new Set(events().filter((event) => event.kind === "consent.answered").map((event) => event.payload.consent));
-  for (const asked of events().filter((event) => event.kind === "consent.asked" && !answered.has(event.payload.consent) && event.payload.call?.integration !== "slack"))
+  for (const asked of events().filter((event) => event.kind === "consent.asked" && !answered.has(event.payload.consent) && event.payload.call[1].integration !== "slack"))
     await page.evaluate(
       async ({ consent }) => {
         const token = new URL(location.href).searchParams.get("token");

@@ -140,7 +140,7 @@ writeFileSync(codexScript, JSON.stringify({
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({
   provider: "replay",
   script: claudeScript,
-  profiles: [{ tag: "replay_model", script: claudeScript }, { tag: "replay_model", script: codexScript }, { tag: "replay_model", script: qwenScript }],
+  profiles: [["replay_model", { script: claudeScript }], ["replay_model", { script: codexScript }], ["replay_model", { script: qwenScript }]],
 }));
 
 let browser;

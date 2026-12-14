@@ -244,7 +244,7 @@ try {
   for (const words of Object.values(cases)) assert.ok(events.some((event) => event.kind === "goal.created" && event.payload.text === words));
   const opened = events.filter((event) => event.kind === "workspace.suggested").map((event) => event.payload.direct);
   assert.deepEqual(opened.sort(), [sqlgg, sqlgg, sqlgg, workTwin, join(home, "Work", "cloneme"), hidden].sort());
-  const reached = events.flatMap((event) => (event.kind === "agent.acted" && event.payload.action.tag === "looked" ? [...event.payload.action.within, ...event.payload.action.found] : []));
+  const reached = events.flatMap((event) => (event.kind === "agent.acted" && event.payload.action[0] === "looked" ? [...event.payload.action[1].within, ...event.payload.action[1].found] : []));
   assert.ok(reached.length > 0 && reached.every((path) => path === home || path.startsWith(home + "/")), JSON.stringify(reached));
   console.log("Words that open a project run on General's core with the chat's model, and every lookup stayed inside the scratch home.");
 } finally {

@@ -228,8 +228,8 @@ property(
       pending.splice(0).forEach((callback) => callback());
       for (const command of sent.splice(0)) {
         const { surface, visibility } = command.payload;
-        if (told.get(surface) === visibility.tag) ok = false;
-        told.set(surface, visibility.tag);
+        if (told.get(surface) === visibility) ok = false;
+        told.set(surface, visibility);
       }
       for (const surface of surfaces) if ((told.get(surface) ?? "hidden") !== (mounted.get(surface) > 0 ? "shown" : "hidden")) ok = false;
     };

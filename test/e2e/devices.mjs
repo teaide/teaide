@@ -177,7 +177,7 @@ const link = await page.evaluate(async (token) => {
     setTimeout(() => resolve(null), 10000);
   });
   await new Promise((resolve) => (ws.onopen = resolve));
-  ws.send(JSON.stringify({ kind: "person.invite", payload: { name: "Asya", role: { tag: "builder" }, hours: 1 } }));
+  ws.send(JSON.stringify({ kind: "person.invite", payload: { name: "Asya", role: "builder", hours: 1 } }));
   const found = await minted;
   ws.close();
   return found;

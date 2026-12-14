@@ -122,7 +122,7 @@ const journey = async (width) => {
   await shoot("mcp-page");
 
   await page.locator('#store-page [data-store="install"]').click();
-  const asked = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call.tag === "app_install" && event.payload.call.app === "playwright"));
+  const asked = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call[0] === "app_install" && event.payload.call[1].app === "playwright"));
   const wanted = [
     "Runs @playwright/mcp 0.0.86 from npm on this machine, as you: TeaIDE does not sandbox it yet",
     "Its server's network: any site",
@@ -131,7 +131,7 @@ const journey = async (width) => {
   ];
   check(
     `${at} Install raises the consent card with exactly Playwright's rights, and installs nothing yet`,
-    !!asked && wanted.every((line) => asked.payload.call.rights.includes(line)) && !existsSync(join(config, "apps/playwright/app")),
+    !!asked && wanted.every((line) => asked.payload.call[1].rights.includes(line)) && !existsSync(join(config, "apps/playwright/app")),
     JSON.stringify(asked?.payload?.call ?? null).slice(0, 800),
   );
   const consentKey = `consent:${asked?.payload?.consent}`;
@@ -198,7 +198,7 @@ const journey = async (width) => {
   check(`${at} the person's own check ran with no consent card`, events().filter((event) => event.kind === "consent.asked").length === cardsBefore, JSON.stringify(events().filter((event) => event.kind === "consent.asked").slice(cardsBefore).map((event) => event.payload.call)).slice(0, 400));
   check(
     `${at} the calls ran as the person, journaled`,
-    ["browser_navigate", "browser_click"].every((tool) => events().some((event) => event.kind === "integration.called" && event.payload.call?.tool === tool)),
+    ["browser_navigate", "browser_click"].every((tool) => events().some((event) => event.kind === "integration.called" && event.payload.call[1].tool === tool)),
     JSON.stringify(events().filter((event) => event.kind === "integration.called").map((event) => event.payload).slice(-3)).slice(0, 400),
   );
   await shoot("mcp-check");
@@ -219,8 +219,8 @@ const journey = async (width) => {
       await page.locator(`#store .store-row[data-app="${name}"] .store-row-main`).click();
       await settled((app) => !!document.querySelector(`#store-page[data-app="${app}"] [data-store="install"]`), name, 15000);
       await page.locator('#store-page [data-store="install"]').click();
-      const card = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call.tag === "app_install" && event.payload.call.app === name));
-      check(`${at} ${name}: Install asks with its server's rights`, !!card && card.payload.call.rights.some((line) => /^Runs .* on this machine/.test(line)), JSON.stringify(card?.payload?.call?.rights ?? null));
+      const card = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call[0] === "app_install" && event.payload.call[1].app === name));
+      check(`${at} ${name}: Install asks with its server's rights`, !!card && card.payload.call[1].rights.some((line) => /^Runs .* on this machine/.test(line)), JSON.stringify(card?.payload?.call?.[1].rights ?? null));
       await settled((key) => !!document.querySelector(`.hs-banner[data-held="${key}"] [data-answer="Allow"]`), `consent:${card?.payload?.consent}`, 15000);
       await page.locator(`.hs-banner[data-held="consent:${card?.payload?.consent}"] [data-answer="Allow"]`).click();
       const done = await until(() => events().find((event) => event.kind === "app.installed" && event.payload.app === name));

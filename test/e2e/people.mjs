@@ -293,7 +293,7 @@ try {
   check("her list holds only her chat", listed.length <= 1 && !listed.includes(firstKey), JSON.stringify(listed));
   const [kind, rest] = firstKey.split(/:(.*)/s);
   const id = rest.split("@")[0];
-  const session = kind === "goal" ? { tag: "goal", goal: id } : { tag: "thread", conversation: id };
+  const session = kind === "goal" ? ["goal", { goal: id }] : ["thread", { conversation: id }];
   sendHers("chat.say", { text: "Hello from outside", session, delivery: null, attachments: null });
   check("writing in the other chat is refused in plain words", await says(asya, `You were invited to one chat. Other chats stay with ${host}.`));
   sendHers("tool.call", { call: "peek", integration: "agents", tool: "chat", arguments: kind === "goal" ? { goal: id } : { thread: id } });
@@ -385,9 +385,9 @@ try {
 
   const [ownKind, ownRest] = (await owner.locator(".ch-list [data-chat]").evaluateAll((rows, first) => rows.map((row) => row.getAttribute("data-chat")).find((key) => key !== first), firstKey)).split(/:(.*)/s);
   const ownId = ownRest.split("@")[0];
-  ownSocket.core.send(JSON.stringify({ kind: "model.configure", payload: { choice: { tag: "claude_model", model: "sonnet" }, key: null } }));
+  ownSocket.core.send(JSON.stringify({ kind: "model.configure", payload: { choice: ["claude_model", { model: "sonnet" }], key: null } }));
   await owner.waitForTimeout(800);
-  ownSocket.core.send(JSON.stringify({ kind: "chat.model", payload: { session: ownKind === "goal" ? { tag: "goal", goal: ownId } : { tag: "thread", conversation: ownId }, choice: { tag: "claude_model", model: "sonnet" } } }));
+  ownSocket.core.send(JSON.stringify({ kind: "chat.model", payload: { session: ownKind === "goal" ? ["goal", { goal: ownId }] : ["thread", { conversation: ownId }], choice: ["claude_model", { model: "sonnet" }] } }));
   await owner.waitForTimeout(800);
   await owner.locator(".hs-appbar [data-share]").click();
   check(

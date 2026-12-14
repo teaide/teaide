@@ -508,14 +508,14 @@ try {
     JSON.stringify(ofRoom).slice(0, 400),
   );
   const outsideWords = "an outside agent says hello";
-  const said = await outside.call("chat__say", { text: outsideWords, session: { tag: "thread", conversation } });
+  const said = await outside.call("chat__say", { text: outsideWords, session: ["thread", { conversation }] });
   check("it says something in the chat as Gleb", said?.isError === false && (await inThread(owner, outsideWords)) && (await inThread(asya, outsideWords)), JSON.stringify(said));
   const replied = (answer, kind) => answer?.structuredContent?.replies?.find((reply) => reply.kind === kind)?.payload;
   const people = JSON.stringify(replied(await outside.call("presence__read", {}), "presence.listed") ?? {});
   check("the outside client reads who is here: Asya, in the room", people.includes("Asya") && people.includes(conversation), people.slice(0, 400));
   const slow = await outside.call("chat__say", { text: slowWords });
   const busy = replied(slow, "chat.opened")?.session;
-  for (const words of ["queued first", "queued second"]) await outside.call("chat__say", { text: words, session: busy, delivery: { tag: "after_turn" } });
+  for (const words of ["queued first", "queued second"]) await outside.call("chat__say", { text: words, session: busy, delivery: "after_turn" });
   const queue = (answer) => replied(answer, "queue.listed")?.queued ?? [];
   const texts = (answer) => queue(answer).map((item) => item.text);
   const listed = await outside.call("queue__list", { session: busy });
@@ -529,8 +529,8 @@ try {
   await guest.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "stub", version: "0" } });
   const guestTools = (await guest.request("tools/list", {})).result?.tools.map((tool) => tool.name) ?? [];
   check("a client on Asya's invite token gets her tools, not Gleb's files", guestTools.includes("chat__say") && guestTools.includes("listen") && !guestTools.includes("workspace__read_file"), guestTools.join(" "));
-  const elsewhere = await guest.call("chat__say", { text: "outside her chat", session: { tag: "thread", conversation: "c-not-hers" } });
-  check("it is refused outside her chat", elsewhere?.isError === true && elsewhere.structuredContent?.problem?.tag === "outside_chat", JSON.stringify(elsewhere));
+  const elsewhere = await guest.call("chat__say", { text: "outside her chat", session: ["thread", { conversation: "c-not-hers" }] });
+  check("it is refused outside her chat", elsewhere?.isError === true && elsewhere.structuredContent?.problem?.[0] === "outside_chat", JSON.stringify(elsewhere));
   const guestHeard = JSON.stringify((await guest.call("listen", { after: 0, wait: 0 }))?.structuredContent ?? {});
   check("her listen reads [redacted] where Gleb pasted the token", guestHeard.includes(secretWords) && guestHeard.includes("[redacted]") && !guestHeard.includes(githubToken), guestHeard.slice(0, 300));
 

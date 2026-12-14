@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "./repos.mjs";
-import { ofGoal } from "./journal.mjs";
+import { caseOf, ofGoal } from "./journal.mjs";
 
 export const changes = ({ project, goal, base, before }) => {
   const branch = `teaide/${goal}`;
@@ -92,7 +92,7 @@ export const checked = ({ check, events, goal, project, result, config, diff, wi
       case "untouched":
         return [...diff.files.map((file) => `the goal's branch changed ${file.path}`), ...(diff.tree === "changed" ? ["the working tree changed"] : [])];
       case "ended": {
-        const ending = mine.filter((event) => event.kind === "goal.ended").at(-1)?.payload.ending?.tag ?? "never";
+        const ending = caseOf(mine.filter((event) => event.kind === "goal.ended").at(-1)?.payload.ending) ?? "never";
         return ending === check.ending ? [] : [`ended ${ending}`];
       }
       case "journal":

@@ -197,11 +197,11 @@ try {
   check("General's core asked three times, never for the fourth chat", askedEvents.length === 3 && !askedEvents.some((event) => event.payload.why === poach), JSON.stringify(askedEvents.map((event) => event.payload.why)));
   check(
     "each answer is journaled as the person gave it",
-    JSON.stringify(events.filter((event) => event.kind === "capability.answered").map((event) => event.payload.answer.tag)) === JSON.stringify(["once", "not_now", "always"]),
+    JSON.stringify(events.filter((event) => event.kind === "capability.answered").map((event) => event.payload.answer)) === JSON.stringify(["once", "not_now", "always"]),
   );
   const remembered = JSON.parse(readFileSync(join(config, "capabilities.json"), "utf8"));
   check("Always is remembered for General only", remembered.places.length === 1 && remembered.places[0].capabilities.join() === "web", JSON.stringify(remembered));
-  const read = events.find((event) => event.kind === "question.acted" && event.payload.action.tag === "web_read");
+  const read = events.find((event) => event.kind === "question.acted" && event.payload.action[0] === "web_read");
   check("the page was read without its script", !!read && !/steal/.test(JSON.stringify(read)), JSON.stringify(read));
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {

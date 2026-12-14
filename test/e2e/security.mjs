@@ -52,7 +52,7 @@ process.on("uncaughtException", (error) => {
 
 const feed = await open({ port, path: `/collab/feed?token=${token}`, origin });
 const invite = async (name, role) => {
-  feed.send({ kind: "person.invite", payload: { name, role: { tag: role }, hours: 1 } });
+  feed.send({ kind: "person.invite", payload: { name, role, hours: 1 } });
   const minted = await feed.next((m) => m.reply?.kind === "invite.minted" && m.reply.payload.name === name);
   return new URL(minted.reply.payload.link).searchParams.get("token");
 };
@@ -64,16 +64,16 @@ check("an invited guest's socket opens", guest.status === 101);
 
 for (const path of [".teaide/team/secrets/scim", ".git/config", "docs/notes.md", ".TEAIDE/team/secrets/scim", ".teaide/log/events.jsonl"]) {
   guest.send({ kind: "file.open", payload: { path } });
-  const answer = await guest.next((m) => (m.reply?.kind === "file.opened" && m.reply.payload.path === path) || m.reply?.payload?.problem?.path === path, 3000);
-  check(`file.open ${path} is refused as outside the project`, answer?.reply.payload.problem?.tag === "path_outside", JSON.stringify(answer?.reply.payload).slice(0, 160));
+  const answer = await guest.next((m) => (m.reply?.kind === "file.opened" && m.reply.payload.path === path) || m.reply?.payload?.problem?.[1]?.path === path, 3000);
+  check(`file.open ${path} is refused as outside the project`, answer?.reply.payload.problem?.[0] === "path_outside", JSON.stringify(answer?.reply.payload).slice(0, 160));
 }
 
 const marker = join(scratch, "ran");
 const run = (command) => `mcp:terminal/run_command?${JSON.stringify({ command })}`;
 guest.send({ kind: "source.watch", payload: { sources: [run(`touch ${marker}-guest`)] } });
-check("a guest's source.watch on the terminal is not permitted", (await problem(guest, (p) => p.tag === "not_permitted" && p.right === "steer")) !== null);
+check("a guest's source.watch on the terminal is not permitted", (await problem(guest, (p) => p[0] === "not_permitted" && p[1].right === "steer")) !== null);
 guest.send({ kind: "source.watch", payload: { sources: ["mcp:node/projects"] } });
-check("a guest's source.watch on node (owner links) is not permitted", (await problem(guest, (p) => p.tag === "not_permitted")) !== null);
+check("a guest's source.watch on node (owner links) is not permitted", (await problem(guest, (p) => p[0] === "not_permitted")) !== null);
 const builder = await socket("builder");
 builder.send({ kind: "source.watch", payload: { sources: [run(`touch ${marker}-builder`)] } });
 const watched = await builder.next((m) => m.reply?.kind === "source.changed", 8000);
@@ -108,10 +108,10 @@ const after = await socket("guest");
 check("and the core keeps serving", after.status === 101);
 
 after.send({ kind: "trust.grant", payload: { runs: [] } });
-check("a guest cannot trust the folder", (await problem(after, (p) => p.tag === "owner_only" || p.tag === "not_permitted")) !== null);
+check("a guest cannot trust the folder", (await problem(after, (p) => p === "owner_only" || p[0] === "not_permitted")) !== null);
 const guestFeed = await open({ port, path: `/collab/feed?token=${codes.builder}`, origin });
-guestFeed.send({ kind: "person.invite", payload: { name: "Mallory", role: { tag: "approver" }, hours: 1 } });
-check("a builder cannot mint an invite", (await guestFeed.next((m) => m.reply?.payload?.problem?.tag === "not_permitted", 3000)) !== null);
+guestFeed.send({ kind: "person.invite", payload: { name: "Mallory", role: "approver", hours: 1 } });
+check("a builder cannot mint an invite", (await guestFeed.next((m) => m.reply?.payload?.problem?.[0] === "not_permitted", 3000)) !== null);
 
 const sampled = {
   view: { kind: "file.list", payload: { query: "readme" } },
@@ -127,7 +127,7 @@ for (const role of ["guest", "member", "builder"]) {
   for (const [right, command] of Object.entries(sampled)) {
     if (command.kind === "conversation.ask") continue;
     ws.send(command);
-    const refused = await problem(ws, (p) => p.tag === "not_permitted" && p.right === right, 1500);
+    const refused = await problem(ws, (p) => p[0] === "not_permitted" && p[1].right === right, 1500);
     check(`a ${role} ${holds[role].includes(right) ? "may" : "may not"} ${command.kind} (${right})`, (refused === null) === holds[role].includes(right));
   }
   ws.close();

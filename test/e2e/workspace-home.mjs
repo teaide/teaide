@@ -780,7 +780,7 @@ for (const [width, height] of [
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line))
-      .filter((event) => event.kind === "consent.asked" && event.payload.call?.integration === "terminal").length;
+      .filter((event) => event.kind === "consent.asked" && event.payload.call[1].integration === "terminal").length;
   const before = asked();
   await queryLab.getByRole("button", { name: "Read the package", exact: true }).click();
   check(

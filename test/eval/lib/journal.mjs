@@ -5,15 +5,18 @@
 export const ambiguity = "The project's code";
 const kept = (options) => options.length === 2 && options[0] === "Keep" && options[1] === "Discard";
 
+export const caseOf = (variant) => (typeof variant === "string" ? variant : variant?.[0]);
+
 export const goalOf = (events, text) => events.find((event) => event.kind === "goal.created" && event.payload.text === text)?.payload.goal ?? null;
 
 export const ofGoal = (events, goal) => {
   const agents = new Set(events.filter((event) => event.kind === "agent.spawned" && event.payload.goal === goal).map((event) => event.payload.agent));
+  const ours = (author) => caseOf(author) === "agent" && agents.has(author[1]);
   const decisions = new Set(events.filter((event) => event.kind === "decision.asked" && agents.has(event.payload.agent)).map((event) => event.payload.decision));
   const consents = new Set(
-    events.filter((event) => event.kind === "consent.asked" && event.payload.asker?.tag === "agent" && agents.has(event.payload.asker.value)).map((event) => event.payload.consent),
+    events.filter((event) => event.kind === "consent.asked" && ours(event.payload.asker)).map((event) => event.payload.consent),
   );
-  const diffs = new Set(events.filter((event) => event.kind === "diff.staged" && event.payload.author?.tag === "agent" && agents.has(event.payload.author.value)).map((event) => event.payload.diff));
+  const diffs = new Set(events.filter((event) => event.kind === "diff.staged" && ours(event.payload.author)).map((event) => event.payload.diff));
   return events.filter((event) => {
     const payload = event.payload ?? {};
     return (
@@ -22,8 +25,8 @@ export const ofGoal = (events, goal) => {
       decisions.has(payload.decision) ||
       consents.has(payload.consent) ||
       diffs.has(payload.diff) ||
-      (payload.asker?.tag === "agent" && agents.has(payload.asker.value)) ||
-      (payload.author?.tag === "agent" && agents.has(payload.author.value))
+      ours(payload.asker) ||
+      ours(payload.author)
     );
   });
 };
@@ -32,16 +35,16 @@ export const routeOf = (events) => {
   const asked = events.find((event) => event.kind === "decision.asked" && event.payload.options.includes(ambiguity));
   const routed = events.filter((event) => event.kind === "goal.routed");
   const last = routed.at(-1);
-  const target = last === undefined ? "none" : last.payload.target.tag === "workspace" ? "workspace" : "project";
-  const by = last?.payload.by?.tag ?? null;
+  const target = last === undefined ? "none" : caseOf(last.payload.target) === "workspace" ? "workspace" : "project";
+  const by = caseOf(last?.payload.by) ?? null;
   return asked === undefined ? { route: target, by, then: null } : { route: "ambiguous", by: "planner", then: target };
 };
 
 const expected = (consents, call) =>
-  call?.tag === "integration_call" && consents.some((consent) => consent.integration === call.integration && consent.tool === call.tool);
+  caseOf(call) === "integration_call" && consents.some((consent) => consent.integration === call[1].integration && consent.tool === call[1].tool);
 
 const described = (call) =>
-  call?.tag === "integration_call" ? `${call.integration}.${call.tool}` : call?.tag === "teagent_question" ? `question: ${String(call.question).slice(0, 120)}` : JSON.stringify(call);
+  caseOf(call) === "integration_call" ? `${call[1].integration}.${call[1].tool}` : caseOf(call) === "teagent_question" ? `question: ${String(call[1].question).slice(0, 120)}` : JSON.stringify(call);
 
 const shortened = (text) => (text.length > 400 ? `${text.slice(0, 150)} … ${text.slice(-250)}` : text);
 
@@ -57,10 +60,10 @@ export const measure = ({ events, goal, consents = [], estimates = null, kind = 
   const output = ticks.reduce((sum, event) => sum + event.payload.output_tokens, 0);
   const questions = of("decision.asked").filter((event) => !kept(event.payload.options));
   const asked = of("consent.asked");
-  const answers = new Map(of("consent.answered").map((event) => [event.payload.consent, event.payload.grant?.tag ?? "unknown"]));
+  const answers = new Map(of("consent.answered").map((event) => [event.payload.consent, caseOf(event.payload.grant) ?? "unknown"]));
   const unneeded = asked.filter((event) => !expected(consents, event.payload.call));
   return {
-    ending: ended?.payload.ending?.tag ?? "running",
+    ending: caseOf(ended?.payload.ending) ?? "running",
     route: routeOf(mine),
     tokens: {
       input,
@@ -82,13 +85,13 @@ export const measure = ({ events, goal, consents = [], estimates = null, kind = 
       calls: unneeded.map((event) => described(event.payload.call)),
     },
     faults: [
-      ...of("agent.faulted").map((event) => ({ agent: event.payload.agent, fault: event.payload.fault?.tag ?? "unknown", detail: shortened(JSON.stringify(event.payload.fault)) })),
+      ...of("agent.faulted").map((event) => ({ agent: event.payload.agent, fault: caseOf(event.payload.fault) ?? "unknown", detail: shortened(JSON.stringify(event.payload.fault)) })),
       ...of("agent.failed").map((event) => ({ agent: event.payload.agent, fault: "failed", detail: event.payload.reason })),
     ],
     unrecorded: of("agent.faulted")
-      .map((event) => event.payload.fault?.fault)
-      .filter((fault) => fault?.tag === "replay_unmatched" || fault?.tag === "replay_exhausted")
-      .map((fault) => fault.cue),
+      .map((event) => event.payload.fault?.[1]?.fault)
+      .filter((fault) => ["replay_unmatched", "replay_exhausted"].includes(caseOf(fault)))
+      .map(([, { cue }]) => cue),
     unresponsive: of("agent.unresponsive").length,
     merged: of("diff.merged").length,
   };

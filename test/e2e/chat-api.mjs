@@ -264,7 +264,7 @@ try {
     .waitForFunction(() => /\+ let marker = 42/.test(document.querySelector(".ch-beside")?.innerText ?? ""), null, { timeout: 20000 })
     .then(() => true, () => false);
   check("Tiny Editor opens beside the chat with the file's change", shows && /src\/marker\.ml/.test(await beside.innerText()), await beside.innerText());
-  check("the widget was handed file.changed", events().some((event) => event.kind === "chat.handed" && event.payload.subject.tag === "file.changed" && event.payload.subject.path === "src/marker.ml"));
+  check("the widget was handed file.changed", events().some((event) => event.kind === "chat.handed" && event.payload.subject[0] === "file.changed" && event.payload.subject[1].path === "src/marker.ml"));
   await shot(page, "tiny-1440.png");
 
   await edit.locator(".ch-more").click();

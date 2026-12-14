@@ -133,7 +133,7 @@ const asked = async (words, name) => {
   const goal = await submitted(words);
   check(`“${words}” starts a goal`, !!goal, JSON.stringify(problems));
   const routed = logged("goal.routed").find((event) => event.payload.goal === goal)?.payload;
-  check(`“${words}” is routed by the hints to a widget in the person's layer`, routed?.target?.tag === "workspace" && routed?.target?.surface?.tag === "widget" && routed?.target?.place?.tag === "personal" && routed?.by?.tag === "hints", JSON.stringify(routed));
+  check(`“${words}” is routed by the hints to a widget in the person's layer`, routed?.target?.[0] === "workspace" && routed.target[1].surface === "widget" && routed.target[1].place === "personal" && routed.by === "hints", JSON.stringify(routed));
   const agents = await until(() => (agentsOf(goal).length > 0 ? agentsOf(goal) : null), 10000);
   check(`“${words}” takes one step: one agent, the maker`, agents?.length === 1, JSON.stringify(agents));
   const keep = await until(() => logged("decision.asked").find((event) => agents?.includes(event.payload.agent)), 90000);
@@ -164,8 +164,8 @@ const answered = await until(() => answers.get("summon-1"), 10000);
 const started = answered?.payload?.result?.started?.goal;
 check("“show widgets” in the widget chat starts nothing in that chat", answered?.kind === "tool.answered" && !!started && started !== todos, JSON.stringify(answered));
 const arranged = await until(() => logged("goal.arranged").find((event) => event.payload.goal === started), 10000);
-check("it summons the Widgets panel at once, as from the start prompt", arranged?.payload.ops?.[0]?.tag === "place" && arranged.payload.ops[0].view === "widgets", JSON.stringify(arranged?.payload));
-check("by the hints, with no model turn", logged("goal.routed").find((event) => event.payload.goal === started)?.payload?.target?.surface?.tag === "arrangement" && cues().length === cuesBefore, JSON.stringify(cues().slice(cuesBefore)));
+check("it summons the Widgets panel at once, as from the start prompt", arranged?.payload.ops?.[0]?.[0] === "place" && arranged.payload.ops[0][1].view === "widgets", JSON.stringify(arranged?.payload));
+check("by the hints, with no model turn", logged("goal.routed").find((event) => event.payload.goal === started)?.payload?.target?.[1]?.surface === "arrangement" && cues().length === cuesBefore, JSON.stringify(cues().slice(cuesBefore)));
 check("the chat's maker gets no new turn and no new agent", agentsOf(todos).length === 1 && !logged("goal.followed").some((event) => event.payload.goal === todos), JSON.stringify(agentsOf(todos)));
 check("one goal for the summon", logged("goal.created").length === goalsBefore + 1);
 

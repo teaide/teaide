@@ -95,9 +95,9 @@ await new Promise((later) => setTimeout(later, 1000));
 const stopAt = Date.now();
 send("goal.stop", { goal });
 const stopped = await until(() => logged("agent.stopped").find((event) => event.payload.agent === part), 5000);
-check("goal.stop stops the part's running agent, as the person's", stopped?.payload.cause?.tag === "person_stopped", JSON.stringify({ stopped, problems }));
+check("goal.stop stops the part's running agent, as the person's", stopped?.payload.cause === "person_stopped", JSON.stringify({ stopped, problems }));
 const ended = await until(() => logged("goal.ended").find((event) => event.payload.goal === goal), 5000);
-check("and the goal ends as stopped within 5 s", ended?.payload.ending?.tag === "stopped" && Date.now() - stopAt <= 5000, JSON.stringify(ended));
+check("and the goal ends as stopped within 5 s", ended?.payload.ending === "stopped" && Date.now() - stopAt <= 5000, JSON.stringify(ended));
 check("goal.stop is not refused", problems.length === 0, JSON.stringify(problems));
 
 send("input.submit", { text: "Add a JSON flag to the command line" });
@@ -107,7 +107,7 @@ check("a second goal's only part starts working", !!only);
 await new Promise((later) => setTimeout(later, 1000));
 send("agent.stop", { agent: only });
 const after = await until(() => logged("goal.ended").find((event) => event.payload.goal === second), 10000);
-check("stopping its only part ends the goal as stopped, not completed", after?.payload.ending?.tag === "stopped", JSON.stringify(after));
+check("stopping its only part ends the goal as stopped, not completed", after?.payload.ending === "stopped", JSON.stringify(after));
 
 socket.close();
 const failed = results.filter((result) => !result.ok);

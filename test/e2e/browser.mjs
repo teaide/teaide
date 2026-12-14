@@ -134,7 +134,7 @@ git("config", "user.email", "fixture@example.invalid");
 writeFileSync(join(repo, "README.md"), "blog\n");
 git("add", "README.md");
 git("commit", "-q", "-m", "Fixture");
-writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay, profiles: [{ tag: "replay_model", script: replay }, { tag: "codex_model", model: "gpt-6-luna", effort: "medium" }] }));
+writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay, profiles: [["replay_model", { script: replay }], ["codex_model", { model: "gpt-6-luna", effort: "medium" }]] }));
 mkdirSync(join(home, "launcher", ".teaide"), { recursive: true, mode: 0o700 });
 writeFileSync(join(home, "launcher", ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
 

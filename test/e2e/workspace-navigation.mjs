@@ -132,7 +132,7 @@ try {
   const general = join(env.TEAIDE_HOME, "launcher");
   const events = logged(general);
   assert.equal(events.filter(event => event.kind === "workspace.suggested").length, 1);
-  assert.ok(events.some(event => event.kind === "agent.acted" && event.payload.action.tag === "looked" && event.payload.action.found.includes(target)));
+  assert.ok(events.some(event => event.kind === "agent.acted" && event.payload.action[0] === "looked" && event.payload.action[1].found.includes(target)));
   assert.equal(events.some(event => event.kind === "widget.made"), false);
   assert.equal(logged(source).filter(event => event.kind === "goal.created").length, 0);
   console.log("New chat starts in General; once the registered project opens, the fresh chat moves into it with its lines and keeps its draft.");
