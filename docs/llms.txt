@@ -2252,9 +2252,9 @@ give : String -> Int -> String -> Maybe Int -> Task Problem Changed
 The project's shared browser, one Chrome the people and the agent of a chat watch and drive together, as the person running the widget: `Browse.look after` waits up to 10 s for a frame newer than `after` (a JPEG data URL, who drives, the others' pointers); `Browse.open url`, `Browse.input (Browse.Down x y)`, `Browse.go Browse.Back` drive it and take it from the agent, `Browse.handBack` gives it back; `Browse.hover x y Browse.Picking` shares the pointer and answers the outline under it; `Browse.pick (Browse.AtPoint x y)` answers the element's selector, HTML, styles, crop and source; `Browse.pin (Browse.Thread conversation) words parts Nothing` sends the last pick to a chat as a pin; `Browse.resolve n`, `Browse.logs`, `Browse.forget (Just origin)`; `Browse.listen GotPins` gives `browser.pinned`, `browser.pin_resolved` and `browser.driven`. It needs `"browse": "acts"` in app.json's rights.modules.
 
 ```elm
-module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Outline, Part(..), Pick, Pointer, Problem(..), Request, Site, Target(..), forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, resolve)
+module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Mark, Outline, Part(..), Pick, Pointer, Problem(..), Request, Site, Target(..), fit, forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, resolve)
 
-{-| A box on the page, in CSS pixels of its 960 × 600 viewport.
+{-| A box on the page, in its CSS pixels: a frame's width and height say how many there are.
 -}
 type alias Box =
     { x : Float, y : Float, width : Float, height : Float }
@@ -2269,6 +2269,11 @@ type alias Outline =
 type alias Pointer =
     { person : String, name : String, x : Float, y : Float, outline : Maybe Outline }
 
+{-| Where an open pin's element is on the page now.
+-}
+type alias Mark =
+    { pin : Int, box : Box }
+
 {-| Who drives the page.
 -}
 type Driver
@@ -2279,7 +2284,7 @@ type Driver
 {-| One frame of the page; `image` is `Nothing` when nothing newer came.
 -}
 type alias Frame =
-    { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Driver, pointers : List Pointer, console : Int, network : Int }
+    { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Driver, pointers : List Pointer, marks : List Mark, console : Int, network : Int }
 
 {-| What a person does on the page.
 -}
@@ -2378,6 +2383,8 @@ type Problem
     | Failed String
 
 look : Int -> Task Problem Frame
+
+fit : Int -> Int -> Task Problem ()
 
 open : String -> Task Problem ()
 

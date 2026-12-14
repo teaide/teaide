@@ -1,8 +1,9 @@
-module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Outline, Part(..), Pick, Pointer, Problem(..), Request, Site, Target(..), forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, resolve)
+module Browse exposing (Aim(..), At(..), Box, Chat(..), Crumb, Driver(..), Frame, Go(..), Happened, Input(..), Line, Logged, Mark, Outline, Part(..), Pick, Pointer, Problem(..), Request, Site, Target(..), fit, forget, go, handBack, hover, input, listen, logs, look, open, pick, pin, resolve)
 
 {-| The project's shared browser (board I), as the person running the widget, with that person's rights: one Chrome
-the people and the agent of a chat watch and drive together. `Browse.look after` waits up to 10 s for a frame newer
-than `after` (a JPEG data URL, with who drives, the others' pointers and the counts of console lines and requests);
+the people and the agent of a chat watch and drive together. `Browse.look after` waits up to 2 s for a frame newer
+than `after` (a JPEG data URL, with who drives, the others' pointers, where the open pins' elements are now and the
+counts of console lines and requests); `Browse.fit` lays the page out for a window of a size, for everyone;
 `Browse.open`, `Browse.input` and `Browse.go` drive the page and take it from the agent, `Browse.handBack` gives it
 back; `Browse.hover` shares the pointer and tells what is under it; `Browse.pick` picks an element or a region
 (selector, HTML, styles, crop, source); `Browse.pin` sends the last pick to a chat with words, `Browse.resolve`
@@ -23,7 +24,7 @@ import Json.Encode as Encode
 import Live
 
 
-{-| A box on the page, in CSS pixels of its 960 × 600 viewport.
+{-| A box on the page, in its CSS pixels: a frame's width and height say how many there are.
 -}
 type alias Box =
     { x : Float, y : Float, width : Float, height : Float }
@@ -41,6 +42,12 @@ type alias Pointer =
     { person : String, name : String, x : Float, y : Float, outline : Maybe Outline }
 
 
+{-| Where an open pin's element is on the page now.
+-}
+type alias Mark =
+    { pin : Int, box : Box }
+
+
 {-| Who drives the page.
 -}
 type Driver
@@ -52,7 +59,7 @@ type Driver
 {-| One frame of the page; `image` is `Nothing` when nothing newer came.
 -}
 type alias Frame =
-    { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Driver, pointers : List Pointer, console : Int, network : Int }
+    { seq : Int, image : Maybe String, width : Int, height : Int, url : String, title : String, driver : Driver, pointers : List Pointer, marks : List Mark, console : Int, network : Int }
 
 
 {-| What a person does on the page.
@@ -228,7 +235,7 @@ look after =
                 (maybeField "outline" outlineDecoder)
 
         frame =
-            Decode.map8 (\seq image width height url title driven pointers -> \console network -> { seq = seq, image = image, width = width, height = height, url = url, title = title, driver = driven, pointers = pointers, console = console, network = network })
+            Decode.map8 (\seq image width height url title driven pointers -> \marks console network -> { seq = seq, image = image, width = width, height = height, url = url, title = title, driver = driven, pointers = pointers, marks = marks, console = console, network = network })
                 (Decode.field "seq" Decode.int)
                 (maybeField "image" Decode.string)
                 (Decode.field "width" Decode.int)
@@ -237,9 +244,14 @@ look after =
                 (Decode.field "title" Decode.string)
                 (Decode.field "driver" driver)
                 (Decode.field "pointers" (Decode.list pointer))
-                |> Decode.andThen (\made -> Decode.map2 made (Decode.field "console" Decode.int) (Decode.field "network" Decode.int))
+                |> Decode.andThen (\made -> Decode.map3 made (Decode.field "marks" (Decode.list (Decode.map2 Mark (Decode.field "pin" Decode.int) (Decode.field "box" boxDecoder)))) (Decode.field "console" Decode.int) (Decode.field "network" Decode.int))
     in
     (Elm.Kernel.Agent.call "browse.look" (Encode.object [ ( "kind", Encode.string "browser.look" ), ( "payload", Encode.object [ ( "after", Encode.int after ) ] ) ]) |> Agent.mapErr problem) |> Agent.andThen (replied "browser.frame" frame)
+
+
+fit : Int -> Int -> Task Problem ()
+fit width height =
+    (Elm.Kernel.Agent.call "browse.fit" (Encode.object [ ( "kind", Encode.string "browser.fit" ), ( "payload", Encode.object [ ( "width", Encode.int width ), ( "height", Encode.int height ) ] ) ]) |> Agent.mapErr problem) |> Agent.map (\_ -> ())
 
 
 open : String -> Task Problem ()

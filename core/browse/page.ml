@@ -29,6 +29,8 @@ type found = {
 }
 
 type t = {
+  mutable viewport : Viewport.t;
+  mutable marks : Protocol.browser_mark list;  (** Where the open pins' elements were when the page last answered. *)
   profile : string;
   console_file : string;
   journal : Protocol.body -> unit;
@@ -54,12 +56,12 @@ type t = {
   mutable pins : (Protocol.page_pin * Protocol.pin_resolver option) list;
 }
 
-let width = 960
-let height = 600
 let failed tool report = Protocol.Tool_failed { integration = "browser"; tool; report }
 
 let create ~profile ~console ~journal ~past =
   {
+    viewport = Viewport.default;
+    marks = [];
     profile;
     console_file = console;
     journal;
@@ -111,6 +113,8 @@ let number key json = match member key json with `Int n -> float_of_int n | `Flo
 
 let send (run : running) name params = Lwt.map (Result.map_error Cdp.explained) (Cdp.send run.cdp (Tab run.tab) name params)
 
+let metrics (viewport : Viewport.t) = `Assoc [ ("width", `Int viewport.width); ("height", `Int viewport.height); ("deviceScaleFactor", `Int 1); ("mobile", `Bool false) ]
+
 let rec running t =
   let start t =
     let heard t ~session name params =
@@ -132,7 +136,7 @@ let rec running t =
              ( int_of_float (Float.round (number "deviceWidth" (member "metadata" params))),
                int_of_float (Float.round (number "deviceHeight" (member "metadata" params))) )
            with
-          | framed when framed = (width, height) ->
+          | framed when framed = (t.viewport.width, t.viewport.height) ->
               t.seq <- t.seq + 1;
               t.jpeg <- text "data" params;
               Lwt_condition.broadcast t.changed ()
@@ -216,8 +220,7 @@ let rec running t =
               ("Network.enable", `Assoc []);
               ("Log.enable", `Assoc []);
               ("Accessibility.enable", `Assoc []);
-              ( "Emulation.setDeviceMetricsOverride",
-                `Assoc [ ("width", `Int width); ("height", `Int height); ("deviceScaleFactor", `Int 1); ("mobile", `Bool false) ] );
+              ("Emulation.setDeviceMetricsOverride", metrics t.viewport);
             ]
         in
         Lwt.return_ok run in
@@ -280,7 +283,49 @@ let takes t ~(by : Protocol.steerer) said = function
   | `When_taken -> (
       match t.driver with Person_drives { by = held } when held.person = by.person -> () | Nobody_drives | Agent_drives _ | Person_drives _ -> drive t (Person_drives { by }) said)
 
+let filmed t run =
+  Lwt.map (Result.map ignore)
+    (send run "Page.startScreencast"
+       (`Assoc [ ("format", `String "jpeg"); ("quality", `Int 70); ("maxWidth", `Int t.viewport.width); ("maxHeight", `Int t.viewport.height); ("everyNthFrame", `Int 1) ]))
+
+let fit t ~width ~height =
+  let viewport = Viewport.of_window ~width ~height in
+  problem "fit"
+    (match (viewport = t.viewport, t.started) with
+    | true, _ -> Lwt.return_ok ()
+    | false, None ->
+        t.viewport <- viewport;
+        Lwt.return_ok ()
+    | false, Some _ -> (
+        let*! run = running t in
+        t.viewport <- viewport;
+        t.jpeg <- "";
+        let*! _ = send run "Emulation.setDeviceMetricsOverride" (metrics viewport) in
+        match t.cast with
+        | Still -> Lwt.return_ok ()
+        | Casting ->
+            let*! _ = send run "Page.stopScreencast" (`Assoc []) in
+            filmed t run))
+
 let look t ~(by : Protocol.steerer) ~after =
+  let marked run =
+    match List.filter_map (fun ((pin : Protocol.page_pin), resolved) -> match (resolved, pin.url = t.url) with None, true -> Some pin | _ -> None) t.pins with
+    | [] -> Lwt.return []
+    | pins ->
+        Lwt.map
+          (function
+            | Ok (`List boxes) when List.length boxes = List.length pins ->
+                List.filter_map Fun.id
+                  (List.map2
+                     (fun (pin : Protocol.page_pin) box ->
+                       match (pin.selector, box) with
+                       | "", _ -> Some { Protocol.pin = pin.pin; box = pin.box }
+                       | _, `Assoc _ -> Some { Protocol.pin = pin.pin; box = box_of box }
+                       | _, _ -> None)
+                     pins boxes)
+            | Ok _ | Error _ -> t.marks)
+          (probe run ("boxes(" ^ Yojson.Safe.to_string (`List (List.map (fun (pin : Protocol.page_pin) -> `String pin.selector) pins)) ^ ")"))
+  in
   let casting t run =
     t.looked <- Unix.gettimeofday ();
     match t.cast with
@@ -296,25 +341,26 @@ let look t ~(by : Protocol.steerer) ~after =
               Lwt.map ignore (send run "Page.stopScreencast" (`Assoc []))
         in
         Lwt.async watched;
-        Lwt.map (Result.map ignore)
-          (send run "Page.startScreencast"
-             (`Assoc [ ("format", `String "jpeg"); ("quality", `Int 70); ("maxWidth", `Int width); ("maxHeight", `Int height); ("everyNthFrame", `Int 1) ])) in
+        filmed t run in
   problem "look"
     (let*! run = running t in
      let*! () = casting t run in
      let* () = match t.seq > after with true -> Lwt.return_unit | false -> Lwt.pick [ Lwt_condition.wait t.changed; Lwt_unix.sleep 2. ] in
+     let* marks = Lwt.pick [ marked run; Lwt.map (fun () -> t.marks) (Lwt_unix.sleep 0.3) ] in
+     t.marks <- marks;
      let now = Unix.gettimeofday () in
      Lwt.return_ok
        (Protocol.Browser_frame
           {
             seq = t.seq;
             image = (match t.seq > after && t.jpeg <> "" with true -> Some ("data:image/jpeg;base64," ^ t.jpeg) | false -> None);
-            width;
-            height;
+            width = t.viewport.width;
+            height = t.viewport.height;
             url = t.url;
             title = t.title;
             driver = t.driver;
             pointers = List.filter_map (fun ((pointer : Protocol.browser_pointer), at) -> if pointer.person <> by.person && now -. at < 30. then Some pointer else None) t.pointers;
+            marks;
             console = List.length t.console;
             network = List.length t.network;
           }))
@@ -439,7 +485,7 @@ let pick t ~(by : Protocol.steerer) (at : Protocol.browser_at) =
   let crop run (box : Protocol.browser_box) =
     let*! scroll = evaluate run "({x: scrollX, y: scrollY})" in
     let left = Float.max 0. (box.x -. 8.) and top = Float.max 0. (box.y -. 8.) in
-    let right = Float.min (float_of_int width) (box.x +. box.width +. 8.) and bottom = Float.min (float_of_int height) (box.y +. box.height +. 8.) in
+    let right = Float.min (float_of_int t.viewport.width) (box.x +. box.width +. 8.) and bottom = Float.min (float_of_int t.viewport.height) (box.y +. box.height +. 8.) in
     let*! shot =
       send run "Page.captureScreenshot"
         (`Assoc

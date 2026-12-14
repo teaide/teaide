@@ -320,6 +320,7 @@ let protocol =
           name = "browser_pointer";
           fields = [ field "person" String; field "name" String; field "x" Float; field "y" Float; field "outline" (Option (Record "browser_outline")) ];
         };
+        { name = "browser_mark"; fields = [ field "pin" Int; field "box" (Record "browser_box") ] };
         { name = "browser_crumb"; fields = [ field "node" Int; field "label" String ] };
         {
           name = "page_pick";
@@ -2278,6 +2279,7 @@ let protocol =
           fields = [ field "conversation" (Id "conversation"); field "task" Int; field "agent" String; field "lease" (Option Int) ];
         };
         { kind = "browser.look"; about = "Wait for the next frame of the project's shared browser after this sequence number."; fields = [ field "after" Int ] };
+        { kind = "browser.fit"; about = "Lay the shared browser's page out for a window of this size; everyone else sees it scaled into theirs."; fields = [ field "width" Int; field "height" Int ] };
         { kind = "browser.open"; about = "Open an address in the project's shared browser."; fields = [ field "url" String ] };
         { kind = "browser.input"; about = "Press, move, scroll or type on the shared browser's page, taking it from the agent."; fields = [ field "input" (Variant "browser_input") ] };
         { kind = "browser.go"; about = "Go back, forward or reload in the shared browser."; fields = [ field "go" (Variant "browser_go") ] };
@@ -2405,6 +2407,7 @@ let protocol =
               field "title" String;
               field "driver" (Variant "browser_driver");
               field "pointers" (List (Record "browser_pointer"));
+              field "marks" (List (Record "browser_mark"));
               field "console" Int;
               field "network" Int;
             ];

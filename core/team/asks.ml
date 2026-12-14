@@ -114,7 +114,7 @@ let command held (command : Protocol.command) =
   | Editor_focused { path } -> Option.fold ~none:(Ok command) ~some:(fun path -> Result.map (fun _ -> command) (file held path)) path
   | Chat_say { session = Some session; _ } | Browser_pin { session; _ } -> ours session
   | Browser_resolve { pin } -> within (Pin pin)
-  | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back -> Ok command
+  | Browser_look _ | Browser_hover _ | Browser_pick _ | Browser_logs | Browser_fit _ | Browser_open _ | Browser_input _ | Browser_go _ | Browser_hand_back -> Ok command
   | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
   | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_offers { conversation } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ }
   | Room_owner_answer { conversation; _ }

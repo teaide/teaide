@@ -1,15 +1,29 @@
-module Ui.Browser exposing (App, Box, Chip, Composer, Crumb, Current(..), Driver(..), Form(..), Glass, Hand(..), Level(..), Line(..), Live, Loupe, Mark, Mono(..), Overlay(..), Panel(..), PinCard, PinRow, PinState(..), Pointing(..), Request, Site, Step, StepState(..), Tab, app, live, pinCard, pinLine)
+module Ui.Browser exposing (App, Box, Chip, Composer, Crumb, Current(..), Driver(..), Form(..), Glass, Hand(..), Level(..), Line(..), Live, Loupe, Mark, Mono(..), Overlay(..), Panel(..), PinCard, PinRow, PinState(..), Pointing(..), Request, Site, Step, StepState(..), Tab, app, live, pinCard, pinLine, room, stage)
 
 {-| The shared browser of board I (desktop) and I phone: the browser app (its bar, the live page as the screencast draws it with everyone's outlines, pointers and numbered pins over it, the composer pinned to what was picked, the Pins list and the tabs of steps, console, network and sites), the live panel a chat shows while an agent works in the browser, a pin's card in the chat and the line under it. Styled by the OS layer's sheet, `home.css`.
 -}
 
 import Html exposing (Html)
-import Html.Attributes exposing (attribute, class, property)
+import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Json.Decode
 import Json.Encode
 import Ui.Chat
 import Ui.Os
+
+
+{-| The id of the place the desktop's page is drawn in, for measuring it.
+-}
+stage : String
+stage =
+    "br-stage"
+
+
+{-| The size a page may take in a stage measured so.
+-}
+room : { a | width : Float, height : Float } -> { width : Int, height : Int }
+room measured =
+    { width = round measured.width - 32, height = round measured.height - 48 }
 
 
 {-| How the app is laid out: the desktop's page beside its aside, or the phone's page over its sheet.
@@ -739,7 +753,7 @@ app shown =
                 [ class "br-page"
                 , attribute "data-page" form
                 , attribute "data-hand" hand
-                , attribute "style" ("aspect-ratio: " ++ String.fromInt shown.width ++ " / " ++ String.fromInt shown.height)
+                , attribute "style" ("aspect-ratio: " ++ String.fromInt shown.width ++ " / " ++ String.fromInt shown.height ++ "; --br-ratio: " ++ String.fromFloat (toFloat shown.width / toFloat (max 1 shown.height)))
                 ]
                 (Maybe.withDefault (Html.p [ class "br-blank" ] [ Html.text "No page yet. Type an address above, or ask an agent to open one." ])
                     (Maybe.map (\image -> Html.img [ class "br-shot", attribute "src" image, attribute "alt" ("The page at " ++ shown.address), attribute "draggable" "false" ] []) shown.frame)
@@ -755,10 +769,10 @@ app shown =
                        )
                 )
 
-        stage =
+        drawn =
             case shown.form of
                 Wide ->
-                    Html.div [ class "br-stage" ] (hint ++ [ page, Html.span [ class "br-fps" ] [ Html.text shown.screencast ] ])
+                    Html.div [ class "br-stage", id stage ] (hint ++ [ page, Html.span [ class "br-fps" ] [ Html.text shown.screencast ] ])
 
                 Narrow ->
                     page
@@ -799,7 +813,7 @@ app shown =
     case shown.form of
         Wide ->
             Html.section [ class "br-app", attribute "data-form" form, attribute "aria-label" "Browser" ]
-                [ Html.div [ class "br-main" ] [ bar, stage ]
+                [ Html.div [ class "br-main" ] [ bar, drawn ]
                 , Html.aside [ class "br-aside", attribute "aria-label" "What happens in the browser" ]
                     (pinsList ++ [ tabs, Html.div [ class "br-panel", attribute "role" "tabpanel" ] (panelOf shown.form shown.panel) ])
                 ]
@@ -815,7 +829,7 @@ app shown =
                  ]
                     ++ hint
                     ++ chip
-                    ++ [ stage
+                    ++ [ drawn
                        , Html.div
                             [ class "br-sheet"
                             , attribute "data-under"
