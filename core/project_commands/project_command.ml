@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 (** What one argument of a command is: one of some words, any one word, or the program's stdin. *)
 type parameter =
   | Choice of string list
@@ -20,6 +22,21 @@ type t = {
 
 type call = { command : t; values : (string * string) list; input : string option; arguments : Yojson.Safe.t }
 type stamp = Unhosted | Hosted of float option
+type timeout = { seconds : int } [@@deriving to_json, jsonschema]
+
+(** What a command that changes the project left for the person's review. *)
+type staged = { diff : string; files : string list } [@@deriving to_json, jsonschema]
+
+type answer = {
+  stdout : string;
+  stderr : string;
+  exit_code : int; [@key "exitCode"]
+  duration_ms : int; [@key "durationMs"]
+  timed_out : timeout option; [@key "timedOut"]
+  staged : staged option; [@option] [@drop_default]
+  dropped : string list option; [@option] [@drop_default]
+}
+[@@deriving to_json, jsonschema]
 
 let file ~project = List.fold_left Filename.concat project [ ".teaide"; "commands.json" ]
 
@@ -124,7 +141,7 @@ let declared ~project =
       | _ -> Error ".teaide/commands.json is not an object")
 
 let name t = t.name
-let seconds t = t.seconds
+let seconds (t : t) = t.seconds
 let reach t = t.reach
 let command call = call.command
 
@@ -148,18 +165,7 @@ let tool t : Integration.Client.tool =
           ("properties", `Assoc (List.map (fun (key, kind) -> (key, described kind)) t.parameters));
           ("required", `List (List.map (fun (key, _) -> `String key) t.parameters));
         ];
-    answer =
-      Some
-        (Fields
-           [
-             { key = "stdout"; need = Required; shape = Text };
-             { key = "stderr"; need = Required; shape = Text };
-             { key = "exitCode"; need = Required; shape = Whole };
-             { key = "durationMs"; need = Required; shape = Whole };
-             { key = "timedOut"; need = Required; shape = Nullable (Fields [ { key = "seconds"; need = Required; shape = Whole } ]) };
-             { key = "staged"; need = Optional; shape = Fields [ { key = "diff"; need = Required; shape = Text }; { key = "files"; need = Required; shape = Many Text } ] };
-             { key = "dropped"; need = Optional; shape = Many Text };
-           ]);
+    answer = Some (Integration.Schema.of_json (Derived.declared answer_jsonschema));
   }
 
 let called t arguments =
@@ -243,13 +249,15 @@ let answered call ~output ~(ending : Contained.ending) ~duration_ms =
       ~some:(fun at -> (String.sub output 0 at, String.sub output (at + String.length marker) (String.length output - at - String.length marker)))
       (last 0 None)
   in
-  [
-    ("stdout", `String stdout);
-    ("stderr", `String stderr);
-    ("exitCode", `Int (match ending with Exited code -> code | Stopped _ -> 124));
-    ("durationMs", `Int duration_ms);
-    ("timedOut", match ending with Stopped seconds -> `Assoc [ ("seconds", `Int seconds) ] | Exited _ -> `Null);
-  ]
+  {
+    stdout;
+    stderr;
+    exit_code = (match ending with Exited code -> code | Stopped _ -> 124);
+    duration_ms;
+    timed_out = (match ending with Stopped seconds -> Some { seconds } | Exited _ -> None);
+    staged = None;
+    dropped = None;
+  }
 
 let hosted hub ~project stamp =
   let now = match Unix.stat (file ~project) with { st_mtime; _ } -> Some st_mtime | exception Unix.Unix_error _ -> None in
@@ -274,7 +282,7 @@ let hosted hub ~project stamp =
                         (`Assoc [ ("code", `String "changes"); ("detail", `String (t.name ^ " changes the project: it runs from a widget or an agent, whose changes go to review")) ])
                   | Ok call, Call_reads ->
                       Lwt.map
-                        (fun (ran : Contained.t) -> Ok (`Assoc (answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms)))
+                        (fun (ran : Contained.t) -> Ok (answer_to_json (answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms) :> Yojson.Safe.t))
                         (Contained.run ~project ~seconds:t.seconds (script call)));
             }
           in

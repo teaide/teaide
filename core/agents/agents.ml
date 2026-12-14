@@ -1208,11 +1208,12 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                   Handler.Performed
                                     ( Ok
                                         (Value.V_json
-                                           (`Assoc
+                                           (Project_command.answer_to_json
                                               (Project_command.answered call
                                                  ~output:(Option.fold ~none:"" ~some:(function Value.V_string out -> out | _ -> "") (List.assoc_opt "out" fields))
                                                  ~ending:(Exited number)
-                                                 ~duration_ms:(Float.to_int ((Unix.gettimeofday () -. started) *. 1000.))))),
+                                                 ~duration_ms:(Float.to_int ((Unix.gettimeofday () -. started) *. 1000.)))
+                                             :> Yojson.Safe.t)),
                                       match Project_command.reach declared with Call_reads -> state | Call_changes -> after )
                               | performed -> performed)
                             (inner.perform (Shell (Project_command.script call)) sources state)))

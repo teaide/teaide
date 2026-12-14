@@ -1,4 +1,6 @@
 (library
  (name project_command)
  (public_name teaide.project_command)
- (libraries protocol integration contained yojson lwt unix digestif.c))
+ (libraries protocol derived integration jsonkit contained yojson lwt unix digestif.c)
+ (preprocess
+  (pps jsonkit.ppx)))

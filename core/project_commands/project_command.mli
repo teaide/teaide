@@ -28,9 +28,24 @@ val consent : call -> Protocol.consent_call
     shell's own [printf], stderr kept apart behind a marker. *)
 val script : call -> string
 
-(** The answer to the call from what the contained run printed: [stdout], [stderr], [exitCode], [durationMs],
-    [timedOut]. *)
-val answered : call -> output:string -> ending:Contained.ending -> duration_ms:int -> (string * Yojson.Safe.t) list
+type timeout = { seconds : int }
+type staged = { diff : string; files : string list }
+
+(** What a command answers: what it printed, how it ended and, where it wrote files, what became of them. *)
+type answer = {
+  stdout : string;
+  stderr : string;
+  exit_code : int;
+  duration_ms : int;
+  timed_out : timeout option;
+  staged : staged option;  (** The diff that waits for the person's review. *)
+  dropped : string list option;  (** The files a command that only reads wrote in its sealed copy. *)
+}
+
+val answer_to_json : answer -> Yojson.Basic.t
+
+(** The answer to the call from what the contained run printed, with nothing of the files it wrote. *)
+val answered : call -> output:string -> ending:Contained.ending -> duration_ms:int -> answer
 
 (** When the declarations were last hosted as the [Commands] integration. *)
 type stamp = Unhosted | Hosted of float option

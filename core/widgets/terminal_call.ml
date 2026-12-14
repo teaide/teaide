@@ -83,7 +83,9 @@ let run log ~session ~widget ~project reach order =
                 | false -> `Null );
             ]
         | Transcript -> [ ("exitCode", `Int code); ("transcript", `String (ran.output ^ note)); ("durationMs", `Int ran.duration_ms); ("timedOut", timed) ]
-        | Typed call -> Project_command.answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms
+        | Typed call ->
+            Yojson.Safe.Util.to_assoc
+              (Project_command.answer_to_json (Project_command.answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms) :> Yojson.Safe.t)
       in
       Ok (Value.V_json (`Assoc (told @ fate))))
     (Contained.run ~project ~seconds:order.seconds order.command)
