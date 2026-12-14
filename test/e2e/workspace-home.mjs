@@ -655,8 +655,8 @@ for (const [width, height] of [
     };
   }, card);
   check(
-    `${width}: one consent, one place: a widget's shell call waits only in the ${phone ? "pill" : "system banner"}, the command's first line only, with the review's grants (Allow once · Deny · Review: raw shell is never Always), and the app draws no second copy beside the control`,
-    asked && JSON.stringify(held.answers) === JSON.stringify(["Allow once", "Deny", "Review"]) && held.copies === 0 && !held.said,
+    `${width}: one consent, one place: a widget's shell call waits only in the ${phone ? "pill" : "system banner"}, the command's first line only, with the review's grants (Allow once · Always allow this command · Deny · Review: a script binds to its exact text), and the app draws no second copy beside the control`,
+    asked && JSON.stringify(held.answers) === JSON.stringify(["Allow once", "Always allow this command", "Deny", "Review"]) && held.copies === 0 && !held.said,
     JSON.stringify(held),
   );
   await tab.locator(`${card} [data-answer="Review"]`).click();
@@ -683,7 +683,7 @@ for (const [width, height] of [
     };
   });
   check(
-    `${width}: Review opens the system sheet, not a Carbon modal: ${phone ? "a bottom sheet with a grab handle" : "560 wide, centred"}, rounded 18, #262626 on a dimmed screen, "QueryLab wants to run a shell command", the command folded to its first line, one caution line, Deny (secondary) and Allow once (primary)`,
+    `${width}: Review opens the system sheet, not a Carbon modal: ${phone ? "a bottom sheet with a grab handle" : "560 wide, centred"}, rounded 18, #262626 on a dimmed screen, "QueryLab wants to run a shell command", the command folded to its first line, one caution line, Always allow this command (ghost), Deny (secondary) and Allow once (primary)`,
     opened &&
       sheet !== null &&
       !sheet.modal &&
@@ -691,7 +691,7 @@ for (const [width, height] of [
       sheet.background === "rgb(38, 38, 38)" &&
       sheet.scrim === "rgba(0, 0, 0, 0.6)" &&
       sheet.heading === "QueryLab wants to run a shell command" &&
-      sheet.presses.join(",") === "Deny:hs-secondary,Allow once:hs-primary" &&
+      sheet.presses.join(",") === "Always allow this command:hs-ghost,Deny:hs-secondary,Allow once:hs-primary" &&
       sheet.command === 44 &&
       /^It /.test(sheet.caution) &&
       (phone ? sheet.width === width && sheet.bottom === 0 && sheet.handle === "block" : sheet.width === 560 && sheet.centre === width / 2 && sheet.handle === "none"),
@@ -716,6 +716,87 @@ for (const [width, height] of [
     check(`${width}: Escape closes the sheet`, await tab.waitForFunction(() => !document.querySelector(".hs-sheet"), null, { timeout: 5000 }).then(() => true, () => false));
     check("QueryLab explains why the preview cannot run the generator", await queryLab.getByText("The preview does not include the sqlgg executable.").waitFor({ timeout: 30000 }).then(() => true, () => false));
   }
+  await view.close();
+}
+
+// D112 amended: Always on every shell card. A read-only command offers "Always allow cat" (per program, in this
+// project); pressing it runs, a later cat of another file runs with no card, and rm still asks, offering only
+// "Always allow this command". The phone shows the same card in the pill.
+for (const [width, height] of [
+  [390, 844],
+  [1440, 900],
+]) {
+  const phone = width < 768;
+  const view = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone, deviceScaleFactor: 2, colorScheme: "dark" });
+  const tab = await view.newPage();
+  tab.on("pageerror", (e) => errors.push(`always ${width}: ${e}`));
+  await tab.goto(`${url}&workspace=home`);
+  await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
+  await tab.locator(".hs-dot").nth(1).click();
+  await tab.waitForTimeout(700);
+  await tab.locator('.hs-cell [data-widget$="QueryLab"]').click();
+  await tab.waitForFunction(() => !!document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"] cds-select'), null, { timeout: 30000 }).catch(() => {});
+  await tab.waitForTimeout(600);
+  const card = phone ? '.hs-island-held[data-held^="consent:"]' : '.hs-app > .hs-banner[data-held^="consent:"]';
+  if (phone) await tab.locator(".hs-island-line").click();
+  for (let left = 0; left < 12 && (await tab.locator(`${card} .hs-aside`).count()) > 0; left += 1) {
+    await tab.locator(`${card} .hs-aside`).first().click();
+    await tab.waitForTimeout(250);
+  }
+  if (phone && (await tab.locator(".hs-island-open").count()) > 0) await tab.locator(".hs-island-line").click();
+  await tab.waitForTimeout(300);
+  const queryLab = tab.locator('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
+  const asking = async (pattern) => {
+    if (phone) {
+      await tab.waitForFunction(() => /needs you/.test(document.querySelector(".hs-island")?.innerText ?? ""), null, { timeout: 30000 }).catch(() => {});
+      await tab.locator(".hs-island-line").click();
+    }
+    const shown = await tab
+      .waitForFunction(([card, pattern]) => new RegExp(pattern).test(document.querySelector(`${card} .hs-held-text`)?.textContent ?? ""), [card, pattern], { timeout: 30000 })
+      .then(() => true, () => false);
+    const answers = await tab.evaluate((card) => [...(document.querySelector(card)?.querySelectorAll("[data-answer]") ?? [])].map((button) => button.dataset.answer), card);
+    return { shown, answers };
+  };
+  await queryLab.getByRole("button", { name: "Read the readme", exact: true }).click();
+  const cat = await asking("QueryLab wants to run a shell command: cat README\\.md$");
+  check(
+    `${width}: a read-only shell command offers Always allow cat, after Allow once and before Deny and Review`,
+    cat.shown && JSON.stringify(cat.answers) === JSON.stringify(["Allow once", "Always allow cat", "Deny", "Review"]),
+    JSON.stringify(cat),
+  );
+  if (shots) await tab.screenshot({ path: join(shots, `always-cat-${width}.png`) });
+  if (phone) {
+    await tab.locator(`${card} [data-answer="Deny"]`).click();
+    await view.close();
+    continue;
+  }
+  await tab.locator(`${card} [data-answer="Always allow cat"]`).click();
+  check(
+    "pressing Always allow cat runs it",
+    await queryLab.getByText("Read 1 files").waitFor({ timeout: 30000 }).then(() => true, () => false),
+  );
+  const asked = () =>
+    readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((event) => event.kind === "consent.asked" && event.payload.call?.integration === "terminal").length;
+  const before = asked();
+  await queryLab.getByRole("button", { name: "Read the package", exact: true }).click();
+  check(
+    "a second cat, of another file, runs without a card",
+    (await queryLab.getByText("Read 2 files").waitFor({ timeout: 30000 }).then(() => true, () => false)) && asked() === before && (await tab.locator(card).count()) === 0,
+    String(asked() - before),
+  );
+  await queryLab.getByRole("button", { name: "Remove the output", exact: true }).click();
+  const rm = await asking("QueryLab wants to run a shell command: rm -f query\\.out$");
+  check(
+    "rm still asks, and its Always binds only to that exact command",
+    rm.shown && JSON.stringify(rm.answers) === JSON.stringify(["Allow once", "Always allow this command", "Deny", "Review"]),
+    JSON.stringify(rm),
+  );
+  if (shots) await tab.screenshot({ path: join(shots, `always-rm-${width}.png`) });
+  await tab.locator(`${card} [data-answer="Deny"]`).click();
   await view.close();
 }
 

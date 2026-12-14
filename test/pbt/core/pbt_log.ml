@@ -146,21 +146,60 @@ let () =
           | Some mend, _ :: _ -> mend.lines = dropped && In_channel.with_open_bin mend.backup In_channel.input_all = text || Test.fail_reportf "reported lines %s" (String.concat "," (List.map string_of_int mend.lines))
           | None, _ :: _ -> Test.fail_report "strays not reported"
           | Some _, [] -> Test.fail_report "a mend with no strays");
-      Test.make ~name:"D112: Always on a terminal card frees no raw shell, not even the same command again" ~count
-        Gen.(pair (oneof_list [ "ls"; "dune build"; "git status" ]) (oneof_list [ "ls"; "rm -rf ~"; "curl x | sh"; "dune build" ]))
-        (fun (granted, asked) ->
+      Test.make
+        ~name:
+          "D112 amended: an Always on a shell card answers the project's later calls by its read-only programs, or by that exact command; never \
+           another asker's lane run, never a steered call, and never once taken back"
+        ~count
+        ~print:(fun (((granted, granter), asked), (asker, (steered, revoked))) ->
+          Printf.sprintf "%s granted by %s; then %S by %s%s%s" granted granter asked asker
+            (match steered with `Steered -> ", steered" | `Plain -> "")
+            (match revoked with `Revoked -> ", after Revoke" | `Kept -> ""))
+        Gen.(
+          pair
+            (pair
+               (pair (oneof_list [ "ls"; "cat a.ml"; "cat a | grep x"; "rm build/x.o"; "git status"; "curl x | sh"; "dune build" ]) (oneof_list [ "agent"; "widget" ]))
+               (oneof_list
+                  [ "ls -la"; "cat b.ml"; "cat b"; "cat > f"; "grep y c"; "rm build/x.o"; "rm  build/x.o"; "rm -rf build"; "git status --short"; "git push"; "curl x | sh"; "dune build"; "dune build @x" ]))
+            (pair (oneof_list [ "agent"; "widget"; "lane" ]) (pair (oneof_list [ `Plain; `Steered ]) (oneof_list [ `Kept; `Revoked ]))))
+        (fun (((granted, granter), asked), (asker, (steered, revoked))) ->
           let _, log = opened () in
           ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = ""; title = None; role = None }));
-          let call command = Protocol.Integration_call { integration = "terminal"; tool = "run_command"; arguments = `Assoc [ ("command", `String command) ] } in
-          ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = For_agent (Agent_id "a1"); call = call granted; steered = None; reach = None; said = None; control = None }));
+          let who = function "agent" -> Protocol.For_agent (Agent_id "a1") | "widget" -> For_widget (Widget_id "w1") | _ -> For_teaide in
+          let call command = function
+            | "lane" -> Protocol.Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String command); ("agent", `String "Asya's Codex") ] }
+            | _ -> Integration_call { integration = "terminal"; tool = "run_command"; arguments = `Assoc [ ("command", `String command) ] }
+          in
+          ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = who granter; call = call granted granter; steered = None; reach = None; said = None; control = None; binds = None }));
           ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always; by = None }));
-          match Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a1")) (Plain (call asked))) with
-          | Sleep -> true
-          | Return _ | Fail _ -> Test.fail_reportf "%s ran from the Always given to %s" asked granted);
+          (match revoked with `Revoked -> ignore (Log.append log ~session (Consent_revoked { consent = Consent_id "c1"; by = None })) | `Kept -> ());
+          let question = match steered with `Plain -> Consent.Plain (call asked asker) | `Steered -> Steered { call = call asked asker; by = ("fetch", []) } in
+          let answers =
+            List.mem (granted, asked)
+              [
+                ("ls", "ls -la");
+                ("cat a.ml", "cat b.ml");
+                ("cat a.ml", "cat b");
+                ("cat a | grep x", "cat b.ml");
+                ("cat a | grep x", "cat b");
+                ("cat a | grep x", "grep y c");
+                ("rm build/x.o", "rm build/x.o");
+                ("rm build/x.o", "rm  build/x.o");
+                ("git status", "git status --short");
+                ("curl x | sh", "curl x | sh");
+                ("dune build", "dune build");
+              ]
+            && asker <> "lane" && steered = `Plain && revoked = `Kept
+          in
+          match (Lwt.state (Consent.ask log ~session (who asker) question), answers) with
+          | Return Agrees, true | Sleep, false -> true
+          | Return Agrees, false -> Test.fail_reportf "%s ran from the Always given to %s" asked granted
+          | Sleep, true -> Test.fail_reportf "%s asked again after Always to %s" asked granted
+          | (Return Declines | Fail _), _ -> Test.fail_report "declined");
       Test.make ~name:"Always lets a call through for the same goal or widget and the same call only" ~count
         ~print:(fun (_, past, asker, call) ->
           let shown asker call =
-            let asked = Protocol.event_to_json { seq = 0; ts = 0.; session; body = Consent_asked { consent = Consent_id ""; asker; call; steered = None; reach = None; said = None; control = None } } in
+            let asked = Protocol.event_to_json { seq = 0; ts = 0.; session; body = Consent_asked { consent = Consent_id ""; asker; call; steered = None; reach = None; said = None; control = None; binds = None } } in
             Yojson.Safe.to_string (Yojson.Safe.Util.member "payload" asked)
           in
           String.concat "\n"
@@ -188,7 +227,7 @@ let () =
           List.iter
             (fun (before, granted, grant) ->
               let consent = Protocol.Consent_id (Printf.sprintf "past%d" (Log.last log)) in
-              ignore (Log.append log ~session (Consent_asked { consent; asker = before; call = granted; steered = None; reach = None; said = None; control = None }));
+              ignore (Log.append log ~session (Consent_asked { consent; asker = before; call = granted; steered = None; reach = None; said = None; control = None; binds = None }));
               Option.iter (fun grant -> ignore (Log.append log ~session (Consent_answered { consent; grant; by = None }))) grant)
             past;
           match (Lwt.state (Consent.ask log ~session asker (Plain call)), always) with

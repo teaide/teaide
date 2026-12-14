@@ -1,0 +1,3 @@
+(library
+ (name shell_grant)
+ (public_name teaide.shell_grant))

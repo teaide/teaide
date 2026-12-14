@@ -43,6 +43,7 @@ let live_bodies : Protocol.body list =
         reach = None;
         said = None;
         control = None;
+        binds = None;
       };
     Consent_answered { consent = Consent_id "c9"; grant = Always; by = None };
     Diff_merged { diff = Diff_id "d4"; goal; commit = "a2e7454" };

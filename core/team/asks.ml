@@ -107,7 +107,7 @@ let command held (command : Protocol.command) =
   | Goal_stop { goal } | Goal_continue { goal; _ } -> within (Goal goal)
   | Question_stop { question } -> within (Question question)
   | Agent_stop { agent } | Agent_retry { agent } -> within (Agent agent)
-  | Consent_answer { consent; _ } -> within (Consent consent)
+  | Consent_answer { consent; _ } | Consent_revoke { consent } -> within (Consent consent)
   | Comment_reply { thread; _ } | Thread_resolve { thread } -> within (Thread thread)
   | Comment_on_file { room; _ } -> Result.map (fun _ -> command) (room_file held room)
   | File_open { path } -> Result.map (fun _ -> command) (file held path)

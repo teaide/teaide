@@ -271,6 +271,7 @@ let fold events =
         { folded with waiting = folded.waiting @ [ { key; agent; title; kind = `Consent } ] }
     | Consent_asked { asker = For_widget _ | For_review _ | For_teaide; _ } -> folded
     | Consent_answered { consent = Consent_id key; _ } -> settled key
+    | Consent_revoked _ -> folded
     | Merge_conflicted { diff = Diff_id key; files; _ } ->
         let agent = Option.value ~default:"" (List.assoc_opt key folded.authors) in
         {

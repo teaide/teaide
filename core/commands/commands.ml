@@ -326,6 +326,17 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       | Some grant, Open () -> append (Consent_answered { consent; grant; by = Some by })
       | Some _, Closed Settled -> problem (Consent_settled { consent })
       | Some _, Closed Missing -> problem (Consent_not_found { consent }))
+  | Consent_revoke { consent } -> (
+      match
+        pending
+          (function Protocol.Consent_answered { consent = answered; grant = Always; _ } when answered = consent -> Some () | _ -> None)
+          (function
+            | Protocol.Consent_revoked revoked when revoked.consent = consent -> `Settles
+            | _ -> `Other)
+      with
+      | Open () -> append (Consent_revoked { consent; by = Some by })
+      | Closed Settled -> problem (Consent_settled { consent })
+      | Closed Missing -> problem (Consent_not_found { consent }))
   | Merge_resolve { diff; side } -> (
       match
         ( List.assoc_opt side [ ("theirs", Protocol.Theirs); ("ours", Protocol.Ours) ],

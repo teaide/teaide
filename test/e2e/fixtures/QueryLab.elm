@@ -9,7 +9,7 @@ import Widget
 
 
 type alias Model =
-    { generator : String, dialect : String, sql : String, status : Preview }
+    { generator : String, dialect : String, sql : String, status : Preview, reads : Int }
 
 
 type Preview
@@ -26,11 +26,14 @@ type Msg
     | Sampled
     | RunNow
     | Ran (Feed Terminal.RunCommand)
+    | ReadFile String
+    | Read (Feed Terminal.RunCommand)
+    | RemoveOutput
 
 
 main =
     Live.program
-        { init = ( { generator = "caml", dialect = "mysql", sql = "", status = Ready }, Cmd.none )
+        { init = ( { generator = "caml", dialect = "mysql", sql = "", status = Ready, reads = 0 }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Sub.none
@@ -65,10 +68,27 @@ update msg model =
         Ran _ ->
             ( { model | status = GeneratorUnavailable }, Cmd.none )
 
+        ReadFile path ->
+            ( model, Terminal.runCommandOnce (Encode.object [ ( "command", Encode.string ("cat " ++ path) ) ]) Read )
+
+        Read (Feed.Ready _) ->
+            ( { model | reads = model.reads + 1 }, Cmd.none )
+
+        Read _ ->
+            ( model, Cmd.none )
+
+        RemoveOutput ->
+            ( model, Terminal.runCommandOnce (Encode.object [ ( "command", Encode.string "rm -f query.out" ) ]) Read )
+
 
 view model =
     Widget.column
-        [ Widget.paneBar [ Widget.iconButton Widget.PlayIcon "Run generator" (Tell RunNow) ]
+        [ Widget.paneBar
+            [ Widget.iconButton Widget.PlayIcon "Run generator" (Tell RunNow)
+            , Widget.iconButton Widget.ViewIcon "Read the readme" (Tell (ReadFile "README.md"))
+            , Widget.iconButton Widget.DataIcon "Read the package" (Tell (ReadFile "package.json"))
+            , Widget.iconButton Widget.RemoveIcon "Remove the output" (Tell RemoveOutput)
+            ]
         , Widget.toolbar
             [ Widget.select "Generator" [ "caml", "cxx", "java", "xml" ] model.generator Generated
             , Widget.select "Dialect" [ "mysql", "postgresql", "sqlite", "tidb" ] model.dialect Dialected
@@ -81,6 +101,11 @@ view model =
                   else
                     Widget.none
                 , Widget.editableEditor "query.sql" "sql" model.sql Written Saved
+                , if model.reads > 0 then
+                    Widget.muted ("Read " ++ String.fromInt model.reads ++ " files")
+
+                  else
+                    Widget.none
                 ]
             , case model.status of
                 Ready ->
