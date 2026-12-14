@@ -2,6 +2,7 @@
 // microphone says why; a stub whisper.cpp on the machine wins over the browser and gets the take streamed in chunks;
 // a cloud endpoint set in the config wins over both.
 // Replay only, a scratch home, no model. Usage: node dictation.mjs [build dir].
+import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";

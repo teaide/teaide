@@ -6,7 +6,7 @@
 
 (** What the person is asked (R-T142). *)
 type question =
-  | Plain of Protocol.consent_call  (** "Always", given before for the same call, answers it. *)
+  | Plain of Protocol.consent_call  (** "Always" answers it: for the same call, or a shell command by {!Shell_grant} in the project. *)
   | Steered of { call : Protocol.consent_call; by : string * string list }
       (** It follows text from outside, which the calls [by] brought; only the person answers it, every time. *)
 

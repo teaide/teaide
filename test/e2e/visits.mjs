@@ -4,6 +4,7 @@
 // place it left, a new place forgets the way forward, arriving where it already is changes nothing, and at most 50
 // places wait behind.
 // Usage: node visits.mjs. Needs $DARTEA.
+import "./lifetime.mjs";
 import fc from "fast-check";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";

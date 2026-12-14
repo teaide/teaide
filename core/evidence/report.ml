@@ -191,7 +191,7 @@ let html (pack : Pack.t) =
                  (match consent.answer with
                  | Unanswered -> {|<span class="muted">Unanswered</span>|}
                  | Answered { grant; by; at } ->
-                     (match grant with Once -> "Once" | Always -> {|<span class="flag">Always</span>|} | Deny -> "Denied")
+                     (match grant with Once -> "Once" | Always -> {|<span class="flag">Always</span>|} | Deny -> "Denied" | Grant_revoked -> "Taken back")
                      ^ Option.fold ~none:"" ~some:(fun by -> ", " ^ person by) by
                      ^ ", " ^ day at);
              ])

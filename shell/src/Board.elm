@@ -107,20 +107,23 @@ shellCommand call =
         Nothing
 
 
-{-| The "Always" a consent card offers, unless the call is raw shell: Always binds to a typed command's declared shape, never to a script (D112).
+{-| The "Always" a consent card offers: for a shell command, its read-only programs in this project, or else that exact command (D112, amended 2026-12-14).
 -}
-bindable : ConsentCall -> Maybe String -> Maybe String
-bindable call scope =
-    case call of
-        Protocol.IntegrationCall called ->
-            if called.integration == "terminal" then
-                Nothing
+bindable : { a | binds : Maybe Protocol.ShellGrant } -> Maybe String -> Maybe String
+bindable consent scope =
+    Maybe.map
+        (\label ->
+            case consent.binds of
+                Just (Protocol.ShellPrograms shell) ->
+                    "Always allow " ++ String.join ", " shell.programs
 
-            else
-                scope
+                Just (Protocol.ShellCommand _) ->
+                    "Always allow this command"
 
-        _ ->
-            scope
+                Nothing ->
+                    label
+        )
+        scope
 
 
 {-| What a consent card says of a widget's one-shot terminal command or a typed project command, which run in a sealed copy of the project (D111, D112).
@@ -210,7 +213,7 @@ type Resolution
 
 
 type alias Consent =
-    { id : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, since : Float, resolution : Resolution }
+    { id : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, binds : Maybe Protocol.ShellGrant, since : Float, resolution : Resolution }
 
 
 type alias Conflict =
@@ -771,7 +774,7 @@ settle ts body board =
         ConsentAsked asked ->
             let
                 consent =
-                    { id = asked.consent, asker = asked.asker, call = asked.call, steered = asked.steered, reach = asked.reach, said = asked.said, control = asked.control, since = ts, resolution = Open }
+                    { id = asked.consent, asker = asked.asker, call = asked.call, steered = asked.steered, reach = asked.reach, said = asked.said, control = asked.control, binds = asked.binds, since = ts, resolution = Open }
             in
             { board
                 | consents = Dict.insert (consentIdToString asked.consent) consent board.consents

@@ -19,6 +19,11 @@ let reach = function
   | Command_call { reach; _ } -> reach
   | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> Call_changes
 
+let binding = function
+  | Protocol.Integration_call { integration = "terminal"; arguments = `Assoc fields; _ } ->
+      Option.bind (List.assoc_opt "command" fields) (function `String command when String.trim command <> "" -> Some (Shell_grant.of_command command) | _ -> None)
+  | Integration_call _ | Command_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> None
+
 type provenance = Shipped | Made | Foreign | Serving of string
 type hand = Steers | Looks
 type cause = Input of { by : Protocol.steerer; control : Yojson.Safe.t; hand : hand } | Unattended
@@ -110,7 +115,14 @@ let offered log ~session asker ~who ~control ~wording call steered =
     | App_install { title; step = Grown_rights _; _ } -> who ^ " wants to update " ^ title)
   in
   let consent = Protocol.Consent_id (Printf.sprintf "c%d" (Log.last log + 1)) in
-  ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call); said = Some said; control }));
+  let binds =
+    Option.map
+      (function
+        | Shell_grant.Programs (first, rest) -> Protocol.Shell_programs { programs = List.map Shell_grant.Program.to_string (first :: rest) }
+        | Exact command -> Shell_command { command })
+      (binding call)
+  in
+  ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call); said = Some said; control; binds }));
   consent
 
 let offer log ~session asker call = ignore (offered log ~session asker ~who:(named (Log.since log 0) asker) ~control:None ~wording:From_call call None)
@@ -128,25 +140,28 @@ let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question 
             | _ -> None)
           events
   in
-  let key = function
-    | Protocol.Integration_call { integration = "terminal"; _ } -> None
-    | Protocol.Integration_call { integration; tool; _ } -> Some (`Tool (integration, tool))
-    | Command_call { command; shape; _ } -> Some (`Shape (command, shape))
-    | Teagent_question { question } -> Some (`Question question)
-    | App_rights { app; rights; _ } -> Some (`Rights (app, rights))
-    | Toolchain_switch { switch; _ } -> Some (`Switch switch)
-    | App_install { app; version; rights; _ } -> Some (`Install (app, version, rights))
+  let standing asker call =
+    Option.bind (scope asker) (fun scope ->
+        match (binding call, call) with
+        | Some shell, _ -> Some (`Shell shell)
+        | None, Protocol.Integration_call { integration = "terminal"; tool; arguments } -> Some (`Scoped (scope, `Called (tool, arguments)))
+        | None, Integration_call { integration; tool; _ } -> Some (`Scoped (scope, `Tool (integration, tool)))
+        | None, Command_call { command; shape; _ } -> Some (`Scoped (scope, `Shape (command, shape)))
+        | None, Teagent_question { question } -> Some (`Scoped (scope, `Question question))
+        | None, App_rights { app; rights; _ } -> Some (`Scoped (scope, `Rights (app, rights)))
+        | None, Toolchain_switch { switch; _ } -> Some (`Scoped (scope, `Switch switch))
+        | None, App_install { app; version; rights; _ } -> Some (`Scoped (scope, `Install (app, version, rights))))
   in
+  let revoked = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_answered { consent; grant = Grant_revoked; _ } -> Some consent | _ -> None) events in
   let granted =
     List.filter_map
       (fun (event : Protocol.event) ->
         match event.body with
-        | Consent_answered { consent; grant = Always; _ } ->
+        | Consent_answered { consent; grant = Always; _ } when not (List.mem consent revoked) ->
             List.find_map
               (fun (asked : Protocol.event) ->
                 match asked.body with
-                | Consent_asked { consent = known; asker; call; steered = None; _ } when known = consent ->
-                    Option.bind (scope asker) (fun scope -> Option.map (fun key -> (scope, key)) (key call))
+                | Consent_asked { consent = known; asker; call; steered = None; _ } when known = consent -> standing asker call
                 | _ -> None)
               events
         | _ -> None)
@@ -154,7 +169,12 @@ let asked log ~session (asker : Protocol.asker) ~who ~control ~wording question 
   in
   let call, steered, remembered =
     match question with
-    | Plain call -> (call, None, Option.bind (scope asker) (fun scope -> Option.bind (key call) (fun key -> List.find_opt (( = ) (scope, key)) granted)))
+    | Plain call ->
+        ( call,
+          None,
+          Option.bind (standing asker call) (function
+            | `Shell shell -> Option.map ignore (Shell_grant.covered ~granted:(List.filter_map (function `Shell given -> Some given | `Scoped _ -> None) granted) shell)
+            | `Scoped _ as scoped -> Option.map ignore (List.find_opt (( = ) scoped) granted)) )
     | Steered { call; by = first, rest } -> (call, Some { Protocol.by = first :: rest }, None)
   in
   let waiting =

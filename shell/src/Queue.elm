@@ -125,7 +125,7 @@ grants consent =
             _ ->
                 "Allow once"
     , always =
-        Board.bindable consent.call <|
+        Board.bindable consent <|
             case ( consent.call, consent.steered, consent.asker ) of
                 ( AppRights _, _, _ ) ->
                     Nothing

@@ -2219,6 +2219,7 @@ type Grant
     = Once
     | Always
     | Deny
+    | GrantRevoked
 
 grantDecoder : Decode.Decoder Grant
 grantDecoder =
@@ -2235,8 +2236,35 @@ grantDecoder =
                     "deny" ->
                         Decode.succeed Deny
 
+                    "revoked" ->
+                        Decode.succeed GrantRevoked
+
                     _ ->
                         Decode.fail ("unknown grant " ++ tag)
+            )
+
+type ShellGrant
+    = ShellPrograms { programs : List String }
+    | ShellCommand { command : String }
+
+shellGrantDecoder : Decode.Decoder ShellGrant
+shellGrantDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "programs" ->
+                        Decode.map
+                            (\programs -> ShellPrograms { programs = programs })
+                            (Decode.field "programs" (Decode.list Decode.string))
+
+                    "command" ->
+                        Decode.map
+                            (\command -> ShellCommand { command = command })
+                            (Decode.field "command" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown shell_grant " ++ tag)
             )
 
 type EvidenceScope
@@ -8236,7 +8264,7 @@ type Body
     | AgentThought { agent : AgentId, thinking : String, seconds : Float }
     | GoalRouted { goal : GoalId, target : GoalTarget, by : Routing }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
-    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value }
+    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, binds : Maybe ShellGrant }
     | ConsentAnswered { consent : ConsentId, grant : Grant, by : Maybe Steerer }
     | IntegrationCalled { asker : Asker, call : ConsentCall, by : Maybe Steerer }
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
@@ -8401,6 +8429,7 @@ type Command
     | AgentStop { agent : AgentId }
     | AgentRetry { agent : AgentId }
     | ConsentAnswer { consent : ConsentId, grant : String }
+    | ConsentRevoke { consent : ConsentId }
     | MergeResolve { diff : DiffId, side : String }
     | EditorFocused { path : Maybe String }
     | RefFocused { ref : Maybe String }
@@ -8827,8 +8856,8 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "fault" agentFaultDecoder)
         "consent.asked" ->
-            Decode.map7
-                (\consent asker call steered reach said control -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered, reach = reach, said = said, control = control })
+            Decode.map8
+                (\consent asker call steered reach said control binds -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered, reach = reach, said = said, control = control, binds = binds })
                 (Decode.field "consent" (Decode.map ConsentId Decode.string))
                 (Decode.field "asker" askerDecoder)
                 (Decode.field "call" consentCallDecoder)
@@ -8836,6 +8865,7 @@ bodyDecoder kind =
                 (Decode.oneOf [ Decode.field "reach" (Decode.nullable callReachDecoder), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "said" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "control" (Decode.nullable Decode.value), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "binds" (Decode.nullable shellGrantDecoder), Decode.succeed Nothing ])
         "consent.answered" ->
             Decode.map3
                 (\consent grant by -> ConsentAnswered { consent = consent, grant = grant, by = by })
@@ -9993,6 +10023,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "consent.answer" )
                 , ( "payload", Encode.object [ ( "consent", Encode.string (consentIdToString payload.consent) ), ( "grant", Encode.string payload.grant ) ] )
+                ]
+        ConsentRevoke payload ->
+            Encode.object
+                [ ( "kind", Encode.string "consent.revoke" )
+                , ( "payload", Encode.object [ ( "consent", Encode.string (consentIdToString payload.consent) ) ] )
                 ]
         MergeResolve payload ->
             Encode.object

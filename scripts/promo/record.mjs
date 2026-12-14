@@ -5,6 +5,7 @@
 // captions and the outro are HTML pages rendered in the same browser; ffmpeg assembles the cuts.
 // Usage: node scripts/promo/record.mjs [--build <dune build dir>] [--sqlgg <repository>] [--keep <work dir>]
 //        node scripts/promo/record.mjs --extend <work dir> | --live <work dir> | --assemble <work dir>
+import "../../test/e2e/lifetime.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline";

@@ -81,7 +81,7 @@ type error =
   | Bad_value of { flag : string; value : string; expected : string }
   | Bad_id of { expected : string; given : string }
 
-let grants = [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny) ]
+let grants = [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny); ("revoke", Protocol.Grant_revoked) ]
 
 let usage =
   String.concat "\n"
@@ -256,11 +256,11 @@ let parse arguments =
           Ok (Stop { item; scope }))
   | "permit" ->
       let* () = allowed [ "host"; "project" ] in
-      exactly [ "consent"; "once, always or deny" ] (fun positional ->
+      exactly [ "consent"; "once, always, deny or revoke" ] (fun positional ->
           let* consent = id "a consent (c42)" [ ('c', fun given -> given) ] (List.hd positional) in
           let given = List.nth positional 1 in
           Option.fold
-            ~none:(fail (Bad_value { flag = "grant"; value = given; expected = "once, always or deny" }))
+            ~none:(fail (Bad_value { flag = "grant"; value = given; expected = "once, always, deny or revoke" }))
             ~some:(fun grant -> Ok (Permit { consent; grant; scope }))
             (List.assoc_opt given grants))
   | "threads" ->

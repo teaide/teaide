@@ -3,6 +3,7 @@
 // Canvas 2D paths, text and images, with or without a pointer handler) decodes in the shell and re-encodes equal, so
 // x-drawing gets exactly what the host checked.
 // Usage: node drawing-json.mjs. Needs $DARTEA.
+import "./lifetime.mjs";
 import fc from "fast-check";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";

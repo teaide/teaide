@@ -11,6 +11,7 @@
 // through; the owner's + opens Share → Agents ready to add one, and Add to this chat calls Qwen in as typing "@Qwen join
 // us here" would. Replay only, a scratch home and a scratch clone.
 // Usage: node room.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";

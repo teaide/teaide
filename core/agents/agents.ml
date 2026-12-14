@@ -2170,14 +2170,17 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                 (fun () ->
                   let rec watch seen =
                     Lwt.bind (Log.after t.log seen) (fun events ->
-                        Option.fold ~none:(watch (Log.last t.log)) ~some:Lwt.return
-                          (List.find_map
-                             (fun (event : Protocol.event) ->
-                               match event.body with
-                               | Widget_failed { widget = failed; failure } when failed = widget -> Some (Maker.Breaks failure)
-                               | Widget_live { widget = live; _ } when live = widget -> Some Maker.Runs
-                               | _ -> None)
-                             events))
+                        match
+                          List.find_map
+                            (fun (event : Protocol.event) ->
+                              match event.body with
+                              | Widget_failed { widget = failed; failure } when failed = widget -> Some (Maker.Breaks failure)
+                              | Widget_live { widget = live; _ } when live = widget -> Some Maker.Runs
+                              | _ -> None)
+                            events
+                        with
+                        | Some seen -> Lwt.return seen
+                        | None -> watch (Log.last t.log))
                   in
                   watch seen);
               failure =

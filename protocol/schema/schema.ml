@@ -617,7 +617,11 @@ let protocol =
               named "installed" "store_installed_apps" [];
             ];
         };
-        { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
+        { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" []; named "revoked" "grant_revoked" [] ] };
+        {
+          name = "shell_grant";
+          cases = [ named "programs" "shell_programs" [ field "programs" (List String) ]; named "command" "shell_command" [ field "command" String ] ];
+        };
         {
           name = "evidence_scope";
           cases =
@@ -1766,6 +1770,7 @@ let protocol =
               field "reach" (Option (Variant "call_reach"));
               field "said" (Option String);
               field "control" (Option Json);
+              field "binds" (Option (Variant "shell_grant"));
             ];
         };
         { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant"); field "by" (Option (Record "steerer")) ] };
@@ -2191,6 +2196,7 @@ let protocol =
         { kind = "agent.stop"; about = "Stop an agent."; fields = [ field "agent" (Id "agent") ] };
         { kind = "agent.retry"; about = "Run a failed agent again."; fields = [ field "agent" (Id "agent") ] };
         { kind = "consent.answer"; about = "Answer a consent card: once, always, or deny."; fields = [ field "consent" (Id "consent"); field "grant" String ] };
+        { kind = "consent.revoke"; about = "Take back an Always given on a consent card."; fields = [ field "consent" (Id "consent") ] };
         { kind = "merge.resolve"; about = "Resolve a merge conflict of a diff by picking a side."; fields = [ field "diff" (Id "diff"); field "side" String ] };
         { kind = "editor.focused"; about = "Tell the core which file the editor shows now."; fields = [ field "path" (Option String) ] };
         { kind = "ref.focused"; about = "Tell the core which reference the person is looking at."; fields = [ field "ref" (Option String) ] };

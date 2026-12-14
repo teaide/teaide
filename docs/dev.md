@@ -60,6 +60,8 @@ teaide hosts | disconnect HOST | version | bundle FILE.tar
 teaide evidence export --project P --from YYYY-MM-DD --to YYYY-MM-DD [--merged] [--agents] [--format json|html] --out FILE
 teaide evidence verify FILE [--project P]   # docs/evidence.md; both read the journal directly, no daemon
 ```
+With `TEAIDE_LIVES_WITH=<pid>` a daemon or a core ends by itself, its cores and tools with it, within a second or two of that process ending, however it ended. Every e2e suite sets it to itself (`test/e2e/lifetime.mjs`); set it for a preview too, to the shell or the agent that shows it.
+
 `--project` takes a project id (`p2`) or folder (the current folder by default); `--host` sends the verb to a connected host. Exit codes: 0 done, 1 failed, 2 usage, 3 daemon unreachable, 4 not found, 5 refused, 6 goal failed, 7 needs the person, 8 timed out, 9 unsupported, 10 ssh failed, 11 unknown or changed host key, 12 no matching build for the remote, 13 ssh authentication failed. A CI job runs `teaide run "…" --project . --timeout 600` and reads the JSON; with `TEAIDE_HOME` in the job's workspace the daemon and its state stay there.
 
 `teaide remote` uses the person's own `ssh` (keys, agent, `~/.ssh/config` with ProxyJump, `known_hosts`; never a password). It copies this build to `<remote home>/versions/<build>` when the remote has the same OS and processor (checked with `sha256sum`/`shasum` against the manifest), starts or reuses the daemon there, and gives each remote project a loopback port here. For another platform, build TeaIDE there and run `teaide bundle FILE.tar`, then put the file at `~/.teaide/bundles/<os>-<arch>.tar` on this machine.

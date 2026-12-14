@@ -29,7 +29,7 @@ let print call =
     (match call.side with `Demo -> "demo" | `Live -> "live")
     call.integration call.command
     (match call.steering with Inside -> "inside" | Outside -> "steered by github")
-    (match call.answer with Once -> "once" | Always -> "always" | Deny -> "deny")
+    (match call.answer with Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked")
 
 let () =
   Pbt.run
@@ -37,15 +37,15 @@ let () =
       Test.make
         ~name:
           "no integration call from a widget that changes something skips the person's yes or the journal; a read runs at once; one \
-           steered by text from outside is never answered from Always, and its Always frees nothing; raw shell is never answered \
-           from Always (D112)"
+           steered by text from outside is never answered from Always, and its Always frees nothing; a shell command is answered \
+           from Always for its read-only program or the same command only (D112 amended)"
         ~count:(Pbt.count 200) ~print:Print.(list print)
         Gen.(list_size (int_range 1 12) call)
         (fun calls ->
           let dir = Filename.temp_dir "teaide-pbt-widget-calls" "" in
           let log = Result.get_ok (Log.open_ ~dir) in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "ShopTables" in
-          let key call = match call.integration with "terminal" -> None | _ -> Some call.integration in
+          let key call = match call.integration with "terminal" -> Some ("terminal " ^ call.command) | _ -> Some call.integration in
           snd
             (List.fold_left
                (fun (always, fine) call ->
@@ -107,7 +107,7 @@ let () =
         ~count:(Pbt.count 100)
         ~print:
           Print.(
-            list (function `Press nth -> Printf.sprintf "press %d" nth | `Answer (nth, grant) -> Printf.sprintf "answer card %d %s" nth (match grant with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny")))
+            list (function `Press nth -> Printf.sprintf "press %d" nth | `Answer (nth, grant) -> Printf.sprintf "answer card %d %s" nth (match grant with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked")))
         Gen.(
           list_size (int_range 1 24)
             (oneof_weighted [ (3, map (fun nth -> `Press nth) (int_range 0 2)); (2, map2 (fun nth grant -> `Answer (nth, grant)) (int_range 0 2) (oneof_list [ Protocol.Once; Deny ])) ]))
@@ -201,7 +201,7 @@ let () =
             (match provenance with Consent.Shipped -> "shipped" | Made -> "made" | Foreign -> "foreign" | Serving served -> "serving " ^ served)
             (match cause with `Steers -> "click by a steerer" | `Looks -> "click by a guest" | `Unattended -> "timer" | `Agent -> "agent")
             (match steering with Inside -> "inside" | Outside -> "steered")
-            (match answer with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny")
+            (match answer with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked")
             integration tool)
         Gen.(
           pair

@@ -43,6 +43,7 @@ let body = function
           reach = None;
           said = None;
           control = None;
+          binds = None;
         }
   | Granted consent -> Consent_answered { consent = Consent_id consent; grant = Once; by = None }
   | Commented { comment; file } ->

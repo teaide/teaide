@@ -4,6 +4,7 @@
 // most one text per field goes out between two ticks; what goes out is always a text that was typed, in the order it
 // was typed; and once the clock ticks twice with no keystroke, the core has every field's last text.
 // Usage: node typing.mjs. Needs $DARTEA.
+import "./lifetime.mjs";
 import fc from "fast-check";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";

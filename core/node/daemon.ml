@@ -93,10 +93,10 @@ let rec launch t (project : project) =
           let rec first () =
             Lwt.bind (Lwt_io.read_line_opt process#stdout) (function
               | None -> Lwt.return_none
-              | Some line ->
-                  Option.fold ~none:(first ())
-                    ~some:(fun found -> Lwt.return_some (int_of_string (Re.Group.get found 1), Re.Group.get found 2))
-                    (Re.exec_opt pattern line))
+              | Some line -> (
+                  match Re.exec_opt pattern line with
+                  | Some found -> Lwt.return_some (int_of_string (Re.Group.get found 1), Re.Group.get found 2)
+                  | None -> first ()))
           in
           let* started = Lwt.pick [ first (); Lwt.map (fun () -> None) (Lwt_unix.sleep 120.) ] in
           match (started, project.core) with
@@ -892,6 +892,7 @@ let run home ~executable =
       List.iter
         (fun signal -> ignore (Lwt_unix.on_signal signal (fun _ -> Lwt.async (fun () -> shutdown t End_cores))))
         [ Sys.sigterm; Sys.sigint ];
+      Option.iter (fun owner -> Lwt.async (fun () -> Lwt.bind (Lifetime.ended owner) (fun () -> shutdown t End_cores))) (Lifetime.given ());
       let rec accept () = Lwt.bind (Lwt_unix.accept listener) (fun (fd, _) -> Lwt.async (fun () -> serve fd); accept ()) in
       Lwt.async (fun () -> quietly accept);
       t.ended

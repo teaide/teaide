@@ -213,13 +213,12 @@ let of_events (events : Protocol.event list) =
         Option.bind (spawn agent) (fun ((_, (authored : spawn)) as spawned) ->
             Option.map
               (fun ((created : Protocol.event), words) ->
-                let rec chain known ((event : Protocol.event), (spawned : spawn)) =
-                  let known = known @ [ (event, spawned) ] in
-                  Option.fold ~none:known
-                    ~some:(fun ((above : Protocol.event), parent) ->
-                      Option.fold ~none:(chain known (above, parent)) ~some:(fun _ -> known)
-                        (List.find_opt (fun ((seen : Protocol.event), _) -> seen.seq = above.seq) known))
-                    (Option.bind spawned.parent (fun (Protocol.Agent_id parent) -> spawn parent))
+                let rec chain known (((event : Protocol.event), (spawned : spawn)) as link) =
+                  match List.exists (fun ((seen : Protocol.event), _) -> seen.seq = event.seq) known with
+                  | true -> known
+                  | false ->
+                      let known = known @ [ link ] in
+                      Option.fold ~none:known ~some:(fun above -> chain known above) (Option.bind spawned.parent (fun (Protocol.Agent_id parent) -> spawn parent))
                 in
                 let agents = chain [] spawned in
                 let asked = first (function Protocol.Goal_asked { goal; by; name } when goal = authored.goal -> Some { Person.handle = by; name } | _ -> None) events in
@@ -462,7 +461,7 @@ let to_json t =
                      match consent.answer with
                      | Unanswered -> `Null
                      | Answered { grant; by; at } ->
-                         `Assoc ([ ("grant", `String (match grant with Once -> "once" | Always -> "always" | Deny -> "deny")); ("by", person by) ] @ moment at) );
+                         `Assoc ([ ("grant", `String (match grant with Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked")); ("by", person by) ] @ moment at) );
                  ])
              t.consents) );
       ("operators", `List (List.map Person.to_json t.operators));

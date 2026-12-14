@@ -10,6 +10,7 @@
 // running after the call, opens the URL the server printed, and Stop in the chat ends it. Replay and fakes only, a
 // scratch home, a scratch clone, and every server on this machine.
 // Usage: node browser.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";

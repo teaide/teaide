@@ -1,4 +1,4 @@
 (library
  (name consent)
  (public_name teaide.consent)
- (libraries protocol log lwt yojson teagent.device teagent.value shell_reach))
+ (libraries protocol log lwt yojson teagent.device teagent.value shell_reach shell_grant))

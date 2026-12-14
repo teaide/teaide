@@ -5,6 +5,7 @@
 // and one page read, stubbed. Transports: replay (teagent), a fake Codex app server that calls TeaIDE's tools over
 // MCP, and a fake OpenAI-compatible endpoint (Qwen). Scratch homes, TEAIDE_TRUST=yes, no network.
 // Usage: node any-model.mjs [build dir] [screenshots dir] [transport…].
+import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

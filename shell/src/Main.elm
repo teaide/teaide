@@ -3501,6 +3501,9 @@ update msg model =
 
                             Deny ->
                                 "deny"
+
+                            GrantRevoked ->
+                                "revoked"
                     }
                 )
             )

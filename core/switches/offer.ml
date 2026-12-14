@@ -76,7 +76,7 @@ let run log ~session ~project hub (toolchain : Toolchain.t) =
                     match used ~project hub switch.name with
                     | Ok _ -> ()
                     | Error (`Offer error) -> Integration.Hub.noted hub ~integration:"lsp" [ explained error ])
-                | Deny -> ())
+                | Deny | Grant_revoked -> ())
               (Log.awaited log ~from:seq (answer consent))
           in
           match Option.map (fun (consent, seq) -> ((consent, seq), List.find_map (fun (event : Protocol.event) -> answer consent event.body) events)) (asked events) with

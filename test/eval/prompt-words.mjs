@@ -3,6 +3,7 @@
 // with a one-task plan, then "I changed no file." No tokens are spent.
 //
 //   node test/eval/prompt-words.mjs [build dir] [scratch dir]
+import "../e2e/lifetime.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

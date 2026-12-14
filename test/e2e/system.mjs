@@ -4,6 +4,7 @@
 // none lost and none twice; what was put aside never shows; answering the front brings the next; and the home screen,
 // where an agent's question stays in its card, sees the same queue without the questions.
 // Usage: node system.mjs. Needs $DARTEA.
+import "./lifetime.mjs";
 import fc from "fast-check";
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";

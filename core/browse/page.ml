@@ -302,7 +302,7 @@ let look t ~(by : Protocol.steerer) ~after =
   problem "look"
     (let*! run = running t in
      let*! () = casting t run in
-     let* () = match t.seq > after with true -> Lwt.return_unit | false -> Lwt.pick [ Lwt_condition.wait t.changed; Lwt_unix.sleep 10. ] in
+     let* () = match t.seq > after with true -> Lwt.return_unit | false -> Lwt.pick [ Lwt_condition.wait t.changed; Lwt_unix.sleep 2. ] in
      let now = Unix.gettimeofday () in
      Lwt.return_ok
        (Protocol.Browser_frame

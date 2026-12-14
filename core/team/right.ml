@@ -40,5 +40,5 @@ let needed : Protocol.command -> t = function
       Steer
   | Chat_open _ -> View
   | Room_agents_rule _ | Diff_accept _ | Diff_return _ | Diff_reject _ | Diff_file_rule _ | Chat_edits_choose _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
-  | Consent_answer _ | Trust_grant _ | Trust_review _ | Run_answer _ | Capability_answer _ | Chat_access_remove _ -> Answer_consent
+  | Consent_answer _ | Consent_revoke _ | Trust_grant _ | Trust_review _ | Run_answer _ | Capability_answer _ | Chat_access_remove _ -> Answer_consent
   | Person_invite _ | Invite_revoke _ -> Invite

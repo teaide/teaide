@@ -8,6 +8,7 @@
 // fetched, the worktree is made from it, the thread shows one Made worktree line and the header names the worktree.
 // Replay only, a scratch home.
 // Usage: node chat-moves.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
