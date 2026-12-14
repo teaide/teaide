@@ -28,7 +28,7 @@ This page is the plan. Related: [apps.md](apps.md) (widgets), [harness.md](harne
 
 ## Tools, by area
 
-`tools/list` gives everything a person reaches: the 38 generated tools, `listen`, and the hub's tools (about 270 for an owner with the default integrations). A guest gets the generated tools, `listen`, `agents__*` and `room__*`, held to their chat. Each generated tool is a widget library call with the same rights. Reads run at once. Changes made from a widget ask the person who pressed it on its card. The same changes over MCP run as the person whose token the client holds. Hub tools that change something ask on the person's page.
+`tools/list` gives everything a person reaches: the 38 generated tools, `listen`, and the hub's tools (about 280 for an owner with the default integrations). A guest gets the generated tools, `listen`, `agents__*` and `room__*`, held to their chat. Each generated tool is a widget library call with the same rights. Reads run at once. Changes made from a widget ask the person who pressed it on its card. The same changes over MCP run as the person whose token the client holds. Hub tools that change something ask on the person's page.
 
 Generated from the protocol (`Mcp_api.Call`), by widget library module:
 
