@@ -34,45 +34,45 @@ Generated from the protocol (`Mcp_api.Call`), by widget library module:
 
 | Area | Tool | Example arguments |
 | --- | --- | --- |
-| People | `people__invite` | `{"name": "Asya", "role": {"tag": "builder"}, "hours": 24, "scope": {"tag": "chat", "chat": "thread:c1"}}` |
+| People | `people__invite` | `{"name": "Asya", "role": "builder", "hours": 24, "scope": ["chat", {"chat": "thread:c1"}]}` |
 | | `people__revoke` | `{"invite": "i-3"}` |
 | Presence | `presence__read` | `{}` |
-| | `presence__typing` | `{"state": {"tag": "typing", "item": "thread:c1"}}`, or `{"state": {"tag": "stopped"}}` |
-| Chat | `chat__say` | `{"text": "anything new?", "session": {"tag": "thread", "conversation": "c1"}, "addressed": "Codex"}` |
-| Queue | `queue__list` | `{"session": {"tag": "thread", "conversation": "c2"}}` |
-| | `queue__raise` | `{"session": {"tag": "thread", "conversation": "c2"}, "number": 418}` (one place up) |
-| | `queue__send` | `{"session": {"tag": "goal", "goal": "g1"}, "number": 418}` (now, ahead of the queue) |
-| | `queue__remove` | `{"session": {"tag": "thread", "conversation": "c2"}, "number": 418}` |
+| | `presence__typing` | `{"state": ["typing", {"item": "thread:c1"}]}`, or `{"state": "stopped"}` |
+| Chat | `chat__say` | `{"text": "anything new?", "session": ["thread", {"conversation": "c1"}], "addressed": "Codex"}` |
+| Queue | `queue__list` | `{"session": ["thread", {"conversation": "c2"}]}` |
+| | `queue__raise` | `{"session": ["thread", {"conversation": "c2"}], "number": 418}` (one place up) |
+| | `queue__send` | `{"session": ["goal", {"goal": "g1"}], "number": 418}` (now, ahead of the queue) |
+| | `queue__remove` | `{"session": ["thread", {"conversation": "c2"}], "number": 418}` |
 | Spend | `spend__read` | `{"conversation": "c1"}` (tokens and cost per paying person and agent) |
 | Plan | `plan__read` | `{"conversation": "c1"}` (tasks, claims with their leases, the next lease) |
 | | `plan__write` | `{"conversation": "c1", "title": "Write the parser"}` |
 | | `plan__retitle` | `{"conversation": "c1", "task": 2, "title": "Parse UNION"}` |
 | | `plan__give` | `{"conversation": "c1", "task": 2, "agent": "codex-asya", "lease": 3}` (a held task by the lease seen) |
-| Brought agents | `brought__rule` | `{"conversation": "c1", "agents": {"tag": "room_agent_only"}}` |
+| Brought agents | `brought__rule` | `{"conversation": "c1", "agents": "room_agent_only"}` |
 | | `brought__offers` | `{"conversation": "c1"}` |
-| | `brought__bring` | `{"conversation": "c1", "runtime": {"tag": "codex"}, "terms": {"sight": {"tag": "this_chat"}, "requests": {"tag": "ask_me"}, "skills": {"tag": "used_not_shown"}, "spend": 50000}}` |
-| | `brought__pause` | `{"conversation": "c1", "agent": "codex-asya", "state": {"tag": "paused"}}` |
+| | `brought__bring` | `{"conversation": "c1", "runtime": "codex", "terms": {"sight": "this_chat", "requests": "ask_me", "skills": "used_not_shown", "spend": 50000}}` |
+| | `brought__pause` | `{"conversation": "c1", "agent": "codex-asya", "state": "paused"}` |
 | | `brought__remove` | `{"conversation": "c1", "agent": "codex-asya"}` |
-| | `brought__answer` | `{"conversation": "c1", "agent": "codex-asya", "ask": 7, "answer": {"tag": "yes"}}` |
+| | `brought__answer` | `{"conversation": "c1", "agent": "codex-asya", "ask": 7, "answer": "yes"}` |
 | Shared browser | `browse__look` | `{"after": 0}` (waits for the next frame) |
 | | `browse__fit` | `{"width": 1440, "height": 900}` |
 | | `browse__open` | `{"url": "http://127.0.0.1:3000"}` |
-| | `browse__input` | `{"input": {"tag": "down", "x": 120, "y": 48}}` |
-| | `browse__go` | `{"go": {"tag": "back"}}` |
-| | `browse__copy` | `{"take": {"tag": "copy"}}` (the selected text; `cut` also takes it out) |
+| | `browse__input` | `{"input": ["down", {"x": 120, "y": 48}]}` |
+| | `browse__go` | `{"go": "back"}` |
+| | `browse__copy` | `{"take": "copy"}` (the selected text; `cut` also takes it out) |
 | | `browse__hand_back` | `{}` |
-| | `browse__hover` | `{"x": 120, "y": 48, "aim": {"tag": "picking"}}` |
-| | `browse__pick` | `{"at": {"tag": "point", "x": 120, "y": 48}}` |
-| | `browse__pin` | `{"words": "this button is off by 2px", "parts": [{"tag": "selector"}], "session": {"tag": "thread", "conversation": "c1"}}` |
+| | `browse__hover` | `{"x": 120, "y": 48, "aim": "picking"}` |
+| | `browse__pick` | `{"at": ["point", {"x": 120, "y": 48}]}` |
+| | `browse__pin` | `{"words": "this button is off by 2px", "parts": ["selector"], "session": ["thread", {"conversation": "c1"}]}` |
 | | `browse__resolve` | `{"pin": 3}` |
 | | `browse__pins` | `{}` |
 | | `browse__logs` | `{}` |
 | | `browse__forget` | `{"origin": "https://github.com"}` |
-| App bar | `bars__place` | `{"app": "eye-break", "standing": {"tag": "out_of_bar"}}` (`in_bar` puts it back) |
+| App bar | `bars__place` | `{"app": "eye-break", "standing": "out_of_bar"}` (`in_bar` puts it back) |
 | Phone | `phone__pair` | `{}` |
 | | `phone__revoke` | `{"device": "d-2"}` |
 | | `phone__test` | `{"device": "d-2"}` |
-| | `phone__wifi` | `{"switch": {"tag": "on"}}` |
+| | `phone__wifi` | `{"switch": "on"}` |
 | Account | `cloud__sign_in` | `{"name": "Gleb’s MacBook"}` |
 | | `cloud__sign_out` | `{}` |
 | | `cloud__revoke` | `{"device": "d-5"}` |
