@@ -196,6 +196,7 @@ let hosted =
             ("brought.pause", Value.Irreversible { question = "pause or resume an agent in this chat"; declined = Value.V_string "declined" });
             ("brought.remove", Value.Irreversible { question = "take an agent out of this chat"; declined = Value.V_string "declined" });
             ("brought.answer", Value.Irreversible { question = "answer what your own agent asks you"; declined = Value.V_string "declined" });
+            ("brought.ask", Value.Irreversible { question = "say this in the chat, as you, to one of its agents"; declined = Value.V_string "declined" });
           ];
       Device.hosted ~name:"Phone" ~source:Library.phone
         ~calls:
@@ -674,24 +675,9 @@ let ran bus program task =
       when List.mem (Manifest.devices bus.manifest) [ Pair_devices; Reach_devices ]
            && List.exists (fun ({ device = Protocol.Device_id id; _ } : paired) -> String.equal id device) (bus.host.workspace.paired ()) ->
         `Command (Protocol.Device_revoke { device = Protocol.Device_id device })
-    | "people.invite", Ok (Person_invite _ as command)
-    | "people.revoke", Ok (Invite_revoke _ as command)
-    | "phone.pair", Ok (Device_pair _ as command)
-    | "phone.revoke", Ok (Device_revoke _ as command)
-    | "phone.test", Ok (Push_test _ as command)
-    | "phone.wifi", Ok (Wifi_set _ as command)
-    | "cloud.sign_in", Ok (Cloud_sign_in _ as command)
-    | "cloud.sign_out", Ok (Cloud_sign_out as command)
-    | "cloud.revoke", Ok (Cloud_revoke _ as command)
-    | "brought.rule", Ok (Room_agents_rule _ as command)
-    | "brought.offers", Ok (Room_offers _ as command)
-    | "brought.bring", Ok (Room_bring _ as command)
-    | "brought.pause", Ok (Room_agent_pause _ as command)
-    | "brought.remove", Ok (Room_agent_remove _ as command)
-    | "brought.answer", Ok (Room_owner_answer _ as command) ->
-        `Command command
-    | ("brought.rule" | "brought.offers" | "brought.bring" | "brought.pause" | "brought.remove" | "brought.answer" | "people.invite" | "people.revoke" | "phone.pair" | "phone.revoke" | "phone.test" | "phone.wifi" | "cloud.sign_in" | "cloud.sign_out" | "cloud.revoke"), _ -> `Malformed
-    | _ -> `Other
+    | _ ->
+        Option.fold (Mcp_api.Call.of_call name) ~none:`Other ~some:(fun call ->
+            Option.fold ~none:`Malformed ~some:(fun command -> `Command command) (Mcp_api.Call.command call json))
   in
   let asking : Consent.widget =
     let (Protocol.Widget_id name) = bus.widget in
@@ -2146,3 +2132,46 @@ let reaches t (Protocol.Widget_id name) =
       | (No_people | See_people), No_account -> Display.Sent
       | Invite_people, _ | _, (See_account | Sign_in_account) -> Display.Withheld)
   | Some (Waiting _ | Broken) | None -> Display.Sent
+
+let checked (t : t) ~folder : Scaffold.state =
+  let broken code report = Scaffold.Broken { code; report } in
+  match In_channel.with_open_bin (Filename.concat folder "app.json") In_channel.input_all with
+  | exception Sys_error report -> broken "unreadable" report
+  | text -> (
+      match Apps.App.parse text with
+      | Error (`App error) -> broken "unreadable" (Apps.App.explained error)
+      | Ok app -> (
+          let name = fst app.entries in
+          let modules =
+            List.filter_map
+              (fun file ->
+                match (Filename.extension file, In_channel.with_open_bin (Filename.concat folder file) In_channel.input_all) with
+                | ".elm", source -> Some (Filename.remove_extension file, source)
+                | _, _ -> None
+                | exception Sys_error _ -> None)
+              (match Sys.readdir folder with exception Sys_error _ -> [] | files -> List.sort compare (Array.to_list files))
+          in
+          let sources = libraries (List.map snd modules) @ modules in
+          match
+            ( Manifest.within app.rights Granted (devices t) (List.map snd sources),
+              Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ { Value.module_name = name; name = "main" } ] )
+          with
+          | Error (`Manifest ({ imported; right } : Manifest.missing)), _ -> broken "right_missing" (imported ^ " needs " ^ right ^ " in app.json")
+          | Ok _, Error report -> broken "compile_failed" report
+          | Ok _, Ok _ -> (
+              match Option.map (fun entry -> entry.built) (Hashtbl.find_opt t.entries name) with
+              | Some (Running _) -> Scaffold.Running
+              | Some (Waiting _) | None -> Loading
+              | Some Broken ->
+                  Option.value ~default:Scaffold.Loading
+                    (List.find_map
+                       (fun (event : Protocol.event) ->
+                         match event.body with
+                         | Widget_failed { widget = Widget_id failed; failure } when failed = name ->
+                             Some
+                               (broken (failure_code failure)
+                                  (match failure with
+                                  | Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Too_large { report } | Misshaped { report } -> report
+                                  | other -> failure_code other))
+                         | _ -> None)
+                       (List.rev (Log.since t.log 0))))))

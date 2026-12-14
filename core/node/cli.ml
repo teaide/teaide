@@ -37,6 +37,9 @@ type app =
   | Publish of { package : string; store : string; title : string option; key : string option }
   | Listed
 
+type core = Of_project of string option | At of string
+type transport = Stdio | Http
+
 type t =
   | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode }
   | Daemon of daemon
@@ -61,6 +64,7 @@ type t =
   | Version of output
   | New_app of { name : Apps.App.Name.t; starter : Apps.Starter.t; within : string option }
   | Bundle of { out : string }
+  | Mcp of { core : core; token : string option; transport : transport }
   | Bring of { link : string; project : string option; name : string option; email : string option }
   | Evidence_export of { project : string; period : Evidence.Period.t; filters : Evidence.Pack.filters; format : Evidence.Export.format; out : string }
   | Evidence_verify of { pack : string; project : string option }
@@ -116,13 +120,14 @@ let usage =
       "  teaide cloud revoke DEVICE                        take a device off the account";
       "  teaide cloud connect DEVICE [--relay]             a loopback port to that device's core, direct or through the relay";
       "  teaide bring LINK [--project DIR] [--name N] [--email E]   bring your own agent to the room of an invite link";
+      "  teaide mcp [--project DIR | --url URL] [--token T] [--http]   TeaIDE's MCP server for an outside agent, as you or the member of T";
       "  teaide hosts | disconnect HOST | version | bundle FILE.tar";
     ]
 
 let parse arguments =
   let verbs =
-    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "bring"; "new"; "evidence"; "app"; "cloud"; "help" ] in
-  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents"; "yes"; "keep-data"; "delete-data"; "relay" ] in
+    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "bring"; "mcp"; "new"; "evidence"; "app"; "cloud"; "help" ] in
+  let switches = [ "http"; "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents"; "yes"; "keep-data"; "delete-data"; "relay" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
   let rec split verb (values, on, positional) = function
@@ -326,6 +331,14 @@ let parse arguments =
   | "bundle" ->
       let* () = allowed [] in
       exactly [ "file" ] (fun positional -> Ok (Bundle { out = List.hd positional }))
+  | "mcp" -> (
+      let* () = allowed [ "project"; "url"; "token"; "http" ] in
+      let transport = match List.mem "http" on with true -> Http | false -> Stdio in
+      exactly [] @@ fun _ ->
+      match (value "project", value "url") with
+      | Some project, Some _ -> fail (Bad_value { flag = "url"; value = project; expected = "either --project or --url, not both" })
+      | None, Some url -> Ok (Mcp { core = At url; token = value "token"; transport })
+      | project, None -> Ok (Mcp { core = Of_project project; token = value "token"; transport }))
   | "bring" ->
       let* () = allowed [ "project"; "name"; "email" ] in
       exactly [ "link" ] (fun positional -> Ok (Bring { link = List.hd positional; project = value "project"; name = value "name"; email = value "email" }))
@@ -513,6 +526,12 @@ let arguments t =
   | Disconnect { host } -> line "disconnect" [] [ host ]
   | Version output -> "version" :: json output
   | Bundle { out } -> line "bundle" [] [ out ]
+  | Mcp { core; token; transport } ->
+      line "mcp"
+        ((match core with Of_project project -> given "project" project | At url -> [ "--url"; url ])
+        @ given "token" token
+        @ match transport with Http -> [ "--http" ] | Stdio -> [])
+        []
   | Bring { link; project; name; email } -> line "bring" (given "project" project @ given "name" name @ given "email" email) [ link ]
   | Evidence_export { project; period; filters; format; out } ->
       line "evidence"

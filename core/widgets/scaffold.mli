@@ -13,9 +13,15 @@ type refusal =
 (** What was made: the app and its folder. *)
 type made = { app : Apps.App.t; folder : string }
 
+(** How an app's folder stands: its entry compiled and the core runs it, it compiled and waits to be loaded, or it is
+    broken, with a code ([compile_failed], [right_missing], [unreadable] or a widget failure's) and the report. *)
+type state = Running | Loading | Broken of { code : string; report : string }
+
 val write : order -> within:string -> (made, [> `Scaffold of refusal ]) result
 val explained : refusal -> string
 
-(** The core-hosted [apps] integration: its [new_app {name, kind}] tool, the palette's "New app" form and the agents'
-    way to the same, writes the app into [within] for [author]. *)
-val host : Integration.Hub.t -> within:string -> author:string -> (unit, [> `Hub of Integration.Hub.problem ]) result
+(** The core-hosted [apps] integration, an agent's loop for writing a widget: [new_app {name, kind}] (the palette's
+    "New app" form too) writes the app into [within] for [author], [write {app, file, text}] one of its files, and
+    [check {app}] answers how it stands as [checked] tells it, waiting up to 15 s while it loads. *)
+val host :
+  Integration.Hub.t -> within:string -> author:string -> checked:(string -> state) -> (unit, [> `Hub of Integration.Hub.problem ]) result

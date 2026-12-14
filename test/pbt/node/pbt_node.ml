@@ -88,6 +88,11 @@ let cli =
       map (fun output -> Node.Cli.Version output) output;
       map (fun out -> Node.Cli.Bundle { out }) text;
       map3
+        (fun core token transport -> Node.Cli.Mcp { core; token; transport })
+        (oneof [ map (fun project -> Node.Cli.Of_project project) (option text); map (fun url -> Node.Cli.At url) text ])
+        (option text)
+        (oneof_list Node.Cli.[ Stdio; Http ]);
+      map3
         (fun words starter within -> Node.Cli.New_app { name = Option.get (Apps.App.Name.of_string (String.concat "-" words)); starter; within })
         (list_size (int_range 1 3) (string_size ~gen:(char_range 'a' 'z') (int_range 1 6)))
         (oneof_list Apps.Starter.all) (option text);

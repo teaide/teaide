@@ -165,3 +165,7 @@ val seen : Live.t -> fed:string list -> silent:string list -> sighting option
 
 (** What the widget shows, in seconds of patience; nothing when it does not run or cannot draw. *)
 val sighted : t -> Protocol.widget_id -> patience:float -> sighting option Lwt.t
+
+(** How the app in this folder stands: its rights and its entry checked as the host loads them, then whether the host
+    runs it now. A compiler's report comes back as data. *)
+val checked : t -> folder:string -> Scaffold.state

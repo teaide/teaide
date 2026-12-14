@@ -1,0 +1,6 @@
+; TeaIDE's MCP server (docs/mcp.md): the JSON-RPC answerer the core serves at /mcp, for agents outside TeaIDE through
+; `teaide mcp`, over one person's own checks.
+(library
+ (name mcp_server)
+ (public_name teaide.mcp_server)
+ (libraries mcp_api protocol integration yojson lwt lwt.unix))

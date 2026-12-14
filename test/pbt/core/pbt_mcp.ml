@@ -1,0 +1,92 @@
+open QCheck2
+
+let rec fits schema json =
+  let field key = match schema with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+  let any key = Option.fold ~none:false ~some:(function `List schemas -> List.exists (fun schema -> fits schema json) schemas | _ -> false) (field key) in
+  let one key = Option.fold ~none:false ~some:(function `List schemas -> List.length (List.filter (fun schema -> fits schema json) schemas) = 1 | _ -> false) (field key) in
+  match (field "anyOf", field "oneOf", field "const", field "type", json) with
+  | Some _, _, _, _, _ -> any "anyOf"
+  | None, Some _, _, _, _ -> one "oneOf"
+  | None, None, Some expected, _, _ -> expected = json
+  | None, None, None, Some (`String "null"), `Null -> true
+  | None, None, None, Some (`String "string"), `String _ -> Option.fold ~none:true ~some:(function `List allowed -> List.mem json allowed | _ -> false) (field "enum")
+  | None, None, None, Some (`String "integer"), `Int _ -> true
+  | None, None, None, Some (`String "number"), (`Int _ | `Float _) -> true
+  | None, None, None, Some (`String "boolean"), `Bool _ -> true
+  | None, None, None, Some (`String "array"), `List items -> Option.fold ~none:true ~some:(fun item -> List.for_all (fits item) items) (field "items")
+  | None, None, None, Some (`String "object"), `Assoc members ->
+      let properties = match field "properties" with Some (`Assoc properties) -> properties | _ -> [] in
+      let required = match field "required" with Some (`List required) -> List.filter_map (function `String key -> Some key | _ -> None) required | _ -> [] in
+      let closed = field "additionalProperties" = Some (`Bool false) in
+      List.for_all (fun key -> List.mem_assoc key members) required
+      && List.for_all
+           (fun (key, value) -> Option.fold (List.assoc_opt key properties) ~none:(not closed) ~some:(fun schema -> fits schema value))
+           members
+  | None, None, None, None, _ -> true
+  | None, None, None, Some _, _ -> false
+
+let tool = Gen.oneof_list Mcp_api.Tool.all
+
+let argued =
+  Gen.bind tool (fun (tool : Mcp_api.Tool.t) ->
+      Gen.map (fun (_, payload) -> (tool, payload)) (Arbitrary.message (List.map Schema.message_of_command (List.filter (fun (command : Schema.command) -> command.kind = tool.call.kind) Schema.protocol.commands))))
+
+let print_argued ((tool : Mcp_api.Tool.t), payload) = tool.name ^ " " ^ Yojson.Safe.to_string payload
+
+let member role = Team.Member.seated { handle = Team.Handle.of_name "Asya"; name = "Asya"; email = "asya@example.invalid"; team = ""; title = ""; layer = None; github = None } role
+
+type person = { role : Team.Role.t; held : string option; reader : Team.Veil.reader }
+
+let person =
+  Gen.(
+    map3
+      (fun role held reader -> { role; held; reader = (match (held, reader) with Some _, _ -> Team.Veil.Guest | None, reader -> reader) })
+      (oneof_list Team.Role.all)
+      (option (oneof_list [ "thread:t1"; "thread:t2"; "goal:g1" ]))
+      (oneof_list Team.Veil.[ Owner; Guest ]))
+
+let print_person { role; held; reader } =
+  Team.Role.to_string role ^ " held=" ^ Option.value ~default:"-" held ^ " reader=" ^ match reader with Owner -> "owner" | Guest -> "guest"
+
+let admitted { role; held; reader } command =
+  Team.Admission.command (member role) (Option.map (fun key -> Team.Sight.hold (Result.get_ok (Team.Room.of_key key))) held) reader command
+
+let () =
+  let count = Pbt.count 400 in
+  Pbt.run
+    [
+      Test.make ~name:"every argument a generated tool's command takes fits the tool's input schema" ~count ~print:print_argued argued
+        (fun ((tool : Mcp_api.Tool.t), payload) -> fits tool.input payload || Test.fail_reportf "%s does not fit %s" (Yojson.Safe.to_string payload) (Yojson.Safe.to_string tool.input));
+      Test.make ~name:"a generated tool's arguments make a command of its kind, the same the widget's call makes" ~count ~print:print_argued argued
+        (fun ((tool : Mcp_api.Tool.t), payload) ->
+          let json = Mcp_api.Tool.command tool payload in
+          match (Mcp_api.Call.command tool.call json, Option.bind (Mcp_api.Call.of_call tool.call.call) (fun call -> Mcp_api.Call.command call json)) with
+          | Some made, Some widget -> Protocol.command_to_json made = Protocol.command_to_json widget || Test.fail_report "the two routes made different commands"
+          | None, _ | _, None -> Test.fail_report "no command");
+      Test.make ~name:"no MCP call succeeds where the same widget call is refused, over persons, scopes and commands" ~count
+        ~print:(Print.pair print_person print_argued) (Gen.pair person argued)
+        (fun (person, ((tool : Mcp_api.Tool.t), payload)) ->
+          let mcp =
+            Option.bind (Mcp_api.Tool.named tool.name) (fun (named : Mcp_api.Tool.t) ->
+                Option.map (admitted person) (Mcp_api.Call.command named.call (Mcp_api.Tool.command named payload)))
+          in
+          let widget =
+            Option.bind (Mcp_api.Call.of_call tool.call.call) (fun call ->
+                Option.map (admitted person) (Mcp_api.Call.command call (`Assoc [ ("kind", `String call.kind); ("payload", payload) ])))
+          in
+          match (mcp, widget) with
+          | Some (Ok _), (None | Some (Error _)) -> Test.fail_report "MCP ran what the widget host refused"
+          | Some (Ok (_, ran)), Some (Ok (_, widget)) -> Protocol.command_to_json ran = Protocol.command_to_json widget || Test.fail_report "the two ran different commands"
+          | (None | Some (Error _)), _ -> true);
+      Test.make ~name:"a guest held to one chat never says anything in another" ~count
+        ~print:(fun (held, other, text) -> held ^ " / " ^ other ^ " / " ^ text)
+        Gen.(triple (oneof_list [ "t1"; "t2" ]) (oneof_list [ "t1"; "t2"; "t3" ]) Pbt.utf8)
+        (fun (held, other, text) ->
+          let say = Option.get (Mcp_api.Tool.named "chat__say") in
+          let payload = `Assoc [ ("text", `String text); ("session", `Assoc [ ("tag", `String "thread"); ("conversation", `String other) ]) ] in
+          match (Option.map (admitted { role = Team.Role.Builder; held = Some ("thread:" ^ held); reader = Guest }) (Mcp_api.Call.command say.call (Mcp_api.Tool.command say payload)), held = other) with
+          | Some (Ok _), true | Some (Error _), false -> true
+          | Some (Ok _), false -> Test.fail_report "said in another chat"
+          | Some (Error problem), true -> Test.fail_reportf "refused in its own chat: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
+          | None, _ -> Test.fail_report "no command");
+    ]

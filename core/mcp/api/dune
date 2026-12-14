@@ -1,0 +1,7 @@
+; TeaIDE's API for agents (docs/mcp.md), generated from the protocol's schema: the commands the widget library sends,
+; as MCP tools with their input schemas, the listen tool, the API reference and the recipes. Pure, so the parity
+; ratchet (shell/apiparity) reads it too.
+(library
+ (name mcp_api)
+ (public_name teaide.mcp_api)
+ (libraries protocol_schema protocol yojson))

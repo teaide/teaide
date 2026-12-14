@@ -32,7 +32,7 @@ let () =
           List.for_all
             (fun json -> decoded "event" (Protocol.event_of_json json) (fun event -> Yojson.Safe.equal (Protocol.event_to_json event) json))
             [ json; textually json ]);
-      Test.make ~name:"every command decodes and encodes back to the same JSON" ~count ~print (Arbitrary.message Schema.protocol.commands)
+      Test.make ~name:"every command decodes and encodes back to the same JSON" ~count ~print (Arbitrary.message (List.map Schema.message_of_command Schema.protocol.commands))
         (fun message ->
           let json = command message in
           List.for_all

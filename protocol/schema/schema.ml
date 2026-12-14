@@ -15,6 +15,9 @@ type field = { name : string; ty : ty }
 (** A message on the wire: its kind, e.g. ["goal.created"], and its payload. *)
 type message = { kind : string; fields : field list }
 
+(** A command a client sends: its kind, a one-line description of what it does, and its payload. *)
+type command = { kind : string; about : string; fields : field list }
+
 (** A named record used inside payloads. *)
 type record = { name : string; fields : field list }
 
@@ -36,9 +39,11 @@ type t = {
   records : record list;
   variants : variant list;
   events : message list;
-  commands : message list;
+  commands : command list;
   replies : message list;
 }
+
+let message_of_command ({ kind; fields; _ } : command) = { kind; fields }
 
 let protocol =
   let field name ty = { name; ty } in
@@ -1982,35 +1987,35 @@ let protocol =
       ];
     commands =
       [
-        { kind = "input.submit"; fields = [ field "text" String ] };
-        { kind = "log.since"; fields = [ field "seq" Int ] };
-        { kind = "diff.accept"; fields = [ field "diff" (Id "diff") ] };
-        { kind = "diff.return"; fields = [ field "diff" (Id "diff"); field "note" String ] };
-        { kind = "diff.reject"; fields = [ field "diff" (Id "diff") ] };
-        { kind = "diff.file_rule"; fields = [ field "diff" (Id "diff"); field "file" String; field "ruling" (Variant "file_ruling") ] };
+        { kind = "input.submit"; about = "Submit text to the project's input line, as typing it and pressing Enter."; fields = [ field "text" String ] };
+        { kind = "log.since"; about = "Follow the project log from this sequence number on."; fields = [ field "seq" Int ] };
+        { kind = "diff.accept"; about = "Accept a staged diff: its hunks are written to the files."; fields = [ field "diff" (Id "diff") ] };
+        { kind = "diff.return"; about = "Return a staged diff to its author with a note."; fields = [ field "diff" (Id "diff"); field "note" String ] };
+        { kind = "diff.reject"; about = "Reject a staged diff."; fields = [ field "diff" (Id "diff") ] };
+        { kind = "diff.file_rule"; about = "Rule on one file of a staged diff: keep or discard it."; fields = [ field "diff" (Id "diff"); field "file" String; field "ruling" (Variant "file_ruling") ] };
         {
-          kind = "decision.answer";
+          kind = "decision.answer"; about = "Answer a decision an agent asked for, by its choice.";
           fields = [ field "decision" (Id "decision"); field "choice" String ];
         };
-        { kind = "file.list"; fields = [ field "query" String ] };
-        { kind = "file.open"; fields = [ field "path" String ] };
+        { kind = "file.list"; about = "List the project's files that match a query."; fields = [ field "query" String ] };
+        { kind = "file.open"; about = "Open a project file to read it."; fields = [ field "path" String ] };
         {
-          kind = "file.save";
+          kind = "file.save"; about = "Save a project file over the version it was opened at.";
           fields = [ field "path" String; field "base" String; field "text" String ];
         };
-        { kind = "file.external"; fields = [ field "path" String ] };
+        { kind = "file.external"; about = "Open a project file in the computer's own editor."; fields = [ field "path" String ] };
         {
-          kind = "widget.event";
+          kind = "widget.event"; about = "Press a control of a widget, at a path of its tree, with a field's text.";
           fields = [ field "widget" (Id "widget"); field "path" Json; field "text" (Option String) ];
         };
-        { kind = "widget.pointer"; fields = [ field "widget" (Id "widget"); field "path" Json; field "pointer" (Record "pointer") ] };
+        { kind = "widget.pointer"; about = "Move or press a pointer on a widget's canvas."; fields = [ field "widget" (Id "widget"); field "path" Json; field "pointer" (Record "pointer") ] };
         {
-          kind = "tool.call";
+          kind = "tool.call"; about = "Call a tool of a connected integration by name, with its arguments.";
           fields =
             [ field "call" String; field "integration" String; field "tool" String; field "arguments" Json ];
         };
         {
-          kind = "widget.create";
+          kind = "widget.create"; about = "Make a new widget from one tool of an integration.";
           fields =
             [
               field "name" (Option String);
@@ -2019,9 +2024,9 @@ let protocol =
               field "arguments" Json;
             ];
         };
-        { kind = "widget.create_from_bus"; fields = [ field "name" (Option String); field "source" String ] };
+        { kind = "widget.create_from_bus"; about = "Make a new widget that draws one of TeaIDE's feeds."; fields = [ field "name" (Option String); field "source" String ] };
         {
-          kind = "comment.on_file";
+          kind = "comment.on_file"; about = "Comment on a quoted line range of a file in a room.";
           fields =
             [
               field "room" String;
@@ -2031,58 +2036,58 @@ let protocol =
               field "text" String;
             ];
         };
-        { kind = "comment.on_widget"; fields = [ field "widget" (Id "widget"); field "text" String ] };
-        { kind = "comment.on_node"; fields = [ field "node" String; field "text" String ] };
-        { kind = "comment.reply"; fields = [ field "thread" (Id "comment"); field "text" String ] };
-        { kind = "thread.resolve"; fields = [ field "thread" (Id "comment") ] };
+        { kind = "comment.on_widget"; about = "Comment on a widget."; fields = [ field "widget" (Id "widget"); field "text" String ] };
+        { kind = "comment.on_node"; about = "Comment on a node of the project map."; fields = [ field "node" String; field "text" String ] };
+        { kind = "comment.reply"; about = "Reply in a comment thread."; fields = [ field "thread" (Id "comment"); field "text" String ] };
+        { kind = "thread.resolve"; about = "Resolve a comment thread."; fields = [ field "thread" (Id "comment") ] };
         {
-          kind = "person.invite";
+          kind = "person.invite"; about = "Invite a person by name, with a role, a lifetime in hours and a scope (the project or one chat); answers the invite link.";
           fields = [ field "name" String; field "role" (Option (Variant "team_role")); field "hours" (Option Int); field "scope" (Option (Variant "invite_scope")) ];
         };
-        { kind = "invite.revoke"; fields = [ field "invite" String ] };
-        { kind = "room.agents_rule"; fields = [ field "conversation" (Id "conversation"); field "agents" (Variant "room_agents") ] };
-        { kind = "room.agent_pause"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "state" (Variant "brought_state") ] };
-        { kind = "room.agent_remove"; fields = [ field "conversation" (Id "conversation"); field "agent" String ] };
-        { kind = "room.bring"; fields = [ field "conversation" (Id "conversation"); field "runtime" (Variant "brought_runtime"); field "terms" (Record "brought_terms") ] };
-        { kind = "room.offers"; fields = [ field "conversation" (Id "conversation") ] };
+        { kind = "invite.revoke"; about = "Revoke a live invite link by its id."; fields = [ field "invite" String ] };
+        { kind = "room.agents_rule"; about = "Set which agents a chat's room admits and the rules for brought ones."; fields = [ field "conversation" (Id "conversation"); field "agents" (Variant "room_agents") ] };
+        { kind = "room.agent_pause"; about = "Pause or resume a brought agent in a chat's room."; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "state" (Variant "brought_state") ] };
+        { kind = "room.agent_remove"; about = "Take a brought agent out of a chat's room."; fields = [ field "conversation" (Id "conversation"); field "agent" String ] };
+        { kind = "room.bring"; about = "Bring your own agent into a chat's room, on your terms."; fields = [ field "conversation" (Id "conversation"); field "runtime" (Variant "brought_runtime"); field "terms" (Record "brought_terms") ] };
+        { kind = "room.offers"; about = "List the agents you could bring into a chat's room, and its rules."; fields = [ field "conversation" (Id "conversation") ] };
         {
-          kind = "room.owner_answer";
+          kind = "room.owner_answer"; about = "Answer, as its owner, what your brought agent asks you in a room.";
           fields = [ field "conversation" (Id "conversation"); field "agent" String; field "ask" Int; field "answer" (Variant "owner_answer") ];
         };
-        { kind = "github.connect"; fields = [ field "token" String ] };
-        { kind = "integration.secret"; fields = [ field "integration" String; field "variable" String; field "value" String ] };
-        { kind = "integration.use"; fields = [ field "integration" String; field "use" (Variant "integration_side") ] };
-        { kind = "widget.drop"; fields = [ field "widget" (Id "widget") ] };
-        { kind = "widget.restore"; fields = [ field "widget" (Id "widget") ] };
-        { kind = "device.pair"; fields = [ field "replaces" (Option String) ] };
-        { kind = "device.revoke"; fields = [ field "device" (Id "device") ] };
-        { kind = "wifi.set"; fields = [ field "switch" (Variant "wifi_switch") ] };
-        { kind = "push.subscribe"; fields = [ field "subscription" Json ] };
-        { kind = "push.unsubscribe"; fields = [ field "endpoint" String ] };
-        { kind = "push.test"; fields = [ field "device" (Id "device") ] };
-        { kind = "cloud.sign_in"; fields = [ field "name" String ] };
-        { kind = "cloud.sign_out"; fields = [] };
-        { kind = "cloud.revoke"; fields = [ field "device" String ] };
-        { kind = "source.watch"; fields = [ field "sources" (List String) ] };
-        { kind = "auto.view"; fields = [ field "call" String; field "value" Json ] };
-        { kind = "goal.stop"; fields = [ field "goal" (Id "goal") ] };
-        { kind = "question.stop"; fields = [ field "question" (Id "question") ] };
-        { kind = "chat.action"; fields = [ field "action" (Variant "provider_action") ] };
-        { kind = "goal.continue"; fields = [ field "goal" (Id "goal"); field "budget" Int ] };
-        { kind = "agent.stop"; fields = [ field "agent" (Id "agent") ] };
-        { kind = "agent.retry"; fields = [ field "agent" (Id "agent") ] };
-        { kind = "consent.answer"; fields = [ field "consent" (Id "consent"); field "grant" String ] };
-        { kind = "merge.resolve"; fields = [ field "diff" (Id "diff"); field "side" String ] };
-        { kind = "editor.focused"; fields = [ field "path" (Option String) ] };
-        { kind = "ref.focused"; fields = [ field "ref" (Option String) ] };
-        { kind = "conversation.ask"; fields = [ field "question" String; field "context" Json ] };
+        { kind = "github.connect"; about = "Connect your GitHub account with a token."; fields = [ field "token" String ] };
+        { kind = "integration.secret"; about = "Keep a secret an integration needs, in the keychain."; fields = [ field "integration" String; field "variable" String; field "value" String ] };
+        { kind = "integration.use"; about = "Use an integration live, as a demo, or turn it off."; fields = [ field "integration" String; field "use" (Variant "integration_side") ] };
+        { kind = "widget.drop"; about = "Remove a widget from the workspace."; fields = [ field "widget" (Id "widget") ] };
+        { kind = "widget.restore"; about = "Bring a removed widget back."; fields = [ field "widget" (Id "widget") ] };
+        { kind = "device.pair"; about = "Make a pairing code and link for a phone or tablet."; fields = [ field "replaces" (Option String) ] };
+        { kind = "device.revoke"; about = "Unpair a paired device."; fields = [ field "device" (Id "device") ] };
+        { kind = "wifi.set"; about = "Turn on or off whether phones on this Wi-Fi reach this computer."; fields = [ field "switch" (Variant "wifi_switch") ] };
+        { kind = "push.subscribe"; about = "Subscribe this device to push notifications."; fields = [ field "subscription" Json ] };
+        { kind = "push.unsubscribe"; about = "Unsubscribe a device's push endpoint."; fields = [ field "endpoint" String ] };
+        { kind = "push.test"; about = "Send a test push notification to a paired device."; fields = [ field "device" (Id "device") ] };
+        { kind = "cloud.sign_in"; about = "Sign this computer in to the person's TeaIDE account."; fields = [ field "name" String ] };
+        { kind = "cloud.sign_out"; about = "Sign this computer out of the TeaIDE account."; fields = [] };
+        { kind = "cloud.revoke"; about = "Remove a device from the TeaIDE account."; fields = [ field "device" String ] };
+        { kind = "source.watch"; about = "Watch these data sources; their values come back as they change."; fields = [ field "sources" (List String) ] };
+        { kind = "auto.view"; about = "Draw any value as Auto.view would."; fields = [ field "call" String; field "value" Json ] };
+        { kind = "goal.stop"; about = "Stop a running goal."; fields = [ field "goal" (Id "goal") ] };
+        { kind = "question.stop"; about = "Stop an agent answering a question."; fields = [ field "question" (Id "question") ] };
+        { kind = "chat.action"; about = "Run an action the model provider offers, such as signing in."; fields = [ field "action" (Variant "provider_action") ] };
+        { kind = "goal.continue"; about = "Continue a goal that ran out of budget, with more budget."; fields = [ field "goal" (Id "goal"); field "budget" Int ] };
+        { kind = "agent.stop"; about = "Stop an agent."; fields = [ field "agent" (Id "agent") ] };
+        { kind = "agent.retry"; about = "Run a failed agent again."; fields = [ field "agent" (Id "agent") ] };
+        { kind = "consent.answer"; about = "Answer a consent card: once, always, or deny."; fields = [ field "consent" (Id "consent"); field "grant" String ] };
+        { kind = "merge.resolve"; about = "Resolve a merge conflict of a diff by picking a side."; fields = [ field "diff" (Id "diff"); field "side" String ] };
+        { kind = "editor.focused"; about = "Tell the core which file the editor shows now."; fields = [ field "path" (Option String) ] };
+        { kind = "ref.focused"; about = "Tell the core which reference the person is looking at."; fields = [ field "ref" (Option String) ] };
+        { kind = "conversation.ask"; about = "Ask the project's agent a question in a new conversation."; fields = [ field "question" String; field "context" Json ] };
         {
-          kind = "conversation.reply";
+          kind = "conversation.reply"; about = "Reply in a conversation.";
           fields = [ field "conversation" (Id "conversation"); field "text" String; field "context" Json ];
         };
-        { kind = "conversation.fork"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
+        { kind = "conversation.fork"; about = "Fork a conversation at one of its turns."; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
         {
-          kind = "chat.say";
+          kind = "chat.say"; about = "Say something in a chat: its session (or the current one), how to deliver it, attachments, and the agent addressed.";
           fields =
             [
               field "text" String;
@@ -2092,47 +2097,47 @@ let protocol =
               field "addressed" (Option String);
             ];
         };
-        { kind = "chat.start"; fields = [ field "conversation" (Id "conversation"); field "text" String ] };
+        { kind = "chat.start"; about = "Start a chat from a conversation with a first message."; fields = [ field "conversation" (Id "conversation"); field "text" String ] };
         {
-          kind = "chat.new";
+          kind = "chat.new"; about = "Start a new chat with a first message, in a place.";
           fields = [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))) ];
         };
-        { kind = "chat.place"; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
-        { kind = "chat.edits_choose"; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
-        { kind = "chat.relay"; fields = [ field "project" String; field "command" Json ] };
-        { kind = "chat.present"; fields = [ field "session" (Option (Variant "session_ref")) ] };
-        { kind = "chat.access_remove"; fields = [ field "app" String ] };
-        { kind = "chat.opener"; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
-        { kind = "chat.open"; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };
-        { kind = "dictation.prepare"; fields = [] };
-        { kind = "dictation.configure"; fields = [ field "base_url" String; field "model" String; field "key" (Option String) ] };
-        { kind = "dictation.audio"; fields = [ field "take" String; field "step" (Variant "dictation_step") ] };
-        { kind = "worktree.retire"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
-        { kind = "model.settings"; fields = [ field "session" (Option (Variant "session_ref")) ] };
-        { kind = "model.configure"; fields = [ field "choice" (Variant "configured_model"); field "key" (Option String) ] };
-        { kind = "chat.model"; fields = [ field "session" (Variant "session_ref"); field "choice" (Option (Variant "configured_model")) ] };
-        { kind = "display.attach"; fields = [ field "surfaces" (List (Record "held")) ] };
-        { kind = "display.acks"; fields = [ field "acks" (List (Record "painted")) ] };
-        { kind = "surface.visibility"; fields = [ field "surface" (Id "widget"); field "visibility" (Variant "visibility") ] };
+        { kind = "chat.place"; about = "Move a chat to another place: a project, a checkout or a worktree."; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
+        { kind = "chat.edits_choose"; about = "Choose what becomes of a chat's edits."; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
+        { kind = "chat.relay"; about = "Send a chat's command to the core of another project."; fields = [ field "project" String; field "command" Json ] };
+        { kind = "chat.present"; about = "Tell the core which chat the person is in now."; fields = [ field "session" (Option (Variant "session_ref")) ] };
+        { kind = "chat.access_remove"; about = "Take an app's access to chats away."; fields = [ field "app" String ] };
+        { kind = "chat.opener"; about = "Pick the widget that opens a kind of chat subject."; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
+        { kind = "chat.open"; about = "Open a chat subject with a widget."; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };
+        { kind = "dictation.prepare"; about = "Ask what dictation this computer offers."; fields = [] };
+        { kind = "dictation.configure"; about = "Configure the speech-to-text service for dictation."; fields = [ field "base_url" String; field "model" String; field "key" (Option String) ] };
+        { kind = "dictation.audio"; about = "Send a step of a dictation take."; fields = [ field "take" String; field "step" (Variant "dictation_step") ] };
+        { kind = "worktree.retire"; about = "Retire a worktree, keeping or dropping its work."; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
+        { kind = "model.settings"; about = "Read the model settings of the project or a chat."; fields = [ field "session" (Option (Variant "session_ref")) ] };
+        { kind = "model.configure"; about = "Configure a model for the project."; fields = [ field "choice" (Variant "configured_model"); field "key" (Option String) ] };
+        { kind = "chat.model"; about = "Pick the model one chat uses."; fields = [ field "session" (Variant "session_ref"); field "choice" (Option (Variant "configured_model")) ] };
+        { kind = "display.attach"; about = "Attach a compositor to the surfaces it holds."; fields = [ field "surfaces" (List (Record "held")) ] };
+        { kind = "display.acks"; about = "Acknowledge painted frames of surfaces."; fields = [ field "acks" (List (Record "painted")) ] };
+        { kind = "surface.visibility"; about = "Tell the core whether a surface is visible."; fields = [ field "surface" (Id "widget"); field "visibility" (Variant "visibility") ] };
         {
-          kind = "conversation.set";
+          kind = "conversation.set"; about = "Change a setting of a conversation.";
           fields = [ field "conversation" (Id "conversation"); field "setting" (Variant "conversation_setting") ];
         };
-        { kind = "layout.attach"; fields = [ field "device" String; field "form" (Variant "device_form") ] };
+        { kind = "layout.attach"; about = "Attach to the arrangement of a device."; fields = [ field "device" String; field "form" (Variant "device_form") ] };
         {
-          kind = "layout.commit";
+          kind = "layout.commit"; about = "Commit changes to a device's arrangement.";
           fields = [ field "device" String; field "form" (Variant "device_form"); field "layout" String; field "changes" (List (Variant "layout_change")) ];
         };
-        { kind = "layout.save"; fields = [ field "pack" String; field "name" String; field "frame" Json ] };
-        { kind = "layer.accept"; fields = [ field "proposal" (Id "proposal") ] };
-        { kind = "layer.decline"; fields = [ field "proposal" (Id "proposal") ] };
-        { kind = "pull.rule"; fields = [ field "pull" (Id "pull"); field "ruling" (Variant "pull_ruling") ] };
-        { kind = "access.answer"; fields = [ field "access" (Id "access"); field "answer" (Variant "access_answer"); field "note" String ] };
-        { kind = "trust.grant"; fields = [ field "runs" (List String) ] };
-        { kind = "trust.review"; fields = [ field "session" (Option (Variant "session_ref")) ] };
-        { kind = "run.answer"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
-        { kind = "capability.answer"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "capability_reply") ] };
-        { kind = "evidence.export"; fields = [ field "scope" (Variant "evidence_scope") ] };
+        { kind = "layout.save"; about = "Save a layout as a layer of the workspace program."; fields = [ field "pack" String; field "name" String; field "frame" Json ] };
+        { kind = "layer.accept"; about = "Accept a proposed workspace layer."; fields = [ field "proposal" (Id "proposal") ] };
+        { kind = "layer.decline"; about = "Decline a proposed workspace layer."; fields = [ field "proposal" (Id "proposal") ] };
+        { kind = "pull.rule"; about = "Rule on a pull request in the review queue."; fields = [ field "pull" (Id "pull"); field "ruling" (Variant "pull_ruling") ] };
+        { kind = "access.answer"; about = "Answer an access request."; fields = [ field "access" (Id "access"); field "answer" (Variant "access_answer"); field "note" String ] };
+        { kind = "trust.grant"; about = "Trust this folder to run these commands."; fields = [ field "runs" (List String) ] };
+        { kind = "trust.review"; about = "Review what trusting this folder would let run."; fields = [ field "session" (Option (Variant "session_ref")) ] };
+        { kind = "run.answer"; about = "Answer whether a command may run."; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
+        { kind = "capability.answer"; about = "Answer a capability an agent asked for."; fields = [ field "ask" (Id "decision"); field "answer" (Variant "capability_reply") ] };
+        { kind = "evidence.export"; about = "Export the evidence of a scope."; fields = [ field "scope" (Variant "evidence_scope") ] };
       ];
     replies =
       [

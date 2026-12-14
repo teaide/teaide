@@ -1,6 +1,7 @@
 ; The protocol's single source (schema.ml), a library the parity ratchet (shell/apiparity) reads too, and its generator
 (library
  (name protocol_schema)
+ (public_name teaide.protocol_schema)
  (wrapped false)
  (modules schema names))
 

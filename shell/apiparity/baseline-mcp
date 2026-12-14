@@ -1,0 +1,2 @@
+# The API parity ratchet (docs/mcp.md): what widgets use that no MCP tool reaches yet. It may only shrink;
+# lower it with `dune exec shell/apiparity/main.exe -- write shell/src core/widgets/lib shell/apiparity/baseline shell/apiparity/baseline-mcp`.
