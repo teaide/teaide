@@ -150,6 +150,26 @@ let () =
               | Some (expected, insiders), Independent proof -> expected && not (List.mem proof.approver.handle insiders)
               | Some (expected, _), Absent _ -> not expected)
             (Evidence.Record.of_events rendered.events));
+      Test.make ~name:"a change is recorded with each agent above its author once, also when the journal's parents form a cycle"
+        ~count:(Pbt.count 300)
+        ~print:Print.(pair int (list (option int)))
+        Gen.(int_range 1 5 >>= fun size -> pair (int_range 0 (size - 1)) (list_size (pure size) (option (int_range 0 (size - 1)))))
+        (fun (author, parents) ->
+          let goal = Protocol.Goal_id "g" and agent index = Protocol.Agent_id (Printf.sprintf "a%d" index) in
+          let bodies =
+            List.mapi (fun index parent -> Protocol.Agent_spawned { agent = agent index; goal; parent = Option.map agent parent; task = "Work"; title = None; role = None }) parents
+            @ [ Protocol.Diff_staged { diff = Diff_id "d"; author = By_agent (agent author); claim = "Change"; hunks = []; unshown = None } ]
+          in
+          let events =
+            List.mapi (fun at body -> { Protocol.seq = at + 1; ts = 1_764_000_000.; session = Session_id "s"; body }) (Protocol.Goal_created { goal; text = "Fix" } :: bodies)
+          in
+          let rec climbed seen index =
+            match List.mem index seen with true -> seen | false -> Option.fold ~none:(seen @ [ index ]) ~some:(fun above -> climbed (seen @ [ index ]) above) (List.nth parents index)
+          in
+          match Evidence.Record.of_events events with
+          | [ { origin = Agent_written { author = writer; above; _ }; _ } ] ->
+              List.map (fun (known : Evidence.Record.writer) -> Protocol.Agent_id known.agent) (writer :: above) = List.map agent (climbed [] author)
+          | _ -> false);
       Test.make ~name:"an exported pack verifies against its journal, also from its HTML, and one changed byte in a cited line fails it"
         ~count:(Pbt.count 150)
         ~print:(fun (goals, (pick, offset)) -> Printf.sprintf "pick %d, offset %d
