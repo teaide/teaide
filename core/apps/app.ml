@@ -257,6 +257,53 @@ module Chat = struct
     @ List.map (function Say -> "Say in the chat it opened from" | Rule_changes -> "Accept or discard the changed files it opened") t.acts
 end
 
+module Bar = struct
+  let to_json (t : Chat_api.Bar.t) =
+    match t with
+    | No_bar -> `Null
+    | Bar { time; reach } ->
+        `Assoc
+          ((match time with No_time -> [] | Active_time -> [ ("knows", `List [ `String "time.active" ]) ])
+          @ [ ("shows", `String (match reach with In_bar_only -> "bar" | Above_apps -> "above")) ])
+
+  let of_json json : (Chat_api.Bar.t, _) result =
+    let ( let* ) = Result.bind in
+    let* members =
+      match json with
+      | `Assoc members ->
+          let* () = once "bar" Fun.id (List.map fst members) in
+          Option.fold ~none:(Ok members)
+            ~some:(fun (key, _) -> Error (`App (Unknown ("bar." ^ key))))
+            (List.find_opt (fun (key, _) -> not (List.mem key [ "knows"; "shows" ])) members)
+      | _ -> misshaped "bar" "an object"
+    in
+    let* time =
+      match List.assoc_opt "knows" members with
+      | None | Some (`List []) -> Ok Chat_api.Bar.No_time
+      | Some (`List [ `String "time.active" ]) -> Ok Chat_api.Bar.Active_time
+      | Some _ -> misshaped "bar.knows" "[ \"time.active\" ], or left out"
+    in
+    let* reach =
+      match List.assoc_opt "shows" members with
+      | Some (`String "bar") -> Ok Chat_api.Bar.In_bar_only
+      | Some (`String "above") -> Ok Chat_api.Bar.Above_apps
+      | Some _ -> misshaped "bar.shows" "bar or above"
+      | None -> Error (`App (Missing "bar.shows"))
+    in
+    Ok (Chat_api.Bar.Bar { time; reach })
+
+  let lines (t : Chat_api.Bar.t) =
+    match t with
+    | No_bar -> []
+    | Bar { time; reach } ->
+        (match time with No_time -> [] | Active_time -> [ "Know how long I'm in TeaIDE — not which app I'm in, nor what I or the agents write" ])
+        @ [
+            (match reach with
+            | In_bar_only -> "Sit in the app bar"
+            | Above_apps -> "Show above any app — a card in the open chat, a banner over the rest; until then only its place in the bar");
+          ]
+end
+
 module Server = struct
   type registry = Npm | Pypi
   type reach = Nowhere | Anywhere | Only of string * string list
@@ -403,6 +450,7 @@ type t = {
   rights : rights;
   server : Server.t option;
   chat : Chat.t;
+  bar : Chat_api.Bar.t;
   entries : string * string list;
 }
 
@@ -457,7 +505,7 @@ let rights ~modules ~calls ~files ~commands ~network ~people ~devices ~account =
   in
   Ok { modules = List.sort compare modules; calls = List.sort compare calls; files; commands; network; people; devices; account }
 
-let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~entries =
+let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~bar ~entries =
   let ( let* ) = Result.bind in
   let* () =
     match (List.find_map (function Kind.Server | Filesystem as kind -> Some kind | View | Canvas | Agent | Layer | Game -> None) (fst kinds :: snd kinds), scheme) with
@@ -481,7 +529,7 @@ let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~ent
     then Ok ()
     else misshaped "entries" "module names such as StarField"
   in
-  Ok { name; title; version; author; kinds; scheme; rights; server; chat; entries }
+  Ok { name; title; version; author; kinds; scheme; rights; server; chat; bar; entries }
 
 let to_json t =
   let access_to_string : Handler.Ceiling.access -> string = function Reads -> "reads" | Acts -> "acts" in
@@ -511,6 +559,7 @@ let to_json t =
     ]
     @ Option.fold ~none:[] ~some:(fun server -> [ ("server", Server.to_json server) ]) t.server
     @ (match t.chat = Chat.none with true -> [] | false -> [ ("chat", Chat.to_json t.chat) ])
+    @ (match t.bar with No_bar -> [] | Bar _ -> [ ("bar", Bar.to_json t.bar) ])
     @ [ ("entries", strings (fst t.entries :: snd t.entries)) ])
 
 let of_json json =
@@ -536,7 +585,7 @@ let of_json json =
   in
   let some_of field = function [] -> misshaped field "at least one" | first :: rest -> Ok (first, rest) in
   let access field = text field "reads or acts" (function "reads" -> Some Handler.Ceiling.Reads | "acts" -> Some Acts | _ -> None) in
-  let* top = fields "" [ "name"; "title"; "version"; "author"; "kinds"; "scheme"; "rights"; "server"; "chat"; "entries" ] json in
+  let* top = fields "" [ "name"; "title"; "version"; "author"; "kinds"; "scheme"; "rights"; "server"; "chat"; "bar"; "entries" ] json in
   let required field = Option.fold ~none:(Error (`App (Missing field))) ~some:Result.ok (List.assoc_opt field top) in
   let* name = Result.bind (required "name") (text "name" "lowercase words joined by hyphens, such as star-field" Name.of_string) in
   let* title = Result.bind (required "title") (text "title" "text" Option.some) in
@@ -603,7 +652,8 @@ let of_json json =
   let* rights = rights ~modules ~calls ~files ~commands ~network ~people ~devices ~account in
   let* server = Option.fold ~none:(Ok None) ~some:(fun server -> Result.map Option.some (Server.of_json server)) (List.assoc_opt "server" top) in
   let* chat = Option.fold ~none:(Ok Chat.none) ~some:Chat.of_json (List.assoc_opt "chat" top) in
-  make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~entries
+  let* bar = Option.fold ~none:(Ok Chat_api.Bar.No_bar) ~some:Bar.of_json (List.assoc_opt "bar" top) in
+  make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~bar ~entries
 
 let parse text = match Yojson.Safe.from_string text with json -> of_json json | exception Yojson.Json_error report -> Error (`App (Not_json report))
 let print t = Yojson.Safe.pretty_to_string (to_json t) ^ "\n"
@@ -644,7 +694,7 @@ let lines t =
       | _, Acts -> "Read and change through " ^ name ^ " (each change still asks you)")
     t.rights.modules
   @ List.map (fun call -> "Call " ^ call) t.rights.calls
-  @ (let refused line = match t.chat = Chat.none with true -> [ line ] | false -> [] in
+  @ (let refused line = match (t.chat = Chat.none, t.bar) with true, No_bar -> [ line ] | _ -> [] in
      (match t.rights.files with No_files -> refused "Project files: none" | Files Reads -> [ "Project files: read" ] | Files Acts -> [ "Project files: read and write" ])
      @ (match t.rights.commands with No_commands -> refused "Commands: none" | Commands -> [ "Commands: run them" ])
      @ match t.rights.network with No_network -> refused "Network: none" | Hosts (first, rest) -> [ "Network: " ^ String.concat ", " (first :: rest) ])
@@ -685,7 +735,7 @@ let lines t =
         @ (match server.files with No_server_files -> [] | Own_data -> [ "Its server keeps files in the app's own data folder" ])
         @ [ "Agents may call its " ^ Name.to_string server.name ^ " tools too; their changes still ask you" ])
       t.server
-  @ Chat.lines t.chat
+  @ Bar.lines t.bar @ Chat.lines t.chat
 
 let explained = function
   | Not_json report -> "app.json is not JSON: " ^ report

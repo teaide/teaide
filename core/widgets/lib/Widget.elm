@@ -1,7 +1,15 @@
 module Widget exposing
-    ( Axis(..)
+    ( BarAsking
+    , Axis(..)
     , Branch
     , Change(..)
+    , Clock(..)
+    , Reading(..)
+    , Tap
+    , BarWaiting
+    , asksFromBar
+    , clock
+    , waitsInBar
     , Chart(..)
     , Check
     , Color(..)
@@ -658,6 +666,12 @@ type Widget msg
     | Appear { place : String, body : Widget msg }
       -- The whole view, covering the screen for at most `seconds`, with Skip sending `skipped`: `Chat.appear (Chat.Cover ...)`.
     | Covering { seconds : Int, skipped : msg, body : Widget msg }
+      -- The whole view, waiting in the app bar; what it holds opens from its item: `Bar.waits`.
+    | WaitsInBar (BarWaiting msg)
+      -- The whole view, asking for the person from the app bar: `Bar.asks`.
+    | AsksFromBar (BarAsking msg)
+      -- A clock in large digits: `clock`.
+    | Clocked Clock
     | Grid (List { span : Int, body : Widget msg })
     | Tabs { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
     | Accordion { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
@@ -910,6 +924,38 @@ type Option msg
     | Unavailable String
 
 
+{-| A clock that counts down to a moment (milliseconds since 1970), or one standing with so many seconds left; `Bar.countdown` gives it.
+-}
+type Clock
+    = CountsTo { until : Int }
+    | StandsAt { left : Int }
+
+
+{-| What an app's item in the bar reads beside its glyph: words, or a clock.
+-}
+type Reading
+    = Says String
+    | Clocks Clock
+
+
+{-| A press of an app in the bar: its label and what it does.
+-}
+type alias Tap msg =
+    { label : String, onPress : msg }
+
+
+{-| An app waiting in the app bar: its glyph and reading there, and what opens from it, with quiet links at its end.
+-}
+type alias BarWaiting msg =
+    { glyph : String, reading : Reading, body : List (Widget msg), links : List (Tap msg) }
+
+
+{-| An app asking for the person: its glyph and reading in the bar, the card's heading and words, and its answers, the way forward first.
+-}
+type alias BarAsking msg =
+    { glyph : String, reading : Reading, heading : String, text : String, go : Tap msg, others : List (Tap msg) }
+
+
 {-| A person drawn by face: their name (its first letter is the face), their colour, and the words beside the face.
 -}
 type alias Someone =
@@ -1100,6 +1146,27 @@ appearing place body =
 covering : { seconds : Int, skipped : msg } -> Widget msg -> Widget msg
 covering cover body =
     Covering { seconds = cover.seconds, skipped = cover.skipped, body = body }
+
+
+{-| The view, waiting in the app bar; write `Bar.waits` instead.
+-}
+waitsInBar : BarWaiting msg -> Widget msg
+waitsInBar spec =
+    WaitsInBar spec
+
+
+{-| The view, asking for the person from the app bar; write `Bar.asks` instead.
+-}
+asksFromBar : BarAsking msg -> Widget msg
+asksFromBar spec =
+    AsksFromBar spec
+
+
+{-| A clock in large digits, such as 14:20, that the screen keeps moving by itself.
+-}
+clock : Clock -> Widget msg
+clock shown =
+    Clocked shown
 
 
 clickableTile : msg -> List (Widget msg) -> Widget msg

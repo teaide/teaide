@@ -202,6 +202,7 @@ let () =
           evidence_export = (fun ~scope:_ ~reply:_ -> Lwt.return_unit);
           widget_drop = (fun ~widget:_ -> Lwt.return_unit);
           widget_restore = (fun ~widget:_ -> unrouted);
+          person_active = (fun () -> Lwt.return_unit);
           chat_present = (fun ~session:_ -> Lwt.return_unit);
           chat_open = (fun ~widget:_ ~subject:_ -> Lwt.return_unit);
           room_rule = (fun ~by:_ ~conversation:_ _ -> unrouted);

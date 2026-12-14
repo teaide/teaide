@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Opener(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, beside, compact, fromWire, icon, iconName, iconOf, liveTile, page, pageHeader, peek, refOf, sheetOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Opener(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, barredOf, untouched, afterFirst, beside, compact, fromWire, icon, iconName, iconOf, liveTile, page, pageHeader, peek, refOf, sheetOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -16,6 +16,7 @@ import Patch
 import Typing
 import Ui
 import Ui.Button
+import Ui.Chat
 import Ui.Content
 import Ui.DataTable
 import Ui.Disclosure
@@ -632,6 +633,8 @@ type Widget msg
     | Sheet { opener : Opener, heading : String, body : List (Widget msg) }
       -- A widget drawn as a system sheet that asks: its opener, question, blocks, answers and what closing it sends.
     | AskingSheet { opener : Opener, heading : String, body : List (Widget msg), answers : List (Ui.Os.Press msg), dismiss : msg }
+    | InBar { glyph : String, reading : Ui.Os.Reading, body : List (Widget msg), links : List (Ui.Os.Action msg) }
+    | FromBar { glyph : String, reading : Ui.Os.Reading, heading : String, text : String, go : Ui.Os.Action msg, others : List (Ui.Os.Action msg) }
     | IconButton { icon : Icon, label : String, run : Maybe msg }
     | ActButton { label : String, run : Maybe msg }
     | PaneBar (List (Widget msg))
@@ -2454,6 +2457,12 @@ view widget =
         Sheet shown ->
             Ui.Os.blocks shown.heading (List.map view shown.body)
 
+        InBar shown ->
+            view (Stack Column (shown.body ++ List.map (\link -> Link { label = link.label, onPress = link.onPress }) shown.links))
+
+        FromBar shown ->
+            Ui.Chat.reminder shown
+
         AskingSheet shown ->
             Ui.Os.blocks shown.heading (List.map view shown.body ++ [ Ui.Os.presses shown.answers ])
 
@@ -2970,6 +2979,19 @@ sheetOf widget =
             Nothing
 
 
+barredOf : { key : String, title : String } -> Widget msg -> Maybe (Ui.Os.Barred msg)
+barredOf app widget =
+    case opened (Levels 2) widget of
+        InBar found ->
+            Just { key = app.key, title = app.title, glyph = found.glyph, reading = found.reading, turn = Ui.Os.Waits { body = List.map view found.body, links = found.links } }
+
+        FromBar found ->
+            Just { key = app.key, title = app.title, glyph = found.glyph, reading = found.reading, turn = Ui.Os.Asks { heading = found.heading, text = found.text, go = found.go, others = found.others } }
+
+        _ ->
+            Nothing
+
+
 peek : Widget msg -> Widget msg
 peek widget =
     case opened (Levels 1) widget of
@@ -3126,6 +3148,39 @@ decoded depth wiring path =
 
         weightOf =
             nullary [ ( "Leading", Ui.Os.Lead ), ( "Plain", Ui.Os.Plain ), ( "Bordered", Ui.Os.Outlined ), ( "Quiet", Ui.Os.Light ), ( "Risky", Ui.Os.Risky ), ( "Destroying", Ui.Os.Destroys ) ]
+
+        clockOf =
+            at 0 Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        case tag of
+                            "CountsTo" ->
+                                at 1 (Decode.map Ui.Os.Running (whole "until"))
+
+                            "StandsAt" ->
+                                at 1 (Decode.map Ui.Os.Standing (whole "left"))
+
+                            _ ->
+                                Decode.fail ("unknown clock " ++ tag)
+                    )
+
+        readingOf =
+            at 0 Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        case tag of
+                            "Says" ->
+                                Decode.map Ui.Os.Says (at 1 Decode.string)
+
+                            "Clocks" ->
+                                Decode.map Ui.Os.Clocks (at 1 clockOf)
+
+                            _ ->
+                                Decode.fail ("unknown reading " ++ tag)
+                    )
+
+        taps name =
+            Decode.field name (indexed (\index -> Decode.map (\label -> { label = label, onPress = pressed [ int 1, key name, int index, key "onPress" ] }) (text "label")))
 
         openerOf =
             Decode.oneOf
@@ -3362,6 +3417,32 @@ decoded depth wiring path =
 
                     "Appear" ->
                         at 1 (Decode.field "body" (child [ int 1, key "body" ]))
+
+                    "WaitsInBar" ->
+                        at 1
+                            (Decode.map4 (\glyph reading body links -> InBar { glyph = glyph, reading = reading, body = body, links = links })
+                                (text "glyph")
+                                (Decode.field "reading" readingOf)
+                                (Decode.field "body" (children [ int 1, key "body" ]))
+                                (taps "links")
+                            )
+
+                    "AsksFromBar" ->
+                        at 1
+                            (Decode.map6
+                                (\glyph reading heading words go others ->
+                                    FromBar { glyph = glyph, reading = reading, heading = heading, text = words, go = { label = go, onPress = pressed [ int 1, key "go", key "onPress" ] }, others = others }
+                                )
+                                (text "glyph")
+                                (Decode.field "reading" readingOf)
+                                (text "heading")
+                                (text "text")
+                                (Decode.at [ "go", "label" ] Decode.string)
+                                (taps "others")
+                            )
+
+                    "Clocked" ->
+                        Decode.map (Native << Ui.Os.bigClock) (at 1 clockOf)
 
                     "Covering" ->
                         at 1 (Decode.field "body" (child [ int 1, key "body" ]))

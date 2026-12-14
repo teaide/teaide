@@ -9,7 +9,7 @@ type t
 type standing = Granted | Withheld
 
 (** Whether the person let a widget's app into their chats; never by default. *)
-type chat = Not_in_chats | In_chats of Apps.App.Chat.t
+type chat = Not_in_chats | In_chats of { section : Apps.App.Chat.t; bar : Chat_api.Bar.t }
 
 (** A module an app imports and its [app.json] grants nothing of, with the right that would. *)
 type missing = { imported : string; right : string }
@@ -17,7 +17,7 @@ type missing = { imported : string; right : string }
 val declared : Device.t list -> string list -> t
 val within : Apps.App.rights -> standing -> Device.t list -> string list -> (t, [> `Manifest of missing ]) result
 
-val into_chats : Apps.App.Chat.t -> t -> t
+val into_chats : chat -> t -> t
 
 val chat : t -> chat
 

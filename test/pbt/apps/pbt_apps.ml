@@ -108,6 +108,13 @@ let () =
       map
         (fun ((opens, previews), (listening, appears, acts)) -> Apps.App.Chat.make ~opens ~previews ~listening ~appears ~acts)
         (pair (pair opens previews) (triple listening appears (some (oneof_list [ Apps.App.Chat.Say; Rule_changes ]))))) in
+  let bar =
+    Gen.(
+      oneof
+        [
+          return Chat_api.Bar.No_bar;
+          map2 (fun time reach -> Chat_api.Bar.Bar { time; reach }) (oneof_list [ Chat_api.Bar.No_time; Active_time ]) (oneof_list [ Chat_api.Bar.In_bar_only; Above_apps ]);
+        ]) in
   let app =
     Gen.(
       let word = string_size ~gen:(char_range 'a' 'z') (int_range 1 6) in
@@ -117,7 +124,7 @@ let () =
       let kinds = map (fun kinds -> List.sort_uniq compare kinds) (list_size (int_range 1 4) (oneof_list Apps.App.Kind.all)) in
       let entries = map (List.sort_uniq compare) (list_size (int_range 1 3) entry) in
       map
-        (fun ((name, title, author), (major, minor, patch), (kinds, entries, (rights, chat))) ->
+        (fun ((name, title, author), (major, minor, patch), (kinds, entries, (rights, (chat, bar)))) ->
           Result.bind rights (fun rights ->
               Result.bind chat (fun chat ->
               Apps.App.make ~name ~title ~author
@@ -127,8 +134,8 @@ let () =
                   (match List.exists (fun kind -> kind = Apps.App.Kind.Server || kind = Filesystem) kinds with
                   | true -> Apps.App.Scheme_name.of_string (String.concat "" (String.split_on_char '-' (Apps.App.Name.to_string name)))
                   | false -> None)
-                ~rights ~server:None ~chat ~entries:(List.hd entries, List.tl entries))))
-        (triple (triple name line line) (triple (int_range 0 20) (int_range 0 20) (int_range 0 99)) (triple kinds entries (pair rights chat)))) in
+                ~rights ~server:None ~chat ~bar ~entries:(List.hd entries, List.tl entries))))
+        (triple (triple name line line) (triple (int_range 0 20) (int_range 0 20) (int_range 0 99)) (triple kinds entries (pair rights (pair chat bar))))) in
   Pbt.run
     [
       Test.make ~name:"words that ask for a new app give its name and kind, in English and in Russian" ~count:(Pbt.count 300)
@@ -325,22 +332,61 @@ let () =
           Printf.sprintf "granted %s; asked %s"
             (String.concat ", "
                (List.map (function Chat_api.Appearance.Inline -> "inline" | Banner -> "banner" | Cover seconds -> Printf.sprintf "cover %d" (Chat_api.Seconds.to_int seconds)) places))
-            (match asked with Chat_api.Appearance.Asked_inline -> "inline" | Asked_banner -> "banner" | Asked_cover seconds -> Printf.sprintf "cover %d" seconds))
+            (match asked with Chat_api.Appearance.Asked_inline -> "inline" | Asked_banner -> "banner" | Asked_cover seconds -> Printf.sprintf "cover %d" seconds | Waits_in_bar -> "waits in the bar" | Asks_from_bar -> "asks from the bar"))
         Gen.(
           pair
             (list_size (int_range 0 3) (oneof [ return Chat_api.Appearance.Inline; return Chat_api.Appearance.Banner; map (fun seconds -> Chat_api.Appearance.Cover seconds) seconds ]))
             (oneof [ return Chat_api.Appearance.Asked_inline; return Chat_api.Appearance.Asked_banner; map (fun seconds -> Chat_api.Appearance.Asked_cover seconds) (int_range (-5) 600) ]))
         (fun (places, asked) ->
           let grant = List.find_map (function Chat_api.Appearance.Cover seconds -> Some (Chat_api.Seconds.to_int seconds) | Inline | Banner -> None) places in
-          match (Chat_api.Appearance.granted places asked, asked) with
+          match (Chat_api.Appearance.granted places No_bar asked, asked) with
           | Some (Appears_cover { seconds }), Asked_cover _ ->
               Option.fold ~none:false ~some:(fun grant -> seconds >= 1 && seconds <= grant) grant || Test.fail_reportf "it covers for %d seconds" seconds
           | Some Appears_inline, Asked_inline -> List.mem Chat_api.Appearance.Inline places || Test.fail_report "inline appeared without the grant"
           | Some Appears_banner, Asked_banner -> List.mem Chat_api.Appearance.Banner places || Test.fail_report "a banner appeared without the grant"
           | Some _, _ -> Test.fail_report "it appeared somewhere it did not ask for"
+          | None, (Waits_in_bar | Asks_from_bar) -> true
           | None, Asked_cover _ -> Option.is_none grant || Test.fail_report "a granted cover did not show"
           | None, Asked_inline -> (not (List.mem Chat_api.Appearance.Inline places)) || Test.fail_report "a granted card did not show"
           | None, Asked_banner -> (not (List.mem Chat_api.Appearance.Banner places)) || Test.fail_report "a granted banner did not show");
+      Test.make
+        ~name:"a widget is in the bar only with the bar's right, and above any app only when it asks and app.json says above"
+        ~count:(Pbt.count 200)
+        Gen.(pair bar (oneof_list [ Chat_api.Appearance.Waits_in_bar; Asks_from_bar ]))
+        (fun (bar, asked) ->
+          match (Chat_api.Appearance.granted [ Inline; Banner ] bar asked, bar, asked) with
+          | None, No_bar, _ | Some Appears_above, Bar { reach = Above_apps; _ }, Asks_from_bar | Some Appears_in_bar, Bar _, Waits_in_bar | Some Appears_in_bar, Bar { reach = In_bar_only; _ }, _ -> true
+          | _ -> Test.fail_report "the bar showed what was not granted");
+      Test.make
+        ~name:"time in TeaIDE is the time between a window's words, at most a lease for each silence; a countdown keeps its moment while \
+               they come, stands while they do not, and is over once that much time was spent"
+        ~count:(Pbt.count 500)
+        ~print:(fun (gaps, seconds) -> Printf.sprintf "%d s; %s" seconds (String.concat " " (List.map string_of_int gaps)))
+        Gen.(pair (list_size (int_range 1 30) (oneof [ int_range 0 19; int_range 0 19; int_range 20 400 ])) (int_range 1 400))
+        (fun (gaps, seconds) ->
+          let seconds = float_of_int seconds and start = 1000. in
+          let first = Chat_api.Stay.beat Chat_api.Stay.unseen ~at:start in
+          let _, _, stay, spent, _ =
+            List.fold_left
+              (fun (number, at, stay, spent, until) gap ->
+                let gap = float_of_int gap in
+                let now = at +. gap in
+                let standing = Chat_api.Stay.countdown stay ~from:0. ~seconds ~at:now in
+                let spent = spent +. Float.min Chat_api.Stay.lease gap in
+                let kept =
+                  match (standing, until) with
+                  | Over, _ ->
+                      if spent >= seconds then None else Test.fail_reportf "over at word %d after %.0f s" number spent
+                  | Paused { left }, _ ->
+                      if gap >= Chat_api.Stay.lease && Float.equal left (seconds -. spent) then None else Test.fail_reportf "stands at word %d with %.0f s left" number left
+                  | Counting { until = moment }, Some (held : float) when not (Float.equal moment held) -> Test.fail_reportf "the moment moved at word %d" number
+                  | Counting { until = moment }, _ -> if gap < Chat_api.Stay.lease && spent < seconds then Some moment else Test.fail_reportf "still counts at word %d" number
+                in
+                (number + 1, now, Chat_api.Stay.beat stay ~at:now, spent, kept))
+              (1, start, first, 0., None) gaps
+          in
+          let at = start +. float_of_int (List.fold_left ( + ) 0 gaps) in
+          Float.equal (Chat_api.Stay.spent stay ~at) spent || Test.fail_reportf "%.0f s spent, not %.0f" (Chat_api.Stay.spent stay ~at) spent);
       Test.make ~name:"app.json prints and parses back to the same manifest" ~count:(Pbt.count 500)
         ~print:(function Ok app -> Apps.App.print app | Error (`App error) -> Apps.App.explained error)
         app

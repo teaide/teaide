@@ -151,6 +151,7 @@ type t = private {
   rights : rights;
   server : Server.t option;
   chat : Chat.t;
+  bar : Chat_api.Bar.t;
   entries : string * string list;  (** The modules whose [main] runs, each a program of its own. *)
 }
 
@@ -175,6 +176,7 @@ val make :
   rights:rights ->
   server:Server.t option ->
   chat:Chat.t ->
+  bar:Chat_api.Bar.t ->
   entries:string * string list ->
   (t, [> `App of error ]) result
 

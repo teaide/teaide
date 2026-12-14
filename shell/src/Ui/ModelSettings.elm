@@ -36,11 +36,25 @@ type Panel
     | DictationPanel { baseUrl : String, model : String }
 
 
+{-| A tab of the settings screen.
+-}
+type Tab
+    = OnModel
+    | OnChats
+
+
 type Screen
     = Closed
+    | Apps Origin
     | Settings { origin : Origin, choice : ConfiguredModel, key : String, phase : EditPhase, panel : Panel }
     | Picking SessionRef (Maybe String)
     | Quick { project : String, page : QuickPage, phase : EditPhase }
+
+
+{-| An app with access to chats: its rights, the way back into the bar when it was taken out of it, and the way to take its access away.
+-}
+type alias Access msg =
+    { title : String, rights : List String, back : Maybe (Ui.Os.Action msg), remove : Ui.Os.Action msg }
 
 
 type alias LinkedChat =
@@ -74,6 +88,8 @@ type Event
     | Close
     | ProviderPicked Provider
     | DictationPicked
+    | ModelsShown
+    | ChatsShown
     | ModelPicked String
     | EffortPicked String
     | KeyEntered String
@@ -102,6 +118,9 @@ closed model =
     case model.screen of
         Closed ->
             Nothing
+
+        Apps origin ->
+            Just origin
 
         Settings edit ->
             Just edit.origin
@@ -208,6 +227,9 @@ refused reason model =
             { model | screen = Quick { quick_ | phase = Drafting (Just reason) } }
 
         Closed ->
+            model
+
+        Apps _ ->
             model
 
 
@@ -393,6 +415,12 @@ update event model =
             , Nothing
             )
 
+        ( ModelsShown, Apps origin ) ->
+            openAt origin
+
+        ( ChatsShown, Settings edit ) ->
+            ( { model | screen = Apps edit.origin }, Nothing )
+
         ( ProviderPicked kind, Settings edit ) ->
             ( { model
                 | screen =
@@ -572,8 +600,69 @@ chip event origin session model anchor =
         ([ mark, Html.text title ] ++ trail)
 
 
-form : (Event -> msg) -> Model -> Html msg
-form event model =
+form : (Event -> msg) -> List (Access msg) -> Model -> Html msg
+form event apps model =
+    let
+        access =
+            [ Html.div [ class "ms-heading" ]
+                [ Html.div []
+                    [ Html.h1 [ id "ms-title", attribute "tabindex" "-1" ] [ Html.text "Apps with access to chats" ]
+                    , Html.p [] [ Html.text "Widgets you allowed into your chats. Nothing gets this by default." ]
+                    ]
+                ]
+            , Html.ul [ class "ms-access" ]
+                (List.map
+                    (\app ->
+                        Html.li [ attribute "data-access" app.title ]
+                            [ Html.strong [] [ Html.text ("◉ " ++ app.title) ]
+                            , Html.p [] [ Html.text (String.join " · " (List.map (\right -> Maybe.withDefault right (List.head (String.split " — " right))) app.rights)) ]
+                            , Html.div []
+                                (List.map (\action -> Html.button [ type_ "button", class "ms-link", onClick action.onPress ] [ Html.text action.label ])
+                                    (Maybe.withDefault [] (Maybe.map List.singleton app.back) ++ [ app.remove ])
+                                )
+                            ]
+                    )
+                    apps
+                )
+            ]
+
+        frame origin tab body =
+            Html.section [ class "ms-screen", attribute "aria-labelledby" "ms-title", attribute "role" "dialog", attribute "aria-modal" "true", escape (event Close) ]
+                [ Html.header [ class "ms-bar" ]
+                    [ Html.button [ type_ "button", class "hs-bar-button", onClick (event Close) ]
+                        [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "‹" ]
+                        , Html.text
+                            (case origin of
+                                FromHome ->
+                                    "Home"
+
+                                FromChats ->
+                                    "Chats"
+
+                                FromCommands ->
+                                    "Back"
+                            )
+                        ]
+                    , Html.span [] [ Html.text "Settings" ]
+                    ]
+                , Html.main_ [ class "ms-settings" ]
+                    (Html.div [ class "hs-cs ms-tabs", attribute "role" "radiogroup", attribute "aria-label" "Settings" ]
+                        (List.map
+                            (\( title, marked, picked ) ->
+                                Html.button [ type_ "button", attribute "role" "radio", attribute "aria-checked" marked, attribute "data-settings" title, onClick (event picked) ] [ Html.text title ]
+                            )
+                            (case tab of
+                                OnModel ->
+                                    [ ( "Model", "true", ModelsShown ), ( "Chats", "false", ChatsShown ) ]
+
+                                OnChats ->
+                                    [ ( "Model", "false", ModelsShown ), ( "Chats", "true", ChatsShown ) ]
+                            )
+                        )
+                        :: body
+                    )
+                ]
+    in
     case model.screen of
         Settings edit ->
             let
@@ -689,21 +778,8 @@ form event model =
                                 , Html.input [ id "ms-replay", value replay.script, disabled saving, onInput (event << ReplayEntered) ] []
                                 ]
                             ]
-            in
-            Html.section [ class "ms-screen", attribute "aria-labelledby" "ms-title", attribute "role" "dialog", attribute "aria-modal" "true", escape (event Close) ]
-                [ Html.header [ class "ms-bar" ]
-                    [ Html.button [ type_ "button", class "hs-bar-button", onClick (event Close) ]
-                        [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "‹" ]
-                        , Html.text
-                            (case edit.origin of
-                                FromHome -> "Home"
-                                FromChats -> "Chats"
-                                FromCommands -> "Back"
-                            )
-                        ]
-                    , Html.span [] [ Html.text "Settings" ]
-                    ]
-                , Html.main_ [ class "ms-settings" ]
+
+                modelling =
                     [ Html.div [ class "ms-heading" ]
                         [ Html.div []
                             [ Html.h1 [ id "ms-title", attribute "tabindex" "-1" ] [ Html.text "Model" ]
@@ -773,7 +849,11 @@ form event model =
                             ]
                         ]
                     ]
-                ]
+            in
+            frame edit.origin OnModel modelling
+
+        Apps origin ->
+            frame origin OnChats access
 
         _ ->
             Html.text ""

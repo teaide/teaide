@@ -1,10 +1,12 @@
 module EyeBreak exposing (main)
 
-{-| Eye Break: after every 20 minutes in chats (the 20-20-20 rule) a card in the chat asks you to look at something
-6 m away for 20 seconds; Start covers the screen with a dot to follow and a countdown. It knows only that you are in a
-chat and for how long, never what you or the agents write.
+{-| Eye Break: the 20-20-20 rule. It waits in the app bar with the time left, and after every 20 minutes in TeaIDE it
+asks you to look at something 6 m away for 20 seconds: a card in the open chat, a banner over any other app. Start
+covers the screen with a dot to follow. It knows only how long you are in TeaIDE, never in which app, nor what you or
+the agents write.
 -}
 
+import Bar
 import Canvas
 import Chat
 import Live
@@ -12,21 +14,19 @@ import Widget exposing (Widget)
 
 
 type Stage
-    = Waiting
+    = Waiting Widget.Clock
     | Due
-    | Choosing
     | Resting Int
 
 
 type alias Model =
-    { minutes : Int, every : Int, due : Int, stage : Stage }
+    { every : Int, round : Bar.Round, stage : Stage }
 
 
 type Msg
-    = GotActivity Chat.Activity
+    = Counted Bar.Countdown
     | Start
     | Later
-    | Settings
     | Every Int
     | Tick
     | Skipped
@@ -35,85 +35,90 @@ type Msg
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { minutes = 0, every = 20, due = 20, stage = Waiting }, Cmd.none )
+        { init = ( { every = 20, round = { number = 1, seconds = 20 * 60 }, stage = Waiting (Widget.StandsAt { left = 20 * 60 }) }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Chat.listen GotActivity
+        , subscriptions = \model -> Bar.countdown model.round Counted
         }
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     let
-        rested =
-            ( { model | stage = Waiting, due = model.minutes + model.every }, Cmd.none )
+        again every seconds =
+            ( { every = every, round = { number = model.round.number + 1, seconds = seconds }, stage = Waiting (Widget.StandsAt { left = seconds }) }, Cmd.none )
     in
-    case msg of
-        GotActivity activity ->
-            case model.stage of
-                Waiting ->
-                    if activity.minutes >= model.due then
-                        ( { model | minutes = activity.minutes, stage = Due }, Cmd.none )
+    case ( msg, model.stage ) of
+        ( Counted (Bar.Left left), Waiting _ ) ->
+            ( { model | stage = Waiting left }, Cmd.none )
 
-                    else
-                        ( { model | minutes = activity.minutes }, Cmd.none )
+        ( Counted Bar.Over, Waiting _ ) ->
+            ( { model | stage = Due }, Cmd.none )
 
-                _ ->
-                    ( { model | minutes = activity.minutes }, Cmd.none )
+        ( Counted _, _ ) ->
+            ( model, Cmd.none )
 
-        Start ->
+        ( Start, _ ) ->
             ( { model | stage = Resting 20 }, Cmd.none )
 
-        Later ->
-            ( { model | stage = Waiting, due = model.minutes + 5 }, Cmd.none )
+        ( Later, _ ) ->
+            again model.every (5 * 60)
 
-        Settings ->
-            ( { model | stage = Choosing }, Cmd.none )
+        ( Every minutes, _ ) ->
+            again minutes (minutes * 60)
 
-        Every minutes ->
-            ( { model | every = minutes, due = model.minutes + minutes, stage = Waiting }, Cmd.none )
+        ( Tick, Resting left ) ->
+            if left <= 1 then
+                again model.every (model.every * 60)
 
-        Tick ->
-            case model.stage of
-                Resting left ->
-                    if left <= 1 then
-                        rested
+            else
+                ( { model | stage = Resting (left - 1) }, Cmd.none )
 
-                    else
-                        ( { model | stage = Resting (left - 1) }, Cmd.none )
+        ( Tick, _ ) ->
+            ( model, Cmd.none )
 
-                _ ->
-                    ( model, Cmd.none )
-
-        Skipped ->
-            rested
+        ( Skipped, _ ) ->
+            again model.every (model.every * 60)
 
 
 view : Model -> Widget Msg
 view model =
+    let
+        choice minutes =
+            { label = String.fromInt minutes ++ " min", onPick = Every minutes }
+
+        others keep =
+            List.map (\minutes -> Widget.Choosable (choice minutes)) (List.filter keep [ 20, 30, 45 ])
+    in
     case model.stage of
-        Waiting ->
-            Widget.panel "Eye Break"
-                [ Widget.text ("Next break after " ++ String.fromInt model.due ++ " minutes in chats.")
-                , Widget.muted ("You have been in chats for " ++ String.fromInt model.minutes ++ " minutes.")
-                , Widget.line [ Widget.button "Every 20 min" (Every 20), Widget.button "Every 30 min" (Every 30), Widget.button "Every 45 min" (Every 45) ]
-                ]
+        Waiting left ->
+            Bar.waits
+                { glyph = "◉"
+                , reading = Widget.Clocks left
+                , body =
+                    [ Widget.clock left
+                    , Widget.muted "until your eyes rest"
+                    , Widget.oneOf
+                        { chooser = Widget.AsSwitcher
+                        , label = "Remind me every"
+                        , before = others (\minutes -> minutes < model.every)
+                        , picked = choice model.every
+                        , after = others (\minutes -> minutes > model.every)
+                        , helper = ""
+                        }
+                    ]
+                , links = [ { label = "Rest now", onPress = Start } ]
+                }
 
         Due ->
-            Chat.appear Chat.Inline
-                (Widget.column
-                    [ Widget.text ("You've been reading code for " ++ String.fromInt model.every ++ " minutes. Look at something 6 m away for 20 seconds.")
-                    , Widget.line [ Widget.button "Start 20 s" Start, Widget.tonedButton Widget.Muted "In 5 min" Later, Widget.tonedButton Widget.Muted "Settings" Settings ]
-                    ]
-                )
-
-        Choosing ->
-            Chat.appear Chat.Inline
-                (Widget.column
-                    [ Widget.text "Remind me after this many minutes in chats:"
-                    , Widget.line [ Widget.button "20 min" (Every 20), Widget.button "30 min" (Every 30), Widget.button "45 min" (Every 45) ]
-                    ]
-                )
+            Bar.asks
+                { glyph = "◉"
+                , reading = Widget.Says "Rest"
+                , heading = "Time to rest your eyes"
+                , text = String.fromInt model.every ++ " minutes in TeaIDE. Look at something 6 m away for 20 seconds."
+                , go = { label = "Start 20 s", onPress = Start }
+                , others = [ { label = "In 5 min", onPress = Later } ]
+                }
 
         Resting left ->
             Chat.appear (Chat.Cover { seconds = 20, skipped = Skipped })

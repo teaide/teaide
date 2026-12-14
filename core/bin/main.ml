@@ -826,6 +826,7 @@ let () =
                 (fun ~ref ->
                   Seen.focused_ref seen ref;
                   Lwt.return_unit);
+              person_active = (fun () -> Widgets.Host.active host);
               chat_present = (fun ~session -> Widgets.Host.entered host ~session);
           chat_open = (fun ~widget ~subject -> Widgets.Host.handed host ~widget ~subject);
               evidence_export = (fun ~scope ~reply -> reply (exported (Evidence.Export.scope ~now:(Unix.gettimeofday ()) scope)));
@@ -1030,6 +1031,8 @@ let () =
                                  ("Brought", Widgets.Library.brought);
                                  ("Browse", Widgets.Library.browse);
                                  ("Chat", Widgets.Library.chat);
+                                 ("Bar", Widgets.Library.bar);
+                                 ("Bars", Widgets.Library.bars);
                                  ("People", Widgets.Library.people);
                                  ("Presence", Widgets.Library.presence);
                                  ("Queue", Widgets.Library.queue);

@@ -582,6 +582,7 @@ let protocol =
                   field "version" String;
                   field "author" String;
                   field "standing" (Variant "author_standing");
+                  field "reach" (Option (Variant "bar_reach"));
                   field "rights" (List String);
                 ];
               case "toolchain_switch" [ field "switch" String; field "ocaml" String; field "server" String ];
@@ -794,8 +795,10 @@ let protocol =
         };
         {
           name = "chat_place";
-          cases = [ named "inline" "appears_inline" []; named "banner" "appears_banner" []; named "cover" "appears_cover" [ field "seconds" Int ] ];
+          cases = [ named "inline" "appears_inline" []; named "banner" "appears_banner" []; named "cover" "appears_cover" [ field "seconds" Int ]; named "bar" "appears_in_bar" []; named "above" "appears_above" [] ];
         };
+        { name = "bar_reach"; cases = [ named "in_bar_only" "in_bar_only" []; named "above" "above_apps" [] ] };
+        { name = "bar_standing"; cases = [ named "in_bar" "in_bar" []; named "out_of_bar" "out_of_bar" [] ] };
         { name = "chat_history"; cases = [ named "fresh" "fresh_chat" []; named "spoken" "spoken_chat" [] ] };
         {
           name = "chat_filing";
@@ -1973,6 +1976,7 @@ let protocol =
             [ field "app" String; field "widget" (Id "widget"); field "title" String; field "rights" (List String); field "opens" (List (Variant "subject_kind")) ];
         };
         { kind = "chat.access_removed"; fields = [ field "app" String ] };
+        { kind = "bar.placed"; fields = [ field "app" String; field "standing" (Variant "bar_standing") ] };
         { kind = "chat.opener_set"; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
         { kind = "chat.handed"; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };
         { kind = "worktree.retired"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
@@ -2231,6 +2235,8 @@ let protocol =
         { kind = "chat.edits_choose"; about = "Choose what becomes of a chat's edits."; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
         { kind = "chat.relay"; about = "Send a chat's command to the core of another project."; fields = [ field "project" String; field "command" Json ] };
         { kind = "chat.present"; about = "Tell the core which chat the person is in now."; fields = [ field "session" (Option (Variant "session_ref")) ] };
+        { kind = "person.active"; about = "Tell the core the person is at this window now, in whichever app."; fields = [] };
+        { kind = "bar.place"; about = "Put an app's widget in the app bar or take it out of it."; fields = [ field "app" String; field "standing" (Variant "bar_standing") ] };
         { kind = "chat.access_remove"; about = "Take an app's access to chats away."; fields = [ field "app" String ] };
         { kind = "chat.opener"; about = "Pick the widget that opens a kind of chat subject."; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
         { kind = "chat.open"; about = "Open a chat subject with a widget."; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };

@@ -4070,7 +4070,7 @@ startEvent event model =
                         }
 
                     calm =
-                        { session | switching = Start.Resting }
+                        { session | switching = Start.Resting, extra = Nothing }
 
                     declared =
                         List.concatMap (Springboard.tiles >> List.map .key) now.layout.pages
@@ -4283,6 +4283,9 @@ startEvent event model =
 
                     Start.Trayed fold ->
                         ( with { session | tray = fold }, Cmd.none )
+
+                    Start.Barred opened ->
+                        ( with { session | extra = opened }, Cmd.none )
 
                     Start.Accounted fold ->
                         ( with { session | account = fold }, Cmd.none )
@@ -5878,6 +5881,7 @@ packView model toasting =
                                                                             (Maybe.map Just (Maybe.andThen (\link -> if link.app == key then Just Start.WentBackToChat else Nothing) model.modelLink))
                                                             }
                                             , screen = model.screen
+                                            , extras = barredIn model
                                             , chat = Chats.shownKey model.chats
                                             , chatDraft = model.chats.draft
                                             , agents = Maybe.withDefault [] (Maybe.map List.singleton (Chats.agent (\session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))) model.chats))
@@ -5985,6 +5989,21 @@ packView model toasting =
                                                                             Protocol.AppearsCover _ ->
                                                                                 Nothing
 
+                                                                            Protocol.AppearsInBar ->
+                                                                                Nothing
+
+                                                                            Protocol.AppearsAbove ->
+                                                                                Maybe.andThen
+                                                                                    (\item ->
+                                                                                        case item.turn of
+                                                                                            Ui.Os.Asks asks ->
+                                                                                                Just (Ui.Chat.Appeared { widget = item.key, title = item.title, body = Ui.Chat.reminder asks })
+
+                                                                                            Ui.Os.Waits _ ->
+                                                                                                Nothing
+                                                                                    )
+                                                                                    (List.head (List.filter (\item -> item.key == widgetIdToString appearing.widget) (barredIn model)))
+
                                                                             _ ->
                                                                                 Maybe.map
                                                                                     (\hosted ->
@@ -6001,7 +6020,24 @@ packView model toasting =
                                                                         (\consent ->
                                                                             case ( consent.call, consent.resolution ) of
                                                                                 ( Protocol.AppRights app, Board.Open ) ->
-                                                                                    Just (Ui.Chat.Asks { title = app.title, rights = app.rights, allow = Consent consent.id Protocol.Always, later = Consent consent.id Protocol.Deny })
+                                                                                    Just
+                                                                                        (Ui.Chat.Asks
+                                                                                            { title = app.title
+                                                                                            , wish =
+                                                                                                case app.reach of
+                                                                                                    Just Protocol.AboveApps ->
+                                                                                                        "asks to remind you"
+
+                                                                                                    Just Protocol.InBarOnly ->
+                                                                                                        "asks to sit in the bar"
+
+                                                                                                    Nothing ->
+                                                                                                        "asks to come into your chats"
+                                                                                            , rights = app.rights
+                                                                                            , allow = Consent consent.id Protocol.Always
+                                                                                            , later = Consent consent.id Protocol.Deny
+                                                                                            }
+                                                                                        )
 
                                                                                 _ ->
                                                                                     Nothing
@@ -6015,7 +6051,6 @@ packView model toasting =
                                                                             (Chats.browsed model.chats)
                                                                         )
                                                                     ++ Maybe.withDefault [] (Maybe.map (\chat -> Browsing.pinLines FromBrowser (browserRoom model) model.browsing chat.session) (Chats.selectedChat model.chats))
-                                                            , access = List.map (\app -> { title = app.title, rights = app.rights, remove = Commanded (Protocol.ChatAccessRemove { app = app.app }) }) (Dict.values model.board.inChats)
                                                             , openers =
                                                                 List.filterMap
                                                                     (\app ->
@@ -8950,6 +8985,12 @@ workbench model =
                                     )
                                     (Dict.get (widgetIdToString appearing.widget) model.board.hosted)
 
+                            Protocol.AppearsInBar ->
+                                Just (Html.node "x-surface" [ attribute "surface" (widgetIdToString appearing.widget) ] [])
+
+                            Protocol.AppearsAbove ->
+                                Just (Html.node "x-surface" [ attribute "surface" (widgetIdToString appearing.widget) ] [])
+
                             _ ->
                                 Nothing
                     )
@@ -9021,9 +9062,80 @@ workbench model =
                                         []
                                )
                     ++ overlays
-                    ++ [ Ui.ModelSettings.form FromModels model.models, Ui.ModelSettings.quick FromModels model.models ]
+                    ++ [ Ui.ModelSettings.form FromModels
+                                (List.map
+                                    (\app ->
+                                        { title = app.title
+                                        , rights = app.rights
+                                        , back =
+                                            if List.member app.app model.board.outOfBar then
+                                                Just { label = "Put back in the bar", onPress = Commanded (Protocol.BarPlace { app = app.app, standing = Protocol.InBar }) }
+
+                                            else
+                                                Nothing
+                                        , remove = { label = "Remove access", onPress = Commanded (Protocol.ChatAccessRemove { app = app.app }) }
+                                        }
+                                    )
+                                    (Dict.values model.board.inChats)
+                                )
+                                model.models, Ui.ModelSettings.quick FromModels model.models ]
                     ++ List.map (Html.map Pinned) (Pin.view Pin.WidgetsView model.pins)
                 )
+
+
+barredIn : Model -> List (Ui.Os.Barred Msg)
+barredIn model =
+    let
+        barred appearing =
+            case appearing.place of
+                Protocol.AppearsInBar ->
+                    item appearing.widget
+
+                Protocol.AppearsAbove ->
+                    item appearing.widget
+
+                _ ->
+                    Nothing
+
+        item widget =
+            Maybe.andThen
+                (\app ->
+                    if List.member app.app model.board.outOfBar then
+                        Nothing
+
+                    else
+                        Maybe.map (leaving app.app)
+                            (Maybe.andThen
+                                (\hosted ->
+                                    Widget.barredOf { key = widgetIdToString widget, title = app.title }
+                                        (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = BesideTheControl } ("w-" ++ widgetIdToString widget) hosted)
+                                )
+                                (Dict.get (widgetIdToString widget) model.board.hosted)
+                            )
+                )
+                (List.head (List.filter (\app -> app.widget == widget) (Dict.values model.board.inChats)))
+
+        leaving app found =
+            case found.turn of
+                Ui.Os.Waits shown ->
+                    { found | turn = Ui.Os.Waits { shown | links = shown.links ++ [ { label = "Remove from the bar", onPress = Commanded (Protocol.BarPlace { app = app, standing = Protocol.OutOfBar }) } ] } }
+
+                Ui.Os.Asks _ ->
+                    found
+
+        ( asking, waiting ) =
+            List.partition
+                (\found ->
+                    case found.turn of
+                        Ui.Os.Asks _ ->
+                            True
+
+                        Ui.Os.Waits _ ->
+                            False
+                )
+                (List.filterMap barred (Dict.values model.board.appearing))
+    in
+    asking ++ waiting
 
 
 cardsOf : Model -> List Hosted

@@ -190,7 +190,7 @@ let step held (body : Protocol.body) =
   | Pack_installed { widget; _ } ->
       Option.fold ~none:out ~some:(fun _ -> (held, In)) (desk widget)
   | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ -> (held, In)
-  | Goal_arranged _ | Goal_unarranged _ | Chat_queue_started _ | Chat_queue_finished _ | Chat_appeared _ | Chat_vanished _ | Chat_access_granted _ | Chat_access_removed _
+  | Goal_arranged _ | Goal_unarranged _ | Chat_queue_started _ | Chat_queue_finished _ | Chat_appeared _ | Chat_vanished _ | Chat_access_granted _ | Bar_placed _ | Chat_access_removed _
   | Chat_opener_set _ | Chat_handed _ | Worktree_retired _
   | Mount_online _ | Mount_offline _ | App_installed _ | App_updated _ | App_removed _ | Machine_connected _ | Machine_disconnected _ | Person_invited _
   | Device_paired _ | Device_revoked _ | Push_subscribed _ | Push_unsubscribed _ | Schedule_created _ | Schedule_paused _ | Schedule_resumed _ | Schedule_deleted _

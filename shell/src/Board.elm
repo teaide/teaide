@@ -366,6 +366,7 @@ type alias Board =
     , made : Dict String GoalId
     , appearing : Dict String Appearing
     , inChats : Dict String InChats
+    , outOfBar : List String
     , openers : List ( Protocol.SubjectKind, WidgetId )
     }
 
@@ -384,7 +385,7 @@ type alias InChats =
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, owed = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty, made = Dict.empty, appearing = Dict.empty, inChats = Dict.empty, openers = [] }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, owed = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty, made = Dict.empty, appearing = Dict.empty, inChats = Dict.empty, outOfBar = [], openers = [] }
 
 
 {-| A file a diff carries without its bytes, said in words: what it is, its size and digest.
@@ -1381,6 +1382,21 @@ settle ts body board =
 
         ChatVanished vanished ->
             { board | appearing = Dict.remove (widgetIdToString vanished.widget) board.appearing }
+
+        BarPlaced placed ->
+            let
+                others =
+                    List.filter (\app -> app /= placed.app) board.outOfBar
+            in
+            { board
+                | outOfBar =
+                    case placed.standing of
+                        Protocol.OutOfBar ->
+                            placed.app :: others
+
+                        Protocol.InBar ->
+                            others
+            }
 
         ChatAccessGranted granted ->
             { board | inChats = Dict.insert granted.app { app = granted.app, widget = granted.widget, title = granted.title, rights = granted.rights, opens = granted.opens } board.inChats }

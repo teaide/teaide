@@ -12,8 +12,8 @@
     "network": "none"
   },
   "chat": {
-    "listens": [ "chat.active" ],
-    "appears": [ "inline", { "cover": { "seconds": 20 } } ]
+    "appears": [ { "cover": { "seconds": 20 } } ]
   },
+  "bar": { "knows": [ "time.active" ], "shows": "above" },
   "entries": [ "EyeBreak" ]
 }

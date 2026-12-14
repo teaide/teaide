@@ -46,6 +46,7 @@ let all =
       ("browse.pins", "browser.pins", Reads);
       ("browse.logs", "browser.logs", Reads);
       ("browse.forget", "browser.forget", Changes);
+      ("bars.place", "bar.place", Changes);
     ]
 
 let of_call call = List.find_opt (fun known -> known.call = call) all

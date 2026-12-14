@@ -43,6 +43,9 @@ type showing = Up | Spent
 (** Where a widget with access to chats appears now, since when, and whether it is still up. *)
 type appearing = { place : Protocol.chat_place; since : float; showing : showing }
 
+(** A countdown of the person's time in TeaIDE: the source that names it, and the time they had spent when it began. *)
+type countdown = { named : string; from : float }
+
 type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
 type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; by : string }
 type paired = { device : Protocol.device_id; name : string }
@@ -132,6 +135,8 @@ type t = {
   poked : unit Lwt_condition.t;  (** Signalled when a layer's file changed through the core. *)
   woken : unit Lwt_condition.t;  (** Signalled when what [workspace.context] says changed. *)
   mutable commands : Project_command.stamp;  (** When [.teaide/commands.json] was last hosted as the [Commands] integration. *)
+  mutable stay : Chat_api.Stay.t;  (** How long the person has been in TeaIDE, in any app. *)
+  countdowns : (string, countdown) Hashtbl.t;  (** The countdown each widget in the bar runs, by its name. *)
   mutable presence : Chat_api.Presence.t;  (** Whether the person is in a chat now, and how long they have been in chats. *)
   minute : float;  (** Seconds of the core's clock in a minute of chats: 60, or what [TEAIDE_CHAT_MINUTE] says for tests. *)
   turned : (int * Chat_api.Activity.turn option) ref;  (** The newest turn of any chat, by the log's length it was found at. *)
@@ -225,6 +230,8 @@ let hosted =
             ("queue.send", Value.Irreversible { question = "send a queued message of this chat now"; declined = Value.V_string "declined" });
             ("queue.remove", Value.Irreversible { question = "take a queued message out of this chat's queue"; declined = Value.V_string "declined" });
           ];
+      Device.hosted ~name:"Bars" ~source:Library.bars
+        ~calls:[ ("bars.place", Value.Irreversible { question = "put an app in the app bar, or take it out of it"; declined = Value.V_string "declined" }) ];
       Device.hosted ~name:"Spend" ~source:Library.spend ~calls:[ ("spend.read", Value.Pure) ];
       Device.hosted ~name:"Plan" ~source:Library.plan
         ~calls:
@@ -307,6 +314,8 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     poked = Lwt_condition.create ();
     woken = Lwt_condition.create ();
     commands = Unhosted;
+    stay = Chat_api.Stay.unseen;
+    countdowns = Hashtbl.create 2;
     presence = Chat_api.Presence.away;
     minute = Option.value ~default:60. (Option.bind (Sys.getenv_opt "TEAIDE_CHAT_MINUTE") float_of_string_opt);
     turned = ref (-1, None);
@@ -395,7 +404,7 @@ type shipped = { always : (string * string) list; imported : (string * string) l
 let shipped =
   {
     always = [ ("Action", Library.action); ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ];
-    imported = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Room", Library.room) ];
+    imported = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Bar", Library.bar); ("Room", Library.room) ];
   }
 
 let devices t =
@@ -484,7 +493,8 @@ let data bus source =
     when Manifest.feeds bus.manifest = No_feeds
          && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "people.secrets"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ]))
          && (not (String.starts_with ~prefix:"mcp:" source))
-         && not (String.starts_with ~prefix:"room." source) ->
+         && (not (String.starts_with ~prefix:"room." source))
+         && not (String.starts_with ~prefix:"bar.countdown:" source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
   | _ when source = "people.here" && Manifest.people bus.manifest = No_people ->
       Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
@@ -667,15 +677,15 @@ let data bus source =
   | _ when source = "chat" ->
       Some
         (match Manifest.chat bus.manifest with
-        | In_chats { listening = Listening { events = first, rest; reading }; _ } ->
+        | In_chats { section = { listening = Listening { events = first, rest; reading }; _ }; _ } ->
             let host = bus.host in
             if fst !(host.turned) <> Log.last host.log then host.turned := (Log.last host.log, Chat_api.Activity.newest (Log.since host.log 0));
             let at = Unix.gettimeofday () in
             Chat_api.Activity.fed reading (first :: rest)
               { chat = Chat_api.Presence.chat host.presence; minutes = Chat_api.Presence.minutes host.presence ~at ~minute:host.minute; turn = snd !(host.turned) }
-        | In_chats { listening = Deaf; _ } | Not_in_chats ->
+        | In_chats { section = { listening = Deaf; _ }; _ } | Not_in_chats ->
             `Assoc [ ("error", `String "no access to chats: the person has not let this widget into their chats (app.json chat.listens, then their Allow)") ])
-  | _ when List.mem source [ "browser.pinned"; "browser.pin_resolved"; "browser.driven" ] ->
+  | _ when List.mem source [ "browser.pinned"; "browser.pin_resolved"; "browser.driven"; "bar.placed" ] ->
       Some
         (`List
           (List.filter_map
@@ -684,7 +694,7 @@ let data bus source =
   | _ when String.starts_with ~prefix:"room." source ->
       Some
         (match Manifest.chat bus.manifest with
-        | In_chats { listening = Listening { reading = Words; _ }; _ } ->
+        | In_chats { section = { listening = Listening { reading = Words; _ }; _ }; _ } ->
             `List
               (List.filter_map
                  (fun event ->
@@ -692,15 +702,36 @@ let data bus source =
                    | `Assoc fields when List.assoc_opt "kind" fields = Some (`String source) -> Some (`Assoc fields)
                    | _ -> None)
                  (Log.since bus.host.log 0))
-        | In_chats { listening = Listening { reading = Blind; _ } | Deaf; _ } | Not_in_chats ->
+        | In_chats { section = { listening = Listening { reading = Blind; _ } | Deaf; _ }; _ } | Not_in_chats ->
             `Assoc [ ("error", `String "no right to follow rooms: app.json chat.reads \"words\", then the person's Allow") ])
+  | _ when String.starts_with ~prefix:"bar.countdown:" source ->
+      let (Protocol.Widget_id name) = bus.widget and host = bus.host in
+      Some
+        (match (Manifest.chat bus.manifest, String.split_on_char ':' source) with
+        | In_chats { bar = Bar { time = Active_time; _ }; _ }, [ _; _; seconds ] ->
+            Option.fold
+              ~none:(`Assoc [ ("error", `String "a countdown is bar.countdown:<round>:<seconds>") ])
+              ~some:(fun seconds ->
+                let at = Unix.gettimeofday () in
+                let from =
+                  match Hashtbl.find_opt host.countdowns name with
+                  | Some running when running.named = source -> running.from
+                  | Some _ | None ->
+                      let from = Chat_api.Stay.spent host.stay ~at in
+                      Hashtbl.replace host.countdowns name { named = source; from };
+                      from
+                in
+                Chat_api.Stay.countdown_to_json (Chat_api.Stay.countdown host.stay ~from ~seconds:(float_of_int seconds *. host.minute /. 60.) ~at))
+              (int_of_string_opt seconds)
+        | In_chats _, _ | Not_in_chats, _ ->
+            `Assoc [ ("error", `String "no right to know how long the person is in TeaIDE: app.json bar.knows \"time.active\", then the person's Allow") ])
   | _ when source = "chat.opened" ->
       let (Protocol.Widget_id name) = bus.widget in
       Some
         (Option.value ~default:`Null
            (Option.bind (Hashtbl.find_opt bus.host.handed name) (fun subject ->
                 match Manifest.chat bus.manifest with
-                | In_chats section when List.exists (fun (opener : Apps.App.Chat.opener) -> opener.subject = Chat_api.Subject.kind subject) section.opens ->
+                | In_chats { section; _ } when List.exists (fun (opener : Apps.App.Chat.opener) -> opener.subject = Chat_api.Subject.kind subject) section.opens ->
                     Some (Protocol.chat_subject_to_json subject)
                 | In_chats _ | Not_in_chats -> None)))
   | _ when source = "workspace.context" ->
@@ -1110,7 +1141,7 @@ let drew t name manifest live previous =
          Display.publish t.display (Widget_id name) tree;
          (let asked =
             match Manifest.chat manifest with
-            | In_chats section -> Option.bind (Chat_api.Appearance.asked tree) (Chat_api.Appearance.granted section.appears)
+            | In_chats { section; bar } -> Option.bind (Chat_api.Appearance.asked tree) (Chat_api.Appearance.granted section.appears bar)
             | Not_in_chats -> None
           in
           match (asked, Hashtbl.find_opt t.appearing name) with
@@ -1175,9 +1206,9 @@ let listened t name manifest program live fed =
 let moved t name (running : running) =
   let refreshed (running : running) =
     match (running.view, Display.shown t.display (Widget_id name), Manifest.chat running.manifest) with
-    | Behind drawn, Shown, _ | Behind drawn, Hidden, In_chats { appears = _ :: _; _ } ->
+    | Behind drawn, Shown, _ | Behind drawn, Hidden, In_chats ({ section = { appears = _ :: _; _ }; _ } | { bar = Bar _; _ }) ->
         Result.fold ~ok:(fun drawn -> Running { running with view = Current drawn }) ~error:(broken t name) (drew t name running.manifest running.live (Some drawn.looks))
-    | Behind _, Hidden, (Not_in_chats | In_chats { appears = []; _ }) ->
+    | Behind _, Hidden, (Not_in_chats | In_chats { section = { appears = []; _ }; bar = No_bar }) ->
         Display.behind t.display (Widget_id name);
         Running running
     | Current _, (Shown | Hidden), _ -> Running running
@@ -1450,6 +1481,7 @@ let run (t : t) =
                      version = Apps.App.Version.to_string app.version;
                      author = app.author;
                      standing = (match installed with Some { verdict = Verified _; _ } -> Known_author | Some _ | None -> Unknown_author);
+                     reach = (match app.bar with No_bar -> None | Bar { reach = In_bar_only; _ } -> Some Protocol.In_bar_only | Bar { reach = Above_apps; _ } -> Some Protocol.Above_apps);
                      rights;
                    })
           | Withheld, (Unanswered | Allowed | Denied) | Granted, _ -> ());
@@ -1459,10 +1491,11 @@ let run (t : t) =
     let chats = Hashtbl.create 4 in
     let in_chats (app : Apps.App.t) : Manifest.chat =
       let named = Apps.App.Name.to_string app.name in
-      match (app.chat, Hashtbl.find_opt chats named) with
-      | _, Some found -> found
-      | { listening = Deaf; appears = []; opens = []; previews = []; _ }, None -> Not_in_chats
-      | section, None ->
+      let bar = app.bar in
+      match (app.chat, bar, Hashtbl.find_opt chats named) with
+      | _, _, Some found -> found
+      | { listening = Deaf; appears = []; opens = []; previews = []; _ }, No_bar, None -> Not_in_chats
+      | section, _, None ->
           let rights = Apps.App.lines app in
           let events = Lazy.force events in
           let asked =
@@ -1478,12 +1511,12 @@ let run (t : t) =
             List.fold_left
               (fun (found : Manifest.chat) (event : Protocol.event) ->
                 match event.body with
-                | Consent_answered { consent; grant = Once | Always; _ } when List.mem consent asked -> In_chats section
+                | Consent_answered { consent; grant = Once | Always; _ } when List.mem consent asked -> In_chats { section; bar }
                 | Consent_answered { consent; grant = Deny; _ } when List.mem consent asked -> Not_in_chats
                 | Chat_access_removed { app = removed } when removed = named -> Not_in_chats
                 | _ -> found)
               (match Store.Installed.find ~config:t.workspace.config app.name with
-              | Some { grant = Consented agreed; app = kept; _ } when kept = app && agreed = rights -> In_chats section
+              | Some { grant = Consented agreed; app = kept; _ } when kept = app && agreed = rights -> In_chats { section; bar }
               | Some _ | None -> Not_in_chats)
               events
           in
@@ -1617,7 +1650,7 @@ let run (t : t) =
                    (fun module_name ->
                      module_name
                      :: Option.fold ~none:[] ~some:imports
-                          (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Room", Library.room) ]))
+                          (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Bar", Library.bar); ("Room", Library.room) ]))
                    (List.concat_map (fun (_, source) -> imports source) modules))
             in
             let key =
@@ -1666,7 +1699,7 @@ let run (t : t) =
                   match making with
                   | Entry { app; _ } ->
                       Result.map
-                        (fun manifest -> match in_chats app with In_chats section -> Manifest.into_chats section manifest | Not_in_chats -> manifest)
+                        (fun manifest -> match in_chats app with In_chats _ as chat -> Manifest.into_chats chat manifest | Not_in_chats -> manifest)
                         (Result.map_error
                            (fun (`Manifest ({ imported; right } : Manifest.missing)) -> Protocol.Right_missing { module_name = imported; right })
                            (Manifest.within app.rights (standing name app) (devices t) sources))
@@ -2058,6 +2091,11 @@ let present t people =
 
 let entered t ~session =
   t.presence <- Chat_api.Presence.entered t.presence session ~at:(Unix.gettimeofday ());
+  Lwt_condition.broadcast t.focused ();
+  Lwt.return_unit
+
+let active t =
+  t.stay <- Chat_api.Stay.beat t.stay ~at:(Unix.gettimeofday ());
   Lwt_condition.broadcast t.focused ();
   Lwt.return_unit
 

@@ -143,6 +143,7 @@ type alias HomeParts msg =
     , commandsKey : String
     , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
     , chats : List (Html msg)
+    , extras : List (Ui.Os.Barred msg)
     , chat : Maybe String
     , agents : List Ui.Os.Face
     , chatDraft : String
@@ -1046,6 +1047,7 @@ view handlers parts arrangement layout desktop =
                         , commandsKey = found.commandsKey
                         , app = found.app
                         , chats = found.chats
+                        , extras = found.extras
                         , chat = found.chat
                         , agents = found.agents
                         , chatDraft = found.chatDraft

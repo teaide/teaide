@@ -896,6 +896,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                     Lwt.bind (commands.secret ~integration ~variable value)
                       (Result.fold ~ok:(fun () -> say (Info { info = Secret_kept { integration; variable } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
+          | Protocol.Person_active, _, _ -> Some (match principal with Member _ -> Lwt.return_unit | Launch | Phone _ -> commands.handle ~by:speaker ~runs ~reply:say command)
           | Protocol.Integration_use { integration; use }, _, _ ->
               Some
                 (match principal with

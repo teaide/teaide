@@ -50,6 +50,16 @@ const attended = () => tell({ tag: "attention", state: attention() });
 document.addEventListener("visibilitychange", attended);
 window.addEventListener("focus", attended);
 window.addEventListener("blur", attended);
+let touched = Date.now();
+for (const kind of ["pointermove", "pointerdown", "keydown", "wheel"]) window.addEventListener(kind, () => (touched = Date.now()), { passive: true, capture: true });
+const active = () => {
+  if (attention() === "here" && Date.now() - touched < 300000 && socket !== null && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: "person.active", payload: {} }));
+};
+setInterval(active, 10000);
+window.addEventListener("focus", () => {
+  touched = Date.now();
+  active();
+});
 pocketed.addEventListener("change", () => tell({ tag: "pages", value: pocketed.matches ? "pocketed" : "whole" }));
 window.addEventListener("hashchange", () => {
   if (session === "device" && !paired && location.hash.startsWith("#pair=")) unpaired({ code: offered() });
@@ -273,6 +283,7 @@ const open = () => {
   socket.onopen = async () => {
     tell({ tag: "open" });
     channel.opened();
+    active();
     if (session === "device") {
       const known = await subscription().catch(() => null);
       if (known) tell({ tag: "push", state: "on", subscription: known.toJSON() });

@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, inkOf, list, thread, tone, unopened, view)
+module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, inkOf, list, reminder, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -260,12 +260,6 @@ type alias Beside msg =
     { title : String, about : String, body : Html msg, close : msg }
 
 
-{-| An app in Apps with access to chats.
--}
-type alias Access msg =
-    { title : String, rights : List String, remove : msg }
-
-
 {-| Who a room's line is from: a face, the person whose lane it works in (an agent's), and whom it answers.
 -}
 type alias Speaker =
@@ -321,7 +315,7 @@ type Turn msg
     | Invitation String
     | Offer (Choice msg)
     | Appeared { widget : String, title : String, body : Html msg }
-    | Asks { title : String, rights : List String, allow : msg, later : msg }
+    | Asks { title : String, wish : String, rights : List String, allow : msg, later : msg }
     | By Speaker (Turn msg)
     | Line { verb : String, target : String, counts : Maybe { added : Int, removed : Int }, by : String, git : Maybe (Git msg) }
     | Plan (List (Task msg))
@@ -398,7 +392,7 @@ picture kind attached =
         []
 
 
-list : { picked : Maybe String, folders : List (Folder msg), onNew : Maybe msg, access : List (Access msg) } -> Html msg
+list : { picked : Maybe String, folders : List (Folder msg), onNew : Maybe msg } -> Html msg
 list shown =
     let
         checkoutWords checkout =
@@ -538,27 +532,19 @@ list shown =
                 :: Maybe.withDefault [] (Maybe.map (\onNew -> [ Html.button [ class "hs-ghost ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick onNew ] [ Html.text "New chat" ] ]) shown.onNew)
             )
             :: List.map folder shown.folders
-            ++ (case shown.access of
-                    [] ->
-                        []
-
-                    apps ->
-                        [ Html.section [ class "ch-access", attribute "aria-label" "Apps with access to chats" ]
-                            (Html.h2 [ class "ch-workspace" ] [ Html.strong [] [ Html.text "Apps with access to chats" ] ]
-                                :: Html.p [ class "ch-list-empty" ] [ Html.text "Widgets you allowed into your chats. Nothing gets this by default." ]
-                                :: List.map
-                                    (\app ->
-                                        Html.div [ class "ch-access-row", attribute "data-access" app.title ]
-                                            [ Html.strong [] [ Html.text ("◉ " ++ app.title) ]
-                                            , Html.span [] [ Html.text (String.join " · " (List.map (\right -> Maybe.withDefault right (List.head (String.split " — " right))) app.rights)) ]
-                                            , Html.button [ class "hs-ghost", attribute "type" "button", Html.Events.onClick app.remove ] [ Html.text "Remove access" ]
-                                            ]
-                                    )
-                                    apps
-                            )
-                        ]
-               )
         )
+
+
+reminder : { a | text : String, go : Ui.Os.Action msg, others : List (Ui.Os.Action msg) } -> Html msg
+reminder shown =
+    let
+        press classes action =
+            Html.button [ class classes, attribute "type" "button", Html.Events.onClick action.onPress ] [ Html.text action.label ]
+    in
+    Html.div [ class "ch-reminder" ]
+        [ Html.p [] [ Html.text shown.text ]
+        , Html.div [ class "ch-reminder-acts" ] (press "ch-reminder-go" shown.go :: List.map (press "ch-reminder-other") shown.others)
+        ]
 
 
 beside : Beside msg -> Html msg
@@ -1224,8 +1210,8 @@ thread shown =
                         ]
 
                 Asks asks ->
-                    Html.section [ class "ch-asks", placed, attribute "aria-label" (asks.title ++ " asks to come into your chats") ]
-                        [ Html.h3 [] [ Html.text (asks.title ++ " asks to come into your chats") ]
+                    Html.section [ class "ch-asks", placed, attribute "aria-label" (asks.title ++ " " ++ asks.wish) ]
+                        [ Html.h3 [] [ Html.text (asks.title ++ " " ++ asks.wish) ]
                         , Html.ul []
                             (List.map
                                 (\right ->

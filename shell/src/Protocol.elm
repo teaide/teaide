@@ -2048,7 +2048,7 @@ type ConsentCall
     = IntegrationCall { integration : String, tool : String, arguments : Decode.Value }
     | CommandCall { command : String, title : String, choices : List String, input : Maybe String, reach : CallReach, shape : String, arguments : Decode.Value }
     | TeagentQuestion { question : String }
-    | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, rights : List String }
+    | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, reach : Maybe BarReach, rights : List String }
     | ToolchainSwitch { switch : String, ocaml : String, server : String }
     | AppInstall { app : String, title : String, version : String, author : String, seal : AppSeal, source : String, step : InstallStep, rights : List String }
 
@@ -2082,13 +2082,14 @@ consentCallDecoder =
                             (Decode.field "question" Decode.string)
 
                     "app_rights" ->
-                        Decode.map6
-                            (\app title version author standing rights -> AppRights { app = app, title = title, version = version, author = author, standing = standing, rights = rights })
+                        Decode.map7
+                            (\app title version author standing reach rights -> AppRights { app = app, title = title, version = version, author = author, standing = standing, reach = reach, rights = rights })
                             (Decode.field "app" Decode.string)
                             (Decode.field "title" Decode.string)
                             (Decode.field "version" Decode.string)
                             (Decode.field "author" Decode.string)
                             (Decode.field "standing" authorStandingDecoder)
+                            (Decode.oneOf [ Decode.field "reach" (Decode.nullable barReachDecoder), Decode.succeed Nothing ])
                             (Decode.field "rights" (Decode.list Decode.string))
 
                     "toolchain_switch" ->
@@ -3177,6 +3178,8 @@ type ChatPlace
     = AppearsInline
     | AppearsBanner
     | AppearsCover { seconds : Int }
+    | AppearsInBar
+    | AppearsAbove
 
 chatPlaceDecoder : Decode.Decoder ChatPlace
 chatPlaceDecoder =
@@ -3195,8 +3198,54 @@ chatPlaceDecoder =
                             (\seconds -> AppearsCover { seconds = seconds })
                             (Decode.field "seconds" Decode.int)
 
+                    "bar" ->
+                        Decode.succeed AppearsInBar
+
+                    "above" ->
+                        Decode.succeed AppearsAbove
+
                     _ ->
                         Decode.fail ("unknown chat_place " ++ tag)
+            )
+
+type BarReach
+    = InBarOnly
+    | AboveApps
+
+barReachDecoder : Decode.Decoder BarReach
+barReachDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "in_bar_only" ->
+                        Decode.succeed InBarOnly
+
+                    "above" ->
+                        Decode.succeed AboveApps
+
+                    _ ->
+                        Decode.fail ("unknown bar_reach " ++ tag)
+            )
+
+type BarStanding
+    = InBar
+    | OutOfBar
+
+barStandingDecoder : Decode.Decoder BarStanding
+barStandingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "in_bar" ->
+                        Decode.succeed InBar
+
+                    "out_of_bar" ->
+                        Decode.succeed OutOfBar
+
+                    _ ->
+                        Decode.fail ("unknown bar_standing " ++ tag)
             )
 
 type ChatHistory
@@ -7693,6 +7742,16 @@ encodeChatSubject value =
             Encode.object [ ( "tag", Encode.string "command.ran" ), ( "command", Encode.string fields.command ), ( "outcome", (encodeRanOutcome fields.outcome) ) ]
 
 
+encodeBarStanding : BarStanding -> Encode.Value
+encodeBarStanding value =
+    case value of
+        InBar ->
+            Encode.object [ ( "tag", Encode.string "in_bar" ) ]
+
+        OutOfBar ->
+            Encode.object [ ( "tag", Encode.string "out_of_bar" ) ]
+
+
 encodeRunReply : RunReply -> Encode.Value
 encodeRunReply value =
     case value of
@@ -8425,6 +8484,7 @@ type Body
     | ChatVanished { widget : WidgetId }
     | ChatAccessGranted { app : String, widget : WidgetId, title : String, rights : List String, opens : List SubjectKind }
     | ChatAccessRemoved { app : String }
+    | BarPlaced { app : String, standing : BarStanding }
     | ChatOpenerSet { subject : SubjectKind, widget : Maybe WidgetId }
     | ChatHanded { widget : WidgetId, subject : ChatSubject }
     | WorktreeRetired { path : String, work : WorktreeWork }
@@ -8540,6 +8600,8 @@ type Command
     | ChatEditsChoose { session : SessionRef, choice : EditsChoice }
     | ChatRelay { project : String, command : Decode.Value }
     | ChatPresent { session : Maybe SessionRef }
+    | PersonActive {}
+    | BarPlace { app : String, standing : BarStanding }
     | ChatAccessRemove { app : String }
     | ChatOpener { subject : SubjectKind, widget : Maybe WidgetId }
     | ChatOpen { widget : WidgetId, subject : ChatSubject }
@@ -9346,6 +9408,11 @@ bodyDecoder kind =
             Decode.map
                 (\app -> ChatAccessRemoved { app = app })
                 (Decode.field "app" Decode.string)
+        "bar.placed" ->
+            Decode.map2
+                (\app standing -> BarPlaced { app = app, standing = standing })
+                (Decode.field "app" Decode.string)
+                (Decode.field "standing" barStandingDecoder)
         "chat.opener_set" ->
             Decode.map2
                 (\subject widget -> ChatOpenerSet { subject = subject, widget = widget })
@@ -10207,6 +10274,16 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.present" )
                 , ( "payload", Encode.object [ ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
+                ]
+        PersonActive payload ->
+            Encode.object
+                [ ( "kind", Encode.string "person.active" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        BarPlace payload ->
+            Encode.object
+                [ ( "kind", Encode.string "bar.place" )
+                , ( "payload", Encode.object [ ( "app", Encode.string payload.app ), ( "standing", (encodeBarStanding payload.standing) ) ] )
                 ]
         ChatAccessRemove payload ->
             Encode.object

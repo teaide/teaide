@@ -2145,7 +2145,7 @@ view :
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
-        , inChats : { cards : List (Ui.Chat.Turn msg), access : List (Ui.Chat.Access msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
+        , inChats : { cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
         }
     -> List (Html msg)
 view event drawn =
@@ -3640,7 +3640,6 @@ view event drawn =
                         )
                         (general ++ here ++ others)
                 , onNew = starting (event Started)
-                , access = drawn.inChats.access
                 }
         , surface =
             case Maybe.andThen (\widget -> Maybe.map (Tuple.pair widget) (drawn.inChats.draw widget)) model.beside of

@@ -42,6 +42,7 @@ view :
         , commandsKey : String
         , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
         , chats : List (Html msg)
+        , extras : List (Ui.Os.Barred msg)
         , working : Int
         , waiting : Int
         , offered : List { key : String, title : String }
@@ -350,8 +351,63 @@ view config drawn =
                 )
                 agentsHere
 
+        pressing item =
+            event
+                (Start.Barred
+                    (if session.extra == Just item.key then
+                        Nothing
+
+                     else
+                        Just item.key
+                    )
+                )
+
+        extrasOpen open =
+            List.map
+                (\item ->
+                    { app = item
+                    , look =
+                        if open == Just item.key then
+                            Ui.Os.Shown
+
+                        else
+                            Ui.Os.Tucked
+                    , onPress = pressing item
+                    }
+                )
+                drawn.extras
+
+        pillExtras =
+            extrasOpen
+                (case List.filter (\item -> session.extra == Just item.key) drawn.extras of
+                    chosen :: _ ->
+                        Just chosen.key
+
+                    [] ->
+                        Maybe.map .key (List.head drawn.extras)
+                )
+
+        reminding =
+            case Maybe.andThen (\_ -> drawn.chat) chatting of
+                Nothing ->
+                    List.head
+                        (List.filter
+                            (\item ->
+                                case item.turn of
+                                    Ui.Os.Asks _ ->
+                                        session.extra /= Just item.key
+
+                                    Ui.Os.Waits _ ->
+                                        False
+                            )
+                            drawn.extras
+                        )
+
+                Just _ ->
+                    Nothing
+
         island =
-            if List.isEmpty agentsHere && needing == 0 then
+            if List.isEmpty agentsHere && needing == 0 && List.isEmpty drawn.extras then
                 []
 
             else
@@ -369,10 +425,12 @@ view config drawn =
                             )
                     , agents = List.length agentsHere
                     , needing = needing
+                    , extras = pillExtras
                     }
                     (case ( session.island, front, steered ) of
                         ( Start.Folded, _, _ ) ->
-                            Ui.Os.Folded
+                            Maybe.withDefault Ui.Os.Folded
+                                (Maybe.andThen (\item -> Maybe.map Ui.Os.Reminding (List.head (List.filter (\each -> each.app.key == item.key) pillExtras))) reminding)
 
                         ( Start.Unfolded, Just held, _ ) ->
                             Ui.Os.Unfolded (Ui.Os.Holding held steered)
@@ -381,7 +439,11 @@ view config drawn =
                             Ui.Os.Unfolded (Ui.Os.Steering lead rest)
 
                         ( Start.Unfolded, Nothing, [] ) ->
-                            Ui.Os.Folded
+                            if List.isEmpty pillExtras then
+                                Ui.Os.Folded
+
+                            else
+                                Ui.Os.Unfolded Ui.Os.Keeping
                     )
                 ]
 
@@ -902,6 +964,7 @@ view config drawn =
                     :: peopleLayer
                     ++ accountSheet
                     ++ island
+                    ++ Maybe.withDefault [] (Maybe.map (List.singleton << Ui.Os.extraBanner) reminding)
                     ++ (case ( drawn.app, session.island, steered ) of
                             ( Just _, Start.Unfolded, lead :: rest ) ->
                                 [ Ui.Os.agents ( lead, rest ) ]
@@ -1008,7 +1071,8 @@ view config drawn =
                 , bar =
                     Maybe.withDefault
                         (Ui.Os.Owned
-                            { onBack = Maybe.map event app.back
+                            { extras = extrasOpen session.extra
+                            , onBack = Maybe.map event app.back
                             , switchKey = drawn.switchKey
                             , commandsKey = drawn.commandsKey
                             , onCommands = event Start.Commands

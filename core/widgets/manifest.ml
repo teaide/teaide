@@ -1,4 +1,4 @@
-type chat = Not_in_chats | In_chats of Apps.App.Chat.t
+type chat = Not_in_chats | In_chats of { section : Apps.App.Chat.t; bar : Chat_api.Bar.t }
 type t = { grants : Handler.Ceiling.grant list; chat : chat; people : Apps.App.people; devices : Apps.App.devices; account : Apps.App.account }
 type standing = Granted | Withheld
 type missing = { imported : string; right : string }
@@ -83,7 +83,7 @@ let within rights standing devices sources =
       (Ok
          {
            grants =
-             Handler.Ceiling.Call "listen.chat" :: Handler.Ceiling.Call "listen.chat.opened"
+             Handler.Ceiling.Call "listen.chat" :: Handler.Ceiling.Call "listen.chat.opened" :: Handler.Ceiling.Module { name = "listen.bar"; access = Reads }
              :: List.filter (fun grant -> List.mem grant held) (Apps.App.sectioned people devices account)
              @ met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held;
            chat = Not_in_chats;
@@ -108,7 +108,7 @@ let within rights standing devices sources =
           }))
     (List.find_opt (fun (imported, wanted) -> wanted <> [] && met wanted asked = [] && sectioned imported = `Ungranted) imports)
 
-let into_chats section t = { t with chat = In_chats section }
+let into_chats chat t = { t with chat }
 let chat t = t.chat
 let people t = t.people
 let devices t = t.devices

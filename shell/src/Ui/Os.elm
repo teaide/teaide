@@ -3,6 +3,13 @@ module Ui.Os exposing
     , Adder(..)
     , Agent
     , Badge(..)
+    , Barred
+    , Clock(..)
+    , Extra
+    , Reading(..)
+    , Turn(..)
+    , bigClock
+    , extraBanner
     , Bar(..)
     , Body(..)
     , Behind
@@ -164,18 +171,53 @@ type alias Agent =
     { name : String, step : String, state : State, spent : Int, tokens : String }
 
 
-{-| The agents pill: folded to its line of counts, or unfolded into what it holds.
+{-| The agents pill: folded to its line of counts, unfolded into what it holds, or opened by an app that asks for the person.
 -}
 type Pill msg
     = Folded
     | Unfolded (Inside msg)
+    | Reminding (Extra msg)
 
 
-{-| What an unfolded pill holds, never nothing: what waits first with the agents, or the agents alone.
+{-| What an unfolded pill holds, never nothing: what waits first with the agents, the agents, or the bar's apps alone.
 -}
 type Inside msg
     = Holding ( Notice msg, Behind msg ) (List (Steered msg))
     | Steering (Steered msg) (List (Steered msg))
+    | Keeping
+
+
+{-| A clock the screen keeps moving: one that runs to a moment (milliseconds since 1970), or one standing with so many seconds left.
+-}
+type Clock
+    = Running Int
+    | Standing Int
+
+
+{-| What an app's item in the bar reads beside its glyph.
+-}
+type Reading
+    = Says String
+    | Clocks Clock
+
+
+{-| An app in the bar: waiting, with what opens from its item, or asking for the person, with its card.
+-}
+type Turn msg
+    = Waits { body : List (Html msg), links : List (Action msg) }
+    | Asks { heading : String, text : String, go : Action msg, others : List (Action msg) }
+
+
+{-| An app in the bar as its widget draws it.
+-}
+type alias Barred msg =
+    { key : String, title : String, glyph : String, reading : Reading, turn : Turn msg }
+
+
+{-| An app's item in the bar: what it draws, whether it is open, and what pressing it does.
+-}
+type alias Extra msg =
+    { app : Barred msg, look : More, onPress : msg }
 
 
 {-| An agent in the system layer, with Stop while it works.
@@ -322,7 +364,7 @@ type alias Present =
 {-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work, Share and Add an agent; for a guest, whose TeaIDE and project it is, who is here, Bring your agent and Leave.
 -}
 type Bar msg
-    = Owned { switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
+    = Owned { extras : List (Extra msg), switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
     | Visited { whose : String, people : List Face, onBring : msg, onLeave : msg }
 
 
@@ -604,6 +646,118 @@ held (Notice inner) behind =
                 )
            , Html.button [ class "hs-aside", attribute "type" "button", attribute "aria-label" (inner.aside.label ++ ": " ++ inner.about), attribute "data-aside" inner.key, tapped inner.aside.onPress ] [ Html.text "✕" ]
            ]
+
+
+clock : Clock -> Html msg
+clock shown =
+    Html.node "x-clock"
+        [ attribute "role" "timer"
+        , case shown of
+            Running until ->
+                attribute "until" (String.fromInt until)
+
+            Standing left ->
+                attribute "left" (String.fromInt left)
+        ]
+        []
+
+
+bigClock : Clock -> Html msg
+bigClock shown =
+    Html.div [ class "hs-extra-clock" ] [ clock shown ]
+
+
+reading : Barred msg -> List (Html msg)
+reading item =
+    case item.reading of
+        Says words ->
+            [ Html.text words ]
+
+        Clocks left ->
+            [ clock left ]
+
+
+extraCard : Barred msg -> List (Html msg)
+extraCard item =
+    let
+        heading title aside =
+            Html.div [ class "hs-extra-now" ] [ Html.strong [] [ Html.text (item.glyph ++ " " ++ title) ], Html.small [] [ Html.text aside ] ]
+
+        press classes action =
+            Html.button [ class classes, attribute "type" "button", attribute "data-extra-act" action.label, tapped action.onPress ] [ Html.text action.label ]
+    in
+    case item.turn of
+        Waits shown ->
+            [ heading item.title "your widget"
+            , Html.div [ class "hs-extra-body" ] shown.body
+            , Html.div [ class "hs-extra-links" ] (List.map (press "hs-extra-link") shown.links)
+            ]
+
+        Asks shown ->
+            [ heading shown.heading item.title
+            , Html.p [ class "hs-extra-words" ] [ Html.text shown.text ]
+            , Html.div [ class "hs-extra-answers" ] (press "hs-primary" shown.go :: List.map (press "hs-secondary") shown.others)
+            ]
+
+
+extraBanner : Barred msg -> Html msg
+extraBanner item =
+    Html.section [ class "hs-extra-banner", attribute "role" "status", attribute "aria-label" item.title, attribute "data-extra-banner" item.key ] (extraCard item)
+
+
+extraTone : Barred msg -> String
+extraTone item =
+    case item.turn of
+        Waits _ ->
+            ""
+
+        Asks _ ->
+            " hs-extra-asks"
+
+
+extraButton : Extra msg -> Html msg
+extraButton shown =
+    Html.span
+        [ class "hs-extra"
+        , Html.Events.on "keydown"
+            (Json.Decode.andThen
+                (\key ->
+                    case ( key, shown.look ) of
+                        ( "Escape", Shown ) ->
+                            Json.Decode.succeed shown.onPress
+
+                        _ ->
+                            Json.Decode.fail key
+                )
+                (Json.Decode.field "key" Json.Decode.string)
+            )
+        ]
+        [ Html.button
+            [ class ("hs-extra-item" ++ extraTone shown.app)
+            , attribute "type" "button"
+            , attribute "aria-label" shown.app.title
+            , attribute "aria-expanded"
+                (case shown.look of
+                    Tucked ->
+                        "false"
+
+                    Shown ->
+                        "true"
+                )
+            , attribute "data-extra" shown.app.key
+            , tapped shown.onPress
+            ]
+            [ Html.text (shown.app.glyph ++ " "), Html.span [] (reading shown.app) ]
+        , case shown.look of
+            Tucked ->
+                Html.text ""
+
+            Shown ->
+                Html.div []
+                    [ Html.button [ class "hs-extra-veil", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.app.title), attribute "tabindex" "-1", tapped shown.onPress ] []
+                    , Html.section [ class "hs-extra-pop", attribute "role" "dialog", attribute "aria-label" shown.app.title ] (extraCard shown.app)
+                    ]
+        ]
 
 
 banner : Notice msg -> Behind msg -> Html msg
@@ -965,7 +1119,7 @@ account button =
         )
 
 
-pill : { toggle : msg, agents : Int, needing : Int } -> Pill msg -> Html msg
+pill : { toggle : msg, agents : Int, needing : Int, extras : List (Extra msg) } -> Pill msg -> Html msg
 pill line shown =
     let
         counted many =
@@ -976,11 +1130,58 @@ pill line shown =
                 String.fromInt many ++ " agents"
 
         needs =
-            if line.needing > 0 then
-                [ word Asking ("▲ " ++ String.fromInt line.needing ++ " needs you") ]
+            case ( line.needing, List.head line.extras, shown ) of
+                ( 0, Nothing, _ ) ->
+                    [ word Busy "◐ working" ]
 
-            else
-                [ word Busy "◐ working" ]
+                ( 0, Just _, Unfolded _ ) ->
+                    [ Html.span []
+                        [ Html.text
+                            (case List.length line.extras of
+                                1 ->
+                                    "1 widget"
+
+                                many ->
+                                    String.fromInt many ++ " widgets"
+                            )
+                        ]
+                    ]
+
+                ( 0, Just first, _ ) ->
+                    [ Html.span [ class ("hs-island-extra" ++ extraTone first.app) ] (Html.text (first.app.glyph ++ " ") :: reading first.app) ]
+
+                ( needing, Just first, _ ) ->
+                    word Asking ("▲ " ++ String.fromInt needing ++ " needs you")
+                        :: (if line.agents == 0 then
+                                [ Html.span [ class ("hs-island-extra" ++ extraTone first.app) ] (Html.text (first.app.glyph ++ " ") :: reading first.app) ]
+
+                            else
+                                []
+                           )
+
+                ( needing, Nothing, _ ) ->
+                    [ word Asking ("▲ " ++ String.fromInt needing ++ " needs you") ]
+
+        kept =
+            List.map
+                (\each ->
+                    case each.look of
+                        Shown ->
+                            Html.section [ class "hs-island-card", attribute "aria-label" each.app.title, attribute "data-extra-card" each.app.key ] (extraCard each.app)
+
+                        Tucked ->
+                            Html.button [ class "hs-island-card hs-island-row", attribute "type" "button", attribute "data-extra-row" each.app.key, tapped each.onPress ]
+                                [ Html.span [] [ Html.text (each.app.glyph ++ " " ++ each.app.title) ], Html.span [ class ("hs-island-extra" ++ extraTone each.app) ] (reading each.app) ]
+                )
+                line.extras
+
+        agentsIn steered =
+            case line.extras of
+                [] ->
+                    List.map steering steered
+
+                _ ->
+                    List.map (\each -> Html.div [ class "hs-island-card" ] [ steering each ]) steered
     in
     Html.div
         [ class
@@ -991,6 +1192,15 @@ pill line shown =
 
                         Unfolded _ ->
                             " hs-island-open"
+
+                        Reminding _ ->
+                            " hs-island-open hs-island-reminds"
+                   )
+                ++ (if List.isEmpty line.extras then
+                        ""
+
+                    else
+                        " hs-island-extras"
                    )
                 ++ (if line.needing > 0 then
                         " hs-island-needs"
@@ -1004,7 +1214,12 @@ pill line shown =
             [ class "hs-island-line"
             , attribute "type" "button"
             , attribute "aria-label"
-                ("Agents at work"
+                ((if line.agents == 0 && not (List.isEmpty line.extras) then
+                    "Widgets in the bar"
+
+                  else
+                    "Agents at work"
+                 )
                     ++ (if line.needing > 0 then
                             ", " ++ String.fromInt line.needing ++ " needs you"
 
@@ -1018,6 +1233,9 @@ pill line shown =
                         "false"
 
                     Unfolded _ ->
+                        "true"
+
+                    Reminding _ ->
                         "true"
                 )
             , Html.Events.onClick line.toggle
@@ -1037,12 +1255,19 @@ pill line shown =
                     Unfolded (Holding ( front, behind ) steered) ->
                         [ Html.div [ class "hs-island-list" ]
                             (Html.section [ class "hs-island-held", attribute "aria-label" "Needs you", attribute "data-held" (noticed front).key ] (held front behind)
-                                :: List.map steering steered
+                                :: agentsIn steered
+                                ++ kept
                             )
                         ]
 
                     Unfolded (Steering lead rest) ->
-                        [ Html.div [ class "hs-island-list" ] (List.map steering (lead :: rest)) ]
+                        [ Html.div [ class "hs-island-list" ] (agentsIn (lead :: rest) ++ kept) ]
+
+                    Unfolded Keeping ->
+                        [ Html.div [ class "hs-island-list" ] kept ]
+
+                    Reminding asking ->
+                        [ Html.div [ class "hs-island-list" ] [ Html.section [ class "hs-island-card", attribute "role" "status", attribute "aria-label" asking.app.title, attribute "data-extra-card" asking.app.key ] (extraCard asking.app) ] ]
                )
         )
 
@@ -1508,6 +1733,13 @@ appBar drawn =
                             )
                             bar.share
                         )
+                        ++ (case bar.extras of
+                                [] ->
+                                    []
+
+                                extras ->
+                                    [ Html.span [ class "hs-extras", attribute "role" "group", attribute "aria-label" "Widgets in the bar" ] (List.map extraButton extras) ]
+                           )
                         ++ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
                             [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
                         :: Maybe.withDefault []
