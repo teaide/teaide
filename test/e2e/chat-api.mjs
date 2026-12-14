@@ -5,6 +5,7 @@
 // Remove access takes it out. An Edited line's Open with ▾ lists Tiny Editor after the built-in editor and opens the
 // file's change in it beside the chat; "Always open changed files with Tiny Editor" makes a click on the line do so.
 // Replay only, scratch home. Usage: node chat-api.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

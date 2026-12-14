@@ -81,6 +81,7 @@ let () =
           exit 1
       | Ok log ->
           Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
+          Option.iter (fun owner -> Lwt.async (fun () -> Lwt.map (fun () -> exit 0) (Node.Lifetime.ended owner))) (Node.Lifetime.given ());
           Result.iter_error
             (fun (`Local_state report) -> prerr_endline ("teaide: .teaide/.gitignore is not written: " ^ report))
             (match room with Node.Served.Project -> Node.Local_state.keep_out_of_git ~project | Launcher _ -> Ok ());

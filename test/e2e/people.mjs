@@ -14,6 +14,7 @@
 // after the people: once the chat's model is Claude, "Claude · agent" with Claude's mark. No page errors. Replay only,
 // a scratch home.
 // Usage: node people.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";

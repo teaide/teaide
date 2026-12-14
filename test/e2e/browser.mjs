@@ -6,6 +6,7 @@
 // points at the page and her pointer shows on Gleb's page in her colour. Replay only, a scratch home, a scratch clone,
 // and the page served from this process.
 // Usage: node browser.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";

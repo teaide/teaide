@@ -17,6 +17,7 @@
 // is here, and reorders the queue of a chat whose agent is working; a client on Asya's invite token is held to her
 // chat and reads [redacted] where the token was. Replay and fakes only.
 // Usage: node brought.mjs [build dir] [screenshots dir].
+import "./lifetime.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
@@ -494,7 +495,7 @@ try {
     return false;
   };
   check("pressing it asks Gleb on its card and says it to her Codex as Gleb; once Asya accepts, her Codex answers", await pressed());
-  await card(owner).scrollIntoViewIfNeeded();
+  await card(owner).scrollIntoViewIfNeeded().catch(() => {});
   await shoot(owner, "e2e-brought-mcp-widget-1440");
   await narrow(owner, "e2e-brought-mcp-widget", card(owner));
   check("Asya reads the widget's question and her Codex's answer in her chat", (await inThread(asya, "a widget asks: anything new in the room?")) && (await inThread(asya, "Nothing new, heard through the widget.")));
@@ -568,6 +569,9 @@ try {
   await browser?.close();
   try {
     invoke(["close", repo]);
+  } catch {}
+  try {
+    invoke(["daemon", "stop"]);
   } catch {}
 }
 console.log(failed ? `brought: ${failed} failed` : "brought: all passed");

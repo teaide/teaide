@@ -892,6 +892,7 @@ let run home ~executable =
       List.iter
         (fun signal -> ignore (Lwt_unix.on_signal signal (fun _ -> Lwt.async (fun () -> shutdown t End_cores))))
         [ Sys.sigterm; Sys.sigint ];
+      Option.iter (fun owner -> Lwt.async (fun () -> Lwt.bind (Lifetime.ended owner) (fun () -> shutdown t End_cores))) (Lifetime.given ());
       let rec accept () = Lwt.bind (Lwt_unix.accept listener) (fun (fd, _) -> Lwt.async (fun () -> serve fd); accept ()) in
       Lwt.async (fun () -> quietly accept);
       t.ended

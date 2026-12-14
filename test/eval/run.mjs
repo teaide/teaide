@@ -7,6 +7,7 @@
 //   node test/eval/run.mjs --compare before.json after.json [--out FILE.md]
 //
 // Replay spends nothing. A live provider spends the person's subscription or API key and runs only with --live.
+import "../e2e/lifetime.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
