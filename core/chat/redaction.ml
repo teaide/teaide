@@ -71,8 +71,15 @@ let spans text =
   let word c = alnum c || c = '_' || c = '-' in
   let upper c = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') in
   let rec run allowed at = if at < length && allowed text.[at] then run allowed (at + 1) else at in
-  let at_prefix at prefix = at >= 0 && at + String.length prefix <= length && String.sub text at (String.length prefix) = prefix in
-  let rec find needle at = if at + String.length needle > length then None else if at_prefix at needle then Some at else find needle (at + 1) in
+  let at_prefix at prefix =
+    let size = String.length prefix in
+    let rec same i = i = size || (Char.equal text.[at + i] prefix.[i] && same (i + 1)) in
+    at >= 0 && at + size <= length && same 0
+  in
+  let rec find_before needle at limit =
+    if at + String.length needle > limit then None else if at_prefix at needle then Some at else find_before needle (at + 1) limit
+  in
+  let find needle at = find_before needle at length in
   let rules =
     List.concat_map
       (fun (prefixes, allowed, least, shape) -> List.map (fun prefix -> (prefix, allowed, least, shape)) prefixes)
@@ -117,19 +124,24 @@ let spans text =
     | false -> []
   in
   let pem at =
-    match (at_prefix at "-----BEGIN", find "-----" (at + 10)) with
-    | true, Some closed when Option.fold ~none:false ~some:(fun key -> key < closed) (find "PRIVATE KEY" (at + 10)) ->
-        [
-          {
-            first = at;
-            last =
-              Option.fold ~none:(length - 1)
-                ~some:(fun ending -> Option.fold ~none:(length - 1) ~some:(fun dashes -> dashes + 4) (find "-----" (ending + 8)))
-                (find "-----END" (closed + 5));
-            shape = Private_key;
-          };
-        ]
-    | true, (Some _ | None) | false, (Some _ | None) -> []
+    let block closed =
+      [
+        {
+          first = at;
+          last =
+            Option.fold ~none:(length - 1)
+              ~some:(fun ending -> Option.fold ~none:(length - 1) ~some:(fun dashes -> dashes + 4) (find "-----" (ending + 8)))
+              (find "-----END" (closed + 5));
+          shape = Private_key;
+        };
+      ]
+    in
+    match at_prefix at "-----BEGIN" with
+    | false -> []
+    | true -> (
+        match find "-----" (at + 10) with
+        | Some closed when Option.is_some (find_before "PRIVATE KEY" (at + 10) closed) -> block closed
+        | Some _ | None -> [])
   in
   let named at =
     let quiet c = c = ' ' || c = '\t' || c = '"' || c = '\'' || c = '\\' in
@@ -184,11 +196,13 @@ let shapes text =
     | Named_secret -> None
   in
   let length = String.length text in
-  let at_prefix at prefix = at + String.length prefix <= length && String.sub text at (String.length prefix) = prefix in
-  let pem =
-    List.exists (fun at -> at_prefix at "-----BEGIN") (List.init length Fun.id)
-    && List.exists (fun at -> at_prefix at "PRIVATE KEY-----") (List.init length Fun.id)
+  let occurs needle =
+    let size = String.length needle in
+    let rec same at i = i = size || (Char.equal text.[at + i] needle.[i] && same at (i + 1)) in
+    let rec from at = at + size <= length && (same at 0 || from (at + 1)) in
+    from 0
   in
+  let pem = occurs "-----BEGIN" && occurs "PRIVATE KEY-----" in
   List.sort_uniq String.compare (List.filter_map (fun { shape; _ } -> named shape) (spans text) @ if pem then [ "private_key" ] else [])
 
 let hidden secrets text =

@@ -142,4 +142,16 @@ let () =
           List.exists (fun (found : Protocol.secret_found) -> found.place = Secret_in_chat { step = "Ran gh auth status" }) found
           && List.mem { Protocol.kind = Secret_secrets_file; place = Secret_in_file { path = ".env" } } found
           && List.length found = List.length (List.sort_uniq compare found));
+      Test.make ~name:"scanning stays linear: thousands of certificate blocks and one key are read in well under a second" ~count:(Pbt.count 5)
+        Gen.(int_range 4000 6000)
+        (fun blocks ->
+          let text =
+            String.concat "" (List.init blocks (fun _ -> "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgI\n-----END CERTIFICATE-----\n"))
+            ^ "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----\n"
+          in
+          let started = Unix.gettimeofday () in
+          let spans = Chat.Redaction.spans text in
+          Unix.gettimeofday () -. started < 1.0
+          && List.exists (fun ({ shape; _ } : Chat.Redaction.span) -> shape = Private_key) spans
+          && not (List.exists (fun ({ first; _ } : Chat.Redaction.span) -> first < String.length text - 200) spans));
     ]
