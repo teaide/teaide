@@ -12,4 +12,5 @@ end
 type t = private { id : Protocol.person_id; name : Name.t; colour : Colour.t; role : Protocol.role }
 
 val make : id:Protocol.person_id -> name:Name.t -> colour:Colour.t -> role:Protocol.role -> t
+val presented : ?item:string -> t -> Yojson.Safe.t
 val to_json : t -> Yojson.Safe.t

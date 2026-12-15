@@ -72,27 +72,28 @@ let seen viewer ~owner (entry : Awareness.entry) =
   | Through _, Awareness.Present _ when owner = viewer.number -> entry
   | Through lens, Awareness.Present state -> Option.fold ~none:{ entry with presence = Awareness.Gone } ~some:(fun _ -> entry) (lens state)
 
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type at = { item : string } [@@deriving to_json]
+  type looking = { here : at } [@@deriving to_json]
+  type typists = { typing : Derived.Foreign.t list } [@@deriving to_json]
+  type presence = { here : Derived.Foreign.t option [@option] } [@@deriving of_json]
+end
+
 let typists t viewer : Awareness.entry =
   let shown (_, item) =
     match viewer.sight with
     | Everyone -> true
-    | Through lens -> Option.is_some (lens (`Assoc [ ("here", `Assoc [ ("item", `String item) ]) ]))
+    | Through lens -> Option.is_some (lens (Wire.looking_to_json { here = { item } } :> Yojson.Safe.t))
   in
-  {
-    client = typists_client;
-    clock = t.told;
-    presence =
-      Awareness.Present
-        (`Assoc
-           [
-             ( "typing",
-               `List
-                 (List.map
-                    (fun ((person : Person.t), item) ->
-                      match Person.to_json person with `Assoc fields -> `Assoc (fields @ [ ("item", `String item) ]) | other -> other)
-                    (List.filter shown t.typists)) );
-           ]);
-  }
+  let typing =
+    List.filter_map
+      (fun ((person, item) as typist) -> if shown typist then Some (Derived.Foreign.taken (Person.presented ~item person)) else None)
+      t.typists
+  in
+  { client = typists_client; clock = t.told; presence = Awareness.Present (Wire.typists_to_json { typing } :> Yojson.Safe.t) }
 
 let present t viewer =
   Hashtbl.fold
@@ -167,10 +168,17 @@ let receive t peer bytes =
                 | Some _ | None ->
                     let typing, entry =
                       match entry.presence with
-                      | Awareness.Present (`Assoc fields) ->
-                          ( (match List.assoc_opt "typing" fields with Some (`String item) when item <> "" -> Some item | _ -> None),
-                            { entry with presence = Awareness.Present (`Assoc (List.remove_assoc "typing" fields)) } )
-                      | Awareness.Present _ | Awareness.Gone -> (None, entry)
+                      | Awareness.Gone -> (None, entry)
+                      | Awareness.Present state -> (
+                          match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) state with
+                          | Error _ -> (None, entry)
+                          | Ok (Derived.Keyed.Keyed fields) ->
+                              let typing =
+                                Option.bind (List.assoc_opt "typing" fields) (fun value ->
+                                    match Derived.Foreign.given value with `String item when item <> "" -> Some item | _ -> None)
+                              in
+                              let state = Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.remove_assoc "typing" fields)) in
+                              (typing, { entry with presence = Awareness.Present (state :> Yojson.Safe.t) }))
                     in
                     t.typing <- Typing.heard t.typing peer.person ~at (match peer.hand with Writes -> typing | Reads -> None);
                     let stamped = Awareness.stamp peer.person entry in
@@ -210,7 +218,13 @@ let present_people t =
       | Awareness.Gone -> None
       | Awareness.Present state ->
           Option.map
-            (fun (peer : peer) : presence -> { person = peer.person; here = Yojson.Safe.Util.member "here" (match state with `Assoc _ -> state | _ -> `Assoc []) })
+            (fun (peer : peer) : presence ->
+              let here =
+                match Derived.read Wire.presence_of_json state with
+                | Ok { here = Some here } -> Derived.Foreign.given here
+                | Ok _ | Error _ -> `Null
+              in
+              { person = peer.person; here })
             (List.find_opt (fun (peer : peer) -> peer.number = number) t.peers))
     (List.of_seq (Hashtbl.to_seq_values t.states))
 

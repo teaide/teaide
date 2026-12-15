@@ -6,45 +6,88 @@ type t = { folder : string; members : member list; capabilities : capability lis
 type approver = { handle : string; capability : string }
 type error = Unwritable of { path : string; report : string }
 
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type person = {
+    handle : string option; [@option]
+    name : string option; [@option]
+    email : string option; [@option]
+    team : string option; [@option]
+    title : string option; [@option]
+  }
+  [@@deriving of_json]
+
+  type people = { members : person list option [@option] } [@@deriving of_json]
+  type capability = { title : string option; [@option] approvers : string list option; [@option] side : string option [@option] } [@@deriving of_json]
+
+  type approval = {
+    person : string option; [@option]
+    capability : string option; [@option]
+    by : string option; [@option]
+    access : string option; [@option]
+  }
+  [@@deriving of_json]
+
+  type policy = {
+    access : Derived.Foreign.t Derived.Keyed.t option; [@option]
+    grants : Derived.Foreign.t list option; [@option]
+  }
+  [@@deriving of_json]
+
+  type grant = { person : string; capability : string; by : string; access : string } [@@deriving to_json]
+end
+
 let policy_path folder = Filename.concat folder "policy.json"
 
-let policy folder = match Yojson.Safe.from_file (policy_path folder) with json -> json | exception (Sys_error _ | Yojson.Json_error _) -> `Assoc []
+let read_file path =
+  match Yojson.Safe.from_file path with
+  | json -> json
+  | exception (Sys_error _ | Yojson.Json_error _) -> (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)
 
 let read ~folder =
-  let open Yojson.Safe.Util in
-  let text name json = match member name json with `String value -> value | _ -> "" in
-  let list = function `List items -> items | _ -> [] in
-  let people = match Yojson.Safe.from_file (Filename.concat folder "people.json") with json -> json | exception (Sys_error _ | Yojson.Json_error _) -> `Assoc [] in
-  let policy = policy folder in
+  let text value = Option.value ~default:"" value in
+  let items values = Option.value ~default:[] values in
+  let people =
+    Result.value ~default:{ Wire.members = None } (Derived.read Wire.people_of_json (read_file (Filename.concat folder "people.json")))
+  in
+  let policy = Result.value ~default:{ Wire.access = None; grants = None } (Derived.read Wire.policy_of_json (read_file (policy_path folder))) in
   {
     folder;
     members =
       List.filter_map
-        (fun json ->
-          match text "handle" json with
+        (fun (person : Wire.person) ->
+          match text person.handle with
           | "" -> None
-          | handle -> Some { handle; name = (match text "name" json with "" -> handle | name -> name); email = text "email" json; team = text "team" json; title = text "title" json })
-        (list (member "members" people));
+          | handle ->
+              Some
+                { handle; name = (match text person.name with "" -> handle | name -> name); email = text person.email; team = text person.team; title = text person.title })
+        (items people.members);
     capabilities =
-      (match member "access" policy with
-      | `Assoc entries ->
+      Option.fold ~none:[]
+        ~some:(fun (Derived.Keyed.Keyed entries) ->
           List.map
             (fun (capability, json) ->
+              let (entry : Wire.capability) =
+                Result.value ~default:{ title = None; approvers = None; side = None } (Derived.Foreign.read Wire.capability_of_json json)
+              in
               {
                 capability;
-                title = (match text "title" json with "" -> capability | title -> title);
-                approvers = List.filter_map (function `String handle -> Some handle | _ -> None) (list (member "approvers" json));
-                side = (match text "side" json with "live" -> Live | _ -> Demo);
+                title = (match text entry.title with "" -> capability | title -> title);
+                approvers = items entry.approvers;
+                side = (match entry.side with Some "live" -> Live | _ -> Demo);
               })
-            entries
-      | _ -> []);
+            entries)
+        policy.access;
     grants =
       List.filter_map
         (fun json ->
-          match (text "person" json, text "capability" json) with
-          | "", _ | _, "" -> None
-          | person, capability -> Some { person; capability; by = text "by" json; access = text "access" json })
-        (list (member "grants" policy));
+          match Derived.Foreign.read Wire.approval_of_json json with
+          | Ok { person = Some person; capability = Some capability; by; access } when person <> "" && capability <> "" ->
+              Some { person; capability; by = text by; access = text access }
+          | Ok _ | Error _ -> None)
+        (items policy.grants);
   }
 
 let member t handle = List.find_opt (fun (found : member) -> found.handle = handle) t.members
@@ -62,10 +105,18 @@ let granted t ~person ~capability =
 let grant t (approver : approver) ~person ~access =
   let path = policy_path t.folder in
   let added = { person; capability = approver.capability; by = approver.handle; access } in
-  let entry = `Assoc [ ("person", `String person); ("capability", `String approver.capability); ("by", `String approver.handle); ("access", `String access) ] in
-  let fields = match policy t.folder with `Assoc fields -> fields | _ -> [] in
-  let grants = match List.assoc_opt "grants" fields with Some (`List grants) -> grants | _ -> [] in
-  let written = `Assoc (List.remove_assoc "grants" fields @ [ ("grants", `List (grants @ [ entry ])) ]) in
-  match Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel (Yojson.Safe.pretty_to_string written ^ "\n")) with
+  let entry = Wire.grant_to_json { person; capability = approver.capability; by = approver.handle; access } in
+  let existing = read_file path in
+  let Derived.Keyed.Keyed fields =
+    Result.value ~default:(Derived.Keyed.Keyed []) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) existing)
+  in
+  let grants =
+    match Derived.read Wire.policy_of_json existing with
+    | Ok { grants = Some grants; _ } -> grants
+    | Ok _ | Error _ -> []
+  in
+  let grants = Derived.Foreign.of_json (Jsonkit.Primitives.list_to_json Derived.Foreign.to_json (grants @ [ Derived.Foreign.of_json entry ])) in
+  let written = Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.remove_assoc "grants" fields @ [ ("grants", grants) ])) in
+  match Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel (Yojson.Basic.pretty_to_string written ^ "\n")) with
   | () -> Ok { t with grants = t.grants @ [ added ] }
   | exception Sys_error report -> Error (`Org (Unwritable { path; report }))

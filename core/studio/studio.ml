@@ -132,6 +132,44 @@ let shoot t caller target ~label look viewports =
   in
   (scale, shots)
 
+module Browser_reply = struct
+  open Derived.Lenient
+
+  type point = { x : float; y : float } [@@deriving to_json]
+  type location = { where : string option; [@option] chain : string list option [@option] } [@@deriving of_json]
+
+  type area = {
+    x : float option; [@option]
+    y : float option; [@option]
+    width : float option; [@option]
+    height : float option; [@option]
+  }
+  [@@deriving of_json]
+
+  type numbered = { number : int option; [@option] boxes : Derived.Foreign.t option [@option] } [@@deriving of_json]
+  type marking = { area : Derived.Foreign.t option; [@option] marks : numbered list option [@option] } [@@deriving of_json]
+
+  type region = {
+    x : Derived.Foreign.t option; [@option]
+    y : Derived.Foreign.t option; [@option]
+    width : Derived.Foreign.t option; [@option]
+    height : Derived.Foreign.t option; [@option]
+  }
+  [@@deriving json]
+
+  type diff = {
+    png : string option; [@option]
+    crops : Derived.Foreign.t list option; [@option]
+    changed : int option; [@option]
+    total : int option; [@option]
+    resized : Derived.Foreign.t option; [@option]
+    regions : Derived.Foreign.t list option; [@option]
+  }
+  [@@deriving of_json]
+
+  type image = { png : string option [@option] } [@@deriving of_json]
+end
+
 type criticism = { standing : Design.Critique.finding list; seen : Design.Critique.finding list }
 
 let criticise t caller model ~subject target viewport ~shots findings =
@@ -146,14 +184,15 @@ let criticise t caller model ~subject target viewport ~shots findings =
     match answer.claims with
     | [] -> Lwt.return_ok []
     | claims -> (
-        let points = `List (List.map (fun (claim : Design.Critic.claim) -> `Assoc [ ("x", `Float claim.x); ("y", `Float claim.y) ]) claims) in
+        let points =
+          list_to_json Browser_reply.point_to_json (List.map (fun (claim : Design.Critic.claim) : Browser_reply.point -> { x = claim.x; y = claim.y }) claims)
+        in
         let* source, _ = Lwt.map Result.ok (opened t caller target) in
-        let+ found = Lwt.map Result.ok (Design.Browser.visit source [ (viewport, 1) ] (fun _ tab -> Design.Browser.evaluate tab ("(" ^ Design.Scripts.probe ^ ")(" ^ Yojson.Safe.to_string points ^ ")"))) in
+        let+ found = Lwt.map Result.ok (Design.Browser.visit source [ (viewport, 1) ] (fun _ tab -> Design.Browser.evaluate tab ("(" ^ Design.Scripts.probe ^ ")(" ^ Yojson.Basic.to_string points ^ ")"))) in
         let at json =
-          let open Yojson.Safe.Util in
-          Option.map
-            (fun where -> { Design.Critic.where; chain = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "chain" json))) })
-            (to_string_option (member "where" json))
+          match Derived.read Browser_reply.location_of_json json with
+          | Ok { where = Some where; chain } -> Some { Design.Critic.where; chain = Option.value ~default:[] chain }
+          | Ok _ | Error _ -> None
         in
         match (found, shots) with
         | Ok [ `List items ], _ -> List.mapi (fun index claim -> (claim, Option.bind (List.nth_opt items index) at)) claims
@@ -415,7 +454,7 @@ let tools t caller =
                          {
                            row = hit.row;
                            score = Float.round (hit.score *. 1000.) /. 1000.;
-                           fields = Foreign (`Assoc (List.map (fun (name, value) -> (name, `String value)) hit.fields));
+                           fields = Derived.Foreign.of_json (Derived.Keyed.to_json string_to_json (Keyed hit.fields));
                          })
                        (Option.fold
                           ~none:(Design.Search.rank table ~query:(Option.value ~default:"" query) ~limit:(max 1 (min 50 (Option.value ~default:5 limit))))
@@ -505,17 +544,20 @@ let tools t caller =
               in
               let marking = { marks = List.map (fun (number, (finding : Design.Critique.finding)) -> { number; selectors = finding.places }) numbered; focus } in
               let* marked = Design.Browser.evaluate tab ("(" ^ Design.Scripts.marks ^ ")(" ^ Yojson.Basic.to_string (marking_to_json marking) ^ ")") in
-              let open Yojson.Safe.Util in
-              let number key json = Option.value ~default:0. (to_number_option (member key json)) in
-              match member "area" marked with
-              | `Null -> Lwt.return_ok (Error marked)
-              | area ->
+              match Derived.read Browser_reply.marking_of_json marked with
+              | Ok { area = Some given; marks } ->
                   let clip : Design.Browser.clip =
-                    let width = number "width" area and height = number "height" area in
-                    { x = number "x" area; y = number "y" area; width; height; scale = Float.min 1. (500. /. Float.max 1. (Float.max width height)) }
+                    let (area : Browser_reply.area) =
+                      Result.value ~default:{ x = None; y = None; width = None; height = None }
+                        (Derived.Foreign.read Browser_reply.area_of_json given)
+                    in
+                    let number value = Option.value ~default:0. value in
+                    let width = number area.width and height = number area.height in
+                    { x = number area.x; y = number area.y; width; height; scale = Float.min 1. (500. /. Float.max 1. (Float.max width height)) }
                   in
                   let* png = Design.Browser.screenshot tab (Some clip) in
-                  Lwt.return_ok (Ok (png, clip, numbered, member "marks" marked, Design.Browser.blocked tab)))
+                  Lwt.return_ok (Ok (png, clip, numbered, Option.value ~default:[] marks, Design.Browser.blocked tab))
+              | Ok _ | Error _ -> Lwt.return_ok (Error marked))
         in
         match zoomed with
         | Error (`Browser error) -> refused (unseen error)
@@ -527,17 +569,14 @@ let tools t caller =
             | Error (`Store report) -> refused { (refusal "shot_not_kept") with report = Some report }
             | Ok id ->
                 let boxes number =
-                  Option.value ~default:`Null
-                    (List.find_map
-                       (fun mark -> if Yojson.Safe.Util.(member "number" mark) = `Int number then Some (Yojson.Safe.Util.member "boxes" mark) else None)
-                       (Yojson.Safe.Util.to_list marks))
+                  Option.bind (List.find_opt (fun (mark : Browser_reply.numbered) -> mark.number = Some number) marks) (fun mark -> mark.boxes)
                 in
                 let pixels value = int_of_float (Float.round (value *. clip.scale *. 2.)) in
                 let shown =
                   List.filter_map
                     (fun (id, finding) ->
-                      match boxes id with
-                      | `List (_ :: _) as boxes ->
+                      match Option.map Derived.Foreign.given (boxes id) with
+                      | Some (`List (_ :: _) as boxes) ->
                           let ({ check; severity; summary; places } : found) = found finding in
                           Some { id; check; severity; summary; places; boxes = foreign boxes }
                       | _ -> None)
@@ -587,24 +626,36 @@ let tools t caller =
             | Error (`Browser error) -> refused (unseen error)
             | Ok [] | Ok (_ :: _ :: _) -> refused { (refusal "browser_refused") with report = Some "no comparison came back" }
             | Ok [ result ] ->
-                let open Yojson.Safe.Util in
                 let viewport = Design.Shot.Viewport.make ~width:wide ~height:high in
-                let decoded key json = Result.to_option (Base64.decode (Option.value ~default:"" (to_string_option (member key json)))) in
+                let result =
+                  Result.value ~default:{ Browser_reply.png = None; crops = None; changed = None; total = None; resized = None; regions = None }
+                    (Derived.read Browser_reply.diff_of_json result)
+                in
                 let label = Option.value ~default:"diff" label in
-                let shown ~label json =
+                let shown ~label png =
+                  let decoded = Option.bind png (fun given -> Result.to_option (Base64.decode given)) in
                   Option.fold ~none:Lwt.return_none
                     ~some:(fun (viewport, png) -> Lwt.map Result.to_option (kept t caller ~target:aim ~label viewport ~png ~styles:None))
-                    (Option.bind viewport (fun viewport -> Option.map (fun png -> (viewport, png)) (decoded "png" json)))
+                    (Option.bind viewport (fun viewport -> Option.map (fun png -> (viewport, png)) decoded))
                 in
-                let* marked = shown ~label result in
+                let* marked = shown ~label result.png in
                 let* crops =
                   Lwt_list.filter_map_s
-                    (fun crop -> Lwt.map (Option.map (fun id -> (id, crop))) (shown ~label:(label ^ ": before | after") crop))
-                    (Option.value ~default:[] (to_option to_list (member "crops" result)))
+                    (fun crop ->
+                      let png =
+                        Option.bind (Result.to_option (Derived.Foreign.read Browser_reply.image_of_json crop)) (fun image -> image.png)
+                      in
+                      Lwt.map (Option.map (fun id -> (id, crop))) (shown ~label:(label ^ ": before | after") png))
+                    (Option.value ~default:[] result.crops)
                 in
                 let snapshot id = match Yojson.Safe.from_file (styles_path t id) with exception (Sys_error _ | Yojson.Json_error _) -> None | json -> Some (Design.Styles.of_json json) in
-                let changed = Option.value ~default:0 (to_int_option (member "changed" result)) and total = Option.value ~default:1 (to_int_option (member "total" result)) in
-                let region json = foreign (`Assoc (List.map (fun key -> (key, member key json)) [ "x"; "y"; "width"; "height" ])) in
+                let changed = Option.value ~default:0 result.changed and total = Option.value ~default:1 result.total in
+                let region value = Derived.Foreign.of_json (Browser_reply.region_to_json value) in
+                let reported_region value =
+                  region
+                    (Result.value ~default:{ Browser_reply.x = None; y = None; width = None; height = None }
+                       (Derived.Foreign.read Browser_reply.region_of_json value))
+                in
                 Lwt.return_ok
                   (compared_to_json
                      {
@@ -612,10 +663,10 @@ let tools t caller =
                        after = Design.Shot.Id.to_string after;
                        changed_pixels = changed;
                        ratio = Float.round (float_of_int changed /. float_of_int (max 1 total) *. 100000.) /. 100000.;
-                       resized = foreign (member "resized" result);
-                       regions = List.filteri (fun at _ -> at < 8) (List.map region (Option.value ~default:[] (to_option to_list (member "regions" result))));
+                       resized = Option.value ~default:(Derived.Foreign.of_json `Null) result.resized;
+                       regions = List.filteri (fun at _ -> at < 8) (List.map reported_region (Option.value ~default:[] result.regions));
                        shot = Option.map Design.Shot.Id.to_string marked;
-                       crops = List.map (fun (id, crop) -> { shot = Design.Shot.Id.to_string id; region = region crop }) crops;
+                       crops = List.map (fun (id, crop) -> { shot = Design.Shot.Id.to_string id; region = reported_region crop }) crops;
                        see = String.concat "\n" (List.map Design.Shot.marker (Option.to_list marked @ List.map fst crops));
                        styles =
                          Option.bind (snapshot before) (fun before ->

@@ -25,26 +25,25 @@ let encode entries =
     entries;
   Encoder.contents out
 
+module Wire = struct
+  open Jsonkit.Primitives
+
+  type user = { name : string; color : string; color_light : string [@key "colorLight"] } [@@deriving to_json]
+end
+
 let stamp (person : Person.t) entry =
   match entry.presence with
   | Gone -> entry
   | Present state ->
-      let fields = match state with `Assoc fields -> fields | _ -> [] in
-      let hex = Colour.hex person.colour in
-      let user =
-        `Assoc
-          [
-            ("name", `String (Person.Name.to_string person.name));
-            ("color", `String hex);
-            ("colorLight", `String (hex ^ "33"));
-          ]
+      let Derived.Keyed.Keyed fields =
+        Result.value ~default:(Derived.Keyed.Keyed []) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) state)
       in
-      {
-        entry with
-        presence =
-          Present
-            (`Assoc
-               (("person", Person.to_json person)
-               :: ("user", user)
-               :: List.filter (fun (name, _) -> name <> "person" && name <> "user") fields));
-      }
+      let color = Colour.hex person.colour in
+      let user = Wire.user_to_json { name = Person.Name.to_string person.name; color; color_light = color ^ "33" } in
+      let presence =
+        Derived.Keyed.Keyed
+          (("person", Derived.Foreign.taken (Person.to_json person))
+          :: ("user", Derived.Foreign.of_json user)
+          :: List.filter (fun (name, _) -> name <> "person" && name <> "user") fields)
+      in
+      { entry with presence = Present (Derived.Keyed.to_json Derived.Foreign.to_json presence :> Yojson.Safe.t) }

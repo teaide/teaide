@@ -25,11 +25,22 @@ type t = { id : Protocol.person_id; name : Name.t; colour : Colour.t; role : Pro
 
 let make ~id ~name ~colour ~role = { id; name; colour; role }
 
-let to_json { id = Protocol.Person_id id; name; colour; role } =
-  `Assoc
-    [
-      ("person", `String id);
-      ("name", `String (Name.to_string name));
-      ("colour", `String (Colour.to_string colour));
-      ("role", `String (match role with Protocol.Owner -> "owner" | Protocol.Guest -> "guest"));
-    ]
+module Wire = struct
+  open Jsonkit.Primitives
+
+  type t = { person : string; name : string; colour : string; role : string; item : string option [@option] [@drop_default] }
+  [@@deriving to_json]
+end
+
+let presented ?item { id = Protocol.Person_id person; name; colour; role } =
+  (Wire.to_json
+     {
+       person;
+       name = Name.to_string name;
+       colour = Colour.to_string colour;
+       role = (match role with Protocol.Owner -> "owner" | Protocol.Guest -> "guest");
+       item;
+     }
+    :> Yojson.Safe.t)
+
+let to_json person = presented person

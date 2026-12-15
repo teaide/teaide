@@ -13,10 +13,8 @@ core/chat/redaction.ml 2 9
 core/chat/ulid.ml 1 0
 core/code/symbol.ml 0 4
 core/code/symbols.ml 2 7
-core/collab/awareness.ml 2 1
-core/collab/person.ml 1 0
 core/collab/relay.ml 0 1
-core/collab/room.ml 6 5
+core/collab/room.ml 0 1
 core/consent/consent.ml 0 5
 core/devices/wifi.ml 2 3
 core/display/display.ml 1 0
@@ -34,7 +32,6 @@ core/log/log.ml 1 2
 core/mcp/api/listen.ml 0 1
 core/native_session/native_session.ml 1 0
 core/onboarding/host.ml 2 2
-core/onboarding/org.ml 4 7
 core/onboarding/profile.ml 0 2
 core/onboarding/progress.ml 1 3
 core/organization/organization.ml 0 1
@@ -46,7 +43,7 @@ core/self/catalogue.ml 3 6
 core/self/drawn.ml 0 2
 core/self/slice.ml 0 3
 core/store/index.ml 0 1
-core/studio/studio.ml 3 13
+core/studio/studio.ml 0 1
 core/team/veil.ml 1 4
 core/telemetry/telemetry.ml 1 3
 core/toolchain/toolchain.ml 0 1
