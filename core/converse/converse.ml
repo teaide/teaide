@@ -346,7 +346,7 @@ let command t ~author (command : Protocol.command) =
   | Conversation_set { conversation; setting } -> Lwt.map (Result.map (fun () -> None)) (set t ~author conversation setting)
   | other ->
       Lwt.return_error
-        (Protocol.Wrong_channel { kind = (match Protocol.command_to_json other with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
+        (Protocol.Wrong_channel { kind = Protocol.command_kind other })
 
 let time millis =
   let t = Unix.gmtime (float_of_int millis /. 1000.) in

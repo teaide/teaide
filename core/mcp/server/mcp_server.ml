@@ -145,9 +145,7 @@ let answer resources person session message =
                            [
                              ( "replies",
                                `List
-                                 (List.map
-                                    (fun reply -> match Protocol.inbound_to_json (Replied reply) with `Assoc [ ("reply", json) ] -> json | json -> json)
-                                    replies) );
+                                 (List.map Protocol.reply_to_json replies) );
                            ])
                        (Result.map_error (fun problem -> `Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ]) ran))
               | None, Error (`Protocol fault) ->

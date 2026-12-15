@@ -55,7 +55,7 @@ let parse project frame =
   | other ->
       Error
         (Protocol.Wrong_channel
-           { kind = (match Protocol.command_to_json other with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") }))
+           { kind = Protocol.command_kind other }))
 
 let carried (event : Protocol.event) =
   match event.body with

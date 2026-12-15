@@ -251,7 +251,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Presence_read | Presence_typing _ ->
       problem
         (Wrong_channel
-           { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
+           { kind = Protocol.command_kind command })
   | Diff_accept { diff } -> (
       match diff_state diff with
       | Open (author, hunks) ->

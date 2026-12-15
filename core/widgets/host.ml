@@ -821,10 +821,7 @@ let ran bus program task =
                    Ok
                      (Value.V_json
                         (`List
-                           (List.map
-                              (fun reply ->
-                                match Protocol.inbound_to_json (Replied reply) with `Assoc [ ("reply", json) ] -> json | json -> json)
-                              replies))))
+                           (List.map Protocol.reply_to_json replies))))
                  ~error:(fun problem -> Error (Value.V_string (Protocol.problem_name problem))))
               (runs command))
     | `Malformed -> Lwt.return_error (Value.V_string "malformed")

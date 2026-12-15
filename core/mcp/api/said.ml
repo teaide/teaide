@@ -81,7 +81,7 @@ let command ~agent (command : Protocol.command) =
   | Browser_forget { origin = Some origin } -> "sign the shared browser out of " ^ origin
   | Browser_forget { origin = None } -> "sign the shared browser out of every site"
   | other ->
-      let kind = match Protocol.command_to_json other with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "" in
+      let kind = Protocol.command_kind other in
       Option.fold ~none:("run " ^ kind)
         ~some:(fun (known : Schema.command) ->
           let about = String.trim known.about in

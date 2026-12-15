@@ -91,7 +91,7 @@ let narrowed held call json =
   | Chat_thread | Chat_changes | Chat_file _ | Room_act -> json
 
 let command held (command : Protocol.command) =
-  let kind () = beyond (Beyond_kind { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") }) in
+  let kind () = beyond (Beyond_kind { kind = Protocol.command_kind command }) in
   let within id = Option.to_result ~none:(beyond Beyond_other_chat) (Option.map (fun _ -> command) (Sight.holds held id)) in
   let ours session = if session = Room.session (Sight.room held) then Ok command else Error (beyond Beyond_other_chat) in
   match command with

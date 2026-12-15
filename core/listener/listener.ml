@@ -767,7 +767,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
               | Protocol.Device_pair { replaces }, _, Some pairing -> Lwt.return (Result.map (fun minted -> [ minted ]) (paired pairing replaces))
               | Protocol.Device_revoke { device }, _, Some pairing -> Lwt.return (Result.map (fun () -> []) (unpaired pairing device))
               | (Protocol.Device_pair _ | Device_revoke _), _, None ->
-                  Lwt.return_error (Protocol.Wrong_channel { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
+                  Lwt.return_error (Protocol.Wrong_channel { kind = Protocol.command_kind command })
               | _ ->
                   let heard = ref [] in
                   Lwt.map
