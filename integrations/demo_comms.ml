@@ -1,13 +1,6 @@
 open Jsonkit.Primitives
 
 module Wire = struct
-  type slack_reaction = {
-    name : string;
-    count : int;
-    users : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
   type slack_channel = {
     id : string;
     name : string;
@@ -374,8 +367,30 @@ module Wire = struct
     author : discord_author;
     timestamp : string;
     reactions : Derived.Foreign.t;
+    channel_id : string option; [@key "channelId"] [@option] [@drop_default]
+    channel_name : string option; [@key "channelName"] [@option] [@drop_default]
   }
   [@@deriving to_json]
+  type zoom_meeting = {
+    id : int;
+    uuid : string;
+    topic : string;
+    start_time : string;
+    duration : int;
+    host : string;
+    agenda : string;
+    join_url : string;
+    play_url : string option; [@option] [@drop_default]
+    summary : Derived.Foreign.t option; [@option] [@drop_default]
+    has_recording : bool option; [@option] [@drop_default]
+    recording_count : int option; [@option] [@drop_default]
+    share_url : string option; [@option] [@drop_default]
+    recordings : zoom_recording_link list option; [@option] [@drop_default]
+    documents : Derived.Foreign.t list option; [@option] [@drop_default]
+    transcript : zoom_transcript_row list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
 end
 
 let contains ~within query =
@@ -393,39 +408,30 @@ let slack { World.Slack.me; users; channels } =
     incr stamp;
     Printf.sprintf "%.0f.%06d" (Unix.time ()) !stamp
   in
-  let post_fields (post : World.Slack.post) =
-    [
-      ("ts", `String post.ts);
-      ("user", `String post.user);
-      ("user_name", `String (named post.user));
-      ("text", `String post.text);
-      ( "reactions",
-        `List
-          (List.map
-             (fun (reaction : World.Slack.reaction) ->
-               (Wire.slack_reaction_to_json {
-                   name = reaction.emoji;
-                   count = (List.length reaction.users);
-                   users = Derived.Foreign.taken (strings reaction.users);
-                 } :> Yojson.Safe.t))
-             post.reactions) );
-    ]
+  let post_info (post : World.Slack.post) : Slack_web.Wire.message =
+    { ts = post.ts; user = post.user; user_name = named post.user; text = post.text;
+      reactions =
+        List.map
+          (fun (reaction : World.Slack.reaction) : Slack_web.Wire.reaction ->
+            { name = reaction.emoji; count = List.length reaction.users; users = reaction.users })
+          post.reactions;
+      thread_ts = None; reply_count = 0; reply_users = None; latest_reply = None }
   in
   let message (message : World.Slack.message) =
-    `Assoc
-      (post_fields message.post
-      @
+    let info = post_info message.post in
+    let info =
       match List.rev message.replies with
-      | [] -> [ ("reply_count", `Int 0) ]
-      | latest :: _ ->
-          [
-            ("thread_ts", `String message.post.ts);
-            ("reply_count", `Int (List.length message.replies));
-            ("reply_users", strings (List.sort_uniq compare (List.map (fun (reply : World.Slack.post) -> reply.user) message.replies)));
-            ("latest_reply", `String latest.ts);
-          ])
+      | [] -> info
+      | (latest : World.Slack.post) :: _ ->
+          { info with thread_ts = Some message.post.ts; reply_count = List.length message.replies;
+            reply_users = Some (List.sort_uniq compare (List.map (fun (reply : World.Slack.post) -> reply.user) message.replies));
+            latest_reply = Some latest.ts }
+    in
+    (Slack_web.Wire.message_to_json info :> Yojson.Safe.t)
   in
-  let reply parent (post : World.Slack.post) = `Assoc (post_fields post @ [ ("thread_ts", `String parent); ("reply_count", `Int 0) ]) in
+  let reply parent post =
+    (Slack_web.Wire.message_to_json { (post_info post) with thread_ts = Some parent } :> Yojson.Safe.t)
+  in
   let summary (channel : World.Slack.channel) =
     (Wire.slack_channel_to_json {
         id = channel.id;
@@ -512,18 +518,19 @@ let slack { World.Slack.me; users; channels } =
                         if wrote post && List.for_all (fun word -> contains ~within:post.text word) plain then
                           Some
                             ( post.ts,
-                              `Assoc
-                                ([ ("channel", (Wire.slack_identity_to_json {
-                                    id = channel.id;
-                                    name = channel.name;
-                                  } :> Yojson.Safe.t)) ]
-                                @ post_fields post
-                                @ Option.fold ~none:[] ~some:(fun ts -> [ ("thread_ts", `String ts) ]) parent
-                                @ [
-                                    ( "permalink",
-                                      `String
-                                        ("https://slack.com/archives/" ^ channel.id ^ "/p" ^ String.concat "" (String.split_on_char '.' post.ts)) );
-                                  ]) )
+                              (let info = post_info post in
+                               (Slack_web.Wire.match__to_json
+                                  {
+                                    channel = { id = channel.id; name = channel.name };
+                                    ts = info.ts;
+                                    user = info.user;
+                                    user_name = info.user_name;
+                                    text = info.text;
+                                    reactions = info.reactions;
+                                    thread_ts = parent;
+                                    permalink = "https://slack.com/archives/" ^ channel.id ^ "/p" ^ String.concat "" (String.split_on_char '.' post.ts);
+                                  }
+                                 :> Yojson.Safe.t)) )
                         else None)
                       ((message.post, None) :: List.map (fun reply -> (reply, Some message.post.ts)) message.replies))
                   channel.messages
@@ -992,7 +999,7 @@ let gmail { World.Gmail.labels; threads; _ } =
                        { found with messages = List.map (fun (message : World.Gmail.message) -> { message with labels = change (listed arguments "labelIds") message.labels }) found.messages }
                      in
                      threads := List.map (fun (other : World.Gmail.thread) -> if other.id = id then changed else other) !threads;
-                     `Assoc [])
+                     Derived.no_fields)
                    (List.find_opt (fun (thread : World.Gmail.thread) -> thread.id = id) !threads))));
     }
   in
@@ -1157,7 +1164,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
     | Tentative -> "tentative"
     | Declined -> "declined"
   in
-  let event (event : World.Calendar.event) =
+  let event ?(status = "confirmed") (event : World.Calendar.event) =
     let moment at = (Wire.calendar_time_to_json {
         date_time = at;
         time_zone = time_zone;
@@ -1167,7 +1174,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
     in
     (Wire.calendar_event_to_json {
         id = event.id;
-        status = "confirmed";
+        status;
         html_link = ("https://calendar.google.com/calendar/event?eid=" ^ event.id);
         summary = event.summary;
         description = event.description;
@@ -1371,7 +1378,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
           Result.map
             (fun (found : World.Calendar.event) ->
               events := List.filter (fun (other : World.Calendar.event) -> other.id <> found.id) !events;
-              match event found with `Assoc fields -> `Assoc (("status", `String "cancelled") :: List.remove_assoc "status" fields) | other -> other)
+              event ~status:"cancelled" found)
             (found arguments));
     };
     {
@@ -1411,23 +1418,31 @@ let zoom { World.Zoom.meetings } =
     Option.fold ~none:true ~some:(fun from -> String.sub meeting.start 0 10 >= String.sub (from ^ "          ") 0 10) (By_fields.text arguments "from")
     && Option.fold ~none:true ~some:(fun until -> String.sub meeting.start 0 10 <= String.sub (until ^ "          ") 0 10) (By_fields.text arguments "to")
   in
-  let fields (meeting : World.Zoom.meeting) =
-    [
-      ("id", `Int meeting.id);
-      ("uuid", `String (Printf.sprintf "uuid-%d" meeting.id));
-      ("topic", `String meeting.topic);
-      ("start_time", `String meeting.start);
-      ("duration", `Int meeting.minutes);
-      ("host", `String meeting.host);
-      ("agenda", `String meeting.agenda);
-      ("join_url", `String ("https://zoom.us/j/" ^ string_of_int meeting.id));
-    ]
+  let fields (meeting : World.Zoom.meeting) : Wire.zoom_meeting =
+    {
+      id = meeting.id;
+      uuid = Printf.sprintf "uuid-%d" meeting.id;
+      topic = meeting.topic;
+      start_time = meeting.start;
+      duration = meeting.minutes;
+      host = meeting.host;
+      agenda = meeting.agenda;
+      join_url = "https://zoom.us/j/" ^ string_of_int meeting.id;
+      play_url = None;
+      summary = None;
+      has_recording = None;
+      recording_count = None;
+      share_url = None;
+      recordings = None;
+      documents = None;
+      transcript = None;
+    }
   in
-  let summary (recap : World.Zoom.recap) = (Wire.zoom_summary_to_json {
-      overview = recap.summary;
-      next_steps = Derived.Foreign.taken (strings recap.next_steps);
-    } :> Yojson.Safe.t) in
-  let play (meeting : World.Zoom.meeting) = `String (Printf.sprintf "https://zoom.us/rec/play/%d" meeting.id) in
+  let summary (recap : World.Zoom.recap) =
+    Derived.Foreign.of_json
+      (Wire.zoom_summary_to_json { overview = recap.summary; next_steps = Derived.Foreign.taken (strings recap.next_steps) })
+  in
+  let play (meeting : World.Zoom.meeting) = Printf.sprintf "https://zoom.us/rec/play/%d" meeting.id in
   let found arguments =
     let id =
       match Yojson.Safe.Util.member "meetingId" arguments with
@@ -1463,7 +1478,10 @@ let zoom { World.Zoom.meetings } =
                         (fun (meeting : World.Zoom.meeting) ->
                           let recap = Option.fold ~none:"" ~some:(fun (recap : World.Zoom.recap) -> recap.summary) meeting.recap in
                           if between arguments meeting && contains ~within:(String.concat " " [ meeting.topic; meeting.agenda; recap ]) words then
-                            Some (`Assoc (fields meeting @ [ ("summary", `String recap); ("has_recording", `Bool (Option.is_some meeting.recap)) ]))
+                            Some
+                              (Wire.zoom_meeting_to_json
+                                 { (fields meeting) with summary = Some (Derived.Foreign.of_json (string_to_json recap)); has_recording = Some (Option.is_some meeting.recap) }
+                                :> Yojson.Safe.t)
                           else None)
                         meetings));
               } :> Yojson.Safe.t));
@@ -1477,20 +1495,15 @@ let zoom { World.Zoom.meetings } =
         (fun arguments ->
           Result.map
             (fun (meeting : World.Zoom.meeting) ->
-              `Assoc
-                (fields meeting
-                @ Option.fold
-                    ~none:[ ("recordings", `List []); ("documents", `List []) ]
-                    ~some:(fun recap ->
-                      [
-                        ("summary", summary recap);
-                        ("recordings", `List [ (Wire.zoom_recording_link_to_json {
-                            recording_type = "shared_screen_with_speaker_view";
-                            play_url = Derived.Foreign.taken (play meeting);
-                          } :> Yojson.Safe.t) ]);
-                        ("documents", `List []);
-                      ])
-                    meeting.recap))
+              let recordings =
+                Option.fold ~none:[]
+                  ~some:(fun _ ->
+                    [ ({ recording_type = "shared_screen_with_speaker_view"; play_url = Derived.Foreign.of_json (string_to_json (play meeting)) } : Wire.zoom_recording_link) ])
+                  meeting.recap
+              in
+              (Wire.zoom_meeting_to_json
+                 { (fields meeting) with summary = Option.map summary meeting.recap; recordings = Some recordings; documents = Some [] }
+                :> Yojson.Safe.t))
             (found arguments));
     };
     {
@@ -1514,7 +1527,8 @@ let zoom { World.Zoom.meetings } =
                         (List.filter_map
                            (fun (meeting : World.Zoom.meeting) ->
                              Option.bind meeting.recap (fun _ ->
-                                 if between arguments meeting then Some (`Assoc (fields meeting @ [ ("recording_count", `Int 1); ("share_url", play meeting) ])) else None))
+                                 if between arguments meeting then Some
+                                   (Wire.zoom_meeting_to_json { (fields meeting) with recording_count = Some 1; share_url = Some (play meeting) } :> Yojson.Safe.t) else None))
                            meetings)));
               } :> Yojson.Safe.t));
     };
@@ -1535,21 +1549,14 @@ let zoom { World.Zoom.meetings } =
               Option.to_result ~none:(Tool.unknown "recording" (`Int meeting.id))
                 (Option.map
                    (fun (recap : World.Zoom.recap) ->
-                     `Assoc
-                       (fields meeting
-                       @ [
-                           ("play_url", play meeting);
-                           ("summary", summary recap);
-                           ( "transcript",
-                             `List
-                               (List.map
-                                  (fun (line : World.Zoom.line) -> (Wire.zoom_transcript_row_to_json {
-                                      ts = line.at;
-                                      speaker = line.speaker;
-                                      text = line.text;
-                                    } :> Yojson.Safe.t))
-                                  recap.transcript) );
-                         ]))
+                     let transcript =
+                       List.map
+                         (fun (line : World.Zoom.line) : Wire.zoom_transcript_row -> { ts = line.at; speaker = line.speaker; text = line.text })
+                         recap.transcript
+                     in
+                     (Wire.zoom_meeting_to_json
+                        { (fields meeting) with play_url = Some (play meeting); summary = Some (summary recap); transcript = Some transcript }
+                       :> Yojson.Safe.t))
                    meeting.recap)));
     };
   ]
@@ -1557,7 +1564,7 @@ let zoom { World.Zoom.meetings } =
 let discord { World.Discord.guild; server; me; members; channels } =
   let channels = ref channels and sent = ref 0 in
   let named id = Option.fold ~none:id ~some:(fun (member : World.Discord.member) -> member.name) (List.find_opt (fun (member : World.Discord.member) -> member.id = id) members) in
-  let message (message : World.Discord.message) =
+  let message ?channel_id ?channel_name (message : World.Discord.message) =
     (Wire.discord_message_to_json {
         id = message.id;
         content = message.content;
@@ -1567,6 +1574,8 @@ let discord { World.Discord.guild; server; me; members; channels } =
           bot = (message.author = me);
         };
         timestamp = message.timestamp;
+        channel_id;
+        channel_name;
         reactions = Derived.Foreign.taken (`List (List.map (fun (emoji, count) -> (Wire.discord_reaction_to_json {
             emoji = emoji;
             count = count;
@@ -1720,7 +1729,7 @@ let discord { World.Discord.guild; server; me; members; channels } =
                              List.filter_map
                                (fun (found : World.Discord.message) ->
                                  if contains ~within:found.content words && Option.fold ~none:true ~some:(String.equal found.author) (By_fields.text arguments "authorId") then
-                                   Some (match message found with `Assoc fields -> `Assoc (fields @ [ ("channelId", `String channel.id); ("channelName", `String channel.name) ]) | other -> other)
+                                   Some (message ~channel_id:channel.id ~channel_name:channel.name found)
                                  else None)
                                channel.messages
                            else [])

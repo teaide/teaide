@@ -183,7 +183,7 @@ let discover places =
     let path = Filename.concat org "policy.json" in
     match Option.map Yojson.Safe.from_string (read path) with
     | None -> Ok Settings.empty
-    | Some (`Assoc fields) -> Result.map_error (fun (`Settings error) -> `Stack (Unsettled error)) (Settings.of_json (Option.value ~default:(`Assoc []) (List.assoc_opt "locks" fields)))
+    | Some (`Assoc fields) -> Result.map_error (fun (`Settings error) -> `Stack (Unsettled error)) (Settings.of_json (Option.value ~default:Derived.no_fields (List.assoc_opt "locks" fields)))
     | Some other -> Error (`Stack (Unsettled (Settings.Not_an_object (Yojson.Safe.to_string other))))
     | exception Yojson.Json_error report -> Error (`Stack (Unsettled (Settings.Unreadable { path; report })))
   in

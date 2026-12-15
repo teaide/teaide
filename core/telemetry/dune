@@ -2,6 +2,7 @@
  (name telemetry)
  (public_name teaide.telemetry)
  (libraries
+  derived
   trace.core
   opentelemetry
   opentelemetry.trace

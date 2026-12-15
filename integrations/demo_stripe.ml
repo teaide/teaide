@@ -180,6 +180,16 @@ module Wire = struct
     id : path_id;
   }
   [@@deriving to_json]
+  type payment_error = {
+    code : string;
+    message : string;
+    kind : string; [@key "type"]
+    decline_code : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type payment_metadata = { subscription : string option [@option] [@drop_default] } [@@deriving to_json]
+
 end
 
 (** A refund made in this session. *)
@@ -232,7 +242,7 @@ let tools (world : World.Stripe.t) =
         description = customer.description;
         email = customer.email;
         livemode = false;
-        metadata = Derived.Foreign.taken (`Assoc []);
+        metadata = Derived.Foreign.taken Derived.no_fields;
         name = customer.name;
       } :> Yojson.Safe.t)
   in
@@ -266,7 +276,7 @@ let tools (world : World.Stripe.t) =
                 } :> Yojson.Safe.t);
             ]);
         livemode = false;
-        metadata = Derived.Foreign.taken (`Assoc []);
+        metadata = Derived.Foreign.taken Derived.no_fields;
         start_date = subscription.created;
         status = status;
       } :> Yojson.Safe.t)
@@ -280,9 +290,10 @@ let tools (world : World.Stripe.t) =
       | Canceled -> ("canceled", `Null)
       | Failed { code; decline_code; message } ->
           ( "requires_payment_method",
-            `Assoc
-              ([ ("code", `String code); ("message", `String message); ("type", `String (if decline_code = "" then "invalid_request_error" else "card_error")) ]
-              @ if decline_code = "" then [] else [ ("decline_code", `String decline_code) ]) )
+            (Wire.payment_error_to_json
+               { code; message; kind = (if decline_code = "" then "invalid_request_error" else "card_error");
+                 decline_code = (if decline_code = "" then None else Some decline_code) }
+              :> Yojson.Safe.t) )
     in
     (Wire.payment_to_json {
         id = intent.id;
@@ -297,7 +308,7 @@ let tools (world : World.Stripe.t) =
         last_payment_error = Derived.Foreign.taken (error);
         latest_charge = Derived.Foreign.taken (if intent.outcome = World.Stripe.Succeeded then `String ("ch_" ^ String.sub intent.id 3 (String.length intent.id - 3)) else `Null);
         livemode = false;
-        metadata = Derived.Foreign.taken (`Assoc (if intent.subscription = "" then [] else [ ("subscription", `String intent.subscription) ]));
+        metadata = Derived.Foreign.of_json (Wire.payment_metadata_to_json { subscription = (if intent.subscription = "" then None else Some intent.subscription) });
         payment_method_types = Derived.Foreign.taken (`List [ `String "card" ]);
         status = status;
       } :> Yojson.Safe.t)
@@ -479,7 +490,7 @@ let tools (world : World.Stripe.t) =
             match List.find_opt (fun (known : operation) -> known.id = operation) operations with
             | Some { meth = "GET"; _ } when kind = `Write -> Error (failure "read_operation" operation "Use stripe_api_read for GET operations")
             | Some { meth = "POST" | "DELETE"; _ } when kind = `Read -> Error (failure "write_operation" operation "Use stripe_api_write for POST, PATCH, PUT and DELETE operations")
-            | _ -> run operation (match member "parameters" arguments with `Assoc _ as given -> given | _ -> `Assoc [])))
+            | _ -> run operation (match member "parameters" arguments with `Assoc _ as given -> given | _ -> Derived.no_fields)))
   in
   [
     {
@@ -538,10 +549,10 @@ let tools (world : World.Stripe.t) =
                   Option.to_result ~none:(failure "unknown_operation" wanted ("Operation '" ^ wanted ^ "' is not available."))
                     (Option.map
                        (fun { id; meth; path; summary; query; body } ->
-                         let described params = `Assoc (List.map (fun (name, kind) -> (name, (Wire.api_parameter_to_json {
-                             type_ = kind;
-                             required = false;
-                           } :> Yojson.Safe.t))) params) in
+                         let described params =
+                           Derived.Keyed.to_json Wire.api_parameter_to_json
+                             (Keyed (List.map (fun (name, type_) -> (name, ({ type_; required = false } : Wire.api_parameter))) params))
+                         in
                          (Wire.endpoint_details_to_json {
                              id = id;
                              method_ = meth;
@@ -553,9 +564,9 @@ let tools (world : World.Stripe.t) =
                                          type_ = "string";
                                          required = true;
                                        };
-                                     } :> Yojson.Safe.t) else `Assoc []);
-                               query = Derived.Foreign.taken (described query);
-                               body = Derived.Foreign.taken (described body);
+                                     } :> Yojson.Safe.t) else Derived.no_fields);
+                               query = Derived.Foreign.of_json (described query);
+                               body = Derived.Foreign.of_json (described body);
                              };
                            } :> Yojson.Safe.t))
                        (List.find_opt (fun (known : operation) -> known.id = wanted) operations)))));

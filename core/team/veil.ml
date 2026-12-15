@@ -201,7 +201,7 @@ let drawn t reader json =
       let rec mapped (json : Yojson.Safe.t) : Yojson.Safe.t =
         match json with
         | `String text -> `String (Option.value ~default:(hidden t text) (picture text))
-        | `Assoc fields -> `Assoc (List.map (fun (key, value) -> (key, mapped value)) fields)
+        | `Assoc _ -> Derived.Object.map (fun (key, value) -> (key, mapped value)) json
         | `List items -> `List (List.map mapped items)
         | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> json
       in

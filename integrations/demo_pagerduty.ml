@@ -269,7 +269,7 @@ let tools (world : World.Pagerduty.t) =
   let strings arguments key =
     match Yojson.Safe.Util.member key arguments with `List items -> Some (List.filter_map Yojson.Safe.Util.to_string_option items) | _ -> None
   in
-  let query arguments = match Yojson.Safe.Util.member "query_model" arguments with `Assoc _ as model -> model | _ -> `Assoc [] in
+  let query arguments = match Yojson.Safe.Util.member "query_model" arguments with `Assoc _ as model -> model | _ -> Derived.no_fields in
   let mentions text word =
     let text = String.lowercase_ascii text and word = String.lowercase_ascii word in
     let n = String.length word in
@@ -505,7 +505,7 @@ let tools (world : World.Pagerduty.t) =
           | Some ids ->
               let status = to_string_option (member "status" request)
               and urgency = to_string_option (member "urgency" request)
-              and assignee = to_string_option (member "id" (match member "assignement" request with `Assoc _ as given -> given | _ -> `Assoc []))
+              and assignee = to_string_option (member "id" (match member "assignement" request with `Assoc _ as given -> given | _ -> Derived.no_fields))
               and level = to_int_option (member "escalation_level" request) in
               let invalid code id = Error { Tool.code; id = `String id; text = code ^ " " ^ id } in
               let checked =

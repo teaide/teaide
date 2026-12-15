@@ -210,6 +210,25 @@ module Wire = struct
     targets : Derived.Foreign.t;
   }
   [@@deriving to_json]
+  type source = { uid : string; kind : string [@key "type"] } [@@deriving to_json]
+
+  type rule = {
+    uid : string;
+    title : string;
+    state : string;
+    health : string;
+    folder_uid : string;
+    rule_group : string;
+    wait : string; [@key "for"]
+    last_evaluation : string;
+    labels : string Derived.Keyed.t;
+    annotations : string Derived.Keyed.t;
+    condition : string option; [@option] [@drop_default]
+    is_paused : bool option; [@option] [@drop_default]
+    data : rule_query list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
 end
 
 (** Grafana's MCP server (grafana/mcp-grafana) over a demo world: its tool names, arguments and answers. *)
@@ -263,7 +282,12 @@ let tools (world : World.Grafana.t) =
         Option.fold ~none:(Error (Tool.unknown "dashboard" (`String uid))) ~some:k (List.find_opt (fun (dashboard : dashboard) -> dashboard.uid = uid) world.dashboards))
   in
   let default_source = List.nth_opt world.datasources 0 in
-  let source_json = `Assoc (Option.fold ~none:[] ~some:(fun (source : datasource) -> [ ("uid", `String source.uid); ("type", `String source.kind) ]) default_source) in
+  let source_json =
+    (Option.fold
+       ~none:(Derived.Empty.to_json Derived.Empty.Empty)
+       ~some:(fun (source : datasource) -> Wire.source_to_json { uid = source.uid; kind = source.kind })
+       default_source :> Yojson.Safe.t)
+  in
   let drawing_name = function Timeseries -> "timeseries" | Stat -> "stat" in
   let meta (dashboard : dashboard) =
     (Wire.dashboard_meta_to_json {
@@ -299,24 +323,15 @@ let tools (world : World.Grafana.t) =
       } :> Yojson.Safe.t)
   in
   let state_name = function Firing -> "firing" | Pending -> "pending" | Normal -> "normal" in
-  let pairs items = `Assoc (List.map (fun (key, value) -> (key, `String value)) items) in
+  let pairs items = (Derived.Keyed.to_json string_to_json (Keyed items) :> Yojson.Safe.t) in
   let evaluated () =
     let t = Unix.gmtime (Unix.time ()) in
     Printf.sprintf "%04d-%02d-%02dT%02d:%02d:00Z" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min
   in
-  let rule_fields (rule : rule) =
-    [
-      ("uid", `String rule.uid);
-      ("title", `String rule.title);
-      ("state", `String (state_name rule.state));
-      ("health", `String "ok");
-      ("folder_uid", `String rule.folder);
-      ("rule_group", `String rule.group);
-      ("for", `String rule.wait);
-      ("last_evaluation", `String (evaluated ()));
-      ("labels", pairs rule.labels);
-      ("annotations", pairs [ ("summary", rule.summary) ]);
-    ]
+  let rule_fields (rule : rule) : Wire.rule =
+    { uid = rule.uid; title = rule.title; state = state_name rule.state; health = "ok"; folder_uid = rule.folder;
+      rule_group = rule.group; wait = rule.wait; last_evaluation = evaluated (); labels = Keyed rule.labels;
+      annotations = Keyed [ ("summary", rule.summary) ]; condition = None; is_paused = None; data = None }
   in
   [
     {
@@ -543,7 +558,7 @@ let tools (world : World.Grafana.t) =
                       if not (List.exists (fun (source : datasource) -> source.uid = uid) world.datasources) then Error (Tool.unknown "datasource" (`String uid))
                       else
                         let series = series_of expr and start = Demo_sentry.seconds world.start in
-                        let metric = `Assoc (("__name__", `String series.metric) :: List.map (fun (key, value) -> (key, `String value)) series.labels) in
+                        let metric = pairs (("__name__", series.metric) :: series.labels) in
                         let point i value = `List [ `Int (start + (i * 600)); `String (Printf.sprintf "%g" value) ] in
                         match Option.value ~default:"range" (By_fields.text arguments "queryType") with
                         | "instant" ->
@@ -618,7 +633,7 @@ let tools (world : World.Grafana.t) =
                                   && mentions rule.title (Option.value ~default:"" (By_fields.text arguments "search_rule_name"))
                                   && Option.fold ~none:true ~some:(fun uid -> uid = rule.folder) (By_fields.text arguments "folder_uid")
                                   && Option.fold ~none:true ~some:(fun group -> group = rule.group) (By_fields.text arguments "rule_group")
-                                then Some (`Assoc (rule_fields rule))
+                                then Some (Wire.rule_to_json (rule_fields rule) :> Yojson.Safe.t)
                                 else None)
                               world.rules));
                       truncated = false;
@@ -629,23 +644,11 @@ let tools (world : World.Grafana.t) =
                       ~none:(Error (Tool.unknown "rule" (`String uid)))
                       ~some:(fun (rule : rule) ->
                         Ok
-                          (`Assoc
-                             (rule_fields rule
-                             @ [
-                                 ("condition", `String "A");
-                                 ("is_paused", `Bool false);
-                                 ( "data",
-                                   `List
-                                     [
-                                       (Wire.rule_query_to_json {
-                                           ref_id = "A";
-                                           datasource_uid = (Option.fold ~none:"" ~some:(fun (source : datasource) -> source.uid) default_source);
-                                           model = {
-                                             expr = rule.expr;
-                                           };
-                                         } :> Yojson.Safe.t);
-                                     ] );
-                               ])))
+                          (Wire.rule_to_json
+                             { (rule_fields rule) with condition = Some "A"; is_paused = Some false;
+                               data = Some [ { ref_id = "A"; datasource_uid = Option.fold ~none:"" ~some:(fun (source : datasource) -> source.uid) default_source;
+                                               model = { expr = rule.expr } } ] }
+                            :> Yojson.Safe.t))
                       (List.find_opt (fun (rule : rule) -> rule.uid = uid) world.rules))
             | other -> Error { Tool.code = "unsupported_operation"; id = `String other; text = "unsupported operation " ^ other }));
     };

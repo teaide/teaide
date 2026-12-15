@@ -1,7 +1,7 @@
 open Jsonkit.Primitives
 
 module Wire = struct
-  type option = {
+  type option_value = {
     name : string;
     color : string;
   }
@@ -134,6 +134,16 @@ module Wire = struct
     page_last_edited_at : string;
   }
   [@@deriving to_json]
+  type column = {
+    name : string;
+    kind : string; [@key "type"]
+    groups : status_groups option; [@option] [@drop_default]
+    options : option_value list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type updated_page = { page_id : string; warnings : string list option [@option] [@drop_default] } [@@deriving to_json]
+
 end
 
 let tools { World.Notion.pages; databases; discussions } =
@@ -208,33 +218,20 @@ let tools { World.Notion.pages; databases; discussions } =
     pages := List.map (fun (((other : World.Notion.page), _) as kept) -> if other.id = page.id then (page, body) else kept) !pages
   in
   let schema (database : World.Notion.database) =
-    let option color name = (Wire.option_to_json {
-        name = name;
-        color = color;
-      } :> Yojson.Safe.t) in
-    `Assoc
-      (List.map
-         (fun (name, kind) ->
-           ( name,
-             `Assoc
-               (("name", `String name)
-               ::
-               (match kind with
-               | World.Notion.Title -> [ ("type", `String "title") ]
-               | Status { to_do; in_progress; complete } ->
-                   [
-                     ("type", `String "status");
-                     ( "groups",
-                       (Wire.status_groups_to_json {
-                           to_do = Derived.Foreign.taken (`List (List.map (option "default") to_do));
-                           in_progress = Derived.Foreign.taken (`List (List.map (option "blue") in_progress));
-                           complete = Derived.Foreign.taken (`List (List.map (option "green") complete));
-                         } :> Yojson.Safe.t) );
-                   ]
-               | Select names -> [ ("type", `String "select"); ("options", `List (List.map (option "gray") names)) ]
-               | Date -> [ ("type", `String "date") ]
-               | Text -> [ ("type", `String "text") ])) ))
-         database.columns)
+    let option color name : Wire.option_value = { name; color } in
+    let options color names = Derived.Foreign.of_json (list_to_json Wire.option_value_to_json (List.map (option color) names)) in
+    let column (name, kind) : Wire.column =
+      match kind with
+      | World.Notion.Title -> { name; kind = "title"; groups = None; options = None }
+      | Status { to_do; in_progress; complete } ->
+          { name; kind = "status";
+            groups = Some { to_do = options "default" to_do; in_progress = options "blue" in_progress; complete = options "green" complete };
+            options = None }
+      | Select names -> { name; kind = "select"; groups = None; options = Some (List.map (option "gray") names) }
+      | Date -> { name; kind = "date"; groups = None; options = None }
+      | Text -> { name; kind = "text"; groups = None; options = None }
+    in
+    (Derived.Keyed.to_json Wire.column_to_json (Keyed (List.map (fun (name, kind) -> (name, column (name, kind))) database.columns)) :> Yojson.Safe.t)
   in
   let title_column (database : World.Notion.database) =
     Option.value ~default:"Name" (List.find_map (fun (name, kind) -> match kind with World.Notion.Title -> Some name | _ -> None) database.columns)
@@ -257,9 +254,8 @@ let tools { World.Notion.pages; databases; discussions } =
     in
     match up parent 1 with [] -> "<ancestor-path></ancestor-path>" | lines -> String.concat "\n" (("<ancestor-path>" :: lines) @ [ "</ancestor-path>" ])
   in
-  let row ((page : World.Notion.page), _) (database : World.Notion.database) =
-    `Assoc
-      ([ ("url", `String (url page.id)); ("createdTime", `String page.edited) ]
+  let row_fields ((page : World.Notion.page), _) (database : World.Notion.database) =
+    [ ("url", `String (url page.id)); ("createdTime", `String page.edited) ]
       @ List.concat_map
           (fun (name, kind) ->
             match kind with
@@ -268,8 +264,12 @@ let tools { World.Notion.pages; databases; discussions } =
                 let start = "date:" ^ name ^ ":start" in
                 Option.fold ~none:[] ~some:(fun day -> [ (start, `String day); ("date:" ^ name ^ ":is_datetime", `Int 0) ]) (List.assoc_opt start page.properties)
             | Status _ | Select _ | Text -> Option.fold ~none:[] ~some:(fun value -> [ (name, `String value) ]) (List.assoc_opt name page.properties))
-          database.columns)
+          database.columns
   in
+  let object_of fields =
+    Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.map (fun (name, value) -> (name, Derived.Foreign.taken value)) fields))
+  in
+  let row entry database = (object_of (row_fields entry database) :> Yojson.Safe.t) in
   let rows (database : World.Notion.database) = List.filter (fun ((page : World.Notion.page), _) -> page.parent = World.Notion.Row database.id) !pages in
   let data_source (database : World.Notion.database) =
     let names = List.map fst database.columns in
@@ -335,7 +335,7 @@ let tools { World.Notion.pages; databases; discussions } =
           Option.fold ~none:(Wire.page_title_to_json {
               title = page.title;
             } :> Yojson.Safe.t)
-            ~some:(fun database -> match row (page, body) database with `Assoc fields -> `Assoc (List.remove_assoc "url" (List.remove_assoc "createdTime" fields)) | other -> other)
+            ~some:(fun database -> (object_of (List.remove_assoc "url" (List.remove_assoc "createdTime" (row_fields (page, body) database))) :> Yojson.Safe.t))
             (database_by id)
       | Workspace | Under _ -> (Wire.page_title_to_json {
           title = page.title;
@@ -393,7 +393,7 @@ let tools { World.Notion.pages; databases; discussions } =
     (Wire.page_to_json {
         id = (dashed id);
         url = (url id);
-        properties = Derived.Foreign.taken (`Assoc properties);
+        properties = Derived.Foreign.of_json (object_of properties);
       } :> Yojson.Safe.t)
   in
   let discussion_url (discussion : World.Notion.discussion) = Printf.sprintf "discussion://%s/%s/%s" discussion.page discussion.page discussion.id in
@@ -605,7 +605,9 @@ let tools { World.Notion.pages; databases; discussions } =
           Result.bind (By_fields.given arguments "page_id") (fun raw ->
               Result.bind (found raw) (fun ((page : World.Notion.page), body) ->
                   let touched = { page with edited = now () } in
-                  let answer warnings = `Assoc ([ ("page_id", `String (dashed page.id)) ] @ match warnings with [] -> [] | some -> [ ("warnings", `List (List.map (fun w -> `String w) some)) ]) in
+                  let answer warnings =
+                    (Wire.updated_page_to_json { page_id = dashed page.id; warnings = (match warnings with [] -> None | any -> Some any) } :> Yojson.Safe.t)
+                  in
                   match By_fields.text arguments "command" with
                   | Some "update_properties" ->
                       let title_key = match page.parent with World.Notion.Row id -> Option.fold ~none:"title" ~some:title_column (database_by id) | Workspace | Under _ -> "title" in

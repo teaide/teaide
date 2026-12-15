@@ -51,6 +51,8 @@ let to_json (t : t) =
   told_to_json
     { person = t.person; steps = List.map (fun step -> { step; at = at t step }) steps; first_merge = Option.map (fun (seconds, commit) -> { seconds; commit }) (first_merge t) }
 
+type recorded = { person : string; name : string; joined : float option; seconds : float; commit : string } [@@deriving to_json]
+
 let record ~folder ~name (t : t) =
   Option.fold ~none:(Ok ())
     ~some:(fun (seconds, commit) ->
@@ -59,15 +61,7 @@ let record ~folder ~name (t : t) =
       else
         match
           (try Unix.mkdir folder 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
-          Yojson.Safe.to_file path
-            (`Assoc
-               [
-                 ("person", `String t.person);
-                 ("name", `String name);
-                 ("joined", Option.fold ~none:`Null ~some:(fun at -> `Float at) (at t Joined));
-                 ("seconds", `Float seconds);
-                 ("commit", `String commit);
-               ])
+          Yojson.Basic.to_file path (recorded_to_json { person = t.person; name; joined = at t Joined; seconds; commit })
         with
         | () -> Ok ()
         | exception (Sys_error report | Unix.Unix_error (_, report, _)) -> Error (`Progress (Unwritable { path; report })))

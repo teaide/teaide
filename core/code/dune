@@ -4,4 +4,4 @@
  (libraries assist derived integration jsonkit lwt unix yojson)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) search tool index))))
+   ((pps jsonkit.ppx) search tool index symbols))))

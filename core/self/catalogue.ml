@@ -675,31 +675,47 @@ let for_agents t ~shown =
 
 let acted = function Show -> "show" | Hide -> "hide" | Move -> "move" | Focus -> "focus" | Chat -> "chat" | Follow -> "follow" | Switch -> "switch"
 
+module Wire = struct
+  open Jsonkit.Primitives
+
+  type actions = { acts : string list; messages : string list; commands : string list } [@@deriving to_json]
+  type location = { place : string; state : string; seen_by : string list } [@@deriving to_json]
+
+  type entry = {
+    ref_ : string; [@key "ref"]
+    kind : string;
+    title : string;
+    names : string list;
+    about : string;
+    can : actions;
+    where : location;
+  }
+  [@@deriving to_json]
+end
+
 let json (entry : entry) =
-  let texts items = `List (List.map (fun text -> `String text) items) in
   let dock : Protocol.dock_side -> string = function Code_dock | Left_dock -> "the left dock" | Right_dock -> "the right dock" | Bottom_dock -> "the bottom dock" in
-  `Assoc
-    [
-      ("ref", `String (Ref.to_uri entry.ref));
-      ("kind", `String (Ref.word entry.ref.kind));
-      ("title", `String entry.title);
-      ("names", texts entry.names);
-      ("about", `String entry.about);
-      ("can", `Assoc [ ("acts", texts (List.map acted entry.can.acts)); ("messages", texts entry.can.messages); ("commands", texts entry.can.commands) ]);
-      ( "where",
-        `Assoc
-          [
-            ( "place",
-              `String
-                (match entry.where.place with
-                | Panel { view; dock = side } -> "the " ^ view ^ " view, in " ^ dock side
-                | Conversation { goal = Goal_id goal } -> "the chat of goal " ^ goal
-                | Document -> "the centre"
-                | Presence -> "followed"
-                | Arrangement -> "switched to"
-                | Runnable -> "run"
-                | Inside container -> "inside " ^ Ref.to_uri container) );
-            ("state", `String (match entry.where.state with Open where -> "open: " ^ where | Closed -> "closed"));
-            ("seen_by", texts entry.where.seen_by);
-          ] );
-    ]
+  (Wire.entry_to_json
+     {
+       ref_ = Ref.to_uri entry.ref;
+       kind = Ref.word entry.ref.kind;
+       title = entry.title;
+       names = entry.names;
+       about = entry.about;
+       can = { acts = List.map acted entry.can.acts; messages = entry.can.messages; commands = entry.can.commands };
+       where =
+         {
+           place =
+             (match entry.where.place with
+             | Panel { view; dock = side } -> "the " ^ view ^ " view, in " ^ dock side
+             | Conversation { goal = Goal_id goal } -> "the chat of goal " ^ goal
+             | Document -> "the centre"
+             | Presence -> "followed"
+             | Arrangement -> "switched to"
+             | Runnable -> "run"
+             | Inside container -> "inside " ^ Ref.to_uri container);
+           state = (match entry.where.state with Open where -> "open: " ^ where | Closed -> "closed");
+           seen_by = entry.where.seen_by;
+         };
+     }
+    :> Yojson.Safe.t)

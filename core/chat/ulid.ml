@@ -36,4 +36,4 @@ let of_json json =
   | `String text -> Result.fold ~ok:Fun.id ~error:(fun (`Ulid _) -> Jsonkit.of_json_error ~json "expected a ULID") (of_string text)
   | _ -> Jsonkit.of_json_error ~json "expected a ULID"
 
-let t_jsonschema = `Assoc [ ("type", `String "string"); ("format", `String "ulid") ]
+let t_jsonschema = Derived.string_schema ~format:"ulid"

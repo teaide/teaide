@@ -41,7 +41,7 @@ module Wire = struct
   type team = { id : string; name : string; domain : string } [@@deriving to_json, jsonschema]
   type workspace = { team : team } [@@deriving to_json, jsonschema]
 
-  type channel_ref = { id : string; name : string } [@@deriving jsonschema]
+  type channel_ref = { id : string; name : string } [@@deriving to_json, jsonschema]
   type match_ = {
     channel : channel_ref;
     ts : string;
@@ -49,10 +49,10 @@ module Wire = struct
     user_name : string;
     text : string;
     reactions : reaction list;
-    thread_ts : string option; [@option]
+    thread_ts : string option; [@option] [@drop_default]
     permalink : string;
   }
-  [@@deriving jsonschema]
+  [@@deriving to_json, jsonschema]
 
   type search = { messages : match_ list; total : int } [@@deriving jsonschema]
   type draft = { ok : bool; draft_id : string; channel : string } [@@deriving jsonschema]

@@ -16,7 +16,7 @@ module Id = struct
     | Some id -> id
     | None -> Jsonkit.of_json_error ~json "expected a session's id"
 
-  let t_jsonschema = `Assoc [ ("type", `String "string"); ("format", `String "session-id") ]
+  let t_jsonschema = Derived.string_schema ~format:"session-id"
 
   let fresh =
     let state = lazy (Random.State.make_self_init ()) in

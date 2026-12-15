@@ -365,8 +365,7 @@ let work_tools t =
   in
   let opening ({ id } : wanted) ~given:_ =
     known id (fun issue ->
-        let fields json = Yojson.Basic.Util.to_assoc json in
-        Lwt.return_ok ((`Assoc (fields (issue_row_to_json (row issue)) @ fields (issue_page_to_json (page issue))) : Yojson.Basic.t) :> Yojson.Safe.t))
+        Lwt.return_ok (Derived.Object.join (issue_row_to_json (row issue)) (issue_page_to_json (page issue)) :> Yojson.Safe.t))
   in
   let boarding () ~given:_ =
     let card (id, column) =
@@ -489,12 +488,10 @@ let onboarding_tools t =
     let hires = Progress.team ~folder:(Filename.concat t.folder "onboarding") in
     let times = List.sort Float.compare (List.map (fun (_, _, seconds) -> seconds) hires) in
     let count = List.length times in
-    let fields json = Yojson.Basic.Util.to_assoc json in
     Lwt.return_ok
-      ((`Assoc
-          (fields (Progress.to_json (Progress.of_events ~person (Log.since t.log 0)))
-          @ fields
-              (standing_to_json
+      (Derived.Object.join
+          (Progress.to_json (Progress.of_events ~person (Log.since t.log 0)))
+          (standing_to_json
                  {
                    name = Org.name t.org person;
                    role = t.profile.role;
@@ -505,8 +502,7 @@ let onboarding_tools t =
                      | [] -> None
                      | _ :: _ when count mod 2 = 1 -> Some (List.nth times (count / 2))
                      | _ :: _ -> Some ((List.nth times ((count / 2) - 1) +. List.nth times (count / 2)) /. 2.));
-                 }))
-         : Yojson.Basic.t)
+                 })
         :> Yojson.Safe.t)
   in
   let peopled () ~given:_ =

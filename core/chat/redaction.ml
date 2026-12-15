@@ -220,7 +220,7 @@ let published secrets (event : Event.t) =
     | _ -> []
   in
   let rec mapped schema (json : Yojson.Safe.t) : Yojson.Safe.t =
-    let found pick = Option.value ~default:(`Assoc []) (List.find_map pick (plain schema)) in
+    let found pick = Option.value ~default:(Derived.Empty.to_json Derived.Empty.Empty) (List.find_map pick (plain schema)) in
     let carried constructor =
       List.find_map
         (fun fields ->
@@ -234,12 +234,11 @@ let published secrets (event : Event.t) =
     in
     match json with
     | `String text -> Option.fold ~none:(`String (scrub secrets text)) ~some:(fun _ -> json) (fixed text)
-    | `Assoc fields ->
-        `Assoc
-          (List.map
-             (fun (key, value) ->
-               (key, mapped (found (fun fields -> match List.assoc_opt "properties" fields with Some (`Assoc given) -> List.assoc_opt key given | Some _ | None -> None)) value))
-             fields)
+    | `Assoc _ ->
+        Derived.Object.map
+          (fun (key, value) ->
+            (key, mapped (found (fun fields -> match List.assoc_opt "properties" fields with Some (`Assoc given) -> List.assoc_opt key given | Some _ | None -> None)) value))
+          json
     | `List items -> (
         match Option.bind (match items with `String name :: rest -> Some (name, rest) | _ -> None) (fun (name, rest) -> Option.map (fun schemas -> (name, schemas, rest)) (carried name)) with
         | Some (name, schemas, rest) when List.compare_lengths schemas rest = 0 -> `List (`String name :: List.map2 mapped schemas rest)

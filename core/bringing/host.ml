@@ -1,5 +1,11 @@
 open Lwt.Syntax
 
+module Wire = struct
+  open Jsonkit.Primitives
+
+  type lane_run = { command : string; agent : string; lane : string } [@@deriving to_json]
+end
+
 type offer = { device : string; email : string; offers : Protocol.agent_offer list }
 
 type brought = {
@@ -118,7 +124,7 @@ let reach t guest (agent : brought) =
                    Consent.ask t.log ~session:t.session For_teaide
                      (Plain
                         (Integration_call
-                           { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String command); ("agent", `String agent.name); ("lane", `String agent.key) ] }))
+                           { integration = "lane"; tool = "run"; arguments = (Wire.lane_run_to_json { command; agent = agent.name; lane = agent.key } :> Yojson.Safe.t) }))
                | Ask_agent_owner, `Asks -> (
                    let+ answer = asked (Running { command }) in
                    match answer with

@@ -4,4 +4,4 @@
  (libraries derived integration jsonkit protocol sessions apps yojson teagent.scheme)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) directory))))
+   ((pps jsonkit.ppx) directory catalogue))))

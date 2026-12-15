@@ -1,3 +1,7 @@
+open Jsonkit.Primitives
+
+type paths = { paths : string list } [@@deriving to_json]
+
 let collected index ~ask =
   let listed json = match json with `List items -> items | _ -> [] in
   Result.fold ~error:(fun _ -> index)
@@ -29,6 +33,6 @@ let collected index ~ask =
               List.fold_left
                 (fun index (file : Symbol.file) -> Option.fold ~none:index ~some:(fun hash -> Index.served index ~hash file) (List.assoc_opt file.path batch))
                 index (Symbol.files answer))
-            (ask ~tool:"lsp_file_symbols" (`Assoc [ ("paths", `List (List.map (fun (path, _) -> `String path) batch)) ])))
+            (ask ~tool:"lsp_file_symbols" (paths_to_json { paths = List.map fst batch } :> Yojson.Safe.t)))
         index (batches wanted))
-    (ask ~tool:"lsp_status" (`Assoc []))
+    (ask ~tool:"lsp_status" Derived.no_fields)

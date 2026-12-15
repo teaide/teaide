@@ -89,7 +89,7 @@ let advanced session key =
   Hashtbl.replace session.lanes key lane;
   Option.iter
     (fun (frame : kept Lane.frame) ->
-      let full = `List [ `Assoc [ ("path", `List []); ("set", frame.tree.tree) ] ] in
+      let full = `List [ Wire.edit_json (Set { path = []; value = frame.tree.tree }) ] in
       let base, edits =
         Option.fold ~none:(0, full)
           ~some:(fun (from : kept) ->

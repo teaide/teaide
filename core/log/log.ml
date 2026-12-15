@@ -154,7 +154,7 @@ let append t ~session body =
     in
     match json with
     | `String text -> `String (utf8 text)
-    | `Assoc fields -> `Assoc (List.map (fun (name, value) -> (utf8 name, written value)) fields)
+    | `Assoc _ -> Derived.Object.map (fun (name, value) -> (utf8 name, written value)) json
     | `List items -> `List (List.map written items)
     | (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _) as plain -> plain
   in

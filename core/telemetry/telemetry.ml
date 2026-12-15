@@ -165,9 +165,8 @@ module Sink = struct
   let exporter sink =
     let rec hexed (json : Yojson.Basic.t) : Yojson.Basic.t =
       match json with
-      | `Assoc fields ->
-          `Assoc
-            (List.map
+      | `Assoc _ ->
+          Derived.Object.map
                (fun (key, value) ->
                  match (key, value) with
                  | ("traceId" | "spanId" | "parentSpanId"), `String encoded ->
@@ -177,7 +176,7 @@ module Sink = struct
                             ~ok:(fun raw -> String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq raw))))
                             (Base64.decode encoded)) )
                  | _ -> (key, hexed value))
-               fields)
+               json
       | `List items -> `List (List.map hexed items)
       | `Null | `Bool _ | `Int _ | `Float _ | `String _ -> json
     in

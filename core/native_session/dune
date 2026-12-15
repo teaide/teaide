@@ -1,5 +1,5 @@
 (library
  (name native_session)
  (public_name teaide.native_session)
- (libraries jsonkit yojson)
+ (libraries derived jsonkit yojson)
  (preprocess (pps jsonkit.ppx)))

@@ -190,6 +190,52 @@ module Wire = struct
     records : Derived.Foreign.t;
   }
   [@@deriving to_json]
+  type asana_task = {
+    gid : string;
+    name : string;
+    section : string;
+    assignee : string;
+    due_on : string;
+    completed : bool;
+    project : string;
+    notes : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type figma_summary = {
+    key : string;
+    name : string;
+    last_modified : string;
+    editor : string;
+    pages : figma_file list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type zendesk_ticket = {
+    id : int;
+    subject : string;
+    status : string;
+    priority : string;
+    requester : string;
+    assignee : string;
+    created_at : string;
+    jira : string;
+    description : string option; [@option] [@drop_default]
+    comments : zendesk_comment list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type intercom_conversation = {
+    id : string;
+    contact : string;
+    title : string;
+    state : string;
+    updated_at : string;
+    parts : intercom_reply list option; [@option] [@drop_default]
+    last_message : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
 end
 
 let strings values = `List (List.map (fun value -> `String value) values)
@@ -212,16 +258,12 @@ let searched arguments key texts = contains (Option.value ~default:"" (By_fields
 
 let asana { World.Asana.projects; tasks } =
   let tasks = ref tasks in
-  let fields (gid, name, section, assignee, due, project, _) =
-    [
-      ("gid", `String gid);
-      ("name", `String name);
-      ("section", `String section);
-      ("assignee", `String assignee);
-      ("due_on", `String due);
-      ("completed", `Bool (section = "Done"));
-      ("project", `String (Option.value ~default:"" (List.assoc_opt project projects)));
-    ]
+  let fields (gid, name, section, assignee, due_on, project, _) : Wire.asana_task =
+    { gid; name; section; assignee; due_on; completed = (section = "Done");
+      project = Option.value ~default:"" (List.assoc_opt project projects); notes = None }
+  in
+  let detailed ((_, _, _, _, _, _, notes) as task) =
+    (Wire.asana_task_to_json { (fields task) with notes = Some notes } :> Yojson.Safe.t)
   in
   let found gid = Option.to_result ~none:(Tool.unknown "task" (`String gid)) (List.find_opt (fun (g, _, _, _, _, _, _) -> g = gid) !tasks) in
   [
@@ -263,7 +305,7 @@ let asana { World.Asana.projects; tasks } =
                      (List.filter_map
                         (fun ((_, _, section, assignee, _, project, _) as task) ->
                           if matches arguments "project_gid" project && matches arguments "assignee" assignee && matches arguments "section" section then
-                            Some (`Assoc (fields task))
+                            Some (Wire.asana_task_to_json (fields task) :> Yojson.Safe.t)
                           else None)
                         !tasks));
               } :> Yojson.Safe.t));
@@ -276,7 +318,7 @@ let asana { World.Asana.projects; tasks } =
       run =
         (fun arguments ->
           Result.map
-            (fun ((_, _, _, _, _, _, notes) as task) -> `Assoc (fields task @ [ ("notes", `String notes) ]))
+            detailed
             (Result.bind (By_fields.given arguments "task_gid") found));
     };
     {
@@ -296,7 +338,7 @@ let asana { World.Asana.projects; tasks } =
             (fun (gid, name, section, assignee, due, project, notes) ->
               let updated = (gid, name, chosen arguments "section" section, chosen arguments "assignee" assignee, chosen arguments "due_on" due, project, notes) in
               tasks := List.map (fun ((other, _, _, _, _, _, _) as task) -> if other = gid then updated else task) !tasks;
-              `Assoc (fields updated @ [ ("notes", `String notes) ]))
+              detailed updated)
             (Result.bind (By_fields.given arguments "task_gid") found));
     };
   ]
@@ -387,8 +429,8 @@ let trello { World.Trello.board; lists; cards } =
 
 let figma { World.Figma.files; comments } =
   let comments = ref comments in
-  let summary (key, name, modified, editor, _) =
-    [ ("key", `String key); ("name", `String name); ("last_modified", `String modified); ("editor", `String editor) ]
+  let summary (key, name, last_modified, editor, _) : Wire.figma_summary =
+    { key; name; last_modified; editor; pages = None }
   in
   let comment (id, _, author, message, frame, created, status) =
     (Wire.figma_comment_to_json {
@@ -411,7 +453,7 @@ let figma { World.Figma.files; comments } =
       access = Tool.Reads;
       fields = [];
       run = (fun _ -> Ok (Wire.figma_files_to_json {
-          files = Derived.Foreign.taken (`List (List.map (fun f -> `Assoc (summary f)) files));
+          files = Derived.Foreign.taken (`List (List.map (fun f -> (Wire.figma_summary_to_json (summary f) :> Yojson.Safe.t)) files));
         } :> Yojson.Safe.t));
     };
     {
@@ -423,16 +465,8 @@ let figma { World.Figma.files; comments } =
         (fun arguments ->
           Result.map
             (fun ((_, _, _, _, pages) as f) ->
-              `Assoc
-                (summary f
-                @ [
-                    ( "pages",
-                      `List (List.map (fun (id, name, frames) -> (Wire.figma_file_to_json {
-                          id = id;
-                          name = name;
-                          frames = Derived.Foreign.taken (strings frames);
-                        } :> Yojson.Safe.t)) pages) );
-                  ]))
+              let pages = List.map (fun (id, name, frames) : Wire.figma_file -> { id; name; frames = Derived.Foreign.taken (strings frames) }) pages in
+              (Wire.figma_summary_to_json { (summary f) with pages = Some pages } :> Yojson.Safe.t))
             (file arguments));
     };
     {
@@ -607,32 +641,12 @@ let hubspot { World.Hubspot.companies; deals } =
 let zendesk { World.Zendesk.tickets; comments } =
   let tickets = ref tickets in
   let comments = Hashtbl.of_seq (List.to_seq comments) in
-  let fields (id, subject, status, priority, requester, assignee, created, jira, _) =
-    [
-      ("id", `Int id);
-      ("subject", `String subject);
-      ("status", `String status);
-      ("priority", `String priority);
-      ("requester", `String requester);
-      ("assignee", `String assignee);
-      ("created_at", `String created);
-      ("jira", `String jira);
-    ]
+  let fields (id, subject, status, priority, requester, assignee, created_at, jira, _) : Wire.zendesk_ticket =
+    { id; subject; status; priority; requester; assignee; created_at; jira; description = None; comments = None }
   in
   let full ((id, _, _, _, _, _, _, _, description) as ticket) =
-    `Assoc
-      (fields ticket
-      @ [
-          ("description", `String description);
-          ( "comments",
-            `List
-              (List.map
-                 (fun (author, body) -> (Wire.zendesk_comment_to_json {
-                     author = author;
-                     body = body;
-                   } :> Yojson.Safe.t))
-                 (Option.value ~default:[] (Hashtbl.find_opt comments id))) );
-        ])
+    let notes = List.map (fun (author, body) : Wire.zendesk_comment -> { author; body }) (Option.value ~default:[] (Hashtbl.find_opt comments id)) in
+    (Wire.zendesk_ticket_to_json { (fields ticket) with description = Some description; comments = Some notes } :> Yojson.Safe.t)
   in
   let found arguments =
     Result.bind (By_fields.given_number arguments "ticket_id") (fun id ->
@@ -650,7 +664,7 @@ let zendesk { World.Zendesk.tickets; comments } =
             (Wire.zendesk_tickets_to_json {
                 tickets = Derived.Foreign.taken (`List
                      (List.filter_map
-                        (fun ((_, _, status, _, _, _, _, _, _) as t) -> if matches arguments "status" status then Some (`Assoc (fields t)) else None)
+                        (fun ((_, _, status, _, _, _, _, _, _) as t) -> if matches arguments "status" status then Some (Wire.zendesk_ticket_to_json (fields t) :> Yojson.Safe.t) else None)
                         !tickets));
               } :> Yojson.Safe.t));
     };
@@ -710,20 +724,12 @@ let zendesk { World.Zendesk.tickets; comments } =
 let intercom { World.Intercom.contacts; conversations } =
   let conversations = ref conversations in
   let name id = Option.fold ~none:"" ~some:(fun (_, name, _, _, _) -> name) (List.find_opt (fun (i, _, _, _, _) -> i = id) contacts) in
-  let header (id, contact, title, state, updated, _) =
-    [ ("id", `String id); ("contact", `String (name contact)); ("title", `String title); ("state", `String state); ("updated_at", `String updated) ]
+  let header (id, contact, title, state, updated_at, _) : Wire.intercom_conversation =
+    { id; contact = name contact; title; state; updated_at; parts = None; last_message = None }
   in
   let full ((_, _, _, _, _, parts) as conversation) =
-    `Assoc
-      (header conversation
-      @ [
-          ( "parts",
-            `List (List.map (fun (author, body, time) -> (Wire.intercom_reply_to_json {
-                author = author;
-                body = body;
-                created_at = time;
-              } :> Yojson.Safe.t)) parts) );
-        ])
+    let parts = List.map (fun (author, body, created_at) : Wire.intercom_reply -> { author; body; created_at }) parts in
+    (Wire.intercom_conversation_to_json { (header conversation) with parts = Some parts } :> Yojson.Safe.t)
   in
   let found arguments =
     Result.bind (By_fields.given arguments "id") (fun id ->
@@ -744,8 +750,9 @@ let intercom { World.Intercom.contacts; conversations } =
                         (fun ((_, _, _, state, _, parts) as c) ->
                           if matches arguments "state" state then
                             Some
-                              (`Assoc
-                                 (header c @ [ ("last_message", `String (List.fold_left (fun _ (_, body, _) -> body) "" parts)) ]))
+                              (Wire.intercom_conversation_to_json
+                                 { (header c) with last_message = Some (List.fold_left (fun _ (_, body, _) -> body) "" parts) }
+                                :> Yojson.Safe.t)
                           else None)
                         !conversations));
               } :> Yojson.Safe.t));
@@ -811,7 +818,7 @@ let airtable { World.Airtable.base; tables; records } =
     (Wire.airtable_record_to_json {
         id = id;
         created_time = created;
-        fields = Derived.Foreign.taken (`Assoc (List.map (fun (name, value) -> (name, `String value)) values));
+        fields = Derived.Foreign.of_json (Derived.Keyed.to_json string_to_json (Keyed values));
       } :> Yojson.Safe.t)
   in
   let table arguments =

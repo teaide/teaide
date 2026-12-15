@@ -13,6 +13,14 @@ let parsed of_json text =
   | json -> read of_json json
   | exception Yojson.Json_error _ -> Error (`Derived Misshapen)
 
+module String_schema = struct
+  open Jsonkit.Primitives
+
+  type t = { kind : string; [@key "type"] format : string } [@@deriving to_json]
+end
+
+let string_schema ~format = String_schema.to_json { kind = "string"; format }
+
 module Foreign = struct
   type t = Foreign of Yojson.Basic.t
 
@@ -33,6 +41,16 @@ module Keyed = struct
 
   let to_json value_to_json (Keyed fields) = `Assoc (List.map (fun (key, value) -> (key, value_to_json value)) fields)
   let t_jsonschema schema : Yojson.Basic.t = `Assoc [ ("type", `String "object"); ("additionalProperties", schema) ]
+end
+
+module Object = struct
+  let map transform json = match json with `Assoc fields -> `Assoc (List.map transform fields) | other -> other
+
+  let join left right =
+    let retain json = json in
+    let Keyed.Keyed left = Keyed.of_json retain left in
+    let Keyed.Keyed right = Keyed.of_json retain right in
+    Keyed.to_json retain (Keyed (left @ right))
 end
 
 module Lenient = struct

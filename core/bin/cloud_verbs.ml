@@ -1,5 +1,11 @@
 open Lwt.Syntax
 
+module Wire = struct
+  open Jsonkit.Primitives
+
+  type devices = { devices : Derived.Foreign.t list; this : string } [@@deriving to_json]
+end
+
 let said text = prerr_endline ("teaide: " ^ text)
 
 let failed = function
@@ -60,8 +66,10 @@ let run ~config = function
               print_endline
                 (match output with
                 | Json ->
-                    Yojson.Safe.to_string
-                      (`Assoc [ ("devices", `List (List.map Cloud_wire.Device.to_json devices)); ("this", Cloud_wire.Device.Id.to_json credentials.device.id) ])
+                    Yojson.Basic.to_string
+                      (Wire.devices_to_json
+                         { devices = List.map (fun device -> Derived.Foreign.taken (Cloud_wire.Device.to_json device)) devices;
+                           this = Cloud_wire.Device.Id.to_string credentials.device.id })
                 | Text ->
                     String.concat "\n"
                       (List.map

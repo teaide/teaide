@@ -25,6 +25,14 @@ module Words : sig
   val t_jsonschema : Yojson.Basic.t
 end
 
+(** Structural transformations of objects whose fields are already encoded. *)
+module Object : sig
+  val map : (string * 'a -> string * 'a) -> ([> `Assoc of (string * 'a) list ] as 'b) -> 'b
+  val join : Yojson.Basic.t -> Yojson.Basic.t -> Yojson.Basic.t
+end
+
+val string_schema : format:string -> Yojson.Basic.t
+
 (** JSON another program made, such as a page's script, passed on as it came. *)
 module Foreign : sig
   type t = Foreign of Yojson.Basic.t

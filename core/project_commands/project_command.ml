@@ -333,6 +333,8 @@ let answered call ~output ~(ending : Contained.ending) ~duration_ms =
     dropped = None;
   }
 
+type hosted_fault = { code : string; detail : string } [@@deriving to_json]
+
 let hosted hub ~project stamp =
   let now = match Unix.stat (file ~project) with { st_mtime; _ } -> Some st_mtime | exception Unix.Unix_error _ -> None in
   match stamp with
@@ -350,10 +352,10 @@ let hosted hub ~project stamp =
               serve =
                 (fun arguments ->
                   match (called t arguments, t.reach) with
-                  | Error why, _ -> Lwt.return_error (`Assoc [ ("code", `String "bad_arguments"); ("detail", `String why) ])
+                  | Error why, _ -> Lwt.return_error (hosted_fault_to_json { code = "bad_arguments"; detail = why } :> Yojson.Safe.t)
                   | Ok _, Call_changes ->
                       Lwt.return_error
-                        (`Assoc [ ("code", `String "changes"); ("detail", `String (t.name ^ " changes the project: it runs from a widget or an agent, whose changes go to review")) ])
+                        (hosted_fault_to_json { code = "changes"; detail = t.name ^ " changes the project: it runs from a widget or an agent, whose changes go to review" } :> Yojson.Safe.t)
                   | Ok call, Call_reads ->
                       Lwt.map
                         (fun (ran : Contained.t) -> Ok (answer_to_json (answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms) :> Yojson.Safe.t))
