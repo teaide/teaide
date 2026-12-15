@@ -2,4 +2,4 @@
  (name main)
  (public_name teaide)
  (libraries derived json_rpc jsonkit mcp_api mcp_server bringing brought cloud cloud_wire protocol relay attachments assist store evidence trust log display collab devices push outbox listener commands workspace widgets apps self integration pty maker agents skills studio chat chats converse rooms lanes model sessions roster layout layers onboarding inbox team organization telemetry lwt lwt.unix unix toolchain switches node machines web browse yojson)
- (preprocess (per_module ((pps jsonkit.ppx) mcp_verb verbs))))
+ (preprocess (per_module ((pps jsonkit.ppx) mcp_verb verbs main seen))))

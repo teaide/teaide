@@ -1,3 +1,15 @@
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type location = { item : string option [@option] } [@@deriving of_json]
+  type presence = { here : Derived.Foreign.t } [@@deriving to_json]
+  type attachment = { kind : string; file : string; name : string; media : string } [@@deriving to_json]
+  type goal = { kind : string; goal : string } [@@deriving to_json]
+  type project = { url : string } [@@deriving of_json]
+  type opened = { project : project } [@@deriving of_json]
+end
+
 let owner_name () =
   Option.value ~default:"owner"
     (List.find_map
@@ -362,9 +374,9 @@ let () =
                   (`List
                     (List.map
                        (fun (presence : Collab.Room.presence) ->
-                         match Collab.Person.to_json presence.person with
-                         | `Assoc fields -> `Assoc (fields @ [ ("here", presence.here) ])
-                         | other -> other)
+                         Derived.merged ~own:[ "here" ]
+                           (Wire.presence_to_json { here = Derived.Foreign.taken presence.here })
+                           (Collab.Person.to_json presence.person))
                        (List.rev
                           (List.fold_left
                              (fun kept (presence : Collab.Room.presence) ->
@@ -375,9 +387,9 @@ let () =
                              (List.stable_sort
                                 (fun (a : Collab.Room.presence) (b : Collab.Room.presence) ->
                                   let placed (presence : Collab.Room.presence) =
-                                    match Yojson.Safe.Util.member "item" (match presence.here with `Assoc _ -> presence.here | _ -> `Assoc []) with
-                                    | `String _ -> 0
-                                    | _ -> 1
+                                    match Derived.read Wire.location_of_json presence.here with
+                                    | Ok { item = Some _ } -> 0
+                                    | Ok _ | Error _ -> 1
                                   in
                                   compare (a.person.id, placed a) (b.person.id, placed b))
                                 people))))))
@@ -564,7 +576,7 @@ let () =
             let items =
               List.map
                 (fun (attachment : Protocol.chat_attachment) ->
-                  `Assoc [ ("kind", `String "attachment"); ("file", `String attachment.file); ("name", `String attachment.name); ("media", `String attachment.media) ])
+                  (Wire.attachment_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media } :> Yojson.Safe.t))
                 attachments
             in
             let context = `List items in
@@ -604,7 +616,7 @@ let () =
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem
                 | Ok (Questioned { question; _ }) ->
-                    answered (Converse.ask converse ~author:owner ~context:(`List [ `Assoc [ ("kind", `String "goal"); ("goal", `String key) ] ]) question)
+                    answered (Converse.ask converse ~author:owner ~context:(`List [ (Wire.goal_to_json { kind = "goal"; goal = key } :> Yojson.Safe.t) ]) question)
                 | Ok (Started { goal }) -> opened (Goal_session { goal })
                 | Ok (Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
           in
@@ -1110,7 +1122,10 @@ let () =
               | Ok _ ->
                   Lwt.map
                     (Result.fold
-                       ~ok:(fun json -> Ok Yojson.Safe.Util.(to_string (member "url" (member "project" json))))
+                       ~ok:(fun json ->
+                         match Derived.read Wire.opened_of_json json with
+                         | Ok { project = { url } } -> Ok url
+                         | Error _ -> Error "The daemon returned no project URL")
                        ~error:(fun failure -> Error (Yojson.Safe.to_string failure)))
                     (Node.Client.request ~socket:(Node.Home.socket home) (Open { folder = Option.value ~default:(Sys.getcwd ()) (folder project) })))
       in

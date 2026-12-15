@@ -1,9 +1,7 @@
 core/agents/agents.ml 0 4
 core/attachments/attachments.ml 0 1
 core/bin/cloud_verbs.ml 1 0
-core/bin/main.ml 4 5
 core/bin/mcp_verb.ml 0 1
-core/bin/seen.ml 1 5
 core/bringing/guest.ml 0 1
 core/bringing/host.ml 1 0
 core/brought/wire.ml 0 1

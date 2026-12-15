@@ -8,36 +8,53 @@ type t = {
   terminals : Self.Catalogue.terminal list ref;  (** The terminal sessions as [pty_list] last answered. *)
 }
 
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type location = { file : string option; [@option] item : string option [@option] } [@@deriving of_json]
+
+  type terminal = {
+    id : string option; [@option]
+    title : string option; [@option]
+    command : string option; [@option]
+    cwd : string option; [@option]
+    state : string option; [@option]
+    exit_code : int option; [@key "exitCode"] [@option]
+  }
+  [@@deriving of_json]
+
+  type sessions = { sessions : terminal list option [@option] } [@@deriving of_json]
+end
+
 let create ~project ~config ~packs = { project; config; packs; present = ref []; focus = ref None; changed = ref (neg_infinity, []); terminals = ref [] }
 
 let watch t hub =
   let rec asked () =
     let open Lwt.Syntax in
-    let* answer = Integration.Hub.call hub ~integration:"terminal" ~tool:"pty_list" (`Assoc []) in
+    let arguments = (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t) in
+    let* answer = Integration.Hub.call hub ~integration:"terminal" ~tool:"pty_list" arguments in
     (match answer with
-    | Ok (`Assoc fields) ->
-        t.terminals :=
-          List.filter_map
-            (function
-              | `Assoc session -> (
-                  let text key = match List.assoc_opt key session with Some (`String text) -> Some text | _ -> None in
-                  match (text "id", text "title") with
+    | Ok json -> (
+        match Derived.read Wire.sessions_of_json json with
+        | Ok { sessions } ->
+            t.terminals :=
+              List.filter_map
+                (fun (session : Wire.terminal) ->
+                  match (session.id, session.title) with
                   | Some id, Some title ->
                       Some
                         {
                           Self.Catalogue.id;
                           title;
-                          command = text "command";
-                          cwd = Option.value ~default:"" (text "cwd");
-                          run =
-                            (match text "state" with
-                            | Some "exited" -> Ended (match List.assoc_opt "exitCode" session with Some (`Int code) -> Some code | _ -> None)
-                            | Some _ | None -> Runs);
+                          command = session.command;
+                          cwd = Option.value ~default:"" session.cwd;
+                          run = (match session.state with Some "exited" -> Ended session.exit_code | Some _ | None -> Runs);
                         }
                   | _ -> None)
-              | _ -> None)
-            (match List.assoc_opt "sessions" fields with Some (`List sessions) -> sessions | _ -> [])
-    | Ok _ | Error _ -> ());
+                (Option.value ~default:[] sessions)
+        | Error _ -> ())
+    | Error _ -> ());
     let* () = Lwt_unix.sleep 2. in
     asked ()
   in
@@ -47,9 +64,10 @@ let presence t people =
   t.present :=
     List.map
       (fun (presence : Collab.Room.presence) ->
-        let said key = match presence.here with `Assoc fields -> (match List.assoc_opt key fields with Some (`String text) when text <> "" -> Some text | _ -> None) | _ -> None in
+        let said = function Some "" -> None | value -> value in
+        let here = Result.value ~default:{ Wire.file = None; item = None } (Derived.read Wire.location_of_json presence.here) in
         let (Protocol.Person_id person) = presence.person.id in
-        { Self.Catalogue.person; name = Collab.Person.Name.to_string presence.person.name; file = said "file"; item = said "item" })
+        { Self.Catalogue.person; name = Collab.Person.Name.to_string presence.person.name; file = said here.file; item = said here.item })
       people
 
 let focused_file t path =
