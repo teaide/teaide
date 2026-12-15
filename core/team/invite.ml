@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 module Code = struct
   type t = { id : string; secret : string }
   type error = Malformed
@@ -85,70 +87,82 @@ let keyed book ~now id =
 
 let link_key (code : Code.t) = (code.id, digest code.secret)
 
+module Stored = struct
+  type revocation = { by : string; at : float } [@@deriving to_json]
+  type entry = { id : string; digest : string; handle : string; name : string; role : string; scope : string; expires : float; by : string; revoked : revocation option }
+  [@@deriving to_json]
+  type t = { invites : entry list } [@@deriving to_json]
+
+  module Read = struct
+    open Derived.Lenient
+    type revocation = { by : string option; [@option] at : float option [@option] } [@@deriving of_json]
+    type entry = {
+      id : string option; [@option]
+      digest : string option; [@option]
+      handle : string option; [@option]
+      name : string option; [@option]
+      role : string option; [@option]
+      scope : Derived.Foreign.t option; [@option]
+      expires : float option; [@option]
+      by : string option; [@option]
+      revoked : Derived.Foreign.t option; [@option]
+    }
+    [@@deriving of_json]
+    type t = { invites : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+  end
+end
+
 let to_json book =
-  `Assoc
-    [
-      ( "invites",
-        `List
-          (List.map
-             (fun (invite, hash) ->
-               `Assoc
-                 [
-                   ("id", `String invite.id);
-                   ("digest", `String hash);
-                   ("handle", `String (Handle.to_string invite.handle));
-                   ("name", `String invite.name);
-                   ("role", `String (Role.to_string invite.role));
-                   ("scope", `String (Scope.to_string invite.scope));
-                   ("expires", `Float invite.expires);
-                   ("by", `String (Handle.to_string invite.by));
-                   ( "revoked",
-                     match invite.state with
-                     | Live -> `Null
-                     | Revoked { by; at } -> `Assoc [ ("by", `String (Handle.to_string by)); ("at", `Float at) ] );
-                 ])
-             book) );
-    ]
+  let invites =
+    List.map
+      (fun (invite, digest) ->
+        {
+          Stored.id = invite.id; digest; handle = Handle.to_string invite.handle; name = invite.name;
+          role = Role.to_string invite.role; scope = Scope.to_string invite.scope; expires = invite.expires;
+          by = Handle.to_string invite.by;
+          revoked = (match invite.state with Live -> None | Revoked { by; at } -> Some { by = Handle.to_string by; at });
+        })
+      book
+  in
+  (Stored.to_json { invites } :> Yojson.Safe.t)
 
 let of_json json =
-  let open Yojson.Safe.Util in
+  let open Result.Syntax in
+  let require name = Option.to_result ~none:("no " ^ name) in
+  let handle found = Result.map_error (fun (`Handle (Handle.Malformed found)) -> "not a handle: " ^ found) (Handle.of_string found) in
   let entry json =
-    let text name = match member name json with `String value -> Ok value | _ -> Error ("no " ^ name) in
-    let number name = match member name json with `Float value -> Ok value | `Int value -> Ok (float_of_int value) | _ -> Error ("no " ^ name) in
-    let handle name = Result.bind (text name) (fun found -> Result.map_error (fun (`Handle (Handle.Malformed found)) -> "not a handle: " ^ found) (Handle.of_string found)) in
-    let open Result.Syntax in
-    let* id = text "id" in
-    let* hash = text "digest" in
-    let* who = handle "handle" in
-    let* name = text "name" in
-    let* role = Result.bind (text "role") (fun found -> Result.map_error (fun (`Role (Role.Unknown found)) -> "not a role: " ^ found) (Role.of_string found)) in
+    let* input = Result.map_error (fun _ -> "no id") (Derived.Foreign.read Stored.Read.entry_of_json json) in
+    let* id = require "id" input.id in
+    let* hash = require "digest" input.digest in
+    let* who = Result.bind (require "handle" input.handle) handle in
+    let* name = require "name" input.name in
+    let* role = Result.bind (require "role" input.role) (fun found -> Result.map_error (fun (`Role (Role.Unknown found)) -> "not a role: " ^ found) (Role.of_string found)) in
     let* scope =
-      match member "scope" json with
-      | `Null -> Ok Scope.Project
-      | `String found -> Result.map_error (fun (`Scope (Scope.Malformed found)) -> "not a scope: " ^ found) (Scope.of_string found)
-      | _ -> Error "no scope"
+      match input.scope with
+      | None | Some (Derived.Foreign.Foreign `Null) -> Ok Scope.Project
+      | Some (Derived.Foreign.Foreign (`String found)) -> Result.map_error (fun (`Scope (Scope.Malformed found)) -> "not a scope: " ^ found) (Scope.of_string found)
+      | Some _ -> Error "no scope"
     in
-    let* expires = number "expires" in
-    let* by = handle "by" in
+    let* expires = require "expires" input.expires in
+    let* by = Result.bind (require "by" input.by) handle in
     let* state =
-      match member "revoked" json with
-      | `Null -> Ok Live
-      | revoked ->
-          let* revoker = Result.bind (match member "by" revoked with `String value -> Ok value | _ -> Error "no revoker") (fun found -> Result.map_error (fun (`Handle (Handle.Malformed found)) -> "not a handle: " ^ found) (Handle.of_string found)) in
-          let* at = match member "at" revoked with `Float value -> Ok value | `Int value -> Ok (float_of_int value) | _ -> Error "no revocation time" in
-          Ok (Revoked { by = revoker; at })
+      match input.revoked with
+      | None | Some (Derived.Foreign.Foreign `Null) -> Ok Live
+      | Some revoked ->
+          let* revocation = Result.map_error (fun _ -> "no revoker") (Derived.Foreign.read Stored.Read.revocation_of_json revoked) in
+          let* by = Result.bind (require "revoker" revocation.by) handle in
+          let* at = require "revocation time" revocation.at in
+          Ok (Revoked { by; at })
     in
     Ok ({ id; handle = who; name; role; scope; expires; by; state }, hash)
   in
-  match json with
-  | `Assoc _ -> (
-      match member "invites" json with
-      | `List entries ->
-          List.fold_left
-            (fun book json -> Result.bind book (fun book -> Result.map (fun entry -> book @ [ entry ]) (Result.map_error (fun report -> `Invite (Unreadable report)) (entry json))))
-            (Ok []) entries
-      | _ -> Error (`Invite (Unreadable "no invites")))
-  | _ -> Error (`Invite (Unreadable "not an object"))
+  Result.map_error (fun report -> `Invite (Unreadable report))
+    (let* input = Result.map_error (fun _ -> "not an object") (Derived.read Stored.Read.of_json json) in
+     let* invites = require "invites" input.invites in
+     List.fold_left
+       (fun book json -> Result.bind book (fun book -> Result.map (fun entry -> entry :: book) (entry json)))
+       (Ok []) invites
+     |> Result.map List.rev)
 
 let read ~path =
   match Yojson.Safe.from_file path with

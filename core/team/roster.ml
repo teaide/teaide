@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type entry = Active of Member.t | Departed of Member.t
 type problem = { index : int; reason : string }
 type refusal = Unknown_person of Handle.t | Departed_person of Handle.t
@@ -8,42 +10,80 @@ let empty = { entries = []; problems = [] }
 let held = function Active member | Departed member -> member
 let handle_of entry = (held entry).profile.handle
 
+module Stored = struct
+  type entry = {
+    handle : string;
+    name : string;
+    email : string;
+    team : string;
+    title : string;
+    seat : string;
+    role : string;
+    layer : string option; [@option] [@drop_default]
+    github : string option; [@option] [@drop_default]
+    active : bool option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type t = { members : entry list } [@@deriving to_json]
+
+  module Read = struct
+    open Derived.Lenient
+    type entry = {
+      handle : string option; [@option]
+      name : string option; [@option]
+      email : string option; [@option]
+      team : string option; [@option]
+      title : string option; [@option]
+      role : string option; [@option]
+      seat : string option; [@option]
+      layer : string option; [@option]
+      github : string option; [@option]
+      active : bool option; [@option]
+    }
+    [@@deriving of_json]
+    type t = { members : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+  end
+end
+
 let of_json json =
-  let text name fields = match List.assoc_opt name fields with Some (`String value) -> Some value | _ -> None in
-  let read index = function
-    | `Assoc fields -> (
-        let open Result.Syntax in
-        let reason = Result.map_error in
-        let* handle =
-          reason (fun (`Handle (Handle.Malformed found)) -> "not a handle: " ^ found) (Handle.of_string (Option.value ~default:"" (text "handle" fields)))
-        in
-        let* role =
-          Option.fold ~none:(Ok Role.Member) ~some:(fun found -> reason (fun (`Role (Role.Unknown found)) -> "not a role: " ^ found) (Role.of_string found)) (text "role" fields)
-        in
-        let* seat =
-          Option.fold ~none:(Ok (Seat.for_role role)) ~some:(fun found -> reason (fun (`Seat (Seat.Unknown found)) -> "not a seat: " ^ found) (Seat.of_string found)) (text "seat" fields)
-        in
-        let profile : Member.profile =
-          {
-            handle;
-            name = Option.value ~default:(Handle.to_string handle) (text "name" fields);
-            email = Option.value ~default:"" (text "email" fields);
-            team = Option.value ~default:"" (text "team" fields);
-            title = Option.value ~default:"" (text "title" fields);
-            layer = text "layer" fields;
-            github = text "github" fields;
-          }
-        in
-        let* member =
-          reason
-            (fun (`Member (Member.Seat_too_low { seat; role })) -> Printf.sprintf "a %s seat does not hold the %s role" (Seat.to_string seat) (Role.to_string role))
-            (Member.make profile ~seat ~role)
-        in
-        match List.assoc_opt "active" fields with Some (`Bool false) -> Ok (Departed member) | Some _ | None -> Ok (Active member))
-        |> Result.map_error (fun reason -> { index; reason })
-    | _ -> Error { index; reason = "not an object" }
+  let read index json =
+    let read fields =
+      let open Result.Syntax in
+      let reason = Result.map_error in
+      let* handle =
+        reason (fun (`Handle (Handle.Malformed found)) -> "not a handle: " ^ found)
+          (Handle.of_string (Option.value ~default:"" fields.Stored.Read.handle))
+      in
+      let* role =
+        Option.fold ~none:(Ok Role.Member) ~some:(fun found -> reason (fun (`Role (Role.Unknown found)) -> "not a role: " ^ found) (Role.of_string found)) fields.role
+      in
+      let* seat =
+        Option.fold ~none:(Ok (Seat.for_role role)) ~some:(fun found -> reason (fun (`Seat (Seat.Unknown found)) -> "not a seat: " ^ found) (Seat.of_string found)) fields.seat
+      in
+      let profile : Member.profile =
+        {
+          handle;
+          name = Option.value ~default:(Handle.to_string handle) fields.name;
+          email = Option.value ~default:"" fields.email;
+          team = Option.value ~default:"" fields.team;
+          title = Option.value ~default:"" fields.title;
+          layer = fields.layer;
+          github = fields.github;
+        }
+      in
+      let* member =
+        reason
+          (fun (`Member (Member.Seat_too_low { seat; role })) -> Printf.sprintf "a %s seat does not hold the %s role" (Seat.to_string seat) (Role.to_string role))
+          (Member.make profile ~seat ~role)
+      in
+      match fields.active with Some false -> Ok (Departed member) | Some true | None -> Ok (Active member)
+    in
+    match Derived.Foreign.read Stored.Read.entry_of_json json with
+    | Ok fields -> Result.map_error (fun reason -> { index; reason }) (read fields)
+    | Error _ -> Error { index; reason = "not an object" }
   in
-  let listed = match json with `Assoc fields -> ( match List.assoc_opt "members" fields with Some (`List entries) -> entries | _ -> []) | _ -> [] in
+  let listed = match Derived.read Stored.Read.of_json json with Ok { members } -> Option.value ~default:[] members | Error _ -> [] in
   List.fold_left
     (fun (t, index) json ->
       ( (match read index json with
@@ -56,24 +96,22 @@ let of_json json =
   |> fst
 
 let to_json t =
-  let entry json_of entry =
+  let entry entry : Stored.entry =
     let (member : Member.t) = held entry in
-    let optional name = Option.fold ~none:[] ~some:(fun value -> [ (name, `String value) ]) in
-    `Assoc
-      ([
-         ("handle", `String (Handle.to_string member.profile.handle));
-         ("name", `String member.profile.name);
-         ("email", `String member.profile.email);
-         ("team", `String member.profile.team);
-         ("title", `String member.profile.title);
-         ("seat", `String (Seat.to_string member.seat));
-         ("role", `String (Role.to_string member.role));
-       ]
-      @ optional "layer" member.profile.layer
-      @ optional "github" member.profile.github
-      @ json_of entry)
+    {
+      handle = Handle.to_string member.profile.handle;
+      name = member.profile.name;
+      email = member.profile.email;
+      team = member.profile.team;
+      title = member.profile.title;
+      seat = Seat.to_string member.seat;
+      role = Role.to_string member.role;
+      layer = member.profile.layer;
+      github = member.profile.github;
+      active = (match entry with Active _ -> None | Departed _ -> Some false);
+    }
   in
-  `Assoc [ ("members", `List (List.map (entry (function Active _ -> [] | Departed _ -> [ ("active", `Bool false) ])) t.entries)) ]
+  (Stored.to_json { members = List.map entry t.entries } :> Yojson.Safe.t)
 
 let path folder = Filename.concat folder "people.json"
 let read ~folder = match Yojson.Safe.from_file (path folder) with json -> of_json json | exception (Sys_error _ | Yojson.Json_error _) -> empty

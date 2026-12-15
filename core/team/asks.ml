@@ -1,3 +1,24 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type request = { goal : string option; [@option] thread : string option; [@option] path : string option [@option] } [@@deriving of_json]
+
+  module Read = struct
+    open Derived.Lenient
+
+    type chats = { chats : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+    type projects = {
+      projects : Derived.Foreign.t list option; [@option]
+      this : string option; [@option]
+      home : Derived.Foreign.t; [@default Derived.Foreign.of_json (`String "")]
+    }
+    [@@deriving of_json]
+  end
+
+  type chats = { chats : Derived.Foreign.t list } [@@deriving to_json]
+  type projects = { projects : Derived.Foreign.t list; this : string; home : Derived.Foreign.t } [@@deriving to_json]
+end
+
 type call = Chat_list | Chat_projects | Chat_thread | Chat_changes | Chat_tree | Chat_file of Sight.Touched.t | Chat_search | Room_act
 
 let beyond beyond = Protocol.Outside_chat { beyond }
@@ -10,9 +31,9 @@ let room_file held name =
   | Some _, (Some _ | None) | None, (Some _ | None) -> Error (beyond (Beyond_kind { kind = name }))
 
 let call held ~integration ~tool arguments =
-  let text name = match arguments with `Assoc fields -> ( match List.assoc_opt name fields with Some (`String text) -> Some text | Some _ | None -> None) | _ -> None in
+  let given = Option.value ~default:{ Wire.goal = None; thread = None; path = None } (Result.to_option (Derived.read Wire.request_of_json arguments)) in
   let session =
-    match (text "goal", text "thread") with
+    match (given.goal, given.thread) with
     | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
     | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })
     | None, None -> None
@@ -26,7 +47,7 @@ let call held ~integration ~tool arguments =
   | "agents", "chat_tree" -> ours Chat_tree
   | "agents", "chat_search" -> ours Chat_search
   | "agents", "chat_file" ->
-      Result.bind (ours ()) (fun () -> Result.map (fun touched -> Chat_file touched) (file held (Option.value ~default:"" (text "path"))))
+      Result.bind (ours ()) (fun () -> Result.map (fun touched -> Chat_file touched) (file held (Option.value ~default:"" given.path)))
   | "room", ("plan" | "retitle" | "give" | "roles" | "narrow") -> ours Room_act
   | ("terminal" | "node"), _ -> Error (beyond Beyond_terminal)
   | _ -> Error (beyond (Beyond_kind { kind = integration ^ "." ^ tool }))
@@ -42,37 +63,38 @@ let source held source =
 
 let narrowed held call json =
   let room = Sight.room held in
-  let field name = match json with `Assoc fields -> List.assoc_opt name fields | _ -> None in
-  let listed name = match field name with Some (`List items) -> items | Some _ | None -> [] in
   match call with
   | Chat_list ->
-      `Assoc
-        [
-          ( "chats",
-            `List
-              (List.filter
-                 (fun row ->
-                   match Protocol.chat_row_parsed row with
-                   | Ok row -> (
-                       row.session = Room.session room
-                       && match (Room.project room, row.place) with Some project, Some place -> place.project = project | (Some _ | None), (Some _ | None) -> true)
-                   | Error _ -> false)
-                 (listed "chats")) );
-        ]
-  | Chat_projects ->
-      let key =
-        Option.value
-          ~default:(match field "this" with Some (`String this) -> this | Some _ | None -> "")
-          (Room.project room)
+      let chats =
+        match Derived.read Wire.Read.chats_of_json json with
+        | Error _ -> []
+        | Ok { chats } ->
+            List.filter
+              (fun value ->
+                match Protocol.chat_row_parsed (Derived.Foreign.given value) with
+                | Ok row -> (
+                    row.session = Room.session room
+                    && match (Room.project room, row.place) with Some project, Some place -> place.project = project | (Some _ | None), (Some _ | None) -> true)
+                | Error _ -> false)
+              (Option.value ~default:[] chats)
       in
-      `Assoc
-        [
-          ("projects", `List (List.filter (fun project -> Result.fold ~ok:(fun (project : Protocol.chat_project) -> project.key = key) ~error:(fun _ -> false) (Protocol.chat_project_parsed project)) (listed "projects")));
-          ("this", `String key);
-          ("home", Option.value ~default:(`String "") (field "home"));
-        ]
+      (Wire.chats_to_json { chats } :> Yojson.Safe.t)
+  | Chat_projects ->
+      let provided =
+        Option.value ~default:{ Wire.Read.projects = None; this = None; home = Derived.Foreign.of_json (`String "") }
+          (Result.to_option (Derived.read Wire.Read.projects_of_json json))
+      in
+      let key = Option.value ~default:(Option.value ~default:"" provided.this) (Room.project room) in
+      let projects =
+        List.filter
+          (fun project ->
+            Result.fold ~ok:(fun (project : Protocol.chat_project) -> project.key = key) ~error:(fun _ -> false)
+              (Protocol.chat_project_parsed (Derived.Foreign.given project)))
+          (Option.value ~default:[] provided.projects)
+      in
+      (Wire.projects_to_json { projects; this = key; home = provided.home } :> Yojson.Safe.t)
   | Chat_tree ->
-      Result.fold ~error:(fun _ -> `Assoc [ ("entries", `List []); ("more", `Int 0) ])
+      Result.fold ~error:(fun _ -> (Protocol.chat_tree_to_json { entries = []; more = 0 } :> Yojson.Safe.t))
         ~ok:(fun (tree : Protocol.chat_tree) ->
           let files = List.map Sight.Touched.path (Sight.files held) in
           let touched (entry : Protocol.chat_tree_entry) =
@@ -83,7 +105,7 @@ let narrowed held call json =
           (Protocol.chat_tree_to_json { entries = List.filter touched tree.entries; more = 0 } :> Yojson.Safe.t))
         (Protocol.chat_tree_parsed json)
   | Chat_search ->
-      Result.fold ~error:(fun _ -> `Assoc [ ("hits", `List []); ("more", `Int 0) ])
+      Result.fold ~error:(fun _ -> (Protocol.chat_hits_to_json { hits = []; more = 0 } :> Yojson.Safe.t))
         ~ok:(fun (hits : Protocol.chat_hits) ->
           let touched (hit : Protocol.chat_hit) = Option.map (fun _ -> hit) (Sight.touched held hit.file) in
           (Protocol.chat_hits_to_json { hits = List.filter_map touched hits.hits; more = 0 } :> Yojson.Safe.t))

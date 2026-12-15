@@ -5,25 +5,44 @@ type error = Unreadable of string
 let default = [ Approvals 1 ]
 let make rules = rules
 
+module Field = struct
+  type t = Missing | Given of Yojson.Basic.t
+  let of_json json = Given json
+end
+
+type stored_rule = {
+  approvals : Field.t; [@default Field.Missing]
+  owned_by : Field.t; [@default Field.Missing]
+  independent : Field.t; [@default Field.Missing]
+}
+[@@deriving of_json]
+
+type stored = { review : Field.t [@default Field.Missing] } [@@deriving of_json]
+
 let of_json json =
-  let rule = function
-    | `Assoc fields -> (
-        let count = match List.assoc_opt "approvals" fields with Some (`Int n) when n >= 0 && n <= 20 -> Some n | _ -> None in
-        match (List.assoc_opt "owned_by" fields, List.assoc_opt "independent" fields, count) with
-        | Some (`String owner), None, Some approvals when String.trim owner <> "" -> Ok (Owned { owner = String.trim owner; approvals })
-        | None, Some (`Bool true), None -> Ok Independent
-        | None, None, Some approvals -> Ok (Approvals approvals)
-        | _ -> Error (`Policy (Unreadable (Yojson.Safe.to_string (`Assoc fields)))))
-    | other -> Error (`Policy (Unreadable (Yojson.Safe.to_string other)))
+  let unreadable json = Error (`Policy (Unreadable (Yojson.Safe.to_string json))) in
+  let rule json =
+    match Derived.read stored_rule_of_json json with
+    | Error _ -> unreadable json
+    | Ok { approvals; owned_by; independent } ->
+        let count = match approvals with Field.Given (`Int n) when n >= 0 && n <= 20 -> Some n | _ -> None in
+        (match (owned_by, independent, count) with
+        | Field.Given (`String owner), Missing, Some approvals when String.trim owner <> "" -> Ok (Owned { owner = String.trim owner; approvals })
+        | Missing, Given (`Bool true), None -> Ok Independent
+        | Missing, Missing, Some approvals -> Ok (Approvals approvals)
+        | _ -> unreadable json)
   in
   match json with
-  | `List rules -> List.fold_left (fun found json -> Result.bind found (fun found -> Result.map (fun rule -> found @ [ rule ]) (rule json))) (Ok []) rules
-  | other -> Error (`Policy (Unreadable (Yojson.Safe.to_string other)))
+  | `List rules ->
+      List.fold_left (fun found json -> Result.bind found (fun found -> Result.map (fun rule -> rule :: found) (rule json))) (Ok []) rules |> Result.map List.rev
+  | other -> unreadable other
 
 let read ~folder =
   match Yojson.Safe.from_file (Filename.concat folder "policy.json") with
-  | `Assoc fields -> Option.fold ~none:(Ok default) ~some:of_json (List.assoc_opt "review" fields)
-  | _ -> Ok default
+  | json -> (
+      match Derived.read stored_of_json json with
+      | Ok { review = Field.Given review } -> of_json (review :> Yojson.Safe.t)
+      | Ok { review = Missing } | Error _ -> Ok default)
   | exception Sys_error _ -> Ok default
   | exception Yojson.Json_error report -> Error (`Policy (Unreadable report))
 

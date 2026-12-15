@@ -56,7 +56,7 @@ module Pointers = struct
 
   let of_json json = Pointers json
   let to_json (Pointers json) = json
-  let t_jsonschema : Yojson.Basic.t = `Assoc [ ("type", `String "array"); ("items", `Assoc [ ("type", `String "object") ]) ]
+  let t_jsonschema = list_jsonschema (Derived.Keyed.t_jsonschema Derived.Foreign.t_jsonschema)
   let read pointers : Yojson.Safe.t = Option.fold ~none:`Null ~some:(fun (Pointers json) -> (json :> Yojson.Safe.t)) pointers
 end
 
@@ -397,9 +397,39 @@ type schedule_row = {
 type schedules = { schedules : schedule_row list } [@@deriving to_json]
 type ran = { schedule : string; goal : string } [@@deriving to_json]
 
+type code = { code : string } [@@deriving to_json]
+type timeline_header = { seq : int; time : string; kind : string } [@@deriving to_json]
+type journal_body = { payload : Derived.Foreign.t } [@@deriving of_json]
+type journal_file = { file : string } [@@deriving of_json]
+type sent_goal = { kind : string; goal : string } [@@deriving to_json]
+type roster_chats = { chats : Derived.Foreign.t list } [@@deriving of_json]
+
+type sent_reply = {
+  questioned : questioned option; [@option] [@drop_default]
+  followed : followed option; [@option] [@drop_default]
+  interjected : interjected option; [@option] [@drop_default]
+  started : of_goal option; [@option] [@drop_default]
+  changed : changed option; [@option] [@drop_default]
+  asked : asked option; [@option] [@drop_default]
+  elsewhere : of_goal option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+let object_fields json =
+  match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json with
+  | Ok (Derived.Keyed.Keyed fields) -> fields
+  | Error _ -> []
+
+let extended (encoded : Yojson.Basic.t) fields =
+  Derived.Keyed.to_json Derived.Foreign.to_json (Derived.Keyed.Keyed (object_fields (encoded :> Yojson.Safe.t) @ fields))
+
 let problem refused =
-  let fields = match Protocol.problem_to_json refused with `List [ _; `Assoc fields ] -> fields | _ -> [] in
-  ((`Assoc (("code", `String (Protocol.problem_name refused)) :: fields) : Yojson.Basic.t) :> Yojson.Safe.t)
+  let fields =
+    match Protocol.problem_to_json refused with
+    | `List [ _; payload ] -> object_fields (payload : Yojson.Basic.t :> Yojson.Safe.t)
+    | _ -> []
+  in
+  (extended (code_to_json { code = Protocol.problem_name refused }) fields :> Yojson.Safe.t)
 
 let host log ~session ~project ~skills agents converse ~owner ~members hub =
   let foreign json = Derived.Foreign.Foreign (Yojson.Safe.to_basic json) in
@@ -473,15 +503,16 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
   let steering given act =
     Lwt.return (Option.fold ~none:(missing "caller") ~some:(fun by -> Result.fold ~ok ~error:(fun refused -> Error (problem refused)) (act by)) (caller given))
   in
-  let questioned ~goal ~question ~thread ~turn = `Assoc [ ("questioned", questioned_to_json { goal; question; thread; turn }) ] in
+  let sent = { questioned = None; followed = None; interjected = None; started = None; changed = None; asked = None; elsewhere = None } in
+  let questioned ~goal ~question ~thread ~turn = sent_reply_to_json { sent with questioned = Some { goal; question; thread; turn } } in
   let told : Agents.sent -> Yojson.Basic.t = function
-    | Followed { goal = Goal_id goal; turn } -> `Assoc [ ("followed", followed_to_json { goal; turn }) ]
+    | Followed { goal = Goal_id goal; turn } -> sent_reply_to_json { sent with followed = Some { goal; turn } }
     | Interjected { goal = Goal_id goal; interjection = Interjection_id interjection; entry } ->
-        `Assoc [ ("interjected", interjected_to_json { goal; interjection; queued = (match entry with Went_in -> None | Queued place -> Some place) }) ]
-    | Started { goal = Goal_id goal } -> `Assoc [ ("started", of_goal_to_json { goal }) ]
-    | Changed { goal = Goal_id goal; setting } -> `Assoc [ ("changed", changed_to_json { goal; setting }) ]
-    | Asked { goal = Goal_id goal; decision = Decision_id decision } -> `Assoc [ ("asked", asked_to_json { goal; decision }) ]
-    | Elsewhere { goal = Goal_id goal } -> `Assoc [ ("elsewhere", of_goal_to_json { goal }) ]
+        sent_reply_to_json { sent with interjected = Some { goal; interjection; queued = (match entry with Went_in -> None | Queued place -> Some place) } }
+    | Started { goal = Goal_id goal } -> sent_reply_to_json { sent with started = Some { goal } }
+    | Changed { goal = Goal_id goal; setting } -> sent_reply_to_json { sent with changed = Some { goal; setting } }
+    | Asked { goal = Goal_id goal; decision = Decision_id decision } -> sent_reply_to_json { sent with asked = Some { goal; decision } }
+    | Elsewhere { goal = Goal_id goal } -> sent_reply_to_json { sent with elsewhere = Some { goal } }
     | Questioned { goal = Goal_id goal; question } -> questioned ~goal ~question ~thread:None ~turn:None
   in
   let answering found result = Result.fold ~ok:found ~error:(fun refused -> Error (problem refused)) result in
@@ -608,35 +639,42 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
     let concerned = Hashtbl.create 8 in
     Hashtbl.replace concerned id ();
     let owned = [ "agent"; "diff"; "decision"; "consent" ] in
-    let ids payload =
+    let ids fields =
       List.filter_map
         (fun (key, value) ->
-          match (key, value) with
+          match (key, Derived.Foreign.given value) with
           | ("agent" | "goal" | "diff" | "decision" | "consent" | "schedule"), `String id -> Some (key, id)
           | "asker", `List [ `String "agent"; `String id ] -> Some ("agent", id)
-          | "firing", `List [ `String "started"; `Assoc [ ("goal", `String id) ] ] -> Some ("goal", id)
+          | "firing", `List [ `String "started"; body ] -> (
+              match Derived.read of_goal_of_json body with Ok { goal } -> Some ("goal", goal) | Error _ -> None)
           | _ -> None)
-        (match payload with `Assoc fields -> fields | _ -> [])
+        fields
     in
-    let flat payload =
+    let flat fields =
       List.map
-        (fun (key, value) ->
-          ( key,
-            match value with
-            | `String _ | `Int _ | `Float _ | `Null -> value
-            | `List items when key = "hunks" -> `String (String.concat ", " (List.map (fun hunk -> Yojson.Safe.Util.(to_string (member "file" hunk))) items))
-            | other -> `String (Integration.Hub.clipped (Yojson.Safe.to_string other) 160) ))
-        (match payload with `Assoc fields -> fields | _ -> [])
+        (fun (key, foreign) ->
+          let written =
+            match Derived.Foreign.given foreign with
+            | (`String _ | `Int _ | `Float _ | `Null) as value -> value
+            | `List items when key = "hunks" ->
+                `String (String.concat ", " (List.filter_map (fun item -> Result.to_option (Result.map (fun hunk -> hunk.file) (Derived.read journal_file_of_json item))) items))
+            | other -> `String (Integration.Hub.clipped (Yojson.Safe.to_string other) 160)
+          in
+          (key, Derived.Foreign.taken written))
+        fields
     in
     let row (event : Protocol.event) =
       let json = Protocol.event_to_json event in
-      let kind = Yojson.Safe.Util.(to_string (member "kind" json)) and payload = Yojson.Safe.Util.member "payload" json in
+      let kind = Protocol.event_kind event in
+      let payload =
+        match Derived.read journal_body_of_json json with Ok { payload } -> object_fields (Derived.Foreign.given payload) | Error _ -> []
+      in
       let found = ids payload in
       match List.exists (fun (_, id) -> Hashtbl.mem concerned id) found with
       | false -> None
       | true ->
           List.iter (fun (key, id) -> if List.mem key owned || kind = "agent.spawned" && key = "agent" then Hashtbl.replace concerned id ()) found;
-          Some (foreign (`Assoc ([ ("seq", `Int event.seq); ("time", `String (time event.ts)); ("kind", `String kind) ] @ flat payload)))
+          Some (Derived.Foreign.of_json (extended (timeline_header_to_json { seq = event.seq; time = time event.ts; kind }) (flat payload)))
     in
     Lwt.return (ok (timeline_to_json { id; events = List.filter_map row (Log.since log 0) }))
   in
@@ -693,7 +731,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       {
         tag = Chat_api.Subject.kind_to_string kind;
         line = Chat_api.Subject.line kind;
-        fields = Foreign (`Assoc (List.map (fun (name, about) -> (name, `String about)) (Chat_api.Subject.fields kind)));
+        fields = Foreign (Derived.Keyed.to_json string_to_json (Derived.Keyed.Keyed (Chat_api.Subject.fields kind)));
       }
     in
     Lwt.return (ok (list_to_json described_subject_to_json (List.map described Chat_api.Subject.kinds)))
@@ -702,8 +740,8 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
     let* rows = Converse.chat_rows converse in
     let sessions =
       List.filter_map
-        (fun row -> Result.to_option (Result.map (fun (row : Protocol.chat_row) -> row.session) (Protocol.chat_row_parsed row)))
-        (match Yojson.Safe.Util.member "chats" rows with `List rows -> rows | _ -> [])
+        (fun row -> Result.to_option (Result.map (fun (row : Protocol.chat_row) -> row.session) (Derived.Foreign.read Protocol.chat_row_of_json row)))
+        (match Derived.read roster_chats_of_json rows with Ok { chats } -> chats | Error _ -> [])
     in
     let rec sampled = function
       | [] -> Lwt.return (refused { (refusal "no_sample") with subject = Some subject })
@@ -869,7 +907,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
                 Lwt.map
                   (answering (fun ({ conversation = Conversation_id thread; turn; _ } : Converse.posted) ->
                        ok (questioned ~goal ~question ~thread:(Some thread) ~turn:(Some turn))))
-                  (Converse.ask converse ~author:owner ~context:(`List (items @ [ `Assoc [ ("kind", `String "goal"); ("goal", `String goal) ] ])) question)
+                  (Converse.ask converse ~author:owner ~context:(`List (items @ [ (sent_goal_to_json { kind = "goal"; goal } :> Yojson.Safe.t) ])) question)
             | Ok sent -> Lwt.return (ok (told sent)))
           to_)
   in

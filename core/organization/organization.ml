@@ -1,3 +1,29 @@
+open Jsonkit.Primitives
+
+type login = { login : string option [@option] } [@@deriving of_json]
+
+module Scim = struct
+  type user = {
+    schemas : string list;
+    id : string;
+    user_name : string; [@key "userName"]
+    display_name : string; [@key "displayName"]
+    active : bool;
+  }
+  [@@deriving to_json]
+  type user_list = { schemas : string list; total_results : int [@key "totalResults"]; resources : user list [@key "Resources"] } [@@deriving to_json]
+  type failure = { detail : string } [@@deriving to_json]
+
+  module Path = struct
+    type t = Unspecified | Specified of Yojson.Basic.t
+    let of_json json = Specified json
+  end
+
+  type operation = { path : Path.t; [@default Path.Unspecified] value : Derived.Foreign.t option [@option] } [@@deriving of_json]
+  type update = { operations : Derived.Foreign.t Derived.Sifted.t option [@key "Operations"] [@option] } [@@deriving of_json]
+  type activity = { active : bool option [@option] } [@@deriving of_json]
+end
+
 type carry = {
   diff : Protocol.command -> (unit, Protocol.problem) result Lwt.t;
   layer : Protocol.proposal_id -> [ `Accept | `Decline ] -> (unit, Protocol.problem) result;
@@ -133,11 +159,11 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
     match String.trim token with
     | "" -> Lwt.return_error Protocol.Github_token_empty
     | token -> (
-        let* me = Integration.Hub.call_as hub ~integration:"github" ~secret:("GITHUB_PERSONAL_ACCESS_TOKEN", token) ~tool:"get_me" (`Assoc []) in
+        let* me = Integration.Hub.call_as hub ~integration:"github" ~secret:("GITHUB_PERSONAL_ACCESS_TOKEN", token) ~tool:"get_me" (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t) in
         match me with
         | Error error -> Lwt.return_error (Integration.Hub.problem ~integration:"github" ~tool:"get_me" error)
         | Ok answer -> (
-            let login = Option.value ~default:"" (Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member "login" answer)) in
+            let login = match Derived.read login_of_json answer with Ok { login } -> Option.value ~default:"" login | Error _ -> "" in
             let* stored = Team.Vault.store vault ("github:" ^ handle) token in
             match (stored, Team.Door.github door member.profile.handle ~login) with
             | Error (`Vault (Team.Vault.Unavailable report)), _ -> Lwt.return_error (Protocol.Secret_unsaved { report })
@@ -226,27 +252,28 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
         let json status body = page status ~headers:[ ("Content-Type", "application/scim+json") ] (Yojson.Safe.to_string body) in
         let user entry =
           let (member : Team.Member.t), active = match entry with Team.Roster.Active member -> (member, true) | Departed member -> (member, false) in
-          `Assoc
-            [
-              ("schemas", `List [ `String "urn:ietf:params:scim:schemas:core:2.0:User" ]);
-              ("id", `String (Team.Handle.to_string member.profile.handle));
-              ("userName", `String member.profile.email);
-              ("displayName", `String member.profile.name);
-              ("active", `Bool active);
-            ]
+          {
+            Scim.schemas = [ "urn:ietf:params:scim:schemas:core:2.0:User" ];
+            id = Team.Handle.to_string member.profile.handle;
+            user_name = member.profile.email;
+            display_name = member.profile.name;
+            active;
+          }
         in
+        let described entry = (Scim.user_to_json (user entry) :> Yojson.Safe.t) in
+        let detail text = (Scim.failure_to_json { detail = text } :> Yojson.Safe.t) in
         match (expected, bearer) with
         | Ok (Some expected), Some given when Eqaf.equal expected given -> (
             let roster = Team.Door.roster door in
             let found id = Option.bind (Result.to_option (Team.Handle.of_string id)) (Team.Roster.find roster) in
             let gone id =
               match Team.Handle.of_string id with
-              | Error _ -> Lwt.return_some (json "404 Not Found" (`Assoc [ ("detail", `String "no such user") ]))
+              | Error _ -> Lwt.return_some (json "404 Not Found" (detail "no such user"))
               | Ok handle -> (
                   match Team.Door.depart door ~by:"scim" handle with
-                  | Ok () -> Lwt.return_some (json "200 OK" (Option.fold ~none:`Null ~some:user (Team.Roster.find (Team.Door.roster door) handle)))
-                  | Error (`Door (Team.Door.Departed _)) -> Lwt.return_some (json "404 Not Found" (`Assoc [ ("detail", `String "no such user") ]))
-                  | Error (`Door (Team.Door.Unwritable { report; _ })) -> Lwt.return_some (json "500 Internal Server Error" (`Assoc [ ("detail", `String report) ]))
+                  | Ok () -> Lwt.return_some (json "200 OK" (Option.fold ~none:`Null ~some:described (Team.Roster.find (Team.Door.roster door) handle)))
+                  | Error (`Door (Team.Door.Departed _)) -> Lwt.return_some (json "404 Not Found" (detail "no such user"))
+                  | Error (`Door (Team.Door.Unwritable { report; _ })) -> Lwt.return_some (json "500 Internal Server Error" (detail report))
                   | Error (`Door (Team.Door.Unknown_invite _ | Not_permitted _ | Above_inviter _)) -> Lwt.return_some (json "500 Internal Server Error" `Null))
             in
             match (meth, rest) with
@@ -264,39 +291,32 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
                 in
                 Lwt.return_some
                   (json "200 OK"
-                     (`Assoc
-                       [
-                         ("schemas", `List [ `String "urn:ietf:params:scim:api:messages:2.0:ListResponse" ]);
-                         ("totalResults", `Int (List.length listed));
-                         ("Resources", `List (List.map user listed));
-                       ]))
-            | "GET", [ id ] -> Lwt.return_some (Option.fold ~none:(json "404 Not Found" (`Assoc [ ("detail", `String "no such user") ])) ~some:(fun entry -> json "200 OK" (user entry)) (found id))
+                     (Scim.user_list_to_json
+                        { schemas = [ "urn:ietf:params:scim:api:messages:2.0:ListResponse" ]; total_results = List.length listed; resources = List.map user listed }
+                      :> Yojson.Safe.t))
+
+            | "GET", [ id ] -> Lwt.return_some (Option.fold ~none:(json "404 Not Found" (detail "no such user")) ~some:(fun entry -> json "200 OK" (described entry)) (found id))
             | "DELETE", [ id ] -> gone id
             | "PATCH", [ id ] -> (
                 let change =
-                  match Yojson.Safe.from_string call.body with
-                  | `Assoc fields -> (
-                      match List.assoc_opt "Operations" fields with
-                      | Some (`List operations) ->
-                          List.find_map
-                            (function
-                              | `Assoc operation -> (
-                                  match (List.assoc_opt "path" operation, List.assoc_opt "value" operation) with
-                                  | Some (`String "active"), Some (`Bool false) -> Some `Deactivate
-                                  | None, Some (`Assoc value) when List.assoc_opt "active" value = Some (`Bool false) -> Some `Deactivate
-                                  | _ -> None)
-                              | _ -> None)
-                            operations
-                      | _ -> None)
-                  | _ -> None
-                  | exception Yojson.Json_error _ -> None
+                  match Derived.parsed Scim.update_of_json call.body with
+                  | Ok { operations = Some (Derived.Sifted.Sifted operations) } ->
+                      List.find_map
+                        (fun operation ->
+                          match Derived.Foreign.read Scim.operation_of_json operation with
+                          | Ok { path = Specified (`String "active"); value = Some (Derived.Foreign.Foreign (`Bool false)) } -> Some `Deactivate
+                          | Ok { path = Unspecified; value = Some value } ->
+                              (match Derived.Foreign.read Scim.activity_of_json value with Ok { active = Some false } -> Some `Deactivate | Ok _ | Error _ -> None)
+                          | Ok _ | Error _ -> None)
+                        operations
+                  | Ok _ | Error _ -> None
                 in
                 match (change, found id) with
                 | Some `Deactivate, Some _ -> gone id
-                | None, Some entry -> Lwt.return_some (json "200 OK" (user entry))
-                | _, None -> Lwt.return_some (json "404 Not Found" (`Assoc [ ("detail", `String "no such user") ])))
+                | None, Some entry -> Lwt.return_some (json "200 OK" (described entry))
+                | _, None -> Lwt.return_some (json "404 Not Found" (detail "no such user")))
             | _ -> Lwt.return_some (json "405 Method Not Allowed" `Null))
-        | _ -> Lwt.return_some (json "401 Unauthorized" (`Assoc [ ("detail", `String "a bearer token is required") ])))
+        | _ -> Lwt.return_some (json "401 Unauthorized" (detail "a bearer token is required")))
     | _ -> Lwt.return_none
   in
   { door; judge; github; layers = layers ~config ~door; surface = surface ~door; web; veil }

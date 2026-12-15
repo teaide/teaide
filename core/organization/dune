@@ -1,4 +1,5 @@
 (library
  (name organization)
  (public_name teaide.organization)
- (libraries protocol log listener team inbox layers integration lwt lwt.unix unix yojson eqaf))
+ (libraries derived jsonkit protocol log listener team inbox layers integration lwt lwt.unix unix yojson eqaf)
+ (preprocess (pps jsonkit.ppx)))
