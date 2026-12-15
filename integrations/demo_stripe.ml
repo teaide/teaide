@@ -268,19 +268,19 @@ let tools (world : World.Stripe.t) =
   in
   let context_fields =
     [
-      Tool.required "stripe_context" `String "The account to target for this request. Use the stripe_context value returned by list_available_accounts_or_orgs.";
-      Tool.required "livemode" `Boolean "Whether to operate in livemode (true) or test mode/ sandbox (false). Must match the livemode of the stripe_context account.";
+      By_fields.required "stripe_context" `String "The account to target for this request. Use the stripe_context value returned by list_available_accounts_or_orgs.";
+      By_fields.required "livemode" `Boolean "Whether to operate in livemode (true) or test mode/ sandbox (false). Must match the livemode of the stripe_context account.";
     ]
   in
   let operation_fields =
     [
-      Tool.required "stripe_api_operation_id" `String "The operation ID to execute, e.g. GetPaymentIntents or PostRefunds";
-      Tool.required "parameters" `Object "Parameters for the API call: path parameters (e.g. id for /v1/customers/{id}), query parameters and body parameters";
+      By_fields.required "stripe_api_operation_id" `String "The operation ID to execute, e.g. GetPaymentIntents or PostRefunds";
+      By_fields.required "parameters" `Object "Parameters for the API call: path parameters (e.g. id for /v1/customers/{id}), query parameters and body parameters";
     ]
   in
   let call kind run arguments =
     Result.bind (account arguments) (fun () ->
-        Result.bind (Tool.given arguments "stripe_api_operation_id") (fun operation ->
+        Result.bind (By_fields.given arguments "stripe_api_operation_id") (fun operation ->
             match List.find_opt (fun (known : operation) -> known.id = operation) operations with
             | Some { meth = "GET"; _ } when kind = `Write -> Error (failure "read_operation" operation "Use stripe_api_read for GET operations")
             | Some { meth = "POST" | "DELETE"; _ } when kind = `Read -> Error (failure "write_operation" operation "Use stripe_api_write for POST, PATCH, PUT and DELETE operations")
@@ -288,7 +288,7 @@ let tools (world : World.Stripe.t) =
   in
   [
     {
-      Tool.name = "list_available_accounts_or_orgs";
+      By_fields.name = "list_available_accounts_or_orgs";
       about = "Lists all Stripe accounts in this session with their stripe_context and livemode values. Call this first.";
       access = Tool.Reads;
       fields = [];
@@ -298,14 +298,14 @@ let tools (world : World.Stripe.t) =
       name = "stripe_api_search";
       about = "Search for Stripe API operations by intent and resource.";
       access = Tool.Reads;
-      fields = [ Tool.required "intent" `String "The intent of the operation, e.g. list, refund"; Tool.required "resource" `String "Target resource, e.g. customer"; Tool.optional "limit" `Integer "Maximum number of results (default 5)" ] @ context_fields;
+      fields = [ By_fields.required "intent" `String "The intent of the operation, e.g. list, refund"; By_fields.required "resource" `String "Target resource, e.g. customer"; By_fields.optional "limit" `Integer "Maximum number of results (default 5)" ] @ context_fields;
       run =
         (fun arguments ->
           Result.bind (account arguments) (fun () ->
               let words key =
                 List.map
                   (fun word -> if String.ends_with ~suffix:"s" word then String.sub word 0 (String.length word - 1) else word)
-                  (List.filter (fun w -> String.length w > 2) (String.split_on_char ' ' (String.lowercase_ascii (Option.value ~default:"" (Tool.text arguments key)))))
+                  (List.filter (fun w -> String.length w > 2) (String.split_on_char ' ' (String.lowercase_ascii (Option.value ~default:"" (By_fields.text arguments key)))))
               in
               let about (known : operation) = known.path ^ " " ^ known.summary in
               let matching (known : operation) = List.exists (fun word -> contains (about known) word) (words "resource") in
@@ -318,7 +318,7 @@ let tools (world : World.Stripe.t) =
                      ( "data",
                        `List
                          (List.filteri
-                            (fun i _ -> i < Tool.number arguments "limit" ~default:5)
+                            (fun i _ -> i < By_fields.number arguments "limit" ~default:5)
                             (List.map (fun (known : operation) -> `Assoc [ ("id", `String known.id); ("method", `String known.meth); ("path", `String known.path); ("summary", `String known.summary) ]) hits)) );
                    ])));
     };
@@ -326,11 +326,11 @@ let tools (world : World.Stripe.t) =
       name = "stripe_api_details";
       about = "Parameters of one Stripe API operation.";
       access = Tool.Reads;
-      fields = Tool.required "stripe_api_operation_id" `String "The operation ID, e.g. GetPaymentIntents" :: context_fields;
+      fields = By_fields.required "stripe_api_operation_id" `String "The operation ID, e.g. GetPaymentIntents" :: context_fields;
       run =
         (fun arguments ->
           Result.bind (account arguments) (fun () ->
-              Result.bind (Tool.given arguments "stripe_api_operation_id") (fun wanted ->
+              Result.bind (By_fields.given arguments "stripe_api_operation_id") (fun wanted ->
                   Option.to_result ~none:(failure "unknown_operation" wanted ("Operation '" ^ wanted ^ "' is not available."))
                     (Option.map
                        (fun { id; meth; path; summary; query; body } ->
@@ -362,7 +362,7 @@ let tools (world : World.Stripe.t) =
       name = "stripe_api_write";
       about = "Write data with any Stripe API POST, PATCH, PUT or DELETE operation, by operation ID, with path and body parameters.";
       access = Tool.Changes;
-      fields = operation_fields @ context_fields @ [ Tool.optional "human_confirmation" `Object "{approval_token} when a previous call returned needs_confirmation" ];
+      fields = operation_fields @ context_fields @ [ By_fields.optional "human_confirmation" `Object "{approval_token} when a previous call returned needs_confirmation" ];
       run = call `Write write;
     };
   ]

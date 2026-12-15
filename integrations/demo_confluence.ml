@@ -1,7 +1,7 @@
 let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
   let pages = ref world.pages in
   let ( let* ) = Result.bind in
-  let cloud = Tool.required "cloudId" `String "Site cloudId from getAccessibleAtlassianResources" in
+  let cloud = By_fields.required "cloudId" `String "Site cloudId from getAccessibleAtlassianResources" in
   let space_id (space : World.Confluence.space) =
     string_of_int (65537 + Option.value ~default:0 (List.find_index (fun (other : World.Confluence.space) -> other.key = space.key) world.spaces))
   in
@@ -30,7 +30,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
     ]
   in
   let found arguments =
-    let* id = Tool.given arguments "contentId" in
+    let* id = By_fields.given arguments "contentId" in
     Option.to_result ~none:(Tool.unknown "page" (`String id)) (List.find_opt (fun (page : World.Confluence.page) -> page.id = id) !pages)
   in
   let comment_json (page : World.Confluence.page) index (comment : World.Confluence.comment) =
@@ -50,7 +50,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
   [
     Demo_jira.resources atlassian;
     {
-      Tool.name = "listConfluenceSpaces";
+      By_fields.name = "listConfluenceSpaces";
       about = "Confluence spaces you can see.";
       access = Tool.Reads;
       fields = [ cloud ];
@@ -83,11 +83,11 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       name = "listConfluenceContent";
       about = "The pages of a space, each with its parentId, so they draw as a tree.";
       access = Tool.Reads;
-      fields = [ cloud; Tool.required "spaceId" `String "Space id or key"; Tool.optional "contentType" (`Choice [ "page" ]) "What to list; pages by default" ];
+      fields = [ cloud; By_fields.required "spaceId" `String "Space id or key"; By_fields.optional "contentType" (`Choice [ "page" ]) "What to list; pages by default" ];
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
-          let* space = Result.bind (Tool.given arguments "spaceId") space_of in
+          let* space = Result.bind (By_fields.given arguments "spaceId") space_of in
           Ok
             (`Assoc
                [
@@ -102,7 +102,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       name = "getConfluenceContent";
       about = "A page with its body in Markdown.";
       access = Tool.Reads;
-      fields = [ cloud; Tool.required "contentId" `String "Page id" ];
+      fields = [ cloud; By_fields.required "contentId" `String "Page id" ];
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
@@ -112,11 +112,11 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       name = "searchConfluence";
       about = "Pages matching a CQL query, such as text ~ \"stripe\" AND space = TAX; plain words search titles and text.";
       access = Tool.Reads;
-      fields = [ cloud; Tool.required "cql" `String "CQL query"; Tool.optional "limit" `Integer "How many, 25 by default" ];
+      fields = [ cloud; By_fields.required "cql" `String "CQL query"; By_fields.optional "limit" `Integer "How many, 25 by default" ];
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
-          let* cql = Tool.given arguments "cql" in
+          let* cql = By_fields.given arguments "cql" in
           let values (page : World.Confluence.page) = function
             | "text" -> [ page.title; page.body ]
             | "title" -> [ page.title ]
@@ -133,7 +133,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
             | Error (Jql.Unexpected _ | Ended) -> Demo_work.searched arguments "cql" [ page.title; page.body ]
           in
           let matching = List.filter keeps !pages in
-          let size = Tool.number arguments "limit" ~default:25 in
+          let size = By_fields.number arguments "limit" ~default:25 in
           Ok
             (`Assoc
                [
@@ -159,24 +159,24 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       fields =
         [
           cloud;
-          Tool.required "spaceId" `String "Space id or key";
-          Tool.required "title" `String "Title";
-          Tool.required "body" `String "Markdown";
-          Tool.optional "parentId" `String "The page to put it under";
-          Tool.optional "contentType" (`Choice [ "page" ]) "What to create; a page by default";
+          By_fields.required "spaceId" `String "Space id or key";
+          By_fields.required "title" `String "Title";
+          By_fields.required "body" `String "Markdown";
+          By_fields.optional "parentId" `String "The page to put it under";
+          By_fields.optional "contentType" (`Choice [ "page" ]) "What to create; a page by default";
         ];
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
-          let* space = Result.bind (Tool.given arguments "spaceId") space_of in
-          let* title = Tool.given arguments "title" in
-          let* body = Tool.given arguments "body" in
+          let* space = Result.bind (By_fields.given arguments "spaceId") space_of in
+          let* title = By_fields.given arguments "title" in
+          let* body = By_fields.given arguments "body" in
           let* parent =
             Option.fold ~none:(Ok None)
               ~some:(fun wanted ->
                 if List.exists (fun (page : World.Confluence.page) -> page.id = wanted && page.space = space.key) !pages then Ok (Some wanted)
                 else Error (Tool.unknown "page" (`String wanted)))
-              (Tool.text arguments "parentId")
+              (By_fields.text arguments "parentId")
           in
           let next = 1 + List.fold_left (fun most (page : World.Confluence.page) -> max most (Option.value ~default:0 (int_of_string_opt page.id))) 0 !pages in
           let created =
@@ -189,7 +189,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       name = "updateConfluenceContent";
       about = "Change a page's title or body.";
       access = Tool.Changes;
-      fields = [ cloud; Tool.required "contentId" `String "Page id"; Tool.optional "title" `String "New title"; Tool.optional "body" `String "New body, Markdown" ];
+      fields = [ cloud; By_fields.required "contentId" `String "Page id"; By_fields.optional "title" `String "New title"; By_fields.optional "body" `String "New body, Markdown" ];
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
@@ -198,8 +198,8 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
             replaced
               {
                 page with
-                title = Option.value ~default:page.title (Tool.text arguments "title");
-                body = Option.value ~default:page.body (Tool.text arguments "body");
+                title = Option.value ~default:page.title (By_fields.text arguments "title");
+                body = Option.value ~default:page.body (By_fields.text arguments "body");
                 updated = now ();
               }
           in
@@ -209,7 +209,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       name = "listConfluenceComments";
       about = "The footer comments on a page, oldest first.";
       access = Tool.Reads;
-      fields = [ cloud; Tool.required "contentId" `String "Page id" ];
+      fields = [ cloud; By_fields.required "contentId" `String "Page id" ];
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
@@ -219,16 +219,16 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       name = "createConfluenceComment";
       about = "Add a footer comment to a page.";
       access = Tool.Changes;
-      fields = [ cloud; Tool.required "contentId" `String "Page id"; Tool.required "body" `String "Markdown" ];
+      fields = [ cloud; By_fields.required "contentId" `String "Page id"; By_fields.required "body" `String "Markdown" ];
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
           let* page = found arguments in
-          let* body = Tool.given arguments "body" in
+          let* body = By_fields.given arguments "body" in
           let comment = { World.Confluence.author = world.me; created = now (); body } in
           let changed = replaced { page with comments = page.comments @ [ comment ] } in
           Ok (comment_json changed (List.length page.comments) comment));
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list = [ ("confluence", fun () -> confluence world.atlassian world.confluence) ]
+let servers (world : World.t) : (string * (unit -> By_fields.t list)) list = [ ("confluence", fun () -> confluence world.atlassian world.confluence) ]

@@ -56,7 +56,7 @@ let tools ~root (world : World.Github.t) =
   in
   let required_number arguments key = Option.to_result ~none:(failure "missing_argument" (`String key) ("Missing argument " ^ key)) (number_of arguments key) in
   let repository arguments =
-    match (Tool.text arguments "owner", Tool.text arguments "repo") with
+    match (By_fields.text arguments "owner", By_fields.text arguments "repo") with
     | Some owner, Some repo when String.lowercase_ascii owner = String.lowercase_ascii owner_name && String.lowercase_ascii repo = String.lowercase_ascii repo_name -> Ok ()
     | Some owner, Some repo -> Error (missing "repository" (`String (owner ^ "/" ^ repo)))
     | None, _ -> Error (failure "missing_argument" (`String "owner") "Missing argument owner")
@@ -625,7 +625,7 @@ let tools ~root (world : World.Github.t) =
       (subject_content c.content)
   in
   let new_comment author body = { id = next () * 100; author; at = now (); body } in
-  let open Tool in
+  let open By_fields in
   [
     {
       name = "get_me";

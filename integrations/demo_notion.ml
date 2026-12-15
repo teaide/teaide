@@ -254,20 +254,20 @@ let tools { World.Notion.pages; databases; discussions } =
   in
   [
     {
-      Tool.name = "notion-search";
+      By_fields.name = "notion-search";
       about = "Search Notion pages and databases by title and content.";
       access = Tool.Reads;
       fields =
         [
-          Tool.required "query" `String "Short, specific keywords";
-          Tool.optional "query_type" (`Choice [ "internal"; "user" ]) "internal or user";
-          Tool.optional "page_size" `Integer "Maximum number of results (default 10)";
-          Tool.optional "page_url" `String "Restrict the search to a page and its descendants";
+          By_fields.required "query" `String "Short, specific keywords";
+          By_fields.optional "query_type" (`Choice [ "internal"; "user" ]) "internal or user";
+          By_fields.optional "page_size" `Integer "Maximum number of results (default 10)";
+          By_fields.optional "page_url" `String "Restrict the search to a page and its descendants";
         ];
       run =
         (fun arguments ->
-          let query = Option.value ~default:"" (Tool.text arguments "query") in
-          let size = Tool.number arguments "page_size" ~default:10 in
+          let query = Option.value ~default:"" (By_fields.text arguments "query") in
+          let size = By_fields.number arguments "page_size" ~default:10 in
           let highlight body =
             let plain line = String.trim (Str.global_replace (Str.regexp "<[^>]*>") "" line) in
             let lines = List.filter (fun line -> line <> "" && contains line query) (List.map plain (String.split_on_char '\n' body)) in
@@ -286,7 +286,7 @@ let tools { World.Notion.pages; databases; discussions } =
                   | Row id -> Option.fold ~none:false ~some:(fun (database : World.Notion.database) -> Result.fold ~error:(fun _ -> false) ~ok:(fun (above, _) -> inside above) (found database.parent)) (database_by id)
                 in
                 inside)
-              (Tool.text arguments "page_url")
+              (By_fields.text arguments "page_url")
           in
           let hits =
             List.filter_map
@@ -333,7 +333,7 @@ let tools { World.Notion.pages; databases; discussions } =
       name = "notion-list-recent-pages";
       about = "Pages and databases the user recently viewed, most recent first.";
       access = Tool.Reads;
-      fields = [ Tool.optional "limit" `Integer "Maximum results to return (1-200)" ];
+      fields = [ By_fields.optional "limit" `Integer "Maximum results to return (1-200)" ];
       run =
         (fun arguments ->
           let entry kind id title icon = `Assoc [ ("type", `String kind); ("url", `String (url id ^ "?pvs=204")); ("title", `String title); ("icon", `String icon) ] in
@@ -344,17 +344,17 @@ let tools { World.Notion.pages; databases; discussions } =
               !pages
             @ List.map (fun (database : World.Notion.database) -> ("", entry "database" database.id database.title "")) databases
           in
-          let limit = Tool.number arguments "limit" ~default:50 in
+          let limit = By_fields.number arguments "limit" ~default:50 in
           Ok (`Assoc [ ("results", `List (List.filteri (fun i _ -> i < limit) (List.map snd (List.stable_sort (fun (a, _) (b, _) -> compare b a) recent)))) ]));
     };
     {
       name = "notion-fetch";
       about = "A page as Notion-flavored Markdown, or a database or data source with its schema, by URL or ID.";
       access = Tool.Reads;
-      fields = [ Tool.required "id" `String "The ID or URL of the page, database or data source (collection://…)" ];
+      fields = [ By_fields.required "id" `String "The ID or URL of the page, database or data source (collection://…)" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "id") (fun raw ->
+          Result.bind (By_fields.given arguments "id") (fun raw ->
               match database_by (key raw) with
               | Some database -> Ok (fetched_database database)
               | None -> Result.map fetched_page (found raw)));
@@ -363,7 +363,7 @@ let tools { World.Notion.pages; databases; discussions } =
       name = "notion-query-data-sources";
       about = "Rows of a data source: data.mode \"rows\" with data_source_url and an optional filter, or SQL SELECT * FROM \"collection://…\".";
       access = Tool.Reads;
-      fields = [ Tool.required "data" `Object "{mode, data_source_url, filter, limit} or {data_source_urls, query}" ];
+      fields = [ By_fields.required "data" `Object "{mode, data_source_url, filter, limit} or {data_source_urls, query}" ];
       run =
         (fun arguments ->
           let open Yojson.Safe.Util in
@@ -406,8 +406,8 @@ let tools { World.Notion.pages; databases; discussions } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "pages" `Objects "The pages: {properties: {title: …}, content, icon}";
-          Tool.optional "parent" `Object "{page_id}, {database_id} or {data_source_id}; private at the workspace level when omitted";
+          By_fields.required "pages" `Objects "The pages: {properties: {title: …}, content, icon}";
+          By_fields.optional "parent" `Object "{page_id}, {database_id} or {data_source_id}; private at the workspace level when omitted";
         ];
       run =
         (fun arguments ->
@@ -433,22 +433,22 @@ let tools { World.Notion.pages; databases; discussions } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "page_id" `String "The page ID or URL";
-          Tool.required "command" (`Choice [ "update_properties"; "update_content"; "replace_content"; "insert_content" ]) "The update command";
-          Tool.optional "properties" `Object "For update_properties: property names to values, title for a page outside a database";
-          Tool.optional "content_updates" `Objects "For update_content: [{old_str, new_str, replace_all_matches}]";
-          Tool.optional "new_str" `String "For replace_content: the whole new content";
-          Tool.optional "content" `String "For insert_content: the Markdown to insert";
-          Tool.optional "position" `Object "For insert_content: {type: start} or {type: end}";
+          By_fields.required "page_id" `String "The page ID or URL";
+          By_fields.required "command" (`Choice [ "update_properties"; "update_content"; "replace_content"; "insert_content" ]) "The update command";
+          By_fields.optional "properties" `Object "For update_properties: property names to values, title for a page outside a database";
+          By_fields.optional "content_updates" `Objects "For update_content: [{old_str, new_str, replace_all_matches}]";
+          By_fields.optional "new_str" `String "For replace_content: the whole new content";
+          By_fields.optional "content" `String "For insert_content: the Markdown to insert";
+          By_fields.optional "position" `Object "For insert_content: {type: start} or {type: end}";
         ];
       run =
         (fun arguments ->
           let open Yojson.Safe.Util in
-          Result.bind (Tool.given arguments "page_id") (fun raw ->
+          Result.bind (By_fields.given arguments "page_id") (fun raw ->
               Result.bind (found raw) (fun ((page : World.Notion.page), body) ->
                   let touched = { page with edited = now () } in
                   let answer warnings = `Assoc ([ ("page_id", `String (dashed page.id)) ] @ match warnings with [] -> [] | some -> [ ("warnings", `List (List.map (fun w -> `String w) some)) ]) in
-                  match Tool.text arguments "command" with
+                  match By_fields.text arguments "command" with
                   | Some "update_properties" ->
                       let title_key = match page.parent with World.Notion.Row id -> Option.fold ~none:"title" ~some:title_column (database_by id) | Workspace | Under _ -> "title" in
                       let fields = match member "properties" arguments with `Assoc fields -> fields | _ -> [] in
@@ -482,14 +482,14 @@ let tools { World.Notion.pages; databases; discussions } =
                         (fun next ->
                           changed touched next;
                           answer [])
-                        (Tool.given arguments "new_str")
+                        (By_fields.given arguments "new_str")
                   | Some "insert_content" ->
                       Result.map
                         (fun content ->
                           let at_start = match to_string_option (member "type" (member "position" arguments)) with Some "start" -> true | _ -> false in
                           changed touched (if at_start then content ^ "\n" ^ body else if body = "" then content else body ^ "\n" ^ content);
                           answer [])
-                        (Tool.given arguments "content")
+                        (By_fields.given arguments "content")
                   | Some other -> Error { Tool.code = "unsupported_command"; id = `String other; text = "The demo pages take update_properties, update_content, replace_content and insert_content" }
                   | None -> Error { Tool.code = "missing_argument"; id = `String "command"; text = "Missing argument command" })));
     };
@@ -499,17 +499,17 @@ let tools { World.Notion.pages; databases; discussions } =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "page_id" `String "The page ID or URL";
-          Tool.optional "include_resolved" `Boolean "Include resolved discussions (default false)";
-          Tool.optional "discussion_id" `String "Only this discussion";
+          By_fields.required "page_id" `String "The page ID or URL";
+          By_fields.optional "include_resolved" `Boolean "Include resolved discussions (default false)";
+          By_fields.optional "discussion_id" `String "Only this discussion";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "page_id") (fun raw ->
+          Result.bind (By_fields.given arguments "page_id") (fun raw ->
               Result.map
                 (fun ((page : World.Notion.page), _) ->
-                  let resolved = Tool.flag arguments "include_resolved" ~set:`Included ~unset:`Left_out in
-                  let wanted = Option.map (fun raw -> List.nth (List.rev (String.split_on_char '/' raw)) 0) (Tool.text arguments "discussion_id") in
+                  let resolved = By_fields.flag arguments "include_resolved" ~set:`Included ~unset:`Left_out in
+                  let wanted = Option.map (fun raw -> List.nth (List.rev (String.split_on_char '/' raw)) 0) (By_fields.text arguments "discussion_id") in
                   let shown =
                     List.filter
                       (fun (discussion : World.Notion.discussion) ->
@@ -547,18 +547,18 @@ let tools { World.Notion.pages; databases; discussions } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "page_id" `String "The page ID or URL";
-          Tool.optional "markdown" `String "The comment as inline Markdown";
-          Tool.optional "discussion_id" `String "Reply to this discussion";
-          Tool.optional "selection_with_ellipsis" `String "About ten characters from each end of the text, joined by ...";
+          By_fields.required "page_id" `String "The page ID or URL";
+          By_fields.optional "markdown" `String "The comment as inline Markdown";
+          By_fields.optional "discussion_id" `String "Reply to this discussion";
+          By_fields.optional "selection_with_ellipsis" `String "About ten characters from each end of the text, joined by ...";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "page_id") (fun raw ->
+          Result.bind (By_fields.given arguments "page_id") (fun raw ->
               Result.bind (found raw) (fun ((page : World.Notion.page), body) ->
-                  Result.bind (Tool.given arguments "markdown") (fun text ->
+                  Result.bind (By_fields.given arguments "markdown") (fun text ->
                       let comment = { World.Notion.author = "You"; created = now (); text } in
-                      match Tool.text arguments "discussion_id" with
+                      match By_fields.text arguments "discussion_id" with
                       | Some wanted ->
                           Result.map
                             (fun (discussion : World.Notion.discussion) ->
@@ -575,7 +575,7 @@ let tools { World.Notion.pages; databases; discussions } =
                                   ~none:{ Tool.code = "no_match"; id = `String selection; text = "The selection is not on the page" }
                                   (List.find_opt (fun line -> start <> "" && contains line start) (String.split_on_char '\n' body)
                                   |> Option.map (fun line -> Str.global_replace (Str.regexp "^\\(- \\[[ x]\\] \\|- \\|## \\|> \\)") "" line)))
-                              (Tool.text arguments "selection_with_ellipsis")
+                              (By_fields.text arguments "selection_with_ellipsis")
                           in
                           Result.map
                             (fun anchor ->
@@ -588,13 +588,13 @@ let tools { World.Notion.pages; databases; discussions } =
       name = "notion-set-discussion-resolved";
       about = "Resolve or reopen a comment discussion.";
       access = Tool.Changes;
-      fields = [ Tool.required "discussion_id" `String "The discussion ID or URL"; Tool.required "resolved" `Boolean "True to resolve, false to reopen" ];
+      fields = [ By_fields.required "discussion_id" `String "The discussion ID or URL"; By_fields.required "resolved" `Boolean "True to resolve, false to reopen" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "discussion_id") (fun raw ->
+          Result.bind (By_fields.given arguments "discussion_id") (fun raw ->
               Result.map
                 (fun (discussion : World.Notion.discussion) ->
-                  let state = Tool.flag arguments "resolved" ~set:`Resolved ~unset:`Open in
+                  let state = By_fields.flag arguments "resolved" ~set:`Resolved ~unset:`Open in
                   discussions := List.map (fun (other : World.Notion.discussion) -> if other.id = discussion.id then { other with state } else other) !discussions;
                   `Assoc [ ("discussion_id", `String (discussion_url discussion)); ("resolved", `Bool (state = `Resolved)) ])
                 (discussion_by raw)));

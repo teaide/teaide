@@ -34,7 +34,7 @@ let () =
   check "a remote that is not one of the repository's is refused" (match injected with Some (Error _) -> true | Some (Ok _) | None -> false);
   check "and its --upload-pack never runs" (not (Sys.file_exists marker));
   let named_main = checkout (`Assoc [ ("number", `Int 7); ("branch", `String "main") ]) in
-  check "a pull request whose head is named main checks out as pr/7/main" (match named_main with Some (Ok json) -> Yojson.Safe.Util.(member "branch" json) = `String "pr/7/main" | Some (Error _) | None -> false);
+  check "a pull request whose head is named main checks out as pr/7/main" (match named_main with Some (Ok json) -> Yojson.Basic.Util.(member "branch" json) = `String "pr/7/main" | Some (Error _) | None -> false);
   check "and the local main is untouched" (run work [ "rev-parse"; "main" ] = main);
   ignore (Sys.command ("rm -rf " ^ Filename.quote scratch));
   exit (if !failures = 0 then 0 else 1)

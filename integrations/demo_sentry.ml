@@ -90,17 +90,17 @@ let tools (world : World.Sentry.t) =
   let latest = List.find_map (fun release -> Some release.version) world.releases in
   let failure code id message = Stdlib.Error { Tool.code; id; text = message } in
   let organization arguments k =
-    match Tool.text arguments "organizationSlug" with
+    match By_fields.text arguments "organizationSlug" with
     | Some slug when slug <> world.organization -> failure "unknown_organization" (`String slug) ("No organization " ^ slug)
     | _ -> k ()
   in
   let required_organization arguments k =
-    Result.bind (Tool.given arguments "organizationSlug") (fun _ -> organization arguments k)
+    Result.bind (By_fields.given arguments "organizationSlug") (fun _ -> organization arguments k)
   in
   let found arguments k =
     organization arguments (fun () ->
         let wanted =
-          match (Tool.text arguments "issueId", Tool.text arguments "issueUrl") with
+          match (By_fields.text arguments "issueId", By_fields.text arguments "issueUrl") with
           | Some id, _ -> Some id
           | None, Some url -> List.find_opt (fun part -> part <> "") (List.rev (String.split_on_char '/' url))
           | None, None -> None
@@ -196,8 +196,8 @@ let tools (world : World.Sentry.t) =
           (words query))
   in
   let ignored arguments =
-    let counted mode key = Result.map (fun n -> Printf.sprintf "%s:%d" mode n) (Tool.given_number arguments key) in
-    match Option.value ~default:"untilEscalating" (Tool.text arguments "ignoreMode") with
+    let counted mode key = Result.map (fun n -> Printf.sprintf "%s:%d" mode n) (By_fields.given_number arguments key) in
+    match Option.value ~default:"untilEscalating" (By_fields.text arguments "ignoreMode") with
     | ("untilEscalating" | "forever") as mode -> Ok mode
     | "forDuration" -> counted "forDuration" "ignoreDurationMinutes"
     | "untilOccurrenceCount" -> counted "untilOccurrenceCount" "ignoreCount"
@@ -243,13 +243,13 @@ let tools (world : World.Sentry.t) =
       ]
   in
   let story_end = List.fold_left (fun latest (issue : issue) -> max latest (seconds issue.last_seen)) 0 world.issues in
-  let limit arguments default = max 1 (min 100 (Tool.number arguments "limit" ~default)) in
+  let limit arguments default = max 1 (min 100 (By_fields.number arguments "limit" ~default)) in
   [
     {
-      Tool.name = "whoami";
+      By_fields.name = "whoami";
       about = "Identify the authenticated Sentry user: name and email.";
       access = Tool.Reads;
-      fields = [ Tool.optional "fresh" `Boolean "Bypass cached reads." ];
+      fields = [ By_fields.optional "fresh" `Boolean "Bypass cached reads." ];
       run =
         (fun _ ->
           Ok
@@ -263,7 +263,7 @@ let tools (world : World.Sentry.t) =
       name = "find_organizations";
       about = "List or search the Sentry organizations the user can access, with each one's slug and region URL.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of the slug."; Tool.optional "cursor" `String "The next page." ];
+      fields = [ By_fields.optional "query" `String "Part of the slug."; By_fields.optional "cursor" `String "The next page." ];
       run =
         (fun arguments ->
           Ok
@@ -271,7 +271,7 @@ let tools (world : World.Sentry.t) =
                [
                  ( "organizations",
                    `List
-                     (if contains world.organization (Option.value ~default:"" (Tool.text arguments "query")) then
+                     (if contains world.organization (Option.value ~default:"" (By_fields.text arguments "query")) then
                         [ `Assoc [ ("slug", `String world.organization); ("webUrl", `String web); ("regionUrl", `String world.region) ] ]
                       else []) );
                  ("hasMore", `Bool false);
@@ -284,9 +284,9 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "organizationSlug" `String "The organization slug, from find_organizations.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "query" `String "Part of the slug.";
+          By_fields.required "organizationSlug" `String "The organization slug, from find_organizations.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "query" `String "Part of the slug.";
         ];
       run =
         (fun arguments ->
@@ -296,7 +296,7 @@ let tools (world : World.Sentry.t) =
                    [
                      ( "projects",
                        `List
-                         (if contains world.project (Option.value ~default:"" (Tool.text arguments "query")) then [ `Assoc [ ("slug", `String world.project) ] ]
+                         (if contains world.project (Option.value ~default:"" (By_fields.text arguments "query")) then [ `Assoc [ ("slug", `String world.project) ] ]
                           else []) );
                      ("hasMore", `Bool false);
                      ("nextCursor", `Null);
@@ -308,14 +308,14 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "organizationSlug" `String "The organization slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "query" `String "Part of the slug.";
+          By_fields.required "organizationSlug" `String "The organization slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "query" `String "Part of the slug.";
         ];
       run =
         (fun arguments ->
           required_organization arguments (fun () ->
-              let query = Option.value ~default:"" (Tool.text arguments "query") in
+              let query = Option.value ~default:"" (By_fields.text arguments "query") in
               Ok
                 (`Assoc
                    [
@@ -336,20 +336,20 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "organizationSlug" `String "The organization slug, from find_organizations.";
-          Tool.optional "query" `String "Sentry issue search syntax; is:unresolved by default.";
-          Tool.optional "sort" (`Choice [ "date"; "freq"; "new"; "user"; "recommended" ]) "date: last seen; freq: events; new: first seen; user: users.";
-          Tool.optional "projectSlugOrId" `String "The project slug or numeric id.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "limit" `Integer "Maximum issues to return, 10 by default.";
-          Tool.optional "period" (`Choice [ "1h"; "24h"; "7d"; "14d"; "30d"; "90d" ]) "Only issues with activity in this window.";
+          By_fields.required "organizationSlug" `String "The organization slug, from find_organizations.";
+          By_fields.optional "query" `String "Sentry issue search syntax; is:unresolved by default.";
+          By_fields.optional "sort" (`Choice [ "date"; "freq"; "new"; "user"; "recommended" ]) "date: last seen; freq: events; new: first seen; user: users.";
+          By_fields.optional "projectSlugOrId" `String "The project slug or numeric id.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "limit" `Integer "Maximum issues to return, 10 by default.";
+          By_fields.optional "period" (`Choice [ "1h"; "24h"; "7d"; "14d"; "30d"; "90d" ]) "Only issues with activity in this window.";
         ];
       run =
         (fun arguments ->
           required_organization arguments (fun () ->
-              let query = Option.value ~default:"is:unresolved" (Tool.text arguments "query") in
-              let sort = Option.value ~default:"date" (Tool.text arguments "sort") in
-              let period = Option.value ~default:"30d" (Tool.text arguments "period") in
+              let query = Option.value ~default:"is:unresolved" (By_fields.text arguments "query") in
+              let sort = Option.value ~default:"date" (By_fields.text arguments "sort") in
+              let period = Option.value ~default:"30d" (By_fields.text arguments "period") in
               let order (a : issue) (b : issue) =
                 match sort with
                 | "freq" -> compare b.events a.events
@@ -358,7 +358,7 @@ let tools (world : World.Sentry.t) =
                 | "recommended" -> compare ((triage a).priority, b.events) ((triage b).priority, a.events)
                 | _ -> compare b.last_seen a.last_seen
               in
-              let project = Tool.text arguments "projectSlugOrId" in
+              let project = By_fields.text arguments "projectSlugOrId" in
               let issues =
                 match project with
                 | Some slug when slug <> world.project -> []
@@ -384,18 +384,18 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "organizationSlug" `String "The organization slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "issueId" `String "The issue short id, e.g. TAXONOMY-4F.";
-          Tool.optional "eventId" `String "A chosen event instead of the latest.";
-          Tool.optional "issueUrl" `String "The issue URL.";
+          By_fields.optional "organizationSlug" `String "The organization slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "issueId" `String "The issue short id, e.g. TAXONOMY-4F.";
+          By_fields.optional "eventId" `String "A chosen event instead of the latest.";
+          By_fields.optional "issueUrl" `String "The issue URL.";
         ];
       run =
         (fun arguments ->
           found arguments (fun issue ->
               let events = List.init (min 100 issue.events) (sample issue) in
               let chosen =
-                match Tool.text arguments "eventId" with
+                match By_fields.text arguments "eventId" with
                 | None -> Option.to_result ~none:(Tool.unknown "event" (`String issue.id)) (List.nth_opt events 0)
                 | Some wanted -> Option.to_result ~none:(Tool.unknown "event" (`String wanted)) (List.find_opt (fun (id, _, _, _) -> id = wanted) events)
               in
@@ -546,20 +546,20 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "organizationSlug" `String "The organization slug.";
-          Tool.optional "issueId" `String "The issue short id.";
-          Tool.optional "issueUrl" `String "The issue URL.";
-          Tool.optional "query" `String "Sentry event search syntax, e.g. environment:production release:taxonomy@1.3.2.";
-          Tool.optional "sort" `String "-timestamp by default.";
-          Tool.optional "period" `String "Relative time window, e.g. 24h.";
-          Tool.optional "projectSlug" `String "The project slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "limit" `Integer "Maximum events to return, 10 by default.";
+          By_fields.optional "organizationSlug" `String "The organization slug.";
+          By_fields.optional "issueId" `String "The issue short id.";
+          By_fields.optional "issueUrl" `String "The issue URL.";
+          By_fields.optional "query" `String "Sentry event search syntax, e.g. environment:production release:taxonomy@1.3.2.";
+          By_fields.optional "sort" `String "-timestamp by default.";
+          By_fields.optional "period" `String "Relative time window, e.g. 24h.";
+          By_fields.optional "projectSlug" `String "The project slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "limit" `Integer "Maximum events to return, 10 by default.";
         ];
       run =
         (fun arguments ->
           found arguments (fun issue ->
-              let query = Option.value ~default:"" (Tool.text arguments "query") in
+              let query = Option.value ~default:"" (By_fields.text arguments "query") in
               let wanted (_, _, (name, mail, _, _), tags) =
                 List.for_all
                   (fun word ->
@@ -584,7 +584,7 @@ let tools (world : World.Sentry.t) =
                            ("issueId", `String issue.id);
                            ("query", `String query);
                            ( "timeRange",
-                             `Assoc [ ("statsPeriod", `String (Option.value ~default:"14d" (Tool.text arguments "period"))); ("start", `Null); ("end", `Null) ] );
+                             `Assoc [ ("statsPeriod", `String (Option.value ~default:"14d" (By_fields.text arguments "period"))); ("start", `Null); ("end", `Null) ] );
                          ] );
                      ("url", `String (issue_url issue ^ "events/"));
                      ("issueUrl", `String (issue_url issue));
@@ -618,16 +618,16 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "organizationSlug" `String "The organization slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "issueId" `String "The issue short id.";
-          Tool.optional "issueUrl" `String "The issue URL.";
-          Tool.required "tagKey" `String "The tag key, e.g. browser, environment, release, url.";
+          By_fields.optional "organizationSlug" `String "The organization slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "issueId" `String "The issue short id.";
+          By_fields.optional "issueUrl" `String "The issue URL.";
+          By_fields.required "tagKey" `String "The tag key, e.g. browser, environment, release, url.";
         ];
       run =
         (fun arguments ->
           found arguments (fun issue ->
-              Result.bind (Tool.given arguments "tagKey") (fun key ->
+              Result.bind (By_fields.given arguments "tagKey") (fun key ->
                   Option.fold
                     ~none:(Stdlib.Error (Tool.unknown "tag" (`String key)))
                     ~some:(fun values ->
@@ -657,12 +657,12 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "organizationSlug" `String "The organization slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "issueId" `String "The issue short id.";
-          Tool.optional "issueUrl" `String "The issue URL.";
-          Tool.optional "includeComments" `Boolean "Also list the comments apart.";
-          Tool.optional "limit" `Integer "Maximum entries, 25 by default.";
+          By_fields.optional "organizationSlug" `String "The organization slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "issueId" `String "The issue short id.";
+          By_fields.optional "issueUrl" `String "The issue URL.";
+          By_fields.optional "includeComments" `Boolean "Also list the comments apart.";
+          By_fields.optional "limit" `Integer "Maximum entries, 25 by default.";
         ];
       run =
         (fun arguments ->
@@ -676,7 +676,7 @@ let tools (world : World.Sentry.t) =
                      ("issueUrl", `String (issue_url issue));
                      ("activity", `List (List.map entry_json activity));
                      ( "comments",
-                       Tool.flag arguments "includeComments"
+                       By_fields.flag arguments "includeComments"
                          ~set:(`List (List.map entry_json (List.filter (fun entry -> entry.kind = "note") activity)))
                          ~unset:`Null );
                    ])));
@@ -687,11 +687,11 @@ let tools (world : World.Sentry.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.optional "organizationSlug" `String "The organization slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "issueId" `String "The issue short id.";
-          Tool.optional "issueUrl" `String "The issue URL.";
-          Tool.required "text" `String "The comment.";
+          By_fields.optional "organizationSlug" `String "The organization slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "issueId" `String "The issue short id.";
+          By_fields.optional "issueUrl" `String "The issue URL.";
+          By_fields.required "text" `String "The comment.";
         ];
       run =
         (fun arguments ->
@@ -707,7 +707,7 @@ let tools (world : World.Sentry.t) =
                       ( "note",
                         `Assoc [ ("id", `String entry.id); ("type", `String "note"); ("author", `String entry.author); ("dateCreated", `String entry.time); ("text", `String said) ] );
                     ])
-                (Tool.given arguments "text")));
+                (By_fields.given arguments "text")));
     };
     {
       name = "update_issue";
@@ -715,26 +715,26 @@ let tools (world : World.Sentry.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.optional "organizationSlug" `String "The organization slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "issueId" `String "The issue short id.";
-          Tool.optional "issueUrl" `String "The issue URL.";
-          Tool.optional "status" (`Choice [ "resolved"; "resolvedInNextRelease"; "unresolved"; "ignored" ]) "The new status.";
-          Tool.optional "assignedTo" `String "user:<id>, team:<id> or team:<slug>; null unassigns. whoami returns your user id.";
-          Tool.optional "priority" (`Choice [ "low"; "medium"; "high" ]) "The new priority.";
-          Tool.optional "ignoreMode" (`Choice [ "untilEscalating"; "forever"; "forDuration"; "untilOccurrenceCount"; "untilUserCount" ]) "When an ignored issue comes back.";
-          Tool.optional "ignoreDurationMinutes" `Integer "Minutes to ignore it, with forDuration.";
-          Tool.optional "ignoreCount" `Integer "Occurrences before it comes back, with untilOccurrenceCount.";
-          Tool.optional "ignoreUserCount" `Integer "Affected users before it comes back, with untilUserCount.";
-          Tool.optional "inRelease" `String "The release that fixes it, as find_releases names it; needs status resolved.";
-          Tool.optional "reason" `String "Posted as a comment on the issue's activity.";
+          By_fields.optional "organizationSlug" `String "The organization slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "issueId" `String "The issue short id.";
+          By_fields.optional "issueUrl" `String "The issue URL.";
+          By_fields.optional "status" (`Choice [ "resolved"; "resolvedInNextRelease"; "unresolved"; "ignored" ]) "The new status.";
+          By_fields.optional "assignedTo" `String "user:<id>, team:<id> or team:<slug>; null unassigns. whoami returns your user id.";
+          By_fields.optional "priority" (`Choice [ "low"; "medium"; "high" ]) "The new priority.";
+          By_fields.optional "ignoreMode" (`Choice [ "untilEscalating"; "forever"; "forDuration"; "untilOccurrenceCount"; "untilUserCount" ]) "When an ignored issue comes back.";
+          By_fields.optional "ignoreDurationMinutes" `Integer "Minutes to ignore it, with forDuration.";
+          By_fields.optional "ignoreCount" `Integer "Occurrences before it comes back, with untilOccurrenceCount.";
+          By_fields.optional "ignoreUserCount" `Integer "Affected users before it comes back, with untilUserCount.";
+          By_fields.optional "inRelease" `String "The release that fixes it, as find_releases names it; needs status resolved.";
+          By_fields.optional "reason" `String "Posted as a comment on the issue's activity.";
         ];
       run =
         (fun arguments ->
           found arguments (fun issue ->
               let before = triage issue in
               let status =
-                match (Tool.text arguments "status", Tool.text arguments "ignoreMode", Tool.text arguments "inRelease") with
+                match (By_fields.text arguments "status", By_fields.text arguments "ignoreMode", By_fields.text arguments "inRelease") with
                 | Some "resolved", _, None -> Ok (Some (Fixed None, "set_resolved", None))
                 | Some "resolved", _, Some version ->
                     if List.exists (fun release -> release.version = version) world.releases then Ok (Some (Fixed (Some version), "set_resolved_in_release", Some version))
@@ -765,7 +765,7 @@ let tools (world : World.Sentry.t) =
                 | _ -> Ok None
               in
               let priority =
-                match Tool.text arguments "priority" with
+                match By_fields.text arguments "priority" with
                 | None -> Ok None
                 | Some "high" -> Ok (Some High)
                 | Some "medium" -> Ok (Some Medium)
@@ -783,7 +783,7 @@ let tools (world : World.Sentry.t) =
                           Option.iter (fun (_, kind, said) -> ignore (record issue kind said)) status;
                           Option.iter (fun owner -> ignore (record issue (if Option.is_some owner then "assigned" else "unassigned") owner)) assignee;
                           Option.iter (fun rank -> ignore (record issue "set_priority" (Some (priority_name rank)))) priority;
-                          let reason = Option.map (fun said -> (said, record issue "note" (Some said))) (Tool.text arguments "reason") in
+                          let reason = Option.map (fun said -> (said, record issue "note" (Some said))) (By_fields.text arguments "reason") in
                           let behaviour = function Muted mode -> `String mode | Open | Fixed _ -> `Null in
                           let owner_name = Option.value ~default:"unassigned" in
                           let change differs from to_ = if differs then `Assoc [ ("from", from); ("to", to_) ] else `Null in
@@ -823,15 +823,15 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "organizationSlug" `String "The organization slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "projectSlug" `String "The project slug.";
-          Tool.optional "query" `String "Part of the version.";
+          By_fields.required "organizationSlug" `String "The organization slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "projectSlug" `String "The project slug.";
+          By_fields.optional "query" `String "Part of the version.";
         ];
       run =
         (fun arguments ->
           required_organization arguments (fun () ->
-              let query = Option.value ~default:"" (Tool.text arguments "query") in
+              let query = Option.value ~default:"" (By_fields.text arguments "query") in
               Ok
                 (`Assoc
                    [
@@ -858,24 +858,24 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "organizationSlug" `String "The organization slug.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.required "releaseVersion" `String "The exact version, as find_releases returns it.";
-          Tool.optional "projectSlugOrId" `String "The project slug or id.";
-          Tool.optional "includeHealth" `Boolean "Also release health.";
-          Tool.optional "includeDeploys" `Boolean "Also the deploys.";
-          Tool.optional "includeCommits" `Boolean "Also the commits.";
-          Tool.optional "limit" `Integer "Maximum deploys and commits.";
+          By_fields.required "organizationSlug" `String "The organization slug.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.required "releaseVersion" `String "The exact version, as find_releases returns it.";
+          By_fields.optional "projectSlugOrId" `String "The project slug or id.";
+          By_fields.optional "includeHealth" `Boolean "Also release health.";
+          By_fields.optional "includeDeploys" `Boolean "Also the deploys.";
+          By_fields.optional "includeCommits" `Boolean "Also the commits.";
+          By_fields.optional "limit" `Integer "Maximum deploys and commits.";
         ];
       run =
         (fun arguments ->
           required_organization arguments (fun () ->
-              Result.bind (Tool.given arguments "releaseVersion") (fun version ->
+              Result.bind (By_fields.given arguments "releaseVersion") (fun version ->
                   Option.fold
                     ~none:(Stdlib.Error (Tool.unknown "release" (`String version)))
                     ~some:(fun (release : release) ->
                       let short = match String.index_opt version '@' with Some at -> String.sub version (at + 1) (String.length version - at - 1) | None -> version in
-                      let wanted key listed = Tool.flag arguments key ~set:(`List listed) ~unset:`Null in
+                      let wanted key listed = By_fields.flag arguments key ~set:(`List listed) ~unset:`Null in
                       Ok
                         (`Assoc
                            [
@@ -914,20 +914,20 @@ let tools (world : World.Sentry.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "organizationSlug" `String "The organization slug.";
-          Tool.optional "query" `String "Sentry search syntax or plain words, e.g. issue:TAXONOMY-4F errors per hour.";
-          Tool.optional "fields" `Strings "Columns to return; include count() for aggregates.";
-          Tool.optional "sort" `String "Sort field, - for descending, e.g. -count().";
-          Tool.optional "projectSlug" `String "The project slug.";
-          Tool.optional "period" `String "Relative time window, e.g. 24h or 7d.";
-          Tool.optional "regionUrl" `String "The organization's region URL.";
-          Tool.optional "limit" `Integer "Maximum results, 10 by default.";
+          By_fields.required "organizationSlug" `String "The organization slug.";
+          By_fields.optional "query" `String "Sentry search syntax or plain words, e.g. issue:TAXONOMY-4F errors per hour.";
+          By_fields.optional "fields" `Strings "Columns to return; include count() for aggregates.";
+          By_fields.optional "sort" `String "Sort field, - for descending, e.g. -count().";
+          By_fields.optional "projectSlug" `String "The project slug.";
+          By_fields.optional "period" `String "Relative time window, e.g. 24h or 7d.";
+          By_fields.optional "regionUrl" `String "The organization's region URL.";
+          By_fields.optional "limit" `Integer "Maximum results, 10 by default.";
         ];
       run =
         (fun arguments ->
           required_organization arguments (fun () ->
-              let query = Option.value ~default:"" (Tool.text arguments "query") in
-              let period = Option.value ~default:"24h" (Tool.text arguments "period") in
+              let query = Option.value ~default:"" (By_fields.text arguments "query") in
+              let period = Option.value ~default:"24h" (By_fields.text arguments "period") in
               let asked =
                 match Yojson.Safe.Util.member "fields" arguments with
                 | `List fields -> List.filter_map Yojson.Safe.Util.to_string_option fields
@@ -996,7 +996,7 @@ let tools (world : World.Sentry.t) =
                       [] issues
                   in
                   let order =
-                    match Tool.text arguments "sort" with
+                    match By_fields.text arguments "sort" with
                     | Some sort when not (String.starts_with ~prefix:"-" sort) -> fun (_, (a, _, _)) (_, (b, _, _)) -> compare a b
                     | _ -> fun (_, (a, _, _)) (_, (b, _, _)) -> compare b a
                   in
@@ -1055,7 +1055,7 @@ let tools (world : World.Sentry.t) =
                            ("dataset", `String "errors");
                            ("query", `String query);
                            ("fields", `List (List.map text asked));
-                           ("sort", nullable text (Tool.text arguments "sort"));
+                           ("sort", nullable text (By_fields.text arguments "sort"));
                            ("timeRange", `Assoc [ ("statsPeriod", `String period); ("start", `Null); ("end", `Null) ]);
                          ] );
                      ("url", `String (web ^ "/explore/discover/homepage/?dataset=errors&query=" ^ query));

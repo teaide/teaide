@@ -56,7 +56,7 @@ let linear (world : World.Linear.t) =
           cycle)
   in
   let found key arguments =
-    let* wanted = Tool.given arguments key in
+    let* wanted = By_fields.given arguments key in
     Option.to_result ~none:(Tool.unknown "issue" (`String wanted)) (List.find_opt (fun (issue : World.Linear.issue) -> same issue.id wanted) !issues)
   in
   let person wanted =
@@ -80,7 +80,7 @@ let linear (world : World.Linear.t) =
   let team_given arguments =
     Option.fold ~none:(Ok ())
       ~some:(fun wanted -> if same wanted team_key || same wanted team_name then Ok () else Error (Tool.unknown "team" (`String wanted)))
-      (Tool.text arguments "team")
+      (By_fields.text arguments "team")
   in
   let set arguments key resolve change (issue : (World.Linear.issue, Tool.failure) result) =
     let* issue = issue in
@@ -107,27 +107,27 @@ let linear (world : World.Linear.t) =
     Ok
       {
         issue with
-        title = Option.value ~default:issue.title (Tool.text arguments "title");
-        description = Option.value ~default:issue.description (Tool.text arguments "description");
-        priority = Tool.number arguments "priority" ~default:issue.priority;
+        title = Option.value ~default:issue.title (By_fields.text arguments "title");
+        description = Option.value ~default:issue.description (By_fields.text arguments "description");
+        priority = By_fields.number arguments "priority" ~default:issue.priority;
         labels;
         updated = now ();
       }
   in
-  let limit = Tool.optional "limit" `Integer "How many to return, 50 by default" in
+  let limit = By_fields.optional "limit" `Integer "How many to return, 50 by default" in
   [
     {
-      Tool.name = "list_teams";
+      By_fields.name = "list_teams";
       about = "Teams in the Linear workspace.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of a team name" ];
+      fields = [ By_fields.optional "query" `String "Part of a team name" ];
       run = (fun _ -> Ok (`Assoc [ ("teams", `List [ `Assoc [ ("id", `String team_key); ("key", `String team_key); ("name", `String team_name) ] ]) ]));
     };
     {
       name = "list_users";
       about = "People in the workspace.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of a name" ];
+      fields = [ By_fields.optional "query" `String "Part of a name" ];
       run =
         (fun _ ->
           Ok
@@ -151,7 +151,7 @@ let linear (world : World.Linear.t) =
       name = "list_issue_statuses";
       about = "A team's workflow statuses, in board order, each with its type: backlog, unstarted, started, completed or canceled.";
       access = Tool.Reads;
-      fields = [ Tool.required "team" `String "Team name, key or id" ];
+      fields = [ By_fields.required "team" `String "Team name, key or id" ];
       run =
         (fun arguments ->
           let* () = team_given arguments in
@@ -170,10 +170,10 @@ let linear (world : World.Linear.t) =
       name = "list_cycles";
       about = "A team's cycles; type picks the current, previous or next one.";
       access = Tool.Reads;
-      fields = [ Tool.required "teamId" `String "Team id"; Tool.optional "type" (`Choice [ "current"; "previous"; "next" ]) "Which cycle" ];
+      fields = [ By_fields.required "teamId" `String "Team id"; By_fields.optional "type" (`Choice [ "current"; "previous"; "next" ]) "Which cycle" ];
       run =
         (fun arguments ->
-          let* team = Tool.given arguments "teamId" in
+          let* team = By_fields.given arguments "teamId" in
           let* () = if same team team_key || same team team_name then Ok () else Error (Tool.unknown "team" (`String team)) in
           let phase = function World.Linear.Previous -> "previous" | Current -> "current" | Next -> "next" in
           Ok
@@ -183,7 +183,7 @@ let linear (world : World.Linear.t) =
                    `List
                      (List.filter_map
                         (fun (cycle : World.Linear.cycle) ->
-                          if Option.fold ~none:true ~some:(String.equal (phase cycle.phase)) (Tool.text arguments "type") then
+                          if Option.fold ~none:true ~some:(String.equal (phase cycle.phase)) (By_fields.text arguments "type") then
                             let inside = List.filter (fun (issue : World.Linear.issue) -> issue.cycle = Some cycle.number) !issues in
                             let finished =
                               List.filter
@@ -211,7 +211,7 @@ let linear (world : World.Linear.t) =
       name = "list_projects";
       about = "Projects with their lead, state and target date.";
       access = Tool.Reads;
-      fields = [ Tool.optional "team" `String "Team name, key or id"; limit ];
+      fields = [ By_fields.optional "team" `String "Team name, key or id"; limit ];
       run =
         (fun arguments ->
           let* () = team_given arguments in
@@ -240,20 +240,20 @@ let linear (world : World.Linear.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "query" `String "Text in the title or description";
-          Tool.optional "team" `String "Team name, key or id";
-          Tool.optional "state" `String "Status name, type or id";
-          Tool.optional "assignee" `String "A person's name or id, or \"me\"";
-          Tool.optional "project" `String "Project name or id";
-          Tool.optional "cycle" `String "Cycle name, number or id";
-          Tool.optional "label" `String "Label name";
+          By_fields.optional "query" `String "Text in the title or description";
+          By_fields.optional "team" `String "Team name, key or id";
+          By_fields.optional "state" `String "Status name, type or id";
+          By_fields.optional "assignee" `String "A person's name or id, or \"me\"";
+          By_fields.optional "project" `String "Project name or id";
+          By_fields.optional "cycle" `String "Cycle name, number or id";
+          By_fields.optional "label" `String "Label name";
           limit;
         ];
       run =
         (fun arguments ->
           let* () = team_given arguments in
           let filter key resolve keeps =
-            Option.fold ~none:(Ok (fun _ -> true)) ~some:(fun wanted -> Result.map keeps (resolve wanted)) (Tool.text arguments key)
+            Option.fold ~none:(Ok (fun _ -> true)) ~some:(fun wanted -> Result.map keeps (resolve wanted)) (By_fields.text arguments key)
           in
           let* assigned = filter "assignee" person (fun name (issue : World.Linear.issue) -> issue.assignee = Some name) in
           let* cycled = filter "cycle" cycle_named (fun (cycle : World.Linear.cycle) (issue : World.Linear.issue) -> issue.cycle = Some cycle.number) in
@@ -268,10 +268,10 @@ let linear (world : World.Linear.t) =
                 || Option.fold ~none:false
                      ~some:(fun (status : World.Linear.status) -> status_id status = wanted || kind_name status.kind = String.lowercase_ascii wanted)
                      (status_of issue.status))
-              (Tool.text arguments "state")
+              (By_fields.text arguments "state")
           in
           let labelled =
-            Option.fold ~none:(fun _ -> true) ~some:(fun wanted (issue : World.Linear.issue) -> List.exists (same wanted) issue.labels) (Tool.text arguments "label")
+            Option.fold ~none:(fun _ -> true) ~some:(fun wanted (issue : World.Linear.issue) -> List.exists (same wanted) issue.labels) (By_fields.text arguments "label")
           in
           let matching =
             List.filter
@@ -281,14 +281,14 @@ let linear (world : World.Linear.t) =
               !issues
           in
           let sorted = List.stable_sort (fun (a : World.Linear.issue) (b : World.Linear.issue) -> compare b.updated a.updated) matching in
-          let size = Tool.number arguments "limit" ~default:50 in
+          let size = By_fields.number arguments "limit" ~default:50 in
           Ok (`Assoc [ ("issues", `List (List.map issue_json (List.filteri (fun i _ -> i < size) sorted))); ("hasNextPage", `Bool (List.length sorted > size)) ]));
     };
     {
       name = "get_issue";
       about = "One issue by its identifier, with its description.";
       access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Identifier, like UI-15" ];
+      fields = [ By_fields.required "id" `String "Identifier, like UI-15" ];
       run = (fun arguments -> Result.map issue_json (found "id" arguments));
     };
     {
@@ -297,28 +297,28 @@ let linear (world : World.Linear.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.optional "id" `String "Identifier of the issue to update; leave out to create";
-          Tool.optional "title" `String "Title";
-          Tool.optional "team" `String "Team name, key or id; needed to create";
-          Tool.optional "description" `String "Markdown";
-          Tool.optional "state" `String "Status name or id";
-          Tool.optional "assignee" `String "A person's name or id, \"me\", or null";
-          Tool.optional "priority" `Integer "0 none, 1 urgent, 2 high, 3 medium, 4 low";
-          Tool.optional "project" `String "Project name or id";
-          Tool.optional "cycle" `String "Cycle name, number or id";
-          Tool.optional "labels" `Strings "Label names";
+          By_fields.optional "id" `String "Identifier of the issue to update; leave out to create";
+          By_fields.optional "title" `String "Title";
+          By_fields.optional "team" `String "Team name, key or id; needed to create";
+          By_fields.optional "description" `String "Markdown";
+          By_fields.optional "state" `String "Status name or id";
+          By_fields.optional "assignee" `String "A person's name or id, \"me\", or null";
+          By_fields.optional "priority" `Integer "0 none, 1 urgent, 2 high, 3 medium, 4 low";
+          By_fields.optional "project" `String "Project name or id";
+          By_fields.optional "cycle" `String "Cycle name, number or id";
+          By_fields.optional "labels" `Strings "Label names";
         ];
       run =
         (fun arguments ->
-          match Tool.text arguments "id" with
+          match By_fields.text arguments "id" with
           | Some _ ->
               let* issue = found "id" arguments in
               let* changed = saved arguments issue in
               issues := List.map (fun (other : World.Linear.issue) -> if other.id = changed.id then changed else other) !issues;
               Ok (issue_json changed)
           | None ->
-              let* title = Tool.given arguments "title" in
-              let* _ = Tool.given arguments "team" in
+              let* title = By_fields.given arguments "title" in
+              let* _ = By_fields.given arguments "team" in
               let* () = team_given arguments in
               let number (issue : World.Linear.issue) =
                 Option.value ~default:0 (Option.bind (List.nth_opt (String.split_on_char '-' issue.id) 1) int_of_string_opt)
@@ -352,7 +352,7 @@ let linear (world : World.Linear.t) =
       name = "list_comments";
       about = "The comments on an issue, oldest first.";
       access = Tool.Reads;
-      fields = [ Tool.required "issueId" `String "Issue identifier" ];
+      fields = [ By_fields.required "issueId" `String "Issue identifier" ];
       run =
         (fun arguments ->
           Result.map
@@ -363,11 +363,11 @@ let linear (world : World.Linear.t) =
       name = "save_comment";
       about = "Comment on an issue.";
       access = Tool.Changes;
-      fields = [ Tool.required "issueId" `String "Issue identifier"; Tool.required "body" `String "Markdown" ];
+      fields = [ By_fields.required "issueId" `String "Issue identifier"; By_fields.required "body" `String "Markdown" ];
       run =
         (fun arguments ->
           let* issue = found "issueId" arguments in
-          let* body = Tool.given arguments "body" in
+          let* body = By_fields.given arguments "body" in
           let comment = { World.Linear.author = world.me; created = now (); body } in
           let changed = { issue with comments = issue.comments @ [ comment ]; updated = now () } in
           issues := List.map (fun (other : World.Linear.issue) -> if other.id = changed.id then changed else other) !issues;
@@ -375,4 +375,4 @@ let linear (world : World.Linear.t) =
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list = [ ("linear", fun () -> linear world.linear) ]
+let servers (world : World.t) : (string * (unit -> By_fields.t list)) list = [ ("linear", fun () -> linear world.linear) ]

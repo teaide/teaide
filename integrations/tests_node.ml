@@ -1,3 +1,70 @@
+open Jsonkit.Primitives
+
+(** What a package.json says of the packages it needs. *)
+type package = {
+  dependencies : Derived.Keys.t option; [@option]
+  dev_dependencies : Derived.Keys.t option; [@key "devDependencies"] [@option]
+}
+[@@deriving of_json]
+
+(** A report of Jest, or of Vitest in Jest's form. *)
+module Jest_report = struct
+  type status = Passed [@name "passed"] | Failed [@name "failed"] | Other of Jsonkit.unknown_variant_case [@catch_all]
+  [@@deriving of_json] [@@compact_variants]
+
+  type location = { line : int option [@option] } [@@deriving of_json]
+
+  type assertion = {
+    ancestor_titles : string Derived.Sifted.t; [@key "ancestorTitles"] [@default Derived.Sifted.Sifted []]
+    title : string option; [@option]
+    location : location option; [@option]
+    failure_messages : string Derived.Sifted.t; [@key "failureMessages"] [@default Derived.Sifted.Sifted []]
+    status : status option; [@option]
+    duration : float option; [@option]
+  }
+  [@@deriving of_json]
+
+  (** One file's tests. *)
+  type file = {
+    name : string option; [@option]
+    assertion_results : assertion Derived.Sifted.t; [@key "assertionResults"] [@default Derived.Sifted.Sifted []]
+    message : string option; [@option]
+  }
+  [@@deriving of_json]
+
+  type t = { test_results : file Derived.Sifted.t [@key "testResults"] [@default Derived.Sifted.Sifted []] } [@@deriving of_json]
+end
+
+(** A report of Playwright's JSON reporter. *)
+module Playwright_report = struct
+  type status = Unexpected [@name "unexpected"] | Skipped [@name "skipped"] | Other of Jsonkit.unknown_variant_case [@catch_all]
+  [@@deriving of_json] [@@compact_variants]
+
+  type error = { message : string option [@option] } [@@deriving of_json]
+  type result = { error : error option; [@option] duration : int option [@option] } [@@deriving of_json]
+
+  (** One run of a spec, in one project. *)
+  type run = { status : status option; [@option] results : result Derived.Sifted.t [@default Derived.Sifted.Sifted []] } [@@deriving of_json]
+
+  type spec = {
+    file : string option; [@option]
+    tests : run Derived.Sifted.t; [@default Derived.Sifted.Sifted []]
+    title : string option; [@option]
+    line : int option; [@option]
+  }
+  [@@deriving of_json]
+
+  type suite = {
+    title : string option; [@option]
+    specs : spec Derived.Sifted.t; [@default Derived.Sifted.Sifted []]
+    suites : suite Derived.Sifted.t; [@default Derived.Sifted.Sifted []]
+  }
+  [@@deriving of_json]
+
+  type config = { root_dir : string option [@key "rootDir"] [@option] } [@@deriving of_json]
+  type t = { config : config option; [@option] suites : suite Derived.Sifted.t [@default Derived.Sifted.Sifted []] } [@@deriving of_json]
+end
+
 let scan text =
   let n = String.length text in
   let at i = if i < n then text.[i] else '\000' in
@@ -127,11 +194,11 @@ let discover (project : Tests_project.t) =
         | false -> None
         | true ->
             Option.bind (Tests_project.read project (Tests_case.joined dir "package.json")) (fun text ->
-                match Yojson.Safe.from_string text with
-                | exception Yojson.Json_error _ -> None
-                | json ->
-                    let names key = match Yojson.Safe.Util.member key json with `Assoc fields -> List.map fst fields | _ -> [] in
-                    let declared = names "dependencies" @ names "devDependencies" in
+                match Derived.parsed package_of_json text with
+                | Error (`Derived _) -> None
+                | Ok { dependencies; dev_dependencies } ->
+                    let names = Option.fold ~none:[] ~some:(fun (Derived.Keys.Keys names) -> names) in
+                    let declared = names dependencies @ names dev_dependencies in
                     let runners =
                       List.filter_map
                         (fun (package, runner) -> if List.mem package declared then Some runner else None)
@@ -253,7 +320,7 @@ let command (project : Tests_project.t) (suite : Tests_case.suite) (pick : Tests
   | (Jest | Playwright), Watching | (Dune_test _ | Dune_inline _ | Pytest | Gradle | Maven), _ -> Error `Watch_unsupported
 
 let read (project : Tests_project.t) (suite : Tests_case.suite) ~reports ~output =
-  let report = Option.bind (Tests_project.read project (Filename.concat reports "report.json")) (fun text -> match Yojson.Safe.from_string text with exception Yojson.Json_error _ -> None | json -> Some json) in
+  let report = Tests_project.read project (Filename.concat reports "report.json") in
   let counted pattern = List.length (List.filter (fun line -> Str.string_match (Str.regexp pattern) line 0) output) in
   let streamed =
     match suite.runner with
@@ -267,7 +334,6 @@ let read (project : Tests_project.t) (suite : Tests_case.suite) ~reports ~output
       (fun (case : Tests_case.case) -> if case.file = Some file && case.group = group && case.title = title then case.line else None)
       suite.cases
   in
-  let open Yojson.Safe.Util in
   let tapped =
     let rec blocks acc = function
       | [] -> acc
@@ -313,34 +379,32 @@ let read (project : Tests_project.t) (suite : Tests_case.suite) ~reports ~output
     in
     match suite.runner with Vitest -> blocks [] output | Jest | Playwright | Dune_test _ | Dune_inline _ | Pytest | Gradle | Maven -> []
   in
-  let jestlike json =
+  let jestlike ({ test_results = Sifted results } : Jest_report.t) =
     List.concat_map
-      (fun result ->
-        let file = Tests_project.of_absolute project (Option.value ~default:"" (to_string_option (member "name" result))) in
-        let assertions = Option.value ~default:[] (to_option to_list (member "assertionResults" result)) in
-        match (assertions, to_string_option (member "message" result)) with
+      (fun ({ name; assertion_results = Sifted assertions; message } : Jest_report.file) ->
+        let file = Tests_project.of_absolute project (Option.value ~default:"" name) in
+        match (assertions, message) with
         | [], Some message when String.trim message <> "" ->
             [ { Tests_case.case = { file = Some file; group = []; title = Filename.basename file; line = None }; verdict = Failed { message = Tests_text.message message; comparison = None }; ms = None } ]
         | _ ->
             List.map
-              (fun assertion ->
-                let group = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "ancestorTitles" assertion))) in
-                let title = Option.value ~default:"" (to_string_option (member "title" assertion)) in
+              (fun ({ ancestor_titles = Sifted group; title; location; failure_messages = Sifted messages; status; duration } : Jest_report.assertion) ->
+                let title = Option.value ~default:"" title in
                 let case =
                   {
                     Tests_case.file = Some file;
                     group;
                     title;
-                    line = Option.fold ~none:(located file group title) ~some:Option.some (to_int_option (member "line" (member "location" assertion)));
+                    line = Option.fold ~none:(located file group title) ~some:Option.some (Option.bind location (fun (location : Jest_report.location) -> location.line));
                   }
                 in
-                let raw = String.concat "\n" (List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "failureMessages" assertion)))) in
+                let raw = String.concat "\n" messages in
                 {
                   Tests_case.case;
                   verdict =
-                    (match to_string_option (member "status" assertion) with
-                    | Some "passed" -> Passed
-                    | Some "failed" ->
+                    (match status with
+                    | Some Passed -> Passed
+                    | Some Failed ->
                         Failed
                           {
                             message = Tests_text.message raw;
@@ -348,45 +412,49 @@ let read (project : Tests_project.t) (suite : Tests_case.suite) ~reports ~output
                               Option.fold ~none:(Tests_text.compared raw) ~some:Option.some
                                 (List.assoc_opt (String.concat " > " (Tests_project.relative ~dir:suite.dir file :: group @ [ title ])) tapped);
                           }
-                    | Some _ | None -> Skipped);
-                  ms = Option.map (fun ms -> int_of_float (Float.round ms)) (to_number_option (member "duration" assertion));
+                    | Some (Other _) | None -> Skipped);
+                  ms = Option.map (fun ms -> int_of_float (Float.round ms)) duration;
                 })
               assertions)
-      (Option.value ~default:[] (to_option to_list (member "testResults" json)))
+      results
   in
-  let playwright json =
-    let root = Option.value ~default:(Tests_project.absolute project suite.dir) (to_string_option (member "rootDir" (member "config" json))) in
-    let rec walk group depth suite_json =
-      let title = Option.value ~default:"" (to_string_option (member "title" suite_json)) in
-      let inner = if depth = 0 then group else group @ [ title ] in
+  let playwright ({ config; suites = Sifted suites } : Playwright_report.t) =
+    let root =
+      Option.value ~default:(Tests_project.absolute project suite.dir) (Option.bind config (fun (config : Playwright_report.config) -> config.root_dir))
+    in
+    let rec walk group depth ({ title; specs = Sifted specs; suites = Sifted inner_suites } : Playwright_report.suite) =
+      let inner = if depth = 0 then group else group @ [ Option.value ~default:"" title ] in
       List.map
-        (fun spec ->
-          let file = Tests_project.of_absolute project (Filename.concat root (Option.value ~default:"" (to_string_option (member "file" spec)))) in
-          let runs = Option.value ~default:[] (to_option to_list (member "tests" spec)) in
-          let statuses = List.filter_map (fun run -> to_string_option (member "status" run)) runs in
-          let results = List.concat_map (fun run -> Option.value ~default:[] (to_option to_list (member "results" run))) runs in
+        (fun ({ file; tests = Sifted runs; title; line } : Playwright_report.spec) ->
+          let file = Tests_project.of_absolute project (Filename.concat root (Option.value ~default:"" file)) in
+          let statuses = List.filter_map (fun (run : Playwright_report.run) -> run.status) runs in
+          let results = List.concat_map (fun ({ results = Sifted results; _ } : Playwright_report.run) -> results) runs in
           let errors =
-            List.filter_map
-              (fun result -> Option.bind (to_option (member "message") (member "error" result)) to_string_option)
-              results
+            List.filter_map (fun (result : Playwright_report.result) -> Option.bind result.error (fun (error : Playwright_report.error) -> error.message)) results
           in
           {
-            Tests_case.case = { file = Some file; group = inner; title = Option.value ~default:"" (to_string_option (member "title" spec)); line = to_int_option (member "line" spec) };
+            Tests_case.case = { file = Some file; group = inner; title = Option.value ~default:"" title; line };
             verdict =
-              (match (List.mem "unexpected" statuses, List.for_all (fun status -> status = "skipped") statuses) with
+              (match
+                 ( List.exists (function Playwright_report.Unexpected -> true | Skipped | Other _ -> false) statuses,
+                   List.for_all (function Playwright_report.Skipped -> true | Unexpected | Other _ -> false) statuses )
+               with
               | true, _ ->
                   let raw = Option.value ~default:"" (List.nth_opt errors 0) in
                   Failed { message = Tests_text.message raw; comparison = Tests_text.compared raw }
               | false, true -> Skipped
               | false, false -> Passed);
-            ms = Some (List.fold_left (fun total result -> total + Option.value ~default:0 (to_int_option (member "duration" result))) 0 results);
+            ms = Some (List.fold_left (fun total (result : Playwright_report.result) -> total + Option.value ~default:0 result.duration) 0 results);
           })
-        (Option.value ~default:[] (to_option to_list (member "specs" suite_json)))
-      @ List.concat_map (walk inner (depth + 1)) (Option.value ~default:[] (to_option to_list (member "suites" suite_json)))
+        specs
+      @ List.concat_map (walk inner (depth + 1)) inner_suites
     in
-    List.concat_map (walk [] 0) (Option.value ~default:[] (to_option to_list (member "suites" json)))
+    List.concat_map (walk [] 0) suites
   in
   ( Option.fold ~none:[]
-      ~some:(fun json -> match suite.runner with Playwright -> playwright json | Vitest | Jest | Dune_test _ | Dune_inline _ | Pytest | Gradle | Maven -> jestlike json)
+      ~some:(fun text ->
+        match suite.runner with
+        | Playwright -> Result.fold ~ok:playwright ~error:(fun (`Derived _) -> []) (Derived.parsed Playwright_report.of_json text)
+        | Vitest | Jest | Dune_test _ | Dune_inline _ | Pytest | Gradle | Maven -> Result.fold ~ok:jestlike ~error:(fun (`Derived _) -> []) (Derived.parsed Jest_report.of_json text))
       report,
     streamed )

@@ -1,6 +1,8 @@
-(copy_files# ../../integrations/{tool,answer,slack_mention,slack_web}.ml)
+(copy_files# ../../integrations/{tool,answer,by_fields,slack_mention,slack_web}.ml)
 
 (test
  (name pbt_slack)
  (modules :standard)
- (libraries pbt qcheck-core yojson str unix))
+ (libraries pbt qcheck-core derived jsonkit yojson str unix)
+ (preprocess
+  (pps jsonkit.ppx)))

@@ -6,7 +6,7 @@ let tools = Git.tools root
 
 let call name arguments =
   let tool = List.find (fun (tool : Tool.t) -> tool.name = name) tools in
-  Result.map_error (fun (failure : Tool.failure) -> failure.code) (tool.run (`Assoc arguments))
+  Result.map_error (fun (failure : Tool.failure) -> failure.code) (tool.run ((`Assoc arguments : Yojson.Basic.t) :> Yojson.Safe.t))
 
 let git arguments = Result.value ~default:"" (Git.run root arguments)
 let names = [ "a.ml"; "lib/b c.ml"; "é.txt" ]
@@ -47,9 +47,10 @@ let print { files; staging; untracked } =
   String.concat "; " (List.map (fun (path, (before, after)) -> Printf.sprintf "%s: %S -> %S" path before after) files)
   ^ Printf.sprintf " | staged %s | untracked %s" (String.concat "," (List.map string_of_int staging)) (Option.value ~default:"none" untracked)
 
-let member = Yojson.Safe.Util.member
-let text json = Yojson.Safe.Util.to_string json
-let list json = Yojson.Safe.Util.to_list json
+let member = Yojson.Basic.Util.member
+let text json = Yojson.Basic.Util.to_string json
+let list json = Yojson.Basic.Util.to_list json
+let shown = function `List [ `String "shown"; texts ] -> Some (text (member "before" texts), text (member "after" texts)) | _ -> None
 
 let changes () = match call "git_changes" [] with Ok json -> list (member "files" json) | Error code -> Test.fail_reportf "git_changes: %s" code
 let entry path = List.find_opt (fun file -> text (member "path" file) = path) (changes ())
@@ -81,14 +82,14 @@ let rebuilt before hunks =
   List.fold_right
     (fun hunk old ->
       let texts kinds = List.filter_map (fun line -> if List.mem (text (member "kind" line)) kinds then Some (text (member "text" line)) else None) (list (member "lines" hunk)) in
-      let count = Yojson.Safe.Util.to_int (member "oldLines" hunk) in
-      let start = Yojson.Safe.Util.to_int (member "oldStart" hunk) - if count = 0 then 0 else 1 in
+      let count = Yojson.Basic.Util.to_int (member "oldLines" hunk) in
+      let start = Yojson.Basic.Util.to_int (member "oldStart" hunk) - if count = 0 then 0 else 1 in
       List.filteri (fun at _ -> at < start) old @ texts [ "context"; "added" ] @ List.filteri (fun at _ -> at >= start + count) old)
     hunks (lines before)
 
 let sides_match file =
   let path = text (member "path" file) in
-  let ends side = match member "texts" side with `Assoc _ as texts when text (member "tag" texts) = "shown" -> Some (text (member "before" texts), text (member "after" texts)) | _ -> None in
+  let ends side = shown (member "texts" side) in
   let quiet arguments = match Git.run root arguments with Ok _ -> `Same | Error _ -> `Differs in
   let tracked = match Git.run root [ "ls-files"; "--error-unmatch"; "--"; path ] with Ok _ -> `Tracked | Error _ -> `Untracked in
   let staged_expected = match tracked with `Untracked -> `Same | `Tracked -> quiet [ "diff"; "--cached"; "--quiet"; "--"; path ] in
@@ -199,7 +200,7 @@ let () =
                  && List.for_all
                       (fun (path, texts) ->
                         let before, after = List.assoc path files in
-                        (text (member "before" texts), text (member "after" texts)) = (before, after) || Test.fail_reportf "%s is previewed wrong" path)
+                        shown texts = Some (before, after) || Test.fail_reportf "%s is previewed wrong" path)
                       previewed)
           && (ignore (call "git_merge" [ ("branch", `String "teaide/g7") ]);
               incoming () = [] || Test.fail_reportf "teaide/g7 is still incoming after the merge"));

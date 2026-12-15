@@ -160,6 +160,7 @@ module Called = struct
     type given = { command : string option; [@option] url : Derived.Foreign.t option; [@option] name : string option; [@option] port : int option [@option] } [@@deriving of_json]
     type row = { path : string option; [@option] name : string option; [@option] kind : string option; [@option] branch : string option [@option] } [@@deriving of_json]
     type found = { searched : string list option; [@option] projects : row list option; [@option] worktrees : row list option [@option] } [@@deriving of_json]
+    type listed = { folders : Derived.Foreign.t list [@default []] } [@@deriving of_json]
     type ran = { code : int option; [@option] output : string option [@option] } [@@deriving of_json]
     type cloned = { project : row option [@option] } [@@deriving of_json]
     type process = { name : string option; [@option] cwd : string option; [@option] state : string option [@option] } [@@deriving of_json]
@@ -1309,7 +1310,11 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                       })))
                             (call ())
                       | Listing place ->
-                          Lwt.map (performed (fun json -> acted (Action_listed { path = Projects.Scope.path place; folders = List.length (rows "folders" json) }))) (call ())
+                          Lwt.map
+                            (performed (fun json ->
+                                 let folders = Option.fold ~none:0 ~some:(fun (listed : Called.Said.listed) -> List.length listed.folders) (Called.said Called.Said.listed_of_json json) in
+                                 acted (Action_listed { path = Projects.Scope.path place; folders })))
+                            (call ())
                       | Run line -> (
                           let* running =
                             match Shell_reach.of_script line with Reads -> Lwt.return `Allowed | Changes _ -> allowed ("Run " ^ line ^ " on this computer?") "Run it"

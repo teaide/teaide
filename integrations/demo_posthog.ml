@@ -28,7 +28,7 @@ let tools (world : World.Posthog.t) =
   let insight arguments =
     let wanted = Yojson.Safe.Util.member "insightId" arguments in
     Option.to_result
-      ~none:(failure "unknown_insight" wanted "No such insight")
+      ~none:(failure "unknown_insight" (Yojson.Safe.to_basic wanted) "No such insight")
       (List.find_opt
          (fun (id, _, _, _, _) -> match wanted with `Int n -> n = id | `String s -> s = string_of_int id || s = Printf.sprintf "tx%06d" id | _ -> false)
          world.insights)
@@ -48,7 +48,7 @@ let tools (world : World.Posthog.t) =
       ]
   in
   let changed arguments change =
-    Result.bind (Tool.given_number arguments "id") (fun id ->
+    Result.bind (By_fields.given_number arguments "id") (fun id ->
         Result.bind
           (Option.to_result ~none:(Tool.unknown "feature_flag" (`Int id)) (List.find_opt (fun ((flag : World.Posthog.flag), _) -> flag.id = id) !flags))
           (fun (flag, version) ->
@@ -62,10 +62,10 @@ let tools (world : World.Posthog.t) =
                     flag_json entry)
                   (change flag)))
   in
-  let identified = [ Tool.required "id" `Integer "The flag's numeric ID"; Tool.optional "version" `Integer "The version of the flag as it was read" ] in
+  let identified = [ By_fields.required "id" `Integer "The flag's numeric ID"; By_fields.optional "version" `Integer "The version of the flag as it was read" ] in
   [
     {
-      Tool.name = "projects-get";
+      By_fields.name = "projects-get";
       about = "Fetches projects that the user has access to in the current organization.";
       access = Tool.Reads;
       fields = [];
@@ -75,10 +75,10 @@ let tools (world : World.Posthog.t) =
       name = "insights-list";
       about = "List saved insights in the project: metadata only, not the query results.";
       access = Tool.Reads;
-      fields = [ Tool.optional "search" `String "Part of the name or description"; Tool.optional "limit" `Integer "How many to return" ];
+      fields = [ By_fields.optional "search" `String "Part of the name or description"; By_fields.optional "limit" `Integer "How many to return" ];
       run =
         (fun arguments ->
-          let search = Option.value ~default:"" (Tool.text arguments "search") in
+          let search = Option.value ~default:"" (By_fields.text arguments "search") in
           let kept = List.filter (fun (_, name, description, _, _) -> contains (name ^ " " ^ description) search) world.insights in
           Ok
             (`Assoc
@@ -86,14 +86,14 @@ let tools (world : World.Posthog.t) =
                  ("count", `Int (List.length kept));
                  ("next", `Null);
                  ("previous", `Null);
-                 ("results", `List (List.filteri (fun i _ -> i < Tool.number arguments "limit" ~default:100) (List.map summary kept)));
+                 ("results", `List (List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:100) (List.map summary kept)));
                ]));
     };
     {
       name = "insight-get";
       about = "A saved insight by its numeric id or short_id: metadata and query definition, not the results.";
       access = Tool.Reads;
-      fields = [ Tool.required "insightId" `String "The insight's numeric id or 8-character short_id" ];
+      fields = [ By_fields.required "insightId" `String "The insight's numeric id or 8-character short_id" ];
       run = (fun arguments -> Result.map summary (insight arguments));
     };
     {
@@ -102,8 +102,8 @@ let tools (world : World.Posthog.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "insightId" `String "The insight to run: its numeric id or short_id";
-          Tool.optional "output_format" (`Choice [ "optimized"; "json" ]) "optimized or json";
+          By_fields.required "insightId" `String "The insight to run: its numeric id or short_id";
+          By_fields.optional "output_format" (`Choice [ "optimized"; "json" ]) "optimized or json";
         ];
       run =
         (fun arguments ->
@@ -146,10 +146,10 @@ let tools (world : World.Posthog.t) =
       name = "feature-flag-get-all";
       about = "Feature flags in the current project, with a search by key or name.";
       access = Tool.Reads;
-      fields = [ Tool.optional "search" `String "Part of the key or name"; Tool.optional "limit" `Integer "How many to return" ];
+      fields = [ By_fields.optional "search" `String "Part of the key or name"; By_fields.optional "limit" `Integer "How many to return" ];
       run =
         (fun arguments ->
-          let search = Option.value ~default:"" (Tool.text arguments "search") in
+          let search = Option.value ~default:"" (By_fields.text arguments "search") in
           let kept = List.filter (fun ((flag : World.Posthog.flag), _) -> contains (flag.key ^ " " ^ flag.name) search) !flags in
           Ok (`Assoc [ ("count", `Int (List.length kept)); ("next", `Null); ("previous", `Null); ("results", `List (List.map flag_json kept)) ]));
     };
@@ -173,10 +173,10 @@ let tools (world : World.Posthog.t) =
       access = Tool.Changes;
       fields =
         identified
-        @ [ Tool.required "condition_index" `Integer "Which release condition, from 0"; Tool.required "rollout_percentage" `Integer "0 to 100" ];
+        @ [ By_fields.required "condition_index" `Integer "Which release condition, from 0"; By_fields.required "rollout_percentage" `Integer "0 to 100" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given_number arguments "rollout_percentage") (fun percent ->
+          Result.bind (By_fields.given_number arguments "rollout_percentage") (fun percent ->
               if percent < 0 || percent > 100 then Error (failure "out_of_range" (`Int percent) "rollout_percentage must be between 0 and 100")
               else changed arguments (fun flag -> Ok { flag with rollout = percent })));
     };

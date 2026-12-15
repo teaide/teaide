@@ -39,7 +39,7 @@ let escapes =
          Out_channel.with_open_bin (Filename.concat root "src/a.ml") (fun channel -> output_string channel "a\n"));
       let read_secret =
         match answer with
-        | Some (Ok json) -> String.length (Yojson.Safe.to_string json) > 0 && (let text = Yojson.Safe.to_string json in List.exists (fun secret -> let n = String.length secret in let rec at i = i + n <= String.length text && (String.sub text i n = secret || at (i + 1)) in at 0) [ "FAKE"; "outside\\n"; "[core]" ])
+        | Some (Ok json) -> String.length (Yojson.Basic.to_string json) > 0 && (let text = Yojson.Basic.to_string json in List.exists (fun secret -> let n = String.length secret in let rec at i = i + n <= String.length text && (String.sub text i n = secret || at (i + 1)) in at 0) [ "FAKE"; "outside\\n"; "[core]" ])
         | Some (Error _) | None -> false
       in
       let after = Sys.readdir outside |> Array.to_list |> List.sort compare in

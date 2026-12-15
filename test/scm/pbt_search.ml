@@ -1,14 +1,15 @@
 open QCheck2
 
-let query ?(regex = false) ?(case = `Sensitive) ?(bounds = Files_search.Anywhere) pattern replacement =
-  `Assoc
-    [
-      ("pattern", `String pattern);
-      ("regex", `Bool regex);
-      ("ignoreCase", `Bool (case = `Caseless));
-      ("wholeWord", `Bool (bounds = Files_search.Whole_word));
-      ("replacement", `String replacement);
-    ]
+let query ?(regex = `Literal) ?(case = `Sensitive) ?(bounds = Files_search.Anywhere) pattern replacement : Files_search.asked =
+  {
+    pattern;
+    replacement;
+    regex = Some (match regex with `Regex -> Derived.Flag.On | `Literal -> Off);
+    ignore_case = Some (match case with `Caseless -> Derived.Flag.On | `Sensitive -> Off);
+    whole_word = Some (match bounds with Files_search.Whole_word -> Derived.Flag.On | Anywhere -> Off);
+    include_ = None;
+    exclude = None;
+  }
 
 let text =
   Gen.(
@@ -43,9 +44,9 @@ let project texts =
     texts;
   root
 
-let call tools name arguments =
+let call tools name (arguments : Yojson.Basic.t) =
   let tool = List.find (fun (tool : Tool.t) -> tool.name = name) tools in
-  match tool.run arguments with Ok json -> json | Error failure -> `Assoc [ ("error", `String failure.code) ]
+  match tool.run (arguments :> Yojson.Safe.t) with Ok json -> json | Error failure -> `Assoc [ ("error", `String failure.code) ]
 
 let () =
   let count = Pbt.count 1000 in
@@ -53,7 +54,7 @@ let () =
     [
       Test.make ~name:"a regex finds in a whole file what it finds line by line" ~count ~print:print_case (Gen.pair regex text)
         (fun (pattern, text) ->
-          let arguments = query ~regex:true pattern "" in
+          let arguments = query ~regex:`Regex pattern "" in
           shown (hits arguments text) = shown (per_line arguments text)
           || Test.fail_reportf "found %s, line by line %s" (shown (hits arguments text)) (shown (per_line arguments text)));
       Test.make ~name:"replacing every match replaces as many as were found, and leaves nothing to find outside whole words" ~count
@@ -95,13 +96,13 @@ let () =
           let root = project texts in
           Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root))) @@ fun () ->
           let tools = Files.tools root in
-          let open Yojson.Safe.Util in
+          let open Yojson.Basic.Util in
           let rec pages cursor =
             let page = call tools "grep" (`Assoc [ ("pattern", `String pattern); ("limit", `Int limit); ("cursor", `Int cursor) ]) in
             to_list (member "files" page) @ match member "next" page with `Int next when next > cursor -> pages next | `Int _ -> [ `String "stuck" ] | _ -> []
           in
           let whole = to_list (member "files" (call tools "grep" (`Assoc [ ("pattern", `String pattern) ]))) in
-          Yojson.Safe.equal (`List (pages 0)) (`List whole));
+          Yojson.Basic.equal (`List (pages 0)) (`List whole));
       Test.make ~name:"apply_replace changes what find_replace showed, and refuses a file changed since" ~count:(count / 40)
         ~print:(fun ((pattern, texts), _) -> Printf.sprintf "%S in [%s]" pattern (String.concat "; " (List.map (Printf.sprintf "%S") texts)))
         Gen.(pair (pair literal (list_size (int_range 1 4) text)) bool)
@@ -109,7 +110,7 @@ let () =
           let root = project texts in
           Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root))) @@ fun () ->
           let tools = Files.tools root in
-          let open Yojson.Safe.Util in
+          let open Yojson.Basic.Util in
           let preview = call tools "find_replace" (`Assoc [ ("pattern", `String pattern); ("replacement", `String "x") ]) in
           let only =
             List.map (fun file -> `Assoc [ ("path", member "path" file); ("version", member "version" file) ]) (to_list (member "files" preview))
@@ -121,6 +122,6 @@ let () =
           match (stale, touched, member "error" applied) with
           | true, _ :: _, `String "version_conflict" ->
               List.for_all (fun (path, text) -> In_channel.with_open_bin (Filename.concat root path) In_channel.input_all = text ^ "!") before
-          | true, [], _ | false, _, `Null -> member "count" applied = member "count" preview || Test.fail_reportf "%s" (Yojson.Safe.to_string applied)
-          | _ -> Test.fail_reportf "%s" (Yojson.Safe.to_string applied));
+          | true, [], _ | false, _, `Null -> member "count" applied = member "count" preview || Test.fail_reportf "%s" (Yojson.Basic.to_string applied)
+          | _ -> Test.fail_reportf "%s" (Yojson.Basic.to_string applied));
     ]

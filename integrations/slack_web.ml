@@ -65,8 +65,8 @@ let tools (call : call) =
   let mentions ~within query =
     match Str.search_forward (Str.regexp_string_case_fold query) within 0 with _ -> true | exception Not_found -> false
   in
-  let passed arguments keys = List.filter_map (fun key -> Option.map (fun value -> (key, value)) (Tool.text arguments key)) keys in
-  let limited arguments ~default items = List.filteri (fun i _ -> i < Tool.number arguments "limit" ~default) items in
+  let passed arguments keys = List.filter_map (fun key -> Option.map (fun value -> (key, value)) (By_fields.text arguments key)) keys in
+  let limited arguments ~default items = List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default) items in
   let directory = lazy (Result.map (listed "members") (call "users.list" [ ("limit", "1000") ])) in
   let real user = match field "real_name" user with "" -> field "name" user | name -> name in
   let person id = Result.fold ~error:(fun _ -> None) ~ok:(fun users -> Option.map real (List.find_opt (fun user -> field "id" user = id) users)) (Lazy.force directory) in
@@ -139,7 +139,7 @@ let tools (call : call) =
       ]
   in
   let channel arguments =
-    Result.bind (Tool.given arguments "channel_id") (fun id ->
+    Result.bind (By_fields.given arguments "channel_id") (fun id ->
         Result.map
           (fun reply ->
             let found = at "channel" reply in
@@ -147,8 +147,8 @@ let tools (call : call) =
             found)
           (call "conversations.info" [ ("channel", id) ]))
   in
-  let outgoing arguments k = Result.bind (Tool.given arguments "channel_id") (fun id -> Result.bind (Tool.given arguments "message") (fun text -> k id text)) in
-  let broadcast arguments = Tool.flag arguments "reply_broadcast" ~set:[ ("reply_broadcast", "true") ] ~unset:[] in
+  let outgoing arguments k = Result.bind (By_fields.given arguments "channel_id") (fun id -> Result.bind (By_fields.given arguments "message") (fun text -> k id text)) in
+  let broadcast arguments = By_fields.flag arguments "reply_broadcast" ~set:[ ("reply_broadcast", "true") ] ~unset:[] in
   let search _ =
     Error
       {
@@ -159,32 +159,32 @@ let tools (call : call) =
   in
   let search_fields =
     [
-      Tool.required "query" `String "Search text; understands in:#channel and from:@user";
-      Tool.optional "limit" `Integer "How many results";
-      Tool.optional "cursor" `String "Pagination cursor";
-      Tool.optional "sort" (`Choice [ "score"; "timestamp" ]) "Order of the results";
-      Tool.optional "sort_dir" (`Choice [ "asc"; "desc" ]) "Direction";
-      Tool.optional "content_types" `String "messages, files";
-      Tool.optional "include_context" `Boolean "Surrounding messages";
-      Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+      By_fields.required "query" `String "Search text; understands in:#channel and from:@user";
+      By_fields.optional "limit" `Integer "How many results";
+      By_fields.optional "cursor" `String "Pagination cursor";
+      By_fields.optional "sort" (`Choice [ "score"; "timestamp" ]) "Order of the results";
+      By_fields.optional "sort_dir" (`Choice [ "asc"; "desc" ]) "Direction";
+      By_fields.optional "content_types" `String "messages, files";
+      By_fields.optional "include_context" `Boolean "Surrounding messages";
+      By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
     ]
   in
   [
     {
-      Tool.name = "slack_search_channels";
+      By_fields.name = "slack_search_channels";
       about = "Channels whose name, topic or purpose matches the query.";
       access = Tool.Reads;
       fields =
         [
-          Tool.required "query" `String "Part of a channel name or description";
-          Tool.optional "limit" `Integer "How many channels";
-          Tool.optional "cursor" `String "Pagination cursor";
-          Tool.optional "include_archived" `Boolean "Archived channels too";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.required "query" `String "Part of a channel name or description";
+          By_fields.optional "limit" `Integer "How many channels";
+          By_fields.optional "cursor" `String "Pagination cursor";
+          By_fields.optional "include_archived" `Boolean "Archived channels too";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "query") (fun query ->
+          Result.bind (By_fields.given arguments "query") (fun query ->
               Result.map
                 (fun reply ->
                   `Assoc
@@ -202,7 +202,7 @@ let tools (call : call) =
                    [
                      ("types", "public_channel,private_channel");
                      ("limit", "1000");
-                     ("exclude_archived", Tool.flag arguments "include_archived" ~set:"false" ~unset:"true");
+                     ("exclude_archived", By_fields.flag arguments "include_archived" ~set:"false" ~unset:"true");
                    ])));
     };
     {
@@ -211,12 +211,12 @@ let tools (call : call) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id (C…, G…, D…)";
-          Tool.optional "limit" `Integer "How many messages";
-          Tool.optional "cursor" `String "Pagination cursor";
-          Tool.optional "latest" `String "Upper timestamp bound";
-          Tool.optional "oldest" `String "Lower timestamp bound";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.required "channel_id" `String "Channel id (C…, G…, D…)";
+          By_fields.optional "limit" `Integer "How many messages";
+          By_fields.optional "cursor" `String "Pagination cursor";
+          By_fields.optional "latest" `String "Upper timestamp bound";
+          By_fields.optional "oldest" `String "Lower timestamp bound";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
@@ -230,7 +230,7 @@ let tools (call : call) =
                       ("has_more", `Bool (at "has_more" reply = `Bool true));
                     ])
                 (call "conversations.history"
-                   ([ ("channel", field "id" room); ("limit", string_of_int (Tool.number arguments "limit" ~default:50)) ]
+                   ([ ("channel", field "id" room); ("limit", string_of_int (By_fields.number arguments "limit" ~default:50)) ]
                    @ passed arguments [ "cursor"; "latest"; "oldest" ]))));
     };
     {
@@ -239,19 +239,19 @@ let tools (call : call) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "channel_id" `String "Channel of the thread";
-          Tool.required "message_ts" `String "Timestamp of the parent message";
-          Tool.optional "limit" `Integer "How many replies";
-          Tool.optional "cursor" `String "Pagination cursor";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.required "channel_id" `String "Channel of the thread";
+          By_fields.required "message_ts" `String "Timestamp of the parent message";
+          By_fields.optional "limit" `Integer "How many replies";
+          By_fields.optional "cursor" `String "Pagination cursor";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
           Result.bind (channel arguments) (fun room ->
-              Result.bind (Tool.given arguments "message_ts") (fun ts ->
+              Result.bind (By_fields.given arguments "message_ts") (fun ts ->
                   Result.bind
                     (call "conversations.replies"
-                       ([ ("channel", field "id" room); ("ts", ts); ("limit", string_of_int (Tool.number arguments "limit" ~default:100)) ] @ passed arguments [ "cursor" ]))
+                       ([ ("channel", field "id" room); ("ts", ts); ("limit", string_of_int (By_fields.number arguments "limit" ~default:100)) ] @ passed arguments [ "cursor" ]))
                     (fun reply ->
                       match listed "messages" reply with
                       | parent :: replies -> Ok (`Assoc [ ("channel", summary room); ("messages", `List (message parent :: List.map (threaded ts) replies)) ])
@@ -277,14 +277,14 @@ let tools (call : call) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "query" `String "Name, email or title";
-          Tool.optional "limit" `Integer "How many users";
-          Tool.optional "cursor" `String "Pagination cursor";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.required "query" `String "Name, email or title";
+          By_fields.optional "limit" `Integer "How many users";
+          By_fields.optional "cursor" `String "Pagination cursor";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "query") (fun query ->
+          Result.bind (By_fields.given arguments "query") (fun query ->
               Result.map
                 (fun users ->
                   `Assoc
@@ -308,14 +308,14 @@ let tools (call : call) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "user_id" `String "User id, e.g. U01";
-          Tool.optional "include_locale" `Boolean "Locale fields";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.optional "user_id" `String "User id, e.g. U01";
+          By_fields.optional "include_locale" `Boolean "Locale fields";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
           Result.bind
-            (Option.fold ~none:(Result.map (field "user_id") (call "auth.test" [])) ~some:Result.ok (Tool.text arguments "user_id"))
+            (Option.fold ~none:(Result.map (field "user_id") (call "auth.test" [])) ~some:Result.ok (By_fields.text arguments "user_id"))
             (fun id -> Result.map (fun reply -> `Assoc [ ("user", profile (at "user" reply)) ]) (call "users.info" [ ("user", id) ])));
     };
     {
@@ -324,11 +324,11 @@ let tools (call : call) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id";
-          Tool.required "message" `String "Message text, Slack markdown";
-          Tool.optional "thread_ts" `String "Parent message timestamp, to reply in its thread";
-          Tool.optional "reply_broadcast" `Boolean "Also send the thread reply to the channel";
-          Tool.optional "draft_id" `String "A draft this message sends and removes";
+          By_fields.required "channel_id" `String "Channel id";
+          By_fields.required "message" `String "Message text, Slack markdown";
+          By_fields.optional "thread_ts" `String "Parent message timestamp, to reply in its thread";
+          By_fields.optional "reply_broadcast" `Boolean "Also send the thread reply to the channel";
+          By_fields.optional "draft_id" `String "A draft this message sends and removes";
         ];
       run =
         (fun arguments ->
@@ -340,7 +340,7 @@ let tools (call : call) =
                       ("ok", `Bool true);
                       ("channel", `String (field "channel" reply));
                       ("ts", `String (field "ts" reply));
-                      ("message", Option.fold ~none:(message (at "message" reply)) ~some:(fun parent -> threaded parent (at "message" reply)) (Tool.text arguments "thread_ts"));
+                      ("message", Option.fold ~none:(message (at "message" reply)) ~some:(fun parent -> threaded parent (at "message" reply)) (By_fields.text arguments "thread_ts"));
                     ])
                 (call "chat.postMessage" ([ ("channel", id); ("text", text) ] @ passed arguments [ "thread_ts" ] @ broadcast arguments))));
     };
@@ -350,9 +350,9 @@ let tools (call : call) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id";
-          Tool.required "message" `String "Draft text";
-          Tool.optional "thread_ts" `String "Parent message timestamp";
+          By_fields.required "channel_id" `String "Channel id";
+          By_fields.required "message" `String "Draft text";
+          By_fields.optional "thread_ts" `String "Parent message timestamp";
         ];
       run =
         (fun _ ->
@@ -364,17 +364,17 @@ let tools (call : call) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id";
-          Tool.required "message" `String "Message text";
-          Tool.required "post_at" `Integer "Unix time in the future";
-          Tool.optional "thread_ts" `String "Parent message timestamp";
-          Tool.optional "reply_broadcast" `Boolean "Also send the thread reply to the channel";
-          Tool.optional "draft_id" `String "A draft to remove once scheduled";
+          By_fields.required "channel_id" `String "Channel id";
+          By_fields.required "message" `String "Message text";
+          By_fields.required "post_at" `Integer "Unix time in the future";
+          By_fields.optional "thread_ts" `String "Parent message timestamp";
+          By_fields.optional "reply_broadcast" `Boolean "Also send the thread reply to the channel";
+          By_fields.optional "draft_id" `String "A draft to remove once scheduled";
         ];
       run =
         (fun arguments ->
           outgoing arguments (fun id text ->
-              Result.bind (Tool.given_number arguments "post_at") (fun at_time ->
+              Result.bind (By_fields.given_number arguments "post_at") (fun at_time ->
                   Result.map
                     (fun reply ->
                       `Assoc
@@ -393,15 +393,15 @@ let tools (call : call) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id";
-          Tool.required "message_ts" `String "Timestamp of the message";
-          Tool.required "emoji" `String "Emoji name without colons, e.g. eyes";
+          By_fields.required "channel_id" `String "Channel id";
+          By_fields.required "message_ts" `String "Timestamp of the message";
+          By_fields.required "emoji" `String "Emoji name without colons, e.g. eyes";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "channel_id") (fun id ->
-              Result.bind (Tool.given arguments "message_ts") (fun ts ->
-                  Result.bind (Tool.given arguments "emoji") (fun emoji ->
+          Result.bind (By_fields.given arguments "channel_id") (fun id ->
+              Result.bind (By_fields.given arguments "message_ts") (fun ts ->
+                  Result.bind (By_fields.given arguments "emoji") (fun emoji ->
                       Result.map (fun _ -> `Assoc [ ("ok", `Bool true) ]) (call "reactions.add" [ ("channel", id); ("timestamp", ts); ("name", emoji) ])))));
     };
     {

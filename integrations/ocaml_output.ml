@@ -1,31 +1,45 @@
+open Jsonkit.Primitives
+
 (** How bad a compiler message is. *)
-type severity = Error | Warning | Alert
+type severity = Error [@name "error"] | Warning [@name "warning"] | Alert [@name "alert"] [@@deriving to_json] [@@compact_variants]
 
 (** One message the OCaml compiler or dune printed about a place in a file; lines from 1, columns from 1 (in bytes as printed, in characters after [in_characters]). *)
 type problem = {
   path : string;
   line : int;
   column : int;
-  end_line : int;
-  end_column : int;
+  end_line : int; [@key "endLine"]
+  end_column : int; [@key "endColumn"]
   severity : severity;
   code : string option;  (** The warning number or the alert's name. *)
   message : string;
 }
+[@@deriving to_json]
 
 (** Whether an opam package is one the project names, only for its tests, or one those pull in. *)
-type scope = Direct | Test | Transitive
+type scope = Direct [@name "direct"] | Test [@name "test"] | Transitive [@name "transitive"] [@@deriving to_json] [@@compact_variants]
 
 (** How freely a licence lets the code be linked into closed-source work, ordered from the freest to the most binding. *)
 type family =
-  | Permissive  (** MIT, ISC, BSD, Apache, zlib, public domain. *)
-  | Linking_exception  (** LGPL or GPL with a linking exception, as most OCaml libraries use. *)
-  | Weak_copyleft  (** LGPL without the exception, MPL, EPL: changes to the library stay open. *)
-  | Unknown  (** No licence, or one this list does not know. *)
-  | Strong_copyleft  (** GPL, AGPL: the whole work that links it is covered. *)
+  | Permissive [@name "permissive"]  (** MIT, ISC, BSD, Apache, zlib, public domain. *)
+  | Linking_exception [@name "linking exception"]  (** LGPL or GPL with a linking exception, as most OCaml libraries use. *)
+  | Weak_copyleft [@name "weak copyleft"]  (** LGPL without the exception, MPL, EPL: changes to the library stay open. *)
+  | Unknown [@name "unknown"]  (** No licence, or one this list does not know. *)
+  | Strong_copyleft [@name "strong copyleft"]  (** GPL, AGPL: the whole work that links it is covered. *)
+[@@deriving to_json] [@@compact_variants]
 
 (** Where a module of a dune unit is written: its implementation, its interface, or both. *)
-type source = { name : string; impl : string option; intf : string option }
+type source = { name : string; [@key "module"] impl : string option; intf : string option } [@@deriving to_json]
+
+(** Whether a unit is a library or executables. *)
+type kind = Library [@name "library"] | Executable [@name "executable"] [@@deriving to_json] [@@compact_variants]
+
+(** Whether a unit is the project's own or an installed library. *)
+type origin = Project [@name "project"] | Installed [@name "installed"] [@@deriving to_json] [@@compact_variants]
+
+(** A library or executables of the project, as dune describes them. *)
+type described = { name : string; kind : kind; origin : origin; dir : string; requires : string list; modules : string list; sources : source list }
+[@@deriving to_json]
 
 let problems output =
   let header = Str.regexp {|^File "\([^"]+\)", lines? \([0-9]+\)\(-\([0-9]+\)\)?, characters \([0-9]+\)-\([0-9]+\):|} in
@@ -92,19 +106,6 @@ let in_characters text problem =
   in
   { problem with column = counted problem.line problem.column; end_column = counted problem.end_line problem.end_column }
 
-let json_of_problem problem =
-  `Assoc
-    [
-      ("path", `String problem.path);
-      ("line", `Int problem.line);
-      ("column", `Int problem.column);
-      ("endLine", `Int problem.end_line);
-      ("endColumn", `Int problem.end_column);
-      ("severity", `String (match problem.severity with Error -> "error" | Warning -> "warning" | Alert -> "alert"));
-      ("code", Option.fold ~none:`Null ~some:(fun code -> `String code) problem.code);
-      ("message", `String problem.message);
-    ]
-
 let promoted output =
   let flat = Str.global_replace (Str.regexp "[ \t\r\n]+") " " output in
   let pattern = Str.regexp {|Promoting \([^ ]+\) to \([^ ]+\)\.\( \|$\)|} in
@@ -135,14 +136,6 @@ let units text =
         | Atom _ -> [])
       (field "modules" record)
   in
-  let listed record =
-    let modules = modules record in
-    let path = Option.fold ~none:`Null ~some:(fun path -> `String path) in
-    [
-      ("modules", `List (List.map (fun (source : source) -> `String source.name) modules));
-      ("sources", `List (List.map (fun (source : source) -> `Assoc [ ("module", `String source.name); ("impl", path source.impl); ("intf", path source.intf) ]) modules));
-    ]
-  in
   let stanzas = match parse text with [ List items ] -> items | _ -> [] in
   let libraries =
     List.filter_map
@@ -160,15 +153,16 @@ let units text =
       | List [ Atom "library"; record ] ->
           Option.map
             (fun name ->
-              `Assoc
-                ([
-                  ("name", `String name);
-                  ("kind", `String "library");
-                  ("origin", `String (match field "local" record with Some (Atom "true") -> "project" | _ -> "installed"));
-                  ("dir", `String (Option.fold ~none:"" ~some:(fun dir -> relative (String.concat "" (atoms dir))) (field "source_dir" record)));
-                  ("requires", `List (List.map (fun name -> `String name) (names record)));
-                ]
-                @ listed record))
+              let sources = modules record in
+              {
+                name;
+                kind = Library;
+                origin = (match field "local" record with Some (Atom "true") -> Project | _ -> Installed);
+                dir = Option.fold ~none:"" ~some:(fun dir -> relative (String.concat "" (atoms dir))) (field "source_dir" record);
+                requires = names record;
+                modules = List.map (fun (source : source) -> source.name) sources;
+                sources;
+              })
             (Option.bind (field "name" record) (function Atom name -> Some name | List _ -> None))
       | List [ Atom "executables"; record ] ->
           let named = Option.fold ~none:[] ~some:atoms (field "names" record) in
@@ -180,15 +174,16 @@ let units text =
           in
           Option.map
             (fun _ ->
-              `Assoc
-                ([
-                  ("name", `String (String.concat ", " named));
-                  ("kind", `String "executable");
-                  ("origin", `String "project");
-                  ("dir", `String dir);
-                  ("requires", `List (List.map (fun name -> `String name) (names record)));
-                ]
-                @ listed record))
+              let sources = modules record in
+              {
+                name = String.concat ", " named;
+                kind = Executable;
+                origin = Project;
+                dir;
+                requires = names record;
+                modules = List.map (fun (source : source) -> source.name) sources;
+                sources;
+              })
             (List.nth_opt named 0)
       | _ -> None)
     stanzas
@@ -283,13 +278,6 @@ let family license =
   | false, true, false -> Strong_copyleft
   | false, false, _ ->
       if List.exists says [ "mpl"; "epl"; "cddl"; "eupl" ] then Weak_copyleft else if List.exists says freely then Permissive else Unknown
-
-let family_name = function
-  | Permissive -> "permissive"
-  | Linking_exception -> "linking exception"
-  | Weak_copyleft -> "weak copyleft"
-  | Unknown -> "unknown"
-  | Strong_copyleft -> "strong copyleft"
 
 let strictest licenses = match List.map family licenses with [] -> Unknown | first :: rest -> List.fold_left max first rest
 

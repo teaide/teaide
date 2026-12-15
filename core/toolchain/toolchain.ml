@@ -256,11 +256,23 @@ let holds t path =
         (fun folder -> Option.bind (real folder) (fun folder -> if String.starts_with ~prefix:(folder ^ "/") found then Some found else None))
         (Option.to_list t.prefix @ Option.to_list npx))
 
-let json_of_source = function
-  | Configured switch -> `Assoc [ ("kind", `String "configured"); ("switch", `String switch) ]
-  | Prefixed { program; arguments } -> `Assoc [ ("kind", `String "prefixed"); ("command", `List (List.map (fun text -> `String text) (program :: arguments))) ]
-  | Local folder -> `Assoc [ ("kind", `String "local"); ("switch", `String folder) ]
-  | Inherited -> `Assoc [ ("kind", `String "inherited") ]
+(** A source as a program reads it. *)
+module Said = struct
+  open Jsonkit.Primitives
+
+  type kind = Configured [@name "configured"] | Prefixed [@name "prefixed"] | Local [@name "local"] | Inherited [@name "inherited"]
+  [@@deriving to_json] [@@compact_variants]
+
+  type t = { kind : kind; switch : string option; [@option] [@drop_default] command : string list option [@option] [@drop_default] } [@@deriving to_json]
+end
+
+let source_to_json source =
+  Said.to_json
+    (match source with
+    | Configured switch -> { kind = Configured; switch = Some switch; command = None }
+    | Prefixed { program; arguments } -> { kind = Prefixed; switch = None; command = Some (program :: arguments) }
+    | Local folder -> { kind = Local; switch = Some folder; command = None }
+    | Inherited -> { kind = Inherited; switch = None; command = None })
 
 let json_of_error = function
   | Unreadable_config { path; report } -> `Assoc [ ("code", `String "toolchain_unreadable"); ("path", `String path); ("report", `String report) ]

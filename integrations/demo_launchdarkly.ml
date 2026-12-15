@@ -6,17 +6,17 @@ let tools (world : World.Launchdarkly.t) =
   in
   let failure code id text = { Tool.code; id = `String id; text } in
   let project arguments =
-    Result.bind (Tool.given arguments "projectKey") (fun key -> if key = world.project then Ok () else Error (Tool.unknown "project" (`String key)))
+    Result.bind (By_fields.given arguments "projectKey") (fun key -> if key = world.project then Ok () else Error (Tool.unknown "project" (`String key)))
   in
   let environment arguments =
-    Result.bind (Tool.given arguments "env") (fun wanted ->
+    Result.bind (By_fields.given arguments "env") (fun wanted ->
         Option.to_result ~none:(Tool.unknown "environment" (`String wanted))
           (List.find_map
              (fun (key, name) -> if key = wanted || String.lowercase_ascii name = String.lowercase_ascii wanted then Some key else None)
              world.environments))
   in
   let found arguments =
-    Result.bind (Tool.given arguments "flagKey") (fun key ->
+    Result.bind (By_fields.given arguments "flagKey") (fun key ->
         Option.to_result ~none:(Tool.unknown "flag" (`String key)) (List.find_opt (fun (flag : World.Launchdarkly.flag) -> flag.key = key) !flags))
   in
   let serving (flag : World.Launchdarkly.flag) env = Option.to_result ~none:(Tool.unknown "environment" (`String env)) (List.assoc_opt env flag.environments) in
@@ -110,17 +110,17 @@ let tools (world : World.Launchdarkly.t) =
                       (change served)))))
   in
   let scope =
-    [ Tool.required "projectKey" `String "The project key"; Tool.required "flagKey" `String "The flag key"; Tool.required "env" `String "The environment key, e.g. production" ]
+    [ By_fields.required "projectKey" `String "The project key"; By_fields.required "flagKey" `String "The flag key"; By_fields.required "env" `String "The environment key, e.g. production" ]
   in
   [
     {
-      Tool.name = "get-projects";
+      By_fields.name = "get-projects";
       about = "Without projectKey: list projects. With projectKey: one project and its environments.";
       access = Tool.Reads;
-      fields = [ Tool.optional "projectKey" `String "The project key"; Tool.optional "query" `String "Searches name or key" ];
+      fields = [ By_fields.optional "projectKey" `String "The project key"; By_fields.optional "query" `String "Searches name or key" ];
       run =
         (fun arguments ->
-          match Tool.text arguments "projectKey" with
+          match By_fields.text arguments "projectKey" with
           | None ->
               Ok
                 (`Assoc
@@ -149,27 +149,27 @@ let tools (world : World.Launchdarkly.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "projectKey" `String "The project key";
-          Tool.required "env" `String "The environment key, e.g. production";
-          Tool.optional "flagKey" `String "One flag, with its full targeting";
-          Tool.optional "query" `String "Searches flag names and keys";
-          Tool.optional "includeDescription" `Boolean "Also return each flag's description";
-          Tool.optional "offset" `Integer "Where the page starts";
+          By_fields.required "projectKey" `String "The project key";
+          By_fields.required "env" `String "The environment key, e.g. production";
+          By_fields.optional "flagKey" `String "One flag, with its full targeting";
+          By_fields.optional "query" `String "Searches flag names and keys";
+          By_fields.optional "includeDescription" `Boolean "Also return each flag's description";
+          By_fields.optional "offset" `Integer "Where the page starts";
         ];
       run =
         (fun arguments ->
           Result.bind (project arguments) (fun () ->
               Result.bind (environment arguments) (fun env ->
-                  match Tool.text arguments "flagKey" with
+                  match By_fields.text arguments "flagKey" with
                   | Some _ -> Result.bind (found arguments) (fun flag -> Result.map (detailed flag env) (serving flag env))
                   | None ->
-                      let query = String.lowercase_ascii (Option.value ~default:"" (Tool.text arguments "query")) in
+                      let query = String.lowercase_ascii (Option.value ~default:"" (By_fields.text arguments "query")) in
                       let has text =
                         let text = String.lowercase_ascii text and n = String.length query in
                         let rec at i = i + n <= String.length text && (String.sub text i n = query || at (i + 1)) in
                         at 0
                       in
-                      let described = Tool.flag arguments "includeDescription" ~set:`Described ~unset:`Brief in
+                      let described = By_fields.flag arguments "includeDescription" ~set:`Described ~unset:`Brief in
                       Ok
                         (`Assoc
                            [
@@ -196,9 +196,9 @@ let tools (world : World.Launchdarkly.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "projectKey" `String "The project key";
-          Tool.required "flagKey" `String "The flag key";
-          Tool.optional "allEnvs" `Boolean "Every environment, not only the critical ones";
+          By_fields.required "projectKey" `String "The project key";
+          By_fields.required "flagKey" `String "The flag key";
+          By_fields.optional "allEnvs" `Boolean "Every environment, not only the critical ones";
         ];
       run =
         (fun arguments ->
@@ -228,11 +228,11 @@ let tools (world : World.Launchdarkly.t) =
       name = "toggle-flag";
       about = "Turn a feature flag's targeting on or off in a specific environment.";
       access = Tool.Changes;
-      fields = scope @ [ Tool.required "on" `Boolean "True turns targeting on, false turns it off" ];
+      fields = scope @ [ By_fields.required "on" `Boolean "True turns targeting on, false turns it off" ];
       run =
         (fun arguments ->
           match Yojson.Safe.Util.member "on" arguments with
-          | `Bool _ | `String ("true" | "false") -> changed arguments (fun served -> Ok { served with state = Tool.flag arguments "on" ~set:`On ~unset:`Off })
+          | `Bool _ | `String ("true" | "false") -> changed arguments (fun served -> Ok { served with state = By_fields.flag arguments "on" ~set:`On ~unset:`Off })
           | _ -> Error (failure "missing_argument" "on" "Missing argument on"));
     };
     {
@@ -242,8 +242,8 @@ let tools (world : World.Launchdarkly.t) =
       fields =
         scope
         @ [
-            Tool.optional "variationIndex" `Integer "Serve this one variation to everyone";
-            Tool.optional "weights" `Objects "A percentage rollout: [{variationIndex, percent}], summing to 100";
+            By_fields.optional "variationIndex" `Integer "Serve this one variation to everyone";
+            By_fields.optional "weights" `Objects "A percentage rollout: [{variationIndex, percent}], summing to 100";
           ];
       run =
         (fun arguments ->

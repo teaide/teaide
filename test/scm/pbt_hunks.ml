@@ -7,7 +7,7 @@ let tools = Git.tools root
 
 let call name arguments =
   let tool = List.find (fun (tool : Tool.t) -> tool.name = name) tools in
-  Result.map_error (fun (failure : Tool.failure) -> failure.code) (tool.run (`Assoc (("path", `String "f.txt") :: arguments)))
+  Result.map_error (fun (failure : Tool.failure) -> failure.code) (tool.run ((`Assoc (("path", `String "f.txt") :: arguments) : Yojson.Basic.t) :> Yojson.Safe.t))
 
 let git arguments = Result.value ~default:"<error>" (Git.run root arguments)
 
@@ -36,7 +36,7 @@ let committed before after =
 
 let hunks side =
   match call "git_hunks" [ ("staged", `Bool (side = `Staged)) ] with
-  | Ok json -> Yojson.Safe.Util.(to_list (member "hunks" json))
+  | Ok json -> Yojson.Basic.Util.(to_list (member "hunks" json))
   | Error code -> Test.fail_reportf "git_hunks: %s" code
 
 let each_hunk side tool =
@@ -53,7 +53,7 @@ let () =
       Test.make ~name:"the hunks of a file rebuild its new lines from its old ones" ~count ~print edit (fun (before, after) ->
           committed before after;
           let lines text = match List.rev (String.split_on_char '\n' text) with "" :: rest -> List.rev rest | all -> List.rev all in
-          let open Yojson.Safe.Util in
+          let open Yojson.Basic.Util in
           let rebuilt =
             List.fold_right
               (fun hunk old ->
@@ -86,7 +86,7 @@ let () =
           now = before || Test.fail_reportf "the file holds %S" now);
       Test.make ~name:"line changes count what git diff counts" ~count ~print edit (fun (before, after) ->
           committed before after;
-          let open Yojson.Safe.Util in
+          let open Yojson.Basic.Util in
           let marks = Result.fold ~ok:(fun json -> to_list (member "changes" json)) ~error:(fun _ -> []) (call "git_line_changes" []) in
           let removed = List.fold_left (fun total mark -> total + to_int (member "removed" mark)) 0 marks in
           let added =

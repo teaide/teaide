@@ -14,8 +14,7 @@ let check name ok =
 let () =
   let applied before after =
     let change = Lsp_text.changed (Lsp_text.of_string before) after in
-    Lsp_text.apply (Lsp_text.of_string before)
-      [ `Assoc [ ("range", Lsp_json.member "range" change); ("newText", Lsp_json.member "text" change) ] ]
+    Lsp_text.apply (Lsp_text.of_string before) [ { Lsp_json.range = Option.get change.Lsp_json.range; new_text = Some change.text } ]
   in
   let cases =
     [
@@ -116,8 +115,8 @@ let () =
       Test.make ~name:"position counts UTF-16 units of the characters before the column" ~count ~print:print_place placed
         (fun (text, place) ->
           let start, _ = (lines text).(place.line - 1) in
-          Yojson.Safe.equal (Lsp_text.position (Lsp_text.of_string text) place)
-            (`Assoc [ ("line", `Int (place.line - 1)); ("character", `Int (units (String.sub text start (byte_of text place - start)))) ]));
+          Lsp_text.position (Lsp_text.of_string text) place
+          = { Lsp_json.line = place.line - 1; character = units (String.sub text start (byte_of text place - start)) });
       Test.make ~name:"place undoes position" ~count ~print:print_place placed (fun (text, place) ->
           let t = Lsp_text.of_string text in
           Lsp_text.place t (Lsp_text.position t place) = place);
@@ -129,18 +128,16 @@ let () =
         Gen.(pair Pbt.utf8 Pbt.utf8)
         (fun (before, after) ->
           let change = Lsp_text.changed (Lsp_text.of_string before) after in
-          let offset position =
-            let line = Option.get (Lsp_json.number (Lsp_json.member "line" position))
-            and character = Option.get (Lsp_json.number (Lsp_json.member "character" position)) in
+          let offset ({ line; character } : Lsp_json.position) =
             let start, finish = (lines before).(line) in
             let content = line_text before (start, finish) in
             start
             + Option.value ~default:(String.length content)
                 (List.find_opt (fun at -> units (String.sub content 0 at) >= character) (characters content @ [ String.length content ]))
           in
-          let range = Lsp_json.member "range" change in
-          let first = offset (Lsp_json.member "start" range) and last = offset (Lsp_json.member "end" range) in
-          String.sub before 0 first ^ Lsp_json.text (Lsp_json.member "text" change) ^ String.sub before last (String.length before - last) = after
+          let range = Option.get change.range in
+          let first = offset range.start and last = offset range.end_ in
+          String.sub before 0 first ^ change.text ^ String.sub before last (String.length before - last) = after
           && applied before after = after);
       Test.make ~name:"replaced puts the text between the two places" ~count
         ~print:(fun ((text, first), (_, last), insert) -> Printf.sprintf "%s .. %s with %S" (print_place (text, first)) (print_place (text, last)) insert)

@@ -34,12 +34,16 @@ let () =
       exit 2
   | arguments, Some world -> (
       let root = Sys.getcwd () in
+      let by_fields answers = List.map (fun (tool : By_fields.t) -> By_fields.tool ?answer:(List.assoc_opt tool.name answers) tool) in
+      let before answers = List.map (fun (name, tools) -> (name, fun () -> by_fields answers (tools ()))) in
       let servers =
         List.map
           (fun (name, tools) -> (name, (Rpc.Sequential, tools)))
           ([ ("workspace", fun () -> Files.tools root); ("git", fun () -> Git.tools root) ]
-          @ Demo.servers world @ Demo_comms.servers world @ Demo_github.servers ~root world @ Demo_jira.servers world @ Demo_linear.servers world @ Demo_confluence.servers world
-          @ Demo_gitlab.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Tests.servers @ Debug.servers @ Telemetry_server.servers @ Ocaml.servers @ Http.servers)
+          @ before Slack_web.answers
+              (Demo.servers world @ Demo_comms.servers world @ Demo_github.servers ~root world @ Demo_jira.servers world @ Demo_linear.servers world
+             @ Demo_confluence.servers world @ Demo_gitlab.servers world @ Demo_work.servers world @ Demo_ops.servers world)
+          @ Telemetry_server.servers @ Debug.servers @ Tests.servers @ Ocaml.servers @ Http.servers)
         @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (Lsp.servers @ Terminal.servers)
       in
       match arguments with
@@ -48,20 +52,13 @@ let () =
             ~error:(fun reason ->
               prerr_endline reason;
               exit 2)
-            ~ok:(fun token -> Rpc.serve ~name:"slack" ~calls:Rpc.Sequential ~answers:Slack_web.answers (Slack_web.tools (Slack_web.curl token)))
+            ~ok:(fun token -> Rpc.serve ~name:"slack" ~calls:Rpc.Sequential (by_fields Slack_web.answers (Slack_web.tools (Slack_web.curl token))))
             (Slack_web.token (Sys.getenv_opt "SLACK_BOT_TOKEN"))
       | [ _; name ] when List.mem_assoc name servers ->
           if List.mem name [ "lsp"; "terminal"; "tests"; "debug"; "ocaml" ] then
             Result.iter Toolchain.apply (Toolchain.detect root);
           let calls, tools = List.assoc name servers in
-          let answers = [ ("workspace", Files.answers); ("git", Git.answers); ("terminal", Terminal.answers); ("slack", Slack_web.answers) ] in
-          let tools = tools () in
-          Rpc.serve ~name ~calls
-            ~answers:
-              (List.filter
-                 (fun (tool, _) -> List.exists (fun (known : Tool.t) -> known.name = tool) tools)
-                 (Option.value ~default:[] (List.assoc_opt name answers)))
-            tools
+          Rpc.serve ~name ~calls (tools ())
       | _ ->
           prerr_endline ("usage: teaide-mcp catalog|slack --live|" ^ String.concat "|" (List.map fst servers));
           exit 2)

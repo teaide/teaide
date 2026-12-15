@@ -21,12 +21,12 @@ let person name =
   `Assoc [ ("accountId", `String (account name)); ("displayName", `String name); ("active", `Bool true); ("accountType", `String "atlassian") ]
 
 let site (atlassian : World.Atlassian.t) arguments =
-  Result.bind (Tool.given arguments "cloudId") (fun given ->
+  Result.bind (By_fields.given arguments "cloudId") (fun given ->
       if List.mem given [ atlassian.cloud; atlassian.url; atlassian.name ^ ".atlassian.net" ] then Ok atlassian else Error (Tool.unknown "site" (`String given)))
 
 let resources (atlassian : World.Atlassian.t) =
   {
-    Tool.name = "getAccessibleAtlassianResources";
+    By_fields.name = "getAccessibleAtlassianResources";
     about = "The Atlassian Cloud sites you can reach, with the cloudId every other tool takes.";
     access = Tool.Reads;
     fields = [];
@@ -147,7 +147,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
     | _ -> None
   in
   let found arguments =
-    Result.bind (Tool.given arguments "issueIdOrKey") (fun wanted ->
+    Result.bind (By_fields.given arguments "issueIdOrKey") (fun wanted ->
         Option.to_result ~none:(Tool.unknown "issue" (`String wanted))
           (List.find_opt (fun issue -> String.uppercase_ascii wanted = issue.World.Jira.key || wanted = id issue) !issues))
   in
@@ -208,10 +208,10 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
   [
     resources atlassian;
     {
-      Tool.name = "listJiraProjects";
+      By_fields.name = "listJiraProjects";
       about = "Jira projects (spaces) you can see on the site.";
       access = Tool.Reads;
-      fields = [ Tool.required "cloudId" `String "Site cloudId from getAccessibleAtlassianResources" ];
+      fields = [ By_fields.required "cloudId" `String "Site cloudId from getAccessibleAtlassianResources" ];
       run =
         (fun arguments ->
           Result.map
@@ -242,16 +242,16 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "cloudId" `String "Site cloudId from getAccessibleAtlassianResources";
-          Tool.required "jql" `String "For example: project = TAX AND sprint in openSprints() ORDER BY rank";
-          Tool.optional "maxResults" `Integer "Issues per page, 50 by default";
-          Tool.optional "nextPageToken" `String "The token of the next page from the previous answer";
-          Tool.optional "fields" `Strings "Fields to return, such as summary, status, assignee, customfield_10020 (sprint)";
+          By_fields.required "cloudId" `String "Site cloudId from getAccessibleAtlassianResources";
+          By_fields.required "jql" `String "For example: project = TAX AND sprint in openSprints() ORDER BY rank";
+          By_fields.optional "maxResults" `Integer "Issues per page, 50 by default";
+          By_fields.optional "nextPageToken" `String "The token of the next page from the previous answer";
+          By_fields.optional "fields" `Strings "Fields to return, such as summary, status, assignee, customfield_10020 (sprint)";
         ];
       run =
         (fun arguments ->
           let* _ = site atlassian arguments in
-          let* jql = Tool.given arguments "jql" in
+          let* jql = By_fields.given arguments "jql" in
           let* query, order =
             Result.map_error
               (fun error ->
@@ -315,8 +315,8 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
               (fun a b -> List.fold_left (fun so_far key -> if so_far <> 0 then so_far else compare_by key a b) 0 order)
               (List.filter (fun issue -> Jql.holds ~values:(values issue) ~calls query) !issues)
           in
-          let size = max 1 (Tool.number arguments "maxResults" ~default:50) in
-          let start = Option.value ~default:0 (Option.bind (Tool.text arguments "nextPageToken") int_of_string_opt) in
+          let size = max 1 (By_fields.number arguments "maxResults" ~default:50) in
+          let start = Option.value ~default:0 (Option.bind (By_fields.text arguments "nextPageToken") int_of_string_opt) in
           let page = List.filteri (fun i _ -> i >= start && i < start + size) matching in
           let fields = Option.value ~default:[ "summary"; "description"; "status"; "issuetype"; "priority"; "created" ] (wanted arguments) in
           Ok
@@ -330,9 +330,9 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "cloudId" `String "Site cloudId";
-          Tool.required "issueIdOrKey" `String "Issue key, like TAX-131";
-          Tool.optional "fields" `Strings "Fields to return; all by default";
+          By_fields.required "cloudId" `String "Site cloudId";
+          By_fields.required "issueIdOrKey" `String "Issue key, like TAX-131";
+          By_fields.optional "fields" `Strings "Fields to return; all by default";
         ];
       run =
         (fun arguments ->
@@ -343,7 +343,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       name = "listJiraIssueComments";
       about = "The comments on an issue, oldest first.";
       access = Tool.Reads;
-      fields = [ Tool.required "cloudId" `String "Site cloudId"; Tool.required "issueIdOrKey" `String "Issue key" ];
+      fields = [ By_fields.required "cloudId" `String "Site cloudId"; By_fields.required "issueIdOrKey" `String "Issue key" ];
       run =
         (fun arguments ->
           let* _ = site atlassian arguments in
@@ -362,7 +362,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       name = "listJiraIssueTransitions";
       about = "The workflow transitions the issue can take now, each with the status it leads to.";
       access = Tool.Reads;
-      fields = [ Tool.required "cloudId" `String "Site cloudId"; Tool.required "issueIdOrKey" `String "Issue key" ];
+      fields = [ By_fields.required "cloudId" `String "Site cloudId"; By_fields.required "issueIdOrKey" `String "Issue key" ];
       run =
         (fun arguments ->
           let* _ = site atlassian arguments in
@@ -395,9 +395,9 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "cloudId" `String "Site cloudId";
-          Tool.required "issueIdOrKey" `String "Issue key";
-          Tool.required "transition" `Object "The transition, as {\"id\": \"21\"}";
+          By_fields.required "cloudId" `String "Site cloudId";
+          By_fields.required "issueIdOrKey" `String "Issue key";
+          By_fields.required "transition" `Object "The transition, as {\"id\": \"21\"}";
         ];
       run =
         (fun arguments ->
@@ -422,9 +422,9 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "cloudId" `String "Site cloudId";
-          Tool.required "issueIdOrKey" `String "Issue key";
-          Tool.required "fields" `Object "The fields to set, by field id";
+          By_fields.required "cloudId" `String "Site cloudId";
+          By_fields.required "issueIdOrKey" `String "Issue key";
+          By_fields.required "fields" `Object "The fields to set, by field id";
         ];
       run =
         (fun arguments ->
@@ -443,16 +443,16 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "cloudId" `String "Site cloudId";
-          Tool.required "issueIdOrKey" `String "Issue key";
-          Tool.required "commentBody" `String "The comment, in plain text or Markdown";
-          Tool.optional "commentId" `String "The comment to edit; leave out to add one";
+          By_fields.required "cloudId" `String "Site cloudId";
+          By_fields.required "issueIdOrKey" `String "Issue key";
+          By_fields.required "commentBody" `String "The comment, in plain text or Markdown";
+          By_fields.optional "commentId" `String "The comment to edit; leave out to add one";
         ];
       run =
         (fun arguments ->
           let* _ = site atlassian arguments in
           let* issue = found arguments in
-          let* body = Tool.given arguments "commentBody" in
+          let* body = By_fields.given arguments "commentBody" in
           let numbered = List.mapi (fun index comment -> (Printf.sprintf "%d%02d" (number issue) index, comment)) issue.comments in
           let* comments =
             Option.fold
@@ -460,10 +460,10 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
               ~some:(fun wanted ->
                 if List.mem_assoc wanted numbered then Ok (List.map (fun (id, comment) -> if id = wanted then { comment with World.Jira.body } else comment) numbered)
                 else Error (Tool.unknown "comment" (`String wanted)))
-              (Tool.text arguments "commentId")
+              (By_fields.text arguments "commentId")
           in
           let changed = replaced (touched { issue with comments }) in
-          let index = Option.value ~default:(List.length comments - 1) (Option.bind (Tool.text arguments "commentId") (fun wanted -> List.find_index (fun (id, _) -> id = wanted) numbered)) in
+          let index = Option.value ~default:(List.length comments - 1) (Option.bind (By_fields.text arguments "commentId") (fun wanted -> List.find_index (fun (id, _) -> id = wanted) numbered)) in
           Ok (comment_json changed index (List.nth comments index)));
     };
     {
@@ -472,21 +472,21 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "cloudId" `String "Site cloudId";
-          Tool.required "projectKey" `String "Project key, like TAX";
-          Tool.required "issueTypeName" `String "Story, Task or Bug";
-          Tool.required "summary" `String "Summary";
-          Tool.optional "description" `String "Description, plain text or Markdown";
-          Tool.optional "assignee_account_id" `String "Assignee's accountId";
-          Tool.optional "additional_fields" `Object "More fields by id, such as priority or customfield_10020";
+          By_fields.required "cloudId" `String "Site cloudId";
+          By_fields.required "projectKey" `String "Project key, like TAX";
+          By_fields.required "issueTypeName" `String "Story, Task or Bug";
+          By_fields.required "summary" `String "Summary";
+          By_fields.optional "description" `String "Description, plain text or Markdown";
+          By_fields.optional "assignee_account_id" `String "Assignee's accountId";
+          By_fields.optional "additional_fields" `Object "More fields by id, such as priority or customfield_10020";
         ];
       run =
         (fun arguments ->
           let* _ = site atlassian arguments in
-          let* project = Tool.given arguments "projectKey" in
+          let* project = By_fields.given arguments "projectKey" in
           let* () = if String.uppercase_ascii project = project_key then Ok () else Error (Tool.unknown "project" (`String project)) in
-          let* kind = Tool.given arguments "issueTypeName" in
-          let* summary = Tool.given arguments "summary" in
+          let* kind = By_fields.given arguments "issueTypeName" in
+          let* summary = By_fields.given arguments "summary" in
           let first =
             Option.fold ~none:"To Do"
               ~some:(fun (status : World.Jira.status) -> status.name)
@@ -506,14 +506,14 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
               labels = [];
               created = now ();
               updated = now ();
-              description = Option.value ~default:"" (Tool.text arguments "description");
+              description = Option.value ~default:"" (By_fields.text arguments "description");
               comments = [];
             }
           in
           let* assigned =
             Option.fold ~none:(Ok created)
               ~some:(fun chosen -> edited created [ ("assignee", `Assoc [ ("accountId", `String chosen) ]) ])
-              (Tool.text arguments "assignee_account_id")
+              (By_fields.text arguments "assignee_account_id")
           in
           let* complete =
             match Yojson.Safe.Util.member "additional_fields" arguments with `Assoc fields -> edited assigned fields | _ -> Ok assigned
@@ -525,11 +525,11 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
       name = "lookupJiraAccountId";
       about = "People on the site whose name contains the search string, with their accountId.";
       access = Tool.Reads;
-      fields = [ Tool.required "cloudId" `String "Site cloudId"; Tool.required "searchString" `String "Part of a name" ];
+      fields = [ By_fields.required "cloudId" `String "Site cloudId"; By_fields.required "searchString" `String "Part of a name" ];
       run =
         (fun arguments ->
           let* _ = site atlassian arguments in
-          let wanted = String.lowercase_ascii (Option.value ~default:"" (Tool.text arguments "searchString")) in
+          let wanted = String.lowercase_ascii (Option.value ~default:"" (By_fields.text arguments "searchString")) in
           let has name =
             let name = String.lowercase_ascii name and n = String.length wanted in
             let rec at i = i + n <= String.length name && (String.sub name i n = wanted || at (i + 1)) in
@@ -539,4 +539,4 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list = [ ("jira", fun () -> jira world.atlassian world.jira) ]
+let servers (world : World.t) : (string * (unit -> By_fields.t list)) list = [ ("jira", fun () -> jira world.atlassian world.jira) ]
