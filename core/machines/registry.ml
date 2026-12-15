@@ -1,6 +1,16 @@
 open Lwt.Syntax
 open Jsonkit.Primitives
 
+(** A host as the daemon's [hosts] tells it, by the fields read here. *)
+type host = {
+  id : string option; [@option]
+  state : string option; [@option]
+  error : Derived.Foreign.t option; [@option]
+}
+[@@deriving of_json]
+
+type hosts = { hosts : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+
 type state = Connecting | Connected of { mount : string } | Offline of { mount : string; why : string } | Failed of Failure.t
 
 type machine = {
@@ -72,7 +82,7 @@ let answered_by t slot ~caller:_ request =
               | Ok json ->
                   Result.fold ~ok:Fun.id ~error:(fun (`Derived (Derived.Misshapen | Unknown_case)) -> Scheme.Unavailable ("a garbled answer from " ^ slot.machine.alias)) (Node.Files.response_of_json json)
               | Error json -> (
-                  match Node.Control.code json with
+                  match Node.Fault.code json with
                   | "bad_request" -> Scheme.Unsupported
                   | "host_offline" -> Unavailable (down slot.machine.alias)
                   | _ -> Unavailable (Failure.explained (Failure.of_json ~host:slot.machine.alias json))))
@@ -90,23 +100,27 @@ let create log ~session ~project ~socket mounts =
       | Some socket, watched ->
           Lwt.map
             (fun answered ->
-              let hosts = match answered with Ok json -> (match Yojson.Safe.Util.member "hosts" json with `List hosts -> hosts | _ -> []) | Error _ -> [] in
+              let hosts =
+                List.filter_map
+                  (fun host -> Result.to_option (Derived.Foreign.read host_of_json host))
+                  (Result.fold ~ok:(fun json -> Option.value ~default:[] (Option.join (Result.to_option (Result.map (fun (listed : hosts) -> listed.hosts) (Derived.read hosts_of_json json))))) ~error:(fun _ -> []) answered)
+              in
               List.iter
                 (fun slot ->
-                  let found = List.find_opt (fun host -> Yojson.Safe.Util.member "id" host = `String slot.machine.key) hosts in
+                  let found = List.find_opt (fun (host : host) -> host.id = Some slot.machine.key) hosts in
                   let mount = mounted_as slot.machine.alias in
-                  match (Option.map (fun host -> Yojson.Safe.Util.member "state" host) found, slot.now) with
-                  | Some (`String "connected"), Offline _ -> Servers.Mounts.mounted t.mounts ~name:mount ~handle:(handle_of slot.machine.alias) (shared slot.machine.access) ~heard:ignore (Answering (answered_by t slot))
-                  | Some (`String "connected"), (Connected _ | Connecting | Failed _) -> ()
+                  match (Option.bind found (fun (host : host) -> host.state), slot.now) with
+                  | Some "connected", Offline _ -> Servers.Mounts.mounted t.mounts ~name:mount ~handle:(handle_of slot.machine.alias) (shared slot.machine.access) ~heard:ignore (Answering (answered_by t slot))
+                  | Some "connected", (Connected _ | Connecting | Failed _) -> ()
                   | state, (Connected _ | Offline _ | Connecting | Failed _) ->
                       Servers.Mounts.mounted t.mounts ~name:mount ~handle:(handle_of slot.machine.alias) (shared slot.machine.access) ~heard:ignore
                         (Stopped
                            (match state with
-                           | Some (`String ("reconnecting" | "connecting")) -> down slot.machine.alias
-                           | Some (`String "failed") ->
+                           | Some ("reconnecting" | "connecting") -> down slot.machine.alias
+                           | Some "failed" ->
                                Option.fold ~none:(down slot.machine.alias)
-                                 ~some:(fun host -> Failure.explained (Failure.of_json ~host:slot.machine.alias (Yojson.Safe.Util.member "error" host)))
-                                 found
+                                 ~some:(fun error -> Failure.explained (Failure.of_json ~host:slot.machine.alias (Derived.Foreign.given error)))
+                                 (Option.bind found (fun (host : host) -> host.error))
                            | Some _ | None -> "this machine's daemon holds no connection to " ^ slot.machine.alias)))
                 watched)
             (Node.Client.request ~socket Hosts)
@@ -200,11 +214,6 @@ let known t =
 
 type access = Reads [@name "reads"] | Writes [@name "writes"] [@@deriving json, jsonschema] [@@compact_variants]
 
-(** How many of each request a machine's mount sent. *)
-type counts = Counts of (string * int) list
-
-let counts_to_json (Counts counts) = `Assoc (List.map (fun (kind, count) -> (kind, `Int count)) counts)
-
 (** A machine as a caller reads it: where it is mounted while it is, and why it is not reached. *)
 type told = {
   alias : string;
@@ -217,7 +226,7 @@ type told = {
   handle : string option; [@option] [@drop_default]
   why : string option; [@option] [@drop_default]
   failure : Failure.t option; [@option] [@drop_default]
-  asked : counts;
+  asked : int Derived.Keyed.t;  (** How many of each request its mount sent. *)
 }
 [@@deriving to_json]
 
@@ -267,7 +276,7 @@ let told (machine : machine) =
     handle = Option.map (fun _ -> handle_of machine.alias) mount;
     why;
     failure;
-    asked = Counts (List.sort compare machine.asked);
+    asked = Keyed (List.sort compare machine.asked);
   }
 
 let to_json machine : Yojson.Safe.t = (told_to_json (told machine) :> Yojson.Safe.t)

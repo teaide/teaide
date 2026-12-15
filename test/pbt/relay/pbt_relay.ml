@@ -8,7 +8,6 @@ let port project = 4000 + Hashtbl.hash project mod 1000
 let core project =
   Option.get (Projects.Core.of_daemon (`Assoc [ ("project", `Assoc [ ("port", `Int (port project)); ("token", `String ("t" ^ project)) ]) ]))
 
-let frame reply = Protocol.inbound_to_json (Replied reply)
 
 let command =
   Gen.(
@@ -43,14 +42,13 @@ let routed =
                 Hashtbl.replace posted project (json :: Option.value ~default:[] (Hashtbl.find_opt posted project));
                 (match Yojson.Safe.Util.(member "kind" json, member "call" (member "payload" json)) with
                 | `String "tool.call", `String call ->
-                    heard (frame (Trust_asked { runs = [ "greeting" ]; folder = Some project }));
-                    heard (frame (Source_changed { source = "greeting"; value = `Null }));
-                    heard (frame (Tool_answered { call; result = `Assoc [] }))
+                    heard ((Protocol.Trust_asked { runs = [ "greeting" ]; folder = Some project }));
+                    heard ((Protocol.Source_changed { source = "greeting"; value = `Null }));
+                    heard ((Protocol.Tool_answered { call; result = `Assoc [] }))
                 | `String "browser.look", _ ->
                     heard
-                      (frame
-                         (Browser_frame
-                            { project = None; seq = port project; image = None; width = 1; height = 1; url = ""; title = ""; driver = Nobody_drives; pointers = []; marks = []; pins = 0; console = 0; network = 0 }))
+                      (Protocol.Browser_frame
+                         { project = None; seq = port project; image = None; width = 1; height = 1; url = ""; title = ""; driver = Nobody_drives; pointers = []; marks = []; pins = 0; console = 0; network = 0 })
                 | _ -> ());
                 Lwt.return_unit);
             closed;
@@ -118,7 +116,7 @@ let answered =
             Relay.post =
               (fun json ->
                 (match Yojson.Safe.Util.(member "kind" json, member "call" (member "payload" json)) with
-                | `String "tool.call", `String call -> heard (frame (Tool_answered { call; result = `Assoc [] }))
+                | `String "tool.call", `String call -> heard ((Protocol.Tool_answered { call; result = `Assoc [] }))
                 | _ -> ());
                 Lwt.return_unit);
             closed;
@@ -139,7 +137,7 @@ let answered =
         (let open Lwt.Syntax in
          let* () = Relay.watch relay watched in
          List.iter
-           (fun (project, source) -> Option.iter (fun heard -> heard (frame (Source_changed { source; value = `String source }))) (Hashtbl.find_opt hearers project))
+           (fun (project, source) -> Option.iter (fun heard -> heard ((Protocol.Source_changed { source; value = `String source }))) (Hashtbl.find_opt hearers project))
            changes;
          Lwt.pause ());
       let expected =

@@ -398,6 +398,30 @@ let remote_shell =
         let accepted fields = Result.is_ok (Node.Control.envelope_of_json (request fields)) in
         accepted [ ("home", `String home); ("env", `Assoc []) ] = Result.is_ok (Node.Remote_home.parse home)
         && accepted [ ("env", `Assoc [ ("NAME", `String value) ]) ] = Result.is_ok (Node.Remote_variable.parse ~name:"NAME" ~value));
+    Test.make ~name:"every request of the daemon's protocol, and every answer, reads back as it was written" ~count:(Pbt.count 500)
+      ~print:(fun (request, _) -> Yojson.Safe.to_string (Node.Control.envelope_to_json { id = "1"; host = None; request }))
+      Gen.(
+        pair
+          (let word = string_size ~gen:(oneof_list [ 'a'; 'b'; '-'; '.'; '"'; '\\'; ' ' ]) (int_range 1 8) in
+           let json = map (fun words -> `Assoc (List.map (fun word -> (word, `String word)) words)) (list_size (int_range 0 3) word) in
+           let target = map (fun user -> Result.get_ok (Node.Target.parse (String.map (function 'a' .. 'z' as c -> c | _ -> 'x') user ^ "@example.invalid"))) word in
+           oneof
+             [
+               oneof_list Node.Control.[ Status; Projects; Hosts; Stop End_cores; Stop Keep_cores ];
+               map (fun folder -> Node.Control.Open { folder }) word;
+               map (fun project -> Node.Control.Close { project }) word;
+               map3 (fun project tool arguments -> Node.Control.Call { project; integration = project; tool; arguments }) word word json;
+               map2 (fun project command -> Node.Control.Command { project; command }) word json;
+               map (fun host -> Node.Control.Disconnect { host }) word;
+               map3
+                 (fun target config jump -> Node.Control.Connect { target; config; home = None; trust = Accept_new; jump; env = [] })
+                 target (option word) (list_size (int_range 0 2) target);
+             ])
+          (oneof [ map (fun json -> Ok json) (pure `Null); map (fun word -> Error (`Assoc [ ("code", `String word) ])) (string_size (int_range 0 5)) ]))
+      (fun (request, outcome) ->
+        let envelope = { Node.Control.id = "7"; host = Some "h"; request } and answer = { Node.Control.answered = "7"; outcome } in
+        Result.map Node.Control.envelope_to_json (Node.Control.envelope_of_json (Node.Control.envelope_to_json envelope)) = Ok (Node.Control.envelope_to_json envelope)
+        && Result.map Node.Control.answer_to_json (Node.Control.answer_of_json (Node.Control.answer_to_json answer)) = Ok (Node.Control.answer_to_json answer));
   ]
 
 let () =

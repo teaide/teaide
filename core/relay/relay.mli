@@ -22,7 +22,7 @@ end
 (** A socket to another core: what it posts, when it has ended, and how to end it. *)
 type socket = { post : Yojson.Safe.t -> unit Lwt.t; closed : unit Lwt.t; close : unit -> unit Lwt.t }
 
-val wire : Projects.Core.t -> heard:(Yojson.Safe.t -> unit) -> (socket, string) result Lwt.t
+val wire : Projects.Core.t -> heard:(Protocol.reply -> unit) -> (socket, string) result Lwt.t
 
 (** One page's relays. *)
 type t
@@ -30,7 +30,7 @@ type t
 val opened :
   reach:(string -> (Projects.Core.route, Protocol.problem) result Lwt.t) ->
   ready:(string -> unit Lwt.t) ->
-  connect:(Projects.Core.t -> heard:(Yojson.Safe.t -> unit) -> (socket, string) result Lwt.t) ->
+  connect:(Projects.Core.t -> heard:(Protocol.reply -> unit) -> (socket, string) result Lwt.t) ->
   here:(Protocol.command -> unit Lwt.t) ->
   reply:(Protocol.reply -> unit Lwt.t) ->
   t

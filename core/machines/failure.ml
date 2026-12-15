@@ -13,15 +13,15 @@ type t =
 type told = { code : string; exit : int; why : string } [@@deriving to_json]
 
 let of_json ~host json =
-  let text key = match Yojson.Safe.Util.member key json with `String text -> Some text | _ -> None | exception Yojson.Safe.Util.Type_error _ -> None in
-  let report = Option.value ~default:"" (List.find_map text [ "report"; "output"; "fix" ]) in
-  match Node.Control.code json with
+  let fault = Option.value ~default:(Node.Fault.coded "failed") (Node.Fault.read json) in
+  let report = Option.value ~default:"" (List.find_map Fun.id [ fault.report; fault.output; fault.fix ]) in
+  match fault.code with
   | "ssh_failed" | "host_unreachable" | "core_unreachable" | "core_closed" -> Unreachable { host; report }
   | "host_key_unknown" -> Key_unknown { host }
   | "host_key_changed" -> Key_changed { host }
   | "binary_mismatch" ->
       No_build
-        { remote = text "remote"; fix = Option.value ~default:"build TeaIDE on a machine like it, run `teaide bundle FILE` there, and put the file in ~/.teaide/bundles" (text "fix") }
+        { remote = Option.join fault.remote; fix = Option.value ~default:"build TeaIDE on a machine like it, run `teaide bundle FILE` there, and put the file in ~/.teaide/bundles" fault.fix }
   | ("install_failed" | "checksum_mismatch" | "build_incomplete") as code ->
       No_build { remote = None; fix = "copying this build there failed (" ^ code ^ (match report with "" -> "" | report -> ": " ^ report) ^ "); connect again, or install it there with `teaide bundle`" }
   | "auth_failed" -> No_key { host }

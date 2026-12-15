@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type marker = Fixme | Todo | Hack | Xxx
 
 type fact =
@@ -118,15 +120,30 @@ let marker_of_grep line =
           if String.length text < 12 || not (String.contains text ' ') then None
           else Some (Marker { marker; path; line = number; text = (if unclosed then text ^ "…" else text) })))
 
+(** Where a suggestion comes from, as an answer tells it. *)
+type source = {
+  kind : string;
+  marker : string option; [@option] [@drop_default]
+  test : string option; [@option] [@drop_default]
+  number : int option; [@option] [@drop_default]
+  path : string option; [@option] [@drop_default]
+  line : int option; [@option] [@drop_default]
+  title : string option; [@option] [@drop_default]
+  text : string option; [@option] [@drop_default]
+  message : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type told = { goal : string; source : source } [@@deriving to_json]
+
 let to_json { goal; fact } =
-  `Assoc
-    [
-      ("goal", `String goal);
-      ( "source",
-        match fact with
-        | Marker { marker; path; line; text } ->
-            `Assoc [ ("kind", `String "marker"); ("marker", `String (word marker)); ("path", `String path); ("line", `Int line); ("text", `String text) ]
-        | Failing { test; path; message } ->
-            `Assoc ([ ("kind", `String "failing"); ("test", `String test); ("message", `String message) ] @ Option.fold ~none:[] ~some:(fun path -> [ ("path", `String path) ]) path)
-        | Issue { number; title } -> `Assoc [ ("kind", `String "issue"); ("number", `Int number); ("title", `String title) ] );
-    ]
+  let none = { kind = ""; marker = None; test = None; number = None; path = None; line = None; title = None; text = None; message = None } in
+  told_to_json
+    {
+      goal;
+      source =
+        (match fact with
+        | Marker { marker; path; line; text } -> { none with kind = "marker"; marker = Some (word marker); path = Some path; line = Some line; text = Some text }
+        | Failing { test; path; message } -> { none with kind = "failing"; test = Some test; message = Some message; path }
+        | Issue { number; title } -> { none with kind = "issue"; number = Some number; title = Some title });
+    }

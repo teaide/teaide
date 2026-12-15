@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type branch = On of string | Detached of string | Unborn of string | No_repository
 type activity = Never | Last of float
 type t = { path : string; name : string; branch : branch; activity : activity }
@@ -50,8 +52,19 @@ let order entries =
   let rank = function Last time -> (0, -.time) | Never -> (1, 0.) in
   List.sort (fun left right -> compare (rank left.activity, left.path, left.branch) (rank right.activity, right.path, right.branch)) entries
 
-let branch_to_json = function
-  | On name -> `Assoc [ ("on", `String name) ]
-  | Detached commit -> `Assoc [ ("detached", `String commit) ]
-  | Unborn name -> `Assoc [ ("unborn", `String name) ]
-  | No_repository -> `Null
+(** A branch as an answer tells it: one key that names how HEAD stands. *)
+type shown = {
+  on : string option; [@option] [@drop_default]
+  detached : string option; [@option] [@drop_default]
+  unborn : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+let branch_to_json branch =
+  let none = { on = None; detached = None; unborn = None } in
+  option_to_json shown_to_json
+    (match branch with
+    | On name -> Some { none with on = Some name }
+    | Detached commit -> Some { none with detached = Some commit }
+    | Unborn name -> Some { none with unborn = Some name }
+    | No_repository -> None)

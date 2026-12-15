@@ -37,7 +37,7 @@ let text_of json = match json with `String text -> text | `Null -> "" | other ->
 let items json = match json with `List items -> items | _ -> []
 
 let ending_of failure =
-  match Node.Control.code failure with
+  match Node.Fault.code failure with
   | "daemon_unreachable" | "no_daemon" -> Daemon_unreachable
   | "unknown_project" | "unknown_host" | "folder_missing" | "not_a_directory" -> Not_found
   | "tool_refused" -> (
@@ -71,7 +71,7 @@ let run (command : Node.Cli.t) =
   let fail (output : Node.Cli.output) failure =
     (match output with
     | Json -> print (`Assoc [ ("error", failure) ])
-    | Text -> prerr_endline ("teaide: " ^ Node.Control.code failure ^ ": " ^ Yojson.Safe.to_string failure));
+    | Text -> prerr_endline ("teaide: " ^ Node.Fault.code failure ^ ": " ^ Yojson.Safe.to_string failure));
     Lwt.return (ending_of failure)
   in
   let started output k =
@@ -92,7 +92,7 @@ let run (command : Node.Cli.t) =
     | None, Some host, Some folder -> (
         let* opened = ask ~host (Open { folder }) in
         match opened with Ok json -> k (text_of (member "project" json |> member "id")) | Error failure -> fail output failure)
-    | None, Some _, None -> fail output (Node.Control.failure "missing_argument" [ ("argument", `String "--project, the project's id or folder on that host") ])
+    | None, Some _, None -> fail output (Node.Fault.json { (Node.Fault.coded "missing_argument") with argument = Some "--project, the project's id or folder on that host" })
   in
   let call output (scope : Node.Cli.scope) integration tool arguments k =
     project_of output scope (fun project ->
@@ -439,4 +439,4 @@ let run (command : Node.Cli.t) =
           ignore (Sys.command ("rm -rf " ^ Filename.quote stage));
           match status with
           | 0 -> shown Text `Null (fun _ -> [ Printf.sprintf "%s: build %s for %s" out bundle.build (Node.Bundle.Platform.to_string (Node.Bundle.Platform.local ())) ])
-          | _ -> fail Text (Node.Control.failure "bundle_failed" [ ("file", `String out) ])))
+          | _ -> fail Text (Node.Fault.json { (Node.Fault.coded "bundle_failed") with file = Some out })))

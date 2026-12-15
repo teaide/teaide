@@ -46,13 +46,12 @@ let classify t ~status report =
        ])
 
 let json_of_error error =
-  let coded code fields = `Assoc (("code", `String code) :: fields) in
-  match error with
-  | Host_key_unknown { host } ->
-      coded "host_key_unknown"
-        [ ("host", `String host); ("fix", `String ("connect once with ssh " ^ host ^ " to check and accept its key, or pass --accept-new")) ]
-  | Host_key_changed { host } -> coded "host_key_changed" [ ("host", `String host) ]
-  | Auth_failed { host; report } ->
-      coded "auth_failed" [ ("host", `String host); ("report", `String report); ("fix", `String "load a key into ssh-agent; TeaIDE never asks for passwords") ]
-  | Unreachable { host; report } -> coded "host_unreachable" [ ("host", `String host); ("report", `String report) ]
-  | Failed { status; report } -> coded "ssh_failed" [ ("status", `Int status); ("report", `String report) ]
+  Fault.json
+    (match error with
+    | Host_key_unknown { host } ->
+        { (Fault.coded "host_key_unknown") with host = Some host; fix = Some ("connect once with ssh " ^ host ^ " to check and accept its key, or pass --accept-new") }
+    | Host_key_changed { host } -> { (Fault.coded "host_key_changed") with host = Some host }
+    | Auth_failed { host; report } ->
+        { (Fault.coded "auth_failed") with host = Some host; report = Some report; fix = Some "load a key into ssh-agent; TeaIDE never asks for passwords" }
+    | Unreachable { host; report } -> { (Fault.coded "host_unreachable") with host = Some host; report = Some report }
+    | Failed { status; report } -> { (Fault.coded "ssh_failed") with status = Some (Foreign (`Int status)); report = Some report })

@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 module Folder = struct
   type t = { real : string; device : int; inode : int }
   type error = Missing of string | Not_a_directory of string
@@ -13,9 +15,8 @@ module Folder = struct
 
   let make ~real ~device ~inode = { real; device; inode }
 
-  let json_of_error = function
-    | Missing path -> `Assoc [ ("code", `String "folder_missing"); ("path", `String path) ]
-    | Not_a_directory path -> `Assoc [ ("code", `String "not_a_directory"); ("path", `String path) ]
+  let json_of_error error =
+    Fault.json (match error with Missing path -> { (Fault.coded "folder_missing") with path = Some path } | Not_a_directory path -> { (Fault.coded "not_a_directory") with path = Some path })
 end
 
 type entry = { id : string; folder : Folder.t }
@@ -65,34 +66,19 @@ let close t id =
 
 let entries t = t.entries
 
-let to_json t =
-  `Assoc
-    [
-      ("next", `Int t.next);
-      ( "projects",
-        `List
-          (List.map
-             (fun { id; folder } ->
-               `Assoc [ ("id", `String id); ("path", `String folder.real); ("device", `Int folder.device); ("inode", `Int folder.inode) ])
-             t.entries) );
-    ]
+(** A project as [registry.json] keeps it. *)
+type kept = { id : string; path : string; device : int; inode : int } [@@deriving json]
+
+type file = { next : int; projects : kept list } [@@deriving json]
+
+let to_json (t : t) =
+  (file_to_json { next = t.next; projects = List.map (fun { id; folder } -> { id; path = folder.real; device = folder.device; inode = folder.inode }) t.entries } :> Yojson.Safe.t)
 
 let of_json json =
-  let open Yojson.Safe.Util in
-  match
-    let next = to_int (member "next" json) in
-    let entries =
-      List.map
-        (fun project ->
-          {
-            id = to_string (member "id" project);
-            folder =
-              Folder.make ~real:(to_string (member "path" project)) ~device:(to_int (member "device" project))
-                ~inode:(to_int (member "inode" project));
-          })
-        (to_list (member "projects" json))
-    in
-    { next; entries }
-  with
-  | t -> Ok t
-  | exception Type_error (report, _) -> Error (`Registry (Malformed report))
+  Result.map_error
+    (fun (`Derived _) -> `Registry (Malformed "not a registry this version writes"))
+    (Derived.read
+       (fun json ->
+         let file = file_of_json json in
+         { next = file.next; entries = List.map (fun { id; path; device; inode } -> { id; folder = Folder.make ~real:path ~device ~inode }) file.projects })
+       json)

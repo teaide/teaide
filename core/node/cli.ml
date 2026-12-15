@@ -568,12 +568,12 @@ let arguments t =
       | Connect { device; route } -> line "cloud" (match route with Relay_only -> [ "--relay" ] | Direct_first -> []) [ "connect"; Cloud_wire.Name.to_string device ])
 
 let json_of_error error =
-  let coded code fields = `Assoc (("code", `String code) :: fields) in
-  match error with
-  | Unknown_verb verb -> coded "unknown_verb" [ ("verb", `String verb) ]
-  | Unknown_flag { verb; flag } -> coded "unknown_flag" [ ("verb", `String verb); ("flag", `String flag) ]
-  | Missing_value flag -> coded "missing_value" [ ("flag", `String flag) ]
-  | Missing_argument { verb; argument } -> coded "missing_argument" [ ("verb", `String verb); ("argument", `String argument) ]
-  | Extra_argument given -> coded "extra_argument" [ ("argument", `String given) ]
-  | Bad_value { flag; value; expected } -> coded "bad_value" [ ("flag", `String flag); ("value", `String value); ("expected", `String expected) ]
-  | Bad_id { expected; given } -> coded "bad_id" [ ("expected", `String expected); ("given", `String given) ]
+  Fault.json
+    (match error with
+    | Unknown_verb verb -> { (Fault.coded "unknown_verb") with verb = Some verb }
+    | Unknown_flag { verb; flag } -> { (Fault.coded "unknown_flag") with verb = Some verb; flag = Some flag }
+    | Missing_value flag -> { (Fault.coded "missing_value") with flag = Some flag }
+    | Missing_argument { verb; argument } -> { (Fault.coded "missing_argument") with verb = Some verb; argument = Some argument }
+    | Extra_argument given -> { (Fault.coded "extra_argument") with argument = Some given }
+    | Bad_value { flag; value; expected } -> { (Fault.coded "bad_value") with flag = Some flag; value = Some value; expected = Some expected }
+    | Bad_id { expected; given } -> { (Fault.coded "bad_id") with expected = Some expected; given = Some given })

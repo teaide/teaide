@@ -27,5 +27,3 @@ val envelope_to_json : envelope -> Yojson.Safe.t
 val envelope_of_json : Yojson.Safe.t -> (envelope, [> `Control of error ]) result
 val answer_to_json : answer -> Yojson.Safe.t
 val answer_of_json : Yojson.Safe.t -> (answer, [> `Control of error ]) result
-val failure : string -> (string * Yojson.Safe.t) list -> Yojson.Safe.t
-val code : Yojson.Safe.t -> string

@@ -106,6 +106,8 @@ let install_script ~home ~build =
 let probe_script ~home =
   String.concat "; " [ "uname -sm"; "echo ---"; Printf.sprintf "cat %s/current/MANIFEST 2>/dev/null || true" home ]
 
-let json_of_error = function
-  | Part_missing part -> `Assoc [ ("code", `String "build_incomplete"); ("missing", `String part) ]
-  | Unreadable { path; report } -> `Assoc [ ("code", `String "build_unreadable"); ("path", `String path); ("report", `String report) ]
+let json_of_error error =
+  Fault.json
+    (match error with
+    | Part_missing part -> { (Fault.coded "build_incomplete") with missing = Some part }
+    | Unreadable { path; report } -> { (Fault.coded "build_unreadable") with path = Some path; report = Some report })

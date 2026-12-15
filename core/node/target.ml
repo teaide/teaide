@@ -138,9 +138,9 @@ let key t = to_string { t with path = None }
 let ssh t = Option.fold ~none:[] ~some:(fun port -> [ "-p"; string_of_int port ]) t.port @ Option.fold ~none:[] ~some:(fun user -> [ "-l"; user ]) t.user
 
 let json_of_error error =
-  let coded code text = `Assoc [ ("code", `String code); ("text", `String text) ] in
+  let coded code text = Fault.json { (Fault.coded code) with text = Some text } in
   match error with
-  | Empty -> `Assoc [ ("code", `String "target_empty") ]
+  | Empty -> Fault.json (Fault.coded "target_empty")
   | Bad_user text -> coded "bad_user" text
   | Bad_host text -> coded "bad_host" text
   | Bad_port text -> coded "bad_port" text

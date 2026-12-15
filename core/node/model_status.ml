@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type provider =
   | Anthropic of { model : string }
   | Endpoint of { base_url : string; model : string }
@@ -10,27 +12,49 @@ let anthropic_key () =
   let variable = "ANTHROPIC_API_KEY" in
   Option.fold ~none:(Missing variable) ~some:(function "" -> Missing variable | _ -> In_environment variable) (Sys.getenv_opt variable)
 
-let key_fields = function
-  | Not_needed -> [ ("key", `String "not_needed") ]
-  | In_environment variable -> [ ("key", `String "present"); ("variable", `String variable) ]
-  | Kept -> [ ("key", `String "present"); ("variable", `String "TeaIDE Settings") ]
-  | Missing variable -> [ ("key", `String "missing"); ("variable", `String variable) ]
+(** Whether a key is at hand, as an answer tells it. *)
+type keyed = { key : string; variable : string option [@option] [@drop_default] } [@@deriving to_json]
+
+type environment = { anthropic : keyed } [@@deriving to_json]
+
+(** The model as an answer tells it. *)
+type told = {
+  state : string;
+  reason : string option; [@option] [@drop_default]
+  provider : string option; [@option] [@drop_default]
+  base_url : string option; [@option] [@drop_default]
+  model : string option; [@option] [@drop_default]
+  command : string option; [@option] [@drop_default]
+  script : string option; [@option] [@drop_default]
+  key : string option; [@option] [@drop_default]
+  variable : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+let keyed = function
+  | Not_needed -> { key = "not_needed"; variable = None }
+  | In_environment variable -> { key = "present"; variable = Some variable }
+  | Kept -> { key = "present"; variable = Some "TeaIDE Settings" }
+  | Missing variable -> { key = "missing"; variable = Some variable }
 
 let read ~project =
   let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
   match Yojson.Safe.from_file file with
   | exception Sys_error _ -> Unset
   | exception Yojson.Json_error report -> Unreadable report
-  | (`Assoc _ as json) -> (
-      let text key = match Yojson.Safe.Util.member key json with `String value when value <> "" -> Some value | _ -> None in
-      match text "provider" with
+  | json -> (
+      match Model_file.read json with
+      | None -> Unreadable "expected an object"
+      | Some (said : Model_file.t) -> (
+      let text value = Option.bind value (function "" -> None | value -> Some value) in
+      match text said.provider with
       | Some "anthropic" ->
           let key =
             match (anthropic_key (), Model.key_state ~project) with
             | Missing _, Protocol.Key_available -> Kept
             | key, _ -> key
           in
-          Set { provider = Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model") }; key }
+          Set { provider = Anthropic { model = Option.value ~default:"claude-opus-5-5" (text said.model) }; key }
       | Some "openai" ->
           Option.fold ~none:(Unreadable "an OpenAI-compatible model needs base_url and model")
             ~some:(fun (base_url, model) ->
@@ -43,25 +67,26 @@ let read ~project =
                     | _, Protocol.Key_available -> Kept
                     | _, Key_required -> Not_needed);
                 })
-            (Option.bind (text "base_url") (fun base_url -> Option.map (fun model -> (base_url, model)) (text "model")))
-      | Some "command" -> Option.fold ~none:(Unreadable "the command provider names no command") ~some:(fun command -> Set { provider = Command { command }; key = Not_needed }) (text "command")
+            (Option.bind (text said.base_url) (fun base_url -> Option.map (fun model -> (base_url, model)) (text said.model)))
+      | Some "command" -> Option.fold ~none:(Unreadable "the command provider names no command") ~some:(fun command -> Set { provider = Command { command }; key = Not_needed }) (text said.command)
       | Some (("claude" | "codex") as command) -> Set { provider = Command { command }; key = Not_needed }
-      | Some "replay" -> Set { provider = Replay { script = Option.value ~default:"model.json" (text "script") }; key = Not_needed }
+      | Some "replay" -> Set { provider = Replay { script = Option.value ~default:"model.json" (text said.script) }; key = Not_needed }
       | Some other -> Unreadable ("unknown provider " ^ other)
-      | None -> Unreadable "no provider")
-  | _ -> Unreadable "expected an object"
+      | None -> Unreadable "no provider"))
 
-let to_json = function
-  | Unset -> `Assoc [ ("state", `String "unset") ]
-  | Unreadable reason -> `Assoc [ ("state", `String "unreadable"); ("reason", `String reason) ]
-  | Set { provider; key } ->
-      `Assoc
-        ([ ("state", `String "set") ]
-        @ (match provider with
-          | Anthropic { model } -> [ ("provider", `String "anthropic"); ("model", `String model) ]
-          | Endpoint { base_url; model } -> [ ("provider", `String "openai"); ("base_url", `String base_url); ("model", `String model) ]
-          | Command { command } -> [ ("provider", `String "command"); ("command", `String command) ]
-          | Replay { script } -> [ ("provider", `String "replay"); ("script", `String (Filename.basename script)) ])
-        @ key_fields key)
+let to_json status =
+  let told state = { state; reason = None; provider = None; base_url = None; model = None; command = None; script = None; key = None; variable = None } in
+  told_to_json
+    (match status with
+    | Unset -> told "unset"
+    | Unreadable reason -> { (told "unreadable") with reason = Some reason }
+    | Set { provider; key } ->
+        let ({ key; variable } : keyed) = keyed key in
+        let set = { (told "set") with key = Some key; variable } in
+        (match provider with
+        | Anthropic { model } -> { set with provider = Some "anthropic"; model = Some model }
+        | Endpoint { base_url; model } -> { set with provider = Some "openai"; base_url = Some base_url; model = Some model }
+        | Command { command } -> { set with provider = Some "command"; command = Some command }
+        | Replay { script } -> { set with provider = Some "replay"; script = Some (Filename.basename script) }))
 
-let environment () = `Assoc [ ("anthropic", `Assoc (key_fields (anthropic_key ()))) ]
+let environment () = { anthropic = keyed (anthropic_key ()) }

@@ -75,6 +75,9 @@ end) : sig
   val t_jsonschema : Yojson.Basic.t
 end
 
+(** An object with no fields, such as the arguments of a tool that takes none. *)
+val no_fields : Yojson.Safe.t
+
 (** What a tool takes, from one type: the schema a model sees, and the reader of what it sends. *)
 type 'a arguments = { schema : Yojson.Basic.t; of_json : Yojson.Basic.t -> 'a }
 

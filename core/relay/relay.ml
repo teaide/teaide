@@ -1,21 +1,22 @@
+open Jsonkit.Primitives
 open Lwt.Syntax
 
 module Source = struct
   type t = { project : string; source : string; named : string }
 
   let prefix = "relay:"
-  let make ~project source = { project; source; named = prefix ^ Yojson.Safe.to_string (`Assoc [ ("project", `String project); ("source", `String source) ]) }
+  (** What follows the prefix. *)
+  type said = { project : string; source : string } [@@deriving json]
+
+  let make ~project source = { project; source; named = prefix ^ Yojson.Basic.to_string (said_to_json { project; source }) }
 
   let of_string text =
     match String.starts_with ~prefix text with
     | false -> None
     | true -> (
-        match Yojson.Safe.from_string (String.sub text (String.length prefix) (String.length text - String.length prefix)) with
-        | exception Yojson.Json_error _ -> None
-        | json -> (
-            match (Yojson.Safe.Util.member "project" json, Yojson.Safe.Util.member "source" json) with
-            | `String project, `String source when project <> "" && source <> "" -> Some { project; source; named = text }
-            | _ -> None))
+        match Derived.parsed said_of_json (String.sub text (String.length prefix) (String.length text - String.length prefix)) with
+        | Ok { project; source } when project <> "" && source <> "" -> Some { project; source; named = text }
+        | Ok _ | Error (`Derived _) -> None)
 
   let to_string source = source.named
 end
@@ -56,7 +57,7 @@ type link = { socket : socket; mutable phase : phase }
 type t = {
   reach : string -> (Projects.Core.route, Protocol.problem) result Lwt.t;
   ready : string -> unit Lwt.t;
-  connect : Projects.Core.t -> heard:(Yojson.Safe.t -> unit) -> (socket, string) result Lwt.t;
+  connect : Projects.Core.t -> heard:(Protocol.reply -> unit) -> (socket, string) result Lwt.t;
   here : Protocol.command -> unit Lwt.t;
   reply : Protocol.reply -> unit Lwt.t;
   links : (string, (link, Protocol.problem) result Lwt.t) Hashtbl.t;
@@ -71,21 +72,19 @@ let watching t project =
 
 let rec linked t project =
   let ready = "relay-ready" and refused report = Protocol.Relay_refused { project; report } in
-  let answered frame =
-    match Protocol.reply_parsed (Yojson.Safe.Util.member "reply" frame) with
-    | Error (`Protocol _) -> None
-    | Ok (Source_changed { source; value }) ->
+  let answered (reply : Protocol.reply) =
+    match reply with
+    | Source_changed { source; value } ->
         Option.map
           (fun (watched : Source.t) -> Protocol.Source_changed { source = Source.to_string watched; value })
           (List.find_opt (fun (watched : Source.t) -> watched.project = project && watched.source = source) t.watched)
-    | Ok (Tool_answered { call; _ } | Tool_refused { call; _ }) when call = ready -> None
-    | Ok
-        (( Problem _ | Info _ | Trust_asked _ | Chat_opened _ | Model_settings_read _ | Model_configured _ | Chat_model_changed _
-         | Model_settings_refused _ | Tool_answered _ | Tool_refused _ | Browser_hit _ | Browser_picked _ | Browser_copied _ | Browser_logged _ ) as reply) ->
+    | Tool_answered { call; _ } | Tool_refused { call; _ } when call = ready -> None
+    | ( Problem _ | Info _ | Trust_asked _ | Chat_opened _ | Model_settings_read _ | Model_configured _ | Chat_model_changed _
+         | Model_settings_refused _ | Tool_answered _ | Tool_refused _ | Browser_hit _ | Browser_picked _ | Browser_copied _ | Browser_logged _ ) as reply ->
         Some reply
-    | Ok (Browser_frame frame) -> Some (Browser_frame { frame with project = Some project })
-    | Ok (Browser_pinned_all known) -> Some (Browser_pinned_all { known with project = Some project })
-    | Ok _ -> None
+    | Browser_frame frame -> Some (Browser_frame { frame with project = Some project })
+    | Browser_pinned_all known -> Some (Browser_pinned_all { known with project = Some project })
+    | _ -> None
   in
   let connected () =
     let* route = t.reach project in
@@ -94,15 +93,15 @@ let rec linked t project =
     | Ok Here -> Lwt.return_error (refused "This chat is in the window's own project.")
     | Ok (There core) -> (
         let link = ref None and greeted, answering = Lwt.wait () in
-        let heard frame =
+        let heard (reply : Protocol.reply) =
           Option.iter
             (fun (link : link) ->
-              match (link.phase, Yojson.Safe.Util.(to_string_option (member "call" (member "payload" (member "reply" frame))))) with
+              match (link.phase, match reply with Tool_answered { call; _ } | Tool_refused { call; _ } -> Some call | _ -> None) with
               | Greeted, Some call when call = ready ->
                   link.phase <- Answering;
                   Lwt.wakeup_later answering ()
               | Greeted, (Some _ | None) -> ()
-              | Answering, _ -> Option.iter (fun reply -> Lwt.async (fun () -> Lwt.catch (fun () -> t.reply reply) (fun _ -> Lwt.return_unit))) (answered frame))
+              | Answering, _ -> Option.iter (fun reply -> Lwt.async (fun () -> Lwt.catch (fun () -> t.reply reply) (fun _ -> Lwt.return_unit))) (answered reply))
             !link
         in
         let* socket = t.connect core ~heard in
@@ -117,7 +116,7 @@ let rec linked t project =
                 Option.fold ~none:Lwt.return_unit
                   ~some:(fun _ -> Lwt.bind (Lwt_unix.sleep 1.) (fun () -> Lwt.catch (fun () -> rewatched t project) (fun _ -> Lwt.return_unit)))
                   (List.find_opt (fun (source : Source.t) -> source.project = project) t.watched));
-            let* () = socket.post (Protocol.command_to_json (Tool_call { call = ready; integration = "agents"; tool = "waiting"; arguments = `Assoc [] })) in
+            let* () = socket.post (Protocol.command_to_json (Tool_call { call = ready; integration = "agents"; tool = "waiting"; arguments = Derived.no_fields })) in
             let* () = Lwt.pick [ greeted; Lwt_unix.sleep 20. ] in
             match made.phase with
             | Answering -> Lwt.return_ok made

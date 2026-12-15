@@ -18,7 +18,15 @@ type t =
   | Set of { provider : provider; key : key }
 
 val read : project:string -> t
-val to_json : t -> Yojson.Safe.t
+val to_json : t -> Yojson.Basic.t
 
-val environment : unit -> Yojson.Safe.t
+(** Whether the key a provider reads is at hand: [key] says, [variable] says where. *)
+type keyed = { key : string; variable : string option }
+
+(** The keys of the providers where TeaIDE runs. *)
+type environment = { anthropic : keyed }
+
+val environment_to_json : environment -> Yojson.Basic.t
+
+val environment : unit -> environment
 (** Whether the keys the providers read are set where TeaIDE runs, whatever the project names. *)

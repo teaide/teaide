@@ -1,15 +1,20 @@
+open Jsonkit.Primitives
+
 type error = Unreachable of string | Refused of string | Closed
+
+(** A frame of the core, of which only a reply is read here. *)
+type frame = { reply : Protocol.Json.t option [@option] } [@@deriving of_json]
 
 (** What a call or a command waits for. *)
 type waiter =
-  | Answer of (Yojson.Safe.t, [ `Wire of error | `Refused of Yojson.Safe.t ]) result Lwt.u
-  | Barrier of Yojson.Safe.t option ref * unit Lwt.u
+  | Answer of (Yojson.Safe.t, [ `Wire of error | `Refused of Protocol.problem ]) result Lwt.u
+  | Barrier of Protocol.problem option ref * unit Lwt.u
 
 type t = {
   output : Lwt_io.output_channel;
   waiting : (string, waiter) Hashtbl.t;
   commands : Lwt_mutex.t;
-  mutable problem : Yojson.Safe.t option ref option;
+  mutable problem : Protocol.problem option ref option;
   mutable counter : int;
   ended : unit Lwt.t;
 }
@@ -96,27 +101,23 @@ let connect ~heard ~port ~token =
                                       Lwt.wakeup_later finish ();
                                       Lwt.return_unit
                                   | Some text ->
-                                      (match Yojson.Safe.from_string text with
-                                      | exception Yojson.Json_error _ -> ()
-                                      | json -> (
-                                          let open Yojson.Safe.Util in
-                                          let reply = member "reply" json in
-                                          let payload = member "payload" reply in
-                                          let call = to_string_option (member "call" payload) in
-                                          match (to_string_option (member "kind" reply), Option.bind call (Hashtbl.find_opt t.waiting)) with
-                                          | Some "tool.answered", Some (Answer resolver) ->
-                                              Hashtbl.remove t.waiting (Option.get call);
-                                              Lwt.wakeup_later resolver (Ok (member "result" payload))
-                                          | Some "tool.refused", Some (Answer resolver) ->
-                                              Hashtbl.remove t.waiting (Option.get call);
-                                              Lwt.wakeup_later resolver (Error (`Refused (member "problem" payload)))
-                                          | Some ("tool.answered" | "tool.refused"), Some (Barrier (_, resolver)) ->
-                                              Hashtbl.remove t.waiting (Option.get call);
-                                              Lwt.wakeup_later resolver ()
-                                          | Some "problem", _ ->
-                                              Option.iter (fun seen -> seen := Some (member "problem" payload)) t.problem;
-                                              heard json
-                                          | _ -> heard json));
+                                      (match Option.bind (Result.to_option (Derived.parsed frame_of_json text)) (fun frame -> Option.bind frame.reply (fun reply -> Result.to_option (Protocol.reply_parsed reply))) with
+                                      | None -> ()
+                                      | Some reply -> (
+                                          let settled call = Hashtbl.remove t.waiting call in
+                                          match reply with
+                                          | Tool_answered { call; result } when Hashtbl.mem t.waiting call -> (
+                                              match Hashtbl.find t.waiting call with
+                                              | Answer resolver -> settled call; Lwt.wakeup_later resolver (Ok result)
+                                              | Barrier (_, resolver) -> settled call; Lwt.wakeup_later resolver ())
+                                          | Tool_refused { call; problem } when Hashtbl.mem t.waiting call -> (
+                                              match Hashtbl.find t.waiting call with
+                                              | Answer resolver -> settled call; Lwt.wakeup_later resolver (Error (`Refused problem))
+                                              | Barrier (_, resolver) -> settled call; Lwt.wakeup_later resolver ())
+                                          | Problem { problem } ->
+                                              Option.iter (fun seen -> seen := Some problem) t.problem;
+                                              heard reply
+                                          | _ -> heard reply));
                                       listen ())
                               in
                               Lwt.async listen;
@@ -142,12 +143,7 @@ let call t ~integration ~tool arguments =
       Hashtbl.replace t.waiting id (Answer resolver);
       Lwt.bind
         (send t
-           (Yojson.Safe.to_string
-              (`Assoc
-                [
-                  ("kind", `String "tool.call");
-                  ("payload", `Assoc [ ("call", `String id); ("integration", `String integration); ("tool", `String tool); ("arguments", arguments) ]);
-                ])))
+           (Yojson.Safe.to_string (Protocol.command_to_json (Tool_call { call = id; integration; tool; arguments }))))
         (fun () ->
           Lwt.map (function Ok result -> Ok result | Error (`Wire error) -> Error (`Wire error) | Error (`Refused problem) -> Error (`Refused problem)) answered)
 
@@ -163,12 +159,7 @@ let command t command =
           Lwt.bind (send t (Yojson.Safe.to_string command)) (fun () ->
               Lwt.bind
                 (send t
-                   (Yojson.Safe.to_string
-                      (`Assoc
-                        [
-                          ("kind", `String "tool.call");
-                          ("payload", `Assoc [ ("call", `String id); ("integration", `String "agents"); ("tool", `String "waiting"); ("arguments", `Assoc []) ]);
-                        ])))
+                   (Yojson.Safe.to_string (Protocol.command_to_json (Tool_call { call = id; integration = "agents"; tool = "waiting"; arguments = Derived.no_fields }))))
                 (fun () ->
                   Lwt.map
                     (fun () ->
@@ -183,7 +174,9 @@ let post t json = send t (Yojson.Safe.to_string json)
 let closed t = t.ended
 let close t = Lwt.catch (fun () -> Lwt_io.close t.output) (fun _ -> Lwt.return_unit)
 
-let json_of_error = function
-  | Unreachable report -> `Assoc [ ("code", `String "core_unreachable"); ("report", `String report) ]
-  | Refused status -> `Assoc [ ("code", `String "core_refused"); ("status", `String status) ]
-  | Closed -> `Assoc [ ("code", `String "core_closed") ]
+let json_of_error error =
+  Fault.json
+    (match error with
+    | Unreachable report -> { (Fault.coded "core_unreachable") with report = Some report }
+    | Refused status -> { (Fault.coded "core_refused") with status = Some (Foreign (`String status)) }
+    | Closed -> Fault.coded "core_closed")

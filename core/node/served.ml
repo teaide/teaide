@@ -1,5 +1,6 @@
 open Lwt.Syntax
 open Jsonkit.Primitives
+open Derived.Lenient
 
 (** What one worktree is for, as its branch tells: the person's checkout, a goal's, an agent's of a goal, or another. *)
 type role = Main | Of_goal of string | Of_agent of { goal : string; agent : string } | Other
@@ -78,7 +79,7 @@ type worktree = {
 type hosted_project = { id : string option; path : string } [@@deriving to_json]
 type threads = Supported [@name "supported"] | Unsupported [@name "unsupported"] [@@deriving to_json] [@@compact_variants]
 type worktrees = { project : hosted_project; threads : threads; worktrees : worktree list } [@@deriving to_json]
-type found = { path : string; name : string; branch : Derived.Foreign.t; remote : string option } [@@deriving to_json]
+type found = { path : string; name : string; branch : Recent.branch; remote : string option } [@@deriving to_json]
 type searched = { searched : string list; projects : found list } [@@deriving to_json]
 type folder_kind = A_project [@name "project"] | A_repository [@name "repository"] | A_folder [@name "folder"] [@@deriving to_json] [@@compact_variants]
 type folder = { name : string; path : string; kind : folder_kind } [@@deriving to_json]
@@ -96,9 +97,9 @@ type here = {
   machine : string;
   home : string;
   daemon : bool;
-  repository : Derived.Foreign.t;
-  model : Derived.Foreign.t;
-  environment : Derived.Foreign.t;
+  repository : Recent.branch;
+  model : Model_status.t;
+  environment : Model_status.environment;
   version : string;
   missing : missing list;
 }
@@ -111,27 +112,68 @@ type known = {
   id : string;
   path : string;
   name : string;
-  branch : Derived.Foreign.t;
+  branch : Recent.branch;
   active : float option;
   state : string option;
-  model : Derived.Foreign.t;
+  model : Model_status.t;
   running : int option; [@option] [@drop_default]
   waiting : waiting list option; [@option] [@drop_default]
 }
 [@@deriving to_json]
 
 type recent = { now : float; projects : known list } [@@deriving to_json]
-type initialized = { repository : Derived.Foreign.t } [@@deriving to_json]
-type suggestions = { suggestions : Derived.Foreign.t list } [@@deriving to_json]
+type initialized = { repository : Recent.branch } [@@deriving to_json]
+type suggestions = { suggestions : Suggestion.t list } [@@deriving to_json]
 type machine = { id : string; name : string; state : string } [@@deriving to_json]
 type hosts = { hosts : Derived.Foreign.t list } [@@deriving to_json]
+
+(** What a tool of the agents or tests integration answers, or the daemon, by the lists read here: their rows are passed on. *)
+type listed = {
+  goals : Derived.Foreign.t list option; [@option]
+  agents : Derived.Foreign.t list option; [@option]
+  waiting : Derived.Foreign.t list option; [@option]
+  threads : Derived.Foreign.t option; [@option]
+  projects : Derived.Foreign.t list option; [@option]
+  results : Derived.Foreign.t list option; [@option]
+  hosts : Derived.Foreign.t list option; [@option]
+  commands : Derived.Foreign.t list option; [@option]
+}
+[@@deriving of_json]
+
+(** A row of such a list, by the fields read here. *)
+type row = {
+  id : string option; [@option]
+  goal : string option; [@option]
+  state : string option; [@option]
+  waiting : Derived.Foreign.t option; [@option]
+  title : Derived.Foreign.t option; [@option]
+  status : string option; [@option]
+  name : string option; [@option]
+  path : string option; [@option]
+  message : string option; [@option]
+  line : string option; [@option]
+  code : int option; [@option]
+  output : string option; [@option]
+}
+[@@deriving of_json]
+
+type threads_of = { worktree : string; state : string } [@@deriving to_json]
+type run_of = { run : string } [@@deriving to_json]
+type thread_of = { thread : string } [@@deriving to_json]
 
 let host hub ~project ~room =
   let refusal code =
     { code; name = None; path = None; url = None; line = None; step = None; argument = None; remote_home = None; report = None; fix = None }
   in
   let refused refusal = Lwt.return_error (refusal_to_json refusal :> Yojson.Safe.t) in
-  let foreign json = Derived.Foreign.Foreign (Yojson.Safe.to_basic json) in
+  let lists json =
+    Result.value ~default:{ goals = None; agents = None; waiting = None; threads = None; projects = None; results = None; hosts = None; commands = None } (Derived.read listed_of_json json)
+  in
+  let row json =
+    Result.value
+      ~default:{ id = None; goal = None; state = None; waiting = None; title = None; status = None; name = None; path = None; message = None; line = None; code = None; output = None }
+      (Derived.Foreign.read row_of_json json)
+  in
   let socket =
     match room with
     | Project -> Option.bind (Sys.getenv_opt "TEAIDE_DAEMON_SOCKET") (function "" -> None | path -> Some path)
@@ -150,7 +192,7 @@ let host hub ~project ~room =
       ~some:(fun socket ->
         let* answered = Client.request ~socket ?host request in
         match (answered, room) with
-        | Error failure, Launcher _ when Control.code failure = "daemon_unreachable" ->
+        | Error failure, Launcher _ when Fault.code failure = "daemon_unreachable" ->
             let* started = Daemon.start (Home.resolve ()) ~executable:Sys.executable_name in
             Result.fold ~ok:(fun _ -> Client.request ~socket ?host request) ~error:Lwt.return_error started
         | answered, (Launcher _ | Project) -> Lwt.return answered)
@@ -163,7 +205,7 @@ let host hub ~project ~room =
         let request () = Client.request ~socket:(Home.socket home) (Open { folder }) in
         let* answered = request () in
         (match answered with
-        | Error failure when Control.code failure = "daemon_unreachable" ->
+        | Error failure when Fault.code failure = "daemon_unreachable" ->
             let* started = Daemon.start home ~executable:Sys.executable_name in
             Result.fold ~ok:(fun _ -> request ()) ~error:Lwt.return_error started
         | _ -> Lwt.return answered)
@@ -199,10 +241,9 @@ let host hub ~project ~room =
   in
   let rows tool key =
     Lwt.map
-      (function Ok json -> (match Yojson.Safe.Util.member key json with `List rows -> rows | _ -> []) | Error _ -> [])
-      (Integration.Hub.call hub ~integration:"agents" ~tool (`Assoc []))
+      (function Ok json -> Option.value ~default:[] (key (lists json)) | Error _ -> [])
+      (Integration.Hub.call hub ~integration:"agents" ~tool Derived.no_fields)
   in
-  let found key value rows = List.find_opt (fun row -> Yojson.Safe.Util.member key row = `String value) rows in
   let worktrees () =
     let* listed = git root [ "worktree"; "list"; "--porcelain" ] in
     let blocks =
@@ -216,15 +257,15 @@ let host hub ~project ~room =
         [] (lines listed)
       |> List.rev
     in
-    let* goals = rows "goals" "goals" and* agents = rows "agents" "agents" in
+    let* goals = rows "goals" (fun listed -> listed.goals) and* agents = rows "agents" (fun listed -> listed.agents) in
     let* main_head = Lwt.map String.trim (git root [ "rev-parse"; "HEAD" ]) in
     let threads = Integration.Hub.tool hub ~integration:"agents" ~tool:"threads" in
     let* entries =
       Lwt_list.map_p
         (fun block ->
-          let path = Option.value ~default:"" (List.assoc_opt "worktree" block) in
+          let path = Option.value ~default:"" (List.find_map (function "worktree", path -> Some path | _ -> None) block) in
           let path = try Unix.realpath path with Unix.Unix_error _ -> path in
-          let branch = Option.map (fun ref -> if String.starts_with ~prefix:"refs/heads/" ref then String.sub ref 11 (String.length ref - 11) else ref) (List.assoc_opt "branch" block) in
+          let branch = Option.map (fun ref -> if String.starts_with ~prefix:"refs/heads/" ref then String.sub ref 11 (String.length ref - 11) else ref) (List.find_map (function "branch", ref -> Some ref | _ -> None) block) in
           let role = role path branch in
           let* base = match role with Main -> Lwt.return "HEAD" | Of_goal _ | Of_agent _ | Other -> Lwt.map String.trim (git path [ "merge-base"; "HEAD"; main_head ]) in
           let* diff = git path [ "diff"; "--name-status"; (match base with "" -> "HEAD" | base -> base) ] in
@@ -244,17 +285,18 @@ let host hub ~project ~room =
             match threads with
             | Ok _ ->
                 Lwt.map
-                  (function Ok json -> Yojson.Safe.Util.member "threads" json | Error _ -> `Null)
-                  (Integration.Hub.call hub ~integration:"agents" ~tool:"threads" (`Assoc [ ("worktree", `String (match relative with "" -> "." | relative -> relative)); ("state", `String "all") ]))
-            | Error _ -> Lwt.return `Null
+                  (function Ok json -> Option.value ~default:(Derived.Foreign.Foreign `Null) (lists json).threads | Error _ -> Foreign `Null)
+                  (Integration.Hub.call hub ~integration:"agents" ~tool:"threads"
+                     (threads_of_to_json { worktree = (match relative with "" -> "." | relative -> relative); state = "all" } :> Yojson.Safe.t))
+            | Error _ -> Lwt.return (Derived.Foreign.Foreign `Null)
           in
-          let told key rows = Some (foreign (Option.value ~default:`Null (found "id" key rows))) in
+          let told key rows = Some (Option.value ~default:(Derived.Foreign.Foreign `Null) (List.find_opt (fun found -> (row found).id = Some key) rows)) in
           let kind, goal, agents, agent =
             match role with
             | Main -> (Main_checkout, None, None, None)
             | Other -> (Other_tree, None, None, None)
             | Of_goal goal ->
-                (Goal_tree, told goal goals, Some (List.map foreign (List.filter (fun agent -> Yojson.Safe.Util.member "goal" agent = `String goal) agents)), None)
+                (Goal_tree, told goal goals, Some (List.filter (fun agent -> (row agent).goal = Some goal) agents), None)
             | Of_agent { goal; agent } -> (Agent_tree, told goal goals, None, told agent agents)
           in
           Lwt.return
@@ -262,9 +304,9 @@ let host hub ~project ~room =
               path;
               relative;
               branch;
-              head = Option.value ~default:"" (List.assoc_opt "HEAD" block);
+              head = Option.value ~default:"" (List.find_map (function "HEAD", head -> Some head | _ -> None) block);
               changes = List.filteri (fun at _ -> at < 300) changes;
-              threads = foreign thread_list;
+              threads = thread_list;
               kind;
               goal;
               agents;
@@ -318,7 +360,7 @@ let host hub ~project ~room =
                projects =
                  List.map
                    (fun path ->
-                     { path; name = Filename.basename path; branch = foreign (Recent.branch_to_json (Recent.read path).branch); remote = Discovery.remote path })
+                     { path; name = Filename.basename path; branch = (Recent.read path).branch; remote = Discovery.remote path })
                    paths;
              }
             :> Yojson.Safe.t)
@@ -360,14 +402,10 @@ let host hub ~project ~room =
             let recorded =
               match Yojson.Safe.from_file file with
               | exception (Sys_error _ | Yojson.Json_error _) -> []
-              | json -> (match Yojson.Safe.Util.member "commands" json with `List rows -> rows | _ -> [])
+              | json -> List.map row (Option.value ~default:[] (lists json).commands)
             in
-            match List.find_opt (fun row -> Yojson.Safe.Util.member "line" row = `String line) recorded with
-            | Some row ->
-                Lwt.return
-                  (answered
-                     (match Yojson.Safe.Util.member "code" row with `Int code -> code | _ -> 0)
-                     (match Yojson.Safe.Util.member "output" row with `String output -> output | _ -> ""))
+            match List.find_opt (fun (recorded : row) -> recorded.line = Some line) recorded with
+            | Some recorded -> Lwt.return (answered (Option.value ~default:0 recorded.code) (Option.value ~default:"" recorded.output))
             | None -> refused { (refusal "scratch_command") with line = Some line; fix = Some "a scratch run answers only the commands its TEAIDE_COMMAND_STUB file names" })
         | Person { home } ->
             Lwt.catch
@@ -411,9 +449,9 @@ let host hub ~project ~room =
            machine = Unix.gethostname ();
            home = Option.value ~default:"" (Sys.getenv_opt "HOME");
            daemon = Option.is_some socket;
-           repository = foreign (Recent.branch_to_json checkout.branch);
-           model = foreign (Model_status.to_json (Model_status.read ~project:root));
-           environment = foreign (Model_status.environment ());
+           repository = checkout.branch;
+           model = Model_status.read ~project:root;
+           environment = Model_status.environment ();
            version = Release.version;
            missing =
              List.filter_map missing
@@ -440,11 +478,8 @@ let host hub ~project ~room =
       Option.fold ~none:[]
         ~some:(fun json ->
           List.filter_map
-            (fun row ->
-              match (Yojson.Safe.Util.member "id" row, Yojson.Safe.Util.member "state" row) with
-              | `String id, `String state -> Some (id, state)
-              | _ -> None)
-            (match Yojson.Safe.Util.member "projects" json with `List rows -> rows | _ -> []))
+            (fun project -> match row project with { id = Some id; state = Some state; _ } -> Some (id, state) | _ -> None)
+            (Option.value ~default:[] (lists json).projects))
         listed
     in
     let* facts =
@@ -452,18 +487,20 @@ let host hub ~project ~room =
         (fun (entry : Registry.entry) ->
           let rows tool key =
             Lwt.map
-              (Option.map (fun json -> match Yojson.Safe.Util.member key json with `List rows -> rows | _ -> []))
-              (ask (Call { project = entry.id; integration = "agents"; tool; arguments = `Assoc [] }))
+              (Option.map (fun json -> Option.value ~default:[] (key (lists json))))
+              (ask (Call { project = entry.id; integration = "agents"; tool; arguments = Derived.no_fields }))
           in
           let state = List.assoc_opt entry.id states in
           let* running, waiting =
             match state with
             | Some "running" ->
-                let* agents = rows "agents" "agents" and* waiting = rows "waiting" "waiting" in
+                let* agents = rows "agents" (fun listed -> listed.agents) and* waiting = rows "waiting" (fun listed -> listed.waiting) in
                 Lwt.return
-                  ( Option.map (fun agents -> List.length (List.filter (fun agent -> Yojson.Safe.Util.member "state" agent = `String "running") agents)) agents,
+                  ( Option.map (fun agents -> List.length (List.filter (fun agent -> (row agent).state = Some "running") agents)) agents,
                     Option.map
-                      (List.map (fun row -> { kind = foreign (Yojson.Safe.Util.member "waiting" row); title = foreign (Yojson.Safe.Util.member "title" row) }))
+                      (List.map (fun waiting ->
+                        let waiting = row waiting and null = Derived.Foreign.Foreign `Null in
+                        { kind = Option.value ~default:null waiting.waiting; title = Option.value ~default:null waiting.title }))
                       waiting )
             | Some _ | None -> Lwt.return (None, None)
           in
@@ -477,10 +514,10 @@ let host hub ~project ~room =
             id;
             path = recent.path;
             name = recent.name;
-            branch = foreign (Recent.branch_to_json recent.branch);
+            branch = recent.branch;
             active = (match recent.activity with Recent.Last time -> Some time | Never -> None);
             state;
-            model = foreign (Model_status.to_json (Model_status.read ~project:recent.path));
+            model = Model_status.read ~project:recent.path;
             running;
             waiting;
           })
@@ -511,7 +548,7 @@ let host hub ~project ~room =
               ~ok:(fun () ->
                 step "add" [ "add"; "-A" ] (fun () ->
                     step "commit" [ "commit"; "--allow-empty"; "-m"; "Start the repository" ] (fun () ->
-                        Lwt.return_ok (initialized_to_json { repository = foreign (Recent.branch_to_json (Recent.read root).branch) } :> Yojson.Safe.t))))
+                        Lwt.return_ok (initialized_to_json { repository = (Recent.read root).branch } :> Yojson.Safe.t))))
               (Result.bind (Project_ignores.write_if_missing ~project:root) (fun () -> Local_state.keep_out_of_git ~project:root)))
   in
   let suggesting () ~given:_ =
@@ -522,29 +559,28 @@ let host hub ~project ~room =
           ":(exclude)*lock.yaml"; ":(exclude)vendor/**"; ":(exclude)node_modules/**"; ":(exclude)dist/**"; ":(exclude)_build/**";
         ]
     in
-    let* tests = Integration.Hub.call hub ~integration:"tests" ~tool:"tests_results" (`Assoc [ ("run", `String "latest") ]) in
+    let* tests = Integration.Hub.call hub ~integration:"tests" ~tool:"tests_results" (run_of_to_json { run = "latest" } :> Yojson.Safe.t) in
     let failing =
       Result.fold
         ~error:(fun _ -> [])
         ~ok:(fun json ->
           List.filter_map
             (fun result ->
-              let field key = match Yojson.Safe.Util.member key result with `String value -> Some value | _ -> None in
-              match (field "status", field "name") with
-              | Some "failed", Some test -> Some (Suggestion.Failing { test; path = field "path"; message = Option.value ~default:"" (field "message") })
+              match row result with
+              | { status = Some "failed"; name = Some test; path; message; _ } -> Some (Suggestion.Failing { test; path; message = Option.value ~default:"" message })
               | _ -> None)
-            (match Yojson.Safe.Util.member "results" json with `List results -> results | _ -> []))
+            (Option.value ~default:[] (lists json).results))
         tests
     in
     let markers = List.filter_map Suggestion.marker_of_grep (List.filteri (fun at _ -> at < 2000) (lines grepped)) in
     Lwt.return_ok
-      (suggestions_to_json { suggestions = List.map (fun suggestion -> foreign (Suggestion.to_json suggestion)) (Suggestion.derive (failing @ markers)) } :> Yojson.Safe.t)
+      (suggestions_to_json { suggestions = Suggestion.derive (failing @ markers) } :> Yojson.Safe.t)
   in
   let hosting () ~given:_ =
     let* answered = Option.fold ~none:(refused (refusal "no_daemon")) ~some:(fun socket -> Client.request ~socket Hosts) socket in
-    let remote = match answered with Ok json -> (match Yojson.Safe.Util.member "hosts" json with `List hosts -> hosts | _ -> []) | Error _ -> [] in
+    let remote = Result.fold ~ok:(fun json -> Option.value ~default:[] (lists json).hosts) ~error:(fun _ -> []) answered in
     let local = { id = "local"; name = Unix.gethostname (); state = (match answered with Ok _ -> "connected" | Error _ -> "no_daemon") } in
-    Lwt.return_ok (hosts_to_json { hosts = Foreign (machine_to_json local) :: List.map foreign remote } :> Yojson.Safe.t)
+    Lwt.return_ok (hosts_to_json { hosts = Foreign (machine_to_json local) :: remote } :> Yojson.Safe.t)
   in
   let beyond ~project ~host ~here ~tool ~integration arguments =
     let project = Derived.Words.spoken project and host = Derived.Words.spoken host in
@@ -558,10 +594,10 @@ let host hub ~project ~room =
           project
   in
   let working ({ project; host } : of_project) ~given:_ =
-    beyond ~project ~host ~here:worktrees ~integration:"node" ~tool:"worktrees" (`Assoc [])
+    beyond ~project ~host ~here:worktrees ~integration:"node" ~tool:"worktrees" Derived.no_fields
   in
   let threading { thread; project; host } ~given:_ =
-    let asked = `Assoc [ ("thread", `String (Derived.Words.said thread)) ] in
+    let asked = (thread_of_to_json { thread = Derived.Words.said thread } :> Yojson.Safe.t) in
     beyond ~project ~host ~integration:"agents" ~tool:"thread" asked ~here:(fun () ->
         Lwt.map (Result.map_error (fun error -> (Integration.Hub.error_to_json error :> Yojson.Safe.t))) (Integration.Hub.call hub ~integration:"agents" ~tool:"thread" asked))
   in

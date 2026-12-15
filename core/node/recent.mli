@@ -17,4 +17,4 @@ val make : path:string -> branch:branch -> activity:activity -> t
 val read : string -> t
 val order : t list -> t list
 
-val branch_to_json : branch -> Yojson.Safe.t
+val branch_to_json : branch -> Yojson.Basic.t

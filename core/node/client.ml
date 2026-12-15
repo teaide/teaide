@@ -1,4 +1,4 @@
-let unreachable report = Control.failure "daemon_unreachable" [ ("report", `String report) ]
+let unreachable report = Fault.json { (Fault.coded "daemon_unreachable") with report = Some report }
 
 let request ~socket ?host request =
   let fd = Lwt_unix.socket Unix.PF_UNIX Unix.SOCK_STREAM 0 in

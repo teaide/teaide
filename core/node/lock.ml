@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type whereabouts = Starting | Serving of string
 type holder = { pid : int; since : float; at : whereabouts }
 type t = { path : string; holder : holder }
@@ -5,31 +7,23 @@ type taken = Held of t | Running of holder
 type standing = Live of holder | Stale
 type error = Unwritable of string
 
+(** The lock file: the address is null while the core starts. *)
+type file = { pid : int; since : float; address : string option [@option] } [@@deriving json]
+
 let located project = List.fold_left Filename.concat project [ ".teaide"; "core.lock" ]
 
 let written path (holder : holder) =
   let fresh = Printf.sprintf "%s.%d" path (Unix.getpid ()) in
   Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel ->
       Out_channel.output_string channel
-        (Yojson.Safe.to_string
-           (`Assoc
-              [
-                ("pid", `Int holder.pid);
-                ("since", `Float holder.since);
-                ("address", match holder.at with Starting -> `Null | Serving address -> `String address);
-              ])
+        (Yojson.Basic.to_string (file_to_json { pid = holder.pid; since = holder.since; address = (match holder.at with Starting -> None | Serving address -> Some address) })
         ^ "\n"));
   fresh
 
 let read path =
-  match Yojson.Safe.from_file path with
-  | exception (Sys_error _ | Yojson.Json_error _) -> None
-  | json -> (
-      let open Yojson.Safe.Util in
-      match (member "pid" json, to_number_option (member "since" json), member "address" json) with
-      | `Int pid, Some since, `String address -> Some { pid; since; at = Serving address }
-      | `Int pid, Some since, `Null -> Some { pid; since; at = Starting }
-      | _ -> None)
+  Option.map
+    (fun { pid; since; address } -> { pid; since; at = Option.fold ~none:Starting ~some:(fun address -> Serving address) address })
+    (Result.to_option (Derived.parsed file_of_json (try In_channel.with_open_bin path In_channel.input_all with Sys_error _ -> "")))
 
 let current ~project =
   let path = located project in

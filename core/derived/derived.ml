@@ -106,3 +106,5 @@ let rec declared : Yojson.Basic.t -> Yojson.Safe.t = function
            fields)
   | `List items -> `List (List.map declared items)
   | (`Null | `Bool _ | `Int _ | `Float _ | `String _) as plain -> plain
+
+let no_fields = `Assoc []

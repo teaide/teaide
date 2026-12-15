@@ -15,4 +15,4 @@ type t = private { goal : string; fact : fact }
 val derive : fact list -> t list
 val marker_of_grep : string -> fact option
 
-val to_json : t -> Yojson.Safe.t
+val to_json : t -> Yojson.Basic.t
