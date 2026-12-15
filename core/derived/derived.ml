@@ -4,6 +4,13 @@ module Foreign = struct
 
   let taken (json : Yojson.Safe.t) = Foreign (Yojson.Safe.to_basic json)
   let given (Foreign json) = (json :> Yojson.Safe.t)
+
+  let read of_json (Foreign json) =
+    match of_json json with
+    | value -> Ok value
+    | exception Jsonkit.Of_json_error (Json_error _) -> Error (`Derived Misshapen)
+    | exception Jsonkit.Of_json_error (Unexpected_variant _) -> Error (`Derived Unknown_case)
+
   let of_json json = Foreign json
   let to_json (Foreign json) = json
   let t_jsonschema : Yojson.Basic.t = `Assoc []
@@ -127,11 +134,7 @@ end
 
 let nothing = { schema = `Assoc [ ("type", `String "object"); ("properties", `Assoc []) ]; of_json = ignore }
 
-let read of_json json =
-  match of_json (Yojson.Safe.to_basic json) with
-  | value -> Ok value
-  | exception Jsonkit.Of_json_error (Json_error _) -> Error (`Derived Misshapen)
-  | exception Jsonkit.Of_json_error (Unexpected_variant _) -> Error (`Derived Unknown_case)
+let read of_json json = Foreign.read of_json (Foreign.taken json)
 
 let parsed of_json text =
   match Yojson.Safe.from_string text with

@@ -31,6 +31,10 @@ module Foreign : sig
 
   val taken : Yojson.Safe.t -> t
   val given : t -> Yojson.Safe.t
+
+  (** What a reader makes of it, as [read] answers. *)
+  val read : (Yojson.Basic.t -> 'a) -> t -> ('a, [> `Derived of fault ]) result
+
   val of_json : Yojson.Basic.t -> t
   val to_json : t -> Yojson.Basic.t
   val t_jsonschema : Yojson.Basic.t

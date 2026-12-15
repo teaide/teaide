@@ -5,10 +5,10 @@ let answer : Yojson.Safe.t -> Yojson.Safe.t = function
       let edits = Wire.diff (Yojson.Safe.from_string old) (Yojson.Safe.from_string new_) in
       payload (Display_frame { surface = Widget_id "w"; version = 1; base = 1; edits = `List (List.map Wire.edit_json edits) })
   | `Assoc [ ("position", `List [ `String text; `Int line; `Int column ]) ] ->
-      Lsp_text.position (Lsp_text.of_string text) { line; column }
+      (Lsp_json.position_to_json (Lsp_text.position (Lsp_text.of_string text) { line; column }) :> Yojson.Safe.t)
   | `Assoc [ ("place", `List [ `String text; `Int line; `Int character ]) ] ->
       let { Lsp_text.line; column } =
-        Lsp_text.place (Lsp_text.of_string text) (`Assoc [ ("line", `Int line); ("character", `Int character) ])
+        Lsp_text.place (Lsp_text.of_string text) { Lsp_json.line; character }
       in
       `Assoc [ ("line", `Int line); ("column", `Int column) ]
   | `Assoc [ ("room", `String text) ] ->

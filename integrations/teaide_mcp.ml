@@ -45,7 +45,7 @@ let () =
              @ Demo_confluence.servers world @ Demo_gitlab.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Debug.servers
              @ Telemetry_server.servers)
           @ Tests.servers @ Ocaml.servers @ Http.servers)
-        @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (before [] Lsp.servers @ Terminal.servers)
+        @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (Lsp.servers @ Terminal.servers)
       in
       match arguments with
       | [ _; "slack"; "--live" ] ->

@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 (** Why a server process is no longer there to answer. *)
 type stop =
   | Exited of int  (** The process exited with this code. *)
@@ -17,13 +19,13 @@ type error =
   | Unready of { server : string; cause : error; tail : string option }  (** Initialization failed. *)
 
 (** Diagnostics a server published, with the text they were published for. *)
-type report = { source : string; found : Yojson.Safe.t list }
+type report = { source : string; found : Derived.Foreign.t list }
 
 (** What a server said about a document's problems: for its text now, or, while it has not answered for that text, the last it published. *)
-type published = Current of Yojson.Safe.t list | Earlier of Yojson.Safe.t list
+type published = Current of Derived.Foreign.t list | Earlier of Derived.Foreign.t list
 
 (** What a request waits for: nothing yet, or the server's answer. *)
-type awaited = Pending | Answered of (Yojson.Safe.t, string) result
+type awaited = Pending | Answered of (Derived.Foreign.t, string) result
 
 (** A running language server, what the client told it and what a reader thread heard from it. *)
 type t = {
@@ -37,7 +39,7 @@ type t = {
   writing : Mutex.t;  (** One frame at a time on the server's input, a document's change together with its version. *)
   mutable next : int;
   mutable health : health;
-  mutable capabilities : Yojson.Safe.t;
+  mutable capabilities : Lsp_json.capabilities;
   mutable server : string option;
   documents : (string, Lsp_document.t) Hashtbl.t;
   diagnostics : (string, report) Hashtbl.t;
@@ -45,46 +47,63 @@ type t = {
   timings : (string, float list) Hashtbl.t;  (** The last answers' round trips per method, in seconds, newest first. *)
 }
 
+(** Why a server stopped, as a client reads it. *)
+type stopped_code = Exited [@name "exited"] | Signalled [@name "signalled"] | Broken_pipe [@name "broken_pipe"] | Stream_ended [@name "stream_ended"]
+[@@deriving to_json] [@@compact_variants]
+
+type reason = {
+  code : stopped_code;
+  status : int option; [@option] [@drop_default]
+  signal : int option; [@option] [@drop_default]
+  report : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type stopped = { server : string; reason : reason; tail : string option } [@@deriving to_json]
+type unstartable = { program : string; report : string } [@@deriving to_json]
+type refused = { server : string; message : string } [@@deriving to_json]
+type silent = { server : string; meth : string; [@key "method"] seconds : float } [@@deriving to_json]
+type unready = { server : string; cause : Derived.Foreign.t; tail : string option } [@@deriving to_json]
+
 let rec failure error =
-  let told = Option.fold ~none:`Null ~some:(fun line -> `String line) in
   let after = Option.fold ~none:"" ~some:(fun line -> " (" ^ line ^ ")") in
   match error with
   | Stopped { server; reason; tail } ->
       let stop, said =
         match reason with
-        | Exited code -> (`Assoc [ ("code", `String "exited"); ("status", `Int code) ], Printf.sprintf "the process exited with code %d" code)
-        | Signalled signal -> (`Assoc [ ("code", `String "signalled"); ("signal", `Int signal) ], Printf.sprintf "the process got signal %d" signal)
-        | Broke report -> (`Assoc [ ("code", `String "broken_pipe"); ("report", `String report) ], report)
-        | Ended -> (`Assoc [ ("code", `String "stream_ended") ], "its output ended")
+        | Exited code -> ({ code = Exited; status = Some code; signal = None; report = None }, Printf.sprintf "the process exited with code %d" code)
+        | Signalled signal -> ({ code = Signalled; status = None; signal = Some signal; report = None }, Printf.sprintf "the process got signal %d" signal)
+        | Broke report -> ({ code = Broken_pipe; status = None; signal = None; report = Some report }, report)
+        | Ended -> ({ code = Stream_ended; status = None; signal = None; report = None }, "its output ended")
       in
       {
         Tool.code = "server_stopped";
-        id = `Assoc [ ("server", `String server); ("reason", stop); ("tail", told tail) ];
+        id = stopped_to_json { server; reason = stop; tail };
         text = Printf.sprintf "The %s language server stopped: %s%s" server said (after tail);
       }
   | Unstartable { program; report } ->
       {
         Tool.code = "server_unstartable";
-        id = `Assoc [ ("program", `String program); ("report", `String report) ];
+        id = unstartable_to_json { program; report };
         text = Printf.sprintf "Cannot start %s: %s" program report;
       }
   | Refused { server; message } ->
       {
         Tool.code = "server_refused";
-        id = `Assoc [ ("server", `String server); ("message", `String message) ];
+        id = refused_to_json { server; message };
         text = Printf.sprintf "The %s language server: %s" server message;
       }
   | Silent { server; meth; seconds } ->
       {
         Tool.code = "server_timeout";
-        id = `Assoc [ ("server", `String server); ("method", `String meth); ("seconds", `Float seconds) ];
+        id = silent_to_json { server; meth; seconds };
         text = Printf.sprintf "The %s language server did not answer %s in %.0f s" server meth seconds;
       }
   | Unready { server; cause; tail } ->
       let inner = failure cause in
       {
         Tool.code = "server_unready";
-        id = `Assoc [ ("server", `String server); ("cause", Tool.coded inner); ("tail", told tail) ];
+        id = unready_to_json { server; cause = Derived.Foreign.of_json (Tool.coded inner); tail };
         text = Printf.sprintf "The %s language server did not start: %s%s" server inner.text (after tail);
       }
 
@@ -105,16 +124,13 @@ let down t reason =
   `Session (Stopped { server = t.name; reason; tail })
 
 let send t message =
-  let body = Yojson.Safe.to_string message in
+  let body = Yojson.Basic.to_string message in
   let frame = Printf.sprintf "Content-Length: %d\r\n\r\n%s" (String.length body) body in
   match Unix.write_substring t.output frame 0 (String.length frame) with
   | _ -> Ok ()
   | exception Unix.Unix_error (error, _, _) -> Error (Mutex.protect t.lock (fun () -> down t (Broke (Unix.error_message error))))
 
-let notify t meth params =
-  send t
-    (`Assoc
-       ([ ("jsonrpc", `String "2.0"); ("method", `String meth) ] @ Option.to_list (Option.map (fun given -> ("params", given)) (Lsp_json.present params))))
+let notify t meth params = send t (Lsp_json.notification_to_json { jsonrpc = "2.0"; meth; params = Option.map Derived.Foreign.of_json params })
 
 let request ?(seconds = 30.) t meth params =
   Telemetry.Span.run Nested ("lsp.request " ^ meth) [ ("lsp.method", `String meth); ("teaide.lsp.server", `String t.name) ] @@ fun span ->
@@ -137,7 +153,7 @@ let request ?(seconds = 30.) t meth params =
   let deadline = started +. seconds in
   let settled =
     Result.bind
-      (Mutex.protect t.writing (fun () -> send t (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Int id); ("method", `String meth); ("params", params) ])))
+      (Mutex.protect t.writing (fun () -> send t (Lsp_json.request_to_json { jsonrpc = "2.0"; id; meth; params = Derived.Foreign.of_json params })))
       (fun () ->
         Mutex.protect t.lock (fun () ->
             let rec wait () =
@@ -159,12 +175,12 @@ let request ?(seconds = 30.) t meth params =
           Hashtbl.replace t.timings meth (List.filteri (fun index _ -> index < 50) ((Unix.gettimeofday () -. started) :: earlier))
       | Error _ -> ());
   (match settled with
-  | Error (`Session (Silent _)) -> ignore (Mutex.protect t.writing (fun () -> notify t "$/cancelRequest" (`Assoc [ ("id", `Int id) ])))
+  | Error (`Session (Silent _)) -> ignore (Mutex.protect t.writing (fun () -> notify t "$/cancelRequest" (Some (Lsp_json.canceled_to_json { id }))))
   | Ok _ | Error _ -> ());
   settled
 
 let stop t =
-  ignore (Mutex.protect t.writing (fun () -> notify t "exit" `Null));
+  ignore (Mutex.protect t.writing (fun () -> notify t "exit" None));
   List.iter (fun descriptor -> try Unix.close descriptor with Unix.Unix_error _ -> ()) [ t.output; t.input ];
   (try Unix.kill t.pid Sys.sigterm with Unix.Unix_error _ -> ());
   (try ignore (Unix.waitpid [ Unix.WNOHANG ] t.pid) with Unix.Unix_error _ -> ());
@@ -190,7 +206,7 @@ let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) 
       writing = Mutex.create ();
       next = 1;
       health = Alive;
-      capabilities = `Null;
+      capabilities = Lsp_json.unknown;
       server = None;
       documents = Hashtbl.create 16;
       diagnostics = Hashtbl.create 16;
@@ -221,36 +237,54 @@ let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) 
                 let body = Buffer.sub unread start size and rest = Buffer.sub unread (start + size) (Buffer.length unread - start - size) in
                 Buffer.clear unread;
                 Buffer.add_string unread rest;
-                Some (match Yojson.Safe.from_string body with exception Yojson.Json_error _ -> `Null | message -> message))
+                Some
+                  (match Yojson.Basic.from_string body with
+                  | exception Yojson.Json_error _ -> Error (`Derived Derived.Misshapen)
+                  | json -> Derived.Foreign.read Lsp_json.message_of_json (Foreign json)))
         in
         let heard message =
-          let params = Lsp_json.member "params" message in
-          match (Lsp_json.member "method" message, Lsp_json.member "id" message) with
-          | `String "textDocument/publishDiagnostics", `Null ->
-              let uri = Lsp_json.text (Lsp_json.member "uri" params) in
+          match message with
+          | Error (`Derived _) -> ()
+          | Ok ({ meth = Some "textDocument/publishDiagnostics"; id = None; params; _ } : Lsp_json.message) ->
               Option.iter
-                (fun held ->
-                  if Option.value ~default:held.Lsp_document.version (Lsp_json.number (Lsp_json.member "version" params)) = held.version then
-                    Hashtbl.replace t.diagnostics uri { source = held.Lsp_document.text.Lsp_text.text; found = Lsp_json.items (Lsp_json.member "diagnostics" params) })
-                (Hashtbl.find_opt t.documents uri)
-          | `String meth, ((`Int _ | `String _) as id) ->
+                (fun ({ uri; version; diagnostics } : Lsp_json.published) ->
+                  Option.iter
+                    (fun held ->
+                      if Option.value ~default:held.Lsp_document.version version = held.version then
+                        Hashtbl.replace t.diagnostics uri { source = held.Lsp_document.text.Lsp_text.text; found = diagnostics })
+                    (Hashtbl.find_opt t.documents uri))
+                (Option.bind params (fun params -> Result.to_option (Derived.Foreign.read Lsp_json.published_of_json params)))
+          | Ok { meth = Some meth; id = Some (Foreign (`Int _ | `String _) as id); params; _ } ->
               let result =
                 match meth with
-                | "workspace/configuration" -> `List (List.map (fun _ -> `Null) (Lsp_json.items (Lsp_json.member "items" params)))
-                | "workspace/applyEdit" -> `Assoc [ ("applied", `Bool false) ]
-                | _ -> `Null
+                | "workspace/configuration" ->
+                    let { Lsp_json.items } =
+                      Option.fold ~none:{ Lsp_json.items = [] }
+                        ~some:(fun params -> Result.value ~default:{ Lsp_json.items = [] } (Derived.Foreign.read Lsp_json.configuration_of_json params))
+                        params
+                    in
+                    list_to_json unit_to_json (List.map ignore items)
+                | "workspace/applyEdit" -> Lsp_json.applied_to_json { applied = false }
+                | _ -> unit_to_json ()
               in
               ignore
                 (Thread.create
-                   (fun () -> Mutex.protect t.writing (fun () -> ignore (send t (`Assoc [ ("jsonrpc", `String "2.0"); ("id", id); ("result", result) ]))))
+                   (fun () ->
+                     Mutex.protect t.writing (fun () ->
+                         ignore (send t (Lsp_json.answer_to_json { jsonrpc = "2.0"; id; result = Derived.Foreign.of_json result }))))
                    ())
-          | `Null, `Int id when Hashtbl.mem t.answers id ->
+          | Ok { meth = None; id = Some (Foreign (`Int id)); result; error; _ } when Hashtbl.mem t.answers id ->
               Hashtbl.replace t.answers id
                 (Answered
-                   (match Lsp_json.member "error" message with
-                   | `Null -> Ok (Lsp_json.member "result" message)
-                   | error -> Error (match Lsp_json.member "message" error with `String text -> text | _ -> Yojson.Safe.to_string error)))
-          | _ -> ()
+                   (Option.fold
+                      ~none:(Ok (Option.value ~default:(Derived.Foreign.Foreign `Null) result))
+                      ~some:(fun error ->
+                        Error
+                          (Result.fold ~ok:(fun ({ message } : Lsp_json.failed) -> message)
+                             ~error:(fun (`Derived _) -> Yojson.Basic.to_string (Derived.Foreign.to_json error))
+                             (Derived.Foreign.read Lsp_json.failed_of_json error)))
+                      error))
+          | Ok _ -> ()
         in
         let rec loop () =
           match Unix.select [ t.input ] [] [] 0.2 with
@@ -277,7 +311,7 @@ let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) 
       ignore (Thread.create listen ());
       let uri = Lsp_uri.of_path root in
       let capabilities =
-        Yojson.Safe.from_string
+        Yojson.Basic.from_string
           {json|{
             "general": {"positionEncodings": ["utf-16"]},
             "window": {"workDoneProgress": false},
@@ -313,30 +347,35 @@ let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) 
       in
       match
         request ~seconds:120. t "initialize"
-          (`Assoc
-             ([
-                ("processId", `Int (Unix.getpid ()));
-               ("clientInfo", `Assoc [ ("name", `String "teaide"); ("version", `String "0.1") ]);
-               ("rootPath", `String root);
-               ("rootUri", `String uri);
-               ("workspaceFolders", `List [ `Assoc [ ("uri", `String uri); ("name", `String (Filename.basename root)) ] ]);
-               ("capabilities", capabilities);
-              ]
-             @ Option.to_list (Option.map (fun given -> ("initializationOptions", given)) (Lsp_json.present options))))
+          (Lsp_json.initialize_to_json
+             {
+               process_id = Unix.getpid ();
+               client_info = { name = "teaide"; version = "0.1" };
+               root_path = root;
+               root_uri = uri;
+               workspace_folders = [ { uri; name = Filename.basename root } ];
+               capabilities = Derived.Foreign.of_json capabilities;
+               initialization_options = Option.map Derived.Foreign.of_json options;
+             })
       with
       | Ok reply ->
-          t.capabilities <- Lsp_json.member "capabilities" reply;
+          let ({ capabilities; server_info } : Lsp_json.initialized) =
+            Result.value ~default:{ capabilities = Lsp_json.unknown; server_info = None } (Derived.Foreign.read Lsp_json.initialized_of_json reply)
+          in
+          t.capabilities <- capabilities;
           t.server <-
-            Option.map
-              (fun name -> String.concat " " (Lsp_json.text name :: Option.to_list (Option.map Lsp_json.text (Lsp_json.present (Lsp_json.member "version" (Lsp_json.member "serverInfo" reply))))))
-              (Lsp_json.present (Lsp_json.member "name" (Lsp_json.member "serverInfo" reply)));
+            Option.bind server_info (fun info ->
+                Result.to_option
+                  (Result.map
+                     (fun ({ name; version } : Lsp_json.server_info) -> String.concat " " (name :: Option.to_list version))
+                     (Derived.Foreign.read Lsp_json.server_info_of_json info)));
           Result.map
             (fun () -> t)
             (Mutex.protect t.writing (fun () ->
-                 Result.bind (notify t "initialized" (`Assoc [])) (fun () ->
+                 Result.bind (notify t "initialized" (Some (Lsp_json.nothing_to_json { meta = None }))) (fun () ->
                      Option.fold ~none:(Ok ())
-                       ~some:(fun given -> notify t "workspace/didChangeConfiguration" (`Assoc [ ("settings", given) ]))
-                       (Lsp_json.present settings))))
+                       ~some:(fun given -> notify t "workspace/didChangeConfiguration" (Some (Lsp_json.configured_to_json { settings = Derived.Foreign.of_json given })))
+                       settings)))
       | Error (`Session cause) ->
           let tail = tail log in
           stop t;
@@ -396,32 +435,26 @@ let sync t ~uri ~language ~revision text =
         | Kept _ -> Ok ()
         | Changed { before; after } ->
             notify t "textDocument/didChange"
-              (`Assoc
-                 [
-                   ("textDocument", `Assoc [ ("uri", `String uri); ("version", `Int after.version) ]);
-                   ( "contentChanges",
-                     `List
-                       [
-                         (match Lsp_json.member "textDocumentSync" t.capabilities with
-                         | `Int 2 -> Lsp_text.changed before text
-                         | `Assoc _ as sync when Lsp_json.member "change" sync = `Int 2 -> Lsp_text.changed before text
-                         | _ -> `Assoc [ ("text", `String text) ]);
-                       ] );
-                 ])
+              (Some
+                 (Lsp_json.changed_to_json
+                    {
+                      text_document = { uri; version = after.version };
+                      content_changes =
+                        [
+                          (match t.capabilities.sync with
+                          | Some Incremental -> Lsp_text.changed before text
+                          | Some Whole | None -> { range = None; text });
+                        ];
+                    }))
         | Opened opened ->
-            notify t "textDocument/didOpen"
-              (`Assoc
-                 [
-                   ( "textDocument",
-                     `Assoc [ ("uri", `String uri); ("languageId", `String language); ("version", `Int opened.version); ("text", `String text) ] );
-                 ])))
+            notify t "textDocument/didOpen" (Some (Lsp_json.opened_to_json { text_document = { uri; language_id = language; version = opened.version; text } }))))
 
 let release t ~uri ~stamp =
   Mutex.protect t.writing (fun () ->
       match Lsp_document.release (Mutex.protect t.lock (fun () -> Hashtbl.find_opt t.documents uri)) stamp with
       | Closed ->
           Mutex.protect t.lock (fun () -> Hashtbl.remove t.documents uri);
-          notify t "textDocument/didClose" (`Assoc [ ("textDocument", `Assoc [ ("uri", `String uri) ]) ])
+          notify t "textDocument/didClose" (Some (Lsp_json.documented_to_json { text_document = { uri } }))
       | Untouched -> Ok ())
 
 let forget t ~uri =
@@ -429,7 +462,7 @@ let forget t ~uri =
       match Mutex.protect t.lock (fun () -> Hashtbl.find_opt t.documents uri) with
       | Some { holder = Disk; _ } ->
           Mutex.protect t.lock (fun () -> Hashtbl.remove t.documents uri);
-          notify t "textDocument/didClose" (`Assoc [ ("textDocument", `Assoc [ ("uri", `String uri) ]) ])
+          notify t "textDocument/didClose" (Some (Lsp_json.documented_to_json { text_document = { uri } }))
       | Some { holder = Editor _; _ } | None -> Ok ())
 
 let text t uri = Mutex.protect t.lock (fun () -> Option.map (fun held -> held.Lsp_document.text) (Hashtbl.find_opt t.documents uri))

@@ -193,10 +193,6 @@ integrations/demo_posthog.ml 13 2
 integrations/demo_sentry.ml 63 5
 integrations/demo_stripe.ml 27 9
 integrations/demo_work.ml 39 4
-integrations/lsp.ml 63 101
-integrations/lsp_json.ml 0 1
-integrations/lsp_language.ml 7 0
-integrations/lsp_session.ml 28 18
-integrations/lsp_text.ml 4 6
+integrations/lsp_json.ml 0 5
 integrations/slack_web.ml 16 2
 integrations/telemetry_server.ml 15 7

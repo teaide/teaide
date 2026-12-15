@@ -36,10 +36,6 @@ let walk t row target =
   in
   go t.starts.(row) 0 0
 
-let coordinates position =
-  ( Option.value ~default:0 (Lsp_json.number (Lsp_json.member "line" position)),
-    Option.value ~default:0 (Lsp_json.number (Lsp_json.member "character" position)) )
-
 let position t { line; column } =
   let row = line - 1 in
   let character =
@@ -48,10 +44,9 @@ let position t { line; column } =
       units + max 0 (column - 1 - chars)
     else column - 1
   in
-  `Assoc [ ("line", `Int (max 0 row)); ("character", `Int (max 0 character)) ]
+  { Lsp_json.line = max 0 row; character = max 0 character }
 
-let place t position =
-  let row, character = coordinates position in
+let place t ({ line = row; character } : Lsp_json.position) =
   if row >= 0 && row < Array.length t.starts then
     let _, chars, units = walk t row (`Units character) in
     { line = row + 1; column = chars + 1 + max 0 (character - units) }
@@ -92,16 +87,9 @@ let byte t row target =
     byte
 
 let apply t edits =
-  let offset position =
-    let row, character = coordinates position in
-    byte t row (`Units character)
-  in
+  let offset ({ line; character } : Lsp_json.position) = byte t line (`Units character) in
   spliced t
-    (List.map
-       (fun edit ->
-         let range = Lsp_json.member "range" edit in
-         (offset (Lsp_json.member "start" range), offset (Lsp_json.member "end" range), Lsp_json.text (Lsp_json.member "newText" edit)))
-       edits)
+    (List.map (fun ({ range; new_text } : Lsp_json.text_edit) -> (offset range.start, offset range.end_, Option.value ~default:"" new_text)) edits)
 
 let replaced t edits =
   let offset { line; column } = byte t (line - 1) (`Characters (column - 1)) in
@@ -134,10 +122,6 @@ let changed t text =
     let _, _, units =
       walk t found (`Characters (List.length (List.of_seq (Seq.filter (fun c -> Char.code c land 0xC0 <> 0x80) (String.to_seq (String.sub t.text t.starts.(found) (byte - t.starts.(found))))))))
     in
-    `Assoc [ ("line", `Int found); ("character", `Int units) ]
+    { Lsp_json.line = found; character = units }
   in
-  `Assoc
-    [
-      ("range", `Assoc [ ("start", at prefix); ("end", at (old_length - suffix)) ]);
-      ("text", `String (String.sub text prefix (new_length - suffix - prefix)));
-    ]
+  { Lsp_json.range = Some { start = at prefix; end_ = at (old_length - suffix) }; text = String.sub text prefix (new_length - suffix - prefix) }
