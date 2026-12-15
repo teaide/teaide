@@ -38,7 +38,7 @@ module Kind = struct
   [@@deriving json, jsonschema] [@@compact_variants]
 
   let all = [ View; Canvas; Server; Filesystem; Agent; Layer; Game ]
-  let to_string kind = Yojson.Basic.Util.to_string (to_json kind)
+  let to_string kind = Jsonkit.Primitives.string_of_json (to_json kind)
   let of_string text = List.find_opt (fun kind -> to_string kind = text) all
 end
 
@@ -72,6 +72,154 @@ let once field show items =
   go [] items
 
 let host_name host = host <> "" && String.for_all (function 'a' .. 'z' | '0' .. '9' | '.' | '-' | ':' | '*' -> true | _ -> false) host
+
+let shaped field known of_json json =
+  let named key = match field with "" -> key | field -> field ^ "." ^ key in
+  let not_object () = misshaped (match field with "" -> "app.json" | field -> field) "an object" in
+  Result.fold
+    ~error:(fun _ -> not_object ())
+    ~ok:(fun (Derived.Keyed.Keyed members) ->
+      Result.bind (once field Fun.id (List.map fst members)) (fun () ->
+          Option.fold
+            ~none:(Result.fold ~ok:Result.ok ~error:(fun _ -> not_object ()) (Derived.Foreign.read of_json json))
+            ~some:(fun (key, _) -> Error (`App (Unknown (named key))))
+            (List.find_opt (fun (key, _) -> not (List.mem key known)) members)))
+    (Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)
+
+let text_of value = Result.to_option (Derived.Foreign.read Jsonkit.Primitives.string_of_json value)
+let items_of value = Result.to_option (Derived.Foreign.read (Jsonkit.Primitives.list_of_json Derived.Foreign.of_json) value)
+
+(** An app.json as it is written: each section's keys, their values read where they are checked. *)
+module Wire = struct
+  open Jsonkit.Primitives
+
+  let option_of_json value_of_json json = Some (value_of_json json)
+
+  type top = {
+    name : Derived.Foreign.t option; [@option] [@drop_default]
+    title : Derived.Foreign.t option; [@option] [@drop_default]
+    version : Derived.Foreign.t option; [@option] [@drop_default]
+    author : Derived.Foreign.t option; [@option] [@drop_default]
+    kinds : Derived.Foreign.t option; [@option] [@drop_default]
+    scheme : Derived.Foreign.t option; [@option] [@drop_default]
+    rights : Derived.Foreign.t option; [@option] [@drop_default]
+    server : Derived.Foreign.t option; [@option] [@drop_default]
+    chat : Derived.Foreign.t option; [@option] [@drop_default]
+    bar : Derived.Foreign.t option; [@option] [@drop_default]
+    entries : Derived.Foreign.t option; [@option] [@drop_default]
+  }
+  [@@deriving of_json]
+
+  type rights = {
+    modules : Derived.Foreign.t option; [@option] [@drop_default]
+    calls : Derived.Foreign.t option; [@option] [@drop_default]
+    files : Derived.Foreign.t option; [@option] [@drop_default]
+    commands : Derived.Foreign.t option; [@option] [@drop_default]
+    network : Derived.Foreign.t option; [@option] [@drop_default]
+    people : Derived.Foreign.t option; [@option] [@drop_default]
+    devices : Derived.Foreign.t option; [@option] [@drop_default]
+    account : Derived.Foreign.t option; [@option] [@drop_default]
+  }
+  [@@deriving of_json]
+
+  type hosts = { hosts : Derived.Foreign.t option [@option] [@drop_default] } [@@deriving of_json] [@@disallow_extra_fields]
+
+  type chat = {
+    opens : Derived.Foreign.t option; [@option] [@drop_default]
+    previews : Derived.Foreign.t option; [@option] [@drop_default]
+    listens : Derived.Foreign.t option; [@option] [@drop_default]
+    reads : Derived.Foreign.t option; [@option] [@drop_default]
+    appears : Derived.Foreign.t option; [@option] [@drop_default]
+    acts : Derived.Foreign.t option; [@option] [@drop_default]
+  }
+  [@@deriving of_json]
+
+  type opener = { subject : Derived.Foreign.t option; [@option] [@drop_default] as_ : Derived.Foreign.t option [@key "as"] [@option] [@drop_default] }
+  [@@deriving of_json]
+
+  type preview = {
+    subject : Derived.Foreign.t option; [@option] [@drop_default]
+    match_ : Derived.Foreign.t option; [@key "match"] [@option] [@drop_default]
+    height : Derived.Foreign.t option; [@option] [@drop_default]
+  }
+  [@@deriving of_json]
+
+  type seconds = { seconds : int } [@@deriving json] [@@disallow_extra_fields]
+
+  (** A chat appearance that covers the screen, for so many seconds. *)
+  type cover = { cover : seconds } [@@deriving json] [@@disallow_extra_fields]
+
+  type bar = { knows : Derived.Foreign.t option; [@option] [@drop_default] shows : Derived.Foreign.t option [@option] [@drop_default] } [@@deriving of_json]
+
+  type server = {
+    name : Derived.Foreign.t option; [@option] [@drop_default]
+    npm : Derived.Foreign.t option; [@option] [@drop_default]
+    pypi : Derived.Foreign.t option; [@option] [@drop_default]
+    version : Derived.Foreign.t option; [@option] [@drop_default]
+    args : Derived.Foreign.t option; [@option] [@drop_default]
+    network : Derived.Foreign.t option; [@option] [@drop_default]
+    browser : Derived.Foreign.t option; [@option] [@drop_default]
+    files : Derived.Foreign.t option; [@option] [@drop_default]
+  }
+  [@@deriving of_json]
+
+  (** A host list as a section writes it. *)
+  type listed = { hosts : string list } [@@deriving to_json]
+
+  type opened = { subject : string; as_ : string option [@key "as"] [@option] [@drop_default] } [@@deriving to_json]
+  type previewed = { subject : string; match_ : string option; [@key "match"] [@option] [@drop_default] height : int } [@@deriving to_json]
+
+  type chat_written = {
+    opens : opened list option; [@option] [@drop_default]
+    previews : previewed list option; [@option] [@drop_default]
+    listens : string list option; [@option] [@drop_default]
+    reads : string option; [@option] [@drop_default]
+    appears : Derived.Foreign.t list option; [@option] [@drop_default]
+    acts : string list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type bar_written = { knows : string list option; [@option] [@drop_default] shows : string } [@@deriving to_json]
+
+  type server_written = {
+    name : string;
+    npm : string option; [@option] [@drop_default]
+    pypi : string option; [@option] [@drop_default]
+    version : string;
+    args : string list option; [@option] [@drop_default]
+    network : Derived.Foreign.t;
+    browser : string;
+    files : string;
+  }
+  [@@deriving to_json]
+
+  type rights_written = {
+    modules : string Derived.Keyed.t;
+    calls : string list;
+    files : string;
+    commands : string;
+    network : Derived.Foreign.t;
+    people : string option; [@option] [@drop_default]
+    devices : string option; [@option] [@drop_default]
+    account : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type written = {
+    name : string;
+    title : string;
+    version : string;
+    author : string;
+    kinds : string list;
+    scheme : string option; [@option] [@drop_default]
+    rights : rights_written;
+    server : Derived.Foreign.t option; [@option] [@drop_default]
+    chat : Derived.Foreign.t option; [@option] [@drop_default]
+    bar : Derived.Foreign.t option; [@option] [@drop_default]
+    entries : string list;
+  }
+  [@@deriving to_json]
+end
 
 module Chat = struct
   type opener = { subject : Protocol.subject_kind; view : string option }
@@ -114,120 +262,107 @@ module Chat = struct
     Ok { opens; previews; listening; appears; acts }
 
   let to_json t =
-    let strings items = `List (List.map (fun item -> `String item) items) in
-    let some field = function [] -> [] | items -> [ (field, `List items) ] in
-    `Assoc
-      (some "opens"
-         (List.map
-            (fun (opener : opener) ->
-              `Assoc
-                (("subject", `String (Chat_api.Subject.kind_to_string opener.subject)) :: Option.fold ~none:[] ~some:(fun view -> [ ("as", `String view) ]) opener.view))
-            t.opens)
-      @ some "previews"
-          (List.map
-             (fun (preview : preview) ->
-               `Assoc
-                 ((("subject", `String (Chat_api.Subject.kind_to_string preview.subject)) :: Option.fold ~none:[] ~some:(fun pattern -> [ ("match", `String pattern) ]) preview.matching)
-                 @ [ ("height", `Int (Chat_api.Height.to_int preview.height)) ]))
-             t.previews)
-      @ (match t.listening with
-        | Deaf -> []
-        | Listening { events = first, rest; reading } ->
-            ("listens", strings (List.map Chat_api.Activity.listen_to_string (first :: rest)))
-            :: (match reading with Words -> [ ("reads", `String "words") ] | Blind -> []))
-      @ some "appears"
-          (List.map
-             (fun (place : Chat_api.Appearance.place) ->
-               match place with
-               | Inline -> `String "inline"
-               | Banner -> `String "banner"
-               | Cover seconds -> `Assoc [ ("cover", `Assoc [ ("seconds", `Int (Chat_api.Seconds.to_int seconds)) ]) ])
-             t.appears)
-      @ some "acts" (List.map (fun act -> `String (act_to_string act)) t.acts))
+    let some = function [] -> None | items -> Some items in
+    (Wire.chat_written_to_json
+       {
+         opens = some (List.map (fun (opener : opener) : Wire.opened -> { subject = Chat_api.Subject.kind_to_string opener.subject; as_ = opener.view }) t.opens);
+         previews =
+           some
+             (List.map
+                (fun (preview : preview) : Wire.previewed ->
+                  { subject = Chat_api.Subject.kind_to_string preview.subject; match_ = preview.matching; height = Chat_api.Height.to_int preview.height })
+                t.previews);
+         listens = (match t.listening with Deaf -> None | Listening { events = first, rest; _ } -> Some (List.map Chat_api.Activity.listen_to_string (first :: rest)));
+         reads = (match t.listening with Listening { reading = Words; _ } -> Some "words" | Listening { reading = Blind; _ } | Deaf -> None);
+         appears =
+           some
+             (List.map
+                (fun (place : Chat_api.Appearance.place) ->
+                  Derived.Foreign.Foreign
+                    (match place with
+                    | Inline -> Jsonkit.Primitives.string_to_json "inline"
+                    | Banner -> Jsonkit.Primitives.string_to_json "banner"
+                    | Cover seconds -> Wire.cover_to_json { cover = { seconds = Chat_api.Seconds.to_int seconds } }))
+                t.appears);
+         acts = some (List.map act_to_string t.acts);
+       }
+      :> Yojson.Safe.t)
 
   let of_json json =
     let ( let* ) = Result.bind in
-    let fields field known = function
-      | `Assoc members ->
-          let* () = once field Fun.id (List.map fst members) in
-          Option.fold ~none:(Ok members)
-            ~some:(fun (key, _) -> Error (`App (Unknown (field ^ "." ^ key))))
-            (List.find_opt (fun (key, _) -> not (List.mem key known)) members)
-      | _ -> misshaped field "an object"
-    in
     let each field expected parsed = function
       | None -> Ok []
-      | Some (`List items) ->
-          List.fold_right
-            (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (parsed item)))
-            items (Ok [])
-      | Some _ -> misshaped field ("a list of " ^ expected)
+      | Some value ->
+          Option.fold ~none:(misshaped field ("a list of " ^ expected))
+            ~some:(fun items -> List.fold_right (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (parsed item))) items (Ok []))
+            (items_of value)
     in
     let subject field = function
-      | Some (`String text) ->
-          Option.fold ~none:(misshaped field (String.concat ", " (List.map Chat_api.Subject.kind_to_string Chat_api.Subject.kinds))) ~some:Result.ok
-            (Chat_api.Subject.kind_of_string text)
-      | Some _ -> misshaped field "a subject such as file.changed"
+      | Some value ->
+          Option.fold ~none:(misshaped field "a subject such as file.changed")
+            ~some:(fun text ->
+              Option.fold ~none:(misshaped field (String.concat ", " (List.map Chat_api.Subject.kind_to_string Chat_api.Subject.kinds))) ~some:Result.ok
+                (Chat_api.Subject.kind_of_string text))
+            (text_of value)
       | None -> Error (`App (Missing field))
     in
-    let optional field = function Some (`String text) -> Ok (Some text) | None -> Ok None | Some _ -> misshaped field "text" in
-    let* top = fields "chat" [ "opens"; "previews"; "listens"; "reads"; "appears"; "acts" ] json in
-    let member key = List.assoc_opt key top in
+    let optional field = Option.fold ~none:(Ok None) ~some:(fun value -> Option.fold ~none:(misshaped field "text") ~some:(fun text -> Ok (Some text)) (text_of value)) in
+    let* (top : Wire.chat) = shaped "chat" [ "opens"; "previews"; "listens"; "reads"; "appears"; "acts" ] Wire.chat_of_json json in
     let* opens =
       each "chat.opens" "{ \"subject\": ..., \"as\": ... }"
         (fun item ->
-          let* opener = fields "chat.opens" [ "subject"; "as" ] item in
-          let* subject = subject "chat.opens.subject" (List.assoc_opt "subject" opener) in
-          let* view = optional "chat.opens.as" (List.assoc_opt "as" opener) in
+          let* (opener : Wire.opener) = shaped "chat.opens" [ "subject"; "as" ] Wire.opener_of_json item in
+          let* subject = subject "chat.opens.subject" opener.subject in
+          let* view = optional "chat.opens.as" opener.as_ in
           Ok { subject; view })
-        (member "opens")
+        top.opens
     in
     let* previews =
       each "chat.previews" "{ \"subject\": ..., \"match\": ..., \"height\": ... }"
         (fun item ->
-          let* preview = fields "chat.previews" [ "subject"; "match"; "height" ] item in
-          let* subject = subject "chat.previews.subject" (List.assoc_opt "subject" preview) in
-          let* matching = optional "chat.previews.match" (List.assoc_opt "match" preview) in
+          let* (preview : Wire.preview) = shaped "chat.previews" [ "subject"; "match"; "height" ] Wire.preview_of_json item in
+          let* subject = subject "chat.previews.subject" preview.subject in
+          let* matching = optional "chat.previews.match" preview.match_ in
           let* height =
-            match List.assoc_opt "height" preview with
-            | Some (`Int height) -> Option.fold ~none:(misshaped "chat.previews.height" "1 to 240 pixels") ~some:Result.ok (Chat_api.Height.of_int height)
-            | Some _ -> misshaped "chat.previews.height" "1 to 240 pixels"
-            | None -> Error (`App (Missing "chat.previews.height"))
+            Option.fold ~none:(Error (`App (Missing "chat.previews.height")))
+              ~some:(fun height ->
+                Option.fold ~none:(misshaped "chat.previews.height" "1 to 240 pixels") ~some:Result.ok
+                  (Option.bind (Result.to_option (Derived.Foreign.read Jsonkit.Primitives.int_of_json height)) Chat_api.Height.of_int))
+              preview.height
           in
           Ok { subject; matching; height })
-        (member "previews")
+        top.previews
     in
     let heard = "chat.active, turn.started or turn.finished" in
     let* listens =
       each "chat.listens" heard
-        (function
-          | `String text -> Option.fold ~none:(misshaped "chat.listens" heard) ~some:Result.ok (Chat_api.Activity.listen_of_string text)
-          | _ -> misshaped "chat.listens" heard)
-        (member "listens")
+        (fun item -> Option.fold ~none:(misshaped "chat.listens" heard) ~some:Result.ok (Option.bind (text_of item) Chat_api.Activity.listen_of_string))
+        top.listens
     in
     let* listening =
-      match (listens, member "reads") with
+      match (listens, Option.map (fun reads -> (reads, text_of reads)) top.reads) with
       | [], None -> Ok Deaf
       | [], Some _ -> misshaped "chat.reads" "left out: a widget reads the words only of the chats it listens to (chat.listens)"
-      | first :: rest, (None | Some (`String "none")) -> Ok (Listening { events = (first, rest); reading = Blind })
-      | first :: rest, Some (`String "words") -> Ok (Listening { events = (first, rest); reading = Words })
+      | first :: rest, (None | Some (_, Some "none")) -> Ok (Listening { events = (first, rest); reading = Blind })
+      | first :: rest, Some (_, Some "words") -> Ok (Listening { events = (first, rest); reading = Words })
       | _ :: _, Some _ -> misshaped "chat.reads" "none or words"
     in
     let placed = "inline, banner or { \"cover\": { \"seconds\": 1 to 60 } }" in
     let* appears =
       each "chat.appears" placed
-        (function
-          | `String "inline" -> Ok Chat_api.Appearance.Inline
-          | `String "banner" -> Ok Chat_api.Appearance.Banner
-          | `Assoc [ ("cover", `Assoc [ ("seconds", `Int seconds) ]) ] ->
+        (fun item ->
+          match (text_of item, Derived.Foreign.read Wire.cover_of_json item, Derived.Foreign.read (Derived.Keyed.of_json (Derived.Keyed.of_json Derived.Foreign.of_json)) item) with
+          | Some "inline", _, _ -> Ok Chat_api.Appearance.Inline
+          | Some "banner", _, _ -> Ok Chat_api.Appearance.Banner
+          | _, Ok { cover = { seconds } }, Ok (Keyed [ (_, Keyed [ _ ]) ]) ->
               Option.fold ~none:(misshaped "chat.appears.cover.seconds" "1 to 60 seconds") ~some:(fun seconds -> Ok (Chat_api.Appearance.Cover seconds)) (Chat_api.Seconds.of_int seconds)
           | _ -> misshaped "chat.appears" placed)
-        (member "appears")
+        top.appears
     in
     let* acts =
       each "chat.acts" "chat.say or changes.rule"
-        (function `String "chat.say" -> Ok Say | `String "changes.rule" -> Ok Rule_changes | _ -> misshaped "chat.acts" "chat.say or changes.rule")
-        (member "acts")
+        (fun item -> match text_of item with Some "chat.say" -> Ok Say | Some "changes.rule" -> Ok Rule_changes | _ -> misshaped "chat.acts" "chat.say or changes.rule")
+        top.acts
     in
     make ~opens ~previews ~listening ~appears ~acts
 
@@ -261,31 +396,26 @@ module Bar = struct
     match t with
     | No_bar -> `Null
     | Bar { time; reach } ->
-        `Assoc
-          ((match time with No_time -> [] | Active_time -> [ ("knows", `List [ `String "time.active" ]) ])
-          @ [ ("shows", `String (match reach with In_bar_only -> "bar" | Above_apps -> "above")) ])
+        (Wire.bar_written_to_json
+           {
+             knows = (match time with No_time -> None | Active_time -> Some [ "time.active" ]);
+             shows = (match reach with In_bar_only -> "bar" | Above_apps -> "above");
+           }
+          :> Yojson.Safe.t)
 
   let of_json json : (Chat_api.Bar.t, _) result =
     let ( let* ) = Result.bind in
-    let* members =
-      match json with
-      | `Assoc members ->
-          let* () = once "bar" Fun.id (List.map fst members) in
-          Option.fold ~none:(Ok members)
-            ~some:(fun (key, _) -> Error (`App (Unknown ("bar." ^ key))))
-            (List.find_opt (fun (key, _) -> not (List.mem key [ "knows"; "shows" ])) members)
-      | _ -> misshaped "bar" "an object"
-    in
+    let* (bar : Wire.bar) = shaped "bar" [ "knows"; "shows" ] Wire.bar_of_json json in
     let* time =
-      match List.assoc_opt "knows" members with
-      | None | Some (`List []) -> Ok Chat_api.Bar.No_time
-      | Some (`List [ `String "time.active" ]) -> Ok Chat_api.Bar.Active_time
+      match Option.map (fun knows -> Option.map (List.map text_of) (items_of knows)) bar.knows with
+      | None | Some (Some []) -> Ok Chat_api.Bar.No_time
+      | Some (Some [ Some "time.active" ]) -> Ok Chat_api.Bar.Active_time
       | Some _ -> misshaped "bar.knows" "[ \"time.active\" ], or left out"
     in
     let* reach =
-      match List.assoc_opt "shows" members with
-      | Some (`String "bar") -> Ok Chat_api.Bar.In_bar_only
-      | Some (`String "above") -> Ok Chat_api.Bar.Above_apps
+      match Option.map text_of bar.shows with
+      | Some (Some "bar") -> Ok Chat_api.Bar.In_bar_only
+      | Some (Some "above") -> Ok Chat_api.Bar.Above_apps
       | Some _ -> misshaped "bar.shows" "bar or above"
       | None -> Error (`App (Missing "bar.shows"))
     in
@@ -329,19 +459,9 @@ module Server = struct
 
   let of_json json =
     let ( let* ) = Result.bind in
-    let* members =
-      match json with
-      | `Assoc members ->
-          let* () = once "server" Fun.id (List.map fst members) in
-          Option.fold ~none:(Ok members)
-            ~some:(fun (key, _) -> Error (`App (Unknown ("server." ^ key))))
-            (List.find_opt (fun (key, _) -> not (List.mem key [ "name"; "npm"; "pypi"; "version"; "args"; "network"; "browser"; "files" ])) members)
-      | _ -> misshaped "server" "an object"
-    in
-    let member key = List.assoc_opt key members in
+    let* (server : Wire.server) = shaped "server" [ "name"; "npm"; "pypi"; "version"; "args"; "network"; "browser"; "files" ] Wire.server_of_json json in
     let text field expected parsed = function
-      | Some (`String value) -> Option.fold ~none:(misshaped field expected) ~some:Result.ok (parsed value)
-      | Some _ -> misshaped field expected
+      | Some value -> Option.fold ~none:(misshaped field expected) ~some:Result.ok (Option.bind (text_of value) parsed)
       | None -> Error (`App (Missing field))
     in
     let packaged registry text =
@@ -359,66 +479,76 @@ module Server = struct
       | Pypi, None, true when word pypi (String.lowercase_ascii bare) -> Some (Pypi, text)
       | (Npm | Pypi), _, _ -> None
     in
-    let* name = text "server.name" "lowercase words joined by hyphens, such as playwright" Name.of_string (member "name") in
+    let* name = text "server.name" "lowercase words joined by hyphens, such as playwright" Name.of_string server.name in
     let* registry, package =
-      match (member "npm", member "pypi") with
+      match (server.npm, server.pypi) with
       | Some npm, None -> text "server.npm" "an npm package such as @playwright/mcp" (packaged Npm) (Some npm)
       | None, Some pypi -> text "server.pypi" "a PyPI package such as mcp-server-time" (packaged Pypi) (Some pypi)
       | Some _, Some _ -> misshaped "server" "one package: npm or pypi, not both"
       | None, None -> Error (`App (Missing "server.npm"))
     in
-    let* version = text "server.version" "the exact version it runs, major.minor.patch, such as 0.0.86" Version.of_string (member "version") in
+    let* version = text "server.version" "the exact version it runs, major.minor.patch, such as 0.0.86" Version.of_string server.version in
     let* args =
-      match member "args" with
-      | None -> Ok []
-      | Some (`List items) ->
-          List.fold_right
-            (fun item kept ->
-              Result.bind kept (fun kept ->
-                  match item with
-                  | `String arg when arg <> "" && not (String.contains arg '\000') -> Ok (arg :: kept)
-                  | _ -> misshaped "server.args" "a list of arguments"))
-            items (Ok [])
-      | Some _ -> misshaped "server.args" "a list of arguments"
+      Option.fold ~none:(Ok [])
+        ~some:(fun args ->
+          Option.fold ~none:(misshaped "server.args" "a list of arguments")
+            ~some:(fun items ->
+              List.fold_right
+                (fun item kept ->
+                  Result.bind kept (fun kept ->
+                      match text_of item with
+                      | Some arg when arg <> "" && not (String.contains arg '\000') -> Ok (arg :: kept)
+                      | _ -> misshaped "server.args" "a list of arguments"))
+                items (Ok []))
+            (items_of args))
+        server.args
     in
     let* network =
-      match member "network" with
-      | None | Some (`String "none") -> Ok Nowhere
-      | Some (`String "any") -> Ok Anywhere
-      | Some (`Assoc [ ("hosts", `List (first :: rest)) ]) -> (
-          let hosts = List.filter_map (function `String host when host_name host -> Some host | _ -> None) (first :: rest) in
-          match (List.length hosts = List.length (first :: rest), hosts) with
-          | true, first :: rest -> Result.map (fun () -> Only (first, rest)) (once "server.network.hosts" Fun.id (first :: rest))
-          | _ -> misshaped "server.network.hosts" "host names such as context7.com")
+      match Option.map (fun network -> (text_of network, Derived.Foreign.read Wire.hosts_of_json network)) server.network with
+      | None | Some (Some "none", _) -> Ok Nowhere
+      | Some (Some "any", _) -> Ok Anywhere
+      | Some (None, Ok { hosts = Some hosts }) -> (
+          match Option.map (List.map text_of) (items_of hosts) with
+          | Some (_ :: _ as given) -> (
+              let hosts = List.filter_map (function Some host when host_name host -> Some host | _ -> None) given in
+              match (List.compare_lengths hosts given, hosts) with
+              | 0, first :: rest -> Result.map (fun () -> Only (first, rest)) (once "server.network.hosts" Fun.id (first :: rest))
+              | _ -> misshaped "server.network.hosts" "host names such as context7.com")
+          | Some [] | None -> misshaped "server.network" "none, any, or {\"hosts\": [...]}")
       | Some _ -> misshaped "server.network" "none, any, or {\"hosts\": [...]}"
     in
     let* browser =
-      match member "browser" with
-      | None | Some (`String "none") -> Ok No_browser
-      | Some (`String "headless") -> Ok Headless_browser
+      match Option.map text_of server.browser with
+      | None | Some (Some "none") -> Ok No_browser
+      | Some (Some "headless") -> Ok Headless_browser
       | Some _ -> misshaped "server.browser" "none or headless"
     in
     let* files =
-      match member "files" with
-      | None | Some (`String "none") -> Ok No_server_files
-      | Some (`String "data") -> Ok Own_data
+      match Option.map text_of server.files with
+      | None | Some (Some "none") -> Ok No_server_files
+      | Some (Some "data") -> Ok Own_data
       | Some _ -> misshaped "server.files" "none or data"
     in
     Ok { name; registry; package; version; args; network; browser; files }
 
   let to_json t =
-    `Assoc
-      ([ ("name", `String (Name.to_string t.name)); (registry_name t.registry, `String t.package); ("version", `String (Version.to_string t.version)) ]
-      @ (match t.args with [] -> [] | args -> [ ("args", `List (List.map (fun arg -> `String arg) args)) ])
-      @ [
-          ( "network",
-            match t.network with
-            | Nowhere -> `String "none"
-            | Anywhere -> `String "any"
-            | Only (first, rest) -> `Assoc [ ("hosts", `List (List.map (fun host -> `String host) (first :: rest))) ] );
-          ("browser", `String (match t.browser with No_browser -> "none" | Headless_browser -> "headless"));
-          ("files", `String (match t.files with No_server_files -> "none" | Own_data -> "data"));
-        ])
+    (Wire.server_written_to_json
+       {
+         name = Name.to_string t.name;
+         npm = (match t.registry with Npm -> Some t.package | Pypi -> None);
+         pypi = (match t.registry with Pypi -> Some t.package | Npm -> None);
+         version = Version.to_string t.version;
+         args = (match t.args with [] -> None | args -> Some args);
+         network =
+           Foreign
+             (match t.network with
+             | Nowhere -> Jsonkit.Primitives.string_to_json "none"
+             | Anywhere -> Jsonkit.Primitives.string_to_json "any"
+             | Only (first, rest) -> Wire.listed_to_json { hosts = first :: rest });
+         browser = (match t.browser with No_browser -> "none" | Headless_browser -> "headless");
+         files = (match t.files with No_server_files -> "none" | Own_data -> "data");
+       }
+      :> Yojson.Safe.t)
 end
 
 type network = No_network | Hosts of string * string list
@@ -532,126 +662,121 @@ let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~bar
 
 let to_json t =
   let access_to_string : Handler.Ceiling.access -> string = function Reads -> "reads" | Acts -> "acts" in
-  let strings items = `List (List.map (fun item -> `String item) items) in
-  `Assoc
-    ([
-      ("name", `String (Name.to_string t.name));
-      ("title", `String t.title);
-      ("version", `String (Version.to_string t.version));
-      ("author", `String t.author);
-      ("kinds", strings (List.map Kind.to_string (fst t.kinds :: snd t.kinds)));
-    ]
-    @ Option.fold ~none:[] ~some:(fun scheme -> [ ("scheme", `String (Scheme_name.to_string scheme)) ]) t.scheme
-    @ [
-      ( "rights",
-        `Assoc
-          ([
-            ("modules", `Assoc (List.map (fun (name, access) -> (name, `String (access_to_string access))) t.rights.modules));
-            ("calls", strings t.rights.calls);
-            ("files", `String (match t.rights.files with No_files -> "none" | Files access -> access_to_string access));
-            ("commands", `String (match t.rights.commands with No_commands -> "none" | Commands -> "run"));
-            ("network", match t.rights.network with No_network -> `String "none" | Hosts (first, rest) -> `Assoc [ ("hosts", strings (first :: rest)) ]);
-          ]
-          @ (match t.rights.people with No_people -> [] | See_people -> [ ("people", `String "see") ] | Invite_people -> [ ("people", `String "invite") ])
-          @ (match t.rights.devices with No_devices -> [] | See_devices -> [ ("devices", `String "see") ] | Pair_devices -> [ ("devices", `String "pair") ] | Reach_devices -> [ ("devices", `String "reach") ])
-          @ match t.rights.account with No_account -> [] | See_account -> [ ("account", `String "see") ] | Sign_in_account -> [ ("account", `String "sign-in") ]) );
-    ]
-    @ Option.fold ~none:[] ~some:(fun server -> [ ("server", Server.to_json server) ]) t.server
-    @ (match t.chat = Chat.none with true -> [] | false -> [ ("chat", Chat.to_json t.chat) ])
-    @ (match t.bar with No_bar -> [] | Bar _ -> [ ("bar", Bar.to_json t.bar) ])
-    @ [ ("entries", strings (fst t.entries :: snd t.entries)) ])
+  (Wire.written_to_json
+     {
+       name = Name.to_string t.name;
+       title = t.title;
+       version = Version.to_string t.version;
+       author = t.author;
+       kinds = List.map Kind.to_string (fst t.kinds :: snd t.kinds);
+       scheme = Option.map Scheme_name.to_string t.scheme;
+       rights =
+         {
+           modules = Keyed (List.map (fun (name, access) -> (name, access_to_string access)) t.rights.modules);
+           calls = t.rights.calls;
+           files = (match t.rights.files with No_files -> "none" | Files access -> access_to_string access);
+           commands = (match t.rights.commands with No_commands -> "none" | Commands -> "run");
+           network =
+             Foreign
+               (match t.rights.network with
+               | No_network -> Jsonkit.Primitives.string_to_json "none"
+               | Hosts (first, rest) -> Wire.listed_to_json { hosts = first :: rest });
+           people = (match t.rights.people with No_people -> None | See_people -> Some "see" | Invite_people -> Some "invite");
+           devices = (match t.rights.devices with No_devices -> None | See_devices -> Some "see" | Pair_devices -> Some "pair" | Reach_devices -> Some "reach");
+           account = (match t.rights.account with No_account -> None | See_account -> Some "see" | Sign_in_account -> Some "sign-in");
+         };
+       server = Option.map (fun server -> Derived.Foreign.taken (Server.to_json server)) t.server;
+       chat = (match t.chat = Chat.none with true -> None | false -> Some (Derived.Foreign.taken (Chat.to_json t.chat)));
+       bar = (match t.bar with No_bar -> None | Bar _ -> Some (Derived.Foreign.taken (Bar.to_json t.bar)));
+       entries = fst t.entries :: snd t.entries;
+     }
+    :> Yojson.Safe.t)
 
 let of_json json =
   let ( let* ) = Result.bind in
-  let fields field known = function
-    | `Assoc members ->
-        let* () = once field Fun.id (List.map fst members) in
-        Option.fold ~none:(Ok members)
-          ~some:(fun (key, _) -> Error (`App (Unknown (if field = "" then key else field ^ "." ^ key))))
-          (List.find_opt (fun (key, _) -> not (List.mem key known)) members)
-    | _ -> misshaped (if field = "" then "app.json" else field) "an object"
-  in
-  let text field expected parsed = function
-    | `String value -> Option.fold ~none:(misshaped field expected) ~some:Result.ok (parsed value)
-    | _ -> misshaped field expected
-  in
-  let texts field expected parsed = function
-    | `List items ->
-        List.fold_right
-          (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (text field expected parsed item)))
-          items (Ok [])
-    | _ -> misshaped field ("a list of " ^ expected)
+  let text field expected parsed value = Option.fold ~none:(misshaped field expected) ~some:Result.ok (Option.bind (text_of value) parsed) in
+  let texts field expected parsed value =
+    Option.fold ~none:(misshaped field ("a list of " ^ expected))
+      ~some:(fun items -> List.fold_right (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (text field expected parsed item))) items (Ok []))
+      (items_of value)
   in
   let some_of field = function [] -> misshaped field "at least one" | first :: rest -> Ok (first, rest) in
   let access field = text field "reads or acts" (function "reads" -> Some Handler.Ceiling.Reads | "acts" -> Some Acts | _ -> None) in
-  let* top = fields "" [ "name"; "title"; "version"; "author"; "kinds"; "scheme"; "rights"; "server"; "chat"; "bar"; "entries" ] json in
-  let required field = Option.fold ~none:(Error (`App (Missing field))) ~some:Result.ok (List.assoc_opt field top) in
-  let* name = Result.bind (required "name") (text "name" "lowercase words joined by hyphens, such as star-field" Name.of_string) in
-  let* title = Result.bind (required "title") (text "title" "text" Option.some) in
-  let* version = Result.bind (required "version") (text "version" "major.minor.patch, such as 0.1.0" Version.of_string) in
-  let* author = Result.bind (required "author") (text "author" "text" Option.some) in
+  let* (top : Wire.top) =
+    shaped "" [ "name"; "title"; "version"; "author"; "kinds"; "scheme"; "rights"; "server"; "chat"; "bar"; "entries" ] Wire.top_of_json (Derived.Foreign.taken json)
+  in
+  let required field = Option.to_result ~none:(`App (Missing field)) in
+  let* name = Result.bind (required "name" top.name) (text "name" "lowercase words joined by hyphens, such as star-field" Name.of_string) in
+  let* title = Result.bind (required "title" top.title) (text "title" "text" Option.some) in
+  let* version = Result.bind (required "version" top.version) (text "version" "major.minor.patch, such as 0.1.0" Version.of_string) in
+  let* author = Result.bind (required "author" top.author) (text "author" "text" Option.some) in
   let* kinds =
-    Result.bind (required "kinds") (fun kinds ->
-        Result.bind
-          (texts "kinds" (String.concat ", " (List.map Kind.to_string Kind.all)) Kind.of_string kinds)
-          (some_of "kinds"))
+    Result.bind (required "kinds" top.kinds) (fun kinds ->
+        Result.bind (texts "kinds" (String.concat ", " (List.map Kind.to_string Kind.all)) Kind.of_string kinds) (some_of "kinds"))
   in
   let* scheme =
     Option.fold ~none:(Ok None)
       ~some:(fun scheme -> Result.map Option.some (text "scheme" "lowercase letters and digits starting with a letter, such as recipes" Scheme_name.of_string scheme))
-      (List.assoc_opt "scheme" top)
+      top.scheme
   in
-  let* entries = Result.bind (required "entries") (fun entries -> Result.bind (texts "entries" "module names" Option.some entries) (some_of "entries")) in
-  let* given = fields "rights" [ "modules"; "calls"; "files"; "commands"; "network"; "people"; "devices"; "account" ] (Option.value ~default:(`Assoc []) (List.assoc_opt "rights" top)) in
-  let member key = List.assoc_opt key given in
+  let* entries = Result.bind (required "entries" top.entries) (fun entries -> Result.bind (texts "entries" "module names" Option.some entries) (some_of "entries")) in
+  let* (given : Wire.rights) =
+    Option.fold
+      ~none:(Ok ({ modules = None; calls = None; files = None; commands = None; network = None; people = None; devices = None; account = None } : Wire.rights))
+      ~some:(shaped "rights" [ "modules"; "calls"; "files"; "commands"; "network"; "people"; "devices"; "account" ] Wire.rights_of_json)
+      top.rights
+  in
   let* modules =
-    match member "modules" with
-    | None -> Ok []
-    | Some (`Assoc members) ->
-        Result.bind (once "rights.modules" Fun.id (List.map fst members)) (fun () ->
-            List.fold_right
-              (fun (name, value) kept -> Result.bind kept (fun kept -> Result.map (fun access -> (name, access) :: kept) (access ("rights.modules." ^ name) value)))
-              members (Ok []))
-    | Some _ -> misshaped "rights.modules" "an object of module names to reads or acts"
+    Option.fold ~none:(Ok [])
+      ~some:(fun modules ->
+        Result.fold
+          ~error:(fun _ -> misshaped "rights.modules" "an object of module names to reads or acts")
+          ~ok:(fun (Derived.Keyed.Keyed members) ->
+            Result.bind (once "rights.modules" Fun.id (List.map fst members)) (fun () ->
+                List.fold_right
+                  (fun (name, value) kept -> Result.bind kept (fun kept -> Result.map (fun access -> (name, access) :: kept) (access ("rights.modules." ^ name) value)))
+                  members (Ok [])))
+          (Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) modules))
+      given.modules
   in
-  let* calls = Option.fold ~none:(Ok []) ~some:(texts "rights.calls" "call names" Option.some) (member "calls") in
+  let* calls = Option.fold ~none:(Ok []) ~some:(texts "rights.calls" "call names" Option.some) given.calls in
   let* files =
     Option.fold ~none:(Ok No_files)
       ~some:(text "rights.files" "none, reads or acts" (function "none" -> Some No_files | "reads" -> Some (Files Reads) | "acts" -> Some (Files Acts) | _ -> None))
-      (member "files")
+      given.files
   in
   let* commands =
-    Option.fold ~none:(Ok No_commands) ~some:(text "rights.commands" "none or run" (function "none" -> Some No_commands | "run" -> Some Commands | _ -> None)) (member "commands")
+    Option.fold ~none:(Ok No_commands) ~some:(text "rights.commands" "none or run" (function "none" -> Some No_commands | "run" -> Some Commands | _ -> None)) given.commands
   in
   let* network =
-    match member "network" with
-    | None | Some (`String "none") -> Ok No_network
-    | Some (`Assoc _ as hosts) ->
-        let* hosts = fields "rights.network" [ "hosts" ] hosts in
+    match Option.map (fun network -> (network, text_of network, Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) network)) given.network with
+    | None | Some (_, Some "none", _) -> Ok No_network
+    | Some (network, None, Ok _) ->
+        let* (hosts : Wire.hosts) = shaped "rights.network" [ "hosts" ] Wire.hosts_of_json network in
         Result.bind
-          (Option.fold ~none:(Error (`App (Missing "rights.network.hosts"))) ~some:(texts "rights.network.hosts" "host names" Option.some) (List.assoc_opt "hosts" hosts))
+          (Option.fold ~none:(Error (`App (Missing "rights.network.hosts"))) ~some:(texts "rights.network.hosts" "host names" Option.some) hosts.hosts)
           (fun hosts -> Result.map (fun (first, rest) -> Hosts (first, rest)) (some_of "rights.network.hosts" hosts))
     | Some _ -> misshaped "rights.network" "none, or {\"hosts\": [...]}"
   in
   let* people =
     Option.fold ~none:(Ok No_people)
       ~some:(text "rights.people" "none, see or invite" (function "none" -> Some No_people | "see" -> Some See_people | "invite" -> Some Invite_people | _ -> None))
-      (member "people")
+      given.people
   in
   let* devices =
     Option.fold ~none:(Ok No_devices)
       ~some:(text "rights.devices" "none, see, pair or reach" (function "none" -> Some No_devices | "see" -> Some See_devices | "pair" -> Some Pair_devices | "reach" -> Some Reach_devices | _ -> None))
-      (member "devices")
+      given.devices
   in
   let* account =
     Option.fold ~none:(Ok No_account)
       ~some:(text "rights.account" "none, see or sign-in" (function "none" -> Some No_account | "see" -> Some See_account | "sign-in" -> Some Sign_in_account | _ -> None))
-      (member "account")
+      given.account
   in
   let* rights = rights ~modules ~calls ~files ~commands ~network ~people ~devices ~account in
-  let* server = Option.fold ~none:(Ok None) ~some:(fun server -> Result.map Option.some (Server.of_json server)) (List.assoc_opt "server" top) in
-  let* chat = Option.fold ~none:(Ok Chat.none) ~some:Chat.of_json (List.assoc_opt "chat" top) in
-  let* bar = Option.fold ~none:(Ok Chat_api.Bar.No_bar) ~some:Bar.of_json (List.assoc_opt "bar" top) in
+  let* server = Option.fold ~none:(Ok None) ~some:(fun server -> Result.map Option.some (Server.of_json server)) top.server in
+  let* chat = Option.fold ~none:(Ok Chat.none) ~some:Chat.of_json top.chat in
+  let* bar = Option.fold ~none:(Ok Chat_api.Bar.No_bar) ~some:Bar.of_json top.bar in
   make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~bar ~entries
 
 let parse text = match Yojson.Safe.from_string text with json -> of_json json | exception Yojson.Json_error report -> Error (`App (Not_json report))

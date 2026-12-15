@@ -1,7 +1,7 @@
 (library
  (name apps)
  (public_name teaide.apps)
- (libraries jsonkit yojson teagent.handler protocol chat_api)
+ (libraries derived jsonkit yojson teagent.handler protocol chat_api)
  (preprocess
   (per_module
    ((pps jsonkit.ppx) app starter))))

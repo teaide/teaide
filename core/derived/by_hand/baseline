@@ -12,7 +12,6 @@ cloud/wire/problem.ml 1 0
 cloud/wire/proof.ml 2 0
 cloud/wire/sign_in.ml 2 0
 core/agents/agents.ml 13 24
-core/apps/app.ml 13 45
 core/assist/context.ml 5 3
 core/attachments/attachments.ml 0 1
 core/bin/cloud_verbs.ml 1 0
