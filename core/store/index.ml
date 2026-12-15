@@ -48,155 +48,203 @@ type error =
 
 let schema = "teaide.store/1"
 let digest text = Digestif.SHA256.(to_hex (digest_string text))
-let strings items = `List (List.map (fun item -> `String item) items)
+(** The index as it is written and signed: field order is part of what is hashed. *)
+module Wire = struct
+  open Jsonkit.Primitives
 
-let release_json (release : release) =
-  `Assoc
-    [
-      ("version", `String (Apps.App.Version.to_string release.version));
-      ("hash", `String (Package.Hash.to_string release.hash));
-      ("file", `String release.file);
-      ("size", `Int release.size);
-    ]
+  type release = { version : string; hash : string; file : string; size : int } [@@deriving json]
 
-let core_json (entry : entry) =
-  [
-    ("name", `String (Apps.App.Name.to_string entry.name));
-    ("title", `String entry.title);
-    ("summary", `String entry.summary);
-    ("author", `String entry.author);
-    ("key", `String (Key.Public.to_string entry.key));
-    ("kinds", strings (List.map Apps.App.Kind.to_string (fst entry.kinds :: snd entry.kinds)));
-    ("category", `String (Category.to_string entry.category));
-    ("rights", strings entry.rights);
-    ("tags", strings entry.tags);
-    ("licence", `String entry.licence);
-    ("icon", Option.fold ~none:`Null ~some:(fun icon -> `String icon) entry.icon);
-    ("screenshots", strings entry.screenshots);
-  ]
+  (** What an entry's chain begins from. *)
+  type core = {
+    name : string;
+    title : string;
+    summary : string;
+    author : string;
+    key : string;
+    kinds : string list;
+    category : string;
+    rights : string list;
+    tags : string list;
+    licence : string;
+    icon : string option; [@option]
+    screenshots : string list;
+  }
+  [@@deriving to_json]
+
+  type entry = {
+    name : string;
+    title : string;
+    summary : string;
+    author : string;
+    key : string;
+    kinds : string list;
+    category : string;
+    rights : string list;
+    tags : string list;
+    licence : string;
+    icon : string option; [@option]
+    screenshots : string list;
+    releases : release list;
+    chain : string;
+  }
+  [@@deriving json]
+
+  type header = { schema : string; store : string; key : string } [@@deriving to_json]
+  type chain = { algorithm : string; head : string } [@@deriving json]
+  type t = { schema : string; store : string; key : string; entries : entry list; chain : chain; signature : string } [@@deriving json]
+
+  (** What a package's store.json lists, each field read only when it has its type. *)
+  module Listed = struct
+    open Derived.Lenient
+
+    type t = {
+      summary : string option; [@option]
+      licence : string option; [@option]
+      screenshots : string list option; [@option]
+      icon : string option; [@option]
+      tags : string list option; [@option]
+      category : Derived.Foreign.t option; [@option] [@drop_default]
+    }
+    [@@deriving of_json]
+  end
+end
+
+let release_json (release : release) : Wire.release =
+  { version = Apps.App.Version.to_string release.version; hash = Package.Hash.to_string release.hash; file = release.file; size = release.size }
 
 let chained (entry : entry) =
   List.fold_left
-    (fun previous release -> digest (previous ^ "\n" ^ digest (Yojson.Safe.to_string (release_json release))))
-    (digest ("teaide-store/1 entry\n" ^ Yojson.Safe.to_string (`Assoc (core_json entry))))
+    (fun previous release -> digest (previous ^ "\n" ^ digest (Yojson.Basic.to_string (Wire.release_to_json (release_json release)))))
+    (digest
+       ("teaide-store/1 entry\n"
+       ^ Yojson.Basic.to_string
+           (Wire.core_to_json
+              {
+                name = Apps.App.Name.to_string entry.name;
+                title = entry.title;
+                summary = entry.summary;
+                author = entry.author;
+                key = Key.Public.to_string entry.key;
+                kinds = List.map Apps.App.Kind.to_string (fst entry.kinds :: snd entry.kinds);
+                category = Category.to_string entry.category;
+                rights = entry.rights;
+                tags = entry.tags;
+                licence = entry.licence;
+                icon = entry.icon;
+                screenshots = entry.screenshots;
+              })))
     (List.rev (fst entry.releases :: snd entry.releases))
 
-let header ~store ~key = Yojson.Safe.to_string (`Assoc [ ("schema", `String schema); ("store", `String store); ("key", `String (Key.Public.to_string key)) ])
+let header ~store ~key = Yojson.Basic.to_string (Wire.header_to_json { schema; store; key = Key.Public.to_string key })
 let headed ~store ~key entries = List.fold_left (fun previous (entry : entry) -> digest (previous ^ "\n" ^ entry.chain)) (digest ("teaide-store/1 index\n" ^ header ~store ~key)) entries
 let signed_text head = "teaide-store/1\n" ^ head
 
 let print t =
-  Yojson.Safe.to_string
-    (`Assoc
-       [
-         ("schema", `String schema);
-         ("store", `String t.store);
-         ("key", `String (Key.Public.to_string t.key));
-         ( "entries",
-           `List
-             (List.map
-                (fun (entry : entry) ->
-                  `Assoc (core_json entry @ [ ("releases", `List (List.map release_json (fst entry.releases :: snd entry.releases))); ("chain", `String entry.chain) ]))
-                t.entries) );
-         ("chain", `Assoc [ ("algorithm", `String "sha256"); ("head", `String t.head) ]);
-         ("signature", `String (Key.Signature.to_string t.signature));
-       ])
+  Yojson.Basic.to_string
+    (Wire.to_json
+       {
+         schema;
+         store = t.store;
+         key = Key.Public.to_string t.key;
+         entries =
+           List.map
+             (fun (entry : entry) : Wire.entry ->
+               {
+                 name = Apps.App.Name.to_string entry.name;
+                 title = entry.title;
+                 summary = entry.summary;
+                 author = entry.author;
+                 key = Key.Public.to_string entry.key;
+                 kinds = List.map Apps.App.Kind.to_string (fst entry.kinds :: snd entry.kinds);
+                 category = Category.to_string entry.category;
+                 rights = entry.rights;
+                 tags = entry.tags;
+                 licence = entry.licence;
+                 icon = entry.icon;
+                 screenshots = entry.screenshots;
+                 releases = List.map release_json (fst entry.releases :: snd entry.releases);
+                 chain = entry.chain;
+               })
+             t.entries;
+         chain = { algorithm = "sha256"; head = t.head };
+         signature = Key.Signature.to_string t.signature;
+       })
   ^ "\n"
 
 let read ~trusted text =
   let ( let* ) = Result.bind in
   let misshaped field = Error (`Index (Misshaped field)) in
-  let field name fields = Option.to_result ~none:(`Index (Misshaped name)) (List.assoc_opt name fields) in
-  let text_of name fields = Result.bind (field name fields) (function `String text -> Ok text | _ -> misshaped name) in
-  let texts name fields =
-    Result.bind (field name fields) (function
-      | `List items -> List.fold_right (fun item rest -> Result.bind rest (fun rest -> match item with `String text -> Ok (text :: rest) | _ -> misshaped name)) items (Ok [])
-      | _ -> misshaped name)
-  in
-  let parsed name parse fields = Result.bind (text_of name fields) (fun text -> Option.to_result ~none:(`Index (Misshaped name)) (parse text)) in
+  let parsed name parse text = Option.to_result ~none:(`Index (Misshaped name)) (parse text) in
   let nonempty name = function first :: rest -> Ok (first, rest) | [] -> misshaped name in
-  let release = function
-    | `Assoc fields ->
-        let* version = parsed "version" Apps.App.Version.of_string fields in
-        let* hash = parsed "hash" Package.Hash.of_string fields in
-        let* file = text_of "file" fields in
-        let* size = Result.bind (field "size" fields) (function `Int size when size >= 0 -> Ok size | _ -> misshaped "size") in
-        Ok { version; hash; file; size }
-    | _ -> misshaped "releases"
+  let each read items = List.fold_right (fun item rest -> Result.bind rest (fun rest -> Result.map (fun item -> item :: rest) (read item))) items (Ok []) in
+  let release (release : Wire.release) =
+    let* version = parsed "version" Apps.App.Version.of_string release.version in
+    let* hash = parsed "hash" Package.Hash.of_string release.hash in
+    let* size = if release.size >= 0 then Ok release.size else misshaped "size" in
+    Ok { version; hash; file = release.file; size }
   in
-  let entry = function
-    | `Assoc fields ->
-        let* name = parsed "name" Apps.App.Name.of_string fields in
-        let* title = text_of "title" fields in
-        let* summary = text_of "summary" fields in
-        let* author = text_of "author" fields in
-        let* key = parsed "key" Key.Public.of_string fields in
-        let* kinds =
-          Result.bind (texts "kinds" fields) (fun kinds ->
-              Result.bind
-                (List.fold_right (fun kind rest -> Result.bind rest (fun rest -> Option.fold ~none:(misshaped "kinds") ~some:(fun kind -> Ok (kind :: rest)) (Apps.App.Kind.of_string kind))) kinds (Ok []))
-                (nonempty "kinds"))
-        in
-        let* category = parsed "category" Category.of_string fields in
-        let* rights = texts "rights" fields in
-        let* tags = texts "tags" fields in
-        let* licence = text_of "licence" fields in
-        let* icon = Result.bind (field "icon" fields) (function `Null -> Ok None | `String icon -> Ok (Some icon) | _ -> misshaped "icon") in
-        let* screenshots = texts "screenshots" fields in
-        let* releases =
-          Result.bind (field "releases" fields) (function
-            | `List items -> Result.bind (List.fold_right (fun item rest -> Result.bind rest (fun rest -> Result.map (fun release -> release :: rest) (release item))) items (Ok [])) (nonempty "releases")
-            | _ -> misshaped "releases")
-        in
-        let* chain = text_of "chain" fields in
-        let entry = { name; title; summary; author; key; kinds; category; rights; tags; licence; icon; screenshots; releases; chain } in
-        if String.equal (chained entry) chain then Ok entry else Error (`Index (Chain_broken (Apps.App.Name.to_string name)))
-    | _ -> misshaped "entries"
+  let entry (entry : Wire.entry) =
+    let* name = parsed "name" Apps.App.Name.of_string entry.name in
+    let* key = parsed "key" Key.Public.of_string entry.key in
+    let* kinds = Result.bind (each (parsed "kinds" Apps.App.Kind.of_string) entry.kinds) (nonempty "kinds") in
+    let* category = parsed "category" Category.of_string entry.category in
+    let* releases = Result.bind (each release entry.releases) (nonempty "releases") in
+    let entry =
+      {
+        name;
+        title = entry.title;
+        summary = entry.summary;
+        author = entry.author;
+        key;
+        kinds;
+        category;
+        rights = entry.rights;
+        tags = entry.tags;
+        licence = entry.licence;
+        icon = entry.icon;
+        screenshots = entry.screenshots;
+        releases;
+        chain = entry.chain;
+      }
+    in
+    if String.equal (chained entry) entry.chain then Ok entry else Error (`Index (Chain_broken (Apps.App.Name.to_string name)))
   in
   let* json = match Yojson.Safe.from_string text with json -> Ok json | exception Yojson.Json_error report -> Error (`Index (Not_json report)) in
-  let* fields = match json with `Assoc fields -> Ok fields | _ -> misshaped "index" in
-  let* () = Result.bind (text_of "schema" fields) (fun given -> if String.equal given schema then Ok () else misshaped "schema") in
-  let* store = text_of "store" fields in
-  let* key = parsed "key" Key.Public.of_string fields in
-  let* entries =
-    Result.bind (field "entries" fields) (function
-      | `List items -> List.fold_right (fun item rest -> Result.bind rest (fun rest -> Result.map (fun entry -> entry :: rest) (entry item))) items (Ok [])
-      | _ -> misshaped "entries")
-  in
-  let* head = Result.bind (field "chain" fields) (function `Assoc chain -> text_of "head" chain | _ -> misshaped "chain") in
-  let* signature = parsed "signature" Key.Signature.of_string fields in
-  let t = { store; key; entries; head; signature } in
+  let* wire = Result.map_error (fun (`Derived _) -> `Index (Misshaped "index")) (Derived.read Wire.of_json json) in
+  let* () = if String.equal wire.schema schema then Ok () else misshaped "schema" in
+  let* key = parsed "key" Key.Public.of_string wire.key in
+  let* entries = each entry wire.entries in
+  let* signature = parsed "signature" Key.Signature.of_string wire.signature in
+  let t = { store = wire.store; key; entries; head = wire.chain.head; signature } in
   let* () = if String.equal (print t) text then Ok () else Error (`Index Not_canonical) in
-  let* () = if String.equal (headed ~store ~key entries) head then Ok () else Error (`Index (Chain_broken "head")) in
+  let* () = if String.equal (headed ~store:wire.store ~key entries) wire.chain.head then Ok () else Error (`Index (Chain_broken "head")) in
   let* () = if Key.Public.equal key trusted then Ok () else Error (`Index Another_key) in
-  Option.fold ~none:(Error (`Index Forged)) ~some:(fun _ -> Ok t) (Key.verified key signature (signed_text head))
+  Option.fold ~none:(Error (`Index Forged)) ~some:(fun _ -> Ok t) (Key.verified key signature (signed_text wire.chain.head))
 
 let listing package =
   let unlisted why = Error (`Index (Unlisted why)) in
   match List.assoc_opt "store.json" (Package.files package) with
   | None -> unlisted "the package has no store.json"
   | Some text -> (
-      let texts = function `List items -> List.filter_map (function `String text -> Some text | _ -> None) items | _ -> [] in
-      match Yojson.Safe.from_string text with
-      | `Assoc fields -> (
-          match (List.assoc_opt "summary" fields, List.assoc_opt "licence" fields) with
-          | Some (`String summary), Some (`String licence) -> (
-              let screenshots = texts (Option.value ~default:(`List []) (List.assoc_opt "screenshots" fields)) in
-              let icon = match List.assoc_opt "icon" fields with Some (`String icon) -> Some icon | _ -> None in
-              let kinds = (Package.app package).kinds in
-              let category =
-                match List.assoc_opt "category" fields with
-                | None -> Ok (match List.mem Apps.App.Kind.Game (fst kinds :: snd kinds) with true -> Category.Games | false -> Utilities)
-                | Some (`String text) -> Option.to_result ~none:(`Index (Unlisted ("store.json's category " ^ text ^ " is not one of " ^ String.concat ", " (List.map Category.to_string Category.all)))) (Category.of_string text)
-                | Some _ -> unlisted "store.json's category is not text"
-              in
-              match (category, List.find_opt (fun shot -> not (List.mem_assoc shot (Package.files package))) (Option.to_list icon @ screenshots)) with
-              | Error error, _ -> Error error
-              | Ok _, Some missing -> unlisted ("store.json names " ^ missing ^ ", which the package does not hold")
-              | Ok category, None -> Ok { summary; category; licence; tags = texts (Option.value ~default:(`List []) (List.assoc_opt "tags" fields)); icon; screenshots })
-          | _ -> unlisted "store.json needs a summary and a licence")
-      | _ -> unlisted "store.json is not an object"
-      | exception Yojson.Json_error report -> unlisted ("store.json is not JSON: " ^ report))
+      match Derived.parsed Wire.Listed.of_json text with
+      | Ok { summary = Some summary; licence = Some licence; screenshots; icon; tags; category } -> (
+          let screenshots = Option.value ~default:[] screenshots in
+          let kinds = (Package.app package).kinds in
+          let category =
+            match Option.map (Derived.Foreign.read Jsonkit.Primitives.string_of_json) category with
+            | None -> Ok (match List.mem Apps.App.Kind.Game (fst kinds :: snd kinds) with true -> Category.Games | false -> Utilities)
+            | Some (Ok text) -> Option.to_result ~none:(`Index (Unlisted ("store.json's category " ^ text ^ " is not one of " ^ String.concat ", " (List.map Category.to_string Category.all)))) (Category.of_string text)
+            | Some (Error _) -> unlisted "store.json's category is not text"
+          in
+          match (category, List.find_opt (fun shot -> not (List.mem_assoc shot (Package.files package))) (Option.to_list icon @ screenshots)) with
+          | Error error, _ -> Error error
+          | Ok _, Some missing -> unlisted ("store.json names " ^ missing ^ ", which the package does not hold")
+          | Ok category, None -> Ok { summary; category; licence; tags = Option.value ~default:[] tags; icon; screenshots })
+      | Ok _ -> unlisted "store.json needs a summary and a licence"
+      | Error _ -> (
+          match Yojson.Safe.from_string text with
+          | _ -> unlisted "store.json is not an object"
+          | exception Yojson.Json_error report -> unlisted ("store.json is not JSON: " ^ report)))
 
 let published secret ~store existing package ~file ~icon ~screenshots =
   let ( let* ) = Result.bind in

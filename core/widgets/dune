@@ -46,7 +46,7 @@
   team)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) proposals scaffold))))
+   ((pps jsonkit.ppx) evidence host proposals replay rows scaffold terminal_call thoughts))))
 
 (rule
  (targets library.ml)

@@ -67,7 +67,7 @@ let asked text =
                  name = None;
                  integration = String.sub target 0 dot;
                  tool = String.sub target (dot + 1) (String.length target - dot - 1);
-                 arguments = `Assoc (List.filter_map argument rest);
+                 arguments = (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.map (fun (key, value) -> (key, Derived.Foreign.taken value)) (List.filter_map argument rest))) :> Yojson.Safe.t);
                })
            (String.index_opt target '.'))
   | _ -> None
@@ -154,7 +154,7 @@ let written hub ~project ~layer ~names order =
       Result.fold ~error:Lwt.return_error
         ~ok:(fun (reach : Integration.Hub.reach) ->
           let fields = Integration.Form.of_schema reach.tool.schema in
-          let given = Option.value ~default:[] (Yojson.Safe.Util.to_option Yojson.Safe.Util.to_assoc arguments) in
+          let given = Result.fold ~ok:(fun (Derived.Keyed.Keyed given) -> List.map (fun (key, value) -> (key, Derived.Foreign.given value)) given) ~error:(fun _ -> []) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) arguments) in
           let sources =
             lazy
               (List.filter
@@ -218,7 +218,7 @@ let written hub ~project ~layer ~names order =
               | Toggle, _ -> Printf.sprintf "Auto.toggle %s Widget.Off" (elm_string key)
               | Strings, (None | Some (`List _)) ->
                   Printf.sprintf "Auto.values %s %s" (elm_string key)
-                    (listed (List.map (fun item -> elm_string (shown item)) (Option.fold ~none:[] ~some:Yojson.Safe.Util.to_list value)))
+                    (listed (List.map (fun item -> elm_string (shown item)) (Option.fold ~none:[] ~some:(function `List items -> items | _ -> []) value)))
               | (Strings | Json), _ ->
                   Printf.sprintf "Auto.json %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:Yojson.Safe.to_string value))
             in

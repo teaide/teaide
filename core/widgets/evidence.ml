@@ -1,6 +1,8 @@
-type person = { handle : string; name : string }
+open Jsonkit.Primitives
+
+type person = { handle : string; name : string } [@@deriving to_json]
 type approval = Not_the_author of person | Approved_by of person
-type writer = { agent : string; title : string; model : string option }
+type writer = { agent : string; title : string; model : string option [@option] } [@@deriving to_json]
 type standing = Draft | Signed | Returned | Rejected | Landed of string
 type comment = { id : Protocol.comment_id; path : string; quote : string; person : string; author : string; said : string; at : float; followed : int option }
 
@@ -101,42 +103,53 @@ let of_events events =
             (List.assoc_opt goal_id folded.goals)))
     folded.staged
 
-let to_json t =
-  let person (p : person) = `Assoc [ ("handle", `String p.handle); ("name", `String p.name) ] in
-  let text = Option.fold ~none:`Null ~some:(fun text -> `String text) in
-  `Assoc
-    [
-      ("change", `String t.change);
-      ("goal", `String t.goal);
-      ("claim", `String t.claim);
-      ("asker", Option.fold ~none:`Null ~some:person t.asker);
-      ("asked", `Float t.asked);
-      ("writer", `Assoc [ ("agent", `String t.writer.agent); ("title", `String t.writer.title); ("model", text t.writer.model) ]);
-      ( "approvals",
-        `List
-          (List.map
-             (function
-               | Not_the_author p -> `Assoc [ ("person", person p); ("independence", `String "not-the-author") ]
-               | Approved_by p -> `Assoc [ ("person", person p); ("independence", `String "unproven") ])
-             t.approvals) );
-      ("standing", `String (match t.standing with Draft -> "draft" | Signed -> "signed" | Returned -> "returned" | Rejected -> "rejected" | Landed _ -> "landed"));
-      ("commit", match t.standing with Landed commit -> `String commit | Draft | Signed | Returned | Rejected -> `Null);
-      ("hunks", `List (List.map (fun (hunk : Protocol.hunk) -> `Assoc [ ("file", `String hunk.file); ("before", `String hunk.before); ("after", `String hunk.after) ]) t.hunks));
-      ( "comments",
-        `List
-          (List.map
-             (fun (c : comment) ->
-               let (Protocol.Comment_id id) = c.id in
-               `Assoc
-                 [
-                   ("comment", `String id);
-                   ("path", `String c.path);
-                   ("quote", `String c.quote);
-                   ("person", `String c.person);
-                   ("author", `String c.author);
-                   ("text", `String c.said);
-                   ("at", `Float c.at);
-                   ("followed", Option.fold ~none:`Null ~some:(fun turn -> `Int turn) c.followed);
-                 ])
-             t.comments) );
-    ]
+(** A change's evidence as the source [evidence] writes it. *)
+module Written = struct
+  type approval = { person : person; independence : string } [@@deriving to_json]
+
+  type comment = { comment : string; path : string; quote : string; person : string; author : string; text : string; at : float; followed : int option [@option] }
+  [@@deriving to_json]
+
+  type t = {
+    change : string;
+    goal : string;
+    claim : string;
+    asker : person option; [@option]
+    asked : float;
+    writer : writer;
+    approvals : approval list;
+    standing : string;
+    commit : string option; [@option]
+    hunks : Derived.Foreign.t list;
+    comments : comment list;
+  }
+  [@@deriving to_json]
+end
+
+let to_json (t : t) =
+  (Written.to_json
+     {
+       change = t.change;
+       goal = t.goal;
+       claim = t.claim;
+       asker = t.asker;
+       asked = t.asked;
+       writer = t.writer;
+       approvals =
+         List.map
+           (fun approval : Written.approval ->
+             match approval with
+             | Not_the_author person -> { person; independence = "not-the-author" }
+             | Approved_by person -> { person; independence = "unproven" })
+           t.approvals;
+       standing = (match t.standing with Draft -> "draft" | Signed -> "signed" | Returned -> "returned" | Rejected -> "rejected" | Landed _ -> "landed");
+       commit = (match t.standing with Landed commit -> Some commit | Draft | Signed | Returned | Rejected -> None);
+       hunks = List.map (fun hunk -> Derived.Foreign.Foreign (Protocol.hunk_to_json hunk)) t.hunks;
+       comments =
+         List.map
+           (fun (c : comment) : Written.comment ->
+             let (Protocol.Comment_id id) = c.id in
+             { comment = id; path = c.path; quote = c.quote; person = c.person; author = c.author; text = c.said; at = c.at; followed = c.followed })
+           t.comments;
+     }
+    :> Yojson.Safe.t)

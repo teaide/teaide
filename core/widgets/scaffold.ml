@@ -5,6 +5,15 @@ type refusal = Exists of string | Unwritable of { path : string; report : string
 type made = { app : Apps.App.t; folder : string }
 type state = Running | Loading | Broken of { code : string; report : string }
 
+(** The module a replay runs. *)
+type entry = { entry : string } [@@deriving to_json]
+
+(** What a new app's store.json starts with. *)
+type listing = { summary : string; licence : string; tags : string list; screenshots : string list } [@@deriving to_json]
+
+(** What [make] answers: where the app is, its manifest and what happens next. *)
+type scaffolded = { folder : string; app : Derived.Foreign.t; next : string } [@@deriving to_json]
+
 let write order ~within =
   let ( let* ) = Result.bind in
   let replaced ~old ~by text =
@@ -44,8 +53,12 @@ let write order ~within =
   in
   let* replay =
     match Yojson.Safe.from_string example.replay with
-    | `Assoc fields -> Ok (Yojson.Safe.pretty_to_string (`Assoc (List.map (fun (key, value) -> if key = "entry" then (key, `String module_name) else (key, value)) fields)) ^ "\n")
-    | _ | (exception Yojson.Json_error _) -> Error (unmade "its replay is not a JSON object")
+    | json ->
+        Result.fold
+          ~ok:(fun _ -> Ok (Yojson.Safe.pretty_to_string (Derived.merged ~own:[ "entry" ] (entry_to_json { entry = module_name }) json) ^ "\n"))
+          ~error:(fun _ -> Error (unmade "its replay is not a JSON object"))
+          (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)
+    | exception Yojson.Json_error _ -> Error (unmade "its replay is not a JSON object")
   in
   let source =
     example.source
@@ -81,14 +94,9 @@ let write order ~within =
           (Filename.concat "tests" "replay.json", replay);
           ("app.json", Apps.App.print app);
           ( "store.json",
-            Yojson.Safe.pretty_to_string
-              (`Assoc
-                 [
-                   ("summary", `String (title ^ ": say in one line what it does."));
-                   ("licence", `String "MIT");
-                   ("tags", `List [ `String (Apps.App.Kind.to_string (fst app.kinds)) ]);
-                   ("screenshots", `List []);
-                 ])
+            Yojson.Basic.pretty_to_string
+              (listing_to_json
+                 { summary = title ^ ": say in one line what it does."; licence = "MIT"; tags = [ Apps.App.Kind.to_string (fst app.kinds) ]; screenshots = [] })
             ^ "\n" );
         ];
       Ok { app; folder }
@@ -144,14 +152,11 @@ let host hub ~within ~author ~checked =
          ~none:(expecting "bad_name" "lowercase words joined by hyphens, such as star-field")
          ~some:(fun name ->
            Result.fold
-             ~ok:(fun { app; folder } ->
+             ~ok:(fun ({ app; folder } : made) ->
                Ok
-                 (`Assoc
-                    [
-                      ("folder", `String folder);
-                      ("app", Apps.App.to_json app);
-                      ("next", `String "The core loads it live from there and asks the person once for its rights.");
-                    ]))
+                 (scaffolded_to_json
+                    { folder; app = Derived.Foreign.taken (Apps.App.to_json app); next = "The core loads it live from there and asks the person once for its rights." }
+                   :> Yojson.Safe.t))
              ~error:(fun (`Scaffold refusal) -> undone "not_made" (explained refusal))
              (write { name; starter = kind; author } ~within)))
   in

@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 module Hash = struct
   type t = string
 
@@ -40,15 +42,12 @@ let message_of app hash =
   String.concat "\n"
     [ "teaide-app/1"; Apps.App.Name.to_string app.Apps.App.name; Apps.App.Version.to_string app.version; app.author; Hash.to_string hash ]
 
-let seal_text seal =
-  Yojson.Safe.to_string
-    (`Assoc
-       [
-         ("schema", `String "teaide.seal/1");
-         ("author", `String seal.author);
-         ("key", `String (Key.Public.to_string seal.key));
-         ("signature", `String (Key.Signature.to_string seal.signature));
-       ])
+(** A seal as it is written and signed: field order is part of what is checked. *)
+type sealed = { schema : string; author : string; key : string; signature : string } [@@deriving json]
+
+let seal_text (seal : seal) =
+  Yojson.Basic.to_string
+    (sealed_to_json { schema = "teaide.seal/1"; author = seal.author; key = Key.Public.to_string seal.key; signature = Key.Signature.to_string seal.signature })
 
 let made files seal =
   let ( let* ) = Result.bind in
@@ -100,13 +99,12 @@ let of_bytes bytes =
     match (sealed, List.rev entries) with
     | [], _ -> Ok None
     | [ entry ], last :: _ when last.path = sealing -> (
-        let text field json = Yojson.Safe.Util.(to_string_option (member field json)) in
-        match Yojson.Safe.from_string entry.contents with
-        | exception Yojson.Json_error _ -> Error (`Package Seal_unreadable)
-        | json -> (
-            match (text "schema" json, text "author" json, Option.bind (text "key" json) Key.Public.of_string, Option.bind (text "signature" json) Key.Signature.of_string) with
-            | Some "teaide.seal/1", Some author, Some key, Some signature when String.equal (seal_text { author; key; signature }) entry.contents ->
-                Ok (Some { author; key; signature })
+        match Derived.parsed sealed_of_json entry.contents with
+        | Error _ -> Error (`Package Seal_unreadable)
+        | Ok sealed -> (
+            match (sealed.schema, Key.Public.of_string sealed.key, Key.Signature.of_string sealed.signature) with
+            | "teaide.seal/1", Some key, Some signature when String.equal (seal_text { author = sealed.author; key; signature }) entry.contents ->
+                Ok (Some { author = sealed.author; key; signature })
             | _ -> Error (`Package Seal_unreadable)))
     | _ -> Error (`Package Seal_unreadable)
   in

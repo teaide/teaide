@@ -42,12 +42,14 @@ let said = function
   | Mismatch (Not_the_authors_key { handle; key }) -> "refused: " ^ Key.Public.to_string key ^ " is not one of " ^ handle ^ "'s keys"
 
 module Told = struct
+  open Derived.Lenient
+
   type seal =
     | Verified [@name "verified"]
     | Unknown_author [@name "unknown_author"]
     | Unsigned [@name "unsigned"]
     | Refused [@name "refused"]
-  [@@deriving to_json] [@@compact_variants]
+  [@@deriving json] [@@compact_variants]
 
   type t = {
     seal : seal;
@@ -55,7 +57,7 @@ module Told = struct
     key : string option; [@option] [@drop_default]
     said : string option; [@option] [@drop_default]
   }
-  [@@deriving to_json]
+  [@@deriving json]
 end
 
 let told verdict : Told.t =
@@ -68,10 +70,10 @@ let told verdict : Told.t =
 let to_json verdict = (Told.to_json (told verdict) :> Yojson.Safe.t)
 
 let of_json json =
-  let text field = Yojson.Safe.Util.(to_string_option (member field json)) in
-  let author () = Option.bind (text "author") (fun handle -> Option.map (fun key -> { handle; key }) (Option.bind (text "key") Key.Public.of_string)) in
-  match text "seal" with
-  | Some "verified" -> Option.map (fun author -> Verified author) (author ())
-  | Some "unknown_author" -> Option.map (fun author -> Unknown_author author) (author ())
-  | Some "unsigned" -> Some Unsigned
-  | Some _ | None -> None
+  Option.bind (Result.to_option (Derived.read Told.of_json json)) (fun (told : Told.t) ->
+      let author = Option.bind told.author (fun handle -> Option.map (fun key -> { handle; key }) (Option.bind told.key Key.Public.of_string)) in
+      match told.seal with
+      | Verified -> Option.map (fun author -> Verified author) author
+      | Unknown_author -> Option.map (fun author -> Unknown_author author) author
+      | Unsigned -> Some Unsigned
+      | Refused -> None)

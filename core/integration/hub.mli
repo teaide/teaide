@@ -89,6 +89,33 @@ val callback : t -> (string * string) list -> string Lwt.t
 val devices : t -> Device.t list
 val absent : t -> module_name:string -> absent option
 val generation : t -> int
+(** An integration as the source [integrations] lists it. *)
+module Summary : sig
+  (** Where its link stands. *)
+  type link
+
+  (** A tool it offers. *)
+  type tool
+
+  type t = private {
+    name : string;
+    title : string;
+    category : string;
+    mode : string;
+    modes : string list;
+    link : link;
+    module_ : string;
+    notes : string list;
+    needs : string list;
+    reach : string;
+    docs : string;
+    tools : tool list;
+  }
+
+  val link_to_json : link -> Yojson.Basic.t
+end
+
+val summaries : t -> Summary.t list
 val read : t -> string list -> (string * Yojson.Safe.t) list
 val keep : t -> string list -> unit
 val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing ]) result

@@ -56,6 +56,95 @@ type wifi = Wifi_on of string | Wifi_off of string | Wifi_unavailable of string
 type form = Phone | Mac | Computer | Unrecorded
 type enrolled = { device : string; name : string; here : here; form : form }
 
+(** What the sources a widget follows answer, and what its calls read and answer. *)
+module Fed = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  (** A source the widget has no right to, and why. *)
+  type refused = { error : string } [@@deriving to_json]
+
+  (** The project's folder name and the computer's offset from UTC in minutes. *)
+  type project = { project : string; offset : int } [@@deriving to_json]
+
+  type wifi_state = On [@name "on"] | Off [@name "off"] | Unavailable [@name "unavailable"] [@@deriving to_json] [@@compact_variants]
+
+  (** Whether phones on this Wi-Fi reach the computer. *)
+  type wifi = { state : wifi_state; origin : string option; [@option] [@drop_default] report : string option [@option] [@drop_default] }
+  [@@deriving to_json]
+
+  type reach = { reach : string; origin : string; wifi : wifi } [@@deriving to_json]
+
+  type account_state = Unconfigured [@name "unconfigured"] | Signed_out [@name "signed_out"] | Signed_in [@name "signed_in"]
+  [@@deriving to_json] [@@compact_variants]
+
+  type account = { state : account_state; name : string option; [@option] [@drop_default] device : string option [@option] [@drop_default] }
+  [@@deriving to_json]
+
+  type owner = { name : string } [@@deriving to_json]
+
+  type device_kind = This [@name "this"] | Cloud [@name "cloud"] | Paired [@name "paired"] [@@deriving to_json] [@@compact_variants]
+  type device_form = Phone [@name "phone"] | Mac [@name "mac"] | Computer [@name "computer"] | Unknown [@name "unknown"] [@@deriving to_json] [@@compact_variants]
+
+  (** A device of the account, or a phone paired with this computer. *)
+  type device = { device : string; name : string; kind : device_kind; form : device_form } [@@deriving to_json]
+
+  type cloud_call = Sign_out [@name "sign_out"] | Revoke [@name "revoke"] | Sign_in [@name "sign_in"] [@@deriving to_json] [@@compact_variants]
+
+  (** A question about the account that waits for the person, asked by this widget. *)
+  type waiting = { call : cloud_call; device : string option [@option] [@drop_default] } [@@deriving to_json]
+
+  type invited = { invite : string; name : string; role : string; expires : int; scope : Derived.Foreign.t; by : string } [@@deriving to_json]
+  type paired = { device : string; name : string } [@@deriving to_json]
+
+  (** The secrets an invite would let out, for the owner's chat and for the project. *)
+  type secrets = { chat : string option; [@option] this_chat : Derived.Foreign.t list; project : Derived.Foreign.t list } [@@deriving to_json]
+
+  type agent = { name : string; model : string; colour : string; mark : string option [@option] } [@@deriving to_json]
+  type member = { handle : string; name : string; role : string; rights : string list } [@@deriving to_json]
+
+  (** The file the Code screen shows, if any. *)
+  type active = { path : string option [@option] } [@@deriving to_json]
+
+  (** Where a person in the session is. *)
+  type place = { item : string option [@option] [@drop_default] } [@@deriving of_json]
+
+  (** A person in the session as the [people] source holds them; the rest of their fields pass through. *)
+  type present = { role : string option; [@option] [@drop_default] name : string option; [@option] [@drop_default] here : place option [@option] [@drop_default] }
+  [@@deriving of_json]
+
+  (** What the source [people] adds to a person in the session. *)
+  type rostered = { owner : bool; role : string; handle : string } [@@deriving to_json]
+
+  (** The file a widget asks the Code screen to open, and where. *)
+  type opening = {
+    path : string;
+    line : int option; [@option] [@drop_default]
+    column : int option; [@option] [@drop_default]
+    changes : string option; [@option] [@drop_default]
+    commit : string option; [@option] [@drop_default]
+  }
+  [@@deriving of_json]
+
+  type opened = { path : string } [@@deriving to_json]
+
+  (** A widget a widget asks to make for one tool of an integration. *)
+  type ordered = {
+    integration : string;
+    tool : string;
+    name : string option; [@option] [@drop_default]
+    arguments : Derived.Foreign.t option; [@option] [@drop_default]
+  }
+  [@@deriving of_json]
+
+  type made = { widget : string } [@@deriving to_json]
+
+  (** A task of the terminal integration. *)
+  type task = { name : string; command : string } [@@deriving of_json]
+
+  type tasks = { tasks : task list } [@@deriving of_json]
+end
+
 type workspace = {
   starters : string list;
   config : string;
@@ -121,7 +210,7 @@ type t = {
   watchers : (int, string list) Hashtbl.t;  (** The sources each open [source.watch] follows, by a number of its own. *)
   watcher : int ref;
   viewer : (Interp.t, Protocol.widget_failure) result Lazy.t;  (** The program that draws any value with [Auto.view]. *)
-  active : Yojson.Safe.t ref;  (** The Code screen's active file as a shell last reported it, as [{path}]. *)
+  active : string option ref;  (** The Code screen's active file as a shell last reported it. *)
   focused : unit Lwt_condition.t;  (** Signalled when [active] or [people] changes. *)
   people : Yojson.Safe.t ref;  (** Who is in the session now, as the [people] source answers it. *)
   thoughts : Thoughts.t;  (** The model turns agents are in the middle of, as the [thinking] source answers them. *)
@@ -342,7 +431,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     teaide = hosted;
     brief = List.fold_left Filename.concat project [ ".teaide"; "brief.md" ];
     session;
-    active = ref (`Assoc [ ("path", `Null) ]);
+    active = ref None;
     focused = Lwt_condition.create ();
     people = ref (`List []);
     thoughts = Thoughts.create ();
@@ -477,19 +566,17 @@ let cloud_question = function
   | `Unpair (_, name) -> "unpair the device “" ^ name ^ "”; its open sessions close"
 
 let data bus source =
+  let present = lazy (Result.value ~default:[] (Derived.read (Derived.Lenient.list_of_json (fun json -> (json, Fed.present_of_json json))) !(bus.host.people))) in
   let owners_chat () =
-    match !(bus.host.people) with
-    | `List people ->
-        List.find_map
-          (function
-            | `Assoc fields when List.assoc_opt "role" fields = Some (`String "owner") ->
-                Option.bind (List.assoc_opt "here" fields) (function
-                  | `Assoc here -> Option.bind (List.assoc_opt "item" here) (function `String item -> Result.to_option (Team.Room.of_key item) | _ -> None)
-                  | _ -> None)
-            | _ -> None)
-          people
-    | _ -> None
+    List.find_map
+      (fun (_, (person : Fed.present)) ->
+        match person.role with
+        | Some "owner" -> Option.bind person.here (fun (place : Fed.place) -> Option.bind place.item (fun item -> Result.to_option (Team.Room.of_key item)))
+        | Some _ | None -> None)
+      (Lazy.force present)
   in
+  let fed to_json value = Some (to_json value : Yojson.Basic.t :> Yojson.Safe.t) in
+  let refusal error = (Fed.refused_to_json { error } :> Yojson.Safe.t) in
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
@@ -497,73 +584,62 @@ let data bus source =
          && (not (String.starts_with ~prefix:"mcp:" source))
          && (not (String.starts_with ~prefix:"room." source))
          && not (String.starts_with ~prefix:"bar.countdown:" source) ->
-      Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
+      Some (refusal ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules"))
   | _ when source = "people.here" && Manifest.people bus.manifest = No_people ->
-      Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
+      Some (refusal "no right to see who is here: app.json grants no \"people\" in rights")
   | _ when source = "people.agents" && Manifest.people bus.manifest = No_people ->
-      Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
+      Some (refusal "no right to see who is here: app.json grants no \"people\" in rights")
   | _ when source = "people.project" && Manifest.people bus.manifest = No_people ->
-      Some (`Assoc [ ("error", `String "no right to see the project: app.json grants no \"people\" in rights") ])
+      Some (refusal "no right to see the project: app.json grants no \"people\" in rights")
   | _ when source = "people.project" ->
       let now = Unix.time () in
-      Some
-        (`Assoc
-          [
-            ("project", `String (Filename.basename bus.host.project));
-            ("offset", `Int (int_of_float (now -. fst (Unix.mktime (Unix.gmtime now))) / 60));
-          ])
+      fed Fed.project_to_json { project = Filename.basename bus.host.project; offset = int_of_float (now -. fst (Unix.mktime (Unix.gmtime now))) / 60 }
   | _ when source = "people.invites" && Manifest.people bus.manifest <> Invite_people ->
-      Some (`Assoc [ ("error", `String "no right to list invite links: app.json grants no \"people\": \"invite\" in rights") ])
+      Some (refusal "no right to list invite links: app.json grants no \"people\": \"invite\" in rights")
   | _ when source = "people.secrets" && Manifest.people bus.manifest <> Invite_people ->
-      Some (`Assoc [ ("error", `String "no right to check an invite for secrets: app.json grants no \"people\": \"invite\" in rights") ])
+      Some (refusal "no right to check an invite for secrets: app.json grants no \"people\": \"invite\" in rights")
   | _ when (source = "phone.paired" || source = "phone.reach") && Manifest.devices bus.manifest = No_devices ->
-      Some (`Assoc [ ("error", `String "no right to see paired devices: app.json grants no \"devices\" in rights") ])
+      Some (refusal "no right to see paired devices: app.json grants no \"devices\" in rights")
   | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ] && Manifest.account bus.manifest = No_account ->
-      Some (`Assoc [ ("error", `String "no right to see the account: app.json grants no \"account\" in rights") ])
+      Some (refusal "no right to see the account: app.json grants no \"account\" in rights")
   | _ when source = "phone.reach" ->
       let reach, origin = bus.host.workspace.reach () in
-      Some
-        (`Assoc
-          [
-            ("reach", `String (Protocol.reach_name reach));
-            ("origin", `String origin);
-            ( "wifi",
-              match bus.host.workspace.wifi () with
-              | Wifi_on origin -> `Assoc [ ("state", `String "on"); ("origin", `String origin) ]
-              | Wifi_off origin -> `Assoc [ ("state", `String "off"); ("origin", `String origin) ]
-              | Wifi_unavailable report -> `Assoc [ ("state", `String "unavailable"); ("report", `String report) ] );
-          ])
+      fed Fed.reach_to_json
+        {
+          reach = Protocol.reach_name reach;
+          origin;
+          wifi =
+            (match bus.host.workspace.wifi () with
+            | Wifi_on origin -> { state = On; origin = Some origin; report = None }
+            | Wifi_off origin -> { state = Off; origin = Some origin; report = None }
+            | Wifi_unavailable report -> { state = Unavailable; origin = None; report = Some report });
+        }
   | _ when source = "cloud.account" ->
-      Some
+      fed Fed.account_to_json
         (match bus.host.workspace.account () with
-        | No_cloud -> `Assoc [ ("state", `String "unconfigured") ]
-        | Signed_out -> `Assoc [ ("state", `String "signed_out") ]
-        | Signed_in { name; device } -> `Assoc [ ("state", `String "signed_in"); ("name", `String name); ("device", `String device) ])
-  | _ when source = "cloud.owner" -> Some (`Assoc [ ("name", `String (bus.host.workspace.owner ())) ])
+        | No_cloud -> { state = Unconfigured; name = None; device = None }
+        | Signed_out -> { state = Signed_out; name = None; device = None }
+        | Signed_in { name; device } -> { state = Signed_in; name = Some name; device = Some device })
+  | _ when source = "cloud.owner" -> fed Fed.owner_to_json { name = bus.host.workspace.owner () }
   | _ when source = "cloud.devices" ->
-      let device ~id ~name ~kind ~form =
-        `Assoc
-          [
-            ("device", `String id);
-            ("name", `String name);
-            ("kind", `String kind);
-            ("form", `String (match form with Phone -> "phone" | Mac -> "mac" | Computer -> "computer" | Unrecorded -> "unknown"));
-          ]
-      in
-      Some
-        (`List
-           (List.map
-              (fun (enrolled : enrolled) ->
-                device ~id:enrolled.device ~name:enrolled.name ~kind:(match enrolled.here with This_device -> "this" | Elsewhere -> "cloud") ~form:enrolled.form)
-              (let here, elsewhere = List.partition (fun (enrolled : enrolled) -> enrolled.here = This_device) (bus.host.workspace.enrolled ()) in
-               here @ elsewhere)
-           @
-           match Manifest.devices bus.manifest with
-           | No_devices -> []
-           | See_devices | Pair_devices | Reach_devices ->
-               List.map
-                 (fun ({ device = Protocol.Device_id id; name } : paired) -> device ~id ~name ~kind:"paired" ~form:Phone)
-                 (bus.host.workspace.paired ())))
+      fed (Jsonkit.Primitives.list_to_json Fed.device_to_json)
+        (List.map
+           (fun (enrolled : enrolled) : Fed.device ->
+             {
+               device = enrolled.device;
+               name = enrolled.name;
+               kind = (match enrolled.here with This_device -> This | Elsewhere -> Cloud);
+               form = (match enrolled.form with Phone -> Phone | Mac -> Mac | Computer -> Computer | Unrecorded -> Unknown);
+             })
+           (let here, elsewhere = List.partition (fun (enrolled : enrolled) -> enrolled.here = This_device) (bus.host.workspace.enrolled ()) in
+            here @ elsewhere)
+        @
+        match Manifest.devices bus.manifest with
+        | No_devices -> []
+        | See_devices | Pair_devices | Reach_devices ->
+            List.map
+              (fun ({ device = Protocol.Device_id device; name } : paired) : Fed.device -> { device; name; kind = Paired; form = Phone })
+              (bus.host.workspace.paired ()))
   | _ when source = "cloud.waiting" ->
       let seen = Log.last bus.host.log in
       if fst !(bus.host.questions) <> seen then
@@ -581,100 +657,79 @@ let data bus source =
         (`Sign_out :: List.map (fun (enrolled : enrolled) -> `Revoke (enrolled.device, enrolled.name)) (bus.host.workspace.enrolled ()))
         @ List.map (fun ({ device = Protocol.Device_id device; name } : paired) -> `Unpair (device, name)) (bus.host.workspace.paired ())
       in
-      Some
-        (`List
-           (List.filter_map
-              (function
-                | widget, question when widget = bus.widget -> (
-                    match List.find_opt (fun call -> String.equal (cloud_question call) question) calls with
-                    | Some `Sign_out -> Some (`Assoc [ ("call", `String "sign_out") ])
-                    | Some (`Revoke (device, _) | `Unpair (device, _)) -> Some (`Assoc [ ("call", `String "revoke"); ("device", `String device) ])
-                    | None when String.starts_with ~prefix:(cloud_question (`Sign_in "")) question -> Some (`Assoc [ ("call", `String "sign_in") ])
-                    | None -> None)
-                | _ -> None)
-              (snd !(bus.host.questions))))
+      fed (Jsonkit.Primitives.list_to_json Fed.waiting_to_json)
+        (List.filter_map
+           (function
+             | widget, question when widget = bus.widget -> (
+                 match List.find_opt (fun call -> String.equal (cloud_question call) question) calls with
+                 | Some `Sign_out -> Some ({ call = Sign_out; device = None } : Fed.waiting)
+                 | Some (`Revoke (device, _) | `Unpair (device, _)) -> Some { call = Revoke; device = Some device }
+                 | None when String.starts_with ~prefix:(cloud_question (`Sign_in "")) question -> Some { call = Sign_in; device = None }
+                 | None -> None)
+             | _ -> None)
+           (snd !(bus.host.questions)))
   | _ when source = "people.invites" ->
-      Some
-        (`List
-           (List.map
-              (fun (invited : invited) ->
-                `Assoc
-                  [
-                    ("invite", `String invited.invite);
-                    ("name", `String invited.name);
-                    ("role", `String (Protocol.team_role_name invited.role));
-                    ("expires", `Int invited.expires);
-                    ("scope", (Protocol.invite_scope_to_json invited.scope :> Yojson.Safe.t));
-                    ("by", `String invited.by);
-                  ])
-              (bus.host.workspace.invites ())))
+      fed (Jsonkit.Primitives.list_to_json Fed.invited_to_json)
+        (List.map
+           (fun (invited : invited) : Fed.invited ->
+             {
+               invite = invited.invite;
+               name = invited.name;
+               role = Protocol.team_role_name invited.role;
+               expires = invited.expires;
+               scope = Foreign (Protocol.invite_scope_to_json invited.scope);
+               by = invited.by;
+             })
+           (bus.host.workspace.invites ()))
   | _ when source = "phone.paired" ->
-      Some
-        (`List
-           (List.map
-              (fun ({ device = Protocol.Device_id device; name } : paired) -> `Assoc [ ("device", `String device); ("name", `String name) ])
-              (bus.host.workspace.paired ())))
+      fed (Jsonkit.Primitives.list_to_json Fed.paired_to_json)
+        (List.map (fun ({ device = Protocol.Device_id device; name } : paired) : Fed.paired -> { device; name }) (bus.host.workspace.paired ()))
   | _ when source = "people.secrets" ->
-      let found scope = `List (List.map Protocol.secret_found_to_json (bus.host.workspace.secrets scope) :> Yojson.Safe.t list) in
-      Some
-        (`Assoc
-          [
-            ("chat", Option.fold ~none:`Null ~some:(fun room -> `String (Team.Room.to_key room)) (owners_chat ()));
-            ("this_chat", Option.fold ~none:(`List []) ~some:(fun room -> found (Team.Invite.Scope.Chat room)) (owners_chat ()));
-            ("project", found Team.Invite.Scope.Project);
-          ])
+      let found scope = List.map (fun found -> Derived.Foreign.Foreign (Protocol.secret_found_to_json found)) (bus.host.workspace.secrets scope) in
+      fed Fed.secrets_to_json
+        {
+          chat = Option.map Team.Room.to_key (owners_chat ());
+          this_chat = Option.fold ~none:[] ~some:(fun room -> found (Team.Invite.Scope.Chat room)) (owners_chat ());
+          project = found Team.Invite.Scope.Project;
+        }
   | _ when source = "people.agents" ->
       let chat = owners_chat () in
-      Some
-        (`List
-           (List.map
-              (fun (agent : Team.Crew.t) ->
-                let colour, mark =
-                  Option.fold ~none:("gray", `Null)
-                    ~some:(function
-                      | Team.Crew.Anthropic -> ("cyan", `String "claude") | Openai -> ("green", `String "openai") | Alibaba -> ("purple", `String "qwen"))
-                    agent.brand
-                in
-                `Assoc [ ("name", `String agent.name); ("model", `String agent.model); ("colour", `String colour); ("mark", mark) ])
-              (Option.fold ~none:[] ~some:bus.host.workspace.agents chat)))
-  | _ when source = "teaide.active_file" -> Some !(bus.host.active)
+      fed (Jsonkit.Primitives.list_to_json Fed.agent_to_json)
+        (List.map
+           (fun (agent : Team.Crew.t) : Fed.agent ->
+             let colour, mark =
+               Option.fold ~none:("gray", None)
+                 ~some:(function
+                   | Team.Crew.Anthropic -> ("cyan", Some "claude") | Openai -> ("green", Some "openai") | Alibaba -> ("purple", Some "qwen"))
+                 agent.brand
+             in
+             { name = agent.name; model = agent.model; colour; mark })
+           (Option.fold ~none:[] ~some:bus.host.workspace.agents chat))
+  | _ when source = "teaide.active_file" -> Some (Fed.active_to_json { path = !(bus.host.active) } :> Yojson.Safe.t)
   | _ when source = "people" || source = "people.here" ->
       let members = bus.host.workspace.members () in
       Some
-        (match !(bus.host.people) with
-        | `List people ->
-            `List
-              (List.map
-                 (function
-                   | `Assoc fields ->
-                       let rostered =
-                         match List.assoc_opt "role" fields with
-                         | Some (`String "owner") -> List.nth_opt members 0
-                         | Some _ | None -> List.find_opt (fun (member : member) -> Some (`String member.name) = List.assoc_opt "name" fields) members
-                       in
-                       `Assoc
-                         (List.filter (fun (key, _) -> key <> "role" && key <> "handle" && key <> "owner") fields
-                         @ [
-                             ("owner", `Bool (List.assoc_opt "role" fields = Some (`String "owner")));
-                             ("role", `String (Option.fold ~none:"guest" ~some:(fun (member : member) -> Protocol.team_role_name member.role) rostered));
-                             ("handle", `String (Option.fold ~none:"" ~some:(fun (member : member) -> member.handle) rostered));
-                           ])
-                   | other -> other)
-                 people)
-        | other -> other)
-  | _ when source = "members" ->
-      Some
         (`List
-           (List.map
-              (fun (member : member) ->
-                `Assoc
-                  [
-                    ("handle", `String member.handle);
-                    ("name", `String member.name);
-                    ("role", `String (Protocol.team_role_name member.role));
-                    ("rights", `List (List.map (fun right -> `String right) member.rights));
-                  ])
-              (bus.host.workspace.members ())))
+          (List.map
+             (fun (json, (person : Fed.present)) ->
+               let owner = person.role = Some "owner" in
+               let rostered =
+                 if owner then List.nth_opt members 0 else Option.bind person.name (fun name -> List.find_opt (fun (member : member) -> member.name = name) members)
+               in
+               Derived.merged ~own:[ "role"; "handle"; "owner" ]
+                 (Fed.rostered_to_json
+                    {
+                      owner;
+                      role = Option.fold ~none:"guest" ~some:(fun (member : member) -> Protocol.team_role_name member.role) rostered;
+                      handle = Option.fold ~none:"" ~some:(fun (member : member) -> member.handle) rostered;
+                    })
+                 (json : Yojson.Basic.t :> Yojson.Safe.t))
+             (Lazy.force present)))
+  | _ when source = "members" ->
+      fed (Jsonkit.Primitives.list_to_json Fed.member_to_json)
+        (List.map
+           (fun (member : member) : Fed.member -> { handle = member.handle; name = member.name; role = Protocol.team_role_name member.role; rights = member.rights })
+           (bus.host.workspace.members ()))
   | _ when source = "thinking" -> Some (Thoughts.to_json bus.host.thoughts)
   | _ when source = "chat" ->
       Some
@@ -686,33 +741,23 @@ let data bus source =
             Chat_api.Activity.fed reading (first :: rest)
               { chat = Chat_api.Presence.chat host.presence; minutes = Chat_api.Presence.minutes host.presence ~at ~minute:host.minute; turn = snd !(host.turned) }
         | In_chats { section = { listening = Deaf; _ }; _ } | Not_in_chats ->
-            `Assoc [ ("error", `String "no access to chats: the person has not let this widget into their chats (app.json chat.listens, then their Allow)") ])
+            refusal "no access to chats: the person has not let this widget into their chats (app.json chat.listens, then their Allow)")
   | _ when List.mem source [ "browser.pinned"; "browser.pin_resolved"; "browser.driven"; "bar.placed" ] ->
-      Some
-        (`List
-          (List.filter_map
-             (fun event -> match Protocol.event_to_json event with `Assoc fields when List.assoc_opt "kind" fields = Some (`String source) -> Some (`Assoc fields) | _ -> None)
-             (Log.since bus.host.log 0)))
+      Some (`List (List.filter_map (fun event -> if Protocol.event_kind event = source then Some (Protocol.event_to_json event) else None) (Log.since bus.host.log 0)))
   | _ when String.starts_with ~prefix:"room." source ->
       Some
         (match Manifest.chat bus.manifest with
         | In_chats { section = { listening = Listening { reading = Words; _ }; _ }; _ } ->
-            `List
-              (List.filter_map
-                 (fun event ->
-                   match Protocol.event_to_json event with
-                   | `Assoc fields when List.assoc_opt "kind" fields = Some (`String source) -> Some (`Assoc fields)
-                   | _ -> None)
-                 (Log.since bus.host.log 0))
+            `List (List.filter_map (fun event -> if Protocol.event_kind event = source then Some (Protocol.event_to_json event) else None) (Log.since bus.host.log 0))
         | In_chats { section = { listening = Listening { reading = Blind; _ } | Deaf; _ }; _ } | Not_in_chats ->
-            `Assoc [ ("error", `String "no right to follow rooms: app.json chat.reads \"words\", then the person's Allow") ])
+            refusal "no right to follow rooms: app.json chat.reads \"words\", then the person's Allow")
   | _ when String.starts_with ~prefix:"bar.countdown:" source ->
       let (Protocol.Widget_id name) = bus.widget and host = bus.host in
       Some
         (match (Manifest.chat bus.manifest, String.split_on_char ':' source) with
         | In_chats { bar = Bar { time = Active_time; _ }; _ }, [ _; _; seconds ] ->
             Option.fold
-              ~none:(`Assoc [ ("error", `String "a countdown is bar.countdown:<round>:<seconds>") ])
+              ~none:(refusal "a countdown is bar.countdown:<round>:<seconds>")
               ~some:(fun seconds ->
                 let at = Unix.gettimeofday () in
                 let from =
@@ -726,7 +771,7 @@ let data bus source =
                 Chat_api.Stay.countdown_to_json (Chat_api.Stay.countdown host.stay ~from ~seconds:(float_of_int seconds *. host.minute /. 60.) ~at))
               (int_of_string_opt seconds)
         | In_chats _, _ | Not_in_chats, _ ->
-            `Assoc [ ("error", `String "no right to know how long the person is in TeaIDE: app.json bar.knows \"time.active\", then the person's Allow") ])
+            refusal "no right to know how long the person is in TeaIDE: app.json bar.knows \"time.active\", then the person's Allow")
   | _ when source = "chat.opened" ->
       let (Protocol.Widget_id name) = bus.widget in
       Some
@@ -830,26 +875,25 @@ let ran bus program task =
       Option.fold ~none:(unknown ()) ~some:(fun json -> Lwt.return_ok (Value.V_json json))
         (data bus (String.sub name 7 (String.length name - 7)))
     else if name = "teaide.open_file" then
-      let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
-      let number key = Yojson.Safe.Util.(to_int_option (member key json)) in
-      let changes =
-        match (Yojson.Safe.Util.member "changes" json, Yojson.Safe.Util.member "commit" json) with
-        | `Null, `Null -> Some None
-        | `String "head", `Null -> Some (Some Protocol.Head)
-        | `String "index", `Null -> Some (Some Protocol.Index)
-        | `Null, `String hash -> Some (Some (Protocol.Commit { hash }))
+      let opening = match snd (Value.plain argument) with Value.V_json json -> Result.to_option (Derived.read Fed.opening_of_json json) | _ -> None in
+      let changes (opening : Fed.opening) =
+        match (opening.changes, opening.commit) with
+        | None, None -> Some None
+        | Some "head", None -> Some (Some Protocol.Head)
+        | Some "index", None -> Some (Some Protocol.Index)
+        | None, Some hash -> Some (Some (Protocol.Commit { hash }))
         | _ -> None
       in
       Option.fold
         ~none:(Lwt.return_error (Value.V_string "malformed"))
-        ~some:(fun (path, changes) ->
+        ~some:(fun ((opening : Fed.opening), changes) ->
           match bus.audience with
           | Nobody -> Lwt.return_error (Value.V_string "unattended")
           | Person { reply; _ } ->
               Lwt.map
-                (fun () -> Ok (Value.V_json (`Assoc [ ("path", `String path) ])))
-                (reply (Protocol.Editor_open { path; line = number "line"; column = number "column"; changes })))
-        (Option.bind Yojson.Safe.Util.(to_string_option (member "path" json)) (fun path -> Option.map (fun changes -> (path, changes)) changes))
+                (fun () -> Ok (Value.V_json (Fed.opened_to_json { path = opening.path } :> Yojson.Safe.t)))
+                (reply (Protocol.Editor_open { path = opening.path; line = opening.line; column = opening.column; changes })))
+        (Option.bind opening (fun opening -> Option.map (fun changes -> (opening, changes)) (changes opening)))
     else if name = "schemes.list" || name = "schemes.read" then
       let field key = match snd (Value.plain argument) with Value.V_record fields -> Option.bind (List.assoc_opt key fields) (function Value.V_string text -> Some text | _ -> None) | _ -> None in
       Option.fold
@@ -880,19 +924,18 @@ let ran bus program task =
         (Option.bind (field "scheme") (fun scheme -> Option.map (fun path -> (scheme, path)) (field "path")))
     else if name = "fetch.get" || name = "fetch.post" then Device.fetched ~hosts:(Manifest.hosts bus.manifest) ~name argument
     else if name = "teaide.create_widget" then
-      let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
-      Yojson.Safe.Util.(
-          Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
-            ~some:(fun order ->
-              Lwt.map (Result.fold
-                ~ok:(fun (Protocol.Widget_id widget) -> Ok (Value.V_json (`Assoc [ ("widget", `String widget) ])))
-                ~error:(fun error -> Error (Value.V_string (Protocol.problem_name (Blueprint.problem error)))))
-                (made bus.host order))
-            (Option.bind (to_string_option (member "integration" json)) (fun integration ->
-                 Option.map
-                   (fun tool ->
-                     Blueprint.tool ~name:(to_string_option (member "name" json)) ~integration ~tool (member "arguments" json))
-                   (to_string_option (member "tool" json)))))
+      Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
+        ~some:(fun order ->
+          Lwt.map
+            (Result.fold
+               ~ok:(fun (Protocol.Widget_id widget) -> Ok (Value.V_json (Fed.made_to_json { widget } :> Yojson.Safe.t)))
+               ~error:(fun error -> Error (Value.V_string (Protocol.problem_name (Blueprint.problem error)))))
+            (made bus.host order))
+        (Option.map
+           (fun (ordered : Fed.ordered) ->
+             Blueprint.tool ~name:ordered.name ~integration:ordered.integration ~tool:ordered.tool
+               (Option.fold ~none:`Null ~some:Derived.Foreign.given ordered.arguments))
+           (match snd (Value.plain argument) with Value.V_json json -> Result.to_option (Derived.read Fed.ordered_of_json json) | _ -> None))
     else
       match (Integration.Hub.bound bus.host.hub ~name argument, String.split_on_char '.' name) with
       | Some bound, _ -> (
@@ -918,20 +961,13 @@ let ran bus program task =
                   bound with
                   run =
                     (fun () ->
-                      Lwt.bind (Integration.Hub.call bus.host.hub ~integration:"terminal" ~tool:"list_tasks" (`Assoc [])) (fun listed ->
+                      Lwt.bind (Integration.Hub.call bus.host.hub ~integration:"terminal" ~tool:"list_tasks" Derived.no_fields) (fun listed ->
                           Option.fold
                             ~none:(Lwt.return_error (Value.V_string ("no task " ^ task)))
                             ~some:(fun command -> contained { command; seconds; answer = Ran } ())
                             (Option.bind (Result.to_option listed) (fun json ->
-                                 match Yojson.Safe.Util.member "tasks" json with
-                                 | `List tasks ->
-                                     List.find_map
-                                       (fun task_json ->
-                                         match Yojson.Safe.Util.(member "name" task_json, member "command" task_json) with
-                                         | `String named, `String command when named = task -> Some command
-                                         | _ -> None)
-                                       tasks
-                                 | _ | (exception Yojson.Safe.Util.Type_error _) -> None))));
+                                 Option.bind (Result.to_option (Derived.read Fed.tasks_of_json json)) (fun (listed : Fed.tasks) ->
+                                     List.find_map (fun (named : Fed.task) -> if named.name = task then Some named.command else None) listed.tasks)))));
                 })
       | None, [ "integration"; ("set" | "connect") as tool ] ->
           Lwt.map
@@ -1007,7 +1043,7 @@ let ran bus program task =
                                    (Log.since bus.host.log 0)))
                             command
                          ^ "\n"
-                         ^ Mcp_api.Said.details (match Protocol.command_to_json command with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt "payload" fields) | json -> json)))
+                         ^ Mcp_api.Said.details (Protocol.command_payload command)))
                | `Malformed | `Other -> Handler.class_of devices tool)
            | _ -> Handler.class_of devices tool)
          ~rules:(fun _ _ -> Handler.Allow)
@@ -1586,16 +1622,9 @@ let run (t : t) =
                 (fun module_name -> (module_name, Device.source device))
                 (match device with Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None))
             (devices t),
-          match List.assoc_opt "integrations" (Integration.Hub.read t.hub [ "integrations" ]) with
-          | Some (`List entries) ->
-              List.filter_map
-                (fun entry ->
-                  Yojson.Safe.Util.(
-                    Option.map
-                      (fun module_name -> (module_name, Yojson.Safe.to_string (member "mode" entry) ^ Yojson.Safe.to_string (member "link" entry)))
-                      (to_string_option (member "module" entry))))
-                entries
-          | Some _ | None -> [] )
+          List.map
+            (fun (summary : Integration.Hub.Summary.t) -> (summary.module_, summary.mode ^ Yojson.Basic.to_string (Integration.Hub.Summary.link_to_json summary.link)))
+            (Integration.Hub.summaries t.hub) )
     in
     let imports text =
       List.filter_map
@@ -2071,7 +2100,7 @@ let view t ~call ~value ~reply =
            drawn))
 
 let focus t ~path =
-  t.active := `Assoc [ ("path", Option.fold ~none:`Null ~some:(fun path -> `String path) path) ];
+  t.active := path;
   Lwt_condition.broadcast t.focused ();
   Lwt.return_unit
 

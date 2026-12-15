@@ -9,6 +9,22 @@ type error =
   | Not_newer of { installed : string; given : string }
   | Unwritable of { path : string; report : string }
 
+(** An app's install.json: what was installed, its verdict, from where, what the person granted and when. *)
+module Record = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type t = {
+    version : string;
+    hash : string;
+    verdict : Derived.Foreign.t;
+    source : string;
+    grant : string list option; [@option]
+    at : float;
+  }
+  [@@deriving json]
+end
+
 let place ~config name = List.fold_left Filename.concat config [ "apps"; Apps.App.Name.to_string name ]
 let code ~config name = Filename.concat (place ~config name) "app"
 
@@ -20,17 +36,15 @@ let named ~config =
 let folders ~config = List.filter Sys.file_exists (List.map (fun name -> Filename.concat (code ~config name) "app.json") (named ~config)) |> List.map Filename.dirname
 
 let find ~config name =
-  let record = Option.bind (Disk.read (Filename.concat (place ~config name) "install.json")) (fun text -> match Yojson.Safe.from_string text with `Assoc fields -> Some fields | _ -> None | exception Yojson.Json_error _ -> None) in
+  let record = Option.bind (Disk.read (Filename.concat (place ~config name) "install.json")) (fun text -> Result.to_option (Derived.parsed Record.of_json text)) in
   let app = Option.bind (Disk.read (Filename.concat (code ~config name) "app.json")) (fun text -> Result.to_option (Apps.App.parse text)) in
-  match (record, app) with
-  | Some fields, Some app -> (
-      let text name = match List.assoc_opt name fields with Some (`String text) -> Some text | _ -> None in
-      match (Option.bind (text "hash") Package.Hash.of_string, Option.bind (List.assoc_opt "verdict" fields) Verdict.of_json, text "source", List.assoc_opt "grant" fields, List.assoc_opt "at" fields) with
-      | Some hash, Some verdict, Some source, Some grant, Some (`Float at) ->
-          let grant = match grant with `List lines -> Consented (List.filter_map (function `String line -> Some line | _ -> None) lines) | _ -> Unasked in
-          Some { app; hash; verdict; source; grant; at }
-      | _ -> None)
-  | _ -> None
+  Option.bind record (fun (record : Record.t) ->
+      Option.bind app (fun app ->
+          Option.bind (Package.Hash.of_string record.hash) (fun hash ->
+              Option.map
+                (fun verdict ->
+                  { app; hash; verdict; source = record.source; grant = Option.fold ~none:Unasked ~some:(fun lines -> Consented lines) record.grant; at = record.at })
+                (Verdict.of_json (Derived.Foreign.given record.verdict)))))
 
 let all ~config = List.filter_map (find ~config) (named ~config)
 
@@ -38,16 +52,16 @@ let recorded ~config t =
   let path = Filename.concat (place ~config t.app.name) "install.json" in
   match
     Disk.replaced path
-      (Yojson.Safe.pretty_to_string
-         (`Assoc
-            [
-              ("version", `String (Apps.App.Version.to_string t.app.version));
-              ("hash", `String (Package.Hash.to_string t.hash));
-              ("verdict", Verdict.to_json t.verdict);
-              ("source", `String t.source);
-              ("grant", match t.grant with Consented lines -> `List (List.map (fun line -> `String line) lines) | Unasked -> `Null);
-              ("at", `Float t.at);
-            ])
+      (Yojson.Basic.pretty_to_string
+         (Record.to_json
+            {
+              version = Apps.App.Version.to_string t.app.version;
+              hash = Package.Hash.to_string t.hash;
+              verdict = Derived.Foreign.taken (Verdict.to_json t.verdict);
+              source = t.source;
+              grant = (match t.grant with Consented lines -> Some lines | Unasked -> None);
+              at = t.at;
+            })
       ^ "\n")
   with
   | () -> Ok t

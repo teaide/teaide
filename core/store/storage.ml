@@ -21,15 +21,34 @@ module Quota = struct
   let default = Bytes (64 * mebibyte)
   let of_bytes bytes = match bytes > 0 with true -> Some (Bytes bytes) | false -> None
 
+  (** The quotas a person set in their settings, each read only when it has its type. *)
+  module Settings = struct
+    open Jsonkit.Primitives
+    open Derived.Lenient
+
+    type t = {
+      quotas : Derived.Foreign.t Derived.Keyed.t option; [@key "store.quotas"] [@option] [@drop_default]
+      quota : int option; [@key "store.quota"] [@option] [@drop_default]
+    }
+    [@@deriving of_json]
+  end
+
   let of_settings ~config name =
-    let settings = match Yojson.Safe.from_file (List.fold_left Filename.concat config [ "workspace"; "settings.json" ]) with `Assoc fields -> fields | _ -> [] | exception _ -> [] in
-    let mebibytes = function `Int count when count > 0 -> Some (Bytes (count * mebibyte)) | _ -> None in
+    let settings =
+      match Yojson.Safe.from_file (List.fold_left Filename.concat config [ "workspace"; "settings.json" ]) with
+      | json -> Result.to_option (Derived.read Settings.of_json json)
+      | exception _ -> None
+    in
+    let mebibytes count = if count > 0 then Some (Bytes (count * mebibyte)) else None in
     Option.value ~default
-      (List.find_map Fun.id
-         [
-           Option.bind (List.assoc_opt "store.quotas" settings) (function `Assoc quotas -> Option.bind (List.assoc_opt (Apps.App.Name.to_string name) quotas) mebibytes | _ -> None);
-           Option.bind (List.assoc_opt "store.quota" settings) mebibytes;
-         ])
+      (Option.bind settings (fun (settings : Settings.t) ->
+           List.find_map Fun.id
+             [
+               Option.bind settings.quotas (fun (Derived.Keyed.Keyed quotas) ->
+                   Option.bind (List.assoc_opt (Apps.App.Name.to_string name) quotas) (fun quota ->
+                       Option.bind (Result.to_option (Derived.Foreign.read Jsonkit.Primitives.int_of_json quota)) mebibytes));
+               Option.bind settings.quota mebibytes;
+             ]))
 end
 
 type error = Over_quota of { quota : Quota.t; needed : int } | Escapes of string | Unwritable of string

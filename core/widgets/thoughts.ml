@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 (** One turn in progress: its agent, the pieces of thinking and text so far (newest first), and when it began. *)
 type live = { agent : string; thinking : string list; said : string list; since : float }
 
@@ -24,6 +26,9 @@ let heard t (Protocol.Agent_id agent) (heard : Servers.Meter.heard) =
       Lwt_condition.broadcast t.moved ())
     live
 
+(** A turn in progress as the source [thinking] writes it, its pieces joined and cut to the newest. *)
+type thought = { agent : string; thinking : string; said : string; since : float } [@@deriving to_json]
+
 let to_json t =
   let kept pieces =
     let text = String.concat "" (List.rev pieces) and most = 6000 in
@@ -34,11 +39,10 @@ let to_json t =
         let from = start (String.length text - most) in
         "…" ^ String.sub text from (String.length text - from)
   in
-  `List
-    (List.map
-       (fun (live : live) ->
-         `Assoc [ ("agent", `String live.agent); ("thinking", `String (kept live.thinking)); ("said", `String (kept live.said)); ("since", `Float live.since) ])
-       t.live)
+  (Jsonkit.Primitives.list_to_json thought_to_json
+     (List.map (fun (live : live) : thought -> { agent = live.agent; thinking = kept live.thinking; said = kept live.said; since = live.since }) t.live)
+    : Yojson.Basic.t
+    :> Yojson.Safe.t)
 
 let changed t =
   let rec moved () =

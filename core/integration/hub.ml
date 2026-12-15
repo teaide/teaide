@@ -795,6 +795,58 @@ let absent t ~module_name:imported =
 
 let generation t = !(t.generation)
 
+let summaries t =
+  List.map
+    (fun entry : Summary.t ->
+      {
+        name = entry.config.name;
+        title = entry.config.title;
+        category = entry.config.category;
+        mode = (match (entry.link, entry.config.use) with Ready { service = Core _; _ }, _ | _, Live _ -> "live" | _, Demo _ -> "demo" | _, Off -> "off");
+        modes =
+          List.map (fun side -> match side with `Demo -> "demo" | `Live -> "live") entry.config.sides
+          @ (match entry.link with Ready { service = Core _; _ } -> [] | _ -> [ "off" ]);
+        link =
+          (match entry.link with
+          | Off -> Off
+          | Starting -> Starting
+          | Needs_secrets variables -> Needs_secrets { variables }
+          | Needs_auth { login; _ } -> Needs_auth { url = Oauth.url login }
+          | Authorizing { login; _ } -> Authorizing { url = Oauth.url login }
+          | Ready _ -> Ready
+          | Failed error -> Failed { error }
+          | Restarting { error; tries; retry_in } -> Restarting { error; tries; retry_in });
+        module_ = module_name entry.config.name;
+        notes = entry.notes;
+        needs = entry.config.live.needs;
+        reach = entry.config.live.reach;
+        docs = entry.config.live.docs;
+        tools =
+          (match entry.link with
+          | Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
+              List.map
+                (fun (tool : Client.tool) : Summary.tool ->
+                  {
+                    name = tool.name;
+                    about = tool.about;
+                    access = (match tool.access with Reads -> "reads" | Changes -> "changes");
+                    form = List.map (fun field -> Derived.Foreign.taken (Form.json field)) (Form.of_schema tool.schema);
+                  })
+                tools
+          | Ready { service = Rest api; _ } ->
+              List.map
+                (fun (operation : Api.operation) : Summary.tool ->
+                  {
+                    name = operation.key;
+                    about = operation.summary;
+                    access = (match operation.meth with Get | Head -> "reads" | Post | Put | Patch | Delete -> "changes");
+                    form = [];
+                  })
+                (Api.operations (Openapi.api api))
+          | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> []);
+      })
+    t.entries
+
 let read t names =
   let parsed name =
     match String.index_opt name ':' with
@@ -816,65 +868,10 @@ let read t names =
           (String.index_opt rest '/')
     | _ -> None
   in
-  let summary t =
-    `List
-      (List.map
-         (fun entry ->
-           (Summary.to_json
-              {
-                name = entry.config.name;
-                title = entry.config.title;
-                category = entry.config.category;
-                mode = (match (entry.link, entry.config.use) with Ready { service = Core _; _ }, _ | _, Live _ -> "live" | _, Demo _ -> "demo" | _, Off -> "off");
-                modes =
-                  List.map (fun side -> match side with `Demo -> "demo" | `Live -> "live") entry.config.sides
-                  @ (match entry.link with Ready { service = Core _; _ } -> [] | _ -> [ "off" ]);
-                link =
-                  (match entry.link with
-                  | Off -> Off
-                  | Starting -> Starting
-                  | Needs_secrets variables -> Needs_secrets { variables }
-                  | Needs_auth { login; _ } -> Needs_auth { url = Oauth.url login }
-                  | Authorizing { login; _ } -> Authorizing { url = Oauth.url login }
-                  | Ready _ -> Ready
-                  | Failed error -> Failed { error }
-                  | Restarting { error; tries; retry_in } -> Restarting { error; tries; retry_in });
-                module_ = module_name entry.config.name;
-                notes = entry.notes;
-                needs = entry.config.live.needs;
-                reach = entry.config.live.reach;
-                docs = entry.config.live.docs;
-                tools =
-                  (match entry.link with
-                  | Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
-                      List.map
-                        (fun (tool : Client.tool) : Summary.tool ->
-                          {
-                            name = tool.name;
-                            about = tool.about;
-                            access = (match tool.access with Reads -> "reads" | Changes -> "changes");
-                            form = List.map (fun field -> Derived.Foreign.taken (Form.json field)) (Form.of_schema tool.schema);
-                          })
-                        tools
-                  | Ready { service = Rest api; _ } ->
-                      List.map
-                        (fun (operation : Api.operation) : Summary.tool ->
-                          {
-                            name = operation.key;
-                            about = operation.summary;
-                            access = (match operation.meth with Get | Head -> "reads" | Post | Put | Patch | Delete -> "changes");
-                            form = [];
-                          })
-                        (Api.operations (Openapi.api api))
-                  | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> []);
-              }
-             :> Yojson.Safe.t))
-         t.entries)
-  in
   List.filter_map
     (fun name ->
       match (name, parsed name) with
-      | "integrations", _ -> Some (name, summary t)
+      | "integrations", _ -> Some (name, (list_to_json Summary.to_json (summaries t) : Yojson.Basic.t :> Yojson.Safe.t))
       | _, Some source ->
           if not (Hashtbl.mem t.wanted name) then begin
             Hashtbl.replace t.wanted name source;

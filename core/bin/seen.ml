@@ -122,19 +122,7 @@ let read t ~host ~hub ~machines ~store ~sheets =
     packs = t.packs;
     programs = Widgets.Host.programs host;
     integrations =
-      (match List.assoc_opt "integrations" (Integration.Hub.read hub [ "integrations" ]) with
-      | Some (`List entries) ->
-          List.filter_map
-            (fun entry ->
-              match entry with
-              | `Assoc fields -> (
-                  match (List.assoc_opt "name" fields, List.assoc_opt "title" fields) with
-                  | Some (`String name), Some (`String title) -> Some { Self.Catalogue.name; title }
-                  | Some (`String name), _ -> Some { Self.Catalogue.name; title = name }
-                  | _ -> None)
-              | _ -> None)
-            entries
-      | Some _ | None -> []);
+      List.map (fun (summary : Integration.Hub.Summary.t) -> { Self.Catalogue.name = summary.name; title = summary.title }) (Integration.Hub.summaries hub);
     files;
     present = !(t.present);
     machines =

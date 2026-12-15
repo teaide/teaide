@@ -289,8 +289,7 @@ let host t hub =
                        data = Option.map used installed;
                      }
                    in
-                   let fields json = Yojson.Basic.Util.to_assoc json in
-                   Ok ((`Assoc (fields (entry_to_json listed) @ fields (page_to_json page)) : Yojson.Basic.t) :> Yojson.Safe.t))
+                   Ok (Derived.merged ~own:[] (page_to_json page) (entry_to_json listed :> Yojson.Safe.t)))
                  (Lwt.both (Lwt.both (Lwt_list.map_s (pictured source) entry.screenshots) (listing source entry)) (Catalog.package source entry)))))
   in
   let installed () ~given:_ =

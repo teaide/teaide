@@ -352,6 +352,100 @@ let fold events =
     { goals = []; authors = []; agents = []; waiting = []; trails = []; asked = []; staged = []; hosted = []; packed = []; threads = []; pinned = []; asked_threads = [] }
     events
 
+(** The rows the log's sources answer a widget. *)
+module Row = struct
+  open Jsonkit.Primitives
+
+  (** Why an agent broke and what to do next. *)
+  type fault = { said : string; next : string } [@@deriving to_json]
+
+  type agent = {
+    id : string;
+    title : string;
+    role : string option; [@option]
+    task : string;
+    goal : string;
+    parent : string;
+    state : string;
+    step : int;
+    doing : string;
+    tokens : int;
+    counted : string;
+    since : float;
+    turns : int;
+    reading : string list;
+    turn : int;
+    fault : fault option; [@option]
+    quiet : string;
+  }
+  [@@deriving to_json]
+
+  type decision = { id : string; agent : string; title : string; waiting : string; options : string list } [@@deriving to_json]
+  type turn = { number : int; text : string; voice : string; at : float } [@@deriving to_json]
+  type note = { after : int; text : string; at : float } [@@deriving to_json]
+  type measured = { turns : int; input : int; cached : int; output : int; seconds : float } [@@deriving to_json]
+
+  type goal = {
+    id : string;
+    text : string;
+    turns : turn list;
+    notes : note list;
+    made : string;
+    why : string;
+    over : int;
+    measured : measured option; [@option]
+    budget : int;
+    branch : string;
+    ended : string;
+    target : string;
+    agents : int;
+    done_ : int; [@key "done"]
+    failed : int;
+    tokens : int;
+  }
+  [@@deriving to_json]
+
+  type branch = { branch : string; worktree : string; goal : string; title : string; agent : string; agent_title : string [@key "agentTitle"] }
+  [@@deriving to_json]
+
+  type budget = { tokens : int; running : int; waiting : int } [@@deriving to_json]
+  type file = { path : string; added : int; removed : int } [@@deriving to_json]
+  type staged = { id : string; agent : string; claim : string; files : file list; verdict : string; note : string } [@@deriving to_json]
+
+  type widget = {
+    name : string;
+    built : string;
+    shape : string;
+    path : string option; [@option] [@drop_default]
+    recovery : string option; [@option] [@drop_default]
+    integration : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type answer = { question : string; choice : string } [@@deriving to_json]
+  type thought = { thinking : string; seconds : float } [@@deriving to_json]
+
+  type trail = { agent : string; steps : string list; summary : string; rules : string list; changed : string list; answers : answer list; thoughts : thought list }
+  [@@deriving to_json]
+
+  type interjection = {
+    interjection : string;
+    by : Derived.Foreign.t;
+    text : string;
+    at : float;
+    comment : string option; [@option]
+    agent : string option; [@option]
+    standing : string;
+    reached : string option; [@option]
+  }
+  [@@deriving to_json]
+
+  type wheel = { goal : string; holder : Derived.Foreign.t option; [@option] interjections : interjection list } [@@deriving to_json]
+
+  type session = { kind : string; id : string; title : string; standing : string; ended : string; target : string; turns : int; pinned : bool; since : float }
+  [@@deriving to_json]
+end
+
 let sources ~standing events =
   let folded = fold events in
   let waits id = List.exists (fun (w : waiting) -> w.agent = id) folded.waiting in
@@ -365,122 +459,95 @@ let sources ~standing events =
     | Broke _, _ -> "failed"
     | Halted, _ -> "stopped"
   in
-  let strings items = `List (List.map (fun item -> `String item) items) in
+  let rows to_json items = (Jsonkit.Primitives.list_to_json to_json items : Yojson.Basic.t :> Yojson.Safe.t) in
   let agents =
     List.map
-      (fun (a : agent) ->
+      (fun (a : agent) : Row.agent ->
         let step, doing = match a.phase with Working { step; doing } -> (step, doing) | _ -> (0, "") in
-        `Assoc
-          [
-            ("id", `String a.id);
-            ("title", `String a.title);
-            ("role", Option.fold ~none:`Null ~some:(fun (role : Protocol.agent_role) -> match role with Widget_maker -> `String "Widget maker") a.role);
-            ("task", `String a.task);
-            ("goal", `String a.goal);
-            ("parent", `String a.parent);
-            ("state", `String (state a));
-            ("step", `Int step);
-            ("doing", `String doing);
-            ("tokens", `Int a.tokens);
-            ("counted", `String (match a.tally with Reported -> "reported" | Partly_estimated -> "estimated"));
-            ("since", `Float a.since);
-            ("turns", `Int a.turns);
-            ("reading", strings a.reading);
-            ("turn", `Int a.turn);
-            ("fault", match a.phase with Broke fault -> `Assoc [ ("said", `String fault.said); ("next", `String (Fault.next_name fault.next)) ] | Spawned | Working _ | Finished | Halted -> `Null);
-            ( "quiet",
-              `String
-                (match (a.phase, a.silence) with
-                | (Finished | Broke _ | Halted), _ | _, Heard -> ""
-                | (Spawned | Working _), Unheard Awaiting_model -> "It asked the model and no reply came."
-                | (Spawned | Working _), Unheard (Awaiting_tool { tool }) -> "It called " ^ tool ^ " and no answer came."
-                | (Spawned | Working _), Unheard Own_work -> "No model call or tool of it is open, and it did nothing." ) );
-          ])
+        {
+          id = a.id;
+          title = a.title;
+          role = Option.map (fun (role : Protocol.agent_role) -> match role with Widget_maker -> "Widget maker") a.role;
+          task = a.task;
+          goal = a.goal;
+          parent = a.parent;
+          state = state a;
+          step;
+          doing;
+          tokens = a.tokens;
+          counted = (match a.tally with Reported -> "reported" | Partly_estimated -> "estimated");
+          since = a.since;
+          turns = a.turns;
+          reading = a.reading;
+          turn = a.turn;
+          fault = (match a.phase with Broke fault -> Some { said = fault.said; next = Fault.next_name fault.next } | Spawned | Working _ | Finished | Halted -> None);
+          quiet =
+            (match (a.phase, a.silence) with
+            | (Finished | Broke _ | Halted), _ | _, Heard -> ""
+            | (Spawned | Working _), Unheard Awaiting_model -> "It asked the model and no reply came."
+            | (Spawned | Working _), Unheard (Awaiting_tool { tool }) -> "It called " ^ tool ^ " and no answer came."
+            | (Spawned | Working _), Unheard Own_work -> "No model call or tool of it is open, and it did nothing.");
+        })
       folded.agents
   in
   let count goal wanted = List.length (List.filter (fun a -> a.goal = goal && wanted a) folded.agents) in
   [
-    ("agents", `List agents);
+    ("agents", rows Row.agent_to_json agents);
     ( "decisions",
-      `List
+      rows Row.decision_to_json
         (List.map
-           (fun (w : waiting) ->
-             `Assoc
-               [
-                 ("id", `String w.key);
-                 ("agent", `String w.agent);
-                 ("title", `String w.title);
-                 ( "waiting",
-                   `String
-                     (match w.kind with
-                     | `Question _ -> "question"
-                     | `Review -> "review"
-                     | `Consent -> "consent"
-                     | `Conflict -> "conflict") );
-                 ("options", strings (match w.kind with `Question options -> options | `Review | `Consent | `Conflict -> []));
-               ])
+           (fun (w : waiting) : Row.decision ->
+             {
+               id = w.key;
+               agent = w.agent;
+               title = w.title;
+               waiting = (match w.kind with `Question _ -> "question" | `Review -> "review" | `Consent -> "consent" | `Conflict -> "conflict");
+               options = (match w.kind with `Question options -> options | `Review | `Consent | `Conflict -> []);
+             })
            folded.waiting) );
     ( "goals",
-      `List
+      rows Row.goal_to_json
         (List.map
-           (fun ({ id = goal; text; budget; branch; ended; target; turns; notes; made; why; over; measured; _ } : goal) ->
-             `Assoc
-               [
-                 ("id", `String goal);
-                 ("text", `String text);
-                 ( "turns",
-                   `List
-                     (List.map
-                        (fun (turn : turn) ->
-                          `Assoc
-                            [
-                              ("number", `Int turn.number);
-                              ("text", `String turn.said);
-                              ("voice", `String (match turn.voice with Person -> "person" | Handoff -> "handoff"));
-                              ("at", `Float turn.at);
-                            ])
-                        turns) );
-                 ("notes", `List (List.map (fun (note : note) -> `Assoc [ ("after", `Int note.after); ("text", `String note.line); ("at", `Float note.noted) ]) notes));
-                 ("made", `String made);
-                 ("why", `String why);
-                 ("over", `Int over);
-                 ( "measured",
-                   Option.fold ~none:`Null
-                     ~some:(fun (measure : measure) ->
-                       `Assoc
-                         [
-                           ("turns", `Int measure.turns);
-                           ("input", `Int measure.input);
-                           ("cached", `Int measure.cached);
-                           ("output", `Int measure.output);
-                           ("seconds", `Float measure.seconds);
-                         ])
-                     measured );
-                 ("budget", `Int budget);
-                 ("branch", `String branch);
-                 ("ended", `String ended);
-                 ("target", `String target);
-                 ("agents", `Int (count goal (fun _ -> true)));
-                 ("done", `Int (count goal (fun a -> a.phase = Finished)));
-                 ("failed", `Int (count goal (fun a -> match a.phase with Broke _ -> true | Spawned | Working _ | Finished | Halted -> false)));
-                 ( "tokens",
-                   `Int
-                     (List.fold_left (fun sum a -> if a.goal = goal then sum + a.tokens else sum) 0 folded.agents) );
-               ])
+           (fun ({ id = goal; text; budget; branch; ended; target; turns; notes; made; why; over; measured; _ } : goal) : Row.goal ->
+             {
+               id = goal;
+               text;
+               turns =
+                 List.map
+                   (fun (turn : turn) : Row.turn ->
+                     { number = turn.number; text = turn.said; voice = (match turn.voice with Person -> "person" | Handoff -> "handoff"); at = turn.at })
+                   turns;
+               notes = List.map (fun (note : note) : Row.note -> { after = note.after; text = note.line; at = note.noted }) notes;
+               made;
+               why;
+               over;
+               measured =
+                 Option.map
+                   (fun (measure : measure) : Row.measured ->
+                     { turns = measure.turns; input = measure.input; cached = measure.cached; output = measure.output; seconds = measure.seconds })
+                   measured;
+               budget;
+               branch;
+               ended;
+               target;
+               agents = count goal (fun _ -> true);
+               done_ = count goal (fun a -> a.phase = Finished);
+               failed = count goal (fun a -> match a.phase with Broke _ -> true | Spawned | Working _ | Finished | Halted -> false);
+               tokens = List.fold_left (fun sum a -> if a.goal = goal then sum + a.tokens else sum) 0 folded.agents;
+             })
            folded.goals) );
     ( "branches",
-      let labelled ~branch ~goal ~title ~agent ~agent_title =
-        `Assoc
-          [
-            ("branch", `String branch);
-            ("worktree", `String (match String.split_on_char '/' branch with "teaide" :: (_ :: _ as name) -> ".teaide/worktrees/" ^ String.concat "/" name | _ -> ""));
-            ("goal", `String goal);
-            ("title", `String title);
-            ("agent", `String agent);
-            ("agentTitle", `String agent_title);
-          ]
+      let labelled ~branch ~goal ~title ~agent ~agent_title : Row.branch =
+        {
+          branch;
+          worktree = (match String.split_on_char '/' branch with "teaide" :: (_ :: _ as name) -> ".teaide/worktrees/" ^ String.concat "/" name | _ -> "");
+          goal;
+          title;
+          agent;
+          agent_title;
+        }
       in
-      `List
+      rows Row.branch_to_json
         (List.concat_map
            (fun (g : goal) ->
              match g.branch with
@@ -492,16 +559,17 @@ let sources ~standing events =
                       (List.filter (fun (a : agent) -> a.goal = g.id && a.parent <> "") folded.agents))
            folded.goals) );
     ( "budget",
-      `Assoc
-        [
-          ("tokens", `Int (List.fold_left (fun sum a -> sum + a.tokens) 0 folded.agents));
-          ("running", `Int (List.length (List.filter (fun a -> state a = "running") folded.agents)));
-          ("waiting", `Int (List.length folded.waiting));
-        ] );
+      (Row.budget_to_json
+         {
+           tokens = List.fold_left (fun sum a -> sum + a.tokens) 0 folded.agents;
+           running = List.length (List.filter (fun a -> state a = "running") folded.agents);
+           waiting = List.length folded.waiting;
+         }
+        :> Yojson.Safe.t) );
     ( "staged",
-      `List
+      rows Row.staged_to_json
         (List.map
-           (fun (d : staged) ->
+           (fun (d : staged) : Row.staged ->
              let files =
                List.fold_left
                  (fun files (hunk : Protocol.hunk) ->
@@ -511,95 +579,81 @@ let sources ~standing events =
                    | None -> files @ [ (hunk.file, (added, removed)) ])
                  [] d.hunks
              in
-             `Assoc
-               [
-                 ("id", `String d.diff);
-                 ("agent", `String d.author);
-                 ("claim", `String d.claim);
-                 ( "files",
-                   `List
-                     (List.map
-                        (fun (path, (added, removed)) -> `Assoc [ ("path", `String path); ("added", `Int added); ("removed", `Int removed) ])
-                        files) );
-                 ( "verdict",
-                   `String
-                     (match d.verdict with
-                     | Pending -> "pending"
-                     | Accepted -> "accepted"
-                     | Returned _ -> "returned"
-                     | Rejected -> "rejected"
-                     | Merged -> "merged"
-                     | Conflicted -> "conflicted") );
-                 ("note", `String (match d.verdict with Returned note -> note | Pending | Accepted | Rejected | Merged | Conflicted -> ""));
-               ])
+             {
+               id = d.diff;
+               agent = d.author;
+               claim = d.claim;
+               files = List.map (fun (path, (added, removed)) : Row.file -> { path; added; removed }) files;
+               verdict =
+                 (match d.verdict with
+                 | Pending -> "pending"
+                 | Accepted -> "accepted"
+                 | Returned _ -> "returned"
+                 | Rejected -> "rejected"
+                 | Merged -> "merged"
+                 | Conflicted -> "conflicted");
+               note = (match d.verdict with Returned note -> note | Pending | Accepted | Rejected | Merged | Conflicted -> "");
+             })
            folded.staged) );
     ( "widgets",
-      `List
+      rows Row.widget_to_json
         (List.filter_map
            (fun (h : hosted) ->
              if List.mem h.name folded.packed then None
              else
-               let recovery : Standing.recovery -> Yojson.Safe.t = function Recoverable -> `String "recoverable" | Unrecoverable -> `String "unrecoverable" in
-               let built, more =
-                 match ((standing h : Standing.t), h.built) with
-                 | Dropped, _ -> ("dropped", [])
-                 | Gone gone, _ -> ("gone", [ ("path", `String gone.path); ("recovery", recovery gone.recovery) ])
-                 | Elsewhere elsewhere, _ -> ("elsewhere", [ ("path", `String elsewhere.path); ("recovery", recovery elsewhere.recovery) ])
-                 | Here, Live -> ("live", [])
-                 | Here, Building -> ("building", [])
-                 | Here, Waiting integration -> ("waiting", [ ("integration", `String integration) ])
-                 | Here, Failed -> ("failed", [])
+               let recovery : Standing.recovery -> string = function Recoverable -> "recoverable" | Unrecoverable -> "unrecoverable" in
+               let widget built : Row.widget =
+                 { name = h.name; built; shape = (match h.shape with `Screen -> "screen" | `Card -> "card"); path = None; recovery = None; integration = None }
                in
                Some
-                 (`Assoc
-                   ([ ("name", `String h.name); ("built", `String built); ("shape", `String (match h.shape with `Screen -> "screen" | `Card -> "card")) ] @ more)))
+                 (match ((standing h : Standing.t), h.built) with
+                 | Dropped, _ -> widget "dropped"
+                 | Gone gone, _ -> { (widget "gone") with path = Some gone.path; recovery = Some (recovery gone.recovery) }
+                 | Elsewhere elsewhere, _ -> { (widget "elsewhere") with path = Some elsewhere.path; recovery = Some (recovery elsewhere.recovery) }
+                 | Here, Live -> widget "live"
+                 | Here, Building -> widget "building"
+                 | Here, Waiting integration -> { (widget "waiting") with integration = Some integration }
+                 | Here, Failed -> widget "failed"))
            folded.hosted) );
     ( "trails",
-      `List
+      rows Row.trail_to_json
         (List.map
-           (fun (t : trail) ->
-             `Assoc
-               [
-                 ("agent", `String t.agent);
-                 ("steps", strings (List.rev t.steps));
-                 ("summary", `String t.summary);
-                 ("rules", strings t.rules);
-                 ("changed", strings t.changed);
-                 ( "answers",
-                   `List
-                     (List.rev_map (fun (question, choice) -> `Assoc [ ("question", `String question); ("choice", `String choice) ]) t.answers) );
-                 ("thoughts", `List (List.rev_map (fun (thinking, seconds) -> `Assoc [ ("thinking", `String thinking); ("seconds", `Float seconds) ]) t.thoughts));
-               ])
+           (fun (t : trail) : Row.trail ->
+             {
+               agent = t.agent;
+               steps = List.rev t.steps;
+               summary = t.summary;
+               rules = t.rules;
+               changed = t.changed;
+               answers = List.rev_map (fun (question, choice) : Row.answer -> { question; choice }) t.answers;
+               thoughts = List.rev_map (fun (thinking, seconds) : Row.thought -> { thinking; seconds }) t.thoughts;
+             })
            folded.trails) );
     ("evidence", `List (List.map Evidence.to_json (Evidence.of_events events)));
     ( "wheel",
-      `List
+      rows Row.wheel_to_json
         (List.map
-           (fun (g : goal) ->
+           (fun (g : goal) : Row.wheel ->
              let wheel = Sessions.Wheel.of_events (Goal_id g.id) events in
-             `Assoc
-               [
-                 ("goal", `String g.id);
-                 ("holder", Option.fold ~none:`Null ~some:(fun holder -> (Protocol.steerer_to_json holder :> Yojson.Safe.t)) (Sessions.Wheel.holder wheel));
-                 ( "interjections",
-                   `List
-                     (List.map
-                        (fun (said : Sessions.Wheel.interjection) ->
-                          let (Protocol.Interjection_id id) = said.id in
-                          `Assoc
-                            [
-                              ("interjection", `String id);
-                              ("by", (Protocol.steerer_to_json said.by :> Yojson.Safe.t));
-                              ("text", `String said.text);
-                              ("at", `Float said.at);
-                              ("comment", match said.source with Spoken -> `Null | From_comment { comment = Comment_id comment } -> `String comment);
-                              ("agent", Option.fold ~none:`Null ~some:(fun (Protocol.Agent_id agent) -> `String agent) said.agent);
-                              ( "standing",
-                                `String (match said.standing with Waiting -> "waiting" | Let_in _ -> "let-in" | Reached _ -> "reached") );
-                              ("reached", match said.standing with Reached (Agent_id agent) -> `String agent | Waiting | Let_in _ -> `Null);
-                            ])
-                        (Sessions.Wheel.said wheel)) );
-               ])
+             {
+               goal = g.id;
+               holder = Option.map (fun holder -> Derived.Foreign.Foreign (Protocol.steerer_to_json holder)) (Sessions.Wheel.holder wheel);
+               interjections =
+                 List.map
+                   (fun (said : Sessions.Wheel.interjection) : Row.interjection ->
+                     let (Protocol.Interjection_id id) = said.id in
+                     {
+                       interjection = id;
+                       by = Foreign (Protocol.steerer_to_json said.by);
+                       text = said.text;
+                       at = said.at;
+                       comment = (match said.source with Spoken -> None | From_comment { comment = Comment_id comment } -> Some comment);
+                       agent = Option.map (fun (Protocol.Agent_id agent) -> agent) said.agent;
+                       standing = (match said.standing with Waiting -> "waiting" | Let_in _ -> "let-in" | Reached _ -> "reached");
+                       reached = (match said.standing with Reached (Agent_id agent) -> Some agent | Waiting | Let_in _ -> None);
+                     })
+                   (Sessions.Wheel.said wheel);
+             })
            folded.goals) );
     ("pulls", `List (List.map (fun item -> (Inbox.Queue.Row.to_json (Inbox.Queue.row item) :> Yojson.Safe.t)) (Inbox.Queue.items (Inbox.Queue.of_events events))));
     ( "sessions",
@@ -615,35 +669,35 @@ let sources ~standing events =
           | _, _ -> "stopped"
         in
         ( (pinned (Protocol.Goal_session { goal = Goal_id g.id }), g.touched),
-          `Assoc
-            [
-              ("kind", `String "goal");
-              ("id", `String g.id);
-              ("title", `String g.text);
-              ("standing", `String standing);
-              ("ended", `String g.ended);
-              ("target", `String g.target);
-              ("turns", `Int (List.length g.turns));
-              ("pinned", `Bool (pinned (Protocol.Goal_session { goal = Goal_id g.id })));
-              ("since", `Float g.touched);
-            ] )
+          ({
+             kind = "goal";
+             id = g.id;
+             title = g.text;
+             standing;
+             ended = g.ended;
+             target = g.target;
+             turns = List.length g.turns;
+             pinned = pinned (Protocol.Goal_session { goal = Goal_id g.id });
+             since = g.touched;
+           }
+            : Row.session) )
       in
       let thread_row (a : asking) =
         ( (pinned (Protocol.Thread_session { conversation = Conversation_id a.thread }), a.last),
-          `Assoc
-            [
-              ("kind", `String "thread");
-              ("id", `String a.thread);
-              ("title", `String a.title);
-              ("standing", `String a.standing);
-              ("ended", `String "");
-              ("target", `String "");
-              ("turns", `Int 0);
-              ("pinned", `Bool (pinned (Protocol.Thread_session { conversation = Conversation_id a.thread })));
-              ("since", `Float a.last);
-            ] )
+          ({
+             kind = "thread";
+             id = a.thread;
+             title = a.title;
+             standing = a.standing;
+             ended = "";
+             target = "";
+             turns = 0;
+             pinned = pinned (Protocol.Thread_session { conversation = Conversation_id a.thread });
+             since = a.last;
+           }
+            : Row.session) )
       in
-      `List
+      rows Row.session_to_json
         (List.map snd
            (List.stable_sort
               (fun ((first_pinned, first_since), _) ((second_pinned, second_since), _) ->

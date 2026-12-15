@@ -20,24 +20,29 @@ let read ~config =
   | false -> Ok empty
   | true -> (
       match Yojson.Safe.from_file path with
-      | `Assoc fields ->
-          Ok
-            (List.fold_left
-               (fun t (handle, keys) ->
-                 match keys with
-                 | `List keys ->
-                     List.fold_left (fun t key -> match key with `String text -> Option.fold ~none:t ~some:(bound t ~handle) (Key.Public.of_string text) | _ -> t) t keys
-                 | _ -> t)
-               empty fields)
-      | _ -> Error (`Authors (Unreadable { path; report = "not an object of handles" }))
+      | json ->
+          Result.fold
+            ~ok:(fun (Derived.Keyed.Keyed handles) ->
+              Ok
+                (List.fold_left
+                   (fun t (handle, keys) ->
+                     List.fold_left
+                       (fun t key -> Option.fold ~none:t ~some:(bound t ~handle) (Key.Public.of_string key))
+                       t
+                       (Result.value ~default:[] (Derived.Foreign.read (Derived.Lenient.list_of_json Jsonkit.Primitives.string_of_json) keys)))
+                   empty handles))
+            ~error:(fun _ -> Error (`Authors (Unreadable { path; report = "not an object of handles" })))
+            (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)
       | exception (Yojson.Json_error report | Sys_error report) -> Error (`Authors (Unreadable { path; report })))
 
 let write ~config t =
   let path = path ~config in
   match
     Disk.replaced path
-      (Yojson.Safe.pretty_to_string
-         (`Assoc (Bound.bindings (Bound.map (fun keys -> `List (List.map (fun key -> `String (Key.Public.to_string key)) keys)) t))))
+      (Yojson.Basic.pretty_to_string
+         (Derived.Keyed.to_json
+            (Jsonkit.Primitives.list_to_json Jsonkit.Primitives.string_to_json)
+            (Keyed (Bound.bindings (Bound.map (List.map Key.Public.to_string) t)))))
   with
   | () -> Ok ()
   | exception (Sys_error report | Unix.Unix_error (_, _, report)) -> Error (`Authors (Unreadable { path; report }))

@@ -14,51 +14,67 @@ type fed = { sources : (string * Yojson.Safe.t) list; calls : (string * (Yojson.
 type t = { entry : string; steps : step * step list }
 type failure = Unreadable of string | Unbuilt of string | Failed of { step : int; report : string }
 
+(** A replay file as it is written: each step an object with one key naming what it does. *)
+module File = struct
+  open Jsonkit.Primitives
+
+  type submit = { field : string; text : string } [@@deriving of_json] [@@disallow_extra_fields]
+  type press = Down [@name "down"] | Up [@name "up"] | Move [@name "move"] [@@deriving of_json] [@@compact_variants]
+  type pointer = { press : press; x : float; y : float } [@@deriving of_json] [@@disallow_extra_fields]
+  type feed = { source : string; data : Derived.Foreign.t } [@@deriving of_json] [@@disallow_extra_fields]
+  type answered = { call : string; data : Derived.Foreign.t } [@@deriving of_json] [@@disallow_extra_fields]
+  type refused = { call : string; error : string } [@@deriving of_json] [@@disallow_extra_fields]
+
+  type step = {
+    shows : string option; [@option] [@drop_default]
+    hides : string option; [@option] [@drop_default]
+    press : string option; [@option] [@drop_default]
+    key : string option; [@option] [@drop_default]
+    submit : submit option; [@option] [@drop_default]
+    pointer : pointer option; [@option] [@drop_default]
+    feed : feed option; [@option] [@drop_default]
+    answer : Derived.Foreign.t option; [@option] [@drop_default]
+  }
+  [@@deriving of_json] [@@disallow_extra_fields]
+
+  type t = { entry : string; steps : Derived.Foreign.t list } [@@deriving of_json] [@@disallow_extra_fields]
+end
+
 let of_json json =
   let unreadable report = Error (`Replay (Unreadable report)) in
-  let number = function `Int n -> Some (Float.of_int n) | `Float f -> Some f | _ -> None in
-  let step index (json : Yojson.Safe.t) =
+  let step index json =
     let wrong () = unreadable (Printf.sprintf "step %d is not one of shows, hides, press, key, submit, pointer, feed or answer, as the examples write them" index) in
-    match json with
-    | `Assoc [ ("shows", `String text) ] -> Ok (Shows text)
-    | `Assoc [ ("hides", `String text) ] -> Ok (Hides text)
-    | `Assoc [ ("press", `String label) ] -> Ok (Press label)
-    | `Assoc [ ("key", `String key) ] -> Ok (Key key)
-    | `Assoc [ ("submit", `Assoc fields) ] -> (
-        match (List.sort compare fields) with [ ("field", `String field); ("text", `String text) ] -> Ok (Submit { field; text }) | _ -> wrong ())
-    | `Assoc [ ("pointer", `Assoc fields) ] -> (
-        match
-          ( List.assoc_opt "press" fields,
-            Option.bind (List.assoc_opt "x" fields) number,
-            Option.bind (List.assoc_opt "y" fields) number,
-            List.length fields )
-        with
-        | Some (`String "down"), Some x, Some y, 3 -> Ok (Pointer { press = Canvas.Down; x; y })
-        | Some (`String "up"), Some x, Some y, 3 -> Ok (Pointer { press = Up; x; y })
-        | Some (`String "move"), Some x, Some y, 3 -> Ok (Pointer { press = Move; x; y })
-        | _ -> wrong ())
-    | `Assoc [ ("feed", `Assoc fields) ] -> (
-        match List.sort compare fields with [ ("data", data); ("source", `String source) ] -> Ok (Feed { source; data }) | _ -> wrong ())
-    | `Assoc [ ("answer", `Assoc fields) ] -> (
-        match List.sort compare fields with
-        | [ ("call", `String call); ("data", data) ] -> Ok (Answer { call; answer = Ok data })
-        | [ ("call", `String call); ("error", `String words) ] -> Ok (Answer { call; answer = Error words })
-        | _ -> wrong ())
-    | _ -> wrong ()
+    let answer answer =
+      match (Derived.Foreign.read File.answered_of_json answer, Derived.Foreign.read File.refused_of_json answer) with
+      | Ok answered, _ -> Some (answered.call, Ok (Derived.Foreign.given answered.data))
+      | Error _, Ok refused -> Some (refused.call, Error refused.error)
+      | Error _, Error _ -> None
+    in
+    match Derived.Foreign.read File.step_of_json json with
+    | Ok { shows = Some text; hides = None; press = None; key = None; submit = None; pointer = None; feed = None; answer = None } -> Ok (Shows text)
+    | Ok { shows = None; hides = Some text; press = None; key = None; submit = None; pointer = None; feed = None; answer = None } -> Ok (Hides text)
+    | Ok { shows = None; hides = None; press = Some label; key = None; submit = None; pointer = None; feed = None; answer = None } -> Ok (Press label)
+    | Ok { shows = None; hides = None; press = None; key = Some key; submit = None; pointer = None; feed = None; answer = None } -> Ok (Key key)
+    | Ok { shows = None; hides = None; press = None; key = None; submit = Some { field; text }; pointer = None; feed = None; answer = None } -> Ok (Submit { field; text })
+    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = Some { press; x; y }; feed = None; answer = None } ->
+        Ok (Pointer { press = (match press with Down -> Canvas.Down | Up -> Up | Move -> Move); x; y })
+    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = None; feed = Some { source; data }; answer = None } ->
+        Ok (Feed { source; data = Derived.Foreign.given data })
+    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = None; feed = None; answer = Some given } ->
+        Option.fold ~none:(wrong ()) ~some:(fun (call, answer) -> Ok (Answer { call; answer })) (answer given)
+    | Ok _ | Error _ -> wrong ()
   in
-  match json with
-  | `Assoc fields -> (
-      match (List.sort compare fields) with
-      | [ ("entry", `String entry); ("steps", `List (first :: rest)) ] ->
-          Result.bind (step 1 first) (fun first ->
-              Result.map
-                (fun rest -> { entry; steps = (first, rest) })
-                (List.fold_right
-                   (fun (index, json) kept -> Result.bind kept (fun kept -> Result.map (fun step -> step :: kept) (step index json)))
-                   (List.mapi (fun index json -> (index + 2, json)) rest)
-                   (Ok [])))
-      | _ -> unreadable "a replay is {\"entry\": \"Module\", \"steps\": [at least one step]}")
-  | _ -> unreadable "a replay is a JSON object"
+  match (Derived.read File.of_json json, Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json) with
+  | Ok { entry; steps = first :: rest }, _ ->
+      Result.bind (step 1 first) (fun first ->
+          Result.map
+            (fun rest -> { entry; steps = (first, rest) })
+            (List.fold_right
+               (fun (index, json) kept -> Result.bind kept (fun kept -> Result.map (fun step -> step :: kept) (step index json)))
+               (List.mapi (fun index json -> (index + 2, json)) rest)
+               (Ok [])))
+  | (Ok { steps = []; _ } | Error _), Ok _ -> unreadable "a replay is {\"entry\": \"Module\", \"steps\": [at least one step]}"
+  | (Ok { steps = []; _ } | Error _), Error _ -> unreadable "a replay is a JSON object"
 
 let parse text = match Yojson.Safe.from_string text with json -> of_json json | exception Yojson.Json_error report -> Error (`Replay (Unreadable report))
 

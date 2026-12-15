@@ -3,28 +3,37 @@ type t = { name : string; at : place; key : Key.Public.t }
 type policy = Open of t list | Pinned of t list
 type error = Unreadable of { path : string; report : string } | Misshaped of { path : string; source : string } | Unfetched of string
 
-let key = "store.sources"
+(** Where store sources are listed: the settings files and the organisation's policy, each read only when it has its type. *)
+module File = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
 
-let parsed path json =
-  let source = function
-    | `Assoc fields -> (
-        let text name = match List.assoc_opt name fields with Some (`String text) -> Some text | _ -> None in
-        match (text "name", text "at", Option.bind (text "key") Key.Public.of_string) with
-        | Some name, Some at, Some key ->
-            let at =
-              match (String.starts_with ~prefix:"https://" at, String.starts_with ~prefix:"file://" at) with
-              | true, _ -> Url at
-              | false, true -> Folder (String.sub at 7 (String.length at - 7))
-              | false, false -> Folder at
-            in
-            Ok { name; at; key }
-        | name, _, _ -> Error (`Sources (Misshaped { path; source = Option.value name ~default:"(no name)" })))
-    | other -> Error (`Sources (Misshaped { path; source = Yojson.Safe.to_string other }))
+  type source = { name : string option; [@option] [@drop_default] at : string option; [@option] [@drop_default] key : string option [@option] [@drop_default] }
+  [@@deriving of_json]
+
+  type settings = { sources : Derived.Foreign.t option [@key "store.sources"] [@option] [@drop_default] } [@@deriving of_json]
+  type policy = { locks : settings option [@option] [@drop_default] } [@@deriving of_json]
+end
+
+let parsed path (json : Yojson.Basic.t) =
+  let source (Derived.Foreign.Foreign item as given) =
+    let misshaped name = Error (`Sources (Misshaped { path; source = Option.value name ~default:"(no name)" })) in
+    match Derived.Foreign.read File.source_of_json given with
+    | Ok { name = Some name; at = Some at; key = Some key } ->
+        let at =
+          match (String.starts_with ~prefix:"https://" at, String.starts_with ~prefix:"file://" at) with
+          | true, _ -> Url at
+          | false, true -> Folder (String.sub at 7 (String.length at - 7))
+          | false, false -> Folder at
+        in
+        Option.fold ~none:(misshaped (Some name)) ~some:(fun key -> Ok { name; at; key }) (Key.Public.of_string key)
+    | Ok { name; _ } -> misshaped name
+    | Error _ -> Error (`Sources (Misshaped { path; source = Yojson.Basic.to_string item }))
   in
   match json with
-  | `List items -> List.fold_right (fun item rest -> Result.bind rest (fun rest -> Result.map (fun source -> source :: rest) (source item))) items (Ok [])
+  | `List items -> List.fold_right (fun item rest -> Result.bind rest (fun rest -> Result.map (fun source -> source :: rest) (source (Foreign item)))) items (Ok [])
   | `Null -> Ok []
-  | other -> Error (`Sources (Misshaped { path; source = Yojson.Safe.to_string other }))
+  | other -> Error (`Sources (Misshaped { path; source = Yojson.Basic.to_string other }))
 
 let read ~config =
   let ( let* ) = Result.bind in
@@ -33,12 +42,13 @@ let read ~config =
     | false -> Ok `Null
     | true -> ( match Yojson.Safe.from_file path with json -> Ok json | exception (Yojson.Json_error report | Sys_error report) -> Error (`Sources (Unreadable { path; report })))
   in
-  let keyed path json = match json with `Assoc fields -> parsed path (Option.value ~default:`Null (List.assoc_opt key fields)) | _ -> Ok [] in
+  let listing (settings : File.settings) = Option.fold ~none:`Null ~some:(fun (Derived.Foreign.Foreign sources) -> sources) settings.sources in
+  let keyed path json = Result.fold ~ok:(fun settings -> parsed path (listing settings)) ~error:(fun _ -> Ok []) (Derived.read File.settings_of_json json) in
   let org = Filename.concat config "org" in
   let* policy = file (Filename.concat org "policy.json") in
-  let locked = match policy with `Assoc fields -> (match List.assoc_opt "locks" fields with Some (`Assoc locks) -> List.assoc_opt key locks | _ -> None) | _ -> None in
+  let locked = Option.bind (Result.to_option (Derived.read File.policy_of_json policy)) (fun (policy : File.policy) -> Option.bind policy.locks (fun locks -> locks.sources)) in
   match locked with
-  | Some pinned -> Result.map (fun pinned -> Pinned pinned) (parsed (Filename.concat org "policy.json") pinned)
+  | Some (Foreign pinned) -> Result.map (fun pinned -> Pinned pinned) (parsed (Filename.concat org "policy.json") pinned)
   | None ->
       let* organization = Result.bind (file (Filename.concat org "settings.json")) (keyed (Filename.concat org "settings.json")) in
       let person_path = List.fold_left Filename.concat config [ "workspace"; "settings.json" ] in

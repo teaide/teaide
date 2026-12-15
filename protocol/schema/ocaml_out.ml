@@ -136,6 +136,12 @@ val command_of_kind : kind:string -> Yojson.Safe.t -> (command, [> `Protocol of 
 (** The word a command is sent under, such as ["browser.look"]. *)
 val command_kind : command -> string
 
+(** What a command carries under its word. *)
+val command_payload : command -> Yojson.Safe.t
+
+(** The word an event is logged under, such as ["browser.pinned"]. *)
+val event_kind : event -> string
+
 val inbound_to_json : inbound -> Yojson.Safe.t
 val reply_to_json : reply -> Yojson.Safe.t
 val reply_parsed : Yojson.Safe.t -> (reply, [> `Protocol of fault ]) result
@@ -252,6 +258,8 @@ let event_parsed json =
       Result.map (fun body -> { seq; ts; session; body }) (routed body_of_json body_shape { kind; payload }))
 
 let command_kind command = (message_of (command_to_json command)).kind
+let command_payload command = Json.of_json (message_of (command_to_json command)).payload
+let event_kind event = (message_of (body_to_json event.body)).kind
 let command_to_json command = Json.of_json (message_to_json (message_of (command_to_json command)))
 let command_parsed json = Result.bind (read ~about:"command: " message_of_json (Json.to_json json)) (routed command_of_json command_shape)
 let command_of_kind ~kind payload = routed command_of_json command_shape { kind; payload = Json.to_json payload }

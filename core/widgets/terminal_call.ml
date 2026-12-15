@@ -1,16 +1,49 @@
+open Jsonkit.Primitives
+
 type answer = Ran | Transcript | Typed of Project_command.call
 type order = { command : string; seconds : int; answer : answer }
 type t = Contained of order | Task of { name : string; seconds : int } | Typed of Project_command.call | Refused of string | Passed
 
+(** What the terminal's tools are given, each read only when it has its type. *)
+module Given = struct
+  open Derived.Lenient
+
+  type t = { command : string option; [@option] [@drop_default] name : string option; [@option] [@drop_default] timeout : int option [@option] [@drop_default] }
+  [@@deriving of_json]
+end
+
+(** A command's answer to a widget, as the terminal's tools write it. *)
+module Told = struct
+  type staged = { diff : string; files : string list } [@@deriving to_json]
+
+  (** What became of the files a command wrote. *)
+  type fate = { dropped : string list option; [@option] [@drop_default] staged : staged option [@option] [@drop_default] } [@@deriving to_json]
+
+  type timed = { seconds : int } [@@deriving to_json]
+  type truncated = { shown_bytes : int; [@key "shownBytes"] total_bytes : int [@key "totalBytes"] } [@@deriving to_json]
+
+  type ran = {
+    exit_code : int; [@key "exitCode"]
+    output : string;
+    duration_ms : int; [@key "durationMs"]
+    timed_out : timed option; [@key "timedOut"] [@option]
+    truncated : truncated option; [@option]
+  }
+  [@@deriving to_json]
+
+  type transcript = { exit_code : int; [@key "exitCode"] transcript : string; duration_ms : int; [@key "durationMs"] timed_out : timed option [@key "timedOut"] [@option] }
+  [@@deriving to_json]
+end
+
 let of_bound ~project (bound : Integration.Hub.bound) =
-  let field key = match bound.arguments with `Assoc fields -> List.assoc_opt key fields | _ -> None in
-  let text key = Option.bind (field key) (function `String text when String.trim text <> "" -> Some text | _ -> None) in
-  let seconds = max 1 (min 3600 (Option.value ~default:60 (Option.bind (field "timeout") (function `Int seconds -> Some seconds | _ -> None)))) in
-  let ordered answer = Option.fold ~none:(Refused "the command is empty") ~some:(fun command -> Contained { command; seconds; answer }) (text "command") in
+  let given = Result.value ~default:{ Given.command = None; name = None; timeout = None } (Derived.read Given.of_json bound.arguments) in
+  let text given = Option.bind given (fun text -> if String.trim text <> "" then Some text else None) in
+  let seconds = max 1 (min 3600 (Option.value ~default:60 given.timeout)) in
+  let ordered answer = Option.fold ~none:(Refused "the command is empty") ~some:(fun command -> Contained { command; seconds; answer }) (text given.command) in
   match (bound.integration, bound.tool) with
   | "terminal", "run_command" -> ordered Ran
   | "terminal", "pty_run" -> ordered Transcript
-  | "terminal", "run_task" -> Option.fold ~none:(Refused "no task is named") ~some:(fun name -> Task { name; seconds }) (text "name")
+  | "terminal", "run_task" -> Option.fold ~none:(Refused "no task is named") ~some:(fun name -> Task { name; seconds }) (text given.name)
   | "terminal", ("start_process" | "restart_process" | "pty_open" | "pty_write") ->
       Refused
         "a widget cannot start a long-lived process or type into a terminal: TeaIDE contains one-shot commands only \
@@ -28,11 +61,10 @@ let run log ~session ~widget ~project reach order =
   Lwt.map
     (fun (ran : Contained.t) ->
       let paths = List.map (fun (change : Tools.change) -> (change.path :> string)) ran.written in
-      let listed = `List (List.map (fun path -> `String path) paths) in
       let fate, note =
         match ((reach : Protocol.call_reach), paths) with
-        | _, [] -> ([], "")
-        | Call_reads, _ -> ([ ("dropped", listed) ], "\n[TeaIDE] This command only reads, so what it wrote stayed in its sealed copy: " ^ String.concat ", " paths)
+        | _, [] -> (({ dropped = None; staged = None } : Told.fate), "")
+        | Call_reads, _ -> ({ dropped = Some paths; staged = None }, "\n[TeaIDE] This command only reads, so what it wrote stayed in its sealed copy: " ^ String.concat ", " paths)
         | Call_changes, _ ->
             let (Protocol.Widget_id name) = widget and from = Log.last log in
             let diff = Protocol.Diff_id (Printf.sprintf "w%d" (from + 1)) and staging = Staging.of_changes ran.written in
@@ -66,26 +98,25 @@ let run log ~session ~widget ~project reach order =
                             | Error _ -> Telemetry.Log.write Error "widget.diff_unapplied" [ ("teaide.widget", `String name); ("teaide.diff", `String (let (Protocol.Diff_id key) = diff in key)) ])
                           (Tools.commit (Contained.workspace ~project) ran.written)));
             let (Protocol.Diff_id key) = diff in
-            ([ ("staged", `Assoc [ ("diff", `String key); ("files", listed) ]) ], "\n[TeaIDE] Its changes to " ^ String.concat ", " paths ^ " wait for your review as diff " ^ key ^ ".")
+            ({ dropped = None; staged = Some { diff = key; files = paths } }, "\n[TeaIDE] Its changes to " ^ String.concat ", " paths ^ " wait for your review as diff " ^ key ^ ".")
       in
-      let code, timed = match ran.ending with Stopped seconds -> (124, `Assoc [ ("seconds", `Int seconds) ]) | Exited code -> (code, `Null) in
-      let told =
+      let code, timed_out = match ran.ending with Stopped seconds -> (124, Some ({ seconds } : Told.timed)) | Exited code -> (code, None) in
+      let told : Yojson.Basic.t =
         match order.answer with
         | Ran ->
-            [
-              ("exitCode", `Int code);
-              ("output", `String (ran.output ^ note));
-              ("durationMs", `Int ran.duration_ms);
-              ("timedOut", timed);
-              ( "truncated",
-                match ran.printed > String.length ran.output with
-                | true -> `Assoc [ ("shownBytes", `Int (String.length ran.output)); ("totalBytes", `Int ran.printed) ]
-                | false -> `Null );
-            ]
-        | Transcript -> [ ("exitCode", `Int code); ("transcript", `String (ran.output ^ note)); ("durationMs", `Int ran.duration_ms); ("timedOut", timed) ]
-        | Typed call ->
-            Yojson.Safe.Util.to_assoc
-              (Project_command.answer_to_json (Project_command.answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms) :> Yojson.Safe.t)
+            Told.ran_to_json
+              {
+                exit_code = code;
+                output = ran.output ^ note;
+                duration_ms = ran.duration_ms;
+                timed_out;
+                truncated =
+                  (match ran.printed > String.length ran.output with
+                  | true -> Some { shown_bytes = String.length ran.output; total_bytes = ran.printed }
+                  | false -> None);
+              }
+        | Transcript -> Told.transcript_to_json { exit_code = code; transcript = ran.output ^ note; duration_ms = ran.duration_ms; timed_out }
+        | Typed call -> Project_command.answer_to_json (Project_command.answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms)
       in
-      Ok (Value.V_json (`Assoc (told @ fate))))
+      Ok (Value.V_json (Derived.merged ~own:[ "dropped"; "staged" ] (Told.fate_to_json fate) (told :> Yojson.Safe.t))))
     (Contained.run ~project ~seconds:order.seconds order.command)
