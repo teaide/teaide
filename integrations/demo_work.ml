@@ -7,12 +7,14 @@ let clock () =
 let matches arguments key value = Option.fold ~none:true ~some:(String.equal value) (By_fields.text arguments key)
 let chosen arguments key current = Option.value ~default:current (By_fields.text arguments key)
 
-let searched arguments key texts =
-  let query = String.lowercase_ascii (Option.value ~default:"" (By_fields.text arguments key))
+let contains query texts =
+  let query = String.lowercase_ascii query
   and text = String.lowercase_ascii (String.concat " " texts) in
   let n = String.length query in
   let rec at i = i + n <= String.length text && (String.sub text i n = query || at (i + 1)) in
   n = 0 || at 0
+
+let searched arguments key texts = contains (Option.value ~default:"" (By_fields.text arguments key)) texts
 
 let asana { World.Asana.projects; tasks } =
   let tasks = ref tasks in

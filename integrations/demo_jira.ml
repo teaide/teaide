@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 let account name = "557058:" ^ String.lowercase_ascii name
 let stamp time = time ^ ":00.000+0000"
 
@@ -17,35 +19,47 @@ let document text =
              (List.filter (fun paragraph -> paragraph <> "") (String.split_on_char '\n' text))) );
     ]
 
-let person name =
-  `Assoc [ ("accountId", `String (account name)); ("displayName", `String name); ("active", `Bool true); ("accountType", `String "atlassian") ]
+type author = {
+  account_id : string; [@key "accountId"]
+  display_name : string; [@key "displayName"]
+  active : bool;
+  account_type : string; [@key "accountType"]
+}
+[@@deriving to_json, jsonschema]
 
-let site (atlassian : World.Atlassian.t) arguments =
-  Result.bind (By_fields.given arguments "cloudId") (fun given ->
-      if List.mem given [ atlassian.cloud; atlassian.url; atlassian.name ^ ".atlassian.net" ] then Ok atlassian else Error (Tool.unknown "site" (`String given)))
+let author name = { account_id = account name; display_name = name; active = true; account_type = "atlassian" }
+let person name = (author_to_json (author name) :> Yojson.Safe.t)
 
-let resources (atlassian : World.Atlassian.t) =
+let at_site (atlassian : World.Atlassian.t) given =
+  if List.mem given [ atlassian.cloud; atlassian.url; atlassian.name ^ ".atlassian.net" ] then Ok atlassian
+  else Error (Tool.unknown "site" (`String given))
+
+let site atlassian arguments = Result.bind (By_fields.given arguments "cloudId") (at_site atlassian)
+
+type resource = { id : string; url : string; name : string; scopes : string list; avatar_url : string [@key "avatarUrl"] }
+[@@deriving to_json, jsonschema]
+
+let accessible (atlassian : World.Atlassian.t) =
+  [
+    {
+      id = atlassian.cloud;
+      url = atlassian.url;
+      name = atlassian.name;
+      scopes = [ "read:jira-work"; "write:jira-work"; "read:confluence-content.all"; "write:confluence-content" ];
+      avatar_url = "";
+    };
+  ]
+
+let resource_name = "getAccessibleAtlassianResources"
+let resource_about = "The Atlassian Cloud sites you can reach, with the cloudId every other tool takes."
+
+let resources atlassian =
   {
-    By_fields.name = "getAccessibleAtlassianResources";
-    about = "The Atlassian Cloud sites you can reach, with the cloudId every other tool takes.";
+    By_fields.name = resource_name;
+    about = resource_about;
     access = Tool.Reads;
     fields = [];
-    run =
-      (fun _ ->
-        Ok
-          (`List
-             [
-               `Assoc
-                 [
-                   ("id", `String atlassian.cloud);
-                   ("url", `String atlassian.url);
-                   ("name", `String atlassian.name);
-                   ( "scopes",
-                     `List (List.map (fun scope -> `String scope) [ "read:jira-work"; "write:jira-work"; "read:confluence-content.all"; "write:confluence-content" ])
-                   );
-                   ("avatarUrl", `String "");
-                 ];
-             ]));
+    run = (fun _ -> Ok (list_to_json resource_to_json (accessible atlassian) : Yojson.Basic.t :> Yojson.Safe.t));
   }
 
 let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
