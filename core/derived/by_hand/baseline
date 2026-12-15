@@ -50,7 +50,6 @@ core/self/drawn.ml 0 2
 core/self/slice.ml 0 3
 core/store/index.ml 0 1
 core/studio/studio.ml 3 13
-core/team/sso.ml 0 14
 core/team/veil.ml 1 4
 core/telemetry/telemetry.ml 1 3
 core/toolchain/toolchain.ml 7 7
