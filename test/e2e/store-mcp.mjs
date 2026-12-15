@@ -93,6 +93,16 @@ const journey = async (width) => {
     await page.locator('[data-dock][aria-label^="Store"]:visible').first().click();
     return settled(() => !!document.querySelector("#store"), null, 15000);
   };
+  const reviewInstall = async (consent) => {
+    const key = `consent:${consent}`;
+    if (phone && !(await page.locator(".hs-island-open").count())) {
+      await page.locator(".hs-island-line").click();
+    }
+    const card = phone ? ".hs-island-held" : ".hs-banner";
+    await page.locator(`${card}[data-held="${key}"] [data-answer="Review"]`).click();
+  };
+  const confirmInstall = () => page.locator('.hs-sheet [data-press="Install"]').click();
+
   check(`${at} the Store opens from the dock`, await storeOpen());
   const listed = await settled(() => ["playwright", "library-docs", "web-reader", "world-clock"].every((name) => document.querySelector(`#store .store-row[data-app="${name}"]`)), null, 30000);
   const row = await page.evaluate(() => {
@@ -134,15 +144,7 @@ const journey = async (width) => {
     !!asked && wanted.every((line) => asked.payload.call[1].rights.includes(line)) && !existsSync(join(config, "apps/playwright/app")),
     JSON.stringify(asked?.payload?.call ?? null).slice(0, 800),
   );
-  const consentKey = `consent:${asked?.payload?.consent}`;
-  if (phone) {
-    await page.locator("#mobile-inbox").first().click();
-    await page.locator(`.mobile-row[data-key="${consentKey}"]`).click();
-    await page.locator("#mobile-allow").waitFor({ timeout: 10000 });
-  } else {
-    await settled((key) => !!document.querySelector(`.hs-banner[data-held="${key}"]`), consentKey, 15000);
-    await page.locator(`.hs-banner[data-held="${consentKey}"] [data-answer="Review"]`).click();
-  }
+  await reviewInstall(asked.payload.consent);
   const card = await until(
     () =>
       page.evaluate(() => {
@@ -154,11 +156,10 @@ const journey = async (width) => {
   check(`${at} the card shows those rights`, !!card && wanted.every((line) => card.rights.includes(line)), JSON.stringify(card ?? (await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? ""))).slice(0, 600));
   await page.waitForTimeout(400);
   await shoot("mcp-consent");
-  const install = phone ? page.locator("#mobile-allow") : page.locator('.hs-sheet [data-press="Install"]');
-  await install.click();
+  await confirmInstall();
   const installed = await until(() => events().find((event) => event.kind === "app.installed" && event.payload.app === "playwright"));
   check(`${at} allowing installs Playwright and journals app.installed with its rights`, !!installed && installed.payload.rights.includes(wanted[0]), JSON.stringify(installed?.payload ?? null).slice(0, 400));
-  if (await page.locator("#queue").count()) await page.keyboard.press("Escape");
+  if (await page.locator(".hs-sheet").count()) await page.keyboard.press("Escape");
 
   if (phone) await storeOpen();
   if (!(await page.locator('#store-page[data-app="playwright"]').count())) {
@@ -222,8 +223,8 @@ const journey = async (width) => {
       await page.locator('#store-page [data-store="install"]').click();
       const card = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call[0] === "app_install" && event.payload.call[1].app === name));
       check(`${at} ${name}: Install asks with its server's rights`, !!card && card.payload.call[1].rights.some((line) => /^Runs .* on this machine/.test(line)), JSON.stringify(card?.payload?.call?.[1].rights ?? null));
-      await settled((key) => !!document.querySelector(`.hs-banner[data-held="${key}"] [data-answer="Allow"]`), `consent:${card?.payload?.consent}`, 15000);
-      await page.locator(`.hs-banner[data-held="consent:${card?.payload?.consent}"] [data-answer="Allow"]`).click();
+      await reviewInstall(card.payload.consent);
+      await confirmInstall();
       const done = await until(() => events().find((event) => event.kind === "app.installed" && event.payload.app === name));
       check(`${at} ${name}: Allow installs it`, !!done);
       await settled(() => document.querySelector('#store-page [data-store="open"]') !== null, null, 30000);
