@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 (** A task the project declares: how the person calls it, the shell command, and the file it came from. *)
 type task = { label : string; command : string; source : string }
 
@@ -6,7 +8,7 @@ type error =
   | Empty_command
   | Unknown_task of string
   | Empty_name
-  | Invalid_port of Yojson.Safe.t
+  | Invalid_port of int
   | Unknown_process of string
   | Already_running of string
   | Not_running of string
@@ -25,6 +27,38 @@ let utf8 raw =
   in
   decode 0;
   Buffer.contents text
+
+(** How long a command was let run before it was stopped. *)
+type waited = { seconds : int } [@@deriving to_json, jsonschema]
+
+(** Output cut to its first bytes. *)
+type truncated = { shown_bytes : int; [@key "shownBytes"] total_bytes : int [@key "totalBytes"] } [@@deriving to_json, jsonschema]
+
+(** What a command did. *)
+type ran = {
+  exit_code : int; [@key "exitCode"]
+  output : string;
+  duration_ms : int; [@key "durationMs"]
+  timed_out : waited option; [@key "timedOut"]
+  truncated : truncated option;
+}
+[@@deriving to_json, jsonschema]
+
+(** A command to run, and how long to wait for it. *)
+type command = {
+  command : string; [@description "The command"]
+  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 60 by default"]
+}
+[@@deriving of_json, jsonschema]
+
+(** A process to start. *)
+type start = {
+  name : string; [@description "The process name, for example \"npm: dev\""]
+  command : string; [@description "The command, for example \"npm run dev\""]
+  port : int option; [@option] [@description "The port it serves on: passed as PORT and used as its address until it prints one"]
+  cwd : string option; [@option] [@description "Where it runs, relative to the project root or absolute; the project root by default"]
+}
+[@@deriving of_json, jsonschema]
 
 let execute root ~seconds command =
   let limit = 200 * 1024 in
@@ -65,17 +99,17 @@ let execute root ~seconds command =
       (match ending with `Timed_out -> ( try Unix.kill (-child) Sys.sigkill with Unix.Unix_error _ -> ()) | `Finished -> ());
       let rec reap () = match Unix.waitpid [] child with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
       let status = reap () in
-      let code, timed_out =
-        match ending with `Timed_out -> (124, `Assoc [ ("seconds", `Int seconds) ]) | `Finished -> (Session.exit_code status, `Null)
-      in
-      `Assoc
-        [
-          ("exitCode", `Int code);
-          ("output", `String (utf8 (Buffer.contents output)));
-          ("durationMs", `Int (int_of_float ((Unix.gettimeofday () -. started) *. 1000.)));
-          ("timedOut", timed_out);
-          ("truncated", if total > limit then `Assoc [ ("shownBytes", `Int limit); ("totalBytes", `Int total) ] else `Null);
-        ]
+      let code, timed_out = match ending with `Timed_out -> (124, Some { seconds }) | `Finished -> (Session.exit_code status, None) in
+      {
+        exit_code = code;
+        output = utf8 (Buffer.contents output);
+        duration_ms = int_of_float ((Unix.gettimeofday () -. started) *. 1000.);
+        timed_out;
+        truncated = (if total > limit then Some { shown_bytes = limit; total_bytes = total } else None);
+      }
+
+(** What a package.json says of its scripts. *)
+type package = { scripts : Derived.Keys.t option [@option] } [@@deriving of_json]
 
 let tasks root =
   let contents name = match In_channel.with_open_bin (Filename.concat root name) In_channel.input_all with exception Sys_error _ -> None | text -> Some text in
@@ -95,9 +129,13 @@ let tasks root =
   let npm =
     Option.fold ~none:[]
       ~some:(fun text ->
-        match Yojson.Safe.Util.(to_assoc (member "scripts" (Yojson.Safe.from_string text))) with
-        | exception (Yojson.Json_error _ | Yojson.Safe.Util.Type_error _) -> []
-        | scripts -> List.map (fun (script, _) -> { label = "npm: " ^ script; command = "npm run " ^ shell script; source = "package.json" }) scripts)
+        Result.fold ~error:(fun _ -> [])
+          ~ok:(fun { scripts } ->
+            Option.fold ~none:[]
+              ~some:(fun (Derived.Keys.Keys scripts) ->
+                List.map (fun script -> { label = "npm: " ^ script; command = "npm run " ^ shell script; source = "package.json" }) scripts)
+              scripts)
+          (Derived.parsed package_of_json text))
       (contents "package.json")
   in
   let make =
@@ -179,7 +217,7 @@ module Process : sig
   (** One consistent reading of a process; [address] is the local URL it announced, or its port's. *)
   type view = { order : order; session : Session.view; state : state; address : string option }
 
-  val order : Yojson.Safe.t -> (order, [> `Tool of Tool.failure | `Terminal of error ]) result
+  val order : start -> (order, [> `Terminal of error ]) result
   val ordered : name:string -> command:string -> (order, [> `Terminal of error ]) result
   val start : ?lines:int -> root:string -> id:string -> Session.device -> order -> (t, [> `Session of Session.error ]) result
   val stop : t -> state
@@ -206,15 +244,12 @@ end = struct
     | _, "" -> Error (`Terminal Empty_command)
     | _, _ -> Ok { name; command; port = None; cwd = None }
 
-  let order arguments =
-    Result.bind (By_fields.argument arguments "name") (fun name ->
-        Result.bind (By_fields.argument arguments "command") (fun command ->
-            Result.bind (ordered ~name ~command) (fun order ->
-                let order = match Yojson.Safe.Util.member "cwd" arguments with `String cwd when String.trim cwd <> "" -> { order with cwd = Some cwd } | _ -> order in
-                match Yojson.Safe.Util.member "port" arguments with
-                | `Null -> Ok order
-                | `Int port when port > 0 && port < 65536 -> Ok { order with port = Some port }
-                | other -> Error (`Terminal (Invalid_port other)))))
+  let order ({ name; command; port; cwd } : start) =
+    Result.bind (ordered ~name ~command) (fun order ->
+        let order = { order with cwd = Option.bind cwd (fun cwd -> if String.trim cwd <> "" then Some cwd else None) } in
+        Option.fold ~none:(Ok order)
+          ~some:(fun port -> if port > 0 && port < 65536 then Ok { order with port = Some port } else Error (`Terminal (Invalid_port port)))
+          port)
 
   let session t = t.session
 
@@ -268,17 +303,154 @@ end = struct
     (view t).state
 end
 
+(** A process's state as a client reads it. *)
+type process_state = Running [@name "running"] | Exited [@name "exited"] | Failed [@name "failed"] [@@deriving to_json, jsonschema] [@@compact_variants]
+
+(** A process just started. *)
+type launched = { name : string; pid : int; state : process_state; session : string } [@@deriving to_json]
+
+(** A process as list_processes tells it. *)
+type summary = {
+  name : string;
+  command : string;
+  state : process_state;
+  pid : int;
+  exit_code : int option; [@key "exitCode"] [@option] [@drop_default]
+  started_at : string; [@key "startedAt"]
+  session : string;
+  port : int option; [@option] [@drop_default]
+  cwd : string option; [@option] [@drop_default]
+  url : string option; [@option] [@drop_default]
+}
+[@@deriving to_json, jsonschema]
+
+(** A terminal session's state. *)
+type session_state = Live [@name "running"] | Ending [@name "ending"] | Ended [@name "exited"] [@@deriving to_json] [@@compact_variants]
+
+(** A terminal session as a client reads it. *)
+type described = {
+  id : string;
+  title : string;
+  command : string option; [@option]
+  cwd : string;
+  pid : int;
+  cols : int;
+  rows : int;
+  state : session_state;
+  started_at : string; [@key "startedAt"]
+  exit_code : int option; [@key "exitCode"] [@option] [@drop_default]
+  process : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+(** A project task as list_tasks tells it. *)
+type listed_task = { name : string; command : string; source : string } [@@deriving to_json, jsonschema]
+
+(** The project's tasks. *)
+type tasks = { tasks : listed_task list } [@@deriving to_json, jsonschema]
+
+(** A task to run. *)
+type run_task = {
+  name : string; [@description "The task name, for example \"dune: build\""]
+  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 60 by default"]
+}
+[@@deriving of_json, jsonschema]
+
+(** The long-running processes. *)
+type processes = { processes : summary list } [@@deriving to_json, jsonschema]
+
+(** A process by name, and how many of its last lines. *)
+type logs = {
+  name : string; [@description "The process name, for example \"npm: dev\""]
+  tail : Derived.Number.t option; [@option] [@description "How many last lines, all by default"]
+}
+[@@deriving of_json, jsonschema]
+
+(** Lines a process printed. *)
+type lines = { lines : string list } [@@deriving to_json, jsonschema]
+
+(** A process by name. *)
+type process = { name : string [@description "The process name, for example \"npm: dev\""] } [@@deriving of_json, jsonschema]
+
+(** A session to open. *)
+type opening = {
+  cols : int option; [@option] [@description "Columns, 120 by default"]
+  rows : int option; [@option] [@description "Rows, 30 by default"]
+  cwd : string option; [@option] [@description "The working directory, relative to the project root"]
+  command : string option; [@option] [@description "A command to run instead of the login shell"]
+}
+[@@deriving of_json, jsonschema]
+
+(** The sessions open. *)
+type sessions = { sessions : described list } [@@deriving to_json]
+
+(** Keys to type into a session. *)
+type typing = {
+  id : string; [@description "The session id from pty_open or pty_list, such as \"t1\""]
+  data : string; [@description "What to type"]
+}
+[@@deriving of_json, jsonschema]
+
+(** How much was typed. *)
+type typed = { id : string; bytes : int } [@@deriving to_json]
+
+(** A session's screen to read. *)
+type looking = {
+  id : string; [@description "The session id from pty_open or pty_list, such as \"t1\""]
+  scrollback : Derived.Number.t option; [@option] [@description "How many lines of history above the screen, none by default"]
+}
+[@@deriving of_json, jsonschema]
+
+(** Where the cursor stands, from 1. *)
+type cursor = { row : int; column : int } [@@deriving to_json]
+
+(** Which screen a session draws. *)
+type buffer = Main [@name "main"] | Alternate [@name "alternate"] [@@deriving to_json] [@@compact_variants]
+
+(** What a session's screen shows. *)
+type screen = { id : string; cols : int; rows : int; cursor : cursor; buffer : buffer; lines : string list; scrollback : string list } [@@deriving to_json]
+
+(** A session's new size. *)
+type resizing = {
+  id : string; [@description "The session id from pty_open or pty_list, such as \"t1\""]
+  cols : int; [@description "Columns, 120 by default"]
+  rows : int; [@description "Rows, 30 by default"]
+}
+[@@deriving of_json, jsonschema]
+
+(** A session by id. *)
+type session = { id : string [@description "The session id from pty_open or pty_list, such as \"t1\""] } [@@deriving of_json, jsonschema]
+
+(** A command to run on a fresh terminal. *)
+type terminal_run = {
+  command : string; [@description "The command"]
+  timeout : Derived.Number.t option; [@option] [@description "How many seconds to wait, 60 by default"]
+  cols : int option; [@option] [@description "Columns, 120 by default"]
+  rows : int option; [@option] [@description "Rows, 30 by default"]
+}
+[@@deriving of_json, jsonschema]
+
+(** What a terminal showed for a command. *)
+type transcript = {
+  exit_code : int; [@key "exitCode"]
+  transcript : string;
+  duration_ms : int; [@key "durationMs"]
+  timed_out : waited option; [@key "timedOut"]
+}
+[@@deriving to_json]
+
+(** Where sessions stream. *)
+type streamed = { port : int; key : string } [@@deriving to_json]
+
 let terminal () =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let root = Sys.getcwd () in
-  let seconds arguments = max 1 (min 3600 (By_fields.number arguments "timeout" ~default:60)) in
-  let timeout_field = By_fields.optional "timeout" `Integer "How many seconds to wait, 60 by default" in
+  let seconds timeout = max 1 (min 3600 (Derived.Number.value ~default:60 timeout)) in
   let failure = function
-    | `Tool (failure : Tool.failure) -> failure
     | `Terminal Empty_command -> { Tool.code = "empty_command"; id = `Null; text = "Empty command" }
     | `Terminal (Unknown_task name) -> { Tool.code = "unknown_task"; id = `String name; text = "No task " ^ name }
     | `Terminal Empty_name -> { Tool.code = "empty_name"; id = `Null; text = "Empty process name" }
-    | `Terminal (Invalid_port port) -> { Tool.code = "invalid_port"; id = Yojson.Safe.to_basic port; text = "Invalid port" }
+    | `Terminal (Invalid_port port) -> { Tool.code = "invalid_port"; id = `Int port; text = "Invalid port" }
     | `Terminal (Unknown_process name) -> { Tool.code = "unknown_process"; id = `String name; text = "No process " ^ name }
     | `Terminal (Already_running name) -> { Tool.code = "already_running"; id = `String name; text = "Already running: " ^ name }
     | `Terminal (Not_running name) -> { Tool.code = "not_running"; id = `String name; text = "Not running: " ^ name }
@@ -289,7 +461,7 @@ let terminal () =
     | `Session (Session.Unstartable error) -> { Tool.code = "unstartable"; id = `Null; text = Unix.error_message error }
     | `Session Session.Not_running -> { Tool.code = "session_ended"; id = `Null; text = "Session ended" }
     | `Session Session.Not_a_terminal -> { Tool.code = "not_a_terminal"; id = `Null; text = "No terminal to type into" }
-    | `Size given -> { Tool.code = "invalid_size"; id = Yojson.Safe.to_basic given; text = "Invalid terminal size" }
+    | `Size given -> { Tool.code = "invalid_size"; id = Size.asked_to_json given; text = "Invalid terminal size" }
   in
   let lock = Mutex.create () in
   let sessions = ref [] and processes = ref [] and count = ref 0 in
@@ -300,19 +472,17 @@ let terminal () =
   in
   let find id = Mutex.protect lock (fun () -> List.assoc_opt id !sessions) in
   let stream = Stream.start ~find in
-  let session arguments =
-    Result.bind (By_fields.argument arguments "id") (fun id -> Option.to_result ~none:(`Terminal (Unknown_session id)) (find id))
-  in
+  let session id = Option.to_result ~none:(`Terminal (Unknown_session id)) (find id) in
   let known name = Option.to_result ~none:(`Terminal (Unknown_process name)) (Mutex.protect lock (fun () -> List.assoc_opt name !processes)) in
   let running name =
     Option.bind
       (Mutex.protect lock (fun () -> List.assoc_opt name !processes))
       (fun process -> match (Process.view process).state with Running | Stopping -> Some process | Exited _ | Failed _ -> None)
   in
-  let named (state : Process.state) = match state with Running | Stopping -> "running" | Exited _ -> "exited" | Failed _ -> "failed" in
+  let named (state : Process.state) = match state with Running | Stopping -> Running | Exited _ -> Exited | Failed _ -> Failed in
   let stamp time =
     let at = Unix.gmtime time in
-    `String (Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min at.tm_sec)
+    Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min at.tm_sec
   in
   let launched (order : Process.order) =
     let id = fresh () in
@@ -325,43 +495,43 @@ let terminal () =
               else !processes @ [ (order.name, process) ];
             sessions := List.filter (fun (other, _) -> Some other <> replaced) !sessions @ [ (id, Process.session process) ]);
         let view = Process.view process in
-        `Assoc [ ("name", `String order.name); ("pid", `Int view.session.pid); ("state", `String (named view.state)); ("session", `String id) ])
+        ({ name = order.name; pid = view.session.pid; state = named view.state; session = id } : launched))
       (Process.start ~root ~id Session.Terminal order)
   in
   let summary process =
     let view = Process.view process in
-    let ended, address =
-      match view.state with
-      | Running | Stopping -> ([], Option.fold ~none:[] ~some:(fun url -> [ ("url", `String url) ]) view.address)
-      | Exited code | Failed code -> ([ ("exitCode", `Int code) ], [])
-    in
-    `Assoc
-      ([ ("name", `String view.order.name); ("command", `String view.order.command); ("state", `String (named view.state)); ("pid", `Int view.session.pid) ]
-      @ ended
-      @ [ ("startedAt", stamp view.session.started); ("session", `String view.session.id) ]
-      @ Option.fold ~none:[] ~some:(fun port -> [ ("port", `Int port) ]) view.order.port
-      @ Option.fold ~none:[] ~some:(fun cwd -> [ ("cwd", `String cwd) ]) view.order.cwd
-      @ address)
+    let exit_code, url = match view.state with Running | Stopping -> (None, view.address) | Exited code | Failed code -> (Some code, None) in
+    {
+      name = view.order.name;
+      command = view.order.command;
+      state = named view.state;
+      pid = view.session.pid;
+      exit_code;
+      started_at = stamp view.session.started;
+      session = view.session.id;
+      port = view.order.port;
+      cwd = view.order.cwd;
+      url;
+    }
   in
   let owner session =
     Mutex.protect lock (fun () -> List.find_map (fun (name, process) -> if Process.session process == session then Some name else None) !processes)
   in
   let described session =
     let view = Session.view session in
-    `Assoc
-      ([
-         ("id", `String view.id);
-         ("title", `String view.title);
-         ("command", match view.program with Session.Shell -> `Null | Session.Command command -> `String command);
-         ("cwd", `String (match String.starts_with ~prefix:(root ^ "/") view.cwd with true -> String.sub view.cwd (String.length root + 1) (String.length view.cwd - String.length root - 1) | false -> if view.cwd = root then "." else view.cwd));
-         ("pid", `Int view.pid);
-         ("cols", `Int view.size.cols);
-         ("rows", `Int view.size.rows);
-         ("state", `String (match view.state with Session.Running -> "running" | Session.Ending -> "ending" | Session.Ended _ -> "exited"));
-         ("startedAt", stamp view.started);
-       ]
-      @ (match view.state with Session.Ended { code; _ } -> [ ("exitCode", `Int code) ] | Session.Running | Session.Ending -> [])
-      @ Option.fold ~none:[] ~some:(fun name -> [ ("process", `String name) ]) (owner session))
+    {
+      id = view.id;
+      title = view.title;
+      command = (match view.program with Session.Shell -> None | Session.Command command -> Some command);
+      cwd = (match String.starts_with ~prefix:(root ^ "/") view.cwd with true -> String.sub view.cwd (String.length root + 1) (String.length view.cwd - String.length root - 1) | false -> if view.cwd = root then "." else view.cwd);
+      pid = view.pid;
+      cols = view.size.cols;
+      rows = view.size.rows;
+      state = (match view.state with Session.Running -> Live | Session.Ending -> Ending | Session.Ended _ -> Ended);
+      started_at = stamp view.started;
+      exit_code = (match view.state with Session.Ended { code; _ } -> Some code | Session.Running | Session.Ending -> None);
+      process = owner session;
+    }
   in
   let opened cwd size program =
     let id = fresh () in
@@ -372,323 +542,153 @@ let terminal () =
       (Session.start ~id ~cwd ~env:terminal_env Session.Terminal size program)
   in
   let forgotten session = Mutex.protect lock (fun () -> sessions := List.filter (fun (_, other) -> other != session) !sessions) in
-  let name_field = By_fields.required "name" `String "The process name, for example \"npm: dev\"" in
-  let id_field = By_fields.required "id" `String "The session id from pty_open or pty_list, such as \"t1\"" in
-  let size_fields need =
-    [
-      { By_fields.key = "cols"; kind = `Integer; about = "Columns, 120 by default"; need };
-      { By_fields.key = "rows"; kind = `Integer; about = "Rows, 30 by default"; need };
-    ]
-  in
   [
-    {
-      By_fields.name = "run_command";
-      about = "Run a shell command (/bin/sh -c) in the project root.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "command" `String "The command"; timeout_field ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (By_fields.argument arguments "command") (fun command ->
-                 if String.trim command = "" then Error (`Terminal Empty_command) else Ok (execute root ~seconds:(seconds arguments) command))));
-    };
-    {
-      name = "list_tasks";
-      about = "Project tasks: dune build/test, npm scripts from package.json, make targets from the Makefile.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (`Assoc
-               [
-                 ( "tasks",
-                   `List
-                     (List.map
-                        (fun task -> `Assoc [ ("name", `String task.label); ("command", `String task.command); ("source", `String task.source) ])
-                        (tasks root)) );
-               ]));
-    };
-    {
-      name = "run_task";
-      about = "Run a project task by its name from list_tasks.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "name" `String "The task name, for example \"dune: build\""; timeout_field ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (By_fields.argument arguments "name") (fun name ->
-                 Result.map
-                   (fun task -> execute root ~seconds:(seconds arguments) task.command)
-                   (Option.to_result ~none:(`Terminal (Unknown_task name)) (List.find_opt (fun task -> task.label = name) (tasks root))))));
-    };
-    {
-      name = "start_process";
-      about =
+    Tool.typed ~answer:ran_jsonschema ~name:"run_command" ~about:"Run a shell command (/bin/sh -c) in the project root." Changes
+      { schema = command_jsonschema; of_json = command_of_json } ran_to_json (fun ({ command; timeout } : command) ->
+        Result.map_error failure (if String.trim command = "" then Error (`Terminal Empty_command) else Ok (execute root ~seconds:(seconds timeout) command)));
+    Tool.typed ~answer:tasks_jsonschema ~name:"list_tasks" ~about:"Project tasks: dune build/test, npm scripts from package.json, make targets from the Makefile."
+      Reads Derived.nothing tasks_to_json (fun () ->
+        Ok { tasks = List.map (fun (task : task) -> ({ name = task.label; command = task.command; source = task.source } : listed_task)) (tasks root) });
+    Tool.typed ~answer:ran_jsonschema ~name:"run_task" ~about:"Run a project task by its name from list_tasks." Changes
+      { schema = run_task_jsonschema; of_json = run_task_of_json } ran_to_json (fun ({ name; timeout } : run_task) ->
+        Result.map_error failure
+          (Result.map
+             (fun (task : task) -> execute root ~seconds:(seconds timeout) task.command)
+             (Option.to_result ~none:(`Terminal (Unknown_task name)) (List.find_opt (fun (task : task) -> task.label = name) (tasks root)))));
+    Tool.typed ~name:"start_process"
+      ~about:
         "Start a long-running process (/bin/sh -c) on its own terminal in the project root, such as a dev server or a watcher. It runs \
          until stopped and is killed when this server exits; its output is kept for process_logs, and its terminal session for the pty \
-         tools.";
-      access = Tool.Changes;
-      fields =
-        [
-          name_field;
-          By_fields.required "command" `String "The command, for example \"npm run dev\"";
-          By_fields.optional "port" `Integer "The port it serves on: passed as PORT and used as its address until it prints one";
-          By_fields.optional "cwd" `String "Where it runs, relative to the project root or absolute; the project root by default";
-        ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (Process.order arguments) (fun order ->
-                 match running order.name with Some _ -> Error (`Terminal (Already_running order.name)) | None -> launched order)));
-    };
-    {
-      name = "list_processes";
-      about = "Long-running processes: their state, pid, exit code, start time, port, the local URL they serve and their terminal session.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("processes", `List (List.map (fun (_, process) -> summary process) (Mutex.protect lock (fun () -> !processes)))) ]));
-    };
-    {
-      name = "process_logs";
-      about = "The last lines a process printed (terminal colours removed, up to 2000).";
-      access = Tool.Reads;
-      fields = [ name_field; By_fields.optional "tail" `Integer "How many last lines, all by default" ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.map
-               (fun process ->
-                 `Assoc
-                   [
-                     ( "lines",
-                       `List (List.map (fun line -> `String line) (Process.tail process (By_fields.number arguments "tail" ~default:2000))) );
-                   ])
-               (Result.bind (By_fields.argument arguments "name") known)));
-    };
-    {
-      name = "stop_process";
-      about = "Stop a running process and everything it started: SIGTERM to its process group, then SIGKILL after 3 seconds.";
-      access = Tool.Changes;
-      fields = [ name_field ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (By_fields.argument arguments "name") (fun name ->
-                 Result.bind (known name) (fun _ ->
-                     Option.fold ~none:(Error (`Terminal (Not_running name)))
-                       ~some:(fun process ->
-                         ignore (Process.stop process);
-                         Ok (summary process))
-                       (running name)))));
-    };
-    {
-      name = "restart_process";
-      about = "Stop a process if it runs, then start its command again under the same name, on a new terminal session.";
-      access = Tool.Changes;
-      fields = [ name_field ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (By_fields.argument arguments "name") (fun name ->
-                 Result.bind (known name) (fun process ->
-                     match Option.map Process.stop (running name) with
-                     | Some (Running | Stopping) -> Error (`Terminal (Already_running name))
-                     | Some (Exited _ | Failed _) | None -> launched (Process.view process).order))));
-    };
-    {
-      name = "pty_open";
-      about =
+         tools."
+      Changes { schema = start_jsonschema; of_json = start_of_json } launched_to_json (fun asked ->
+        Result.map_error failure
+          (Result.bind (Process.order asked) (fun (order : Process.order) ->
+               match running order.name with Some _ -> Error (`Terminal (Already_running order.name)) | None -> launched order)));
+    Tool.typed ~answer:processes_jsonschema ~name:"list_processes"
+      ~about:"Long-running processes: their state, pid, exit code, start time, port, the local URL they serve and their terminal session."
+      Reads Derived.nothing processes_to_json (fun () ->
+        Ok { processes = List.map (fun (_, process) -> summary process) (Mutex.protect lock (fun () -> !processes)) });
+    Tool.typed ~answer:lines_jsonschema ~name:"process_logs" ~about:"The last lines a process printed (terminal colours removed, up to 2000)." Reads
+      { schema = logs_jsonschema; of_json = logs_of_json } lines_to_json (fun ({ name; tail } : logs) ->
+        Result.map_error failure (Result.map (fun process -> ({ lines = Process.tail process (Derived.Number.value ~default:2000 tail) } : lines)) (known name)));
+    Tool.typed ~name:"stop_process" ~about:"Stop a running process and everything it started: SIGTERM to its process group, then SIGKILL after 3 seconds."
+      Changes { schema = process_jsonschema; of_json = process_of_json } summary_to_json (fun ({ name } : process) ->
+        Result.map_error failure
+          (Result.bind (known name) (fun _ ->
+               Option.fold ~none:(Error (`Terminal (Not_running name)))
+                 ~some:(fun process ->
+                   ignore (Process.stop process);
+                   Ok (summary process))
+                 (running name))));
+    Tool.typed ~name:"restart_process" ~about:"Stop a process if it runs, then start its command again under the same name, on a new terminal session."
+      Changes { schema = process_jsonschema; of_json = process_of_json } launched_to_json (fun ({ name } : process) ->
+        Result.map_error failure
+          (Result.bind (known name) (fun process ->
+               match Option.map Process.stop (running name) with
+               | Some (Running | Stopping) -> Error (`Terminal (Already_running name))
+               | Some (Exited _ | Failed _) | None -> launched (Process.view process).order)));
+    Tool.typed ~name:"pty_open"
+      ~about:
         "Open a terminal session: the person's login shell (or a command through /bin/sh -c) on a pseudo-terminal, in the project root \
-         or cwd. It lives until pty_close or until this server exits; the IDE's terminals attach to it by id.";
-      access = Tool.Changes;
-      fields =
-        size_fields `Optional
-        @ [
-            By_fields.optional "cwd" `String "The working directory, relative to the project root";
-            By_fields.optional "command" `String "A command to run instead of the login shell";
-          ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (Size.of_arguments arguments) (fun size ->
-                 let wanted = Option.value ~default:"." (By_fields.text arguments "cwd") in
-                 let cwd = if Filename.is_relative wanted then Filename.concat root wanted else wanted in
-                 match Sys.is_directory cwd with
-                 | true ->
-                     Result.map described
-                       (opened cwd size
-                          (Option.fold ~none:Session.Shell
-                             ~some:(fun command -> if String.trim command = "" then Session.Shell else Session.Command command)
-                             (By_fields.text arguments "command")))
-                 | false | (exception Sys_error _) -> Error (`Terminal (Unknown_directory wanted)))));
-    };
-    {
-      name = "pty_list";
-      about = "Terminal sessions: id, title, command, folder (relative to the project), pid, size, state, exit code and the process each belongs to.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("sessions", `List (List.map (fun (_, session) -> described session) (Mutex.protect lock (fun () -> !sessions)))) ]));
-    };
-    {
-      name = "pty_write";
-      about = "Type into a session: the bytes as a person's keys would send them, so Enter is \"\\r\" and Ctrl+C is \"\\u0003\".";
-      access = Tool.Changes;
-      fields = [ id_field; By_fields.required "data" `String "What to type" ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (session arguments) (fun session ->
-                 Result.bind (By_fields.argument arguments "data") (fun data ->
-                     Result.map
-                       (fun () -> `Assoc [ ("id", `String (Session.id session)); ("bytes", `Int (String.length data)) ])
-                       (Result.map_error
-                          (function
-                            | `Session Session.Not_running -> `Terminal (Session_ended (Session.id session))
-                            | `Session (Session.Unstartable _ | Session.Not_a_terminal) as other -> other)
-                          (Session.write session data))))));
-    };
-    {
-      name = "pty_screen";
-      about = "What a session's screen shows now: its rows as text, the cursor (1-based), which screen is drawn, and the last lines of history.";
-      access = Tool.Reads;
-      fields = [ id_field; By_fields.optional "scrollback" `Integer "How many lines of history above the screen, none by default" ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.map
-               (fun session ->
-                 let screen = Session.screen session ~scrollback:(max 0 (By_fields.number arguments "scrollback" ~default:0)) in
-                 let strings lines = `List (List.map (fun line -> `String line) lines) in
-                 `Assoc
-                   [
-                     ("id", `String (Session.id session));
-                     ("cols", `Int screen.size.cols);
-                     ("rows", `Int screen.size.rows);
-                     ("cursor", `Assoc [ ("row", `Int screen.cursor.row); ("column", `Int screen.cursor.column) ]);
-                     ("buffer", `String (match screen.buffer with Screen.Main -> "main" | Screen.Alternate -> "alternate"));
-                     ("lines", strings screen.lines);
-                     ("scrollback", strings screen.scrollback);
-                   ])
-               (session arguments)));
-    };
-    {
-      name = "pty_resize";
-      about = "Resize a session's terminal; its program gets SIGWINCH.";
-      access = Tool.Changes;
-      fields = id_field :: size_fields `Required;
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (session arguments) (fun session ->
-                 Result.map
-                   (fun size ->
-                     Session.resize session size;
-                     described session)
-                   (Size.of_arguments arguments))));
-    };
-    {
-      name = "pty_close";
-      about = "End a session and everything it started: SIGHUP to its shell, then SIGKILL after 2 seconds.";
-      access = Tool.Changes;
-      fields = [ id_field ];
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.map
-               (fun session ->
-                 ignore (Session.finish session ~signal:Sys.sighup ~grace:2.);
-                 let final = described session in
-                 (match owner session with Some _ -> () | None -> forgotten session);
-                 final)
-               (session arguments)));
-    };
-    {
-      name = "pty_run";
-      about =
+         or cwd. It lives until pty_close or until this server exits; the IDE's terminals attach to it by id."
+      Changes { schema = opening_jsonschema; of_json = opening_of_json } described_to_json (fun ({ cols; rows; cwd; command } : opening) ->
+        Result.map_error failure
+          (Result.bind (Size.of_asked { cols; rows }) (fun size ->
+               let wanted = Option.value ~default:"." cwd in
+               let cwd = if Filename.is_relative wanted then Filename.concat root wanted else wanted in
+               match Sys.is_directory cwd with
+               | true ->
+                   Result.map described
+                     (opened cwd size
+                        (Option.fold ~none:Session.Shell
+                           ~some:(fun command -> if String.trim command = "" then Session.Shell else Session.Command command)
+                           command))
+               | false | (exception Sys_error _) -> Error (`Terminal (Unknown_directory wanted)))));
+    Tool.typed ~name:"pty_list"
+      ~about:"Terminal sessions: id, title, command, folder (relative to the project), pid, size, state, exit code and the process each belongs to."
+      Reads Derived.nothing sessions_to_json (fun () ->
+        Ok { sessions = List.map (fun (_, session) -> described session) (Mutex.protect lock (fun () -> !sessions)) });
+    Tool.typed ~name:"pty_write" ~about:"Type into a session: the bytes as a person's keys would send them, so Enter is \"\\r\" and Ctrl+C is \"\\u0003\"."
+      Changes { schema = typing_jsonschema; of_json = typing_of_json } typed_to_json (fun ({ id; data } : typing) ->
+        Result.map_error failure
+          (Result.bind (session id) (fun session ->
+               Result.map
+                 (fun () -> ({ id = Session.id session; bytes = String.length data } : typed))
+                 (Result.map_error
+                    (function
+                      | `Session Session.Not_running -> `Terminal (Session_ended (Session.id session))
+                      | `Session (Session.Unstartable _ | Session.Not_a_terminal) as other -> other)
+                    (Session.write session data)))));
+    Tool.typed ~name:"pty_screen"
+      ~about:"What a session's screen shows now: its rows as text, the cursor (1-based), which screen is drawn, and the last lines of history."
+      Reads { schema = looking_jsonschema; of_json = looking_of_json } screen_to_json (fun ({ id; scrollback } : looking) ->
+        Result.map_error failure
+          (Result.map
+             (fun session ->
+               let screen = Session.screen session ~scrollback:(max 0 (Derived.Number.value ~default:0 scrollback)) in
+               ({
+                  id = Session.id session;
+                  cols = screen.size.cols;
+                  rows = screen.size.rows;
+                  cursor = { row = screen.cursor.row; column = screen.cursor.column };
+                  buffer = (match screen.buffer with Screen.Main -> Main | Screen.Alternate -> Alternate);
+                  lines = screen.lines;
+                  scrollback = screen.scrollback;
+                }
+                 : screen))
+             (session id)));
+    Tool.typed ~name:"pty_resize" ~about:"Resize a session's terminal; its program gets SIGWINCH." Changes
+      { schema = resizing_jsonschema; of_json = resizing_of_json } described_to_json (fun ({ id; cols; rows } : resizing) ->
+        Result.map_error failure
+          (Result.bind (session id) (fun session ->
+               Result.map
+                 (fun size ->
+                   Session.resize session size;
+                   described session)
+                 (Size.of_asked { cols = Some cols; rows = Some rows }))));
+    Tool.typed ~name:"pty_close" ~about:"End a session and everything it started: SIGHUP to its shell, then SIGKILL after 2 seconds." Changes
+      { schema = session_jsonschema; of_json = session_of_json } described_to_json (fun ({ id } : session) ->
+        Result.map_error failure
+          (Result.map
+             (fun session ->
+               ignore (Session.finish session ~signal:Sys.sighup ~grace:2.);
+               let final = described session in
+               Option.fold ~none:(forgotten session) ~some:ignore (owner session);
+               final)
+             (session id)));
+    Tool.typed ~name:"pty_run"
+      ~about:
         "Run a command (/bin/sh -c) on a fresh terminal in the project root, wait for it, and return what the terminal showed, as a person \
-         would read it.";
-      access = Tool.Changes;
-      fields = (By_fields.required "command" `String "The command" :: timeout_field :: size_fields `Optional);
-      run =
-        (fun arguments ->
-          Result.map_error failure
-            (Result.bind (By_fields.argument arguments "command") (fun command ->
-                 Result.bind (if String.trim command = "" then Error (`Terminal Empty_command) else Size.of_arguments arguments) (fun size ->
-                     let started = Unix.gettimeofday () and limit = seconds arguments in
-                     Result.map
-                       (fun session ->
-                         let timed_out =
-                           match Session.settle session ~until:(started +. float_of_int limit) with
-                           | Session.Ended _ -> `Null
-                           | Session.Running | Session.Ending ->
-                               ignore (Session.finish session ~signal:Sys.sigkill ~grace:2.);
-                               `Assoc [ ("seconds", `Int limit) ]
-                         in
-                         forgotten session;
-                         `Assoc
-                           [
-                             ( "exitCode",
-                               `Int
-                                 (match ((Session.view session).state, timed_out) with
-                                 | Session.Ended { code; _ }, `Null -> code
-                                 | _ -> 124) );
-                             ("transcript", `String (String.concat "\n" (Session.transcript session)));
-                             ("durationMs", `Int (int_of_float ((Unix.gettimeofday () -. started) *. 1000.)));
-                             ("timedOut", timed_out);
-                           ])
-                       (opened root size (Session.Command command))))));
-    };
-    {
-      name = "pty_stream";
-      about = "Where to stream sessions live: a local port and its key (see the IDE's /pty endpoint, which relays browsers to it).";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Result.map_error failure
-            (Result.map
-               (fun (stream : Stream.t) -> `Assoc [ ("port", `Int stream.port); ("key", `String stream.key) ])
-               (Result.map_error (fun (`Stream error) -> `Terminal (Stream_unavailable error)) stream)));
-    };
+         would read it."
+      Changes { schema = terminal_run_jsonschema; of_json = terminal_run_of_json } transcript_to_json
+      (fun ({ command; timeout; cols; rows } : terminal_run) ->
+        Result.map_error failure
+          (Result.bind (if String.trim command = "" then Error (`Terminal Empty_command) else Size.of_asked { cols; rows }) (fun size ->
+               let started = Unix.gettimeofday () and limit = seconds timeout in
+               Result.map
+                 (fun session ->
+                   let timed_out =
+                     match Session.settle session ~until:(started +. float_of_int limit) with
+                     | Session.Ended _ -> None
+                     | Session.Running | Session.Ending ->
+                         ignore (Session.finish session ~signal:Sys.sigkill ~grace:2.);
+                         Some { seconds = limit }
+                   in
+                   forgotten session;
+                   ({
+                      exit_code = (match ((Session.view session).state, timed_out) with Session.Ended { code; _ }, None -> code | _ -> 124);
+                      transcript = String.concat "\n" (Session.transcript session);
+                      duration_ms = int_of_float ((Unix.gettimeofday () -. started) *. 1000.);
+                      timed_out;
+                    }
+                     : transcript))
+                 (opened root size (Session.Command command)))));
+    Tool.typed ~name:"pty_stream" ~about:"Where to stream sessions live: a local port and its key (see the IDE's /pty endpoint, which relays browsers to it)."
+      Reads Derived.nothing streamed_to_json (fun () ->
+        Result.map_error failure
+          (Result.map
+             (fun (stream : Stream.t) -> ({ port = stream.port; key = stream.key } : streamed))
+             (Result.map_error (fun (`Stream error) -> `Terminal (Stream_unavailable error)) stream)));
   ]
 
-let servers : (string * (unit -> By_fields.t list)) list = [ ("terminal", terminal) ]
-
-let answers =
-  let ran =
-    Answer.(
-      Fields
-        [
-          required "exitCode" Whole;
-          required "output" Text;
-          required "durationMs" Whole;
-          required "timedOut" (Maybe (Fields [ required "seconds" Whole ]));
-          required "truncated" (Maybe (Fields [ required "shownBytes" Whole; required "totalBytes" Whole ]));
-        ])
-  in
-  Answer.
-    [
-      ("run_command", ran);
-      ("run_task", ran);
-      ("list_tasks", Fields [ required "tasks" (Many (Fields [ required "name" Text; required "command" Text; required "source" Text ])) ]);
-      ( "list_processes",
-        Fields
-          [
-            required "processes"
-              (Many
-                 (Fields
-                    [
-                      required "name" Text;
-                      required "command" Text;
-                      required "state" (Choice [ "running"; "exited"; "failed" ]);
-                      required "pid" Whole;
-                      optional "exitCode" Whole;
-                      required "startedAt" Text;
-                      required "session" Text;
-                      optional "port" Whole;
-                      optional "url" Text;
-                    ]));
-          ] );
-      ("process_logs", Fields [ required "lines" (Many Text) ]);
-    ]
+let servers : (string * (unit -> Tool.t list)) list = [ ("terminal", terminal) ]

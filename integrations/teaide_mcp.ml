@@ -43,8 +43,9 @@ let () =
           @ before Slack_web.answers
               (Demo.servers world @ Demo_comms.servers world @ Demo_github.servers ~root world @ Demo_jira.servers world @ Demo_linear.servers world
              @ Demo_confluence.servers world @ Demo_gitlab.servers world @ Demo_work.servers world @ Demo_ops.servers world @ Tests.servers @ Debug.servers
-             @ Telemetry_server.servers @ Ocaml.servers @ Http.servers))
-        @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (before Terminal.answers (Lsp.servers @ Terminal.servers))
+             @ Telemetry_server.servers @ Ocaml.servers)
+          @ Http.servers)
+        @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (before [] Lsp.servers @ Terminal.servers)
       in
       match arguments with
       | [ _; "slack"; "--live" ] ->
