@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type ask = { by : Person.t option; at : float; words : string }
 type turns = { step : Protocol.turn_step option; model : string; turns : int }
 type writer = { agent : string; title : string; turns : turns list }
@@ -38,6 +40,8 @@ type t = {
 
 (** An [agent.spawned] event as the record needs it. *)
 type spawn = { key : string; goal : Protocol.goal_id; parent : Protocol.agent_id option; title : string }
+
+type issued = { command : string option [@option] } [@@deriving of_json]
 
 let of_events (events : Protocol.event list) =
   let counted before after =
@@ -307,7 +311,7 @@ let of_events (events : Protocol.event list) =
                             | Integration_call { integration; tool; arguments } ->
                                 Option.fold ~none:(integration ^ "." ^ tool)
                                   ~some:(fun command -> integration ^ "." ^ tool ^ ": " ^ command)
-                                  (match arguments with `Assoc fields -> Option.bind (List.assoc_opt "command" fields) (function `String command -> Some command | _ -> None) | _ -> None)
+                                  (Option.bind (Result.to_option (Derived.read issued_of_json arguments)) (fun (issued : issued) -> issued.command))
                             | Command_call { title; choices; _ } -> String.concat " " (title :: choices)
                             | Teagent_question { question } -> question
                             | App_rights { title; rights; _ } -> title ^ " asks for " ^ String.concat ", " rights
@@ -355,140 +359,165 @@ let of_events (events : Protocol.event list) =
 
 let time t = match t.outcome with Merged { at; _ } -> at | Waiting | Accepted | Returned _ -> t.staged
 
+module Wire = struct
+  type moment = { at : string; ts : float } [@@deriving to_json]
+  type turns = { step : string option; model : string; turns : int } [@@deriving to_json]
+  type writer = { agent : string; title : string; turns : turns list } [@@deriving to_json]
+  type ask = { by : Derived.Foreign.t option; at : string; ts : float; words : string } [@@deriving to_json]
+  type agent = { written_by : string; goal : string; ask : ask; author : writer; above : writer list; branch : string option } [@@deriving to_json]
+  type widget = { written_by : string; widget : string option; [@option] [@drop_default] } [@@deriving to_json]
+  type file = { path : string; added : int option; removed : int option } [@@deriving to_json]
+  type check = { agent : string; command : string; code : int; kind : string; at : string; ts : float } [@@deriving to_json]
+
+  type note = {
+    agent : string;
+    note : string;
+    path : string option; [@option] [@drop_default]
+    glob : string option; [@option] [@drop_default]
+    why : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type answer = { grant : string; by : Derived.Foreign.t option; at : string; ts : float } [@@deriving to_json]
+  type consent = { consent : string; agent : string; what : string; reach : string option; steered_by : string list option; answer : answer option } [@@deriving to_json]
+  type independent = { independent : Derived.Foreign.t } [@@deriving to_json]
+  type absent = { absent : string; insiders : Derived.Foreign.t list } [@@deriving to_json]
+  type reversal = { change : string; commit : string; at : string; ts : float } [@@deriving to_json]
+  type rollback = { command : string; used : reversal option } [@@deriving to_json]
+  type merged = { state : string; commit : string; at : string; ts : float; rollback : rollback } [@@deriving to_json]
+  type standing = { state : string; note : string option; [@option] [@drop_default] } [@@deriving to_json]
+
+  type record = {
+    change : string;
+    claim : string;
+    staged : moment;
+    origin : Derived.Foreign.t;
+    files : file list;
+    checks : check list;
+    notes : note list option; [@option] [@drop_default]
+    consents : consent list;
+    operators : Derived.Foreign.t list;
+    rulings : Derived.Foreign.t list;
+    independence : Derived.Foreign.t;
+    outcome : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+end
+
 let to_json t =
   let iso time =
     let at = Unix.gmtime time in
     Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min at.tm_sec
   in
-  let moment time = [ ("at", `String (iso time)); ("ts", `Float time) ] in
-  let writer (writer : writer) =
-    `Assoc
-      [
-        ("agent", `String writer.agent);
-        ("title", `String writer.title);
-        ( "turns",
-          `List
-            (List.map
-               (fun (turn : turns) ->
-                 `Assoc
-                   [
-                     ( "step",
-                       Option.fold ~none:`Null
-                         ~some:(fun (step : Protocol.turn_step) ->
-                           `String
-                             (match step with
-                             | Planner_turn -> "planner"
-                             | Part_turn -> "part"
-                             | Maker_turn -> "maker"
-                             | Critic_turn -> "critic"
-                             | Arranger_turn -> "arranger"
-                             | Question_turn -> "question"))
-                         turn.step );
-                     ("model", `String turn.model);
-                     ("turns", `Int turn.turns);
-                   ])
-               writer.turns) );
-      ]
+  let person person = Derived.Foreign.taken (Person.to_json person) in
+  let writer (writer : writer) : Wire.writer =
+    let turns =
+      List.map
+        (fun (turn : turns) ->
+          let step =
+            Option.map
+              (function
+                | Protocol.Planner_turn -> "planner"
+                | Part_turn -> "part"
+                | Maker_turn -> "maker"
+                | Critic_turn -> "critic"
+                | Arranger_turn -> "arranger"
+                | Question_turn -> "question")
+              turn.step
+          in
+          { Wire.step; model = turn.model; turns = turn.turns })
+        writer.turns
+    in
+    { agent = writer.agent; title = writer.title; turns }
   in
-  let person = Option.fold ~none:`Null ~some:Person.to_json in
-  `Assoc
-    ([
-      ("change", `String t.change);
-      ("claim", `String t.claim);
-      ("staged", `Assoc (moment t.staged));
-      ( "origin",
-        match t.origin with
-        | Person_written -> `Assoc [ ("written_by", `String "person") ]
-        | Widget_written { widget } -> `Assoc [ ("written_by", `String "widget"); ("widget", `String widget) ]
-        | Agent_written { goal; ask; author; above; branch } ->
-            `Assoc
-              [
-                ("written_by", `String "agent");
-                ("goal", `String goal);
-                ("ask", `Assoc ([ ("by", person ask.by) ] @ moment ask.at @ [ ("words", `String ask.words) ]));
-                ("author", writer author);
-                ("above", `List (List.map writer above));
-                ("branch", Option.fold ~none:`Null ~some:(fun branch -> `String branch) branch);
-              ] );
-      ( "files",
-        `List
-          (List.map
-             (fun (file : file) ->
-               `Assoc
-                 (("path", `String file.path)
-                 :: (match file.lines with
-                    | Counted { added; removed } -> [ ("added", `Int added); ("removed", `Int removed) ]
-                    | Not_shown -> [ ("added", `Null); ("removed", `Null) ])))
-             t.files) );
-      ( "checks",
-        `List
-          (List.map
-             (fun (check : check) ->
-               `Assoc
-                 ([ ("agent", `String check.agent); ("command", `String check.command); ("code", `Int check.code); ("kind", `String (match check.kind with Test -> "test" | Command -> "command")) ]
-                 @ moment check.at))
-             t.checks) );
-    ]
-    @ (match t.notes with
-      | [] -> []
-      | _ :: _ ->
-          [
-            ( "notes",
-              `List
-                (List.map
-                   (fun ({ agent; note } : note) ->
-                     `Assoc
-                       (("agent", `String agent)
-                       :: (match note with
-                          | Note_dotted { path } -> [ ("note", `String "dotted"); ("path", `String path) ]
-                          | Note_ignored { path } -> [ ("note", `String "ignored"); ("path", `String path) ]
-                          | Note_cut { glob; why } -> [ ("note", `String "cut"); ("glob", `String glob); ("why", `String why) ])))
-                   t.notes) );
-          ])
-    @ [
-      ( "consents",
-        `List
-          (List.map
-             (fun (consent : consent) ->
-               `Assoc
-                 [
-                   ("consent", `String consent.id);
-                   ("agent", `String consent.agent);
-                   ("what", `String consent.what);
-                   ("reach", Option.fold ~none:`Null ~some:(fun (reach : Protocol.call_reach) -> `String (match reach with Call_reads -> "reads" | Call_changes -> "changes")) consent.reach);
-                   ("steered_by", match consent.steering with Plain -> `Null | Steered sources -> `List (List.map (fun source -> `String source) sources));
-                   ( "answer",
-                     match consent.answer with
-                     | Unanswered -> `Null
-                     | Answered { grant; by; at } ->
-                         `Assoc ([ ("grant", `String (match grant with Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked")); ("by", person by) ] @ moment at) );
-                 ])
-             t.consents) );
-      ("operators", `List (List.map Person.to_json t.operators));
-      ("rulings", `List (List.map Ruling.to_json t.rulings));
-      ( "independence",
-        match t.independence with
-        | Independent proof -> `Assoc [ ("independent", Independent.to_json proof) ]
-        | Absent absence ->
-            `Assoc
-              [
-                ( "absent",
-                  `String (match absence with Asker_unknown -> "asker-unknown" | Written_by_a_person -> "written-by-a-person" | Written_by_a_widget -> "written-by-a-widget" | No_approval -> "no-approval" | Only_insiders _ -> "only-insiders") );
-                ("insiders", `List (match absence with Only_insiders insiders -> List.map Person.to_json insiders | Asker_unknown | Written_by_a_person | Written_by_a_widget | No_approval -> []));
-              ] );
-      ( "outcome",
-        match t.outcome with
-        | Waiting -> `Assoc [ ("state", `String "waiting") ]
-        | Accepted -> `Assoc [ ("state", `String "accepted") ]
-        | Returned note -> `Assoc [ ("state", `String "returned"); ("note", `String note) ]
-        | Merged { commit; at; rollback } ->
-            `Assoc
-              ([ ("state", `String "merged"); ("commit", `String commit) ]
-              @ moment at
-              @ [
-                  ( "rollback",
-                    match rollback with
-                    | Available command -> `Assoc [ ("command", `String command); ("used", `Null) ]
-                    | Used { command; change; commit; at } -> `Assoc [ ("command", `String command); ("used", `Assoc ([ ("change", `String change); ("commit", `String commit) ] @ moment at)) ] );
-                ]) );
-    ])
+  let origin =
+    Derived.Foreign.of_json
+      (match t.origin with
+      | Person_written -> Wire.widget_to_json { written_by = "person"; widget = None }
+      | Widget_written { widget } -> Wire.widget_to_json { written_by = "widget"; widget = Some widget }
+      | Agent_written { goal; ask; author; above; branch } ->
+          Wire.agent_to_json
+            {
+              written_by = "agent"; goal;
+              ask = { by = Option.map person ask.by; at = iso ask.at; ts = ask.at; words = ask.words };
+              author = writer author; above = List.map writer above; branch;
+            })
+  in
+  let files =
+    List.map
+      (fun (file : file) ->
+        let added, removed = match file.lines with Counted { added; removed } -> (Some added, Some removed) | Not_shown -> (None, None) in
+        { Wire.path = file.path; added; removed })
+      t.files
+  in
+  let checks =
+    List.map
+      (fun (check : check) ->
+        {
+          Wire.agent = check.agent; command = check.command; code = check.code;
+          kind = (match check.kind with Test -> "test" | Command -> "command"); at = iso check.at; ts = check.at;
+        })
+      t.checks
+  in
+  let notes =
+    List.map
+      (fun ({ agent; note } : note) ->
+        match note with
+        | Note_dotted { path } -> { Wire.agent; note = "dotted"; path = Some path; glob = None; why = None }
+        | Note_ignored { path } -> { Wire.agent; note = "ignored"; path = Some path; glob = None; why = None }
+        | Note_cut { glob; why } -> { Wire.agent; note = "cut"; path = None; glob = Some glob; why = Some why })
+      t.notes
+  in
+  let consents =
+    List.map
+      (fun (consent : consent) ->
+        let answer =
+          match consent.answer with
+          | Unanswered -> None
+          | Answered { grant; by; at } ->
+              let grant = match grant with Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked" in
+              Some { Wire.grant; by = Option.map person by; at = iso at; ts = at }
+        in
+        {
+          Wire.consent = consent.id; agent = consent.agent; what = consent.what;
+          reach = Option.map (function Protocol.Call_reads -> "reads" | Call_changes -> "changes") consent.reach;
+          steered_by = (match consent.steering with Plain -> None | Steered sources -> Some sources); answer;
+        })
+      t.consents
+  in
+  let independence =
+    Derived.Foreign.of_json
+      (match t.independence with
+      | Independent proof -> Wire.independent_to_json { independent = Derived.Foreign.taken (Independent.to_json proof) }
+      | Absent absence ->
+          let absent, insiders =
+            match absence with
+            | Asker_unknown -> ("asker-unknown", [])
+            | Written_by_a_person -> ("written-by-a-person", [])
+            | Written_by_a_widget -> ("written-by-a-widget", [])
+            | No_approval -> ("no-approval", [])
+            | Only_insiders insiders -> ("only-insiders", List.map person insiders)
+          in
+          Wire.absent_to_json { absent; insiders })
+  in
+  let outcome =
+    Derived.Foreign.of_json
+      (match t.outcome with
+      | Waiting -> Wire.standing_to_json { state = "waiting"; note = None }
+      | Accepted -> Wire.standing_to_json { state = "accepted"; note = None }
+      | Returned note -> Wire.standing_to_json { state = "returned"; note = Some note }
+      | Merged { commit; at; rollback } ->
+          let rollback =
+            match rollback with
+            | Available command -> { Wire.command; used = None }
+            | Used { command; change; commit; at } -> { Wire.command; used = Some { change; commit; at = iso at; ts = at } }
+          in
+          Wire.merged_to_json { state = "merged"; commit; at = iso at; ts = at; rollback })
+  in
+  (Wire.record_to_json
+     {
+       change = t.change; claim = t.claim; staged = { at = iso t.staged; ts = t.staged }; origin; files; checks; notes = (match notes with [] -> None | _ -> Some notes); consents;
+       operators = List.map person t.operators; rulings = List.map (fun ruling -> Derived.Foreign.taken (Ruling.to_json ruling)) t.rulings;
+       independence; outcome;
+     }
+   :> Yojson.Safe.t)

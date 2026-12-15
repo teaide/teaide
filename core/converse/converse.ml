@@ -1,3 +1,4 @@
+open Jsonkit.Primitives
 open Lwt.Syntax
 
 type listing = Current [@name "current"] | Pinned [@name "pinned"] | Archived [@name "archived"] | Shared [@name "shared"] | All [@name "all"]
@@ -352,21 +353,103 @@ let time millis =
   let t = Unix.gmtime (float_of_int millis /. 1000.) in
   Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
 
-let described (conversation : Chat.Conversation.t) =
-  let place (place : Chat.Event.place) =
-    [ ("worktree", `String place.worktree); ("branch", Option.fold ~none:`Null ~some:(fun name -> `String name) place.branch) ]
-  in
-  [
-    ("starter", (Chat.Author.to_json conversation.starter :> Yojson.Safe.t));
-    ( "origin",
-      Option.fold ~none:`Null
-        ~some:(fun (origin : Chat.Conversation.origin) -> `Assoc (("project", `String (Chat.Ulid.to_string origin.project)) :: place origin.place))
-        conversation.origin );
-    ("linked", `List (List.map (fun linked -> `Assoc (place linked)) conversation.linked));
-    ("pin", `String (match conversation.pin with Pinned -> "pinned" | Unpinned -> "unpinned"));
-    ("shelf", `String (match conversation.shelf with Active -> "active" | Archived -> "archived"));
-    ("visibility", `String (match conversation.visibility with Shared -> "shared" | Private -> "private"));
-  ]
+module Wire = struct
+  type place = { worktree : string; branch : string option } [@@deriving to_json]
+  type origin = { project : Chat.Ulid.t; worktree : string; branch : string option } [@@deriving to_json]
+  type counted_place = { worktree : string; branch : string option; threads : int } [@@deriving to_json]
+  type pin = Pinned [@name "pinned"] | Unpinned [@name "unpinned"] [@@deriving to_json] [@@compact_variants]
+  type shelf = Active [@name "active"] | Archived [@name "archived"] [@@deriving to_json] [@@compact_variants]
+  type visibility = Shared [@name "shared"] | Private [@name "private"] [@@deriving to_json] [@@compact_variants]
+
+  type row = {
+    id : Chat.Ulid.t;
+    title : string;
+    started : string;
+    updated : string;
+    authors : Chat.Author.t list;
+    turns : int;
+    preview : string;
+    forked : bool;
+    starter : Chat.Author.t;
+    origin : origin option;
+    linked : place list;
+    pin : pin;
+    shelf : shelf;
+    visibility : visibility;
+  }
+  [@@deriving to_json]
+
+  type listing = { threads : row list; total : int; places : counted_place list; query : string option } [@@deriving to_json]
+  type pending = { question : string; steps : string list } [@@deriving to_json]
+  type fork = { source : Chat.Ulid.t; through : Chat.Ulid.t; title : string option } [@@deriving to_json]
+
+  type turn_kind =
+    | Said [@name "said"]
+    | Answered [@name "answered"]
+    | Unanswered [@name "unanswered"]
+    | Moved [@name "moved"]
+    | Acted [@name "acted"]
+  [@@deriving to_json] [@@compact_variants]
+
+  type turn = {
+    id : Chat.Ulid.t;
+    author : Chat.Author.t;
+    time : string;
+    quoted : Chat.Ulid.t option;
+    kind : turn_kind;
+    text : string option; [@option] [@drop_default]
+    context : Protocol.context_item list option; [@option] [@drop_default]
+    steps : string list option; [@option] [@drop_default]
+    reply_to : Chat.Ulid.t option; [@option] [@drop_default]
+    sources : Protocol.citation list option; [@option] [@drop_default]
+    tokens : int option; [@option] [@drop_default]
+    fault : Protocol.question_fault option; [@option] [@drop_default]
+    into : string option; [@option] [@drop_default]
+    project_kind : Protocol.project_kind option; [@option] [@drop_default]
+    by : Protocol.chat_mover option; [@option] [@drop_default]
+    action : Protocol.chat_action option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type viewed = {
+    id : Chat.Ulid.t;
+    title : string;
+    started : string;
+    updated : string;
+    authors : Chat.Author.t list;
+    turns : turn list;
+    pending : pending option;
+    fork : fork option;
+    file : string option;
+    starter : Chat.Author.t;
+    origin : origin option;
+    linked : place list;
+    pin : pin;
+    shelf : shelf;
+    visibility : visibility;
+  }
+  [@@deriving to_json]
+
+  type cited = { id : string; title : string option; found : bool } [@@deriving to_json]
+  type citations = { commit : string; threads : cited list } [@@deriving to_json]
+  type exported = { id : Chat.Ulid.t; title : string; markdown : string } [@@deriving to_json]
+  type chats = { chats : Protocol.chat_row list } [@@deriving to_json]
+  type projects = { projects : Protocol.chat_project list; this : string; home : string } [@@deriving to_json]
+
+  type conversation_context = { kind : string; conversation : string } [@@deriving to_json]
+  type attachment_context = { kind : string; file : string; name : string; media : string } [@@deriving to_json]
+  type open_folder = { folder : string } [@@deriving to_json]
+
+  let origin (conversation : Chat.Conversation.t) =
+    Option.map (fun (origin : Chat.Conversation.origin) -> { project = origin.project; worktree = origin.place.worktree; branch = origin.place.branch }) conversation.origin
+
+  let linked (conversation : Chat.Conversation.t) =
+    List.map (fun (place : Chat.Event.place) -> ({ worktree = place.worktree; branch = place.branch } : place)) conversation.linked
+
+  let pin (conversation : Chat.Conversation.t) = match conversation.pin with Pinned -> Pinned | Unpinned -> Unpinned
+  let shelf (conversation : Chat.Conversation.t) = match conversation.shelf with Active -> Active | Archived -> Archived
+  let visibility (conversation : Chat.Conversation.t) = match conversation.visibility with Shared -> Shared | Private -> Private
+end
 
 let listed t { query; listing; worktree; branch; limit } =
   let ledger = Chat.Store.ledger t.store in
@@ -411,44 +494,36 @@ let listed t { query; listing; worktree; branch; limit } =
         || (worktree, branch) = (None, None))
       shown
   in
-  let row (c : Chat.Conversation.t) =
+  let row (c : Chat.Conversation.t) : Wire.row =
     let text (turn : Chat.Conversation.turn) = match turn.turn with Said { text; _ } | Answered { text; _ } -> text | Unanswered _ | Moved _ | Acted _ -> "" in
-    `Assoc
-      ([
-         ("id", `String (Chat.Ulid.to_string c.id));
-         ("title", `String c.title);
-         ("started", `String (time c.started.time));
-         ("updated", `String (time c.updated.time));
-         ("authors", `List (List.map Chat.Author.to_json c.authors :> Yojson.Safe.t list));
-         ("turns", `Int (List.length c.turns));
-         ( "preview",
-           `String (Option.fold ~none:"" ~some:(fun turn -> fst (Assist.Clip.cut ~room:140 (String.trim (text turn)))) (List.nth_opt (List.rev c.turns) 0)) );
-         ("forked", `Bool (Option.is_some c.fork));
-       ]
-      @ described c)
+    {
+      id = c.id;
+      title = c.title;
+      started = time c.started.time;
+      updated = time c.updated.time;
+      authors = c.authors;
+      turns = List.length c.turns;
+      preview = Option.fold ~none:"" ~some:(fun turn -> fst (Assist.Clip.cut ~room:140 (String.trim (text turn)))) (List.nth_opt (List.rev c.turns) 0);
+      forked = Option.is_some c.fork;
+      starter = c.starter;
+      origin = Wire.origin c;
+      linked = Wire.linked c;
+      pin = Wire.pin c;
+      shelf = Wire.shelf c;
+      visibility = Wire.visibility c;
+    }
   in
-  `Assoc
-    [
-      ("threads", `List (List.map row (List.filteri (fun at _ -> at < max 1 limit) shown)));
-      ("total", `Int (List.length shown));
-      ( "places",
-        `List
-          (List.map
-             (fun ((place : Chat.Event.place), count) ->
-               `Assoc
-                 [
-                   ("worktree", `String place.worktree);
-                   ("branch", Option.fold ~none:`Null ~some:(fun name -> `String name) place.branch);
-                   ("threads", `Int count);
-                 ])
-             (List.fold_left
-                (fun counted place ->
-                  match List.assoc_opt place counted with
-                  | Some count -> (place, count + 1) :: List.remove_assoc place counted
-                  | None -> counted @ [ (place, 1) ])
-                [] (List.concat_map places all))) );
-      ("query", Option.fold ~none:`Null ~some:(fun query -> `String query) query);
-    ]
+  let places =
+    List.fold_left
+      (fun counted place ->
+        match List.assoc_opt place counted with
+        | Some count -> (place, count + 1) :: List.remove_assoc place counted
+        | None -> counted @ [ (place, 1) ])
+      [] (List.concat_map places all)
+    |> List.map (fun ((place : Chat.Event.place), count) -> { Wire.worktree = place.worktree; branch = place.branch; threads = count })
+  in
+  (Wire.listing_to_json { threads = List.map row (List.filteri (fun at _ -> at < max 1 limit) shown); total = List.length shown; places; query }
+   :> Yojson.Safe.t)
 
 let shown t conversation =
   Result.map
@@ -470,17 +545,13 @@ let shown t conversation =
                 in
                 if settled then None
                 else
-                  Some
-                    (`Assoc
-                      [
-                        ("question", `String key);
-                        ( "steps",
-                          `List
-                            (List.filter_map
-                               (fun (event : Protocol.event) ->
-                                 match event.body with Question_step { question = stepped; description; _ } when stepped = question -> Some (`String description) | _ -> None)
-                               later) );
-                      ])
+                  let steps =
+                    List.filter_map
+                      (fun (event : Protocol.event) ->
+                        match event.body with Question_step { question = stepped; description; _ } when stepped = question -> Some description | _ -> None)
+                      later
+                  in
+                  Some { Wire.question = key; steps }
             | _ -> None)
           (List.rev events)
       in
@@ -492,69 +563,46 @@ let shown t conversation =
                 Some
                   (List.filter_map
                      (fun (event : Protocol.event) ->
-                       match event.body with Question_step { question = stepped; description; _ } when stepped = question -> Some (`String description) | _ -> None)
+                       match event.body with Question_step { question = stepped; description; _ } when stepped = question -> Some description | _ -> None)
                      events)
             | _ -> None)
           events
       in
       let turn (turn : Chat.Conversation.turn) =
-        let ulid id = `String (Chat.Ulid.to_string id) in
-        `Assoc
-          ([
-             ("id", ulid turn.id);
-             ("author", (Chat.Author.to_json turn.author :> Yojson.Safe.t));
-             ("time", `String (time turn.stamp.time));
-             ("quoted", Option.fold ~none:`Null ~some:ulid turn.quoted);
-           ]
-          @
-          match turn.turn with
-          | Said { text; context } ->
-              [
-                ("kind", `String "said");
-                ("text", `String text);
-                ("context", `List (List.map Protocol.context_item_to_json context :> Yojson.Safe.t list));
-                ("steps", `List (Option.value ~default:[] (steps turn)));
-              ]
-          | Answered { reply_to; text; sources; tokens } ->
-              [
-                ("kind", `String "answered");
-                ("text", `String text);
-                ("reply_to", ulid reply_to);
-                ("sources", `List (List.map Protocol.citation_to_json sources :> Yojson.Safe.t list));
-                ("tokens", `Int tokens);
-              ]
-          | Unanswered { reply_to; fault } -> [ ("kind", `String "unanswered"); ("reply_to", ulid reply_to); ("fault", (Protocol.question_fault_to_json fault :> Yojson.Safe.t)) ]
-          | Moved { into; kind; by } -> [ ("kind", `String "moved"); ("into", `String into); ("project_kind", (Protocol.project_kind_to_json kind :> Yojson.Safe.t)); ("by", (Protocol.chat_mover_to_json by :> Yojson.Safe.t)) ]
-          | Acted action -> [ ("kind", `String "acted"); ("action", (Protocol.chat_action_to_json action :> Yojson.Safe.t)) ])
+        let plain kind : Wire.turn =
+          {
+            id = turn.id; author = turn.author; time = time turn.stamp.time; quoted = turn.quoted; kind;
+            text = None; context = None; steps = None; reply_to = None; sources = None; tokens = None;
+            fault = None; into = None; project_kind = None; by = None; action = None;
+          }
+        in
+        match turn.turn with
+        | Said { text; context } -> { (plain Wire.Said) with text = Some text; context = Some context; steps = Some (Option.value ~default:[] (steps turn)) }
+        | Answered { reply_to; text; sources; tokens } ->
+            { (plain Wire.Answered) with text = Some text; reply_to = Some reply_to; sources = Some sources; tokens = Some tokens }
+        | Unanswered { reply_to; fault } -> { (plain Wire.Unanswered) with reply_to = Some reply_to; fault = Some fault }
+        | Moved { into; kind; by } -> { (plain Wire.Moved) with into = Some into; project_kind = Some kind; by = Some by }
+        | Acted action -> { (plain Wire.Acted) with action = Some action }
       in
-      `Assoc
-        ([
-           ("id", `String (Chat.Ulid.to_string c.id));
-           ("title", `String c.title);
-           ("started", `String (time c.started.time));
-           ("updated", `String (time c.updated.time));
-           ("authors", `List (List.map Chat.Author.to_json c.authors :> Yojson.Safe.t list));
-           ("turns", `List (List.map turn c.turns));
-           ("pending", Option.value ~default:`Null pending);
-           ( "fork",
-             Option.fold ~none:`Null
-               ~some:(fun (fork : Chat.Conversation.fork) ->
-                 `Assoc
-                   [
-                     ("source", `String (Chat.Ulid.to_string fork.source));
-                     ("through", `String (Chat.Ulid.to_string fork.through));
-                     ( "title",
-                       Option.fold ~none:`Null
-                         ~some:(fun (source : Chat.Conversation.t) -> `String source.title)
-                         (Chat.Ledger.conversation (Chat.Store.ledger t.store) fork.source) );
-                   ])
-               c.fork );
-           ( "file",
-             match c.visibility with
-             | Shared -> `String (Filename.concat (Filename.concat ".teaide" "threads") (Chat.Ulid.to_string c.id ^ ".jsonl"))
-             | Private -> `Null );
-         ]
-        @ described c))
+      let fork =
+        Option.map
+          (fun (fork : Chat.Conversation.fork) ->
+            let title = Option.map (fun (source : Chat.Conversation.t) -> source.title) (Chat.Ledger.conversation (Chat.Store.ledger t.store) fork.source) in
+            { Wire.source = fork.source; through = fork.through; title })
+          c.fork
+      in
+      let file =
+        match c.visibility with
+        | Shared -> Some (Filename.concat (Filename.concat ".teaide" "threads") (Chat.Ulid.to_string c.id ^ ".jsonl"))
+        | Private -> None
+      in
+      (Wire.viewed_to_json
+         {
+           id = c.id; title = c.title; started = time c.started.time; updated = time c.updated.time;
+           authors = c.authors; turns = List.map turn c.turns; pending; fork; file; starter = c.starter;
+           origin = Wire.origin c; linked = Wire.linked c; pin = Wire.pin c; shelf = Wire.shelf c; visibility = Wire.visibility c;
+         }
+       :> Yojson.Safe.t))
     (found t conversation)
 
 let cited t ~commit =
@@ -575,23 +623,20 @@ let cited t ~commit =
         if String.starts_with ~prefix line then Some (String.trim (String.sub line (String.length prefix) (String.length line - String.length prefix))) else None)
       (String.split_on_char '\n' message)
   in
-  `Assoc
-    [
-      ("commit", `String wanted);
-      ( "threads",
-        `List
-          (List.map
-             (fun key ->
-               Result.fold
-                 ~ok:(fun (c : Chat.Conversation.t) -> `Assoc [ ("id", `String key); ("title", `String c.title); ("found", `Bool true) ])
-                 ~error:(fun _ -> `Assoc [ ("id", `String key); ("title", `Null); ("found", `Bool false) ])
-                 (found t (Protocol.Conversation_id key)))
-             named) );
-    ]
+  let threads =
+    List.map
+      (fun id ->
+        Result.fold
+          ~ok:(fun (c : Chat.Conversation.t) -> { Wire.id; title = Some c.title; found = true })
+          ~error:(fun _ -> { Wire.id; title = None; found = false })
+          (found t (Protocol.Conversation_id id)))
+      named
+  in
+  (Wire.citations_to_json { commit = wanted; threads } :> Yojson.Safe.t)
 
 let exported t conversation =
   Result.map
-    (fun (c : Chat.Conversation.t) -> `Assoc [ ("id", `String (Chat.Ulid.to_string c.id)); ("title", `String c.title); ("markdown", `String (Chat.Transcript.markdown c)) ])
+    (fun (c : Chat.Conversation.t) -> (Wire.exported_to_json { id = c.id; title = c.title; markdown = Chat.Transcript.markdown c } :> Yojson.Safe.t))
     (found t conversation)
 
 let recorded t seen =
@@ -630,7 +675,7 @@ let chat_rows t =
   Result.iter_error
     (fun (`Listing (Projects.Listing.Unwritable { path; report })) -> prerr_endline ("teaide: the chat list for other windows is not written, " ^ path ^ ": " ^ report))
     (Projects.Listing.write ~home:t.machine.data project rows);
-  `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json rows :> Yojson.Safe.t list)) ]
+  (Wire.chats_to_json { chats = rows } :> Yojson.Safe.t)
 
 let destination t conversation = Chats.destination (chats t) conversation
 
@@ -699,13 +744,13 @@ let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
       let* where = where t (Thread_session { conversation }) in
       Lwt.map
         (fun context -> Result.bind context (fun context -> Agents.start t.agents ~where ~context ~by:(Some by) text))
-        (resolved t (`List (`Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] :: context)))
+        (resolved t (`List ((Wire.conversation_context_to_json { kind = "conversation"; conversation = key } :> Yojson.Safe.t) :: context)))
 
 let worked t ~by ({ thread; kind; asked } : Agents.working) =
   let items =
     List.map
       (fun (attachment : Protocol.chat_attachment) ->
-        `Assoc [ ("kind", `String "attachment"); ("file", `String attachment.file); ("name", `String attachment.name); ("media", `String attachment.media) ])
+        (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media } :> Yojson.Safe.t))
       asked.attachments
   in
   let fresh () = Lwt.map (Result.map ignore) (started t ~by ~context:items thread asked.text) in
@@ -781,7 +826,7 @@ let started_core t ~name folder =
     | Some _, _ | None, _ -> unopened Protocol.Open_failed report
   in
   Lwt.catch
-    (fun () -> Lwt.map (Result.map_error classified) (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (`Assoc [ ("folder", `String folder) ])))
+    (fun () -> Lwt.map (Result.map_error classified) (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (Wire.open_folder_to_json { folder } :> Yojson.Safe.t)))
     (fun exn -> Lwt.return_error (unopened Protocol.Open_failed (Printexc.to_string exn)))
 
 let unanswered t ~(starter : Chat.Author.t) id (message : Projects.Places.message) fault =
@@ -1123,14 +1168,8 @@ let branched t ({ thread; worktree = { base; name } } : Agents.branching) =
 let window t =
   let+ this, own = own_rows t in
   let listed = Projects.Listing.read ~home:t.machine.data in
-  `Assoc
-    [
-      ( "chats",
-        `List
-          (List.map Protocol.chat_row_to_json
-             (Projects.Window.merged ~this ~own listed ~known:(this :: List.map fst listed) (Projects.Places.read ~home:t.machine.data))
-            :> Yojson.Safe.t list) );
-    ]
+  let chats = Projects.Window.merged ~this ~own listed ~known:(this :: List.map fst listed) (Projects.Places.read ~home:t.machine.data) in
+  (Wire.chats_to_json { chats } :> Yojson.Safe.t)
 
 let reach t key =
   match key = Projects.Project.key t.this with
@@ -1156,12 +1195,8 @@ let folders t =
 
 let projects t =
   let+ described = known t in
-  `Assoc
-    [
-      ("projects", `List (List.map Protocol.chat_project_to_json described :> Yojson.Safe.t list));
-      ("this", `String (Projects.Project.key t.this));
-      ("home", `String (Option.value ~default:"" (Sys.getenv_opt "HOME")));
-    ]
+  (Wire.projects_to_json { projects = described; this = Projects.Project.key t.this; home = Option.value ~default:"" (Sys.getenv_opt "HOME") }
+   :> Yojson.Safe.t)
 
 let watch t ~owner ~arrived =
   let rec imported () =

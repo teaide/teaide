@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = { from : Day.t; until : Day.t }
 
 type error = Unordered of { from : Day.t; until : Day.t }
@@ -28,10 +30,12 @@ let select t time things =
   let first = Day.start t.from and after = Day.start (Day.add t.until 1) in
   List.filter (fun thing -> time thing >= first && time thing < after) things
 
-let to_json t = `Assoc [ ("from", `String (Day.to_string t.from)); ("until", `String (Day.to_string t.until)) ]
+type wire = { from : string; until : string } [@@deriving json]
+
+let to_json (t : t) = (wire_to_json { from = Day.to_string t.from; until = Day.to_string t.until } :> Yojson.Safe.t)
 
 let of_json json =
-  let day name = match json with `Assoc fields -> Option.bind (List.assoc_opt name fields) (function `String text -> Day.of_string text | _ -> None) | _ -> None in
-  Option.bind (day "from") (fun from -> Option.bind (day "until") (fun until -> Result.to_option (make ~from ~until)))
+  Option.bind (Result.to_option (Derived.read wire_of_json json)) (fun { from; until } ->
+      Option.bind (Day.of_string from) (fun from -> Option.bind (Day.of_string until) (fun until -> Result.to_option (make ~from ~until))))
 
 let explained (Unordered { from; until }) = Printf.sprintf "the period starts on %s, after its last day %s" (Day.to_string from) (Day.to_string until)

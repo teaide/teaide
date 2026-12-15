@@ -32,17 +32,9 @@ core/collab/person.ml 1 0
 core/collab/relay.ml 0 1
 core/collab/room.ml 6 5
 core/consent/consent.ml 0 5
-core/converse/converse.ml 19 0
 core/devices/pairing.ml 4 4
 core/devices/wifi.ml 2 3
 core/display/display.ml 1 0
-core/evidence/exception.ml 1 0
-core/evidence/independent.ml 1 0
-core/evidence/pack.ml 12 27
-core/evidence/period.ml 1 1
-core/evidence/person.ml 1 0
-core/evidence/record.ml 22 2
-core/evidence/ruling.ml 1 0
 core/inbox/pulls.ml 2 19
 core/inbox/snapshot.ml 0 22
 core/inbox/write.ml 1 2

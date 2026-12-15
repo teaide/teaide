@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type kind =
   | Merged_without_independent_approval of Record.absence
   | Granted_always of { consent : string; what : string }
@@ -48,18 +50,15 @@ let explained = function
   | Tests_not_run -> "No tests run before it was staged"
   | Tests_failed { command; code } -> Printf.sprintf "The last test run failed (exit %d): %s" code command
 
-let to_json t =
-  `Assoc
-    ([
-       ("change", `String t.change);
-       ( "kind",
-         `String
-           (match t.kind with
-           | Merged_without_independent_approval _ -> "merged-without-independent-approval"
-           | Granted_always _ -> "granted-always"
-           | Steered_call_allowed _ -> "steered-call-allowed"
-           | Tests_not_run -> "tests-not-run"
-           | Tests_failed _ -> "tests-failed") );
-       ("detail", `String (explained t.kind));
-     ]
-    @ match t.kind with Granted_always { consent; _ } | Steered_call_allowed { consent; _ } -> [ ("consent", `String consent) ] | Merged_without_independent_approval _ | Tests_not_run | Tests_failed _ -> [])
+type wire = { change : string; kind : string; detail : string; consent : string option [@option] [@drop_default] } [@@deriving to_json]
+
+let to_json (t : t) =
+  let kind, consent =
+    match t.kind with
+    | Merged_without_independent_approval _ -> ("merged-without-independent-approval", None)
+    | Granted_always { consent; _ } -> ("granted-always", Some consent)
+    | Steered_call_allowed { consent; _ } -> ("steered-call-allowed", Some consent)
+    | Tests_not_run -> ("tests-not-run", None)
+    | Tests_failed _ -> ("tests-failed", None)
+  in
+  (wire_to_json { change = t.change; kind; detail = explained t.kind; consent } :> Yojson.Safe.t)
