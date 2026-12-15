@@ -548,6 +548,12 @@ routed model command =
                 Protocol.ChatNew _ ->
                     Protocol.ChatRelay { project = project, command = Protocol.encodeCommand command }
 
+                Protocol.TrustReview _ ->
+                    Protocol.ChatRelay { project = project, command = Protocol.encodeCommand command }
+
+                Protocol.TrustGrant _ ->
+                    Protocol.ChatRelay { project = project, command = Protocol.encodeCommand command }
+
                 _ ->
                     command
 
@@ -2992,7 +2998,7 @@ view event drawn =
                     Ui.Chat.Blocked { title = missing.variable ++ " is not set", body = "Export it in the shell you start TeaIDE from, then start TeaIDE again.", snippets = [], way = Nothing }
 
                 Unconfigured SetupUntrusted ->
-                    Ui.Chat.Doing "Asking to run code from this project"
+                    Ui.Chat.Doing "Sending"
 
                 Unconfigured (SetupUnreadable unreadable) ->
                     Ui.Chat.Blocked { title = "The model file needs a look", body = ".teaide/model.json could not be read: " ++ unreadable.report, snippets = [], way = Nothing }
@@ -3008,7 +3014,7 @@ view event drawn =
 
                 Untrusted asked ->
                     Ui.Chat.Trust
-                        { project = Maybe.withDefault thisName (Maybe.map .name shownProject)
+                        { project = projectNamed asked.folder
                         , folder = tilde asked.folder
                         , runs = Ui.Chat.Programs asked.runs
                         , allow = event (Trusted asked.runs)
@@ -3021,19 +3027,30 @@ view event drawn =
                 Said words ->
                     Ui.Chat.Blocked { title = "Not started", body = words, snippets = [], way = Nothing }
 
-        sayingTurns saying =
+        sayingTurns progress saying =
+            let
+                bubble message =
+                    Ui.Chat.You { text = message.text, attached = drafted message.uploads, from = Ui.Chat.Yours drawn.you }
+            in
             case saying of
                 Writing ->
-                    []
+                    progress
 
                 Sending message ->
-                    [ Ui.Chat.You { text = message.text, attached = drafted message.uploads, from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing "Sending" ]
+                    progress ++ [ bubble message, Ui.Chat.Doing "Sending" ]
 
                 Starting message ->
-                    [ Ui.Chat.You { text = message.text, attached = drafted message.uploads, from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing "Waiting for the model" ]
+                    bubble message
+                        :: (case progress of
+                                [] ->
+                                    [ Ui.Chat.Doing "Waiting for the model" ]
+
+                                _ ->
+                                    progress
+                           )
 
                 Refused message refusal ->
-                    [ Ui.Chat.You { text = message.text, attached = drafted message.uploads, from = Ui.Chat.Yours drawn.you }, blocked refusal ]
+                    progress ++ [ bubble message, blocked refusal ]
 
         mainOf project =
             Maybe.map (workspaceOf project project.kind)
@@ -3088,11 +3105,18 @@ view event drawn =
                             ( "New chat", [ invitation ] )
 
                         saying ->
-                            ( "New chat", sayingTurns saying )
+                            ( "New chat", sayingTurns [] saying )
 
                 Showing shown ->
                     Maybe.withDefault
-                        ( Maybe.withDefault "Chat" (Maybe.map .title (List.head (List.filter (\row -> row.session == shown.session) model.rows))), Ui.Chat.Doing "Opening the chat" :: sayingTurns shown.saying )
+                        ( Maybe.withDefault "Chat" (Maybe.map .title (List.head (List.filter (\row -> row.session == shown.session) model.rows)))
+                        , case shown.saying of
+                            Writing ->
+                                [ Ui.Chat.Doing "Opening the chat" ]
+
+                            saying ->
+                                sayingTurns [] saying
+                        )
                         (Maybe.map
                             (\thread ->
                                 let
@@ -3175,14 +3199,15 @@ view event drawn =
                                      )
                                         ++ built
                                     )
-                                    ++ (case ( thread.state, thread.room ) of
+                                    ++ sayingTurns
+                                        (case ( thread.state, thread.room ) of
                                             ( ChatWorking _, Just room ) ->
                                                 List.map (\work -> Ui.Chat.Doing (agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step)) room.working
 
                                             _ ->
                                                 stood thread.state
-                                       )
-                                    ++ sayingTurns shown.saying
+                                        )
+                                        shown.saying
                                 )
                             )
                             shown.thread

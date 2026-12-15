@@ -6198,14 +6198,25 @@ packView model toasting =
                                                                                         Just line
                                                                             )
                                                                             consent.said
+
+                                                                    details =
+                                                                        case consent.call of
+                                                                            Protocol.AppRights app ->
+                                                                                app.rights
+
+                                                                            _ ->
+                                                                                List.drop 1 (String.lines (Maybe.withDefault "" consent.said))
                                                                 in
-                                                                Maybe.map (Ui.Os.detailed (List.drop 1 (String.lines (Maybe.withDefault "" consent.said))))
+                                                                Maybe.map (Ui.Os.detailed details)
                                                                     (Ui.Os.notice
                                                                     { key = pendingKey pending
                                                                     , held = Ui.Os.Consent
                                                                     , about = about
                                                                     , text =
                                                                         case ( consent.call, said ) of
+                                                                            ( Protocol.AppRights app, _ ) ->
+                                                                                "Allow " ++ app.title ++ " to use these permissions?"
+
                                                                             ( Protocol.IntegrationCall call, Just line ) ->
                                                                                 case ( Board.shellCommand call, List.drop 1 (String.lines (String.trim (Maybe.withDefault "" consent.said))) ) of
                                                                                     ( Just _, [] ) ->

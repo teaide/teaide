@@ -86,7 +86,7 @@ const journey = async (width) => {
   const settled = (fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
   const shoot = async (name) => shots && (await page.screenshot({ path: join(shots, `${name}-${width}.png`) }));
   await page.goto(`${url}&workspace=home`, { timeout: 120000 });
-  check(`${at} the home screen draws with the Store in the dock`, await settled(() => !!document.querySelector(".wb-home .hs-dock [data-dock]"), null, 90000));
+  check(`${at} the home screen draws with the Store in the dock`, await page.locator('.wb-home [data-dock][aria-label^="Store"]:visible').first().waitFor({ timeout: 90000 }).then(() => true, () => false));
 
   const storeOpen = async () => {
     if (await page.locator("[data-start-home]:visible").count()) await page.locator("[data-start-home]:visible").first().click();

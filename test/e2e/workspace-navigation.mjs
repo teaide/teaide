@@ -105,10 +105,22 @@ try {
   await page.locator("[data-chat-new]").click();
   const message = page.locator("#ch-say");
   assert.equal(await page.locator(".ch-title .ch-workspace").innerText(), "Not in a project yet");
+  await page.evaluate(() => {
+    window.peakStartupIndicators = 0;
+    const observer = new MutationObserver(() => {
+      window.peakStartupIndicators = Math.max(window.peakStartupIndicators, document.querySelectorAll('.ch-thread [data-steps="doing"]').length);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.stopRecordingStartup = () => observer.disconnect();
+  });
   await message.fill(request);
   await message.press("Enter");
   await page.getByText(request, { exact: true }).first().waitFor();
   await page.locator(".ch-thread").getByText("Checking the local workspace registry.", { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => {
+    window.stopRecordingStartup();
+    return window.peakStartupIndicators;
+  }), 1);
   assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true }).isVisible(), true);
   assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Send", exact: true }).count(), 0);
   assert.equal(await page.locator(".ch-thread .ch-live button").count(), 0);
@@ -202,6 +214,21 @@ try {
     assert.deepEqual(suggested, opened ? [opened] : []);
   }
   console.log("Words that open a project start the model's search in this window: found ones open, a missing one is asked about in words.");
+
+  writeFileSync(join(general, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: "/usr/bin/false" }));
+  await page.locator("[data-chat-new]").click();
+  const generalRequest = "открой проект sqlgg";
+  await message.fill(generalRequest);
+  await message.press("Enter");
+  const generalTrust = page.getByRole("region", { name: "Run code from General" });
+  await generalTrust.waitFor({ timeout: 15000 });
+  assert.ok((await generalTrust.innerText()).includes(general));
+  await generalTrust.getByRole("button", { name: "Allow running code in General" }).click();
+  await generalTrust.waitFor({ state: "hidden" });
+  await thread.getByText(generalRequest, { exact: true }).waitFor();
+  await page.locator('.ch-row.ch-on[data-standing="failed"]').waitFor();
+  assert.equal(await page.getByRole("region", { name: /Run code from/ }).count(), 0);
+  console.log("A new General chat reviews and grants only General's permission, then resumes the same message once.");
 } finally {
   if (browser) await browser.close();
   try { invoke(["daemon", "stop"]); } catch {}

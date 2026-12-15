@@ -362,11 +362,17 @@ const foreignUrl = await new Promise((r) => createInterface({ input: foreignCore
 await page.goto(`${foreignUrl}&workspace=home`);
 const cards = () => page.evaluate(() => [...document.querySelectorAll('[data-held^="consent:"]')].map((card) => card.innerText.replace(/\s+/g, " ")));
 check("a project's own copy of Your devices loads: Home's top line says Sign in", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "Sign in", null, 60000));
-check(
-  "the copy's rights ask first on a card of their own; Allow answers it",
-  await settled(() => [...document.querySelectorAll('[data-held^="consent:"]')].some((card) => /wants the rights of Your devices/.test(card.textContent))),
-);
-await page.locator('[data-held^="consent:"] [data-answer="Allow"]').first().click();
+const rightsCard = page.locator('[data-held^="consent:"]').filter({ hasText: "Allow Your devices to use these permissions?" });
+check("the copy's rights ask first, with the permissions folded under Details", await settled(() => [...document.querySelectorAll('[data-held^="consent:"]')].some((card) => {
+  const details = card.querySelector("details");
+  return card.textContent.includes("Allow Your devices to use these permissions?") && details && !details.open && !card.innerText.includes("Project files:");
+})));
+await shoot("foreign-rights-1440");
+await rightsCard.locator("summary").click();
+const rights = await rightsCard.locator("details p").allTextContents();
+check("Details lists each permission on its own line", rights.includes("Project files: none") && rights.some((line) => line.startsWith("Pair a phone or tablet")) && rights.some((line) => line.startsWith("Sign this computer in")));
+await rightsCard.locator("summary").click();
+await rightsCard.locator('[data-answer="Allow"]').click();
 await settled(() => document.querySelectorAll('[data-held^="consent:"]').length === 0);
 await account().click();
 await page.locator(".hs-entry-input").fill("Gleb");
