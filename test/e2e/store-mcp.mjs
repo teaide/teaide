@@ -154,7 +154,8 @@ const journey = async (width) => {
   check(`${at} the card shows those rights`, !!card && wanted.every((line) => card.rights.includes(line)), JSON.stringify(card ?? (await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? ""))).slice(0, 600));
   await page.waitForTimeout(400);
   await shoot("mcp-consent");
-  await page.locator("#queue cds-modal-footer-button:visible, #mobile-allow:visible", { hasText: /^\s*(Install|Allow)\s*$/ }).first().click();
+  const install = phone ? page.locator("#mobile-allow") : page.locator('.hs-sheet [data-press="Install"]');
+  await install.click();
   const installed = await until(() => events().find((event) => event.kind === "app.installed" && event.payload.app === "playwright"));
   check(`${at} allowing installs Playwright and journals app.installed with its rights`, !!installed && installed.payload.rights.includes(wanted[0]), JSON.stringify(installed?.payload ?? null).slice(0, 400));
   if (await page.locator("#queue").count()) await page.keyboard.press("Escape");
