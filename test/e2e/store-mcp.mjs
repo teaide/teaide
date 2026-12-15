@@ -161,7 +161,6 @@ const journey = async (width) => {
   check(`${at} allowing installs Playwright and journals app.installed with its rights`, !!installed && installed.payload.rights.includes(wanted[0]), JSON.stringify(installed?.payload ?? null).slice(0, 400));
   if (await page.locator(".hs-sheet").count()) await page.keyboard.press("Escape");
 
-  if (phone) await storeOpen();
   if (!(await page.locator('#store-page[data-app="playwright"]').count())) {
     await page.locator('#store .store-row[data-app="playwright"] .store-row-main').click().catch(() => {});
   }
