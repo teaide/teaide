@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = string
 type request = { device : Device.Id.t }
 
@@ -7,5 +9,8 @@ let of_octets octets = match String.length octets with 32 -> Some octets | _ -> 
 let statement ~device t = "teaide cloud v0 device session\n" ^ Device.Id.to_string device ^ "\n" ^ t
 let to_json t = Decode.encoded t
 let of_json name json = Decode.parsed name ~expected:"a 32-octet challenge" of_octets (Decode.octets name json)
-let request_to_json { device } = `Assoc [ ("device", Device.Id.to_json device) ]
-let request_of_json json = Result.map (fun device -> { device }) (Device.Id.of_json "device" json)
+type identified = { device : string } [@@deriving to_json]
+
+let request_to_json ({ device } : request) = (identified_to_json { device = Device.Id.to_string device } :> Yojson.Safe.t)
+
+let request_of_json json = Result.map (fun device -> ({ device } : request)) (Device.Id.of_json "device" json)

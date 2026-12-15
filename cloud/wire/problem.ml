@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t =
   | One_account_only
   | Unauthenticated
@@ -26,17 +28,28 @@ let code = function
   | Stream_taken _ -> "stream_taken"
   | Malformed _ -> "malformed"
 
+type wire = {
+  code : string;
+  name : string option; [@option] [@drop_default]
+  retry_after : float option; [@option] [@drop_default]
+  device : string option; [@option] [@drop_default]
+  stream : string option; [@option] [@drop_default]
+  malformed : Derived.Foreign.t option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
 let to_json t =
-  let details =
+  let details = { code = code t; name = None; retry_after = None; device = None; stream = None; malformed = None } in
+  let wire =
     match t with
-    | One_account_only | Unauthenticated | Device_unknown | Device_revoked | Challenge_unknown | Signature_invalid -> []
-    | Device_name_taken name -> [ ("name", Name.to_json name) ]
-    | Rate_limited { retry_after } -> [ ("retry_after", `Float retry_after) ]
-    | Peer_offline device -> [ ("device", Device.Id.to_json device) ]
-    | Stream_unknown stream | Stream_taken stream -> [ ("stream", Stream.Id.to_json stream) ]
-    | Malformed error -> [ ("malformed", Decode.json_of_error error) ]
+    | One_account_only | Unauthenticated | Device_unknown | Device_revoked | Challenge_unknown | Signature_invalid -> details
+    | Device_name_taken name -> { details with name = Some (Name.to_string name) }
+    | Rate_limited { retry_after } -> { details with retry_after = Some retry_after }
+    | Peer_offline device -> { details with device = Some (Device.Id.to_string device) }
+    | Stream_unknown stream | Stream_taken stream -> { details with stream = Some (Stream.Id.to_string stream) }
+    | Malformed error -> { details with malformed = Some (Derived.Foreign.taken (Decode.json_of_error error)) }
   in
-  `Assoc (("code", `String (code t)) :: details)
+  (wire_to_json wire :> Yojson.Safe.t)
 
 let of_json json =
   Result.bind (Decode.string "code" json) (function

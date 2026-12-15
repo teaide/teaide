@@ -1,3 +1,14 @@
+open Jsonkit.Primitives
+open Derived.Lenient
+
+type provenance = {
+  seq : int option; [@option]
+  ts : float option; [@option]
+  session : string option; [@option]
+  kind : string option; [@option]
+}
+[@@deriving of_json]
+
 type mend = { backup : string; lines : int list }
 
 type t = {
@@ -60,8 +71,6 @@ let open_ ~dir =
                                  (Protocol.Set_aside_not_event { report }, Some json))
                                (Older.read Protocol.event_parsed ~convert:Older.event json))
                    in
-                   let field json name = Option.bind json (function `Assoc fields -> List.assoc_opt name fields | _ -> None) in
-                   let named json name = Option.bind (field json name) (function `String text -> Some text | _ -> None) in
                    match parsed with
                    | Ok found when (Older.found found).Protocol.seq = expected -> (
                        Dynarray.add_last events (Older.found found);
@@ -72,21 +81,24 @@ let open_ ~dir =
                        match (Older.found found).seq with
                        | seq when seq >= 1 && seq < expected -> Ok (kept, line :: strays, mended)
                        | seq -> Error (`Log (Out_of_order { line; seq })))
-                   | Error (_, json) when Option.fold ~none:false ~some:(fun seq -> seq >= 1 && seq < expected) (Option.bind (field json "seq") (function `Int seq -> Some seq | _ -> None)) ->
-                       Ok (kept, line :: strays, mended)
                    | Error (reason, json) ->
-                       let event =
-                         set_aside ~aside ~seq:expected
-                           ~ts:
-                             (Option.value
-                                ~default:(Option.fold ~none:0. ~some:(fun (last : Protocol.event) -> last.ts) (Dynarray.find_last events))
-                                (Option.bind (field json "ts") (function `Float ts -> Some ts | `Int ts -> Some (float_of_int ts) | _ -> None)))
-                           ~session:(Protocol.Session_id (Option.value ~default:"log" (named json "session")))
-                           ~kind:(named json "kind")
-                           ~reason text
+                       let meta =
+                         Option.value ~default:{ seq = None; ts = None; session = None; kind = None }
+                           (Option.bind json (fun json -> Result.to_option (Derived.read provenance_of_json json)))
                        in
-                       Dynarray.add_last events event;
-                       Ok (Yojson.Safe.to_string (Protocol.event_to_json event) :: kept, strays, match mended with `Converted -> `Converted | `Kept | `Rewritten -> `Rewritten)))
+                       (match meta.seq with
+                       | Some seq when seq >= 1 && seq < expected -> Ok (kept, line :: strays, mended)
+                       | _ ->
+                           let last_ts = Option.fold ~none:0. ~some:(fun (last : Protocol.event) -> last.ts) (Dynarray.find_last events) in
+                           let event =
+                             set_aside ~aside ~seq:expected
+                               ~ts:(Option.value ~default:last_ts meta.ts)
+                               ~session:(Protocol.Session_id (Option.value ~default:"log" meta.session))
+                               ~kind:meta.kind ~reason text
+                           in
+                           Dynarray.add_last events event;
+                           let rewritten = match mended with `Converted -> `Converted | `Kept | `Rewritten -> `Rewritten in
+                           Ok (Yojson.Safe.to_string (Protocol.event_to_json event) :: kept, strays, rewritten))))
              (Ok ([], [], `Kept))
       in
       Result.bind loaded (fun (kept, strays, rewritten) ->

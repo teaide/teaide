@@ -1,4 +1,5 @@
 (library
  (name cloud_wire)
  (public_name teaide.cloud_wire)
- (libraries yojson base64 unix))
+ (libraries derived jsonkit yojson base64 unix)
+ (preprocess (pps jsonkit.ppx)))

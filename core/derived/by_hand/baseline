@@ -1,16 +1,5 @@
 cloud/seal/keys.ml 1 0
 cloud/server/service.ml 4 0
-cloud/wire/account.ml 1 0
-cloud/wire/candidate.ml 1 0
-cloud/wire/challenge.ml 1 0
-cloud/wire/decode.ml 1 1
-cloud/wire/device.ml 1 0
-cloud/wire/enrol.ml 1 0
-cloud/wire/link.ml 11 0
-cloud/wire/peer.ml 1 0
-cloud/wire/problem.ml 1 0
-cloud/wire/proof.ml 2 0
-cloud/wire/sign_in.ml 2 0
 core/agents/agents.ml 0 4
 core/assist/context.ml 5 3
 core/attachments/attachments.ml 0 1
@@ -68,7 +57,7 @@ core/layout/arranging.ml 0 1
 core/layout/frame.ml 6 20
 core/layout/store.ml 0 2
 core/listener/listener.ml 11 20
-core/log/log.ml 1 3
+core/log/log.ml 1 2
 core/maker/maker.ml 0 19
 core/mcp/api/listen.ml 0 1
 core/native_session/native_session.ml 1 0
@@ -109,7 +98,7 @@ integrations/demo_datadog.ml 18 4
 integrations/demo_github.ml 118 18
 integrations/demo_gitlab.ml 28 6
 integrations/demo_grafana.ml 35 4
-integrations/demo_jira.ml 23 18
+integrations/demo_jira.ml 21 18
 integrations/demo_launchdarkly.ml 22 5
 integrations/demo_linear.ml 17 4
 integrations/demo_notion.ml 28 31

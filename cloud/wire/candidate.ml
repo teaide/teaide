@@ -1,11 +1,15 @@
+open Jsonkit.Primitives
+
 type reach = Loopback | Lan | Public
 type t = { reach : reach; host : Unix.inet_addr; port : int }
 
 let make reach ~host ~port = match port with port when port >= 1 && port <= 65535 -> Some { reach; host; port } | _ -> None
 
-let to_json { reach; host; port } =
-  `Assoc
-    [ ("reach", `String (match reach with Loopback -> "loopback" | Lan -> "lan" | Public -> "public")); ("host", `String (Unix.string_of_inet_addr host)); ("port", `Int port) ]
+type wire = { reach : string; host : string; port : int } [@@deriving to_json]
+
+let to_json ({ reach; host; port } : t) =
+  let reach = match reach with Loopback -> "loopback" | Lan -> "lan" | Public -> "public" in
+  (wire_to_json { reach; host = Unix.string_of_inet_addr host; port } :> Yojson.Safe.t)
 
 let of_json json =
   let ( let* ) = Result.bind in

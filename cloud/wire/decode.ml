@@ -1,8 +1,13 @@
-type error = { at : string; expected : string }
+open Jsonkit.Primitives
 
-let field name = function
-  | `Assoc fields -> Option.to_result ~none:(`Cloud_wire { at = name; expected = "a value" }) (List.assoc_opt name fields)
-  | _ -> Error (`Cloud_wire { at = name; expected = "an object around it" })
+type error = { at : string; expected : string } [@@deriving json]
+
+let field name json =
+  match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json with
+  | Ok (Derived.Keyed.Keyed fields) ->
+      Option.to_result ~none:(`Cloud_wire { at = name; expected = "a value" })
+        (Option.map Derived.Foreign.given (List.assoc_opt name fields))
+  | Error _ -> Error (`Cloud_wire { at = name; expected = "an object around it" })
 
 let string name json =
   Result.bind (field name json) (function `String text -> Ok text | _ -> Error (`Cloud_wire { at = name; expected = "a string" }))
@@ -26,5 +31,9 @@ let list name item json =
 
 let parsed name ~expected parse read = Result.bind read (fun raw -> Option.to_result ~none:(`Cloud_wire { at = name; expected }) (parse raw))
 let encoded octets = `String (Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet octets)
-let json_of_error { at; expected } = `Assoc [ ("at", `String at); ("expected", `String expected) ]
-let error_of_json json = Result.bind (string "at" json) (fun at -> Result.map (fun expected -> { at; expected }) (string "expected" json))
+let json_of_error error = (error_to_json error :> Yojson.Safe.t)
+
+let error_of_json json =
+  match Derived.read error_of_json json with
+  | Ok error -> Ok error
+  | Error _ -> Result.bind (string "at" json) (fun at -> Result.map (fun expected -> { at; expected }) (string "expected" json))
