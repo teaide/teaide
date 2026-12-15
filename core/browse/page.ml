@@ -1,4 +1,42 @@
 open Lwt.Syntax
+open Jsonkit.Primitives
+open Derived.Lenient
+
+(** What the probe's script answers: a box on the page, an element found or hit, a step of its crumbs, and an element of a band. *)
+type box = { x : float; [@default 0.] y : float; [@default 0.] width : float; [@default 0.] height : float [@default 0.] } [@@deriving of_json]
+
+type crumb = { node : float; [@default 0.] label : string [@default ""] } [@@deriving of_json]
+
+type spot = {
+  node : float; [@default 0.]
+  path : int list; [@default []]
+  box : box; [@default { x = 0.; y = 0.; width = 0.; height = 0. }]
+  tag : string; [@default ""]
+  name : string; [@default ""]
+  html : string; [@default ""]
+  styles : string; [@default ""]
+  source : string option; [@option]
+  crumbs : crumb list; [@default []]
+}
+[@@deriving of_json]
+
+type hit = { box : box; [@default { x = 0.; y = 0.; width = 0.; height = 0. }] tag : string [@default ""] } [@@deriving of_json]
+type element = { path : int list; box : box [@default { x = 0.; y = 0.; width = 0.; height = 0. }] } [@@deriving of_json]
+type scrolled = { x : float; [@default 0.] y : float [@default 0.] } [@@deriving of_json]
+
+(** A pin as its file tells it. *)
+type pinned = {
+  pin : int;
+  by : string;
+  page : string;
+  element : string;
+  selector : string option; [@option] [@drop_default]
+  html : string option; [@option] [@drop_default]
+  styles : string option; [@option] [@drop_default]
+  source : string option; [@option] [@drop_default]
+  words : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
 
 type aim = Ref of int | Selector of string
 type done_ = { step : string; url : string; output : string }
@@ -118,13 +156,9 @@ let rec made dir =
       made dir
   | exception Unix.Unix_error _ -> ()
 
-let member key (json : Yojson.Safe.t) = match json with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null
-let text key json = match member key json with `String said -> said | _ -> ""
-let number key json = match member key json with `Int n -> float_of_int n | `Float n -> n | _ -> 0.
-
 let send (run : running) name params = Lwt.map (Result.map_error Cdp.explained) (Cdp.send run.cdp (Tab run.tab) name params)
-
-let metrics (viewport : Viewport.t) = `Assoc [ ("width", `Int viewport.width); ("height", `Int viewport.height); ("deviceScaleFactor", `Int 1); ("mobile", `Bool false) ]
+let read of_json = Result.map (fun answer -> Result.to_option (Derived.Foreign.read of_json answer))
+let metrics (viewport : Viewport.t) = (Devtools.metrics_to_json { width = viewport.width; height = viewport.height; device_scale_factor = 1; mobile = false } :> Yojson.Safe.t)
 
 let rec running t =
   let start t =
@@ -141,29 +175,36 @@ let rec running t =
       let path_of url =
         let rest = shown url in
         Option.fold ~none:"/" ~some:(fun slash -> String.sub rest slash (String.length rest - slash)) (String.index_opt rest '/') in
+      let read of_json = Result.to_option (Derived.Foreign.read of_json params) in
+      let said = Option.value ~default:"" in
       match name with
       | "Page.screencastFrame" ->
-          (match
-             ( int_of_float (Float.round (number "deviceWidth" (member "metadata" params))),
-               int_of_float (Float.round (number "deviceHeight" (member "metadata" params))) )
-           with
-          | framed when framed = (t.viewport.width, t.viewport.height) ->
-              t.seq <- t.seq + 1;
-              t.jpeg <- text "data" params;
-              Lwt_condition.broadcast t.changed ()
-          | _ -> ());
           Option.iter
-            (fun cdp ->
+            (fun (frame : Devtools.frame) ->
+              let device = Option.value ~default:{ Devtools.device_width = 0.; device_height = 0. } frame.metadata in
+              (match (int_of_float (Float.round device.device_width), int_of_float (Float.round device.device_height)) with
+              | framed when framed = (t.viewport.width, t.viewport.height) ->
+                  t.seq <- t.seq + 1;
+                  t.jpeg <- said frame.data;
+                  Lwt_condition.broadcast t.changed ()
+              | _ -> ());
               Option.iter
-                (fun session -> Lwt.async (fun () -> Lwt.map ignore (Cdp.send cdp (Tab session) "Page.screencastFrameAck" (`Assoc [ ("sessionId", member "sessionId" params) ]))))
-                session)
-            t.cdp
-      | "Page.frameNavigated" -> (
-          match member "parentId" (member "frame" params) with
-          | `Null ->
-              t.url <- text "url" (member "frame" params);
-              t.refs <- []
-          | _ -> ())
+                (fun cdp ->
+                  Option.iter
+                    (fun (session, session_id) ->
+                      Lwt.async (fun () -> Lwt.map ignore (Cdp.send cdp (Tab session) "Page.screencastFrameAck" (Devtools.acked_to_json { session_id } :> Yojson.Safe.t))))
+                    (Option.bind session (fun session -> Option.map (fun id -> (session, id)) frame.session_id)))
+                t.cdp)
+            (read Devtools.frame_of_json)
+      | "Page.frameNavigated" ->
+          Option.iter
+            (fun ({ frame } : Devtools.navigated) ->
+              match frame.parent_id with
+              | None ->
+                  t.url <- said frame.url;
+                  t.refs <- []
+              | Some _ -> ())
+            (read Devtools.navigated_of_json)
       | "Page.loadEventFired" ->
           Lwt_condition.broadcast t.loaded ();
           Option.iter
@@ -172,42 +213,68 @@ let rec running t =
                 (fun session ->
                   Lwt.async (fun () ->
                       Lwt.map
-                        (Result.iter (fun answer -> t.title <- text "value" (member "result" answer)))
-                        (Cdp.send cdp (Tab session) "Runtime.evaluate" (`Assoc [ ("expression", `String "document.title"); ("returnByValue", `Bool true) ]))))
+                        (Result.iter (fun answer ->
+                             t.title <-
+                               (match Derived.Foreign.read Devtools.evaluated_of_json answer with
+                               | Ok { result = Some { value = Some (Foreign (`String title)); _ }; _ } -> title
+                               | Ok _ | Error _ -> "")))
+                        (Cdp.send cdp (Tab session) "Runtime.evaluate"
+                           (Devtools.evaluating_to_json { expression = "document.title"; await_promise = None; return_by_value = true } :> Yojson.Safe.t))))
                 session)
             t.cdp
       | "Runtime.consoleAPICalled" ->
-          let said =
-            List.map
-              (fun argument ->
-                match member "value" argument with
-                | `String value -> value
-                | `Null -> text "description" argument
-                | value -> Yojson.Safe.to_string value)
-              (match member "args" params with `List args -> args | _ -> [])
-          in
-          logged t
-            { level = (match text "type" params with "warning" -> "warning" | "error" | "assert" -> "error" | "info" -> "info" | "debug" -> "debug" | _ -> "log"); text = String.concat " " said }
+          Option.iter
+            (fun (called : Devtools.console) ->
+              let words =
+                List.map
+                  (fun (argument : Devtools.remote) ->
+                    match argument.value with Some (Foreign (`String value)) -> value | None -> said argument.description | Some (Foreign value) -> Yojson.Basic.to_string value)
+                  (Option.value ~default:[] called.args)
+              in
+              logged t
+                {
+                  level = (match said called.type_ with "warning" -> "warning" | "error" | "assert" -> "error" | "info" -> "info" | "debug" -> "debug" | _ -> "log");
+                  text = String.concat " " words;
+                })
+            (read Devtools.console_of_json)
       | "Runtime.exceptionThrown" ->
-          let details = member "exceptionDetails" params in
-          logged t { level = "error"; text = (match text "description" (member "exception" details) with "" -> text "text" details | described -> described) }
+          let thrown = Option.bind (read Devtools.excepted_of_json) (fun (excepted : Devtools.excepted) -> excepted.exception_details) in
+          logged t
+            {
+              level = "error";
+              text =
+                (match Option.bind (Option.bind thrown (fun (thrown : Devtools.thrown) -> thrown.exception_)) (fun (described : Devtools.described) -> described.description) with
+                | None | Some "" -> said (Option.bind thrown (fun (thrown : Devtools.thrown) -> thrown.text))
+                | Some described -> described);
+            }
       | "Log.entryAdded" ->
-          let entry = member "entry" params in
-          logged t { level = (match text "level" entry with "verbose" -> "debug" | level -> level); text = text "text" entry }
-      | "Network.requestWillBeSent" -> (
-          let request = member "request" params in
-          match String.starts_with ~prefix:"data:" (text "url" request) with
-          | true -> ()
-          | false ->
-              t.network <-
-                List.filteri (fun at _ -> at < 200)
-                  ((text "requestId" params, number "timestamp" params, { Protocol.verb = text "method" request; status = 0; path = path_of (text "url" request); ms = 0 }) :: t.network))
+          Option.iter
+            (fun ({ entry } : Devtools.logged) -> logged t { level = (match said entry.level with "verbose" -> "debug" | level -> level); text = said entry.text })
+            (read Devtools.logged_of_json)
+      | "Network.requestWillBeSent" ->
+          Option.iter
+            (fun (sent : Devtools.sent) ->
+              let request = Option.value ~default:{ Devtools.method_ = None; url = None } sent.request in
+              match String.starts_with ~prefix:"data:" (said request.url) with
+              | true -> ()
+              | false ->
+                  t.network <-
+                    List.filteri (fun at _ -> at < 200)
+                      ((said sent.request_id, Option.value ~default:0. sent.timestamp, { Protocol.verb = said request.method_; status = 0; path = path_of (said request.url); ms = 0 })
+                      :: t.network))
+            (read Devtools.sent_of_json)
       | "Network.responseReceived" ->
-          let status = int_of_float (number "status" (member "response" params)) in
-          requested t (text "requestId" params) (fun _ (request : Protocol.browser_request) -> { request with status })
+          Option.iter
+            (fun (received : Devtools.received) ->
+              let status = int_of_float (Option.value ~default:0. (Option.bind received.response (fun (response : Devtools.status) -> response.status))) in
+              requested t (said received.request_id) (fun _ (request : Protocol.browser_request) -> { request with status }))
+            (read Devtools.received_of_json)
       | "Network.loadingFinished" | "Network.loadingFailed" ->
-          let ended = number "timestamp" params in
-          requested t (text "requestId" params) (fun start (request : Protocol.browser_request) -> { request with ms = int_of_float ((ended -. start) *. 1000.) })
+          Option.iter
+            (fun (loaded : Devtools.loaded) ->
+              let ended = Option.value ~default:0. loaded.timestamp in
+              requested t (said loaded.request_id) (fun start (request : Protocol.browser_request) -> { request with ms = int_of_float ((ended -. start) *. 1000.) }))
+            (read Devtools.loaded_of_json)
       | _ -> () in
     made t.profile;
     match Cdp.start ~profile:t.profile ~heard:(fun ~session name params -> heard t ~session name params) with
@@ -215,22 +282,22 @@ let rec running t =
     | Ok cdp ->
         t.cdp <- Some cdp;
         let open Lwt_result.Syntax in
-        let* created = Lwt.map (Result.map_error Cdp.explained) (Cdp.send cdp Browser_itself "Target.createTarget" (`Assoc [ ("url", `String "about:blank") ])) in
+        let answered of_json asked = Lwt.map (fun answer -> Result.bind (Result.map_error Cdp.explained answer) (fun answer -> Result.map_error (fun (`Derived _) -> "the browser answered something else") (Derived.Foreign.read of_json answer))) asked in
+        let* created = answered Devtools.created_of_json (Cdp.send cdp Browser_itself "Target.createTarget" (Devtools.creating_to_json { url = "about:blank" } :> Yojson.Safe.t)) in
         let* attached =
-          Lwt.map (Result.map_error Cdp.explained)
-            (Cdp.send cdp Browser_itself "Target.attachToTarget" (`Assoc [ ("targetId", member "targetId" created); ("flatten", `Bool true) ]))
+          answered Devtools.attached_of_json (Cdp.send cdp Browser_itself "Target.attachToTarget" (Devtools.attaching_to_json { target_id = created.target_id; flatten = true } :> Yojson.Safe.t))
         in
-        let run = { cdp; tab = text "sessionId" attached } in
+        let run = { cdp; tab = attached.session_id } in
         let* () =
           Lwt_list.fold_left_s
             (fun sent (name, params) -> match sent with Error _ -> Lwt.return sent | Ok () -> Lwt.map (Result.map ignore) (send run name params))
             (Ok ())
             [
-              ("Page.enable", `Assoc []);
-              ("Runtime.enable", `Assoc []);
-              ("Network.enable", `Assoc []);
-              ("Log.enable", `Assoc []);
-              ("Accessibility.enable", `Assoc []);
+              ("Page.enable", Derived.no_fields);
+              ("Runtime.enable", Derived.no_fields);
+              ("Network.enable", Derived.no_fields);
+              ("Log.enable", Derived.no_fields);
+              ("Accessibility.enable", Derived.no_fields);
               ("Emulation.setDeviceMetricsOverride", metrics t.viewport);
             ]
         in
@@ -253,34 +320,35 @@ let evaluate run expression =
   Lwt.map
     (fun answer ->
       Result.bind answer (fun evaluated ->
-                  match member "exceptionDetails" evaluated with
-          | `Null -> Ok (member "value" (member "result" evaluated))
-          | thrown -> Error (match text "description" (member "exception" thrown) with "" -> text "text" thrown | described -> described)))
-    (send run "Runtime.evaluate" (`Assoc [ ("expression", `String expression); ("awaitPromise", `Bool true); ("returnByValue", `Bool true) ]))
+          match Derived.Foreign.read Devtools.evaluated_of_json evaluated with
+          | Ok { exception_details = Some thrown; _ } ->
+              Error
+                (match Option.bind thrown.exception_ (fun (described : Devtools.described) -> described.description) with
+                | None | Some "" -> Option.value ~default:"" thrown.text
+                | Some described -> described)
+          | Ok { result; exception_details = None } -> Ok (Option.value ~default:(Derived.Foreign.Foreign `Null) (Option.bind result (fun (result : Devtools.remote) -> result.value)))
+          | Error (`Derived _) -> Ok (Derived.Foreign.Foreign `Null)))
+    (send run "Runtime.evaluate" (Devtools.evaluating_to_json { expression; await_promise = Some true; return_by_value = true } :> Yojson.Safe.t))
 
 let probe run call = evaluate run ("(" ^ Probe.script ^ ")." ^ call)
 
-let box_of json : Protocol.browser_box = { x = number "x" json; y = number "y" json; width = number "width" json; height = number "height" json }
+let box_of (box : box) : Protocol.browser_box = { x = box.x; y = box.y; width = box.width; height = box.height }
 
-let found_of json =
-  match json with
-  | `Assoc _ ->
-      Some
-        {
-          node = int_of_float (number "node" json);
-          path = (match member "path" json with `List steps -> List.filter_map (function `Int step -> Some step | _ -> None) steps | _ -> []);
-          box = box_of (member "box" json);
-          tag = text "tag" json;
-          name = text "name" json;
-          html = text "html" json;
-          styles = text "styles" json;
-          source = (match member "source" json with `String source -> Some source | _ -> None);
-          crumbs =
-            (match member "crumbs" json with
-            | `List crumbs -> List.map (fun crumb -> { Protocol.node = int_of_float (number "node" crumb); label = text "label" crumb }) crumbs
-            | _ -> []);
-        }
-  | _ -> None
+let found_of found =
+  Option.map
+    (fun (found : spot) ->
+      {
+        node = int_of_float found.node;
+        path = found.path;
+        box = box_of found.box;
+        tag = found.tag;
+        name = found.name;
+        html = found.html;
+        styles = found.styles;
+        source = found.source;
+        crumbs = List.map (fun (crumb : crumb) -> { Protocol.node = int_of_float crumb.node; label = crumb.label }) found.crumbs;
+      })
+    (Result.to_option (Derived.Foreign.read spot_of_json found))
 
 let ( let*! ) answer next = Lwt.bind answer (function Ok value -> next value | Error report -> Lwt.return_error report)
 let problem tool answer = Lwt.map (Result.map_error (failed tool)) answer
@@ -298,7 +366,7 @@ let takes t ~(by : Protocol.steerer) said = function
 let filmed t run =
   Lwt.map (Result.map ignore)
     (send run "Page.startScreencast"
-       (`Assoc [ ("format", `String "jpeg"); ("quality", `Int 70); ("maxWidth", `Int t.viewport.width); ("maxHeight", `Int t.viewport.height); ("everyNthFrame", `Int 1) ]))
+       (Devtools.screencast_to_json { format = "jpeg"; quality = 70; max_width = t.viewport.width; max_height = t.viewport.height; every_nth_frame = 1 } :> Yojson.Safe.t))
 
 let fit t ~width ~height =
   let viewport = Viewport.of_window ~width ~height in
@@ -316,7 +384,7 @@ let fit t ~width ~height =
         match t.cast with
         | Still -> Lwt.return_ok ()
         | Casting ->
-            let*! _ = send run "Page.stopScreencast" (`Assoc []) in
+            let*! _ = send run "Page.stopScreencast" Derived.no_fields in
             filmed t run))
 
 let look t ~(by : Protocol.steerer) ~after =
@@ -326,14 +394,13 @@ let look t ~(by : Protocol.steerer) ~after =
     | pins ->
         Lwt.map
           (function
-            | Ok (`List boxes) when List.length boxes = List.length pins ->
+            | Ok (Derived.Foreign.Foreign (`List boxes)) when List.length boxes = List.length pins ->
                 List.filter_map Fun.id
                   (List.map2
                      (fun (pin : Protocol.page_pin) box ->
-                       match (pin.selector, box) with
-                       | "", _ -> Some { Protocol.pin = pin.pin; box = pin.box }
-                       | _, `Assoc _ -> Some { Protocol.pin = pin.pin; box = box_of box }
-                       | _, _ -> None)
+                       match pin.selector with
+                       | "" -> Some { Protocol.pin = pin.pin; box = pin.box }
+                       | _ -> Option.map (fun box -> { Protocol.pin = pin.pin; box = box_of box }) (Result.to_option (Derived.Foreign.read box_of_json (Foreign box))))
                      pins boxes)
             | Ok _ | Error _ -> t.marks)
           (probe run ("boxes(" ^ Yojson.Safe.to_string (`List (List.map (fun (pin : Protocol.page_pin) -> `String pin.selector) pins)) ^ ")"))
@@ -355,7 +422,7 @@ let look t ~(by : Protocol.steerer) ~after =
           | false -> watched ()
           | true ->
               t.cast <- Still;
-              Lwt.map ignore (send run "Page.stopScreencast" (`Assoc []))
+              Lwt.map ignore (send run "Page.stopScreencast" Derived.no_fields)
         in
         Lwt.async watched;
         filmed t run in
@@ -391,8 +458,8 @@ let address url =
 
 let navigated t run url =
   let loaded = Lwt_condition.wait t.loaded in
-  let*! answer = send run "Page.navigate" (`Assoc [ ("url", `String (address url)) ]) in
-  match text "errorText" answer with
+  let*! answer = send run "Page.navigate" (Devtools.navigating_to_json { url = address url } :> Yojson.Safe.t) in
+  match Option.bind (Result.to_option (Derived.Foreign.read Devtools.gone_of_json answer)) (fun (gone : Devtools.gone) -> gone.error_text) |> Option.value ~default:"" with
   | "" ->
       let* () = Lwt.pick [ loaded; Lwt_unix.sleep 15. ] in
       Lwt.return_ok ()
@@ -410,33 +477,41 @@ let pressed_key run key =
   match List.assoc_opt key keys with
   | None -> Lwt.return_ok ()
   | Some (code, typed) ->
-      let event kind extra = send run "Input.dispatchKeyEvent" (`Assoc ([ ("type", `String kind); ("key", `String key); ("code", `String key); ("windowsVirtualKeyCode", `Int code) ] @ extra)) in
-      let*! _ = match typed with "" -> event "rawKeyDown" [] | typed -> event "keyDown" [ ("text", `String typed) ] in
-      Lwt.map (Result.map ignore) (event "keyUp" [])
+      let event type_ text =
+        send run "Input.dispatchKeyEvent"
+          (Devtools.key_to_json { type_; key = Some key; code = Some key; windows_virtual_key_code = Some code; text; commands = None } :> Yojson.Safe.t)
+      in
+      let*! _ = match typed with "" -> event "rawKeyDown" None | typed -> event "keyDown" (Some typed) in
+      Lwt.map (Result.map ignore) (event "keyUp" None)
 
 let clicked run (x, y) =
-  let mouse kind extra = send run "Input.dispatchMouseEvent" (`Assoc ([ ("type", `String kind); ("x", `Float x); ("y", `Float y) ] @ extra)) in
-  let*! _ = mouse "mouseMoved" [] in
-  let*! _ = mouse "mousePressed" [ ("button", `String "left"); ("clickCount", `Int 1) ] in
-  Lwt.map (Result.map ignore) (mouse "mouseReleased" [ ("button", `String "left"); ("clickCount", `Int 1) ])
+  let mouse type_ button click_count =
+    send run "Input.dispatchMouseEvent" (Devtools.mouse_to_json { type_; x; y; button; click_count; delta_x = None; delta_y = None } :> Yojson.Safe.t)
+  in
+  let*! _ = mouse "mouseMoved" None None in
+  let*! _ = mouse "mousePressed" (Some "left") (Some 1) in
+  Lwt.map (Result.map ignore) (mouse "mouseReleased" (Some "left") (Some 1))
 
 let input t ~by (input : Protocol.browser_input) =
   let heard run (input : Protocol.browser_input) =
-    let mouse kind x y extra = Lwt.map (Result.map ignore) (send run "Input.dispatchMouseEvent" (`Assoc ([ ("type", `String kind); ("x", `Float x); ("y", `Float y) ] @ extra))) in
+    let mouse (event : Devtools.mouse) = Lwt.map (Result.map ignore) (send run "Input.dispatchMouseEvent" (Devtools.mouse_to_json event :> Yojson.Safe.t)) in
+    let at type_ x y = { Devtools.type_; x; y; button = None; click_count = None; delta_x = None; delta_y = None } in
     match input with
     | Input_down { x; y } ->
         t.pressed <- Down;
-        mouse "mousePressed" x y [ ("button", `String "left"); ("clickCount", `Int 1) ]
+        mouse { (at "mousePressed" x y) with button = Some "left"; click_count = Some 1 }
     | Input_up { x; y } ->
         t.pressed <- Up;
-        mouse "mouseReleased" x y [ ("button", `String "left"); ("clickCount", `Int 1) ]
-    | Input_move { x; y } -> mouse "mouseMoved" x y [ ("button", `String (match t.pressed with Down -> "left" | Up -> "none")) ]
-    | Input_wheel { x; y; dx; dy } -> mouse "mouseWheel" x y [ ("deltaX", `Float dx); ("deltaY", `Float dy) ]
-    | Input_text { text } -> Lwt.map (Result.map ignore) (send run "Input.insertText" (`Assoc [ ("text", `String text) ]))
+        mouse { (at "mouseReleased" x y) with button = Some "left"; click_count = Some 1 }
+    | Input_move { x; y } -> mouse { (at "mouseMoved" x y) with button = Some (match t.pressed with Down -> "left" | Up -> "none") }
+    | Input_wheel { x; y; dx; dy } -> mouse { (at "mouseWheel" x y) with delta_x = Some dx; delta_y = Some dy }
+    | Input_text { text } -> Lwt.map (Result.map ignore) (send run "Input.insertText" (Devtools.inserting_to_json { text } :> Yojson.Safe.t))
     | Input_key { key } -> pressed_key run key
     | Input_edit { edit } ->
         let command = match edit with Edit_select_all -> "selectAll" | Edit_undo -> "undo" | Edit_redo -> "redo" in
-        Lwt.map (Result.map ignore) (send run "Input.dispatchKeyEvent" (`Assoc [ ("type", `String "rawKeyDown"); ("commands", `List [ `String command ]) ]))
+        Lwt.map (Result.map ignore)
+          (send run "Input.dispatchKeyEvent"
+             (Devtools.key_to_json { type_ = "rawKeyDown"; key = None; code = None; windows_virtual_key_code = None; text = None; commands = Some [ command ] } :> Yojson.Safe.t))
   in
   let shown_at_rest run =
     let rested = Unix.gettimeofday () in
@@ -447,12 +522,12 @@ let input t ~by (input : Protocol.browser_input) =
         let viewport = t.viewport in
         Lwt.map
           (function
-            | Ok shot when t.viewport = viewport ->
+            | Ok (Some ({ data } : Devtools.shot)) when t.viewport = viewport ->
                 t.seq <- t.seq + 1;
-                t.jpeg <- text "data" shot;
+                t.jpeg <- data;
                 Lwt_condition.broadcast t.changed ()
             | Ok _ | Error _ -> ())
-          (send run "Page.captureScreenshot" (`Assoc [ ("format", `String "jpeg"); ("quality", `Int 70) ]))
+          (Lwt.map (read Devtools.shot_of_json) (send run "Page.captureScreenshot" (Devtools.shooting_to_json { format = "jpeg"; quality = Some 70; clip = None } :> Yojson.Safe.t)))
     | (Told | Telling), (Still | Casting), _ -> Lwt.return_unit
   in
   let rec telling run =
@@ -505,7 +580,7 @@ let copied t ~by (take : Protocol.browser_take) =
     problem "copy"
       (let*! run = running t in
        let* () = match t.telling with Told -> Lwt.return_unit | Telling -> Lwt.pick [ Lwt_condition.wait t.told; Lwt_unix.sleep 3. ] in
-       Lwt.map (Result.map (function `String text -> text | _ -> "")) (evaluate run selected))
+       Lwt.map (Result.map (function Derived.Foreign.Foreign (`String text) -> text | Foreign _ -> "")) (evaluate run selected))
   in
   match (take, read) with
   | _, Error problem -> Lwt.return_error problem
@@ -516,20 +591,20 @@ let went t ~by (go : Protocol.browser_go) =
   problem "go"
     (let*! run = running t in
      let stepped by_ said =
-       let*! history = send run "Page.getNavigationHistory" (`Assoc []) in
-       let at = int_of_float (number "currentIndex" history) + by_ in
-       match List.nth_opt (match member "entries" history with `List entries -> entries | _ -> []) at with
+       let*! history = Lwt.map (read Devtools.history_of_json) (send run "Page.getNavigationHistory" Derived.no_fields) in
+       let history = Option.value ~default:{ Devtools.current_index = 0; entries = None } history in
+       match List.nth_opt (Option.value ~default:[] history.entries) (history.current_index + by_) with
        | None -> Lwt.return_ok ()
        | Some entry ->
            takes t ~by said `When_taken;
-           Lwt.map (Result.map ignore) (send run "Page.navigateToHistoryEntry" (`Assoc [ ("entryId", member "id" entry) ]))
+           Lwt.map (Result.map ignore) (send run "Page.navigateToHistoryEntry" (Devtools.entering_to_json { entry_id = entry.id } :> Yojson.Safe.t))
      in
      match go with
      | Go_back -> stepped (-1) "went back"
      | Go_forward -> stepped 1 "went forward"
      | Go_reload ->
          takes t ~by "reloaded the page" `When_taken;
-         Lwt.map (Result.map ignore) (send run "Page.reload" (`Assoc [])))
+         Lwt.map (Result.map ignore) (send run "Page.reload" Derived.no_fields))
 
 let hand_back t ~(by : Protocol.steerer) =
   match t.driver with
@@ -543,12 +618,9 @@ let banded run (band : Protocol.browser_box) =
   in
   Lwt.return_ok
     (Region.taken ~band
-       (List.filter_map
-          (fun json ->
-            match member "path" json with
-            | `List steps -> Some { Region.path = List.filter_map (function `Int step -> Some step | _ -> None) steps; box = box_of (member "box" json) }
-            | _ -> None)
-          (match elements with `List elements -> elements | _ -> [])))
+       (List.map
+          (fun (element : element) -> { Region.path = element.path; box = box_of element.box })
+          (Result.value ~default:[] (Derived.Foreign.read (list_of_json element_of_json) elements))))
 
 let region_tag count (box : Protocol.browser_box) = Printf.sprintf "Region · %d element%s · %.0f × %.0f" count (match count with 1 -> "" | _ -> "s") box.width box.height
 
@@ -564,7 +636,7 @@ let hover t ~(by : Protocol.steerer) ~x ~y (aim : Protocol.browser_aim) =
     | Aim_picking ->
         let*! run = running t in
         let*! hit = probe run (Printf.sprintf "hit(%f,%f)" x y) in
-        pointed (match hit with `Assoc _ -> Some { Protocol.box = box_of (member "box" hit); tag = text "tag" hit } | _ -> None)
+        pointed (Option.map (fun (hit : hit) -> { Protocol.box = box_of hit.box; tag = hit.tag }) (Result.to_option (Derived.Foreign.read hit_of_json hit)))
     | Aim_banding { box } ->
         let*! run = running t in
         let*! taken = banded run box in
@@ -573,29 +645,25 @@ let hover t ~(by : Protocol.steerer) ~x ~y (aim : Protocol.browser_aim) =
 let pick t ~(by : Protocol.steerer) (at : Protocol.browser_at) =
   let crop run (box : Protocol.browser_box) =
     let*! scroll = evaluate run "({x: scrollX, y: scrollY})" in
+    let scroll = Result.value ~default:{ x = 0.; y = 0. } (Derived.Foreign.read scrolled_of_json scroll) in
     let left = Float.max 0. (box.x -. 8.) and top = Float.max 0. (box.y -. 8.) in
     let right = Float.min (float_of_int t.viewport.width) (box.x +. box.width +. 8.) and bottom = Float.min (float_of_int t.viewport.height) (box.y +. box.height +. 8.) in
     let*! shot =
-      send run "Page.captureScreenshot"
-        (`Assoc
-          [
-            ("format", `String "png");
-            ( "clip",
-              `Assoc
-                [
-                  ("x", `Float (left +. number "x" scroll));
-                  ("y", `Float (top +. number "y" scroll));
-                  ("width", `Float (Float.max 1. (right -. left)));
-                  ("height", `Float (Float.max 1. (bottom -. top)));
-                  ("scale", `Float 1.);
-                ] );
-          ])
+      Lwt.map (read Devtools.shot_of_json)
+        (send run "Page.captureScreenshot"
+           (Devtools.shooting_to_json
+              {
+                format = "png";
+                quality = None;
+                clip = Some { x = left +. scroll.x; y = top +. scroll.y; width = Float.max 1. (right -. left); height = Float.max 1. (bottom -. top); scale = 1. };
+              }
+             :> Yojson.Safe.t))
     in
-    Lwt.return_ok (text "data" shot) in
+    Lwt.return_ok (Option.fold ~none:"" ~some:(fun ({ data } : Devtools.shot) -> data) shot) in
   problem "pick"
     (let*! run = running t in
      let*! tree = probe run "skeleton()" in
-     let selector path = Option.value ~default:"" (Option.bind (Selector.of_json tree) (fun root -> Selector.make root path)) in
+     let selector path = Option.value ~default:"" (Option.bind (Selector.of_json (Derived.Foreign.given tree)) (fun root -> Selector.make root path)) in
      let one call =
        let*! found = probe run call in
        Lwt.return (Option.to_result ~none:"nothing is there to pick" (found_of found))
@@ -639,11 +707,13 @@ let pick t ~(by : Protocol.steerer) (at : Protocol.browser_at) =
 let logs t =
   problem "logs"
     (let*! run = running t in
-     let*! cookies = Lwt.map (Result.map_error Cdp.explained) (Cdp.send run.cdp Browser_itself "Storage.getCookies" (`Assoc [])) in
+     let*! cookies = Lwt.map (fun answer -> Result.map_error Cdp.explained (read Devtools.cookies_of_json answer)) (Cdp.send run.cdp Browser_itself "Storage.getCookies" Derived.no_fields) in
      let domains =
        List.map
-         (fun cookie -> let domain = text "domain" cookie in if String.starts_with ~prefix:"." domain then String.sub domain 1 (String.length domain - 1) else domain)
-         (match member "cookies" cookies with `List cookies -> cookies | _ -> [])
+         (fun (cookie : Devtools.cookie) ->
+           let domain = Option.value ~default:"" cookie.domain in
+           if String.starts_with ~prefix:"." domain then String.sub domain 1 (String.length domain - 1) else domain)
+         (Option.value ~default:[] (Option.bind cookies (fun (cookies : Devtools.cookies) -> cookies.cookies)))
      in
      Lwt.return_ok
        (Protocol.Browser_logged
@@ -658,7 +728,7 @@ let forget t origin =
     (let*! run = running t in
      let cleared origin =
        Lwt_list.iter_s
-         (fun scheme -> Lwt.map ignore (Cdp.send run.cdp Browser_itself "Storage.clearDataForOrigin" (`Assoc [ ("origin", `String (scheme ^ origin)); ("storageTypes", `String "all") ])))
+         (fun scheme -> Lwt.map ignore (Cdp.send run.cdp Browser_itself "Storage.clearDataForOrigin" (Devtools.clearing_to_json { origin = scheme ^ origin; storage_types = "all" } :> Yojson.Safe.t)))
          [ "http://"; "https://" ]
      in
      match origin with
@@ -668,7 +738,7 @@ let forget t origin =
      | None ->
          let*! sites = logs t |> Lwt.map (Result.map_error (fun _ -> "the browser's sites could not be read")) in
          let* () = match sites with Protocol.Browser_logged { sites; _ } -> Lwt_list.iter_s (fun (site : Protocol.browser_site) -> cleared site.origin) sites | _ -> Lwt.return_unit in
-         let*! _ = Lwt.map (Result.map_error Cdp.explained) (Cdp.send run.cdp Browser_itself "Storage.clearCookies" (`Assoc [])) in
+         let*! _ = Lwt.map (Result.map_error Cdp.explained) (Cdp.send run.cdp Browser_itself "Storage.clearCookies" Derived.no_fields) in
          Lwt.return_ok ())
 
 let pin t ~(by : Protocol.steerer) ~words ~parts ~session ~keep =
@@ -680,17 +750,19 @@ let pin t ~(by : Protocol.steerer) ~words ~parts ~session ~keep =
          Result.map_error (failed "pin")
            (Option.fold ~none:(Ok None) ~some:(fun _ -> Result.map Option.some (keep crop_upload)) (List.find_opt (( = ) Protocol.Part_crop) parts))
          |> Result.map (fun (kept : Protocol.chat_attachment option) ->
-                let fields =
-                  [ ("pin", `Int number); ("by", `String by.name); ("page", `String pick.url); ("element", `String pick.tag) ]
-                  @ List.concat_map
-                      (function
-                        | Protocol.Part_selector -> [ ("selector", `String pick.selector) ]
-                        | Part_html -> [ ("html", `String pick.html) ]
-                        | Part_styles -> [ ("styles", `String pick.styles) ]
-                        | Part_source -> Option.fold ~none:[] ~some:(fun source -> [ ("source", `String source) ]) pick.source
-                        | Part_crop -> [])
-                      parts
-                  @ match words with "" -> [] | words -> [ ("words", `String words) ]
+                let given part value = match List.mem part parts with true -> value | false -> None in
+                let file =
+                  {
+                    pin = number;
+                    by = by.name;
+                    page = pick.url;
+                    element = pick.tag;
+                    selector = given Protocol.Part_selector (Some pick.selector);
+                    html = given Part_html (Some pick.html);
+                    styles = given Part_styles (Some pick.styles);
+                    source = given Part_source pick.source;
+                    words = (match words with "" -> None | words -> Some words);
+                  }
                 in
                 let pin =
                   {
@@ -712,7 +784,7 @@ let pin t ~(by : Protocol.steerer) ~words ~parts ~session ~keep =
                 t.pins <- t.pins @ [ (pin, None) ];
                 Lwt_condition.broadcast t.changed ();
                 ( pin,
-                  { Protocol.name = Printf.sprintf "pin-%d.json" number; media = "application/vnd.teaide.pin+json"; data = Base64.encode_string (Yojson.Safe.to_string (`Assoc fields)) }
+                  { Protocol.name = Printf.sprintf "pin-%d.json" number; media = "application/vnd.teaide.pin+json"; data = Base64.encode_string (Yojson.Basic.to_string (pinned_to_json file)) }
                   :: Option.fold ~none:[] ~some:(fun _ -> [ crop_upload ]) kept )))
 
 let resolve t ~(by : Protocol.pin_resolver) number =
@@ -759,27 +831,32 @@ let agent_open t ~agent url =
 
 let agent_read t ~agent =
   let*! run = acting t ~agent in
-  let*! tree = send run "Accessibility.getFullAXTree" (`Assoc []) in
-  let nodes = match member "nodes" tree with `List nodes -> nodes | _ -> [] in
+  let*! tree = Lwt.map (read Devtools.tree_of_json) (send run "Accessibility.getFullAXTree" Derived.no_fields) in
+  let nodes = Option.value ~default:[] (Option.bind tree (fun (tree : Devtools.tree) -> tree.nodes)) in
   let by_id = Hashtbl.create (List.length nodes) in
-  List.iter (fun node -> Hashtbl.replace by_id (text "nodeId" node) node) nodes;
-  let value key node = match member "value" (member key node) with `String said -> said | `Null -> "" | other -> Yojson.Safe.to_string other in
+  List.iter (fun (node : Devtools.ax) -> Hashtbl.replace by_id (Option.value ~default:"" node.node_id) node) nodes;
+  let value valued =
+    match Option.bind valued (fun (valued : Devtools.valued) -> valued.value) with
+    | Some (Foreign (`String said)) -> said
+    | None -> ""
+    | Some (Foreign other) -> Yojson.Basic.to_string other
+  in
   let quiet = [ "generic"; "none"; "paragraph"; "group" ] in
   let rec lines depth above node =
-    let role = value "role" node and name = String.trim (value "name" node) in
+    let role = value node.Devtools.role and name = String.trim (value node.name) in
     let children depth above =
       List.concat_map
-        (fun id -> Option.fold ~none:[] ~some:(lines depth above) (Hashtbl.find_opt by_id (match id with `String id -> id | _ -> "")))
-        (match member "childIds" node with `List ids -> ids | _ -> [])
+        (fun id -> Option.fold ~none:[] ~some:(lines depth above) (Hashtbl.find_opt by_id id))
+        (Option.value ~default:[] node.child_ids)
     in
-    match ((match member "ignored" node with `Bool true -> `Hidden | _ -> `Kept), role, name) with
+    match ((match node.ignored with Some true -> `Hidden | Some false | None -> `Kept), role, name) with
     | _, ("InlineTextBox" | "LineBreak"), _ -> []
     | `Kept, "StaticText", "" -> []
     | `Kept, "StaticText", said when said = above -> []
     | `Kept, "StaticText", said -> [ (depth, Printf.sprintf "- text %S" said, None) ]
     | `Kept, role, "" when List.mem role quiet -> children depth above
     | `Kept, role, name ->
-        let reference = match member "backendDOMNodeId" node with `Int id -> Some (id, name) | _ -> None in
+        let reference = Option.map (fun id -> (id, name)) node.backend_dom_node_id in
         (depth, Printf.sprintf "- %s%s%s" role (match name with "" -> "" | name -> Printf.sprintf " %S" name) (Option.fold ~none:"" ~some:(fun (id, _) -> Printf.sprintf " [ref=e%d]" id) reference), reference)
         :: children (depth + 1) name
     | `Hidden, _, _ -> children depth above
@@ -796,10 +873,10 @@ let agent_read t ~agent =
 
 let aimed t run = function
   | Ref id ->
-      let node = `Assoc [ ("backendNodeId", `Int id) ] in
+      let node = (Devtools.node_to_json { backend_node_id = id } :> Yojson.Safe.t) in
       let*! _ = send run "DOM.scrollIntoViewIfNeeded" node in
-      let*! model = send run "DOM.getBoxModel" node in
-      let quad = match member "content" (member "model" model) with `List corners -> List.map (function `Int n -> float_of_int n | `Float n -> n | _ -> 0.) corners | _ -> [] in
+      let*! model = Lwt.map (read Devtools.boxed_of_json) (send run "DOM.getBoxModel" node) in
+      let quad = Option.value ~default:[] (Option.bind (Option.bind model (fun (boxed : Devtools.boxed) -> boxed.model)) (fun (quad : Devtools.quad) -> quad.content)) in
       let xs = List.filteri (fun at _ -> at mod 2 = 0) quad and ys = List.filteri (fun at _ -> at mod 2 = 1) quad in
       let mean values = List.fold_left ( +. ) 0. values /. float_of_int (max 1 (List.length values)) in
       Lwt.return_ok ((mean xs, mean ys), Option.value ~default:(Printf.sprintf "e%d" id) (List.assoc_opt id t.refs))
@@ -820,7 +897,7 @@ let agent_type t ~agent aim ~text:typed ~submit =
   let*! run = acting t ~agent in
   let*! point, name = aimed t run aim in
   let*! () = clicked run point in
-  let*! _ = send run "Input.insertText" (`Assoc [ ("text", `String typed) ]) in
+  let*! _ = send run "Input.insertText" (Devtools.inserting_to_json { text = typed } :> Yojson.Safe.t) in
   let*! () = match submit with `Submit -> pressed_key run "Enter" | `Stay -> Lwt.return_ok () in
   let* () = Lwt_unix.sleep 0.3 in
   let quoted = match String.length typed > 40 with true -> String.sub typed 0 39 ^ "…" | false -> typed in
@@ -828,8 +905,8 @@ let agent_type t ~agent aim ~text:typed ~submit =
 
 let agent_screenshot t ~agent =
   let*! run = acting t ~agent in
-  let*! shot = send run "Page.captureScreenshot" (`Assoc [ ("format", `String "jpeg"); ("quality", `Int 70) ]) in
-  Lwt.return_ok ({ step = "Looked at the page"; url = t.url; output = t.title }, text "data" shot)
+  let*! shot = Lwt.map (read Devtools.shot_of_json) (send run "Page.captureScreenshot" (Devtools.shooting_to_json { format = "jpeg"; quality = Some 70; clip = None } :> Yojson.Safe.t)) in
+  Lwt.return_ok ({ step = "Looked at the page"; url = t.url; output = t.title }, Option.fold ~none:"" ~some:(fun ({ data } : Devtools.shot) -> data) shot)
 
 let agent_console t =
   let count level = List.length (List.filter (fun (line : Protocol.browser_line) -> line.level = level) t.console) in

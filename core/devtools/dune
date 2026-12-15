@@ -1,0 +1,5 @@
+(library
+ (name devtools)
+ (public_name teaide.devtools)
+ (libraries derived jsonkit yojson)
+ (preprocess (pps jsonkit.ppx)))

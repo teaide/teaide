@@ -1,7 +1,7 @@
 (library
  (name browse)
  (public_name teaide.browse)
- (libraries protocol integration derived jsonkit yojson lwt lwt.unix unix base64 digestif.c)
+ (libraries protocol integration derived devtools jsonkit yojson lwt lwt.unix unix base64 digestif.c)
  (preprocess (pps jsonkit.ppx)))
 
 (rule

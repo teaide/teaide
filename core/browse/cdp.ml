@@ -5,7 +5,7 @@ type error = No_browser | Exited of string | Said of string
 
 type t = {
   process : Lwt_process.process;
-  pending : (int, (Yojson.Safe.t, error) result Lwt.u) Hashtbl.t;
+  pending : (int, (Derived.Foreign.t, error) result Lwt.u) Hashtbl.t;
   mutable next : int;
   mutable state : [ `Running | `Stopped ];
 }
@@ -62,22 +62,24 @@ let start ~profile ~heard =
       let t = { process; pending = Hashtbl.create 16; next = 1; state = `Running } in
       let buffer = Buffer.create 65536 in
       let told message =
-        match Yojson.Safe.from_string message with
-        | exception Yojson.Json_error _ -> ()
-        | json -> (
-            let open Yojson.Safe.Util in
-            match (to_int_option (member "id" json), to_string_option (member "method" json)) with
-            | Some id, _ ->
-                Option.iter
-                  (fun answered ->
-                    Hashtbl.remove t.pending id;
-                    Lwt.wakeup_later answered
-                      (match member "error" json with
-                      | `Null -> Ok (member "result" json)
-                      | error -> Error (Said (Option.value ~default:(Yojson.Safe.to_string error) (to_string_option (member "message" error))))))
-                  (Hashtbl.find_opt t.pending id)
-            | None, Some name -> (try heard ~session:(to_string_option (member "sessionId" json)) name (member "params" json) with _ -> ())
-            | None, None -> ())
+        match Derived.parsed Devtools.message_of_json message with
+        | Error (`Derived _) -> ()
+        | Ok { id = Some id; error; result; _ } ->
+            Option.iter
+              (fun answered ->
+                Hashtbl.remove t.pending id;
+                Lwt.wakeup_later answered
+                  (Option.fold ~none:(Ok (Option.value ~default:(Derived.Foreign.Foreign `Null) result))
+                     ~some:(fun (Derived.Foreign.Foreign said as error) ->
+                       Error
+                         (Said
+                            (Option.value ~default:(Yojson.Basic.to_string said)
+                               (Option.bind (Result.to_option (Derived.Foreign.read Devtools.said_of_json error)) (fun ({ message } : Devtools.said) -> message)))))
+                     error))
+              (Hashtbl.find_opt t.pending id)
+        | Ok { id = None; method_ = Some name; session_id; params; _ } -> (
+            try heard ~session:session_id name (Option.value ~default:(Derived.Foreign.Foreign `Null) params) with _ -> ())
+        | Ok { id = None; method_ = None; _ } -> ()
       in
       let rec taken chunk from =
         match String.index_from_opt chunk from '\000' with
@@ -114,12 +116,11 @@ let send t recipient name params =
       let answer, answered = Lwt.wait () in
       Hashtbl.replace t.pending id answered;
       let message =
-        `Assoc
-          ([ ("id", `Int id); ("method", `String name); ("params", params) ] @ match recipient with Browser_itself -> [] | Tab session -> [ ("sessionId", `String session) ])
+        Devtools.asking_to_json { id; method_ = name; params = Derived.Foreign.taken params; session_id = (match recipient with Browser_itself -> None | Tab session -> Some session) }
       in
       Lwt.catch
         (fun () ->
-          let* () = Lwt_io.write t.process#stdin (Yojson.Safe.to_string message ^ "\000") in
+          let* () = Lwt_io.write t.process#stdin (Yojson.Basic.to_string message ^ "\000") in
           let* () = Lwt_io.flush t.process#stdin in
           Lwt.pick [ answer; Lwt.map (fun () -> Error (Said (name ^ " got no answer in 30 s"))) (Lwt_unix.sleep 30.) ])
         (fun _ ->

@@ -13,9 +13,9 @@ type error =
   | Said of string  (** A DevTools error, as Chrome wrote it. *)
 
 (** Starts Chrome with its profile in [profile]; [heard] gets every event, with the tab's session when it is a tab's. *)
-val start : profile:string -> heard:(session:string option -> string -> Yojson.Safe.t -> unit) -> (t, error) result
+val start : profile:string -> heard:(session:string option -> string -> Derived.Foreign.t -> unit) -> (t, error) result
 
-val send : t -> recipient -> string -> Yojson.Safe.t -> (Yojson.Safe.t, error) result Lwt.t
+val send : t -> recipient -> string -> Yojson.Safe.t -> (Derived.Foreign.t, error) result Lwt.t
 val running : t -> [ `Running | `Stopped ]
 val stop : t -> unit Lwt.t
 val explained : error -> string

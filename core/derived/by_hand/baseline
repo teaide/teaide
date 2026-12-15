@@ -24,8 +24,6 @@ core/bringing/guest.ml 0 5
 core/bringing/host.ml 1 0
 core/bringing/link.ml 1 1
 core/brought/wire.ml 0 1
-core/browse/cdp.ml 1 7
-core/browse/page.ml 34 40
 core/browse/selector.ml 0 1
 core/capability/capability.ml 4 6
 core/chat/home.ml 1 1
