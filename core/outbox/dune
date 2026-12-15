@@ -1,5 +1,5 @@
 (library
  (name outbox)
  (public_name teaide.outbox)
- (libraries protocol log assist push integration yojson lwt lwt.unix unix jsonkit)
+ (libraries derived protocol log assist push integration yojson lwt lwt.unix unix jsonkit)
  (preprocess (pps jsonkit.ppx)))

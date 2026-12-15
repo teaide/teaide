@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = Unseen | Seen of { spent : float; last : float }
 
 let lease = 20.
@@ -15,7 +17,14 @@ let countdown t ~from ~seconds ~at =
   | Seen { last; _ } when at -. last < lease -> Counting { until = at +. left }
   | Unseen | Seen _ -> Paused { left }
 
-let countdown_to_json = function
-  | Counting { until } -> `Assoc [ ("state", `String "counting"); ("until", `Int (100 * Float.to_int (Float.round (until *. 10.)))) ]
-  | Paused { left } -> `Assoc [ ("state", `String "paused"); ("left", `Int (Float.to_int (Float.ceil left))) ]
-  | Over -> `Assoc [ ("state", `String "over") ]
+type state = Active [@name "counting"] | Resting [@name "paused"] | Finished [@name "over"] [@@deriving to_json] [@@compact_variants]
+type wire = { state : state; until : int option; [@option] [@drop_default] left : int option; [@option] [@drop_default] } [@@deriving to_json]
+
+let countdown_to_json countdown =
+  let wire =
+    match countdown with
+    | Counting { until } -> { state = Active; until = Some (100 * Float.to_int (Float.round (until *. 10.))); left = None }
+    | Paused { left } -> { state = Resting; until = None; left = Some (Float.to_int (Float.ceil left)) }
+    | Over -> { state = Finished; until = None; left = None }
+  in
+  (wire_to_json wire :> Yojson.Safe.t)

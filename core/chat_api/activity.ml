@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type listen = Chat_active | Turn_started | Turn_finished
 type reading = Blind | Words
 type phase = Started | Finished
@@ -35,25 +37,30 @@ let newest events =
       | _ -> newest)
     None events
 
-let fed reading listening activity =
+type fed_turn = { number : int; chat : string; phase : string; words : string option; [@option] [@drop_default] } [@@deriving to_json]
+
+type feed = {
+  chat : string option option; [@option] [@drop_default]
+  minutes : int option; [@option] [@drop_default]
+  turn : fed_turn option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+let fed reading listening (activity : t) =
   let heard listen = List.mem listen listening in
-  `Assoc
-    ((match heard Chat_active with
-     | true -> [ ("chat", Option.fold ~none:`Null ~some:(fun chat -> `String (key chat)) activity.chat); ("minutes", `Int activity.minutes) ]
-     | false -> [])
-    @ Option.fold ~none:[]
-        ~some:(fun turn ->
-          match (turn.phase, heard Turn_started, heard Turn_finished) with
-          | Started, true, _ | Finished, _, true ->
-              [
-                ( "turn",
-                  `Assoc
-                    ([
-                       ("number", `Int turn.number);
-                       ("chat", `String (key turn.chat));
-                       ("phase", `String (match turn.phase with Started -> "started" | Finished -> "finished"));
-                     ]
-                    @ match reading with Words -> [ ("words", `String turn.words) ] | Blind -> []) );
-              ]
-          | Started, false, _ | Finished, _, false -> [])
-        activity.turn)
+  let chat, minutes =
+    if heard Chat_active then (Some (Option.map key activity.chat), Some activity.minutes) else (None, None)
+  in
+  let turn =
+    Option.bind activity.turn (fun (turn : turn) ->
+        match (turn.phase, heard Turn_started, heard Turn_finished) with
+        | Started, true, _ | Finished, _, true ->
+            Some
+              {
+                number = turn.number; chat = key turn.chat;
+                phase = (match turn.phase with Started -> "started" | Finished -> "finished");
+                words = (match reading with Words -> Some turn.words | Blind -> None);
+              }
+        | Started, false, _ | Finished, _, false -> None)
+  in
+  (feed_to_json { chat; minutes; turn } :> Yojson.Safe.t)

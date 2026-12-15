@@ -2019,6 +2019,5 @@ let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
     ("aws", fun () -> aws world.World.aws);
     ("cloudflare", fun () -> cloudflare world.World.cloudflare);
     ("actions", fun () -> actions world.World.actions);
-    ("launchdarkly", fun () -> Demo_launchdarkly.tools world.World.launchdarkly);
     ("docker", fun () -> docker world.World.docker);
   ]

@@ -28,13 +28,16 @@ let create ~log ~session ~dir ~keys ~subject ~also =
   let subscriptions =
     match Yojson.Safe.from_file file with
     | exception (Sys_error _ | Yojson.Json_error _) -> []
-    | `Assoc entries ->
-        List.filter_map
-          (fun (id, json) ->
-            Option.bind (Result.to_option (Push.Subscription.parse ?also json)) (fun subscription ->
-                if List.mem (Protocol.Device_id id) gone then None else Some (Protocol.Device_id id, subscription)))
-          entries
-    | _ -> []
+    | json ->
+        match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json with
+        | Error _ -> []
+        | Ok (Derived.Keyed.Keyed entries) ->
+            List.filter_map
+              (fun (id, json) ->
+                Option.bind (Result.to_option (Push.Subscription.parse ?also (Derived.Foreign.given json))) (fun subscription ->
+                    if List.mem (Protocol.Device_id id) gone then None else Some (Protocol.Device_id id, subscription)))
+              entries
+
   in
   { log; session; file; keys; subject; also; subscriptions }
 
@@ -46,10 +49,9 @@ let save t =
     List.iter
       (fun folder -> try Unix.mkdir folder 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
       [ Filename.dirname (Filename.dirname t.file); Filename.dirname t.file ];
+    let entries = List.map (fun (Protocol.Device_id id, subscription) -> (id, Derived.Foreign.taken (Push.Subscription.to_json subscription))) t.subscriptions in
     Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 temporary (fun channel ->
-        Out_channel.output_string channel
-          (Yojson.Safe.to_string
-             (`Assoc (List.map (fun (Protocol.Device_id id, subscription) -> (id, Push.Subscription.to_json subscription)) t.subscriptions))));
+        Out_channel.output_string channel (Yojson.Basic.to_string (Derived.Keyed.to_json Derived.Foreign.to_json (Derived.Keyed.Keyed entries))));
     Unix.chmod temporary 0o600;
     Unix.rename temporary t.file
   with Sys_error reason | Unix.Unix_error (_, reason, _) -> prerr_endline ("teaide: push subscriptions were not saved: " ^ reason)

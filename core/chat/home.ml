@@ -1,4 +1,10 @@
-type identity = { project : Ulid.t; checkout : Ulid.t }
+type identity = { project : Ulid.t; checkout : Ulid.t } [@@deriving to_json]
+
+module Stored = struct
+  open Derived.Lenient
+
+  type t = { project : Ulid.t option; [@option] checkout : Ulid.t option; [@option] id : Ulid.t option [@option] } [@@deriving of_json]
+end
 type error = Unreadable of { path : string; report : string } | Unwritable of { path : string; report : string }
 
 let absolute dir = match Unix.realpath dir with path -> path | exception Unix.Unix_error _ -> dir
@@ -42,8 +48,8 @@ let identity ~home =
   let written =
     match Yojson.Safe.from_file path with
     | json ->
-        let read key = match Yojson.Safe.Util.member key json with `String text -> Result.to_option (Ulid.of_string text) | _ -> None in
-        Ok (read "project", Option.fold ~none:(read "id") ~some:Option.some (read "checkout"))
+        let saved = Option.value ~default:{ Stored.project = None; checkout = None; id = None } (Result.to_option (Derived.read Stored.of_json json)) in
+        Ok (saved.project, Option.fold ~none:saved.id ~some:Option.some saved.checkout)
     | exception Yojson.Json_error report -> Error (`Home (Unreadable { path; report }))
     | exception Sys_error _ -> Ok (None, None)
   in
@@ -58,9 +64,7 @@ let identity ~home =
             (if not (Sys.file_exists folder) then Sys.mkdir folder 0o700);
             Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_text ] 0o600 path (fun channel ->
                 Out_channel.output_string channel
-                  (Yojson.Safe.pretty_to_string
-                     (`Assoc [ ("project", `String (Ulid.to_string identity.project)); ("checkout", `String (Ulid.to_string identity.checkout)) ])
-                  ^ "\n"))
+                  (Yojson.Basic.pretty_to_string (identity_to_json identity) ^ "\n"))
           with
           | () -> Ok identity
           | exception Sys_error report -> Error (`Home (Unwritable { path; report }))))

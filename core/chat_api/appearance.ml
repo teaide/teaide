@@ -1,15 +1,25 @@
+open Jsonkit.Primitives
+
 type place = Inline | Banner | Cover of Seconds.t
 type asked = Asked_inline | Asked_banner | Asked_cover of int | Waits_in_bar | Asks_from_bar
 
-let asked (tree : Yojson.Safe.t) =
-  match tree with
-  | `List [ `String "Appear"; `Assoc fields ] -> (
-      match List.assoc_opt "place" fields with Some (`String "inline") -> Some Asked_inline | Some (`String "banner") -> Some Asked_banner | Some _ | None -> None)
-  | `List [ `String "Covering"; `Assoc fields ] -> (
-      match List.assoc_opt "seconds" fields with Some (`Int seconds) -> Some (Asked_cover seconds) | Some _ | None -> None)
-  | `List [ `String "WaitsInBar"; `Assoc _ ] -> Some Waits_in_bar
-  | `List [ `String "AsksFromBar"; `Assoc _ ] -> Some Asks_from_bar
-  | _ -> None
+type location = In_line [@name "inline"] | In_banner [@name "banner"] [@@deriving of_json] [@@compact_variants]
+
+type request =
+  | Appear of { place : location }
+  | Covering of { seconds : int }
+  | WaitsInBar of Derived.Foreign.t Derived.Keyed.t
+  | AsksFromBar of Derived.Foreign.t Derived.Keyed.t
+[@@deriving of_json] [@@compact_variants]
+
+let asked tree =
+  Result.to_option (Derived.read request_of_json tree)
+  |> Option.map (function
+         | Appear { place = In_line } -> Asked_inline
+         | Appear { place = In_banner } -> Asked_banner
+         | Covering { seconds } -> Asked_cover seconds
+         | WaitsInBar _ -> Waits_in_bar
+         | AsksFromBar _ -> Asks_from_bar)
 
 let granted places (bar : Bar.t) asked : Protocol.chat_place option =
   match asked with

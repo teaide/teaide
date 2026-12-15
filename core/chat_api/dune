@@ -1,4 +1,5 @@
 (library
  (name chat_api)
  (public_name teaide.chat_api)
- (libraries yojson protocol))
+ (libraries derived jsonkit yojson protocol)
+ (preprocess (per_module ((pps jsonkit.ppx) activity appearance stay))))
