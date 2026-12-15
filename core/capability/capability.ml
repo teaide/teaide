@@ -170,27 +170,36 @@ module Remembered = struct
 
   let file () = Filename.concat (Trust.config ()) "capabilities.json"
 
+  module Wire = struct
+    open Jsonkit.Primitives
+    open Derived.Lenient
+
+    type place = { place : string option; [@option] capabilities : string list option [@option] } [@@deriving json]
+    type t = { places : place list option [@option] } [@@deriving json]
+  end
+
   let all () =
-    let open Yojson.Safe.Util in
     match Yojson.Safe.from_file (file ()) with
     | exception (Sys_error _ | Yojson.Json_error _) -> []
-    | json ->
-        List.filter_map
-          (fun entry ->
-            match (member "place" entry, member "capabilities" entry) with
-            | `String place, `List named ->
-                Some
-                  ( place,
-                    List.filter_map
-                      (function
-                        | `String "web" -> Some Web
-                        | `String named when String.starts_with ~prefix:"browser:" named ->
-                            Option.map (fun origin -> Browser origin) (Origin.of_string (String.sub named 8 (String.length named - 8)))
-                        | _ -> None)
-                      named )
-            | _ -> None
-            | exception Type_error _ -> None)
-          (match member "places" json with `List entries -> entries | _ -> [] | exception Type_error _ -> [])
+    | json -> (
+        match Derived.read Wire.of_json json with
+        | Ok { places = Some entries } ->
+            List.filter_map
+              (fun (entry : Wire.place) ->
+                match (entry.place, entry.capabilities) with
+                | Some place, Some named ->
+                    Some
+                      ( place,
+                        List.filter_map
+                          (function
+                            | "web" -> Some Web
+                            | name when String.starts_with ~prefix:"browser:" name ->
+                                Option.map (fun origin -> Browser origin) (Origin.of_string (String.sub name 8 (String.length name - 8)))
+                            | _ -> None)
+                          named )
+                | _ -> None)
+              entries
+        | Ok _ | Error _ -> [])
 
   let read ~place = Option.value ~default:[] (List.assoc_opt place (all ()))
 
@@ -207,7 +216,7 @@ module Remembered = struct
       made (Filename.dirname path);
       let descriptor = Unix.openfile temporary [ O_WRONLY; O_CREAT; O_TRUNC; O_CLOEXEC ] 0o600 in
       let channel = Unix.out_channel_of_descr descriptor in
-      Fun.protect ~finally:(fun () -> close_out channel) (fun () -> output_string channel (Yojson.Safe.pretty_to_string json ^ "\n"));
+      Fun.protect ~finally:(fun () -> close_out channel) (fun () -> output_string channel (Yojson.Basic.pretty_to_string json ^ "\n"));
       Unix.rename temporary path;
       Ok ()
     with Sys_error report | Unix.Unix_error (_, _, report) ->
@@ -216,16 +225,13 @@ module Remembered = struct
 
   let keep ~place capability =
     let places = List.remove_assoc place (all ()) @ [ (place, List.sort_uniq compare (capability :: read ~place)) ] in
-    written (file ())
-      (`Assoc
-        [
-          ( "places",
-            `List
-              (List.map
-                 (fun (place, kept) ->
-                   `Assoc [ ("place", `String place); ("capabilities", `List (List.map (function Web -> `String "web" | Browser origin -> `String ("browser:" ^ origin)) kept)) ])
-                 places) );
-        ])
+    let stored =
+      List.map
+        (fun (place, kept) : Wire.place ->
+          { place = Some place; capabilities = Some (List.map (function Web -> "web" | Browser origin -> "browser:" ^ origin) kept) })
+        places
+    in
+    written (file ()) (Wire.to_json { places = Some stored })
 end
 
 module Network = struct
@@ -272,29 +278,35 @@ module Network = struct
 
   let file () = Filename.concat (Trust.config ()) "network.json"
 
+  module Wire = struct
+    open Jsonkit.Primitives
+    open Derived.Lenient
+
+    type place = { place : string option; [@option] hosts : string list option [@option] } [@@deriving json]
+    type t = { places : place list option [@option] } [@@deriving json]
+  end
+
   let all () =
-    let open Yojson.Safe.Util in
     match Yojson.Safe.from_file (file ()) with
     | exception (Sys_error _ | Yojson.Json_error _) -> []
-    | json ->
-        List.filter_map
-          (fun entry ->
-            match (member "place" entry, member "hosts" entry) with
-            | `String place, `List hosts -> Some (place, List.filter_map (function `String host -> Host.of_string host | _ -> None) hosts)
-            | _ -> None
-            | exception Type_error _ -> None)
-          (match member "places" json with `List entries -> entries | _ -> [] | exception Type_error _ -> [])
+    | json -> (
+        match Derived.read Wire.of_json json with
+        | Ok { places = Some entries } ->
+            List.filter_map
+              (fun (entry : Wire.place) ->
+                match (entry.place, entry.hosts) with
+                | Some place, Some hosts -> Some (place, List.filter_map Host.of_string hosts)
+                | _ -> None)
+              entries
+        | Ok _ | Error _ -> [])
 
   let remembered ~place = Option.value ~default:[] (List.assoc_opt place (all ()))
 
   let remember ~place hosts =
-    Remembered.written (file ())
-      (`Assoc
-        [
-          ( "places",
-            `List
-              (List.map
-                 (fun (place, kept) -> `Assoc [ ("place", `String place); ("hosts", `List (List.map (fun host -> `String host) kept)) ])
-                 (List.remove_assoc place (all ()) @ [ (place, allowing (hosts @ remembered ~place)) ])) );
-        ])
+    let places =
+      List.map
+        (fun (place, hosts) : Wire.place -> { place = Some place; hosts = Some hosts })
+        (List.remove_assoc place (all ()) @ [ (place, allowing (hosts @ remembered ~place)) ])
+    in
+    Remembered.written (file ()) (Wire.to_json { places = Some places })
 end

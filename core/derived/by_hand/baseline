@@ -8,7 +8,6 @@ core/bringing/guest.ml 0 1
 core/bringing/host.ml 1 0
 core/brought/wire.ml 0 1
 core/browse/selector.ml 0 1
-core/capability/capability.ml 4 6
 core/chat/redaction.ml 2 9
 core/chat/ulid.ml 1 0
 core/code/symbol.ml 0 4
@@ -21,7 +20,7 @@ core/display/display.ml 1 0
 core/inbox/write.ml 1 2
 core/integration/hub.ml 1 1
 core/integration/oauth.ml 0 2
-core/integration/openapi.ml 18 9
+core/integration/openapi.ml 0 1
 core/integration/probe/probe.ml 0 1
 core/layers/settings.ml 0 1
 core/layers/stack.ml 1 3

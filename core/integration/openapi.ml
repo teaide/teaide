@@ -21,136 +21,205 @@ module Stated = struct
   type t = { openapi : version option; [@option] swagger : version option [@option] } [@@deriving of_json]
 end
 
+module Swagger = struct
+  open Derived.Lenient
+
+  type document = {
+    host : string option; [@option]
+    base_path : string option; [@key "basePath"] [@option]
+    info : Derived.Foreign.t option; [@option]
+    schemes : Derived.Foreign.t list option; [@option]
+    paths : Derived.Foreign.t Derived.Keyed.t option; [@option]
+    definitions : Derived.Foreign.t option; [@option]
+    parameters : Derived.Foreign.t Derived.Keyed.t option; [@option]
+    responses : Derived.Foreign.t Derived.Keyed.t option; [@option]
+    security_definitions : Derived.Foreign.t Derived.Keyed.t option; [@key "securityDefinitions"] [@option]
+  }
+  [@@deriving of_json]
+
+  type parameter = {
+    pointer : string option; [@key "$ref"] [@option]
+    position : string option; [@key "in"] [@option]
+    required : Derived.Foreign.t option; [@option]
+    schema : Derived.Foreign.t option; [@option]
+  }
+  [@@deriving of_json]
+
+  type response = { description : string option; [@option] schema : Derived.Foreign.t option [@option] } [@@deriving of_json]
+  type scheme = { kind : string option [@key "type"] [@option] } [@@deriving of_json]
+end
+
+module Openapi = struct
+  type media = { schema : Derived.Foreign.t } [@@deriving to_json]
+  type content = { json : media [@key "application/json"] } [@@deriving to_json]
+  type response = { description : string; content : content } [@@deriving to_json]
+  type request = { required : Derived.Foreign.t; content : content } [@@deriving to_json]
+  type server = { url : string } [@@deriving to_json]
+  type security = { kind : string [@key "type"]; scheme : string } [@@deriving to_json]
+
+  type components = {
+    schemas : Derived.Foreign.t;
+    parameters : Derived.Foreign.t Derived.Keyed.t;
+    responses : Derived.Foreign.t Derived.Keyed.t;
+    security_schemes : Derived.Foreign.t Derived.Keyed.t; [@key "securitySchemes"]
+  }
+  [@@deriving to_json]
+
+  type document = {
+    openapi : string;
+    info : Derived.Foreign.t;
+    servers : server list;
+    paths : Derived.Foreign.t Derived.Keyed.t;
+    components : components;
+  }
+  [@@deriving to_json]
+end
+
 let load ~name ~spec ~base ~token =
-  let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
   let converted swagger =
-    let rec pointed = function
-      | `Assoc fields ->
-          `Assoc
-            (List.map
-               (fun (key, value) ->
-                 match (key, value) with
-                 | "$ref", `String pointer ->
-                     ( key,
-                       `String
-                         (List.fold_left
-                            (fun pointer (old, fresh) ->
-                              if String.starts_with ~prefix:old pointer then
-                                fresh ^ String.sub pointer (String.length old) (String.length pointer - String.length old)
-                              else pointer)
-                            pointer
-                            [
-                              ("#/definitions/", "#/components/schemas/");
-                              ("#/parameters/", "#/components/parameters/");
-                              ("#/responses/", "#/components/responses/");
-                            ]) )
-                 | _ -> (key, pointed value))
-               fields)
-      | `List items -> `List (List.map pointed items)
-      | other -> other
+    let foreign json = Derived.Foreign.of_json json in
+    let null value = Option.value ~default:(foreign `Null) value in
+    let dictionary value = Option.value ~default:(Derived.Keyed.Keyed []) value in
+    let given value decode = Result.to_option (Derived.Foreign.read decode value) in
+    let fields value =
+      let Derived.Keyed.Keyed fields = dictionary (given value (Derived.Keyed.of_json Derived.Foreign.of_json)) in
+      fields
     in
-    let swagger = pointed swagger in
-    let text key json = match member key json with `String text -> Some text | _ -> None in
-    let fields = function `Assoc fields -> fields | _ -> [] in
-    let entries key json = fields (member key json) in
-    let listed key json = match member key json with `List items -> items | _ -> [] in
-    let json_content schema = `Assoc [ ("application/json", `Assoc [ ("schema", schema) ]) ] in
-    let parameter json =
-      match (member "$ref" json, text "in" json) with
-      | `String _, _ -> Some json
-      | _, Some "body" -> None
-      | _, _ ->
-          Some
-            (`Assoc
-               (List.filter (fun (key, _) -> List.mem key [ "name"; "in"; "required"; "description" ]) (fields json)
-               @ [
-                   ( "schema",
-                     `Assoc
-                       (List.filter
-                          (fun (key, _) -> List.mem key [ "type"; "items"; "enum"; "format"; "default"; "minimum"; "maximum" ])
-                          (fields json)) );
-                 ]))
+    let object_ fields = foreign (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed fields)) in
+    let array values = foreign (list_to_json Derived.Foreign.to_json values) in
+    let content value : Openapi.content = { json = { schema = value } } in
+    let rec pointed value =
+      match Derived.Foreign.given value with
+      | `List items -> array (List.map (fun item -> pointed (Derived.Foreign.taken item)) items)
+      | _ ->
+          match given value (Derived.Keyed.of_json Derived.Foreign.of_json) with
+          | None -> value
+          | Some (Derived.Keyed.Keyed fields) ->
+              object_
+                (List.map
+                   (fun (key, child) ->
+                     let child =
+                       match (key, Derived.Foreign.given child) with
+                       | "$ref", `String pointer ->
+                           foreign
+                             (string_to_json
+                                (List.fold_left
+                                   (fun pointer (old, fresh) ->
+                                     if String.starts_with ~prefix:old pointer then
+                                       fresh ^ String.sub pointer (String.length old) (String.length pointer - String.length old)
+                                     else pointer)
+                                   pointer
+                                   [
+                                     ("#/definitions/", "#/components/schemas/");
+                                     ("#/parameters/", "#/components/parameters/");
+                                     ("#/responses/", "#/components/responses/");
+                                   ]))
+                       | _ -> pointed child
+                     in
+                     (key, child))
+                   fields)
     in
-    let response json =
-      match member "schema" json with
-      | `Null -> json
-      | schema ->
-          `Assoc
-            [
-              ("description", Option.fold ~none:(`String "") ~some:(fun about -> `String about) (text "description" json));
-              ("content", json_content schema);
-            ]
+    let parameter value =
+      match given value Swagger.parameter_of_json with
+      | Some { pointer = Some _; _ } -> Some value
+      | Some { position = Some "body"; _ } -> None
+      | Some _ | None ->
+          let fields = fields value in
+          let retained names = List.filter (fun (key, _) -> List.mem key names) fields in
+          let schema = object_ (retained [ "type"; "items"; "enum"; "format"; "default"; "minimum"; "maximum" ]) in
+          Some (object_ (retained [ "name"; "in"; "required"; "description" ] @ [ ("schema", schema) ]))
     in
-    let operation json =
-      let body = List.find_opt (fun parameter -> text "in" parameter = Some "body") (listed "parameters" json) in
-      `Assoc
+    let response value =
+      match given value Swagger.response_of_json with
+      | Some { schema = Some schema; description } ->
+          foreign (Openapi.response_to_json { description = Option.value ~default:"" description; content = content schema })
+      | Some _ | None -> value
+    in
+    let transformed_parameters value =
+      match given value (list_of_json Derived.Foreign.of_json) with
+      | Some items -> array (List.filter_map parameter items)
+      | None -> array []
+    in
+    let operation value =
+      let members = fields value in
+      let body =
+        Option.bind (List.assoc_opt "parameters" members) (fun value ->
+            Option.bind (given value (list_of_json Derived.Foreign.of_json))
+              (List.find_map (fun parameter ->
+                   match given parameter Swagger.parameter_of_json with
+                   | Some { position = Some "body"; required; schema; _ } ->
+                       Some ("requestBody", foreign (Openapi.request_to_json { required = null required; content = content (null schema) }))
+                   | Some _ | None -> None)))
+      in
+      object_
         (List.filter_map
-           (fun (key, value) ->
+           (fun (key, child) ->
              match key with
-             | "parameters" -> Some (key, `List (List.filter_map parameter (listed "parameters" json)))
-             | "responses" -> Some (key, `Assoc (List.map (fun (code, answer) -> (code, response answer)) (entries "responses" json)))
+             | "parameters" -> Some (key, transformed_parameters child)
+             | "responses" -> Some (key, object_ (List.map (fun (code, value) -> (code, response value)) (fields child)))
              | "consumes" | "produces" | "schemes" -> None
-             | _ -> Some (key, value))
-           (fields json)
-        @ Option.fold ~none:[]
-            ~some:(fun body ->
-              [
-                ( "requestBody",
-                  `Assoc [ ("required", member "required" body); ("content", json_content (member "schema" body)) ] );
-              ])
-            body)
+             | _ -> Some (key, child))
+           members
+        @ Option.to_list body)
     in
-    let host = text "host" swagger in
-    `Assoc
-      [
-        ("openapi", `String "3.0.0");
-        ("info", member "info" swagger);
-        ( "servers",
-          `List
-            (Option.fold ~none:[]
-               ~some:(fun host ->
-                 [
-                   `Assoc
-                     [
-                       ( "url",
-                         `String
-                           ((match listed "schemes" swagger with `String scheme :: _ -> scheme | _ -> "https")
-                           ^ "://" ^ host
-                           ^ Option.value ~default:"" (text "basePath" swagger)) );
-                     ];
-                 ])
-               host) );
-        ( "paths",
-          `Assoc
-            (List.map
-               (fun (path, item) ->
-                 ( path,
-                   `Assoc
-                     (List.map
-                        (fun (key, value) ->
-                          match key with
-                          | "parameters" -> (key, `List (List.filter_map parameter (listed "parameters" item)))
-                          | "get" | "put" | "post" | "delete" | "options" | "head" | "patch" -> (key, operation value)
-                          | _ -> (key, value))
-                        (fields item)) ))
-               (entries "paths" swagger)) );
-        ( "components",
-          `Assoc
-            [
-              ("schemas", member "definitions" swagger);
-              ("parameters", `Assoc (List.filter_map (fun (key, json) -> Option.map (fun converted -> (key, converted)) (parameter json)) (entries "parameters" swagger)));
-              ("responses", `Assoc (List.map (fun (key, json) -> (key, response json)) (entries "responses" swagger)));
-              ( "securitySchemes",
-                `Assoc
-                  (List.map
-                     (fun (key, scheme) ->
-                       ( key,
-                         match text "type" scheme with
-                         | Some "basic" -> `Assoc [ ("type", `String "http"); ("scheme", `String "basic") ]
-                         | Some _ | None -> scheme ))
-                     (entries "securityDefinitions" swagger)) );
-            ] );
-      ]
+    let swagger = pointed (Derived.Foreign.taken swagger) in
+    let fallback : Swagger.document =
+      { host = None; base_path = None; info = None; schemes = None; paths = None; definitions = None;
+        parameters = None; responses = None; security_definitions = None }
+    in
+    let spec = Option.value ~default:fallback (given swagger Swagger.document_of_json) in
+    let (Derived.Keyed.Keyed paths) = dictionary spec.paths in
+    let (Derived.Keyed.Keyed parameters) = dictionary spec.parameters in
+    let (Derived.Keyed.Keyed responses) = dictionary spec.responses in
+    let (Derived.Keyed.Keyed security) = dictionary spec.security_definitions in
+    let servers =
+      Option.to_list
+        (Option.map
+           (fun host : Openapi.server ->
+             let scheme =
+               match spec.schemes with
+               | Some (first :: _) -> Option.value ~default:"https" (given first string_of_json)
+               | Some [] | None -> "https"
+             in
+             { url = scheme ^ "://" ^ host ^ Option.value ~default:"" spec.base_path })
+           spec.host)
+    in
+    let paths =
+      List.map
+        (fun (path, item) ->
+          (path, object_
+             (List.map
+                (fun (key, child) ->
+                  match key with
+                  | "parameters" -> (key, transformed_parameters child)
+                  | "get" | "put" | "post" | "delete" | "options" | "head" | "patch" -> (key, operation child)
+                  | _ -> (key, child))
+                (fields item))))
+        paths
+    in
+    let security_schemes =
+      List.map
+        (fun (key, scheme) ->
+          match given scheme Swagger.scheme_of_json with
+          | Some { kind = Some "basic" } -> (key, foreign (Openapi.security_to_json { kind = "http"; scheme = "basic" }))
+          | Some _ | None -> (key, scheme))
+        security
+    in
+    (Openapi.document_to_json
+       {
+         openapi = "3.0.0";
+         info = null spec.info;
+         servers;
+         paths = Keyed paths;
+         components =
+           {
+             schemas = null spec.definitions;
+             parameters = Keyed (List.filter_map (fun (key, value) -> Option.map (fun value -> (key, value)) (parameter value)) parameters);
+             responses = Keyed (List.map (fun (key, value) -> (key, response value)) responses);
+             security_schemes = Keyed security_schemes;
+           };
+       }
+      :> Yojson.Safe.t)
   in
   let open Lwt_result.Syntax in
   let* text =

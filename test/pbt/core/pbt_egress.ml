@@ -110,11 +110,36 @@ let tool = function
 let print (call, carried) =
   Yojson.Safe.to_string (Value.tool_to_json (tool call)) ^ " carrying " ^ string_of_int (List.length carried) ^ " sources"
 
+let swagger =
+  Test.make ~name:"Swagger conversion preserves a referenced query parameter and a required body" ~count:1 Gen.unit (fun () ->
+      let folder = Filename.temp_dir "teaide-pbt-swagger" "" in
+      let spec = Filename.concat folder "swagger.json" in
+      Out_channel.with_open_text spec (fun channel ->
+          Out_channel.output_string channel
+            {|{
+              "swagger":"2.0", "info":{"title":"Chat","version":"1"},
+              "host":"chat.example.invalid", "basePath":"/v1", "schemes":["https"],
+              "definitions":{"Message":{"type":"object","required":["text"],"properties":{"text":{"type":"string"}}}},
+              "parameters":{"Room":{"name":"room","in":"query","required":true,"type":"string"}},
+              "paths":{"/messages":{"post":{"operationId":"sendMessage","parameters":[
+                {"$ref":"#/parameters/Room"},
+                {"name":"message","in":"body","required":true,"schema":{"$ref":"#/definitions/Message"}}
+              ],"responses":{"200":{"description":"Sent","schema":{"$ref":"#/definitions/Message"}}}}}}
+            }|});
+      match Lwt_main.run (Integration.Openapi.load ~name:"SwaggerFixture" ~spec ~base:None ~token:None) with
+      | Error (`Openapi error) -> Test.fail_report (Yojson.Basic.to_string (Integration.Openapi.error_to_json error))
+      | Error _ -> Test.fail_report "Swagger fixture could not be read"
+      | Ok loaded -> (
+          match Api.operations (Integration.Openapi.api loaded) with
+          | [ { meth = Post; parameters = [ { field = { json = "room"; shape = Text; _ }; _ } ]; body = Some _; _ } ] -> true
+          | _ -> Test.fail_report "Swagger operation did not retain the parameter and body"))
+
 let () =
   let apis = Integration.Hub.apis hub in
   let os = Os.granted ~apis project ~net:[] in
   Pbt.run
     [
+      swagger;
       Test.make ~name:"a call the core answers never asks to send the project out; an outside integration's read still does"
         ~count:(Pbt.count 300) ~print
         Gen.(pair calls sources)
