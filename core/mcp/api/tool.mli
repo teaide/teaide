@@ -6,7 +6,7 @@ val all : t list
 val named : string -> t option
 
 (** The tool as MCP's [tools/list] answers it. *)
-val listed : t -> Yojson.Safe.t
+val listed : t -> Mcp_wire.Tool.t
 
-(** The protocol command the tool's arguments make: [{kind, payload}]. *)
-val command : t -> Yojson.Safe.t -> Yojson.Safe.t
+(** The protocol command of the tool's kind its arguments make. *)
+val command : t -> Yojson.Safe.t -> (Protocol.command, [> `Protocol of Protocol.fault ]) result

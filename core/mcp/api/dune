@@ -4,4 +4,5 @@
 (library
  (name mcp_api)
  (public_name teaide.mcp_api)
- (libraries protocol_schema derived protocol yojson))
+ (libraries protocol_schema derived jsonkit mcp_wire protocol yojson)
+ (preprocess (pps jsonkit.ppx)))

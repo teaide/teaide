@@ -14,12 +14,12 @@ let all =
 let named name = List.find_opt (fun tool -> tool.name = name) all
 
 let listed tool =
-  `Assoc
-    [
-      ("name", `String tool.name);
-      ("description", `String tool.about);
-      ("inputSchema", tool.input);
-      ("annotations", `Assoc [ ("readOnlyHint", `Bool (match tool.call.reach with Reads -> true | Shows | Changes -> false)) ]);
-    ]
+  {
+    Mcp_wire.Tool.name = tool.name;
+    description = Some tool.about;
+    input_schema = Some (Foreign (Yojson.Safe.to_basic tool.input));
+    output_schema = None;
+    annotations = Some { read_only_hint = Some (match tool.call.reach with Reads -> true | Shows | Changes -> false) };
+  }
 
-let command tool arguments = `Assoc [ ("kind", `String tool.call.kind); ("payload", arguments) ]
+let command tool arguments = Protocol.command_of_kind ~kind:tool.call.kind arguments

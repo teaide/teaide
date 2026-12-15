@@ -1,4 +1,4 @@
 (library
  (name listener)
  (public_name teaide.listener)
- (libraries protocol integration mcp_server dictation relay trust log display layout collab devices team telemetry yojson lwt lwt.unix digestif.c base64 eqaf))
+ (libraries derived json_rpc protocol integration mcp_server dictation relay trust log display layout collab devices team telemetry yojson lwt lwt.unix digestif.c base64 eqaf))

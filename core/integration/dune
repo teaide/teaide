@@ -3,7 +3,9 @@
  (public_name teaide.integration)
  (libraries
   derived
+  json_rpc
   jsonkit
+  mcp_wire
   yojson
   lwt
   lwt.unix
@@ -22,4 +24,4 @@
   teagent.value)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) client config http hub keychain oauth openapi refusal yaml))))
+   ((pps jsonkit.ppx) client config http hub keychain mcp_host oauth openapi refusal surface yaml))))

@@ -123,7 +123,7 @@ let request t method_ params =
       Hashtbl.replace t.requests id (method_, resolve);
       Lwt.catch
         (fun () ->
-          let* () = Wire.send t.wire (Json_rpc.to_json { (Json_rpc.request ~id ~params method_) with jsonrpc = None }) in
+          let* () = Wire.send t.wire (Json_rpc.to_json Bare (Json_rpc.request ~id ~params method_)) in
           result)
         (fun problem ->
           Hashtbl.remove t.requests id;
@@ -145,29 +145,31 @@ let opened wire =
         Lwt.return_unit
     | Some json ->
         let* () =
-          match told Json_rpc.of_json json with
-          | Some { id = Some (Foreign (`Int id)); method_ = None; error; result; _ } ->
+          match Json_rpc.read json with
+          | Some (Answer { id = Foreign (`Int id); result }) ->
               Option.iter
                 (fun (_, resolve) ->
                   Hashtbl.remove t.requests id;
-                  Lwt.wakeup_later resolve
-                    (Option.fold
-                       ~none:(Ok (Option.value ~default:(Derived.Foreign.Foreign `Null) result))
-                       ~some:(fun (fault : Json_rpc.fault) -> Error (Option.value ~default:"Codex rejected the request." fault.message))
-                       error))
+                  Lwt.wakeup_later resolve (Ok result))
                 (Hashtbl.find_opt t.requests id);
               Lwt.return_unit
-          | Some { id = None; method_ = Some method_; params; _ } ->
+          | Some (Refusal { id = Foreign (`Int id); fault }) ->
+              Option.iter
+                (fun (_, resolve) ->
+                  Hashtbl.remove t.requests id;
+                  Lwt.wakeup_later resolve (Error (Option.value ~default:"Codex rejected the request." fault.message)))
+                (Hashtbl.find_opt t.requests id);
+              Lwt.return_unit
+          | Some (Notification { method_; params }) ->
               Option.iter (t.listener method_) (Option.bind params (told notice_of_json));
               Lwt.return_unit
-          | Some { id = Some id; method_ = Some _; _ } ->
+          | Some (Request { id; _ }) ->
               Lwt.catch
                 (fun () ->
                   Wire.send wire
-                    (Json_rpc.to_json
-                       { (Json_rpc.refusal ~id ~code:(-32601) "Codex's own tools are not TeaIDE's; nothing native may change the project.") with jsonrpc = None }))
+                    (Json_rpc.to_json Bare (Json_rpc.refusal ~id ~code:(-32601) "Codex's own tools are not TeaIDE's; nothing native may change the project.")))
                 (fun _ -> Lwt.return_unit)
-          | _ -> Lwt.return_unit
+          | Some (Answer _ | Refusal _) | None -> Lwt.return_unit
         in
         read ()
   in
@@ -177,7 +179,7 @@ let opened wire =
   | Error _ as error -> Lwt.return error
   | Ok _ ->
       Lwt.catch
-        (fun () -> Lwt.map (fun () -> Ok t) (Wire.send wire (Json_rpc.to_json { (Json_rpc.notification "initialized") with jsonrpc = None })))
+        (fun () -> Lwt.map (fun () -> Ok t) (Wire.send wire (Json_rpc.to_json Bare (Json_rpc.notification "initialized"))))
         (fun problem -> Lwt.return_error (Printexc.to_string problem))
 
 let turn t (settings : settings) ~thread ~operation ~heard ~control =

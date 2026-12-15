@@ -4,41 +4,47 @@ type perform = Surface.entry -> Yojson.Safe.t -> (Value.t, Value.t) result Lwt.t
 type t = { socket : string; listening : Lwt_unix.file_descr; accepting : unit Lwt.t; connections : Lwt_unix.file_descr list ref }
 
 let answer surface perform message =
-  let field key = match message with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
-  let respond result = Lwt.return_some (`Assoc [ ("jsonrpc", `String "2.0"); ("id", field "id"); result ]) in
-  let failed code message = respond ("error", `Assoc [ ("code", `Int code); ("message", `String message) ]) in
   let text value = match snd (Value.plain value) with Value.V_string text -> text | V_json json -> Yojson.Safe.to_string json | other -> Value.to_elm other in
-  match (field "id", field "method") with
-  | `Null, _ -> Lwt.return_none
-  | _, `String "initialize" ->
-      respond
-        ( "result",
-          `Assoc
-            [
-              ("protocolVersion", match Yojson.Safe.Util.member "protocolVersion" (field "params") with `String version -> `String version | _ -> `String "2025-06-18");
-              ("capabilities", `Assoc [ ("tools", `Assoc []) ]);
-              ("serverInfo", `Assoc [ ("name", `String "teaide"); ("version", `String "1") ]);
-            ] )
-  | _, `String "ping" -> respond ("result", `Assoc [])
-  | _, `String "tools/list" -> respond ("result", `Assoc [ ("tools", `List (List.map Surface.listed (Surface.entries surface))) ])
-  | _, `String "tools/call" -> (
-      match Surface.called surface (field "params") with
-      | Error No_name -> failed (-32602) "The call names no tool."
-      | Error (Unknown name) -> failed (-32602) ("TeaIDE has no tool " ^ name ^ ".")
-      | Error (Not_an_object name) -> failed (-32602) ("The arguments of " ^ name ^ " are not an object.")
-      | Ok (entry, arguments) ->
-          let* performed = Lwt.catch (fun () -> perform entry arguments) (fun problem -> Lwt.return_error (Value.V_string (Printexc.to_string problem))) in
-          let content value = ("content", `List [ `Assoc [ ("type", `String "text"); ("text", `String (text value)) ] ]) in
+  match message with
+  | Json_rpc.Notification _ -> Lwt.return_none
+  | Refusal { id = Foreign `Null; _ } -> Lwt.return_none
+  | Answer { id; _ } | Refusal { id; _ } -> Lwt.return_some (Json_rpc.refusal ~id ~code:(-32600) "The request names no method.")
+  | Request { id; method_; params } -> (
+      let respond result = Lwt.return_some (Json_rpc.answer ~id result) in
+      let failed code message = Lwt.return_some (Json_rpc.refusal ~id ~code message) in
+      let given of_json = Option.bind params (fun params -> Result.to_option (Derived.Foreign.read of_json params)) in
+      match method_ with
+      | "initialize" ->
           respond
-            ( "result",
-              `Assoc
+            (Mcp_wire.Initialized.to_json
+               {
+                 protocol_version =
+                   Some
+                     (Option.value ~default:"2025-06-18"
+                        (Option.bind (given Mcp_wire.Initialize.of_json) (fun (initialize : Mcp_wire.Initialize.t) -> initialize.protocol_version)));
+                 capabilities = Some { tools = Some { subscribe = None; list_changed = None }; resources = None; prompts = None };
+                 server_info = Some { name = "teaide"; version = Some "1" };
+                 instructions = None;
+               })
+      | "ping" -> respond (Yojson.Safe.to_basic Derived.no_fields)
+      | "tools/list" -> respond (Mcp_wire.Tools.to_json { tools = List.map Surface.listed (Surface.entries surface); next_cursor = None })
+      | "tools/call" -> (
+          match Surface.called surface (Option.value ~default:{ Mcp_wire.Call.name = None; arguments = None; meta = None } (given Mcp_wire.Call.of_json)) with
+          | Error No_name -> failed (-32602) "The call names no tool."
+          | Error (Unknown name) -> failed (-32602) ("TeaIDE has no tool " ^ name ^ ".")
+          | Error (Not_an_object name) -> failed (-32602) ("The arguments of " ^ name ^ " are not an object.")
+          | Ok (entry, arguments) ->
+              let* performed = Lwt.catch (fun () -> perform entry arguments) (fun problem -> Lwt.return_error (Value.V_string (Printexc.to_string problem))) in
+              let answered outcome value structured = Mcp_wire.Called.to_json { content = [ Text (text value) ]; structured; outcome } in
+              respond
                 (match performed with
                 | Ok value ->
-                    (content value :: (match snd (Value.plain value) with Value.V_json (`Assoc _ as json) -> [ ("structuredContent", json) ] | _ -> []))
-                    @ [ ("isError", `Bool false) ]
-                | Error value -> [ content value; ("isError", `Bool true) ]) ))
-  | _, `String other -> failed (-32601) ("Method not found: " ^ other)
-  | _, _ -> failed (-32600) "The request names no method."
+                    answered Done value
+                      (match snd (Value.plain value) with
+                      | Value.V_json json -> Result.to_option (Result.map (fun _ -> Derived.Foreign.taken json) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json))
+                      | _ -> None)
+                | Error value -> answered Failed value None))
+      | other -> failed (-32601) ("Method not found: " ^ other))
 
 let forwarding answering =
   let socket =
@@ -64,13 +70,14 @@ let forwarding answering =
               Lwt.async (fun () ->
                   let* answered =
                     match Yojson.Safe.from_string line with
-                    | message -> answering message
-                    | exception Yojson.Json_error report ->
-                        Lwt.return_some
-                          (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Null); ("error", `Assoc [ ("code", `Int (-32700)); ("message", `String report) ]) ])
+                    | json -> Option.fold ~none:Lwt.return_none ~some:answering (Json_rpc.read (Derived.Foreign.taken json))
+                    | exception Yojson.Json_error report -> Lwt.return_some (Json_rpc.refusal ~id:(Foreign `Null) ~code:(-32700) report)
                   in
                   Option.fold ~none:Lwt.return_unit
-                    ~some:(fun json -> Lwt.catch (fun () -> Lwt_mutex.with_lock writing (fun () -> Lwt_io.write_line output (Yojson.Safe.to_string json))) (fun _ -> Lwt.return_unit))
+                    ~some:(fun message ->
+                      Lwt.catch
+                        (fun () -> Lwt_mutex.with_lock writing (fun () -> Lwt_io.write_line output (Yojson.Basic.to_string (Json_rpc.to_json Versioned message))))
+                        (fun _ -> Lwt.return_unit))
                     answered);
               lines ()
         in

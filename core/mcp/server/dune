@@ -3,4 +3,5 @@
 (library
  (name mcp_server)
  (public_name teaide.mcp_server)
- (libraries mcp_api protocol integration yojson lwt lwt.unix))
+ (libraries derived json_rpc jsonkit mcp_api mcp_wire protocol integration yojson lwt lwt.unix)
+ (preprocess (pps jsonkit.ppx)))

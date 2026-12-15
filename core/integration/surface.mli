@@ -20,10 +20,10 @@ val entries : t -> entry list
 val keeping : modules:string list -> t -> t
 
 (** The tool as MCP's [tools/list] answers it. *)
-val listed : entry -> Yojson.Safe.t
+val listed : entry -> Mcp_wire.Tool.t
 
 (** Why an MCP [tools/call] is no call of the surface. *)
 type error = No_name | Unknown of string | Not_an_object of string
 
 (** The tool an MCP [tools/call]'s parameters name, and its arguments. *)
-val called : t -> Yojson.Safe.t -> (entry * Yojson.Safe.t, error) result
+val called : t -> Mcp_wire.Call.t -> (entry * Yojson.Safe.t, error) result

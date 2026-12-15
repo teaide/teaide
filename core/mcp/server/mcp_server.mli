@@ -28,10 +28,10 @@ type session
 val session : unit -> session
 
 (** Sends this session's notifications here from now on (an SSE stream, or a stdio client). *)
-val notifying : session -> (Yojson.Safe.t -> unit Lwt.t) -> unit
+val notifying : session -> (Yojson.Basic.t -> unit Lwt.t) -> unit
 
 (** Tells the session, for as long as it runs, each time the person's feed moves while it is subscribed to it. *)
 val followed : person -> session -> unit Lwt.t
 
 (** The answer to one JSON-RPC message: [None] for a notification. *)
-val answer : resource list -> person -> session -> Yojson.Safe.t -> Yojson.Safe.t option Lwt.t
+val answer : resource list -> person -> session -> Json_rpc.t -> Json_rpc.t option Lwt.t

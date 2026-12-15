@@ -3,6 +3,7 @@
  (public_name teaide.agents)
  (libraries
   protocol
+  json_rpc
   brought
   acted
   budget

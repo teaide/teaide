@@ -18,26 +18,32 @@ let entries t = t
 let keeping ~modules t =
   List.filter (fun entry -> List.exists (fun module_name -> String.starts_with ~prefix:(String.lowercase_ascii module_name ^ ".") entry.call) modules) t
 
-let listed entry =
-  `Assoc
-    [
-      ("name", `String entry.mcp);
-      ("description", `String entry.tool.about);
-      ("inputSchema", match entry.tool.schema with `Assoc _ as schema -> schema | _ -> `Assoc [ ("type", `String "object") ]);
-      ("annotations", `Assoc [ ("readOnlyHint", `Bool (entry.tool.access = Client.Reads)) ]);
-    ]
+(** The schema of a tool that says none. *)
+type bare = { type_ : word [@key "type"] }
 
-let called t params =
-  match params with
-  | `Assoc fields -> (
-      match (List.assoc_opt "name" fields, Option.value ~default:`Null (List.assoc_opt "arguments" fields)) with
-      | Some (`String name), arguments ->
-          Option.fold ~none:(Error (Unknown name))
-            ~some:(fun entry ->
-              match arguments with
-              | `Null -> Ok (entry, `Assoc [])
-              | `Assoc _ -> Ok (entry, arguments)
-              | _ -> Error (Not_an_object name))
-            (List.find_opt (fun entry -> entry.mcp = name) t)
-      | (Some _ | None), _ -> Error No_name)
-  | _ -> Error No_name
+and word = Object [@name "object"] [@@deriving to_json] [@@compact_variants]
+
+let listed entry =
+  {
+    Mcp_wire.Tool.name = entry.mcp;
+    description = Some entry.tool.about;
+    input_schema =
+      Some
+        (Result.fold ~ok:(fun _ -> Derived.Foreign.taken entry.tool.schema) ~error:(fun (`Derived _) -> Derived.Foreign.Foreign (bare_to_json { type_ = Object }))
+           (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) entry.tool.schema));
+    output_schema = None;
+    annotations = Some { read_only_hint = Some (match entry.tool.access with Client.Reads -> true | Changes -> false) };
+  }
+
+let called t (call : Mcp_wire.Call.t) =
+  Option.fold ~none:(Error No_name)
+    ~some:(fun name ->
+      Option.fold ~none:(Error (Unknown name))
+        ~some:(fun entry ->
+          Option.fold ~none:(Ok (entry, Derived.no_fields))
+            ~some:(fun arguments ->
+              Result.fold ~ok:(fun _ -> Ok (entry, Derived.Foreign.given arguments)) ~error:(fun (`Derived _) -> Error (Not_an_object name))
+                (Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) arguments))
+            call.arguments)
+        (List.find_opt (fun entry -> entry.mcp = name) t))
+    call.name

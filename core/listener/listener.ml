@@ -1192,25 +1192,27 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 let person = mcp_person ~local principal in
                 let id, session = Option.value known ~default:(String.sub (Token.to_string (Token.fresh ())) 0 32, (handle principal, Mcp_server.session ())) in
                 let answered message = Mcp_server.answer commands.mcp.resources person (snd session) message in
+                let written message = (Json_rpc.to_json Versioned message :> Yojson.Safe.t) in
+                let read json = Json_rpc.read (Derived.Foreign.taken json) in
                 match Yojson.Safe.from_string body with
-                | exception Yojson.Json_error report ->
-                    answer_json "400 Bad Request" (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Null); ("error", `Assoc [ ("code", `Int (-32700)); ("message", `String report) ]) ])
-                | message ->
-                    (match (known, message) with
-                    | None, `Assoc fields when List.assoc_opt "method" fields = Some (`String "initialize") -> Hashtbl.replace mcp_sessions id session
+                | exception Yojson.Json_error report -> answer_json "400 Bad Request" (written (Json_rpc.refusal ~id:(Foreign `Null) ~code:(-32700) report))
+                | json ->
+                    let batch, messages = match json with `List items -> (`Batch, List.filter_map read items) | one -> (`One, Option.to_list (read one)) in
+                    (match (known, messages) with
+                    | None, [ (Request { method_ = "initialize"; _ } | Notification { method_ = "initialize"; _ }) ] -> Hashtbl.replace mcp_sessions id session
                     | Some _, _ | None, _ -> ());
                     let headers = [ ("Mcp-Session-Id", id) ] in
-                    let* answers = match message with `List messages -> Lwt.map (List.filter_map Fun.id) (Lwt_list.map_s answered messages) | message -> Lwt.map Option.to_list (answered message) in
-                    match (message, answers) with
+                    let* answers = Lwt.map (List.filter_map Fun.id) (Lwt_list.map_s answered messages) in
+                    match (batch, answers) with
                     | _, [] -> Lwt.bind (respond output "202 Accepted" headers "") (fun () -> Lwt_io.flush output)
-                    | `List _, answers -> answer_json "200 OK" ~headers (`List answers)
-                    | _, answer :: _ -> answer_json "200 OK" ~headers answer)
+                    | `Batch, answers -> answer_json "200 OK" ~headers (`List (List.map written answers))
+                    | `One, answer :: _ -> answer_json "200 OK" ~headers (written answer))
             | Get, Some _, Some (_, (_, session)) ->
                 let person = mcp_person ~local principal in
                 let* () = Lwt_io.write output "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n" in
                 let* () = Lwt_io.flush output in
                 let sent text = Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output text) (fun () -> Lwt_io.flush output)) output in
-                Mcp_server.notifying session (fun json -> sent ("event: message\ndata: " ^ Yojson.Safe.to_string json ^ "\n\n"));
+                Mcp_server.notifying session (fun json -> sent ("event: message\ndata: " ^ Yojson.Basic.to_string json ^ "\n\n"));
                 let rec beating () = Lwt.bind (Lwt_unix.sleep 15.) (fun () -> Lwt.bind (sent ": beat\n\n") beating) in
                 Lwt.catch (fun () -> Lwt.pick [ Mcp_server.followed person session; beating () ]) (fun _ -> Lwt.return_unit)
             | Delete, Some id, Some _ ->

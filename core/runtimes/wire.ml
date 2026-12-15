@@ -58,13 +58,12 @@ let release tape =
         tape.rest <- rest;
         tape.push
           (Some
-             (Result.fold ~error:(fun _ -> said)
-                ~ok:(fun (message : Json_rpc.t) ->
-                  match message with
-                  | { id = Some (Foreign id); method_ = None; _ } ->
-                      Derived.Foreign.Foreign (Json_rpc.to_json { message with id = Some (Foreign (Option.value ~default:id (List.assoc_opt id tape.ids))) })
-                  | _ -> said)
-                (Derived.Foreign.read Json_rpc.of_json said)));
+             (match Json_rpc.read said with
+             | Some (Answer { id = Foreign id; result }) ->
+                 Derived.Foreign.Foreign (Json_rpc.to_json Bare (Answer { id = Foreign (Option.value ~default:id (List.assoc_opt id tape.ids)); result }))
+             | Some (Refusal { id = Foreign id; fault }) ->
+                 Derived.Foreign.Foreign (Json_rpc.to_json Bare (Refusal { id = Foreign (Option.value ~default:id (List.assoc_opt id tape.ids)); fault }))
+             | Some (Request _ | Notification _) | None -> said));
         next ()
     | [] -> tape.push None
     | To _ :: _ -> ()
@@ -99,11 +98,11 @@ let send t json =
         | wanted, given -> wanted = given
       in
       let unnumbered = function `Assoc fields -> `Assoc (List.remove_assoc "id" fields) | other -> other in
-      let message json = Result.to_option (Derived.Foreign.read Json_rpc.of_json (Foreign json)) in
+      let numbered json = match Json_rpc.read (Foreign json) with Some (Request { id; _ } | Answer { id; _ } | Refusal { id; _ }) -> Some id | Some (Notification _) | None -> None in
       match tape.rest with
       | To (Foreign expected) :: rest when fits (unnumbered expected) json ->
           tape.rest <- rest;
-          (match (Option.bind (message expected) (fun message -> message.id), Option.bind (message json) (fun message -> message.id)) with
+          (match (numbered expected, numbered json) with
           | Some (Foreign taped), Some (Foreign sent) -> tape.ids <- (taped, sent) :: tape.ids
           | _ -> ());
           release tape;

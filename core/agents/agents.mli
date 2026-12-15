@@ -143,7 +143,7 @@ val lane : t -> lane -> (string, string) result Lwt.t
 
 (** The answer of a lane's MCP server to one JSON-RPC message of its runtime, by the lane's key ([lane.chat]): its
     [lane], [room], [capabilities] and browser tools, each call performed by the lane's running turn, and refused between turns. *)
-val answer : t -> chat:string -> Yojson.Safe.t -> Yojson.Safe.t option Lwt.t
+val answer : t -> chat:string -> Json_rpc.t -> Json_rpc.t option Lwt.t
 
 (** Where a goal stands as the log tells it, and whether it can go on with a larger budget. *)
 module Course : sig

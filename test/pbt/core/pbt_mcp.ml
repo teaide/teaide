@@ -56,16 +56,48 @@ let print_person { role; held; reader } =
 let admitted { role; held; reader } command =
   Team.Admission.command (member role) (Option.map (fun key -> Team.Sight.hold (Result.get_ok (Team.Room.of_key key))) held) reader command
 
+let message =
+  let id = Gen.(map (fun json -> Derived.Foreign.Foreign json) (oneof [ map (fun n -> `Int n) nat; map (fun text -> `String text) Pbt.utf8 ])) in
+  let params = Gen.(option (map (fun fields -> Derived.Foreign.Foreign (`Assoc (List.map (fun (key, value) -> (key, `String value)) fields))) (list_size (int_range 0 3) (pair Pbt.utf8 Pbt.utf8)))) in
+  let words = Gen.oneof_list [ "initialize"; "tools/call"; "ping"; "notifications/initialized" ] in
+  Gen.oneof
+    [
+      Gen.map3 (fun id method_ params -> Json_rpc.Request { id; method_; params }) id words params;
+      Gen.map2 (fun method_ params -> Json_rpc.Notification { method_; params }) words params;
+      Gen.map2 (fun id result -> Json_rpc.Answer { id; result = Option.value ~default:(Derived.Foreign.Foreign `Null) result }) id params;
+      Gen.map3 (fun id code message -> Json_rpc.Refusal { id; fault = { code; message } }) (Gen.oneof [ id; Gen.pure (Derived.Foreign.Foreign `Null) ]) Gen.(option int) Gen.(option Pbt.utf8);
+    ]
+
+let written message =
+  let fields = function None -> [] | Some (Derived.Foreign.Foreign json) -> [ json ] in
+  let basic : Yojson.Basic.t -> Yojson.Basic.t = Fun.id in
+  basic
+    (`Assoc
+      (("jsonrpc", `String "2.0")
+      ::
+      (match message with
+      | Json_rpc.Request { id = Foreign id; method_; params } -> (("id", id) :: ("method", `String method_) :: List.map (fun params -> ("params", params)) (fields params))
+      | Notification { method_; params } -> ("method", `String method_) :: List.map (fun params -> ("params", params)) (fields params)
+      | Answer { id = Foreign id; result = Foreign result } -> [ ("id", id); ("result", result) ]
+      | Refusal { id = Foreign id; fault } ->
+          [ ("id", id); ("error", `Assoc (List.concat [ Option.fold ~none:[] ~some:(fun code -> [ ("code", `Int code) ]) fault.code; Option.fold ~none:[] ~some:(fun text -> [ ("message", `String text) ]) fault.message ])) ])))
+
 let () =
   let count = Pbt.count 400 in
   Pbt.run
     [
+      Test.make ~name:"a JSON-RPC message is written as MCP writes it and read back as the same message" ~count message (fun message ->
+          let json = Json_rpc.to_json Versioned message in
+          Yojson.Basic.to_string json = Yojson.Basic.to_string (written message)
+          && Json_rpc.read (Foreign json) = Some message
+          && Json_rpc.parsed (Yojson.Basic.to_string (Json_rpc.to_json Bare message)) = Some message
+          || Test.fail_reportf "%s" (Yojson.Basic.to_string json));
       Test.make ~name:"every argument a generated tool's command takes fits the tool's input schema" ~count ~print:print_argued argued
         (fun ((tool : Mcp_api.Tool.t), payload) -> fits tool.input payload || Test.fail_reportf "%s does not fit %s" (Yojson.Safe.to_string payload) (Yojson.Safe.to_string tool.input));
       Test.make ~name:"a generated tool's arguments make a command of its kind, the same the widget's call makes" ~count ~print:print_argued argued
         (fun ((tool : Mcp_api.Tool.t), payload) ->
-          let json = Mcp_api.Tool.command tool payload in
-          match (Mcp_api.Call.command tool.call json, Option.bind (Mcp_api.Call.of_call tool.call.call) (fun call -> Mcp_api.Call.command call json)) with
+          let json = `Assoc [ ("kind", `String tool.call.kind); ("payload", payload) ] in
+          match (Result.to_option (Mcp_api.Tool.command tool payload), Option.bind (Mcp_api.Call.of_call tool.call.call) (fun call -> Mcp_api.Call.command call json)) with
           | Some made, Some widget -> Protocol.command_to_json made = Protocol.command_to_json widget || Test.fail_report "the two routes made different commands"
           | None, _ | _, None -> Test.fail_report "no command");
       Test.make ~name:"no MCP call succeeds where the same widget call is refused, over persons, scopes and commands" ~count
@@ -73,7 +105,7 @@ let () =
         (fun (person, ((tool : Mcp_api.Tool.t), payload)) ->
           let mcp =
             Option.bind (Mcp_api.Tool.named tool.name) (fun (named : Mcp_api.Tool.t) ->
-                Option.map (admitted person) (Mcp_api.Call.command named.call (Mcp_api.Tool.command named payload)))
+                Option.map (admitted person) (Result.to_option (Mcp_api.Tool.command named payload)))
           in
           let widget =
             Option.bind (Mcp_api.Call.of_call tool.call.call) (fun call ->
@@ -99,7 +131,7 @@ let () =
               (String.trim said <> "" && not (String.contains said '\n'))
               && (json = "{}" || not (within 0))
               || Test.fail_reportf "%S" said)
-            (Mcp_api.Call.command tool.call (Mcp_api.Tool.command tool payload)));
+            (Result.to_option (Mcp_api.Tool.command tool payload)));
       Test.make ~name:"a guest held to one chat never reaches another chat's queue, plan or spend" ~count
         ~print:(fun (held, other, kind) -> held ^ " / " ^ other ^ " / " ^ kind)
         Gen.(triple (oneof_list [ "t1"; "t2" ]) (oneof_list [ "t1"; "t2"; "t3" ]) (oneof_list [ "queue.list"; "queue.raise"; "queue.send"; "queue.remove"; "plan.read"; "plan.write"; "plan.give"; "spend.read" ]))
@@ -125,7 +157,7 @@ let () =
         (fun (held, other, text) ->
           let say = Option.get (Mcp_api.Tool.named "chat__say") in
           let payload = `Assoc [ ("text", `String text); ("session", `List [ `String "thread"; `Assoc [ ("conversation", `String other) ] ]) ] in
-          match (Option.map (admitted { role = Team.Role.Builder; held = Some ("thread:" ^ held); reader = Guest }) (Mcp_api.Call.command say.call (Mcp_api.Tool.command say payload)), held = other) with
+          match (Option.map (admitted { role = Team.Role.Builder; held = Some ("thread:" ^ held); reader = Guest }) (Result.to_option (Mcp_api.Tool.command say payload)), held = other) with
           | Some (Ok _), true | Some (Error _), false -> true
           | Some (Ok _), false -> Test.fail_report "said in another chat"
           | Some (Error problem), true -> Test.fail_reportf "refused in its own chat: %s" (Yojson.Basic.to_string (Protocol.problem_to_json problem))

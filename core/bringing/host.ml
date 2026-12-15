@@ -166,10 +166,10 @@ let linked t carrier =
           | Mcp { call; message } ->
               let* answer =
                 Option.fold ~none:(Lwt.return_none)
-                  ~some:(fun agent -> Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key) (Derived.Foreign.given message))
+                  ~some:(fun agent -> Option.fold ~none:Lwt.return_none ~some:(Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key)) (Json_rpc.read message))
                   guest.agent
               in
-              sent t guest (Mcp_answer { call; answer = Option.map Derived.Foreign.taken answer })
+              sent t guest (Mcp_answer { call; answer = Option.map (fun answer -> Derived.Foreign.Foreign (Json_rpc.to_json Versioned answer)) answer })
           | Replied { turn; text } ->
               Option.iter (fun waiting -> Lwt.wakeup_later waiting (Ok text)) (Hashtbl.find_opt guest.turns turn);
               Hashtbl.remove guest.turns turn;

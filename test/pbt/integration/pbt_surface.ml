@@ -71,19 +71,18 @@ let one_definition =
       && List.length (List.sort_uniq compare names) = List.length names
       && List.for_all safe names
       && List.for_all2
-           (fun (entry : Integration.Surface.entry) json ->
-             let open Yojson.Safe.Util in
-             member "name" json = `String entry.mcp
-             && member "description" json = `String entry.tool.about
-             && Yojson.Safe.equal (member "inputSchema" json) entry.tool.schema
-             && member "readOnlyHint" (member "annotations" json) = `Bool (entry.tool.access = Reads))
+           (fun (entry : Integration.Surface.entry) (listed : Mcp_wire.Tool.t) ->
+             listed.name = entry.mcp
+             && listed.description = Some entry.tool.about
+             && Option.fold ~none:false ~some:(fun schema -> Yojson.Safe.equal (Derived.Foreign.given schema) entry.tool.schema) listed.input_schema
+             && Option.bind listed.annotations (fun annotations -> annotations.read_only_hint) = Some (entry.tool.access = Reads))
            entries listed
       && List.for_all (fun call -> List.mem call modules) [ "capabilities.request"; "web.search"; "web.fetch" ]
       || Test.fail_reportf "surface %s\nmodules %s" (String.concat " " (List.map (fun (entry : Integration.Surface.entry) -> entry.call) entries)) (String.concat " " modules))
 
 let arguments = Gen.(map (fun fields -> `Assoc fields) (list_size (int_range 0 3) (pair (oneof_list [ "query"; "url"; "capability"; "why"; "work"; "x" ]) (map (fun text -> `String text) Pbt.utf8))))
 
-let call_message name arguments = `Assoc [ ("jsonrpc", `String "2.0"); ("id", `Int 7); ("method", `String "tools/call"); ("params", `Assoc [ ("name", `String name); ("arguments", arguments) ]) ]
+let call_message name arguments = Json_rpc.request ~id:7 ~params:(`Assoc [ ("name", `String name); ("arguments", Yojson.Safe.to_basic arguments) ]) "tools/call"
 
 let same_call =
   Test.make ~name:"an MCP tools/call reaches the very call a teagent program makes: the same integration, tool and arguments"
@@ -109,7 +108,7 @@ let same_call =
           && Yojson.Safe.equal bound.arguments arguments
           && Integration.Surface.call_name ~module_name:(Integration.Hub.module_name bound.integration) bound.tool = entry.call
           && Capability.read ~integration:bound.integration ~tool:bound.tool given = Capability.read ~integration:bound.integration ~tool:bound.tool bound.arguments
-          && Yojson.Safe.Util.(member "id" reply) = `Int 7
+          && (match reply with Json_rpc.Answer { id = Foreign (`Int 7); _ } -> true | _ -> false)
       | _ -> Test.fail_reportf "%s was not reached as %s" entry.mcp entry.call)
 
 let unknown_refused =
@@ -120,7 +119,7 @@ let unknown_refused =
       let known = List.exists (fun (entry : Integration.Surface.entry) -> entry.mcp = name) (Integration.Surface.entries surface) in
       let reached = ref false in
       match Lwt_main.run (Integration.Mcp_host.answer surface (fun _ _ -> reached := true; Lwt.return_ok Value.V_unit) (call_message name arguments)) with
-      | Some reply -> known || (Yojson.Safe.Util.member "error" reply <> `Null && not !reached)
+      | Some reply -> known || ((match reply with Json_rpc.Refusal _ -> true | _ -> false) && not !reached)
       | None -> false)
 
 (** What a turn may reach of the web when one of its calls arrives. *)
@@ -155,13 +154,12 @@ let gated =
       let entry = List.find (fun (entry : Integration.Surface.entry) -> entry.mcp = name) (Integration.Surface.entries surface) in
       let teagent = Lwt_main.run (perform ~name:entry.call (Value.V_json arguments)) in
       let mcp = Lwt_main.run (Integration.Mcp_host.answer surface (fun entry arguments -> perform ~name:entry.call (Value.V_json arguments)) (call_message name arguments)) in
-      let open Yojson.Safe.Util in
       match mcp with
-      | Some reply ->
-          let result = member "result" reply in
-          member "isError" result = `Bool (Result.is_error teagent)
-          && member "text" (List.hd (to_list (member "content" result)))
-             = `String (match Result.fold ~ok:(fun value -> snd (Value.plain value)) ~error:(fun value -> snd (Value.plain value)) teagent with V_string text -> text | V_json json -> Yojson.Safe.to_string json | other -> Value.to_elm other)
-      | None -> false)
+      | Some (Json_rpc.Answer { result; _ }) ->
+          let called = Result.get_ok (Derived.Foreign.read Mcp_wire.Called.of_json result) in
+          (match (called.outcome, teagent) with Failed, Error _ | Done, Ok _ -> true | _ -> false)
+          && List.hd called.content
+             = Text (match Result.fold ~ok:(fun value -> snd (Value.plain value)) ~error:(fun value -> snd (Value.plain value)) teagent with V_string text -> text | V_json json -> Yojson.Safe.to_string json | other -> Value.to_elm other)
+      | Some _ | None -> false)
 
 let () = Pbt.run [ one_definition; same_call; unknown_refused; gated ]

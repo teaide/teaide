@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type argument = { key : string; about : string; need : need }
 and need = Required | Optional
 
@@ -90,22 +92,32 @@ let all =
 
 let named name = List.find_opt (fun prompt -> prompt.name = name) all
 
-let listed prompt =
-  `Assoc
-    [
-      ("name", `String prompt.name);
-      ("description", `String prompt.about);
-      ( "arguments",
-        `List
-          (List.map
-             (fun argument ->
-               `Assoc [ ("name", `String argument.key); ("description", `String argument.about); ("required", `Bool (argument.need = Required)) ])
-             prompt.arguments) );
-    ]
+(** An argument as [prompts/list] gives it. *)
+type listed_argument = { name : string; description : string; required : bool } [@@deriving to_json]
 
-let got prompt arguments =
-  `Assoc
-    [
-      ("description", `String prompt.about);
-      ("messages", `List [ `Assoc [ ("role", `String "user"); ("content", `Assoc [ ("type", `String "text"); ("text", `String (prompt.text arguments)) ]) ] ]);
-    ]
+(** A recipe as [prompts/list] gives it. *)
+type listing = { name : string; description : string; arguments : listed_argument list } [@@deriving to_json]
+
+(** Who says a recipe's words. *)
+type role = User [@name "user"] [@@deriving to_json] [@@compact_variants]
+
+(** What the words are. *)
+type kind = Text [@name "text"] [@@deriving to_json] [@@compact_variants]
+
+type words = { type_ : kind; [@key "type"] text : string } [@@deriving to_json]
+type message = { role : role; content : words } [@@deriving to_json]
+
+(** A recipe as [prompts/get] gives it. *)
+type said = { description : string; messages : message list } [@@deriving to_json]
+
+let listed (prompt : t) =
+  listing_to_json
+    {
+      name = prompt.name;
+      description = prompt.about;
+      arguments =
+        List.map (fun (argument : argument) -> { name = argument.key; description = argument.about; required = (match argument.need with Required -> true | Optional -> false) }) prompt.arguments;
+    }
+
+let got (prompt : t) arguments =
+  said_to_json { description = prompt.about; messages = [ { role = User; content = { type_ = Text; text = prompt.text arguments } } ] }

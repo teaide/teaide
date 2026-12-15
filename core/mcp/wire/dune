@@ -1,0 +1,6 @@
+; MCP's messages over JSON-RPC, written and read by TeaIDE's MCP servers and its client of other servers.
+(library
+ (name mcp_wire)
+ (public_name teaide.mcp_wire)
+ (libraries derived jsonkit yojson)
+ (preprocess (pps jsonkit.ppx)))

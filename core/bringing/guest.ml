@@ -112,11 +112,11 @@ let run ~project ~author ~answers ~say ~relayed link =
                 let call = !calls in
                 Hashtbl.replace pending call answered;
                 let started = Unix.gettimeofday () in
-                let* () = up (Mcp { call; message = Derived.Foreign.taken message }) in
+                let* () = up (Mcp { call; message = Foreign (Json_rpc.to_json Versioned message) }) in
                 let+ answer = answer in
                 relayed
                   {
-                    meth = (match message with `Assoc fields -> (match List.assoc_opt "method" fields with Some (`String meth) -> meth | _ -> "?") | _ -> "?");
+                    meth = (match message with Json_rpc.Request { method_; _ } | Notification { method_; _ } -> method_ | Answer _ | Refusal _ -> "?");
                     millis = (Unix.gettimeofday () -. started) *. 1000.;
                   };
                 answer
@@ -198,7 +198,7 @@ let run ~project ~author ~answers ~say ~relayed link =
                         | None -> Lwt.async (fun () -> up (Turn_failed { turn; why = "No agent of hers is brought." })));
                         served ()
                     | Mcp_answer { call; answer } ->
-                        Option.iter (fun waiting -> Lwt.wakeup_later waiting (Option.map Derived.Foreign.given answer)) (Hashtbl.find_opt pending call);
+                        Option.iter (fun waiting -> Lwt.wakeup_later waiting (Option.bind answer Json_rpc.read)) (Hashtbl.find_opt pending call);
                         Hashtbl.remove pending call;
                         served ()
                     | Pause_asked state ->

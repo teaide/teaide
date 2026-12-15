@@ -1,3 +1,4 @@
+open Jsonkit.Primitives
 open Lwt.Syntax
 
 type t = { port : int; token : string }
@@ -26,24 +27,39 @@ let explained = function
   | Not_loopback address -> address ^ " is not a core on this computer: give http://127.0.0.1:PORT, as teaide open prints it"
   | No_token address -> address ^ " carries no token: give --token, the owner's from teaide open or a member's from their invite link"
 
+(** How Cursor's settings start a server. *)
+type started = { command : string; args : string list } [@@deriving to_json]
+
+(** The servers of Cursor's settings. *)
+type servers = { teaide : started } [@@deriving to_json]
+
+(** Cursor's settings that add TeaIDE. *)
+type cursor = { mcp_servers : servers [@key "mcpServers"] } [@@deriving to_json]
+
+(** The lines that set up each client. *)
+type setup = { claude_code : string; codex : string; cursor : string } [@@deriving to_json]
+
+(** What a client needs to reach the endpoint. *)
+type reach = { endpoint : string; authorization : string; setup : setup } [@@deriving to_json]
+
 let shown t ~project =
-  let endpoint = Printf.sprintf "http://127.0.0.1:%d/mcp" t.port in
   let flags = Option.fold ~none:"" ~some:(fun project -> " --project " ^ Filename.quote project) project in
-  `Assoc
-    [
-      ("endpoint", `String endpoint);
-      ("authorization", `String ("Bearer " ^ t.token));
-      ( "setup",
-        `Assoc
-          [
-            ("claude_code", `String ("claude mcp add teaide -- teaide mcp" ^ flags));
-            ("codex", `String (Printf.sprintf "[mcp_servers.teaide]\ncommand = \"teaide\"\nargs = [\"mcp\"%s]" (Option.fold ~none:"" ~some:(fun project -> ", \"--project\", " ^ Yojson.Safe.to_string (`String project)) project)));
-            ( "cursor",
-              `String
-                (Yojson.Safe.to_string
-                   (`Assoc [ ("mcpServers", `Assoc [ ("teaide", `Assoc [ ("command", `String "teaide"); ("args", `List (List.map (fun arg -> `String arg) ("mcp" :: Option.fold ~none:[] ~some:(fun project -> [ "--project"; project ]) project))) ]) ]) ])) );
-          ] );
-    ]
+  (reach_to_json
+     {
+       endpoint = Printf.sprintf "http://127.0.0.1:%d/mcp" t.port;
+       authorization = "Bearer " ^ t.token;
+       setup =
+         {
+           claude_code = "claude mcp add teaide -- teaide mcp" ^ flags;
+           codex =
+             Printf.sprintf "[mcp_servers.teaide]\ncommand = \"teaide\"\nargs = [\"mcp\"%s]"
+               (Option.fold ~none:"" ~some:(fun project -> ", \"--project\", " ^ Yojson.Basic.to_string (string_to_json project)) project);
+           cursor =
+             Yojson.Basic.to_string
+               (cursor_to_json { mcp_servers = { teaide = { command = "teaide"; args = "mcp" :: Option.fold ~none:[] ~some:(fun project -> [ "--project"; project ]) project } } });
+         };
+     }
+    :> Yojson.Safe.t)
 
 let bridged t =
   let session = ref None in
@@ -103,11 +119,8 @@ let bridged t =
     | _ :: "200" :: _, text -> emit text
     | _, text ->
         Option.fold ~none:Lwt.return_unit
-          ~some:(fun id ->
-            emit
-              (Yojson.Safe.to_string
-                 (`Assoc [ ("jsonrpc", `String "2.0"); ("id", id); ("error", `Assoc [ ("code", `Int (-32603)); ("message", `String (String.trim status ^ " " ^ text)) ]) ])))
-          (match Yojson.Safe.from_string line with `Assoc fields -> List.assoc_opt "id" fields | _ -> None | exception Yojson.Json_error _ -> None)
+          ~some:(fun id -> emit (Yojson.Basic.to_string (Json_rpc.to_json Versioned (Json_rpc.refusal ~id ~code:(-32603) (String.trim status ^ " " ^ text)))))
+          (Option.bind (Json_rpc.parsed line) (function Json_rpc.Request { id; _ } | Answer { id; _ } | Refusal { id; _ } -> Some id | Notification _ -> None))
   in
   let rec served () =
     let* line = Lwt_io.read_line_opt Lwt_io.stdin in

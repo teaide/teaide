@@ -12,7 +12,7 @@ val all : t list
 val named : string -> t option
 
 (** The recipe as [prompts/list] answers it. *)
-val listed : t -> Yojson.Safe.t
+val listed : t -> Yojson.Basic.t
 
 (** The recipe as [prompts/get] answers it, with these arguments. *)
-val got : t -> (string * string) list -> Yojson.Safe.t
+val got : t -> (string * string) list -> Yojson.Basic.t

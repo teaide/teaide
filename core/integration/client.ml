@@ -25,7 +25,7 @@ type error =
 [@@deriving to_json] [@@compact_variants]
 
 (** Answers awaited, by request id. *)
-type waiting = (int, Yojson.Safe.t Lwt.u) Hashtbl.t
+type waiting = (int, Json_rpc.t Lwt.u) Hashtbl.t
 
 (** How requests reach the server. *)
 type channel =
@@ -35,7 +35,6 @@ type channel =
 
 type t = { channel : channel; next : int ref }
 
-let field key = function `Assoc fields -> List.assoc_opt key fields | _ -> None
 let authorization bearer = Option.fold ~none:[] ~some:(fun token -> [ "Authorization: Bearer " ^ token ]) bearer
 
 let refused (response : Http.response) =
@@ -44,18 +43,20 @@ let refused (response : Http.response) =
   | 403 -> `Client Forbidden
   | status -> `Client (Status status)
 
+let answering = function Json_rpc.Answer { id = Foreign (`Int id); _ } | Refusal { id = Foreign (`Int id); _ } -> Some id | Answer _ | Refusal _ | Request _ | Notification _ -> None
+
 let dispatch waiting text =
-  match Yojson.Safe.from_string text with
-  | exception Yojson.Json_error _ -> ()
-  | json ->
+  Option.iter
+    (fun message ->
       Option.iter
         (fun id ->
           Option.iter
             (fun resolver ->
               Hashtbl.remove waiting id;
-              Lwt.wakeup_later resolver json)
+              Lwt.wakeup_later resolver message)
             (Hashtbl.find_opt waiting id))
-        (match field "id" json with Some (`Int id) -> Some id | _ -> None)
+        (answering message))
+    (Json_rpc.parsed text)
 
 let events text =
   let text = String.concat "" (String.split_on_char '\r' text) in
@@ -106,21 +107,11 @@ let request t meth params =
         Hashtbl.remove waiting id;
         Lwt.return_error (`Client Closed))
   in
-  let message =
-    Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Int id); ("method", `String meth); ("params", params) ])
-  in
-  let answered json =
-    match (field "error" json, field "result" json) with
-    | Some error, _ ->
-        Error
-          (`Client
-            (Server
-               {
-                 code = (match field "code" error with Some (`Int code) -> code | _ -> 0);
-                 message = (match field "message" error with Some (`String message) -> message | _ -> "");
-               }))
-    | None, Some result -> Ok result
-    | None, None -> Error (`Client Malformed)
+  let message = Yojson.Basic.to_string (Json_rpc.to_json Versioned (Json_rpc.request ~id ~params meth)) in
+  let answered = function
+    | Json_rpc.Refusal { fault; _ } -> Error (`Client (Server { code = Option.value ~default:0 fault.code; message = Option.value ~default:"" fault.message }))
+    | Answer { result; _ } -> Ok result
+    | Request _ | Notification _ -> Error (`Client Malformed)
   in
   match t.channel with
   | Pipe { process; waiting; _ } ->
@@ -141,9 +132,8 @@ let request t meth params =
                  Option.fold ~none:(Error (`Client Malformed)) ~some:answered
                    (List.find_map
                       (fun body ->
-                        match Yojson.Safe.from_string body with
-                        | exception Yojson.Json_error _ -> None
-                        | json -> ( match field "id" json with Some (`Int answered) when answered = id -> Some json | _ -> None))
+                        Option.bind (Json_rpc.parsed body) (fun message ->
+                            Option.bind (answering message) (fun answered -> match answered = id with true -> Some message | false -> None)))
                       bodies)
              | _ -> Error (refused response)))
         (Http.request
@@ -184,7 +174,7 @@ let connect endpoint =
     List.iter (fun resolver -> Lwt.wakeup_later_exn resolver Exit) pending
   in
   let notify t meth =
-    let message = Yojson.Safe.to_string (`Assoc [ ("jsonrpc", `String "2.0"); ("method", `String meth) ]) in
+    let message = Yojson.Basic.to_string (Json_rpc.to_json Versioned (Json_rpc.notification meth)) in
     let posted url headers = Lwt.map ignore (Http.request ~headers:("Content-Type: application/json" :: headers) ~body:message Api.Post url) in
     match t.channel with
     | Pipe { process; _ } -> Lwt.catch (fun () -> Lwt_io.write_line process#stdin message) (fun _ -> Lwt.return_unit)
@@ -315,36 +305,35 @@ let connect endpoint =
   Lwt.bind
     (let* initialized =
        request t "initialize"
-         (`Assoc
-            [
-              ("protocolVersion", `String "2025-06-18");
-              ("capabilities", `Assoc []);
-              ("clientInfo", `Assoc [ ("name", `String "teaide"); ("version", `String "0.1") ]);
-            ])
+         (Mcp_wire.Initialize.to_json
+            {
+              protocol_version = Some "2025-06-18";
+              capabilities = Some { tools = None; resources = None; prompts = None };
+              client_info = Some { name = "teaide"; version = Some "0.1" };
+            })
      in
-     (match (channel, field "protocolVersion" initialized) with
-     | Post { version; _ }, Some (`String agreed) -> version := agreed
+     (match (channel, Result.to_option (Derived.Foreign.read Mcp_wire.Initialized.of_json initialized)) with
+     | Post { version; _ }, Some { protocol_version = Some agreed; _ } -> version := agreed
      | (Pipe _ | Post _ | Stream _), _ -> ());
      let* () = Lwt.map Result.ok (notify t "notifications/initialized") in
      let rec listed cursor acc =
-       let* page = request t "tools/list" (`Assoc (Option.fold ~none:[] ~some:(fun cursor -> [ ("cursor", `String cursor) ]) cursor)) in
-       let text key json = match field key json with Some (`String text) -> text | _ -> "" in
+       let* page = request t "tools/list" (Mcp_wire.Page.to_json { cursor }) in
+       let { Mcp_wire.Tools.tools; next_cursor } = Result.value ~default:{ Mcp_wire.Tools.tools = []; next_cursor = None } (Derived.Foreign.read Mcp_wire.Tools.of_json page) in
        let tools =
          List.map
-           (fun json ->
+           (fun (tool : Mcp_wire.Tool.t) ->
              {
-               name = text "name" json;
-               about = text "description" json;
-               access =
-                 (match Option.bind (field "annotations" json) (field "readOnlyHint") with Some (`Bool true) -> Reads | _ -> Changes);
-               schema = Option.value ~default:`Null (field "inputSchema" json);
-               answer = Option.map Schema.of_json (field "outputSchema" json);
+               name = tool.name;
+               about = Option.value ~default:"" tool.description;
+               access = (match Option.bind tool.annotations (fun annotations -> annotations.read_only_hint) with Some true -> Reads | Some false | None -> Changes);
+               schema = Option.fold ~none:`Null ~some:Derived.Foreign.given tool.input_schema;
+               answer = Option.map (fun schema -> Schema.of_json (Derived.Foreign.given schema)) tool.output_schema;
              })
-           (match field "tools" page with Some (`List tools) -> tools | _ -> [])
+           tools
        in
-       match field "nextCursor" page with
-       | Some (`String next) when List.length acc < 1000 -> listed (Some next) (acc @ tools)
-       | _ -> Lwt.return_ok (acc @ tools)
+       match next_cursor with
+       | Some next when List.length acc < 1000 -> listed (Some next) (acc @ tools)
+       | Some _ | None -> Lwt.return_ok (acc @ tools)
      in
      listed None [])
     (function
@@ -359,46 +348,56 @@ let connect endpoint =
 
 let ended t = match t.channel with Pipe { finished; _ } -> finished | Post _ | Stream _ -> fst (Lwt.wait ())
 
+(** An image a tool answered, as the answer carries it. *)
+type image = { mime_type : string; [@key "mimeType"] data : string } [@@deriving to_json]
+
+(** What a tool answered beside its resources and images, where it is no object. *)
+type attached = {
+  text : string option; [@option] [@drop_default]
+  answer : Derived.Foreign.t option; [@option] [@drop_default]
+  resources : Mcp_wire.Part.resource list option; [@option] [@drop_default]
+  images : image list option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+(** What a failed tool's structured content says went wrong. *)
+type failure = { error : Derived.Foreign.t [@default Derived.Foreign.Foreign `Null] } [@@deriving of_json]
+
 let call t tool arguments =
-  let meta = `Assoc [ ("traceparent", `String (Telemetry.Context.traceparent (Telemetry.Context.current ()))) ] in
-  Lwt_result.bind (request t "tools/call" (`Assoc [ ("name", `String tool); ("arguments", arguments); ("_meta", meta) ])) (fun result ->
-      let texts =
-        List.filter_map
-          (fun part -> match field "text" part with Some (`String text) -> Some text | _ -> None)
-          (match field "content" result with Some (`List parts) -> parts | _ -> [])
-      in
+  let meta = { Mcp_wire.Call.traceparent = Telemetry.Context.traceparent (Telemetry.Context.current ()) } in
+  Lwt_result.bind
+    (request t "tools/call" (Mcp_wire.Call.to_json { name = Some tool; arguments = Some (Derived.Foreign.taken arguments); meta = Some meta }))
+    (fun result ->
+      let called = Result.value ~default:{ Mcp_wire.Called.content = []; structured = None; outcome = Done } (Derived.Foreign.read Mcp_wire.Called.of_json result) in
+      let texts = List.filter_map (function Mcp_wire.Part.Text text -> Some text | Image _ | Resource _ -> None) called.content in
       let text = String.concat "\n" texts in
-      let resources =
-        List.filter_map
-          (fun part ->
-            match (field "type" part, field "resource" part) with
-            | Some (`String "resource"), Some (`Assoc fields) ->
-                Some (`Assoc (List.filter (fun (key, _) -> List.mem key [ "uri"; "mimeType"; "text" ]) fields))
-            | _ -> None)
-          (match field "content" result with Some (`List parts) -> parts | _ -> [])
+      let resources = List.filter_map (function Mcp_wire.Part.Resource resource -> Some resource | Text _ | Image _ -> None) called.content in
+      let images = List.filter_map (function Mcp_wire.Part.Image { mime_type; data } -> Some { mime_type; data } | Text _ | Resource _ -> None) called.content in
+      let some = function [] -> None | items -> Some items in
+      let fields json = Result.to_option (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json) in
+      let with_resources answer =
+        match (resources, images, fields answer) with
+        | [], [], _ -> answer
+        | _, _, Some _ ->
+            Derived.merged
+              ~own:(List.concat [ Option.fold ~none:[] ~some:(fun _ -> [ "resources" ]) (some resources); Option.fold ~none:[] ~some:(fun _ -> [ "images" ]) (some images) ])
+              (attached_to_json { text = None; answer = None; resources = some resources; images = some images })
+              answer
+        | _, _, None ->
+            let text, answer = match answer with `String said -> (Some said, None) | other -> (None, Some (Derived.Foreign.taken other)) in
+            (attached_to_json { text; answer; resources = some resources; images = some images } :> Yojson.Safe.t)
       in
-      let images =
-        List.filter_map
-          (fun part ->
-            match (field "type" part, field "data" part, field "mimeType" part) with
-            | Some (`String "image"), Some (`String data), Some (`String kind) -> Some (`Assoc [ ("mimeType", `String kind); ("data", `String data) ])
-            | _ -> None)
-          (match field "content" result with Some (`List parts) -> parts | _ -> [])
-      in
-      let attached key items answer =
-        match (items, answer) with
-        | [], answer -> answer
-        | _, `Assoc fields -> `Assoc (List.remove_assoc key fields @ [ (key, `List items) ])
-        | _, `String said -> `Assoc [ ("text", `String said); (key, `List items) ]
-        | _, other -> `Assoc [ ("answer", other); (key, `List items) ]
-      in
-      let with_resources answer = attached "images" images (attached "resources" resources answer) in
       Lwt.return
-        (match (field "isError" result, field "structuredContent" result) with
-        | Some (`Bool true), structured ->
-            Error (`Client (Tool_failed { text; error = Option.value ~default:`Null (Option.bind structured (field "error")) }))
-        | _, Some (`Assoc _ as structured) -> Ok (with_resources structured)
-        | _ -> (
+        (match (called.outcome, Option.bind called.structured (fun structured -> Option.map (fun _ -> Derived.Foreign.given structured) (fields (Derived.Foreign.given structured)))) with
+        | Failed, _ ->
+            let error =
+              Option.fold ~none:`Null
+                ~some:(fun structured -> Result.fold ~ok:(fun (failure : failure) -> Derived.Foreign.given failure.error) ~error:(fun _ -> `Null) (Derived.Foreign.read failure_of_json structured))
+                called.structured
+            in
+            Error (`Client (Tool_failed { text; error }))
+        | Done, Some structured -> Ok (with_resources structured)
+        | Done, None -> (
             match Yojson.Safe.from_string text with
             | json -> Ok (with_resources json)
             | exception Yojson.Json_error _ -> (
