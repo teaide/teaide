@@ -58,7 +58,6 @@ core/web/web.ml 0 7
 core/widgets/host.ml 0 7
 core/widgets/replay.ml 0 9
 core/work/doc.ml 0 3
-core/work/jira.ml 0 18
 integrations/answer.ml 11 0
 integrations/debug.ml 0 2
 integrations/demo.ml 4 0

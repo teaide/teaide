@@ -6,10 +6,61 @@ let derived ~time seed =
 
 let subject ~site key = derived ~time:0 (site ^ "/issue/" ^ key)
 
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type node = {
+    kind : string option; [@key "type"] [@option]
+    text : string option; [@option]
+    content : Derived.Foreign.t list option; [@option]
+  }
+  [@@deriving of_json]
+
+  type named = { name : string option [@option] } [@@deriving of_json]
+  type keyed = { key : string option [@option] } [@@deriving of_json]
+  type person = { display_name : string option [@key "displayName"] [@option] } [@@deriving of_json]
+  type status = { name : string option; [@option] category : keyed option [@key "statusCategory"] [@option] } [@@deriving of_json]
+
+  type link = {
+    kind : named option; [@key "type"] [@option]
+    outward : keyed option; [@key "outwardIssue"] [@option]
+    inward : keyed option; [@key "inwardIssue"] [@option]
+  }
+  [@@deriving of_json]
+
+  type comment = {
+    body : Derived.Foreign.t option; [@option]
+    created : string option; [@option]
+    author : person option; [@option]
+  }
+  [@@deriving of_json]
+
+  type discussion = { comments : comment list option [@option] } [@@deriving of_json]
+
+  type fields = {
+    summary : string option; [@option]
+    created : string option; [@option]
+    updated : string option; [@option]
+    description : Derived.Foreign.t option; [@option]
+    status : status option; [@option]
+    assignee : person option; [@option]
+    labels : string list option; [@option]
+    parent : keyed option; [@option]
+    links : link list option; [@key "issuelinks"] [@option]
+    discussion : discussion option; [@key "comment"] [@option]
+    project : named option; [@option]
+  }
+  [@@deriving of_json]
+
+  type issue = { key : string option; [@option] self : string option; [@option] fields : fields option [@option] } [@@deriving of_json]
+  type export = { issues : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+end
+
 let import json =
-  let member name = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt name fields) | _ -> `Null in
-  let text = function `String value -> Some value | _ -> None in
-  let at path json = List.fold_left (fun json name -> member name json) json path in
+  let default_text value = Option.value ~default:"" value in
+  let items values = Option.value ~default:[] values in
+  let field value project = Option.bind value project in
   let millis value =
     let digits from length = Option.bind (if String.length value >= from + length then Some (String.sub value from length) else None) int_of_string_opt in
     match (digits 0 4, digits 5 2, digits 8 2, digits 11 2, digits 14 2, digits 17 2) with
@@ -34,38 +85,37 @@ let import json =
         ((((days * 86400) + (hour * 3600) + (minute * 60) + second) - zone) * 1000)
     | _ -> 0
   in
-  let rec plain = function
+  let rec plain value =
+    match Derived.Foreign.given value with
     | `String value -> value
-    | `Assoc _ as node -> (
-        match (text (member "type" node), member "content" node) with
-        | Some "text", _ -> Option.value ~default:"" (text (member "text" node))
-        | Some "hardBreak", _ -> "\n"
-        | Some ("paragraph" | "heading"), `List children -> String.concat "" (List.map plain children)
-        | Some "listItem", `List children -> "- " ^ String.concat "" (List.map plain children)
-        | _, `List children -> String.concat "\n\n" (List.filter (fun part -> part <> "") (List.map plain children))
-        | _, _ -> "")
-    | _ -> ""
+    | _ -> (
+        match Derived.Foreign.read Wire.node_of_json value with
+        | Ok { kind = Some "text"; text; _ } -> default_text text
+        | Ok { kind = Some "hardBreak"; _ } -> "\n"
+        | Ok { kind = Some ("paragraph" | "heading"); content = Some children; _ } -> String.concat "" (List.map plain children)
+        | Ok { kind = Some "listItem"; content = Some children; _ } -> "- " ^ String.concat "" (List.map plain children)
+        | Ok { content = Some children; _ } -> String.concat "\n\n" (List.filter (fun part -> part <> "") (List.map plain children))
+        | Ok _ | Error _ -> "")
   in
-  match member "issues" json with
-  | `List found -> (
-      let keyed = List.filter_map (fun issue -> Option.map (fun key -> (key, issue)) (text (member "key" issue))) found in
-      let skipped =
-        List.filter_map
-          (fun issue ->
-            match (text (member "key" issue), text (at [ "fields"; "summary" ] issue)) with
-            | Some _, Some _ -> None
-            | _ -> Some (Yojson.Safe.to_string issue))
+  let plain_field value = Option.fold ~none:"" ~some:plain value in
+  match Derived.read Wire.export_of_json json with
+  | Ok { issues = Some found } -> (
+      let complete, skipped =
+        List.partition_map
+          (fun value ->
+            match Derived.Foreign.read Wire.issue_of_json value with
+            | Ok { key = Some key; self; fields = Some ({ summary = Some _; _ } as fields) } -> Left (key, (self, fields))
+            | Ok _ | Error _ -> Right (Yojson.Safe.to_string (Derived.Foreign.given value)))
           found
       in
-      let complete = List.filter (fun (_, issue) -> Option.is_some (text (at [ "fields"; "summary" ] issue))) keyed in
       match complete with
       | [] when found <> [] -> Error (`Jira (Not_an_export "no issue has both a key and a summary"))
       | _ ->
           let site =
             Option.value ~default:"https://jira.invalid"
               (List.find_map
-                 (fun (_, issue) ->
-                   Option.bind (text (member "self" issue)) (fun self ->
+                 (fun (_, (self, _)) ->
+                   Option.bind self (fun self ->
                        Option.map (fun found -> String.sub self 0 found) (if String.length self > 8 then String.index_from_opt self 8 '/' else None)))
                  complete)
           in
@@ -87,27 +137,26 @@ let import json =
             | "cloners" | "clones" -> Clones
             | _ -> Named name
           in
-          let per_issue (key, issue) =
-            let fields = member "fields" issue in
+          let per_issue (key, (_, (fields : Wire.fields))) =
             let id = subject ~site key in
-            let created = millis (Option.value ~default:"" (text (member "created" fields))) in
-            let updated = max created (millis (Option.value ~default:"" (text (member "updated" fields)))) in
+            let created = millis (default_text fields.created) in
+            let updated = max created (millis (default_text fields.updated)) in
             let seed = site ^ "/" ^ key in
             let status : Event.status =
               {
-                name = Option.value ~default:"To Do" (text (at [ "status"; "name" ] fields));
-                category = Event.category_of_string (Option.value ~default:"new" (text (at [ "status"; "statusCategory"; "key" ] fields)));
+                name = Option.value ~default:"To Do" (field fields.status (fun status -> status.name));
+                category = Event.category_of_string (Option.value ~default:"new" (field fields.status (fun status -> field status.category (fun category -> category.key))));
               }
             in
             let registers =
               [
                 Event.Created Issue;
                 Imported (origin key);
-                Set (Title (Option.value ~default:"" (text (member "summary" fields))));
-                Set (Body (plain (member "description" fields)));
+                Set (Title (default_text fields.summary));
+                Set (Body (plain_field fields.description));
                 Set (Status status);
-                Set (Assignee (text (at [ "assignee"; "displayName" ] fields)));
-                Set (Labels (match member "labels" fields with `List labels -> List.filter_map text labels | _ -> []));
+                Set (Assignee (field fields.assignee (fun person -> person.display_name)));
+                Set (Labels (items fields.labels));
               ]
             in
             let own =
@@ -116,36 +165,37 @@ let import json =
             let parent =
               Option.fold ~none:[]
                 ~some:(fun parent -> [ event ~subject:id ~seed ~time:created ~count:10 (Linked { relation = Child_of; direction = Outward; target = target parent }) ])
-                (text (at [ "parent"; "key" ] fields))
+                (field fields.parent (fun parent -> parent.key))
             in
             let links =
               List.filter_map
-                (fun link ->
-                  let kind = relation (Option.value ~default:"Relates" (text (at [ "type"; "name" ] link))) in
-                  match (text (at [ "outwardIssue"; "key" ] link), text (at [ "inwardIssue"; "key" ] link)) with
+                (fun (link : Wire.link) ->
+                  let kind = relation (Option.value ~default:"Relates" (field link.kind (fun kind -> kind.name))) in
+                  match (field link.outward (fun issue -> issue.key), field link.inward (fun issue -> issue.key)) with
                   | Some other, _ when exported other ->
                       Some (`Native, event ~subject:id ~seed:(site ^ "/link/" ^ key ^ "/" ^ other) ~time:created ~count:20 (Linked { relation = kind; direction = Outward; target = target other }))
                   | Some other, _ -> Some (`Foreign, event ~subject:id ~seed ~time:created ~count:20 (Linked { relation = kind; direction = Outward; target = target other }))
                   | None, Some other when exported other ->
-                      let other_created = millis (Option.value ~default:"" (text (at [ "fields"; "created" ] (List.assoc other complete)))) in
+                      let _, other_fields = List.assoc other complete in
+                      let other_created = millis (default_text other_fields.created) in
                       Some
                         ( `Native,
                           event ~subject:(subject ~site other) ~seed:(site ^ "/link/" ^ other ^ "/" ^ key) ~time:other_created ~count:20
                             (Linked { relation = kind; direction = Outward; target = Native id }) )
                   | None, Some other -> Some (`Foreign, event ~subject:id ~seed ~time:created ~count:20 (Linked { relation = kind; direction = Inward; target = target other }))
                   | None, None -> None)
-                (match member "issuelinks" fields with `List links -> links | _ -> [])
+                (items fields.links)
             in
             let comments =
               List.filter_map
-                (fun comment ->
+                (fun (comment : Wire.comment) ->
                   Option.map
                     (fun name ->
-                      event ~subject:id ~seed ~time:(millis (Option.value ~default:"" (text (member "created" comment)))) ~count:30
+                      event ~subject:id ~seed ~time:(millis (default_text comment.created)) ~count:30
                         ~author:(Chat.Author.person ~key:("jira:" ^ site ^ ":" ^ name) ~name ~colour:"blue")
-                        (Commented (plain (member "body" comment))))
-                    (text (at [ "author"; "displayName" ] comment)))
-                (match at [ "comment"; "comments" ] fields with `List comments -> comments | _ -> [])
+                        (Commented (plain_field comment.body)))
+                    (field comment.author (fun person -> person.display_name)))
+                (items (field fields.discussion (fun discussion -> discussion.comments)))
             in
             (own @ parent @ List.map snd links @ comments, List.filter_map (function `Native, (link : Event.t) -> Some link.id | `Foreign, _ -> None) links, (key, fields, status))
           in
@@ -157,7 +207,7 @@ let import json =
                 let mine = List.filter_map (fun (_, _, (key, fields, status)) -> if List.hd (String.split_on_char '-' key) = project then Some (key, fields, status) else None) each in
                 let id = derived ~time:0 (site ^ "/board/" ^ project) in
                 let seed = site ^ "/board/" ^ project in
-                let name = Option.value ~default:(project ^ " board") (List.find_map (fun (_, fields, _) -> text (at [ "project"; "name" ] fields)) mine) in
+                let name = Option.value ~default:(project ^ " board") (List.find_map (fun (_, (fields : Wire.fields), _) -> field fields.project (fun project -> project.name)) mine) in
                 let rank (status : Event.status) = match status.category with To_do -> 0 | In_progress -> 1 | Done -> 2 in
                 let columns =
                   List.fold_left (fun kept (_, _, (status : Event.status)) -> if List.mem status.name kept then kept else kept @ [ status.name ]) []
@@ -175,4 +225,4 @@ let import json =
           let events = List.concat_map (fun (events, _, _) -> events) each @ boards in
           let native = List.sort_uniq Chat.Ulid.compare (List.concat_map (fun (_, links, _) -> links) each) in
           Ok { events; issues = List.length complete; links = List.length native; skipped })
-  | _ -> Error (`Jira (Not_an_export "no issues list"))
+  | Ok _ | Error _ -> Error (`Jira (Not_an_export "no issues list"))
