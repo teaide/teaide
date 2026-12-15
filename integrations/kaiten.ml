@@ -986,20 +986,20 @@ let world =
        });
     discord =
       (let message id author content timestamp = { World.Discord.id; author; content; timestamp = timestamp ^ ":00Z"; reactions = [] } in
-       let member id name roles = { World.Discord.id; name; roles } in
+       let joined id name roles = { World.Discord.id; name; roles } in
        {
          World.Discord.guild = "9001";
          server = "Kaiten beta testers";
          me = "u1";
          members =
            [
-             member "u1" "Anya (Kaiten)" [ "team" ];
-             member "u2" "Oleg (Kaiten)" [ "team" ];
-             member "u3" "Lena (Kaiten)" [ "team" ];
-             member "u4" "kira_m" [];
-             member "u5" "dimon_ios" [];
-             member "u6" "petr_r" [];
-             member "u7" "vasya_k" [];
+             joined "u1" "Anya (Kaiten)" [ "team" ];
+             joined "u2" "Oleg (Kaiten)" [ "team" ];
+             joined "u3" "Lena (Kaiten)" [ "team" ];
+             joined "u4" "kira_m" [];
+             joined "u5" "dimon_ios" [];
+             joined "u6" "petr_r" [];
+             joined "u7" "vasya_k" [];
            ];
          channels =
            [

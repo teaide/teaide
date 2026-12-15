@@ -1,5 +1,18 @@
+open Jsonkit.Primitives
+
+(** A heading's text and level, as an Editor.js block holds it. *)
+type heading = { text : string; level : int } [@@deriving to_json]
+
+(** One block of an Editor.js document. *)
+type block = { kind : string; [@key "type"] data : heading } [@@deriving to_json]
+
+(** An Editor.js document, as the posts table keeps it. *)
+type document = { time : int; version : string; blocks : block list } [@@deriving to_json]
+
 let world =
-  let editor title = `Assoc [ ("time", `Int 1763452800000); ("version", `String "2.26.5"); ("blocks", `List [ `Assoc [ ("type", `String "header"); ("data", `Assoc [ ("text", `String title); ("level", `Int 1) ]) ] ]) ] in
+  let editor title =
+    (document_to_json { time = 1763452800000; version = "2.26.5"; blocks = [ { kind = "header"; data = { text = title; level = 1 } } ] } :> Yojson.Safe.t)
+  in
   let account id user provider subject created =
     [ `String id; `String user; `String (if provider = "github" then "oauth" else "email"); `String provider; `String subject; `Null; `Null; `Null; `String "bearer"; `String "read:user,user:email"; `Null; `Null; `String created; `String created ]
   in
@@ -1539,20 +1552,20 @@ let world =
        });
     discord =
       (let message ?(reactions = []) id author content timestamp = { World.Discord.id; author; content; timestamp; reactions } in
-       let member id name roles = { World.Discord.id; name; roles } in
+       let joined id name roles = { World.Discord.id; name; roles } in
        {
          World.Discord.guild = "9001";
          server = "Taxonomy community";
          me = "u1";
          members =
            [
-             member "u1" "Anya (Taxonomy)" [ "team"; "admin" ];
-             member "u2" "Oleg (Taxonomy)" [ "team" ];
-             member "u3" "Lena (Taxonomy)" [ "team" ];
-             member "u4" "sam_writes" [ "pro" ];
-             member "u5" "devon_k" [];
-             member "u6" "rita.p" [ "pro" ];
-             member "u7" "kenji" [];
+             joined "u1" "Anya (Taxonomy)" [ "team"; "admin" ];
+             joined "u2" "Oleg (Taxonomy)" [ "team" ];
+             joined "u3" "Lena (Taxonomy)" [ "team" ];
+             joined "u4" "sam_writes" [ "pro" ];
+             joined "u5" "devon_k" [];
+             joined "u6" "rita.p" [ "pro" ];
+             joined "u7" "kenji" [];
            ];
          channels =
            [

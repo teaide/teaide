@@ -147,4 +147,47 @@ let () =
                      else expected)
                    Project.empty changes);
               true));
+      Test.make ~name:"a number, a yes or no and a list of paths read the same whether a model writes them as JSON or as text" ~count
+        ~print:Print.(triple int bool (list string))
+        Gen.(triple (int_range 0 30) bool (list_size (int_range 1 3) (oneof_list [ "a.txt"; "b/c.txt"; "b"; "missing.txt" ])))
+        (fun (limit, caseless, paths) ->
+          let root = Filename.temp_dir "teaide-pbt-arguments" "" in
+          Fun.protect
+            ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root)))
+            (fun () ->
+              Sys.mkdir (Filename.concat root "b") 0o755;
+              List.iter
+                (fun (name, text) -> Out_channel.with_open_bin (Filename.concat root name) (fun channel -> output_string channel text))
+                [ ("a.txt", "Zorb zorb\nzorb\n"); ("b/c.txt", "ZORB\n") ];
+              let tool = List.find (fun (tool : Tool.t) -> tool.name = "find_replace") (Files.tools root) in
+              let asked number flag listed =
+                Result.map Yojson.Basic.to_string
+                  (Result.map_error
+                     (fun (failure : Tool.failure) -> failure.code)
+                     (tool.run
+                        (`Assoc
+                           [
+                             ("pattern", `String "zorb"); ("replacement", `String "x"); ("limit", number); ("ignoreCase", flag); ("paths", listed);
+                           ])))
+              in
+              let as_json = asked (`Int limit) (`Bool caseless) (`List (List.map (fun path -> `String path) paths)) in
+              let as_text = asked (`String (string_of_int limit)) (`String (string_of_bool caseless)) (`String (String.concat "\n" paths)) in
+              as_json = as_text || Test.fail_reportf "as JSON %s, as text %s" (Result.fold ~ok:Fun.id ~error:Fun.id as_json) (Result.fold ~ok:Fun.id ~error:Fun.id as_text)));
+      Test.make ~name:"a call without a required argument is refused as missing_argument, naming the first the tool declares" ~count:1 Gen.unit
+        (fun () ->
+          List.for_all
+            (fun (tool : Tool.t) ->
+              let required =
+                match tool.schema with
+                | `Assoc fields -> (
+                    match List.assoc_opt "required" fields with Some (`List keys) -> List.rev_map Yojson.Basic.Util.to_string keys | _ -> [])
+                | _ -> []
+              in
+              match required with
+              | [] -> true
+              | first :: _ -> (
+                  match tool.run (`Assoc []) with
+                  | Error { code = "missing_argument"; id = `String key; _ } -> key = first || Test.fail_reportf "%s names %s, not %s" tool.name key first
+                  | Ok _ | Error _ -> Test.fail_reportf "%s answers a call without %s" tool.name (String.concat ", " required)))
+            (Files.tools (Filename.temp_dir "teaide-pbt-required" "")));
     ]
