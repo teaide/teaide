@@ -669,6 +669,60 @@ module Wire = struct
   }
   [@@deriving to_json]
 
+  type deployment = {
+    id : string option; [@option] [@drop_default]
+    uid : string option; [@option] [@drop_default]
+    name : string;
+    url : string;
+    created : int option; [@option] [@drop_default]
+    created_at : int; [@key "createdAt"]
+    state : string option; [@option] [@drop_default]
+    ready_state : string; [@key "readyState"]
+    kind : string; [@key "type"]
+    target : string option;
+    project_id : string; [@key "projectId"]
+    creator : creator;
+    meta : commit_meta;
+    inspector_url : string; [@key "inspectorUrl"]
+    building_at : int; [@key "buildingAt"]
+    ready : int option; [@option] [@drop_default]
+    alias : string list option; [@option] [@drop_default]
+    alias_assigned : bool option; [@key "aliasAssigned"] [@option] [@drop_default]
+    error_code : string option; [@key "errorCode"] [@option] [@drop_default]
+    error_message : string option; [@key "errorMessage"] [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type environment = {
+    id : string;
+    key : string;
+    kind : string; [@key "type"]
+    target : string list;
+    configuration_id : unit; [@key "configurationId"]
+    created_at : int; [@key "createdAt"]
+    updated_at : int; [@key "updatedAt"]
+    project_id : string; [@key "projectId"]
+    value : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type docker_container = {
+    id : string;
+    name : string;
+    short_id : string;
+    image : docker_image option;
+    status : string;
+    labels : docker_labels;
+    ports : docker_port list Derived.Keyed.t;
+    created : string;
+    state : docker_state;
+    restart_count : int;
+    networks : string list;
+    mounts : Derived.Foreign.t list;
+    config : docker_config;
+  }
+  [@@deriving to_json]
+
   type vercel_project = {
     id : string;
     name : string;
@@ -676,8 +730,8 @@ module Wire = struct
     framework : string;
     updated_at : int; [@key "updatedAt"]
     link : repository_link;
-    latest_deployments : Derived.Foreign.t; [@key "latestDeployments"]
-    targets : Derived.Foreign.t;
+    latest_deployments : deployment list; [@key "latestDeployments"]
+    targets : deployment Derived.Keyed.t;
   }
   [@@deriving to_json]
 
@@ -816,6 +870,11 @@ module Wire = struct
   [@@deriving to_json]
 end
 
+let keyed fields =
+  (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.map (fun (name, value) -> (name, Derived.Foreign.taken value)) fields)) :> Yojson.Safe.t)
+
+let empty () = (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)
+
 let series ~start:(hour, minute) ~step values =
   `List
     (List.mapi
@@ -880,58 +939,59 @@ let vercel (world : World.Vercel.t) =
     Option.fold ~none:[]
       ~some:(fun p ->
         if Option.map (fun c -> c.id) (current p) = Some d.id then
-          List.filter_map (fun domain -> match domain.serves with Production_domain -> Some (`String domain.domain) | Branch _ | Redirect _ -> None) p.domains
+          List.filter_map (fun domain -> match domain.serves with Production_domain -> Some domain.domain | Branch _ | Redirect _ -> None) p.domains
         else [])
       (project_of d)
   in
-  let meta d =
-    let org, repo = Option.fold ~none:(team.slug, d.project) ~some:(fun p -> match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo)) (project_of d) in
-    (Wire.commit_meta_to_json {
-        github_commit_ref = d.branch;
-        github_commit_sha = d.sha;
-        github_commit_message = d.message;
-        github_commit_author_name = d.author;
-        github_commit_org = org;
-        github_commit_repo = repo;
-      } :> Yojson.Safe.t)
-  in
-  let timing d =
-    let created = stamp d in
-    [ ("buildingAt", `Int (created + 4000)) ]
-    @ match state d with Ready | Error | Canceled -> [ ("ready", `Int (created + 4000 + (d.seconds * 1000))) ] | Queued | Building -> []
-  in
-  let summary_fields d =
-      [
-         ("uid", `String d.id);
-         ("name", `String d.project);
-         ("url", `String (url d));
-         ("created", `Int (stamp d));
-         ("createdAt", `Int (stamp d));
-         ("state", `String (state_name d));
-         ("readyState", `String (state_name d));
-         ("type", `String "LAMBDAS");
-         ("target", match d.target with Production -> `String "production" | Preview -> `Null);
-         ("projectId", `String (Option.fold ~none:"" ~some:(fun p -> p.project_id) (project_of d)));
-         ("creator", (Wire.creator_to_json {
-             uid = ("usr_" ^ username d);
-             username = (username d);
-           } :> Yojson.Safe.t));
-         ("meta", meta d);
-         ("inspectorUrl", `String (String.concat "/" [ "https://vercel.com"; team.slug; d.project; String.sub d.id 4 (String.length d.id - 4) ]));
-       ]
-      @ timing d
-  in
-  let summary d = `Assoc (summary_fields d) in
   let failure_of d = List.find_opt (fun f -> f.failed = d.id) !failures in
-  let detail d =
-    `Assoc
-      ((("id", `String d.id) :: List.filter (fun (key, _) -> key <> "uid" && key <> "state" && key <> "created") (summary_fields d))
-      @ [ ("alias", `List (serving d)); ("aliasAssigned", `Bool (serving d <> [])) ]
-      @
-      match (state d, failure_of d) with
-      | Error, Some f -> [ ("errorCode", `String "BUILD_FAILED"); ("errorMessage", `String (List.nth f.log (List.length f.log - 1))) ]
-      | _ -> [])
+  let summary d : Wire.deployment =
+    let org, repo =
+      Option.fold ~none:(team.slug, d.project)
+        ~some:(fun p -> match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo))
+        (project_of d)
+    in
+    let created = stamp d in
+    let ready =
+      match state d with
+      | Ready | Error | Canceled -> Some (created + 4000 + (d.seconds * 1000))
+      | Queued | Building -> None
+    in
+    {
+      id = None;
+      uid = Some d.id;
+      name = d.project;
+      url = url d;
+      created = Some created;
+      created_at = created;
+      state = Some (state_name d);
+      ready_state = state_name d;
+      kind = "LAMBDAS";
+      target = (match d.target with Production -> Some "production" | Preview -> None);
+      project_id = Option.fold ~none:"" ~some:(fun p -> p.project_id) (project_of d);
+      creator = { uid = "usr_" ^ username d; username = username d };
+      meta =
+        { github_commit_ref = d.branch; github_commit_sha = d.sha; github_commit_message = d.message;
+          github_commit_author_name = d.author; github_commit_org = org; github_commit_repo = repo };
+      inspector_url = String.concat "/" [ "https://vercel.com"; team.slug; d.project; String.sub d.id 4 (String.length d.id - 4) ];
+      building_at = created + 4000;
+      ready;
+      alias = None;
+      alias_assigned = None;
+      error_code = None;
+      error_message = None;
+    }
   in
+  let described d : Wire.deployment =
+    let aliases = serving d in
+    let error_code, error_message =
+      match state d, failure_of d with
+      | Error, Some f -> (Some "BUILD_FAILED", Some (List.nth f.log (List.length f.log - 1)))
+      | _ -> (None, None)
+    in
+    { (summary d) with id = Some d.id; uid = None; created = None; state = None;
+      alias = Some aliases; alias_assigned = Some (aliases <> []); error_code; error_message }
+  in
+  let detail d = (Wire.deployment_to_json (described d) :> Yojson.Safe.t) in
   let project_json p =
     let latest = List.filteri (fun i _ -> i < 3) (List.filter (fun d -> d.project = p.name) !deployments) in
     let org, repo = match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo) in
@@ -947,8 +1007,8 @@ let vercel (world : World.Vercel.t) =
           repo = repo;
           production_branch = "main";
         };
-        latest_deployments = Derived.Foreign.taken (`List (List.map summary latest));
-        targets = Derived.Foreign.taken (`Assoc (Option.fold ~none:[] ~some:(fun d -> [ ("production", detail d) ]) (current p)));
+        latest_deployments = List.map summary latest;
+        targets = Derived.Keyed.Keyed (Option.fold ~none:[] ~some:(fun d -> [ ("production", described d) ]) (current p));
       } :> Yojson.Safe.t)
   in
   let teamed arguments =
@@ -968,26 +1028,27 @@ let vercel (world : World.Vercel.t) =
   in
   let env_json p env =
     let kind = match env.secrecy with Sensitive -> "sensitive" | Encrypted -> "encrypted" | Plain -> "plain" in
-    `Assoc
-      ([
-         ("id", `String ("env_" ^ String.concat "" (String.split_on_char '_' (String.lowercase_ascii env.key))));
-         ("key", `String env.key);
-         ("type", `String kind);
-         ("target", `List (List.map (fun target -> `String (target_name target)) env.targets));
-         ("configurationId", `Null);
-         ("createdAt", `Int (epoch env.updated));
-         ("updatedAt", `Int (epoch env.updated));
-         ("projectId", `String p.project_id);
-       ]
-      @ match env.secrecy with Plain -> [ ("value", `String env.value) ] | Encrypted | Sensitive -> [])
+    (Wire.environment_to_json
+       {
+         id = "env_" ^ String.concat "" (String.split_on_char '_' (String.lowercase_ascii env.key));
+         key = env.key;
+         kind;
+         target = List.map target_name env.targets;
+         configuration_id = ();
+         created_at = epoch env.updated;
+         updated_at = epoch env.updated;
+         project_id = p.project_id;
+         value = (match env.secrecy with Plain -> Some env.value | Encrypted | Sensitive -> None);
+       }
+      :> Yojson.Safe.t)
   in
-  let body arguments = match Yojson.Safe.Util.member "requestBody" arguments with `Assoc _ as body -> body | _ -> `Assoc [] in
+  let body arguments = Option.value ~default:(empty ()) (By_fields.field arguments "requestBody") in
   let targets_of json =
-    match Yojson.Safe.Util.member "target" json with
-    | `List names -> List.filter_map (fun name -> match name with `String "production" -> Some Production | `String "preview" -> Some Preview | _ -> None) names
-    | `String "production" -> [ Production ]
-    | `String "preview" -> [ Preview ]
-    | _ -> []
+    match By_fields.field json "target" with
+    | Some (`List names) -> List.filter_map (function `String "production" -> Some Production | `String "preview" -> Some Preview | _ -> None) names
+    | Some (`String "production") -> [ Production ]
+    | Some (`String "preview") -> [ Preview ]
+    | Some _ | None -> []
   in
   let log_lines d =
     let start =
@@ -1017,11 +1078,7 @@ let vercel (world : World.Vercel.t) =
             ("stdout", "Deployment completed");
           ]
     in
-    List.mapi (fun i (kind, text) -> (Wire.build_log_to_json {
-        created = (stamp d + 4000 + (i * 900));
-        type_ = kind;
-        text = text;
-      } :> Yojson.Safe.t)) (start @ rest)
+    List.mapi (fun i (kind, text) : Wire.build_log -> { created = stamp d + 4000 + (i * 900); type_ = kind; text }) (start @ rest)
   in
   let redeploy source target =
     incr made;
@@ -1059,7 +1116,7 @@ let vercel (world : World.Vercel.t) =
             | false, _, _, _ -> Error (Tool.unknown "deployment" (`String d.id))
             | true, Ready, `Promote, _ | true, Ready, `Rollback, Production ->
                 Hashtbl.replace pointers p.name d.id;
-                Ok (`Assoc [])
+                Ok ((empty ()))
             | true, _, _, _ -> Error { Tool.code = "not_promotable"; id = `String d.id; text = "Only a ready deployment can serve production" }))
   in
   let team_field = By_fields.optional "teamId" `String "Team ID or slug" in
@@ -1148,7 +1205,7 @@ let vercel (world : World.Vercel.t) =
                       (List.sort (fun a b -> compare (stamp b) (stamp a)) (List.filter keeps !deployments))
                   in
                   (Wire.vercel_deployments_to_json {
-                      deployments = Derived.Foreign.taken (`List (List.map summary shown));
+                      deployments = Derived.Foreign.of_json (list_to_json Wire.deployment_to_json (List.map summary shown));
                       pagination = {
                         count = (List.length shown);
                         next = ();
@@ -1182,14 +1239,14 @@ let vercel (world : World.Vercel.t) =
                 (fun d ->
                   let lines =
                     By_fields.flag arguments "errorsOnly"
-                      ~set:(List.filter (fun line -> Yojson.Safe.Util.(member "type" line) = `String "stderr") (log_lines d))
+                      ~set:(List.filter (fun (line : Wire.build_log) -> line.type_ = "stderr") (log_lines d))
                       ~unset:(log_lines d)
                   in
                   let limit = By_fields.number arguments "limit" ~default:100 in
                   (Wire.vercel_logs_to_json {
                       deployment_id = d.id;
                       ready_state = (state_name d);
-                      logs = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i >= List.length lines - limit) lines));
+                      logs = Derived.Foreign.of_json (list_to_json Wire.build_log_to_json (List.filteri (fun i _ -> i >= List.length lines - limit) lines));
                     } :> Yojson.Safe.t))
                 (deployment arguments "idOrUrl")));
     };
@@ -1310,7 +1367,7 @@ let vercel (world : World.Vercel.t) =
                     (Option.to_result ~none:(Tool.unknown "deployment" (`String id)) (List.find_opt (fun d -> d.id = id) !deployments))
               | None ->
                   Result.bind (By_fields.given wanted "name") (fun name ->
-                      let branch = Option.value ~default:"main" Yojson.Safe.Util.(to_string_option (member "ref" (member "gitSource" wanted))) in
+                      let branch = Option.value ~default:"main" (Option.bind (By_fields.field wanted "gitSource") (fun source -> By_fields.text source "ref")) in
                       Result.map
                         (fun source -> detail (redeploy source (target_or source)))
                         (Option.to_result ~none:(Tool.unknown "branch" (`String branch))
@@ -1541,7 +1598,7 @@ let kubernetes (world : World.Kubernetes.t) =
             finished_at = (stamp "41m");
           };
         } :> Yojson.Safe.t)
-      | None -> `Assoc []
+      | None -> (empty ())
     in
     (Wire.kube_pod_to_json {
         api_version = "v1";
@@ -1813,8 +1870,8 @@ let kubernetes (world : World.Kubernetes.t) =
               | "apps/v1", "Deployment" ->
                   Result.bind (named arguments) (fun d ->
                       let set =
-                        match Yojson.Safe.Util.member "scale" arguments with
-                        | `Null -> Ok ()
+                        match By_fields.field arguments "scale" with
+                        | None | Some `Null -> Ok ()
                         | _ ->
                             Result.bind (By_fields.given_number arguments "scale") (fun count ->
                                 if count < 0 || count > Array.length suffixes then Error { Tool.code = "out_of_range"; id = `Int count; text = "The demo cluster allows 0 to 8 replicas" }
@@ -1982,7 +2039,7 @@ let postgres (world : World.Postgres.t) =
                                 `List
                                   (page
                                      (List.map
-                                        (fun value -> `Assoc [ (column, value); ("count", `Int (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
+                                        (fun value -> keyed [ (column, value); ("count", `Int (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
                                         values)))
                               (column_of table column)
                         | None, [ `Count ] -> Ok (`List [ (Wire.postgres_count_to_json {
@@ -1990,7 +2047,7 @@ let postgres (world : World.Postgres.t) =
                           } :> Yojson.Safe.t) ])
                         | None, picked ->
                             Result.map
-                              (fun columns -> `List (List.map (fun row -> `Assoc (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows)))
+                              (fun columns -> `List (List.map (fun row -> keyed (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows)))
                               (List.fold_right
                                  (fun pick kept ->
                                    Result.bind kept (fun rest ->
@@ -2294,7 +2351,7 @@ let postgres (world : World.Postgres.t) =
                           in
                           `List [ (Wire.postgres_query_plan_to_json {
                               query_plan = Derived.Foreign.taken (`List [ (Wire.postgres_plan_to_json {
-                              plan = Derived.Foreign.taken (`Assoc node);
+                              plan = Derived.Foreign.taken (keyed node);
                             } :> Yojson.Safe.t) ]);
                             } :> Yojson.Safe.t) ])
                         (named name))));
@@ -2332,8 +2389,8 @@ let aws (world : World.Aws.t) =
       } :> Yojson.Safe.t)
   in
   let ids params =
-    match Yojson.Safe.Util.member "InstanceIds" params with
-    | `List (_ :: _ as given) ->
+    match By_fields.field params "InstanceIds" with
+    | Some (`List (_ :: _ as given)) ->
         List.fold_right
           (fun id found ->
             Result.bind found (fun rest ->
@@ -2362,7 +2419,7 @@ let aws (world : World.Aws.t) =
                 } :> Yojson.Safe.t))
             found
         in
-        `Assoc [ (key, `List changes) ])
+        keyed [ (key, `List changes) ])
       (ids params)
   in
   let alarm (name, alarm_state, namespace, metric, threshold, since) =
@@ -2403,15 +2460,15 @@ let aws (world : World.Aws.t) =
       } :> Yojson.Safe.t)
     | "ec2", "StartInstances" -> moved params "StartingInstances" ~from:[ "stopped" ] ~into:"running"
     | "ec2", "StopInstances" -> moved params "StoppingInstances" ~from:[ "running" ] ~into:"stopped"
-    | "ec2", "RebootInstances" -> Result.map (fun _ -> `Assoc []) (ids params)
+    | "ec2", "RebootInstances" -> Result.map (fun _ -> (empty ())) (ids params)
     | "cloudwatch", "DescribeAlarms" ->
-        let wanted = Yojson.Safe.Util.(to_string_option (member "StateValue" params)) in
+        let wanted = By_fields.text params "StateValue" in
         Ok (Wire.cloudwatch_alarms_to_json {
             metric_alarms = Derived.Foreign.taken (`List (List.map alarm (List.filter (fun (_, s, _, _, _, _) -> Option.fold ~none:true ~some:(fun w -> w = s) wanted) world.alarms)));
           } :> Yojson.Safe.t)
     | "cloudwatch", "GetMetricStatistics" ->
         let fallback, others = world.metrics in
-        let asked = Yojson.Safe.Util.(to_string_option (member "MetricName" params)) in
+        let asked = By_fields.text params "MetricName" in
         let _, _, metric, unit, values =
           Option.value ~default:fallback (Option.bind asked (fun asked -> List.find_opt (fun (_, _, metric, _, _) -> metric = asked) (fallback :: others)))
         in
@@ -2492,7 +2549,7 @@ let aws (world : World.Aws.t) =
           | Some stop -> (
               let arguments = String.sub code inside (stop - inside) in
               let params =
-                Option.fold ~none:(Ok (`Assoc []))
+                Option.fold ~none:(Ok ((empty ())))
                   ~some:(fun at ->
                     let text = String.sub arguments (at + 7) (String.length arguments - at - 7) in
                     match Yojson.Safe.from_string (String.trim text) with
@@ -2568,7 +2625,7 @@ let aws (world : World.Aws.t) =
                       | several ->
                           Ok
                             (Wire.aws_results_to_json {
-                                return_value = Derived.Foreign.taken (`Assoc (List.mapi (fun i (key, _, _, answer) -> (Option.value ~default:(string_of_int i) key, answer)) several));
+                                return_value = Derived.Foreign.taken (keyed (List.mapi (fun i (key, _, _, answer) -> (Option.value ~default:(string_of_int i) key, answer)) several));
                                 api_calls = Derived.Foreign.taken (api_calls);
                               } :> Yojson.Safe.t)))));
     };
@@ -2802,22 +2859,23 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
   let bytes size =
     Scanf.sscanf_opt size "%d%s" (fun n unit -> match unit with "GB" -> n * 1_000_000_000 | "MB" -> n * 1_000_000 | "kB" -> n * 1000 | _ -> n) |> Option.value ~default:0
   in
-  let image_json (id, repository, tag, size, created) =
+  let image_record (id, repository, tag, size, created) : Wire.docker_image =
     let full = id ^ String.make (max 0 (71 - String.length id)) '0' in
-    (Wire.docker_image_to_json {
-        id = full;
-        tags = Derived.Foreign.taken (`List [ `String (repository ^ ":" ^ tag) ]);
-        short_id = (String.sub full 0 (min (String.length full) 17));
-        labels = Derived.Foreign.taken (`Assoc []);
-        repo_tags = Derived.Foreign.taken (`List [ `String (repository ^ ":" ^ tag) ]);
-        repo_digests = Derived.Foreign.taken (`List []);
-        created = (ago created);
-        size = (bytes size);
-      } :> Yojson.Safe.t)
+    {
+      id = full;
+      tags = Derived.Foreign.of_json (list_to_json string_to_json [ repository ^ ":" ^ tag ]);
+      short_id = String.sub full 0 (min (String.length full) 17);
+      labels = Derived.Foreign.of_json (Derived.Empty.to_json Derived.Empty.Empty);
+      repo_tags = Derived.Foreign.of_json (list_to_json string_to_json [ repository ^ ":" ^ tag ]);
+      repo_digests = Derived.Foreign.of_json (list_to_json string_to_json []);
+      created = ago created;
+      size = bytes size;
+    }
   in
+  let image_json image = (Wire.docker_image_to_json (image_record image) :> Yojson.Safe.t) in
   let state id = Option.value ~default:(`Up "2 hours") (Hashtbl.find_opt states id) in
-  let described (id, name, image, ports) =
-    let status, running, exit_code, started, finished =
+  let described (id, name, image, ports) : Wire.docker_container =
+    let status, running, exit_code, started_at, finished_at =
       match state id with
       | `Up since -> ("running", true, 0, ago since, "0001-01-01T00:00:00Z")
       | `Exited (code, when_) -> ("exited", false, code, ago "2 hours", ago when_)
@@ -2828,47 +2886,28 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
           match String.split_on_char '>' binding with
           | [ host; inner ] -> (
               match String.split_on_char ':' (String.sub host 0 (String.length host - 1)) with
-              | [ ip; port ] -> Some (inner, `List [ (Wire.docker_port_to_json {
-                  host_ip = ip;
-                  host_port = port;
-                } :> Yojson.Safe.t) ])
+              | [ host_ip; host_port ] -> Some (inner, [ ({ host_ip; host_port } : Wire.docker_port) ])
               | _ -> None)
           | _ -> None)
         (List.filter (fun part -> part <> "") (String.split_on_char ',' (String.concat "" (String.split_on_char ' ' ports))))
     in
-      [
-        ("id", `String (id ^ String.make 52 '0'));
-        ("name", `String name);
-        ("short_id", `String id);
-        ( "image",
-          Option.fold ~none:`Null ~some:image_json
-            (List.find_opt (fun (_, repository, tag, _, _) -> repository ^ ":" ^ tag = image) images) );
-        ("status", `String status);
-        ("labels", (Wire.docker_labels_to_json {
-            com_docker_compose_service = name;
-          } :> Yojson.Safe.t));
-        ("ports", `Assoc (if running then bindings else []));
-        ("created", `String (ago "2 hours"));
-        ( "state",
-          (Wire.docker_state_to_json {
-              status = status;
-              running = running;
-              exit_code = exit_code;
-              started_at = started;
-              finished_at = finished;
-              error = "";
-            } :> Yojson.Safe.t) );
-        ("restart_count", `Int (Option.value ~default:0 (Hashtbl.find_opt restarts id)));
-        ("networks", `List [ `String "compose_default" ]);
-        ("mounts", `List []);
-        ("config", (Wire.docker_config_to_json {
-            hostname = id;
-            user = "";
-            image = image;
-          } :> Yojson.Safe.t));
-      ]
+    {
+      id = id ^ String.make 52 '0';
+      name;
+      short_id = id;
+      image = Option.map image_record (List.find_opt (fun (_, repository, tag, _, _) -> repository ^ ":" ^ tag = image) images);
+      status;
+      labels = { com_docker_compose_service = name };
+      ports = Keyed (if running then bindings else []);
+      created = ago "2 hours";
+      state = { status; running; exit_code; started_at; finished_at; error = "" };
+      restart_count = Option.value ~default:0 (Hashtbl.find_opt restarts id);
+      networks = [ "compose_default" ];
+      mounts = [];
+      config = { hostname = id; user = ""; image };
+    }
   in
-  let container found = `Assoc (described found) in
+  let container found = (Wire.docker_container_to_json (described found) :> Yojson.Safe.t) in
   let present () = List.filter (fun (id, _, _, _) -> not (Hashtbl.mem removed id)) containers in
   let found arguments =
     Result.bind (By_fields.given arguments "container_id") (fun wanted ->
@@ -2961,7 +3000,7 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
               | `Exited _, _ | `Up _, `Force ->
                   let last = described found in
                   Hashtbl.replace removed id ();
-                  Ok (`Assoc (List.map (fun (key, value) -> if key = "status" then (key, `String "removed") else (key, value)) last))));
+                  Ok (Wire.docker_container_to_json { last with status = "removed" } :> Yojson.Safe.t)));
     };
   ]
 
