@@ -40,7 +40,7 @@ let explained = function
   | Unreadable report -> "The ```json block is not JSON: " ^ report
   | Malformed report -> "The ```json block does not read: " ^ report
 
-let current sheets = List.assoc_opt "layout" (Arrangement.picks sheets ~layout:"")
+let current sheets = List.find_map (function "layout", value -> Some value | _ -> None) (Arrangement.picks sheets ~layout:"")
 
 let named sheets =
   List.filter_map

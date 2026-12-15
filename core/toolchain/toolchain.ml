@@ -105,7 +105,7 @@ let configured root =
 
 let detect root =
   let switched source switch =
-    Result.map (fun environment -> { source; prefix = List.assoc_opt "OPAM_SWITCH_PREFIX" environment; environment }) (opam switch)
+    Result.map (fun environment -> { source; prefix = List.find_map (function "OPAM_SWITCH_PREFIX", value -> Some value | _ -> None) environment; environment }) (opam switch)
   in
   Result.bind (configured root) (function
     | Some (Config.Opam_switch switch) -> switched (Configured switch) switch

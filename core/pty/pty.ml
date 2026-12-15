@@ -137,7 +137,7 @@ let route hub ~path ~query =
        match String.sub path (String.length prefix) (String.length path - String.length prefix) with
        | "new" ->
            let number key fallback = Option.value ~default:fallback (Option.bind (List.assoc_opt key query) int_of_string_opt) in
-           Some (Fresh { cols = number "cols" 120; rows = number "rows" 30; cwd = Option.bind (List.assoc_opt "cwd" query) (function "" -> None | cwd -> Some cwd) })
+           Some (Fresh { cols = number "cols" 120; rows = number "rows" 30; cwd = Option.bind (List.find_map (function "cwd", value -> Some value | _ -> None) query) (function "" -> None | cwd -> Some cwd) })
        | id when id <> "" && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' -> true | _ -> false) id -> Some (Existing id)
        | _ -> None
      else None)

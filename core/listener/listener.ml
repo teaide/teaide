@@ -119,6 +119,8 @@ module Request : sig
     headers : (string * string) list;
   }
 
+  val header : string -> t -> string option
+  val parameter : string -> t -> string option
   val read : Lwt_io.input_channel -> t option Lwt.t
 end = struct
   type verb = Get | Post of string | Patch of string | Delete
@@ -129,6 +131,9 @@ end = struct
     query : (string * string) list;
     headers : (string * string) list;
   }
+
+  let header name request = List.assoc_opt name request.headers
+  let parameter name request = List.assoc_opt name request.query
 
   let read input =
     let split on text =
@@ -172,7 +177,7 @@ end = struct
                         headers;
                       }
                   in
-                  match (method_, Option.bind (List.assoc_opt "content-length" headers) int_of_string_opt) with
+                  match (method_, Option.bind (List.find_map (function "content-length", length -> Some length | _ -> None) headers) int_of_string_opt) with
                   | ("POST" | "PATCH"), Some length when length >= 0 && length <= 16 * 1024 * 1024 ->
                       let body = Bytes.create length in
                       Lwt.map
@@ -340,7 +345,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           (fun () -> Lwt_io.flush output)
       in
       let cookie (request : Request.t) =
-        Option.bind (List.assoc_opt "cookie" request.headers) (fun header ->
+        Option.bind (Request.header "cookie" request) (fun header ->
             List.find_map
               (fun part ->
                 Option.bind (String.index_opt part '=') (fun at ->
@@ -377,7 +382,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                (Team.Door.enter commands.team.door candidate))
       in
       let principal side (request : Request.t) =
-        let tokened = match side with Network -> None | Loopback -> Option.bind (List.assoc_opt "token" request.query) entered in
+        let tokened = match side with Network -> None | Loopback -> Option.bind (Request.parameter "token" request) entered in
         Option.fold tokened ~some:Option.some ~none:(Option.map (fun device -> Phone device) (phone request))
       in
       let gate = ref Shut in
@@ -582,7 +587,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         Option.fold
           ~none:(fun () -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
           ~some:(fun pairing () ->
-            let sent = Option.bind (List.assoc_opt "origin" request.headers) (origins side) in
+            let sent = Option.bind (Request.header "origin" request) (origins side) in
             match (request.verb, request.path, sent) with
             | Request.Get, "/device", _ -> (
                 match standing request with
@@ -1107,7 +1112,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         @ Option.to_list (Option.map (fun relay -> named (Collab.Origin.to_string relay)) (Option.bind collab Collab.Relay.remote))
       in
       let addressed (request : Request.t) =
-        Option.bind (List.assoc_opt "host" request.headers) (fun host ->
+        Option.bind (Request.header "host" request) (fun host ->
             let name = if String.starts_with ~prefix:"[" host then List.hd (String.split_on_char ']' host) ^ "]" else List.hd (String.split_on_char ':' host) in
             List.find_opt (fun known -> String.lowercase_ascii name = known) (hosts ()))
       in
@@ -1189,7 +1194,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         let candidate =
           match Option.map (String.split_on_char ' ') (header "authorization") with
           | Some [ scheme; credential ] when String.lowercase_ascii scheme = "bearer" -> Some credential
-          | Some _ | None -> List.assoc_opt "token" request.query
+          | Some _ | None -> Request.parameter "token" request
         in
         let handle = function Launch | Phone _ -> "owner" | Member { member; _ } -> Team.Handle.to_string member.profile.handle in
         match (Option.bind (header "origin") (fun sent -> Option.fold ~none:(Some sent) ~some:(fun _ -> None) (origins Loopback sent)), Option.bind candidate entered) with
@@ -1246,8 +1251,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                   | Some ({ verb = Post body; path = "/v1/traces"; _ } as request) when side = Loopback ->
                       let status =
                         match
-                          ( Option.bind (List.assoc_opt "token" request.query) (Token.matches token),
-                            List.assoc_opt "origin" request.headers )
+                          ( Option.bind (Request.parameter "token" request) (Token.matches token),
+                            Request.header "origin" request )
                         with
                         | None, _ -> "403 Forbidden"
                         | Some _, Some sent when sent <> origin -> "403 Forbidden"
@@ -1283,17 +1288,17 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                         | Some page -> Lwt.bind (respond output page.status (("Cache-Control", "no-store") :: page.headers) page.body) (fun () -> Lwt_io.flush output)
                         | None -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output))
                   | Some request when side = Loopback && request.path = "/mcp" -> mcp_served ~local request output
-                  | Some request when request.path = "/room/link" && Option.is_some linked && Option.is_some (List.assoc_opt "sec-websocket-key" request.headers) ->
+                  | Some request when request.path = "/room/link" && Option.is_some linked && Option.is_some (Request.header "sec-websocket-key" request) ->
                       Option.fold ~none:Lwt.return_unit
                         ~some:(fun (key, served) -> Lwt.bind (Collab.Socket.accept ~key input output) served)
-                        (Option.bind (List.assoc_opt "sec-websocket-key" request.headers) (fun key -> Option.map (fun served -> (key, served)) linked))
+                        (Option.bind (Request.header "sec-websocket-key" request) (fun key -> Option.map (fun served -> (key, served)) linked))
                   | Some request -> (
                       let admitted =
                         Upgrade.admit ~origin:(origins side) ~principal:(principal side)
                           ~lapsed:(fun request ->
                             match side with
                             | Network -> None
-                            | Loopback -> Option.bind (List.assoc_opt "token" request.query) (Team.Door.lapsed commands.team.door))
+                            | Loopback -> Option.bind (Request.parameter "token" request) (Team.Door.lapsed commands.team.door))
                           request
                       in
                       match

@@ -165,7 +165,8 @@ module Sink = struct
   let exporter sink =
     let rec hexed (json : Yojson.Basic.t) : Yojson.Basic.t =
       match json with
-      | `Assoc _ ->
+      | `List items -> `List (List.map hexed items)
+      | other ->
           Derived.Object.map
                (fun (key, value) ->
                  match (key, value) with
@@ -176,9 +177,7 @@ module Sink = struct
                             ~ok:(fun raw -> String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq raw))))
                             (Base64.decode encoded)) )
                  | _ -> (key, hexed value))
-               json
-      | `List items -> `List (List.map hexed items)
-      | `Null | `Bool _ | `Int _ | `Float _ | `String _ -> json
+               other
     in
     let active, trigger = Opentelemetry.Aswitch.create () in
     {
@@ -548,7 +547,10 @@ module Browser = struct
     | Some { sink; relay } -> (
         match Yojson.Safe.from_string body with
         | exception Yojson.Json_error _ -> Error (`Browser Not_json)
-        | `Assoc fields as json when List.mem_assoc "resourceSpans" fields ->
+        | json when
+            (match Derived.read Derived.Keys.of_json json with
+             | Ok (Derived.Keys.Keys names) -> List.mem "resourceSpans" names
+             | Error _ -> false) ->
             Sink.append sink Files.Spans (Yojson.Safe.to_string json);
             (match relay with
             | Kept -> ()

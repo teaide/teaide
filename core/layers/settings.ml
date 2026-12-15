@@ -19,9 +19,10 @@ let resolved ~locks settings =
     (fun (key, _) -> Option.map (fun value -> (key, value)) (resolve ~locks settings key))
     (Keys.bindings (over ~top:locks settings))
 
-let of_json = function
-  | `Assoc fields -> Ok (of_list (List.map (fun (key, value) -> (key, match value with `Null -> Cleared | value -> Set value)) fields))
-  | other -> Error (`Settings (Not_an_object (Yojson.Safe.to_string other)))
+let of_json json =
+  match Derived.Object.fields json with
+  | Some fields -> Ok (of_list (List.map (fun (key, value) -> (key, match value with `Null -> Cleared | value -> Set value)) fields))
+  | None -> Error (`Settings (Not_an_object (Yojson.Safe.to_string json)))
 
 let read path =
   match In_channel.with_open_bin path In_channel.input_all with

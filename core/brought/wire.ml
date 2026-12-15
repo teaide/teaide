@@ -50,9 +50,8 @@ module Outbound = struct
     in
     let rec leaves : Yojson.Basic.t -> string list = function
       | `String text -> [ text ]
-      | `Assoc fields -> List.concat_map (fun (key, value) -> key :: leaves value) fields
       | `List items -> List.concat_map leaves items
-      | `Null | `Bool _ | `Int _ | `Float _ -> []
+      | value -> Option.fold ~none:[] ~some:(List.concat_map (fun (key, child) -> key :: leaves child)) (Derived.Object.fields value)
     in
     let texts = encoded :: leaves json in
     if List.exists (fun secret -> List.exists (fun text -> contains text secret) texts) secrets then Error (`Wire Carries_credential) else Ok encoded

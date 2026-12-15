@@ -79,6 +79,7 @@ module Wire = struct
   type at = { item : string } [@@deriving to_json]
   type looking = { here : at } [@@deriving to_json]
   type typists = { typing : Derived.Foreign.t list } [@@deriving to_json]
+  type typing = { typing : string option [@option] } [@@deriving of_json]
   type presence = { here : Derived.Foreign.t option [@option] } [@@deriving of_json]
 end
 
@@ -174,8 +175,9 @@ let receive t peer bytes =
                           | Error _ -> (None, entry)
                           | Ok (Derived.Keyed.Keyed fields) ->
                               let typing =
-                                Option.bind (List.assoc_opt "typing" fields) (fun value ->
-                                    match Derived.Foreign.given value with `String item when item <> "" -> Some item | _ -> None)
+                                match Derived.read (Derived.Object.first Wire.typing_of_json) state with
+                                | Ok { typing = Some item } when item <> "" -> Some item
+                                | Ok _ | Error _ -> None
                               in
                               let state = Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.remove_assoc "typing" fields)) in
                               (typing, { entry with presence = Awareness.Present (state :> Yojson.Safe.t) }))

@@ -4,4 +4,4 @@
  (libraries protocol derived older log chat work integration jsonkit lwt lwt.unix unix yojson)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) access host progress org))))
+   ((pps jsonkit.ppx) access host progress org profile))))

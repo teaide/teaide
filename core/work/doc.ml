@@ -28,11 +28,11 @@ let of_markdown ~path text =
   let named = Filename.remove_extension (Filename.basename path) in
   {
     path;
-    title = Option.value ~default:(Option.value ~default:named heading) (List.assoc_opt "title" fields);
+    title = Option.value ~default:(Option.value ~default:named heading) (List.find_map (function "title", value -> Some value | _ -> None) fields);
     origin =
       Option.map
-        (fun key -> { Event.source = Notion; key; url = Option.value ~default:("https://www.notion.so/" ^ key) (List.assoc_opt "notion_url" fields) })
-        (List.assoc_opt "notion" fields);
+        (fun key -> { Event.source = Notion; key; url = Option.value ~default:("https://www.notion.so/" ^ key) (List.find_map (function "notion_url", value -> Some value | _ -> None) fields) })
+        (List.find_map (function "notion", value -> Some value | _ -> None) fields);
     body;
   }
 

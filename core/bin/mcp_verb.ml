@@ -109,7 +109,7 @@ let bridged t =
     let* status, found, input, output = opened "POST" (Some line) in
     let* text = Lwt_io.read input in
     let* () = Lwt.join [ Lwt_io.close input; Lwt_io.close output ] in
-    (match (!session, List.assoc_opt "mcp-session-id" found) with
+    (match (!session, List.find_map (function "mcp-session-id", value -> Some value | _ -> None) found) with
     | None, Some id ->
         session := Some id;
         Lwt.async followed

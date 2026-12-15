@@ -391,6 +391,24 @@ module Wire = struct
   }
   [@@deriving to_json]
 
+  module Read = struct
+    open Derived.Lenient
+
+    type attendee = { email : string option [@option] } [@@deriving of_json]
+    type event = { attendees : attendee list option [@option] } [@@deriving of_json]
+
+    module Meeting = struct
+      type t = Id of string
+
+      let of_json = function
+        | `String id -> Id id
+        | `Int id -> Id (string_of_int id)
+        | json -> Jsonkit.of_json_error ~json "expected a meeting ID"
+    end
+
+    type meeting = { meeting_id : Meeting.t option [@key "meetingId"] [@option] } [@@deriving of_json]
+  end
+
 end
 
 let contains ~within query =
@@ -771,10 +789,9 @@ let slack { World.Slack.me; users; channels } =
   ]
 
 let listed arguments key =
-  match Yojson.Safe.Util.member key arguments with
-  | `List values -> List.filter_map Yojson.Safe.Util.to_string_option values
-  | `String value -> List.filter (fun part -> part <> "") (List.map String.trim (String.split_on_char ',' value))
-  | _ -> []
+  match By_fields.field arguments key with
+  | Some (`String value) -> List.filter (fun part -> part <> "") (List.map String.trim (String.split_on_char ',' value))
+  | _ -> Option.value ~default:[] (By_fields.string_list arguments key)
 
 let paged arguments ~default values = List.filteri (fun i _ -> i < By_fields.number arguments "pageSize" ~default) values
 
@@ -1304,10 +1321,10 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
                     (fun finish ->
                       let id = Printf.sprintf "ev%02d" (List.length !events + 1) in
                       let invited =
-                        match Yojson.Safe.Util.member "attendees" arguments with
-                        | `List guests ->
+                        match Derived.read Wire.Read.event_of_json arguments with
+                        | Ok { attendees = Some guests } ->
                             List.filter_map
-                              (fun guest ->
+                              (fun (guest : Wire.Read.attendee) ->
                                 Option.map
                                   (fun email ->
                                     {
@@ -1315,7 +1332,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
                                       name = String.capitalize_ascii (List.hd (String.split_on_char '@' email));
                                       response = World.Calendar.Needs_action;
                                     })
-                                  (By_fields.text guest "email"))
+                                  guest.email)
                               guests
                         | _ -> []
                       in
@@ -1445,10 +1462,9 @@ let zoom { World.Zoom.meetings } =
   let play (meeting : World.Zoom.meeting) = Printf.sprintf "https://zoom.us/rec/play/%d" meeting.id in
   let found arguments =
     let id =
-      match Yojson.Safe.Util.member "meetingId" arguments with
-      | `Int id -> Ok (string_of_int id)
-      | `String id -> Ok id
-      | _ -> By_fields.given arguments "meetingId"
+      match Derived.read Wire.Read.meeting_of_json arguments with
+      | Ok { meeting_id = Some (Id id) } -> Ok id
+      | Ok _ | Error _ -> By_fields.given arguments "meetingId"
     in
     Result.bind id (fun id ->
         Option.to_result ~none:(Tool.unknown "meeting" (`String id))

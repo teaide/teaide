@@ -190,6 +190,25 @@ module Wire = struct
 
   type payment_metadata = { subscription : string option [@option] [@drop_default] } [@@deriving to_json]
 
+  module Read = struct
+    open Derived.Lenient
+
+    type arguments = {
+      stripe_context : string option; [@option]
+      livemode : bool option; [@option]
+      parameters : Derived.Foreign.t option; [@option]
+    }
+    [@@deriving of_json]
+    type item = { price : string option [@option] } [@@deriving of_json]
+    type parameters = {
+      limit : int option; [@option]
+      amount : int option; [@option]
+      items : Derived.Foreign.t list option; [@option]
+      cancel_at_period_end : bool option; [@option]
+    }
+    [@@deriving of_json]
+  end
+
 end
 
 (** A refund made in this session. *)
@@ -342,20 +361,28 @@ let tools (world : World.Stripe.t) =
       { id = "DeleteSubscriptionsSubscriptionExposedId"; meth = "DELETE"; path = "/v1/subscriptions/{id}"; summary = "Cancel a subscription"; query = []; body = [ ("invoice_now", "boolean"); ("prorate", "boolean") ] };
     ]
   in
-  let open Yojson.Safe.Util in
+  let input arguments =
+    Result.value ~default:{ Wire.Read.stripe_context = None; livemode = None; parameters = None }
+      (Derived.read Wire.Read.arguments_of_json arguments)
+  in
+  let parameters_of json =
+    Result.value ~default:{ Wire.Read.limit = None; amount = None; items = None; cancel_at_period_end = None }
+      (Derived.read Wire.Read.parameters_of_json json)
+  in
   let account arguments =
-    match (to_string_option (member "stripe_context" arguments), member "livemode" arguments) with
+    let given = input arguments in
+    match (given.stripe_context, given.livemode) with
     | None, _ -> Error (failure "missing_argument" "stripe_context" "Missing argument stripe_context; call list_available_accounts_or_orgs first")
     | Some context, _ when context <> world.account -> Error (failure "unknown_account" context ("No account " ^ context ^ " in this session"))
-    | Some _, `Bool false -> Ok ()
-    | Some _, `Bool true -> Error (failure "livemode_mismatch" world.account "The account is a sandbox: pass livemode false")
+    | Some _, Some false -> Ok ()
+    | Some _, Some true -> Error (failure "livemode_mismatch" world.account "The account is a sandbox: pass livemode false")
     | Some _, _ -> Error (failure "missing_argument" "livemode" "Missing argument livemode")
   in
-  let parameter parameters names = List.find_map (fun name -> to_string_option (member name parameters)) names in
+  let parameter parameters names = List.find_map (fun name -> By_fields.text parameters name) names in
   let path parameters names thing =
     Option.to_result ~none:(failure "parameter_missing" (List.hd names) ("Missing path parameter " ^ List.hd names ^ " of the " ^ thing)) (parameter parameters ("id" :: names))
   in
-  let limited parameters items = List.filteri (fun i _ -> i < Option.value ~default:10 (to_int_option (member "limit" parameters))) items in
+  let limited parameters items = List.filteri (fun i _ -> i < Option.value ~default:10 (parameters_of parameters).limit) items in
   let subscription_by id = Option.to_result ~none:(failure "resource_missing" id ("No such subscription: '" ^ id ^ "'")) (List.find_opt (fun (s : World.Stripe.subscription) -> s.id = id) !subscriptions) in
   let intent_by id = Option.to_result ~none:(failure "resource_missing" id ("No such payment_intent: '" ^ id ^ "'")) (List.find_opt (fun (i : World.Stripe.intent) -> i.id = id) world.intents) in
   let replaced (subscription : World.Stripe.subscription) = subscriptions := List.map (fun (other : World.Stripe.subscription) -> if other.id = subscription.id then subscription else other) !subscriptions in
@@ -427,7 +454,7 @@ let tools (world : World.Stripe.t) =
           (fun id ->
             Result.bind (intent_by id) (fun (intent : World.Stripe.intent) ->
                 let left = intent.amount - refunded id in
-                let amount = Option.value ~default:left (to_int_option (member "amount" parameters)) in
+                let amount = Option.value ~default:left (parameters_of parameters).amount in
                 match intent.outcome with
                 | World.Stripe.Succeeded when left = 0 -> Error (failure "charge_already_refunded" id ("Charge for " ^ id ^ " has already been refunded."))
                 | Succeeded when amount < 1 || amount > left ->
@@ -444,18 +471,20 @@ let tools (world : World.Stripe.t) =
         Result.bind (path parameters [ "subscription_exposed_id"; "subscription" ] "subscription") (fun id ->
             Result.bind (subscription_by id) (fun (subscription : World.Stripe.subscription) ->
                 let price =
-                  match member "items" parameters with
-                  | `List (item :: _) -> Option.value ~default:subscription.price (to_string_option (member "price" item))
+                  match (parameters_of parameters).items with
+                  | Some (item :: _) ->
+                      Option.value ~default:subscription.price
+                        (Option.bind (Result.to_option (Derived.Foreign.read Wire.Read.item_of_json item)) (fun item -> item.price))
                   | _ -> subscription.price
                 in
-                match (subscription.standing, price_of price, member "cancel_at_period_end" parameters) with
+                match (subscription.standing, price_of price, (parameters_of parameters).cancel_at_period_end) with
                 | Canceled _, _, _ -> Error (failure "subscription_canceled" id "A canceled subscription can only update its cancellation_details and metadata.")
                 | _, None, _ -> Error (failure "resource_missing" price ("No such price: '" ^ price ^ "'"))
                 | standing, Some _, ending ->
                     let standing =
                       match (standing, ending) with
-                      | Active _, `Bool true -> World.Stripe.Active `Ends_at_period_end
-                      | Active _, `Bool false -> Active `Renews
+                      | Active _, Some true -> World.Stripe.Active `Ends_at_period_end
+                      | Active _, Some false -> Active `Renews
                       | other, _ -> other
                     in
                     let changed = { subscription with price; standing } in
@@ -490,7 +519,7 @@ let tools (world : World.Stripe.t) =
             match List.find_opt (fun (known : operation) -> known.id = operation) operations with
             | Some { meth = "GET"; _ } when kind = `Write -> Error (failure "read_operation" operation "Use stripe_api_read for GET operations")
             | Some { meth = "POST" | "DELETE"; _ } when kind = `Read -> Error (failure "write_operation" operation "Use stripe_api_write for POST, PATCH, PUT and DELETE operations")
-            | _ -> run operation (match member "parameters" arguments with `Assoc _ as given -> given | _ -> Derived.no_fields)))
+            | _ -> run operation (Option.fold ~none:Derived.no_fields ~some:Derived.Foreign.given (input arguments).parameters)))
   in
   [
     {

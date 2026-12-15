@@ -213,46 +213,65 @@ let hidden secrets text =
   in
   settled 6 text
 
+module Schema_node = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type t = {
+    any_of : Derived.Foreign.t list option; [@key "anyOf"] [@option]
+    prefix_items : Derived.Foreign.t list option; [@key "prefixItems"] [@option]
+    const : string option; [@option]
+    format : string option; [@option]
+    properties : Derived.Foreign.t Derived.Keyed.t option; [@option]
+    items : Derived.Foreign.t option; [@option]
+  }
+  [@@deriving of_json]
+
+  type tag = { const : string } [@@deriving of_json] [@@disallow_extra_fields]
+end
+
 let published secrets (event : Event.t) =
-  let rec plain (schema : Yojson.Basic.t) =
-    match schema with
-    | `Assoc fields -> ( match List.assoc_opt "anyOf" fields with Some (`List cases) -> List.concat_map plain cases | Some _ | None -> [ fields ])
-    | _ -> []
+  let rec plain schema =
+    match Derived.Foreign.read Schema_node.of_json schema with
+    | Ok { any_of = Some cases; _ } -> List.concat_map plain cases
+    | Ok node -> [ node ]
+    | Error _ -> []
   in
   let rec mapped schema (json : Yojson.Safe.t) : Yojson.Safe.t =
-    let found pick = Option.value ~default:(Derived.Empty.to_json Derived.Empty.Empty) (List.find_map pick (plain schema)) in
+    let cases = Option.fold ~none:[] ~some:plain schema in
+    let field pick = List.find_map pick cases in
     let carried constructor =
       List.find_map
-        (fun fields ->
-          match List.assoc_opt "prefixItems" fields with
-          | Some (`List (`Assoc [ ("const", `String name) ] :: carried)) when String.equal name constructor -> Some carried
-          | Some _ | None -> None)
-        (plain schema)
+        (fun (node : Schema_node.t) ->
+          match node.prefix_items with
+          | Some (tag :: carried) -> (
+              match Derived.Foreign.read Schema_node.tag_of_json tag with
+              | Ok { const } when String.equal const constructor -> Some carried
+              | Ok _ | Error _ -> None)
+          | Some [] | None -> None)
+        cases
     in
-    let fixed text =
-      List.find_opt (fun fields -> List.mem ("const", `String text) fields || List.mem ("format", `String "ulid") fields) (plain schema)
-    in
+    let fixed text = List.find_opt (fun (node : Schema_node.t) -> node.const = Some text || node.format = Some "ulid") cases in
     match json with
     | `String text -> Option.fold ~none:(`String (scrub secrets text)) ~some:(fun _ -> json) (fixed text)
-    | `Assoc _ ->
-        Derived.Object.map
-          (fun (key, value) ->
-            (key, mapped (found (fun fields -> match List.assoc_opt "properties" fields with Some (`Assoc given) -> List.assoc_opt key given | Some _ | None -> None)) value))
-          json
     | `List items -> (
         match Option.bind (match items with `String name :: rest -> Some (name, rest) | _ -> None) (fun (name, rest) -> Option.map (fun schemas -> (name, schemas, rest)) (carried name)) with
-        | Some (name, schemas, rest) when List.compare_lengths schemas rest = 0 -> `List (`String name :: List.map2 mapped schemas rest)
-        | Some _ | None -> `List (List.map (mapped (found (List.assoc_opt "items"))) items))
-    | other -> other
+        | Some (name, schemas, rest) when List.compare_lengths schemas rest = 0 -> `List (`String name :: List.map2 (fun schema -> mapped (Some schema)) schemas rest)
+        | Some _ | None -> `List (List.map (mapped (field (fun node -> node.items))) items))
+    | other ->
+        Derived.Object.map
+          (fun (key, value) ->
+            let schema = field (fun node -> Option.bind node.properties (fun (Derived.Keyed.Keyed properties) -> List.assoc_opt key properties)) in
+            (key, mapped schema value))
+          other
   in
   let rec leaves (json : Yojson.Safe.t) =
     match json with
     | `String text -> [ text ]
-    | `Assoc fields -> List.concat_map (fun (_, value) -> leaves value) fields
     | `List items -> List.concat_map leaves items
-    | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> []
+    | value -> Option.fold ~none:[] ~some:(List.concat_map (fun (_, child) -> leaves child)) (Derived.Object.fields value)
   in
-  let scrubbed = mapped Event.Line.t_jsonschema (Event.to_json event) in
+  let scrubbed = mapped (Some (Derived.Foreign.of_json Event.Line.t_jsonschema)) (Event.to_json event) in
   let texts = leaves scrubbed in
   match
     ( List.concat_map shapes texts,

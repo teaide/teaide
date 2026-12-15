@@ -169,7 +169,7 @@ let host t ~owner hub =
         Reads
         { schema = viewed_jsonschema; of_json = viewed_of_json }
         (fun { device; form } ~given:_ ->
-          Lwt.return_ok (Yojson.Safe.Util.(member "payload" (member "reply" (Protocol.inbound_to_json (Protocol.Replied (arrangement t { person = owner; device; form })))))));
+          Lwt.return_ok (Protocol.reply_payload (arrangement t { person = owner; device; form })));
       Integration.Hub.typed ~name:"commit"
         ~about:"Records one finished gesture's changes to the owner's arrangement of a named layout, as the shell commits them." Changes
         { schema = given_jsonschema; of_json = given_of_json }

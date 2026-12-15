@@ -44,7 +44,25 @@ module Keyed = struct
 end
 
 module Object = struct
+  let fields = function `Assoc fields -> Some fields | _ -> None
+
   let map transform json = match json with `Assoc fields -> `Assoc (List.map transform fields) | other -> other
+
+  let first decode json =
+    let keep json = json in
+    let Keyed.Keyed fields = Keyed.of_json keep json in
+    let seen = Hashtbl.create (List.length fields) in
+    let fields =
+      List.filter_map
+        (fun ((name, _) as field) ->
+          match Hashtbl.find_opt seen name with
+          | Some () -> None
+          | None ->
+              Hashtbl.add seen name ();
+              Some field)
+        fields
+    in
+    decode (Keyed.to_json keep (Keyed fields))
 
   let join left right =
     let retain json = json in

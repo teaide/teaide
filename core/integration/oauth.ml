@@ -133,7 +133,7 @@ let challenge header =
     go 0 []
   in
   let found = Option.fold ~none:[] ~some:params header in
-  { metadata = List.assoc_opt "resource_metadata" found; scope = List.assoc_opt "scope" found }
+  { metadata = List.find_map (function "resource_metadata", value -> Some value | _ -> None) found; scope = List.find_map (function "scope", value -> Some value | _ -> None) found }
 
 let discover ~resource (challenge : challenge) =
   let split url =

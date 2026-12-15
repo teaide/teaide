@@ -221,6 +221,27 @@ module Wire = struct
     teams : Derived.Foreign.t;
   }
   [@@deriving to_json]
+  module Read = struct
+    open Derived.Lenient
+
+    type assignee = { id : string option [@option] } [@@deriving of_json]
+
+    type change = {
+      incident_ids : string list option; [@option]
+      status : string option; [@option]
+      urgency : string option; [@option]
+      assignement : assignee option; [@option]
+      escalation_level : int option; [@option]
+    }
+    [@@deriving of_json]
+
+    type arguments = {
+      query_model : Derived.Foreign.t option; [@option]
+      manage_request : change option; [@option]
+    }
+    [@@deriving of_json]
+  end
+
 end
 
 (** PagerDuty's MCP server (mcp.pagerduty.com, PagerDuty/pagerduty-mcp-server) over a demo world: its tool names, arguments and answers. *)
@@ -266,10 +287,11 @@ let tools (world : World.Pagerduty.t) =
         response_summary = (Printf.sprintf "ListResponseModel<%s>:\n- Returned %d record(s) of type '%s'." kind (List.length items) kind);
       } :> Yojson.Safe.t)
   in
-  let strings arguments key =
-    match Yojson.Safe.Util.member key arguments with `List items -> Some (List.filter_map Yojson.Safe.Util.to_string_option items) | _ -> None
+  let strings arguments key = By_fields.string_list arguments key in
+  let decoded arguments = Result.to_option (Derived.read Wire.Read.arguments_of_json arguments) in
+  let query arguments =
+    Option.fold ~none:Derived.no_fields ~some:Derived.Foreign.given (Option.bind (decoded arguments) (fun value -> value.query_model))
   in
-  let query arguments = match Yojson.Safe.Util.member "query_model" arguments with `Assoc _ as model -> model | _ -> Derived.no_fields in
   let mentions text word =
     let text = String.lowercase_ascii text and word = String.lowercase_ascii word in
     let n = String.length word in
@@ -498,15 +520,15 @@ let tools (world : World.Pagerduty.t) =
         ];
       run =
         (fun arguments ->
-          let open Yojson.Safe.Util in
-          let request = member "manage_request" arguments in
-          match strings request "incident_ids" with
+          let request : Wire.Read.change =
+            Option.value ~default:{ incident_ids = None; status = None; urgency = None; assignement = None; escalation_level = None }
+              (Option.bind (decoded arguments) (fun value -> value.manage_request))
+          in
+          match request.incident_ids with
           | None | Some [] -> Error { Tool.code = "missing_argument"; id = `String "manage_request.incident_ids"; text = "Missing manage_request.incident_ids" }
           | Some ids ->
-              let status = to_string_option (member "status" request)
-              and urgency = to_string_option (member "urgency" request)
-              and assignee = to_string_option (member "id" (match member "assignement" request with `Assoc _ as given -> given | _ -> Derived.no_fields))
-              and level = to_int_option (member "escalation_level" request) in
+              let status = request.status and urgency = request.urgency and level = request.escalation_level in
+              let assignee = Option.bind request.assignement (fun who -> who.id) in
               let invalid code id = Error { Tool.code; id = `String id; text = code ^ " " ^ id } in
               let checked =
                 match (status, urgency, assignee) with

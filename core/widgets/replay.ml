@@ -14,6 +14,19 @@ type fed = { sources : (string * Yojson.Safe.t) list; calls : (string * (Yojson.
 type t = { entry : string; steps : step * step list }
 type failure = Unreadable of string | Unbuilt of string | Failed of { step : int; report : string }
 
+module Control = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type t = {
+    label : string option; [@option]
+    key : string option; [@option]
+    placeholder : string option; [@option]
+    pointer : Derived.Foreign.t option; [@option]
+  }
+  [@@deriving of_json]
+end
+
 (** A replay file as it is written: each step an object with one key naming what it does. *)
 module File = struct
   open Jsonkit.Primitives
@@ -144,7 +157,12 @@ let run modules t =
     Result.bind (Result.map_error said (Live.drawn live)) (fun value ->
         Result.map (fun _ -> value) (Result.map_error (function Protocol.Misshaped { report } -> report | failure -> Host.failure_code failure) (Host.displayed value)))
   in
-  let rec texts (json : Yojson.Safe.t) = match json with `String text -> [ text ] | `List items -> List.concat_map texts items | `Assoc members -> List.concat_map (fun (_, member) -> texts member) members | _ -> [] in
+  let rec texts (json : Yojson.Safe.t) =
+    match json with
+    | `String text -> [ text ]
+    | `List items -> List.concat_map texts items
+    | other -> Option.fold ~none:[] ~some:(List.concat_map (fun (_, child) -> texts child)) (Derived.Object.fields other)
+  in
   let holds part text =
     let n = String.length part in
     let rec at i = i + n <= String.length text && (String.sub text i n = part || at (i + 1)) in
@@ -156,13 +174,21 @@ let run modules t =
       else
         match json with
         | `List items -> List.find_map Fun.id (List.mapi (fun index item -> go (Wire.Index index :: path) item) items)
-        | `Assoc members -> List.find_map (fun (key, member) -> go (Wire.Key key :: path) member) members
-        | _ -> None
+        | other ->
+            Option.bind (Derived.Object.fields other) (List.find_map (fun (key, child) -> go (Wire.Key key :: path) child))
     in
     go [] json
   in
-  let member name value = function `Assoc members -> List.assoc_opt name members = Some value | _ -> false in
-  let has name = function `Assoc members -> List.mem_assoc name members | _ -> false in
+  let control pick wanted handler json =
+    match Derived.read Control.of_json json, Derived.read Derived.Keys.of_json json with
+    | Ok fields, Ok (Derived.Keys.Keys keys) -> pick fields = Some wanted && List.mem handler keys
+    | _ -> false
+  in
+  let pointer json =
+    match Derived.read Control.of_json json with
+    | Ok { pointer = Some value; _ } -> (match Derived.Foreign.given value with `List (`String "Just" :: _) -> true | _ -> false)
+    | Ok _ | Error _ -> false
+  in
   let rec steps number fed live = function
     | [] -> Lwt.return (Result.map ignore (Result.map_error (fun report -> `Replay (Failed { step = number; report })) (shown live)))
     | step :: rest ->
@@ -186,21 +212,21 @@ let run modules t =
               | Answer { call; answer } -> Lwt.return (Ok ({ fed with calls = (call, answer) :: List.remove_assoc call fed.calls }, live))
               | Press label ->
                   acted
-                    (Option.map (fun path -> path @ [ Wire.Key "onPress" ]) (path (fun node -> member "label" (`String label) node && has "onPress" node) json))
+                    (Option.map (fun path -> path @ [ Wire.Key "onPress" ]) (path (control (fun fields -> fields.Control.label) label "onPress") json))
                     [] ("no button is labelled " ^ label)
               | Key key ->
                   acted
-                    (Option.map (fun path -> path @ [ Wire.Key "onKey" ]) (path (fun node -> member "key" (`String key) node && has "onKey" node) json))
+                    (Option.map (fun path -> path @ [ Wire.Key "onKey" ]) (path (control (fun fields -> fields.Control.key) key "onKey") json))
                     [] ("no Widget.keys binds " ^ key)
               | Submit { field; text } ->
                   acted
-                    (Option.map (fun path -> path @ [ Wire.Key "onSubmit" ]) (path (fun node -> member "placeholder" (`String field) node && has "onSubmit" node) json))
+                    (Option.map (fun path -> path @ [ Wire.Key "onSubmit" ]) (path (control (fun fields -> fields.Control.placeholder) field "onSubmit") json))
                     [ Value.V_string text ] ("no field has the placeholder " ^ field)
               | Pointer { press; x; y } ->
                   acted
                     (Option.map
                        (fun path -> path @ [ Wire.Key "pointer"; Wire.Index 1 ])
-                       (path (function `Assoc members -> (match List.assoc_opt "pointer" members with Some (`List (`String "Just" :: _)) -> true | _ -> false) | _ -> false) json))
+                       (path pointer json))
                     [ Canvas.pointer press ~x ~y ] "no canvas has Canvas.onPointer"
               | Feed { source; data } -> (
                   let fed = { fed with sources = (source, data) :: List.remove_assoc source fed.sources } in

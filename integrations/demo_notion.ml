@@ -144,6 +144,46 @@ module Wire = struct
 
   type updated_page = { page_id : string; warnings : string list option [@option] [@drop_default] } [@@deriving to_json]
 
+  module Read = struct
+    open Derived.Lenient
+
+    type page = { properties : Derived.Foreign.t option; [@option] icon : string option; [@option] content : string option [@option] } [@@deriving of_json]
+    type parent = {
+      page_id : string option; [@option]
+      data_source_id : string option; [@option]
+      database_id : string option; [@option]
+    }
+    [@@deriving of_json]
+    type creation = { parent : parent option; [@option] pages : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+
+    type value = { value : string option [@option] } [@@deriving of_json]
+    type predicate = { property : string option; [@option] value : value option; [@option] operator : string option [@option] } [@@deriving of_json]
+    type filter = { filters : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+    type query = {
+      mode : string option; [@option]
+      query : string option; [@option]
+      data_source_url : string option; [@option]
+      filter : filter option; [@option]
+      limit : int option; [@option]
+    }
+    [@@deriving of_json]
+    type request = { data : query option [@option] } [@@deriving of_json]
+
+    type replacement = {
+      old_str : string option; [@option]
+      new_str : string option; [@option]
+      replace_all_matches : bool option; [@option]
+    }
+    [@@deriving of_json]
+    type position = { kind : string option [@key "type"] [@option] } [@@deriving of_json]
+    type update = {
+      properties : Derived.Foreign.t option; [@option]
+      content_updates : Derived.Foreign.t list option; [@option]
+      position : position option; [@option]
+    }
+    [@@deriving of_json]
+  end
+
 end
 
 let tools { World.Notion.pages; databases; discussions } =
@@ -363,9 +403,13 @@ let tools { World.Notion.pages; databases; discussions } =
         page_last_edited_at = page.edited;
       } :> Yojson.Safe.t)
   in
+  let default value decoded = Result.value ~default:value decoded in
+  let properties_of given =
+    Option.value ~default:[] (Option.bind given (fun value -> Derived.Object.fields (Derived.Foreign.given value)))
+  in
   let created ~parent (spec : Yojson.Safe.t) =
-    let open Yojson.Safe.Util in
-    let properties = match member "properties" spec with `Assoc fields -> fields | _ -> [] in
+    let spec = default { Wire.Read.properties = None; icon = None; content = None } (Derived.read Wire.Read.page_of_json spec) in
+    let properties = properties_of spec.properties in
     let text field = match field with `String value -> Some value | `Int n -> Some (string_of_int n) | `Float f -> Some (string_of_float f) | _ -> None in
     let title_key = match parent with World.Notion.Row id -> Option.fold ~none:"title" ~some:title_column (database_by id) | Workspace | Under _ -> "title" in
     let title = Option.value ~default:"Untitled" (Option.bind (List.assoc_opt title_key properties) text) in
@@ -374,7 +418,7 @@ let tools { World.Notion.pages; databases; discussions } =
       {
         World.Notion.id;
         title;
-        icon = Option.value ~default:"" (to_string_option (member "icon" spec));
+        icon = Option.value ~default:"" spec.icon;
         parent;
         author = "You";
         edited = now ();
@@ -383,7 +427,7 @@ let tools { World.Notion.pages; databases; discussions } =
       }
     in
     Hashtbl.replace page_title id title;
-    pages := !pages @ [ (page, Option.value ~default:"" (to_string_option (member "content" spec))) ];
+    pages := !pages @ [ (page, Option.value ~default:"" spec.content) ];
     (match parent with
     | Under above ->
         Result.iter
@@ -519,11 +563,13 @@ let tools { World.Notion.pages; databases; discussions } =
       fields = [ By_fields.required "data" `Object "{mode, data_source_url, filter, limit} or {data_source_urls, query}" ];
       run =
         (fun arguments ->
-          let open Yojson.Safe.Util in
-          let data = member "data" arguments in
+          let data : Wire.Read.query =
+            Option.value ~default:{ mode = None; query = None; data_source_url = None; filter = None; limit = None }
+              (Option.bind (Result.to_option (Derived.read Wire.Read.request_of_json arguments)) (fun request -> request.data))
+          in
           let source =
-            match (to_string_option (member "mode" data), to_string_option (member "query" data)) with
-            | Some "rows", _ -> Option.to_result ~none:{ Tool.code = "missing_argument"; id = `String "data_source_url"; text = "Missing data.data_source_url" } (to_string_option (member "data_source_url" data))
+            match (data.mode, data.query) with
+            | Some "rows", _ -> Option.to_result ~none:{ Tool.code = "missing_argument"; id = `String "data_source_url"; text = "Missing data.data_source_url" } data.data_source_url
             | (Some "sql" | None), Some query -> (
                 match Str.string_match (Str.regexp_case_fold "^ *select +\\* +from +[\"\\[]\\([^]\"]*\\)[]\"] *\\(limit +[0-9]+ *\\)?;? *$") query 0 with
                 | true -> Ok (Str.matched_group 1 query)
@@ -533,22 +579,27 @@ let tools { World.Notion.pages; databases; discussions } =
           in
           Result.bind source (fun source ->
               Result.bind (Option.to_result ~none:(Tool.unknown "data_source" (`String source)) (database_by (key source))) (fun database ->
-                  let filters = match member "filter" data with `Assoc _ as filter -> (match member "filters" filter with `List filters -> filters | _ -> []) | _ -> [] in
+                  let filters = Option.fold ~none:[] ~some:(fun (filter : Wire.Read.filter) -> Option.value ~default:[] filter.filters) data.filter in
                   let kept =
                     List.fold_left
                       (fun kept filter ->
                         Result.bind kept (fun kept ->
-                            let property = Option.value ~default:"" (to_string_option (member "property" filter)) in
-                            let wanted = Option.value ~default:"" (to_string_option (member "value" (member "value" filter))) in
-                            let value entry = Option.value ~default:"" (match row entry database with `Assoc fields -> Option.bind (List.assoc_opt property fields) to_string_option | _ -> None) in
-                            match to_string_option (member "operator" filter) with
+                            let filter =
+                              default { Wire.Read.property = None; value = None; operator = None } (Derived.Foreign.read Wire.Read.predicate_of_json filter)
+                            in
+                            let property = Option.value ~default:"" filter.property in
+                            let wanted = Option.value ~default:"" (Option.bind filter.value (fun value -> value.value)) in
+                            let value entry =
+                              match List.assoc_opt property (row_fields entry database) with Some (`String text) -> text | _ -> ""
+                            in
+                            match filter.operator with
                             | Some ("status_is" | "enum_is" | "string_is") -> Ok (List.filter (fun entry -> value entry = wanted) kept)
                             | Some ("status_is_not" | "enum_is_not" | "string_is_not") -> Ok (List.filter (fun entry -> value entry <> wanted) kept)
                             | Some "string_contains" -> Ok (List.filter (fun entry -> contains (value entry) wanted) kept)
                             | other -> Error { Tool.code = "unsupported_filter"; id = `String (Option.value ~default:"" other); text = "The demo data sources filter by is, is not and contains" }))
                       (Ok (rows database)) filters
                   in
-                  let limit = Option.value ~default:100 (to_int_option (member "limit" data)) in
+                  let limit = Option.value ~default:100 data.limit in
                   Result.map
                     (fun kept -> (Wire.query_response_to_json {
                         results = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i < limit) (List.map (fun entry -> row entry database) kept)));
@@ -567,10 +618,12 @@ let tools { World.Notion.pages; databases; discussions } =
         ];
       run =
         (fun arguments ->
-          let open Yojson.Safe.Util in
-          let parent = member "parent" arguments in
+          let creation = default { Wire.Read.parent = None; pages = None } (Derived.read Wire.Read.creation_of_json arguments) in
+          let parent : Wire.Read.parent =
+            Option.value ~default:{ page_id = None; data_source_id = None; database_id = None } creation.parent
+          in
           let parent =
-            match (to_string_option (member "page_id" parent), to_string_option (member "data_source_id" parent), to_string_option (member "database_id" parent)) with
+            match (parent.page_id, parent.data_source_id, parent.database_id) with
             | Some page, _, _ -> Result.map (fun ((page : World.Notion.page), _) -> World.Notion.Under page.id) (found page)
             | None, Some source, _ ->
                 let source = if String.starts_with ~prefix:"collection://" source then source else "collection://" ^ source in
@@ -579,9 +632,9 @@ let tools { World.Notion.pages; databases; discussions } =
             | None, None, None -> Ok World.Notion.Workspace
           in
           Result.bind parent (fun parent ->
-              match member "pages" arguments with
-              | `List (_ :: _ as specs) -> Ok (Wire.created_pages_to_json {
-                  pages = Derived.Foreign.taken (`List (List.map (created ~parent) specs));
+              match creation.pages with
+              | Some (_ :: _ as specs) -> Ok (Wire.created_pages_to_json {
+                  pages = Derived.Foreign.taken (`List (List.map (fun spec -> created ~parent (Derived.Foreign.given spec)) specs));
                 } :> Yojson.Safe.t)
               | _ -> Error { Tool.code = "missing_argument"; id = `String "pages"; text = "Missing argument pages" }));
     };
@@ -601,7 +654,9 @@ let tools { World.Notion.pages; databases; discussions } =
         ];
       run =
         (fun arguments ->
-          let open Yojson.Safe.Util in
+          let given : Wire.Read.update =
+            default { Wire.Read.properties = None; content_updates = None; position = None } (Derived.read Wire.Read.update_of_json arguments)
+          in
           Result.bind (By_fields.given arguments "page_id") (fun raw ->
               Result.bind (found raw) (fun ((page : World.Notion.page), body) ->
                   let touched = { page with edited = now () } in
@@ -611,8 +666,8 @@ let tools { World.Notion.pages; databases; discussions } =
                   match By_fields.text arguments "command" with
                   | Some "update_properties" ->
                       let title_key = match page.parent with World.Notion.Row id -> Option.fold ~none:"title" ~some:title_column (database_by id) | Workspace | Under _ -> "title" in
-                      let fields = match member "properties" arguments with `Assoc fields -> fields | _ -> [] in
-                      let title = Option.value ~default:page.title (Option.bind (List.assoc_opt title_key fields) to_string_option) in
+                      let fields = properties_of given.properties in
+                      let title = Option.value ~default:page.title (Option.bind (List.assoc_opt title_key fields) (function `String title -> Some title | _ -> None)) in
                       let properties =
                         List.fold_left
                           (fun kept (name, value) ->
@@ -624,12 +679,15 @@ let tools { World.Notion.pages; databases; discussions } =
                       changed { touched with title; properties } body;
                       Ok (answer [])
                   | Some "update_content" ->
-                      let updates = match member "content_updates" arguments with `List updates -> updates | _ -> [] in
+                      let updates = Option.value ~default:[] given.content_updates in
                       let body', missed =
                         List.fold_left
                           (fun (text, missed) update ->
-                            let old = Option.value ~default:"" (to_string_option (member "old_str" update)) and next = Option.value ~default:"" (to_string_option (member "new_str" update)) in
-                            let all = match member "replace_all_matches" update with `Bool true -> `All | _ -> `First in
+                            let update : Wire.Read.replacement =
+                              default { Wire.Read.old_str = None; new_str = None; replace_all_matches = None } (Derived.Foreign.read Wire.Read.replacement_of_json update)
+                            in
+                            let old = Option.value ~default:"" update.old_str and next = Option.value ~default:"" update.new_str in
+                            let all = match update.replace_all_matches with Some true -> `All | _ -> `First in
                             Option.fold ~none:(text, old :: missed) ~some:(fun text -> (text, missed)) (if old = "" then None else replaced ~all text old next))
                           (body, []) updates
                       in
@@ -646,7 +704,7 @@ let tools { World.Notion.pages; databases; discussions } =
                   | Some "insert_content" ->
                       Result.map
                         (fun content ->
-                          let at_start = match to_string_option (member "type" (member "position" arguments)) with Some "start" -> true | _ -> false in
+                          let at_start = match given.position with Some { kind = Some "start" } -> true | _ -> false in
                           changed touched (if at_start then content ^ "\n" ^ body else if body = "" then content else body ^ "\n" ^ content);
                           answer [])
                         (By_fields.given arguments "content")

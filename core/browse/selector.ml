@@ -125,18 +125,27 @@ let make root target =
         (List.find_opt (fun selector -> matches root selector = [ target ]) (List.filter_map Fun.id [ Option.map (named node) (unique_id node); classed ])))
     (find root target)
 
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type node = {
+    tag : string option; [@key "t"] [@option]
+    id : string option; [@key "i"] [@option]
+    classes : string list option; [@key "c"] [@option]
+    children : Derived.Foreign.t list option; [@key "k"] [@option]
+  }
+  [@@deriving of_json]
+end
+
 let rec of_json json =
-  match json with
-  | `Assoc fields ->
-      let text name = match List.assoc_opt name fields with Some (`String text) when text <> "" -> Some text | _ -> None in
-      let list name = match List.assoc_opt name fields with Some (`List items) -> items | _ -> [] in
-      Option.map
-        (fun tag ->
-          {
-            tag = String.lowercase_ascii tag;
-            id = text "i";
-            classes = List.filter_map (function `String cls -> Some cls | _ -> None) (list "c");
-            children = List.filter_map of_json (list "k");
-          })
-        (text "t")
-  | _ -> None
+  match Derived.read Wire.node_of_json json with
+  | Ok { tag = Some tag; id; classes; children } when tag <> "" ->
+      Some
+        {
+          tag = String.lowercase_ascii tag;
+          id = Option.bind id (function "" -> None | id -> Some id);
+          classes = Option.value ~default:[] classes;
+          children = List.filter_map (fun child -> of_json (Derived.Foreign.given child)) (Option.value ~default:[] children);
+        }
+  | Ok _ | Error _ -> None

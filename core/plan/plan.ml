@@ -121,10 +121,28 @@ let fenced answer =
   | None, text when String.starts_with ~prefix:"{" text -> Some text
   | None, _ -> None
 
+module Wire = struct
+  open Derived.Lenient
+
+  type task = { brief : Derived.Words.t option; [@option] title : Derived.Words.t option [@option] } [@@deriving of_json]
+
+  type plan = {
+    target : Derived.Words.t option; [@option]
+    no_work : Derived.Words.t option; [@option]
+    split : Derived.Words.t option; [@option]
+    surface : Derived.Words.t option; [@option]
+    project : Derived.Words.t option; [@option]
+    destination : Derived.Words.t option; [@option]
+    question : Derived.Words.t option; [@option]
+    tasks : Derived.Foreign.t list option; [@option]
+    options : Derived.Words.t list option; [@option]
+  }
+  [@@deriving of_json]
+end
+
 let read answer =
   let block = fenced answer in
-  let open Yojson.Safe.Util in
-  let text json key = Option.bind (to_string_option (member key json)) (fun value -> match String.trim value with "" -> None | value -> Some value) in
+  let text words = Option.map (fun (value : Derived.Words.t) -> (value :> string)) words in
   let pointing brief =
     let lowered = String.lowercase_ascii brief in
     List.find_opt
@@ -159,70 +177,68 @@ let read answer =
     List.fold_left
       (fun found item ->
         Result.bind found (fun found ->
-            match (text item "brief", text item "title") with
-            | None, _ -> Error (Missing "brief")
-            | Some brief, title ->
+            match Derived.Foreign.read Wire.task_of_json item with
+            | Ok { brief = Some brief; title } ->
+                let brief = (brief : Derived.Words.t :> string) and title = text title in
                 Option.fold ~none:(Error (Missing "brief"))
                   ~some:(fun task -> Ok (found @ [ task ]))
-                  (Option.fold ~none:(Task.of_brief brief) ~some:(fun title -> Task.make ~title ~brief) title)))
+                  (Option.fold ~none:(Task.of_brief brief) ~some:(fun title -> Task.make ~title ~brief) title)
+            | Ok _ | Error _ -> Error (Missing "brief")))
       (Ok [])
-      (Option.value ~default:[] (to_option to_list (member "tasks" json)))
+      (Option.value ~default:[] json)
   in
   match block with
   | None -> Error Unfenced
   | Some block -> (
       match Yojson.Safe.from_string block with
       | exception Yojson.Json_error report -> Error (Unreadable report)
-      | `Assoc _ as json -> (
-          match Option.value ~default:"project" (text json "target") with
-          | "project" -> (
-              match (text json "no_work", listed json) with
-              | Some reason, _ -> Ok (No_work reason)
-              | None, Error refusal -> Error refusal
-              | None, Ok [] -> Error (Missing "tasks")
-              | None, Ok [ task ] -> Ok (One task)
-              | None, Ok (_ :: _ :: _ as tasks) -> (
-                  match (text json "split", standing tasks) with
-                  | None, _ -> Error Unexplained
-                  | Some why, first :: second :: rest -> Ok (Split { first; second; rest; why })
-                  | Some _, ([] | [ _ ]) -> Error (Missing "tasks")))
-          | "workspace" -> (
-              match (listed json, text json "surface") with
-              | Error refusal, _ -> Error refusal
-              | Ok [], _ -> Error (Missing "tasks")
-              | Ok (task :: _), (None | Some "widget") -> Ok (Workspace { surface = Widget; task })
-              | Ok (task :: _), Some "layer" -> Ok (Workspace { surface = Layer; task })
-              | Ok _, Some other -> Error (Unknown_target ("workspace " ^ other)))
-          | "navigation" -> (
-              match (text json "project", text json "destination") with
-              | None, _ -> Error (Missing "project")
-              | Some project, Some "project" -> Ok (Navigate { project; destination = Open_project })
-              | Some project, Some "worktree" -> Ok (Navigate { project; destination = Open_worktree })
-              | Some _, None -> Error (Missing "destination")
-              | Some _, Some other -> Error (Unknown_target ("navigation " ^ other)))
-          | "ambiguous" ->
-              (match text json "question" with
-              | None -> Error (Missing "question")
-              | Some question ->
-                  let options =
-                    match member "options" json with
-                    | `List items ->
+      | json -> (
+          match Derived.read Wire.plan_of_json json with
+          | Error _ -> Error (Unreadable "not a JSON object")
+          | Ok json -> (
+              match Option.value ~default:"project" (text json.target) with
+              | "project" -> (
+                  match (text json.no_work, listed json.tasks) with
+                  | Some reason, _ -> Ok (No_work reason)
+                  | None, Error refusal -> Error refusal
+                  | None, Ok [] -> Error (Missing "tasks")
+                  | None, Ok [ task ] -> Ok (One task)
+                  | None, Ok (_ :: _ :: _ as tasks) -> (
+                      match (text json.split, standing tasks) with
+                      | None, _ -> Error Unexplained
+                      | Some why, first :: second :: rest -> Ok (Split { first; second; rest; why })
+                      | Some _, ([] | [ _ ]) -> Error (Missing "tasks")))
+              | "workspace" -> (
+                  match (listed json.tasks, text json.surface) with
+                  | Error refusal, _ -> Error refusal
+                  | Ok [], _ -> Error (Missing "tasks")
+                  | Ok (task :: _), (None | Some "widget") -> Ok (Workspace { surface = Widget; task })
+                  | Ok (task :: _), Some "layer" -> Ok (Workspace { surface = Layer; task })
+                  | Ok _, Some other -> Error (Unknown_target ("workspace " ^ other)))
+              | "navigation" -> (
+                  match (text json.project, text json.destination) with
+                  | None, _ -> Error (Missing "project")
+                  | Some project, Some "project" -> Ok (Navigate { project; destination = Open_project })
+                  | Some project, Some "worktree" -> Ok (Navigate { project; destination = Open_worktree })
+                  | Some _, None -> Error (Missing "destination")
+                  | Some _, Some other -> Error (Unknown_target ("navigation " ^ other)))
+              | "ambiguous" ->
+                  (match text json.question with
+                  | None -> Error (Missing "question")
+                  | Some question ->
+                      let options =
                         List.fold_left
-                          (fun options -> function
-                            | `String label ->
-                                let label = String.trim label in
-                                if label = "" || List.mem label options then options else label :: options
-                            | _ -> options)
-                          [] items
+                          (fun options label ->
+                            let label = Derived.Words.said label in
+                            if List.mem label options then options else label :: options)
+                          [] (Option.value ~default:[] json.options)
                         |> List.rev
-                    | _ -> []
-                  in
-                  let options =
-                    match options with [ _; _ ] | [ _; _; _ ] -> options | _ -> []
-                  in
-                  Ok (Ambiguous { question; options }))
-          | other -> Error (Unknown_target other))
-      | _ -> Error (Unreadable "not a JSON object"))
+                      in
+                      let options =
+                        match options with [ _; _ ] | [ _; _; _ ] -> options | _ -> []
+                      in
+                      Ok (Ambiguous { question; options }))
+              | other -> Error (Unknown_target other))))
 
 let legacy answer =
   List.filter_map

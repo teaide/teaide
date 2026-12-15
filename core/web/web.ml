@@ -133,30 +133,69 @@ let readable html =
   walk 0;
   { title; text = folded (decoded (Buffer.contents out)) }
 
-let stubbed file key value =
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type hit = {
+    title : string option; [@option]
+    url : string option; [@option]
+    snippet : string option; [@option]
+    content : string option; [@option]
+    description : string option; [@option]
+  }
+  [@@deriving of_json]
+
+  type hits = { results : hit list option [@option] } [@@deriving of_json]
+  type saved_search = { query : string option; [@option] results : Derived.Foreign.t option [@option] } [@@deriving of_json]
+  type page = { url : string option; [@option] html : string option [@option] } [@@deriving of_json]
+  type recording = { searches : saved_search list option; [@option] pages : page list option [@option] } [@@deriving of_json]
+end
+
+let stubbed file value project pick =
   match Option.map Yojson.Safe.from_file file with
   | exception (Sys_error _ | Yojson.Json_error _) -> None
   | None -> None
-  | Some json ->
-      List.find_opt
-        (fun row -> match Yojson.Safe.Util.member key row with `String recorded -> String.lowercase_ascii (String.trim recorded) = String.lowercase_ascii value | _ -> false)
-        (match Yojson.Safe.Util.member (match key with "query" -> "searches" | _ -> "pages") json with `List rows -> rows | _ -> [])
+  | Some json -> (
+      match Derived.read Wire.recording_of_json json with
+      | Error _ -> None
+      | Ok recorded ->
+          List.find_opt
+            (fun row ->
+              Option.fold ~none:false
+                ~some:(fun known -> String.lowercase_ascii (String.trim known) = String.lowercase_ascii value)
+                (pick row))
+            (Option.value ~default:[] (project recorded)))
 
 let search backend query =
-  let hits json =
-    let text key row = match Yojson.Safe.Util.member key row with `String text -> Some text | _ -> None | exception Yojson.Safe.Util.Type_error _ -> None in
+  let to_hits rows =
     List.filter_map
-      (fun row ->
-        Option.bind (text "url" row) (fun url ->
+      (fun (row : Wire.hit) ->
+        Option.bind row.url (fun url ->
             Option.map
-              (fun _ -> { title = Option.value ~default:url (text "title" row); url; snippet = Option.value ~default:"" (List.find_map (fun key -> text key row) [ "snippet"; "content"; "description" ]) })
+              (fun _ ->
+                { title = Option.value ~default:url row.title; url;
+                  snippet = Option.value ~default:"" (List.find_map Fun.id [ row.snippet; row.content; row.description ]) })
               (Capability.Url.of_string url)))
-      (match json with `List rows -> rows | `Assoc _ -> (match Yojson.Safe.Util.member "results" json with `List rows -> rows | _ -> []) | _ -> []) in
+      rows
+  in
+  let hits json =
+    let rows =
+      match json with
+      | `List _ -> Result.value ~default:[] (Derived.read (Derived.Lenient.list_of_json Wire.hit_of_json) json)
+      | _ -> (
+          match Derived.read Wire.hits_of_json json with Ok { results = Some rows } -> rows | Ok _ | Error _ -> [])
+    in
+    to_hits rows
+  in
   match backend with
   | Unavailable -> Lwt.return_error (`Web No_search)
   | Stubbed file ->
       Lwt.return
-        (Option.to_result ~none:(`Web (Unrecorded query)) (Option.map (fun row -> hits (Yojson.Safe.Util.member "results" row)) (stubbed file "query" query)))
+        (Option.to_result ~none:(`Web (Unrecorded query))
+           (Option.map
+              (fun (row : Wire.saved_search) -> Option.fold ~none:[] ~some:(fun rows -> hits (Derived.Foreign.given rows)) row.results)
+              (stubbed file query (fun recorded -> recorded.Wire.searches) (fun (row : Wire.saved_search) -> row.query))))
   | Endpoint endpoint ->
       let address = endpoint ^ (match String.contains endpoint '?' with true -> "&" | false -> "?") ^ Integration.Http.form [ ("q", query); ("format", "json") ] in
       let+ answered = Integration.Http.request ~headers:[ "Accept: application/json"; "User-Agent: TeaIDE" ] Api.Get address in
@@ -202,8 +241,8 @@ let fetch backend url =
       Lwt.return
         (Option.to_result ~none:(`Web (Unrecorded address))
            (Option.map
-              (fun row -> readable (match Yojson.Safe.Util.member "html" row with `String html -> html | _ -> ""))
-              (stubbed file "url" address)))
+              (fun (row : Wire.page) -> readable (Option.value ~default:"" row.html))
+              (stubbed file address (fun recorded -> recorded.Wire.pages) (fun (row : Wire.page) -> row.url))))
   | Endpoint _ | Claude_code _ | Unavailable ->
       let+ answered =
         Integration.Http.request

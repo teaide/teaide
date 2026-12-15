@@ -223,7 +223,7 @@ let read ~trusted text =
 
 let listing package =
   let unlisted why = Error (`Index (Unlisted why)) in
-  match List.assoc_opt "store.json" (Package.files package) with
+  match List.find_map (function "store.json", value -> Some value | _ -> None) (Package.files package) with
   | None -> unlisted "the package has no store.json"
   | Some text -> (
       match Derived.parsed Wire.Listed.of_json text with

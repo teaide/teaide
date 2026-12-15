@@ -49,7 +49,7 @@ module Numeric = struct
     | `Int n -> Numeric (float n)
     | `Float f -> Numeric f
     | `String digits -> ( match float_of_string_opt digits with Some n -> Numeric n | None -> Jsonkit.of_json_error ~json "expected a number")
-    | `Null | `Bool _ | `List _ | `Assoc _ -> Jsonkit.of_json_error ~json "expected a number"
+    | _ -> Jsonkit.of_json_error ~json "expected a number"
 end
 
 (** A status code, a severity or a temporality: OTLP writes an enum as its name or as its number. *)
@@ -60,7 +60,7 @@ module Enum = struct
     match json with
     | `String name -> Named name
     | `Int number -> Numbered number
-    | `Null | `Bool _ | `Float _ | `List _ | `Assoc _ -> Jsonkit.of_json_error ~json "expected an enum"
+    | _ -> Jsonkit.of_json_error ~json "expected an enum"
 end
 
 (** An attribute's or a body's value: one of its typed keys. *)
@@ -285,7 +285,7 @@ let walked line resources scopes records read =
       List.concat_map (fun scope -> let (Derived.Sifted.Sifted found) = records scope in List.concat_map (read described) found) scopes)
     resources
 
-let named described = Option.value ~default:"" (Option.bind (List.assoc_opt "service.name" described) (function `String text -> Some text | _ -> None))
+let named described = Option.value ~default:"" (Option.bind (List.find_map (function "service.name", value -> Some value | _ -> None) described) (function `String text -> Some text | _ -> None))
 let nanos (Numeric.Numeric ns) = ns /. 1e6
 let rounded ms = Float.round (ms *. 10.) /. 10.
 
@@ -424,7 +424,7 @@ let tools root =
             series =
               String.concat "|"
                 [
-                  Option.value ~default:"" (Option.bind (List.assoc_opt "service.instance.id" described) (function `String text -> Some text | _ -> None));
+                  Option.value ~default:"" (Option.bind (List.find_map (function "service.instance.id", value -> Some value | _ -> None) described) (function `String text -> Some text | _ -> None));
                   Option.fold ~none:"null" ~some:(fun (Derived.Foreign.Foreign started) -> shown started) point.started;
                   Yojson.Basic.to_string (Derived.Keyed.to_json Fun.id (Keyed attributes));
                 ];

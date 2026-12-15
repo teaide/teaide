@@ -229,6 +229,14 @@ module Wire = struct
   }
   [@@deriving to_json]
 
+  module Read = struct
+    open Derived.Lenient
+
+    type panel = { panel_id : int option [@key "panelId"] [@option] } [@@deriving of_json]
+    type matcher = { name : string option; [@option] value : string option [@option] } [@@deriving of_json]
+    type silence = { matchers : matcher list option [@option] } [@@deriving of_json]
+  end
+
 end
 
 (** Grafana's MCP server (grafana/mcp-grafana) over a demo world: its tool names, arguments and answers. *)
@@ -255,10 +263,9 @@ let tools (world : World.Grafana.t) =
   in
   let folder_title uid = Option.value ~default:uid (List.assoc_opt uid world.folders) in
   let strings arguments key =
-    match Yojson.Safe.Util.member key arguments with
-    | `List items -> List.filter_map Yojson.Safe.Util.to_string_option items
-    | `String one -> [ one ]
-    | _ -> []
+    match By_fields.text arguments key with
+    | Some one -> [ one ]
+    | None -> Option.value ~default:[] (By_fields.string_list arguments key)
   in
   let page arguments ~default items =
     let limit = max 1 (min 100 (By_fields.number arguments "limit" ~default)) and page = max 1 (By_fields.number arguments "page" ~default:1) in
@@ -521,7 +528,7 @@ let tools (world : World.Grafana.t) =
       run =
         (fun arguments ->
           found arguments (fun dashboard ->
-              let only = Yojson.Safe.Util.(to_int_option (member "panelId" arguments)) in
+              let only = Option.bind (Result.to_option (Derived.read Wire.Read.panel_of_json arguments)) (fun panel -> panel.panel_id) in
               Ok
                 (`List
                    (List.concat
@@ -699,10 +706,10 @@ let tools (world : World.Grafana.t) =
           Result.bind (By_fields.given arguments "operation") (function
             | ("create" | "update") as operation ->
                 let matchers =
-                  match Yojson.Safe.Util.member "matchers" arguments with
-                  | `List items ->
+                  match Derived.read Wire.Read.silence_of_json arguments with
+                  | Ok { matchers = Some items } ->
                       List.filter_map
-                        (fun item -> Option.bind (By_fields.text item "name") (fun name -> Option.map (fun value -> (name, value)) (By_fields.text item "value")))
+                        (fun (item : Wire.Read.matcher) -> Option.bind item.name (fun name -> Option.map (fun value -> (name, value)) item.value))
                         items
                   | _ -> []
                 in

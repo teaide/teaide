@@ -65,6 +65,22 @@ let instructions =
       "{\"none\": \"<why, in a few words>\"} when nothing in the slice fits, or the words ask for something else: making, saving or deleting a layout, several changes at once, work on the code.";
     ]
 
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type answer = {
+    none : string option; [@option]
+    ask : string option; [@option]
+    refs : Derived.Foreign.t list option; [@option]
+    ref_ : string option; [@key "ref"] [@option]
+    verb : string option; [@option]
+    side : string option; [@option]
+    layout : string option; [@option]
+  }
+  [@@deriving of_json]
+end
+
 let read t ~said answer =
   let reach = Summoning.reach said in
   let entry uri = Option.to_result ~none:(`Slice (Outside uri)) (List.find_opt (fun (entry : Catalogue.entry) -> Ref.to_uri entry.ref = uri) t.entries) in
@@ -75,19 +91,22 @@ let read t ~said answer =
         match Yojson.Safe.from_string (String.sub answer first (last - first + 1)) with json -> Ok json | exception Yojson.Json_error why -> unreadable why)
     | _ -> unreadable "no JSON object"
   in
-  Result.bind json (function
-    | `Assoc fields -> (
-        let text key = match List.assoc_opt key fields with Some (`String text) -> Ok (Some text) | None -> Ok None | Some _ -> unreadable (key ^ " is not text") in
-        match List.sort compare (List.map fst fields) with
-        | [ "none" ] -> Result.map (fun why -> Passed (Option.value ~default:"" why)) (text "none")
+  Result.bind json (fun json ->
+    match Derived.read Derived.Keys.of_json json, Derived.read Wire.answer_of_json json with
+    | Ok (Derived.Keys.Keys keys), Ok fields -> (
+        let text key value =
+          match value with Some _ -> Ok value | None when List.mem key keys -> unreadable (key ^ " is not text") | None -> Ok None
+        in
+        match List.sort compare keys with
+        | [ "none" ] -> Result.map (fun why -> Passed (Option.value ~default:"" why)) (text "none" fields.none)
         | [ "ask"; "refs" ] -> (
-            match (List.assoc_opt "ask" fields, List.assoc_opt "refs" fields) with
-            | Some (`String question), Some (`List (_ :: _ :: _ as refs)) when List.length refs <= 4 ->
+            match (fields.ask, fields.refs) with
+            | Some question, Some (_ :: _ :: _ as refs) when List.length refs <= 4 ->
                 Result.bind
                   (List.fold_left
                      (fun found ref ->
                        Result.bind found (fun entries ->
-                           match ref with `String uri -> Result.map (fun entry -> entries @ [ entry ]) (entry uri) | _ -> unreadable "a ref is not text"))
+                           match Derived.Foreign.given ref with `String uri -> Result.map (fun entry -> entries @ [ entry ]) (entry uri) | _ -> unreadable "a ref is not text"))
                      (Ok []) refs)
                   (fun entries ->
                     let choices =
@@ -102,10 +121,10 @@ let read t ~said answer =
                     | _ :: _ :: _ -> Ok (Asked { question; choices }))
             | _ -> unreadable "a question needs two to four refs")
         | [ "ref"; "verb" ] | [ "ref"; "side"; "verb" ] | [ "layout"; "ref"; "verb" ] | [ "layout"; "ref"; "side"; "verb" ] ->
-            Result.bind (text "ref") (fun uri ->
-                Result.bind (text "verb") (fun verb ->
-                    Result.bind (text "side") (fun side ->
-                        Result.bind (text "layout") (fun layout ->
+            Result.bind (text "ref" fields.ref_) (fun uri ->
+                Result.bind (text "verb" fields.verb) (fun verb ->
+                    Result.bind (text "side" fields.side) (fun side ->
+                        Result.bind (text "layout" fields.layout) (fun layout ->
                             Result.bind (entry (Option.value ~default:"" uri)) (fun (named : Catalogue.entry) ->
                                 Result.bind
                                   (Option.fold ~none:(Ok None)

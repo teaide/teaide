@@ -67,6 +67,10 @@ let record ~folder ~name (t : t) =
         | exception (Sys_error report | Unix.Unix_error (_, report, _)) -> Error (`Progress (Unwritable { path; report })))
     (first_merge t)
 
+module Record = struct
+  type t = { person : string; name : string; seconds : float } [@@deriving of_json]
+end
+
 let team ~folder =
   match Sys.readdir folder with
   | exception Sys_error _ -> []
@@ -76,8 +80,7 @@ let team ~folder =
           match Yojson.Safe.from_file (Filename.concat folder file) with
           | exception (Sys_error _ | Yojson.Json_error _) -> None
           | json -> (
-              let open Yojson.Safe.Util in
-              match (member "person" json, member "name" json, member "seconds" json) with
-              | `String person, `String name, ((`Float _ | `Int _) as seconds) -> Some (person, name, to_number seconds)
-              | _ -> None))
+              match Derived.read Record.of_json json with
+              | Ok { person; name; seconds } -> Some (person, name, seconds)
+              | Error _ -> None))
         (List.sort String.compare (List.filter (fun file -> Filename.extension file = ".json") (Array.to_list names)))

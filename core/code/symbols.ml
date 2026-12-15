@@ -2,18 +2,27 @@ open Jsonkit.Primitives
 
 type paths = { paths : string list } [@@deriving to_json]
 
+module Wire = struct
+  open Derived.Lenient
+
+  type server = { language : string option; [@option] state : string option; [@option] path : string option [@option] } [@@deriving of_json]
+  type status = { servers : server list option [@option] } [@@deriving of_json]
+end
+
 let collected index ~ask =
-  let listed json = match json with `List items -> items | _ -> [] in
   Result.fold ~error:(fun _ -> index)
     ~ok:(fun status ->
       let serving =
-        List.filter_map
-          (fun server ->
-            match (Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member "language" server), Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member "state" server), Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member "path" server)) with
-            | Some language, Some "running", _ -> Some language
-            | Some language, Some "idle", Some path when Filename.basename path <> "npx" -> Some language
-            | _ -> None)
-          (listed (Yojson.Safe.Util.member "servers" status))
+        match Derived.read Wire.status_of_json status with
+        | Ok { servers = Some servers } ->
+            List.filter_map
+              (fun (server : Wire.server) ->
+                match (server.language, server.state, server.path) with
+                | Some language, Some "running", _ -> Some language
+                | Some language, Some "idle", Some path when Filename.basename path <> "npx" -> Some language
+                | _ -> None)
+              servers
+        | Ok _ | Error _ -> []
       in
       let wanted =
         List.filter

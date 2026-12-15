@@ -463,9 +463,8 @@ let rec connect t entry =
         let rec shortened json =
           match json with
           | `List items -> `List (List.map shortened (List.filteri (fun i _ -> i < 2) items))
-          | `Assoc _ -> Derived.Object.map (fun (key, value) -> (key, shortened value)) json
           | `String text -> `String (clipped text 80)
-          | other -> other
+          | other -> Derived.Object.map (fun (key, value) -> (key, shortened value)) other
         in
         let sampled (tool : Client.tool) =
           match (tool.access, Result.map (fun (taken : Theirs.taken) -> taken.required) (Derived.read Theirs.taken_of_json tool.schema)) with

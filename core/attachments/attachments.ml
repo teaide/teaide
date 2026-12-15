@@ -107,13 +107,19 @@ let explained = function
   | Unwritable { path; report } -> "TeaIDE could not keep the file in " ^ path ^ ": " ^ report
   | Missing name -> "TeaIDE no longer has " ^ name ^ "."
 
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type pin = { by : string option; [@option] element : string option; [@option] page : string option [@option] } [@@deriving of_json]
+end
+
 let told ~name text =
-  match Yojson.Safe.from_string text with
-  | `Assoc fields ->
-      let said key = match List.assoc_opt key fields with Some (`String said) -> Some said | _ -> None in
+  match Derived.parsed Wire.pin_of_json text with
+  | Ok { by; element; page } ->
       Printf.sprintf "\n\n%s pinned %s on the page%s (%s):\n%s"
-        (Option.value ~default:"The person" (said "by"))
-        (Option.fold ~none:"an element" ~some:(fun element -> element) (said "element"))
-        (Option.fold ~none:"" ~some:(fun page -> " " ^ page) (said "page"))
+        (Option.value ~default:"The person" by)
+        (Option.value ~default:"an element" element)
+        (Option.fold ~none:"" ~some:(fun page -> " " ^ page) page)
         name text
-  | _ | (exception Yojson.Json_error _) -> Printf.sprintf "\n\nThe person attached %s:\n%s" name text
+  | Error _ -> Printf.sprintf "\n\nThe person attached %s:\n%s" name text

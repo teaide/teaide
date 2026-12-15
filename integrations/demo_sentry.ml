@@ -1493,7 +1493,7 @@ let tools (world : World.Sentry.t) =
                 | "project" -> `String world.project
                 | "culprit" -> `String issue.culprit
                 | "release" -> `String issue.release
-                | "environment" -> Option.fold ~none:`Null ~some:(fun values -> nullable (fun (value, _) -> `String value) (List.nth_opt values 0)) (List.assoc_opt "environment" issue.tags)
+                | "environment" -> Option.fold ~none:`Null ~some:(fun values -> nullable (fun (value, _) -> `String value) (List.nth_opt values 0)) (List.find_map (function "environment", value -> Some value | _ -> None) issue.tags)
                 | _ -> `Null
               in
               let result_type, results, series =

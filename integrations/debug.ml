@@ -26,7 +26,7 @@ module Spoken = struct
     | `List _ ->
         let (Derived.Sifted.Sifted words) = Derived.Sifted.of_json string_of_json json in
         Spoken words
-    | `Null | `Bool _ | `Int _ | `Float _ | `Assoc _ -> Spoken []
+    | _ -> Spoken []
 
   let t_jsonschema = list_jsonschema string_jsonschema
 end
@@ -63,7 +63,7 @@ module Wanted = struct
                      (fun { line; condition; log_message } -> { Debug_session.line; condition; message = log_message })
                      (Derived.Foreign.read spot_of_json (Derived.Foreign.Foreign item))))
           items
-    | `Null | `Bool _ | `Int _ | `Float _ | `Assoc _ -> Unreadable (Derived.Foreign.Foreign json)
+    | _ -> Unreadable (Derived.Foreign.Foreign json)
 
   let t_jsonschema = list_jsonschema spot_jsonschema
 end

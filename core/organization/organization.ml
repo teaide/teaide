@@ -248,7 +248,7 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
         | _ -> Lwt.return_some (refused "The sign-in did not come back with a code."))
     | meth, "" :: "scim" :: "v2" :: "Users" :: rest -> (
         let* expected = Team.Vault.find vault "scim" in
-        let bearer = Option.bind (List.assoc_opt "authorization" call.headers) (fun header -> if String.starts_with ~prefix:"Bearer " header then Some (String.sub header 7 (String.length header - 7)) else None) in
+        let bearer = Option.bind (List.find_map (function "authorization", value -> Some value | _ -> None) call.headers) (fun header -> if String.starts_with ~prefix:"Bearer " header then Some (String.sub header 7 (String.length header - 7)) else None) in
         let json status body = page status ~headers:[ ("Content-Type", "application/scim+json") ] (Yojson.Safe.to_string body) in
         let user entry =
           let (member : Team.Member.t), active = match entry with Team.Roster.Active member -> (member, true) | Departed member -> (member, false) in

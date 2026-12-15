@@ -1223,13 +1223,13 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           Lwt.map
                             (function
                               | Handler.Performed (Ok (Value.V_record fields), after) ->
-                                  let number = Option.fold ~none:126 ~some:(function Value.V_number code -> Float.to_int code | _ -> 126) (List.assoc_opt "code" fields) in
+                                  let number = Option.fold ~none:126 ~some:(function Value.V_number code -> Float.to_int code | _ -> 126) (List.find_map (function "code", value -> Some value | _ -> None) fields) in
                                   Handler.Performed
                                     ( Ok
                                         (Value.V_json
                                            (Project_command.answer_to_json
                                               (Project_command.answered call
-                                                 ~output:(Option.fold ~none:"" ~some:(function Value.V_string out -> out | _ -> "") (List.assoc_opt "out" fields))
+                                                 ~output:(Option.fold ~none:"" ~some:(function Value.V_string out -> out | _ -> "") (List.find_map (function "out", value -> Some value | _ -> None) fields))
                                                  ~ending:(Exited number)
                                                  ~duration_ms:(Float.to_int ((Unix.gettimeofday () -. started) *. 1000.)))
                                              :> Yojson.Safe.t)),
@@ -1438,7 +1438,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                     | Ok (Value.V_record fields) ->
                         Option.iter
                           (function Value.V_number code -> append t (Agent_ran { agent; command; code = Float.to_int code }) | _ -> ())
-                          (List.assoc_opt "code" fields)
+                          (List.find_map (function "code", value -> Some value | _ -> None) fields)
                     | Ok _ | Error _ -> ());
                     let fresh = Handler.Overlay.since state after in
                     let among changes (change : Tools.change) = List.exists (fun (other : Tools.change) -> other.path = change.path) changes in
@@ -3920,7 +3920,7 @@ let lane t (lane : lane) =
       let output = function
         | Handler.Performed (Ok value, _) -> (
             match snd (Value.plain value) with
-            | V_record fields -> Option.fold ~none:"" ~some:(fun out -> match snd (Value.plain out) with V_string text -> text | _ -> "") (List.assoc_opt "out" fields)
+            | V_record fields -> Option.fold ~none:"" ~some:(fun out -> match snd (Value.plain out) with V_string text -> text | _ -> "") (List.find_map (function "out", value -> Some value | _ -> None) fields)
             | _ -> "")
         | Performed (Error _, _) | Blocked | Exhausted -> ""
       in

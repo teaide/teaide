@@ -19,13 +19,15 @@ let () =
   in
   let rec value (json : Yojson.Safe.t) : Value.t =
     match json with
-    | `Assoc fields -> V_record (List.sort compare (List.map (fun (key, field) -> (key, value field)) fields))
     | `String text -> V_string text
     | `Int number -> V_number (Float.of_int number)
     | `Float number -> V_number number
     | `Bool truth -> V_bool truth
     | `List items -> V_list (List.map value items)
-    | _ -> V_unit
+    | other -> (
+        match Derived.Object.fields other with
+        | Some fields -> V_record (List.sort compare (List.map (fun (key, field) -> (key, value field)) fields))
+        | None -> V_unit)
   in
   match Array.to_list Sys.argv with
   | [ _; "yaml"; file ] -> (

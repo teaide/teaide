@@ -87,6 +87,21 @@ let rank : Protocol.layer_scope -> int = function
   | Person_scope -> 5
   | Person_here_scope -> 6
 
+module Read = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type profile = { role : string option [@option] } [@@deriving of_json]
+
+  module Locks = struct
+    type t = Absent | Given of Derived.Foreign.t
+
+    let of_json json = Given (Derived.Foreign.of_json json)
+  end
+
+  type policy = { locks : Locks.t [@default Locks.Absent] } [@@deriving of_json]
+end
+
 let discover places =
   let org = Filename.concat places.config "org" in
   let read path = match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None in
@@ -144,9 +159,7 @@ let discover places =
     | Member { layer; _ } -> layer
     | Owner ->
         Option.bind (read (Filename.concat places.config "profile.json")) (fun text ->
-            match Yojson.Safe.Util.(to_string_option (member "role" (Yojson.Safe.from_string text))) with
-            | Some name -> Some name
-            | None | (exception Yojson.Json_error _) | (exception Yojson.Safe.Util.Type_error _) -> None)
+            match Derived.parsed Read.profile_of_json text with Ok { role } -> role | Error _ -> None)
   in
   let roles =
     Option.fold ~none:[]
@@ -183,8 +196,12 @@ let discover places =
     let path = Filename.concat org "policy.json" in
     match Option.map Yojson.Safe.from_string (read path) with
     | None -> Ok Settings.empty
-    | Some (`Assoc fields) -> Result.map_error (fun (`Settings error) -> `Stack (Unsettled error)) (Settings.of_json (Option.value ~default:Derived.no_fields (List.assoc_opt "locks" fields)))
-    | Some other -> Error (`Stack (Unsettled (Settings.Not_an_object (Yojson.Safe.to_string other))))
+    | Some json -> (
+        match Derived.read Read.policy_of_json json with
+        | Ok { locks = Absent } -> Ok Settings.empty
+        | Ok { locks = Given locks } ->
+            Result.map_error (fun (`Settings error) -> `Stack (Unsettled error)) (Settings.of_json (Derived.Foreign.given locks))
+        | Error _ -> Error (`Stack (Unsettled (Settings.Not_an_object (Yojson.Safe.to_string json)))))
     | exception Yojson.Json_error report -> Error (`Stack (Unsettled (Settings.Unreadable { path; report })))
   in
   Result.bind starter (fun starter ->

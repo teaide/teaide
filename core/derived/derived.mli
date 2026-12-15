@@ -27,7 +27,9 @@ end
 
 (** Structural transformations of objects whose fields are already encoded. *)
 module Object : sig
+  val fields : [> `Assoc of (string * 'a) list ] -> (string * 'a) list option
   val map : (string * 'a -> string * 'a) -> ([> `Assoc of (string * 'a) list ] as 'b) -> 'b
+  val first : (Yojson.Basic.t -> 'a) -> Yojson.Basic.t -> 'a
   val join : Yojson.Basic.t -> Yojson.Basic.t -> Yojson.Basic.t
 end
 

@@ -21,6 +21,10 @@ let field arguments key =
 let text arguments key = Option.bind (field arguments key) (function `String text -> Some text | _ -> None)
 let number arguments key ~default = Option.fold ~none:default ~some:(function `Int number -> number | _ -> default) (field arguments key)
 
+let string_list arguments key =
+  Option.bind (field arguments key) (fun json ->
+      Result.to_option (Derived.read (Derived.Lenient.list_of_json string_of_json) json))
+
 let given arguments key =
   Option.to_result ~none:{ Tool.code = "missing_argument"; id = `String key; text = "Missing argument " ^ key } (text arguments key)
 

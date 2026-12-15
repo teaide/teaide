@@ -1,3 +1,19 @@
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type arguments = {
+    command : string option; [@option]
+    branch : string option; [@option]
+    name : string option; [@option]
+    amend : bool option; [@option]
+    message : string option; [@option]
+    paths : string list option; [@option]
+    agent : string option; [@option]
+  }
+  [@@deriving of_json]
+end
+
 type question = Plain of Protocol.consent_call | Steered of { call : Protocol.consent_call; by : string * string list }
 
 let steering ~untrusted sources call =
@@ -16,17 +32,21 @@ let teagent : Device.question -> question = function
   | Steered { question; by = [] } -> Steered { call = Teagent_question { question }; by = ("text from outside", []) }
   | Steered { question; by = first :: rest } -> Steered { call = Teagent_question { question }; by = (first, rest) }
 
+let arguments json =
+  Result.value ~default:{ Wire.command = None; branch = None; name = None; amend = None; message = None; paths = None; agent = None }
+    (Derived.read (Derived.Object.first Wire.arguments_of_json) json)
+
 let reach = function
-  | Protocol.Integration_call { integration = "terminal"; arguments = `Assoc fields; _ } -> (
-      match Option.map Shell_reach.of_script (Option.bind (List.assoc_opt "command" fields) (function `String command -> Some command | _ -> None)) with
+  | Protocol.Integration_call { integration = "terminal"; arguments = given; _ } -> (
+      match Option.map Shell_reach.of_script (arguments given).command with
       | Some Reads -> Protocol.Call_reads
       | Some (Changes _) | None -> Call_changes)
   | Command_call { reach; _ } -> reach
   | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> Call_changes
 
 let binding = function
-  | Protocol.Integration_call { integration = "terminal"; arguments = `Assoc fields; _ } ->
-      Option.bind (List.assoc_opt "command" fields) (function `String command when String.trim command <> "" -> Some (Shell_grant.of_command command) | _ -> None)
+  | Protocol.Integration_call { integration = "terminal"; arguments = given; _ } ->
+      Option.bind (arguments given).command (fun command -> if String.trim command <> "" then Some (Shell_grant.of_command command) else None)
   | Integration_call _ | Command_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> None
 
 type provenance = Shipped | Made | Foreign | Serving of string
@@ -75,20 +95,18 @@ let offered log ~session asker ~who ~control ~wording call steered =
     | Worded said -> said
     | From_call -> (
     match call with
-    | Protocol.Integration_call { integration; tool; arguments } -> (
-        let field key = match arguments with `Assoc fields -> List.assoc_opt key fields | _ -> None in
-        let text key = Option.value ~default:"" (Option.bind (field key) (function `String text -> Some text | _ -> None)) in
-        let paths () =
-          String.concat ", " (match field "paths" with Some (`List paths) -> List.filter_map (function `String path -> Some path | _ -> None) paths | _ -> [])
-        in
+    | Protocol.Integration_call { integration; tool; arguments = given } -> (
+        let given = arguments given in
+        let text value = Option.value ~default:"" value in
+        let paths () = String.concat ", " (Option.value ~default:[] given.paths) in
         match (integration, tool) with
-        | "git", "git_checkout" -> who ^ " wants to switch the branch to " ^ text "branch"
-        | "git", ("git_create_branch" | "git_branch_create") -> who ^ " wants to create the branch " ^ text "name"
-        | "git", "git_branch_delete" -> who ^ " wants to delete the branch " ^ text "name"
+        | "git", "git_checkout" -> who ^ " wants to switch the branch to " ^ text given.branch
+        | "git", ("git_create_branch" | "git_branch_create") -> who ^ " wants to create the branch " ^ text given.name
+        | "git", "git_branch_delete" -> who ^ " wants to delete the branch " ^ text given.name
         | "git", "git_commit" -> (
-            match (field "amend", text "message") with
-            | Some (`Bool true), "" -> who ^ " wants to amend the last commit"
-            | Some (`Bool true), message -> who ^ " wants to amend the last commit as “" ^ message ^ "”"
+            match (given.amend, text given.message) with
+            | Some true, "" -> who ^ " wants to amend the last commit"
+            | Some true, message -> who ^ " wants to amend the last commit as “" ^ message ^ "”"
             | _, message -> who ^ " wants to commit “" ^ message ^ "”")
         | "git", "git_stage" -> who ^ " wants to stage " ^ paths ()
         | "git", "git_unstage" -> who ^ " wants to unstage " ^ paths ()
@@ -97,16 +115,16 @@ let offered log ~session asker ~who ~control ~wording call steered =
         | "git", _ ->
             who ^ " wants to run git " ^ String.map (function '_' -> ' ' | c -> c) (if String.starts_with ~prefix:"git_" tool then String.sub tool 4 (String.length tool - 4) else tool)
         | "terminal", _ -> (
-            match List.filter (fun line -> String.trim line <> "") (String.split_on_char '\n' (text "command")) with
-            | [] -> who ^ " wants to run the task " ^ text "name"
+            match List.filter (fun line -> String.trim line <> "") (String.split_on_char '\n' (text given.command)) with
+            | [] -> who ^ " wants to run the task " ^ text given.name
             | lines ->
                 who ^ " wants to run "
                 ^ (match lines with [ line ] -> line | _ -> Printf.sprintf "a %d-line shell script" (List.length lines))
-                ^ match Shell_reach.of_script (text "command") with Reads -> ", which only reads" | Changes change -> "; " ^ Shell_reach.said change)
+                ^ match Shell_reach.of_script (text given.command) with Reads -> ", which only reads" | Changes change -> "; " ^ Shell_reach.said change)
         | "lane", "run" -> (
-            match field "agent" with
-            | Some (`String agent) -> agent ^ " wants to run " ^ text "command" ^ " in its lane"
-            | _ -> who ^ " wants to run " ^ text "command" ^ " in a lane")
+            match given.agent with
+            | Some agent -> agent ^ " wants to run " ^ text given.command ^ " in its lane"
+            | _ -> who ^ " wants to run " ^ text given.command ^ " in a lane")
         | _ -> who ^ " wants to call " ^ integration ^ "." ^ tool)
     | Command_call { title; choices; input; reach; _ } ->
         who ^ " wants to run " ^ title

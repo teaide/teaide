@@ -62,9 +62,11 @@ let answer ~cursor events = (answered_to_json { events = List.map Derived.Foreig
 
 let kept (listen : t) ~cursor events =
   let rec mentions conversation = function
-    | `Assoc fields -> List.exists (fun (key, value) -> (key = "conversation" && value = `String conversation) || mentions conversation value) fields
     | `List items -> List.exists (mentions conversation) items
-    | `Null | `Bool _ | `Int _ | `Float _ | `String _ -> false
+    | json ->
+        Option.fold ~none:false
+          ~some:(List.exists (fun (key, value) -> (key = "conversation" && value = `String conversation) || mentions conversation value))
+          (Derived.Object.fields json)
   in
   let kept =
     List.filter_map

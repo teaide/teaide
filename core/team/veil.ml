@@ -1,3 +1,9 @@
+module Wire = struct
+  open Jsonkit.Primitives
+
+  type path = { path : string } [@@deriving of_json]
+end
+
 type reader = Owner | Guest
 
 module Hidden = struct
@@ -141,9 +147,8 @@ let check t events (scope : Invite.Scope.t) =
   let rec leaves (json : Yojson.Safe.t) =
     match json with
     | `String text -> [ text ]
-    | `Assoc fields -> List.concat_map (fun (_, value) -> leaves value) fields
     | `List items -> List.concat_map leaves items
-    | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> []
+    | value -> Option.fold ~none:[] ~some:(List.concat_map (fun (_, child) -> leaves child)) (Derived.Object.fields value)
   in
   let step (body : Protocol.body) =
     let quoted text =
@@ -201,9 +206,8 @@ let drawn t reader json =
       let rec mapped (json : Yojson.Safe.t) : Yojson.Safe.t =
         match json with
         | `String text -> `String (Option.value ~default:(hidden t text) (picture text))
-        | `Assoc _ -> Derived.Object.map (fun (key, value) -> (key, mapped value)) json
         | `List items -> `List (List.map mapped items)
-        | `Null | `Bool _ | `Int _ | `Intlit _ | `Float _ -> json
+        | other -> Derived.Object.map (fun (key, value) -> (key, mapped value)) other
       in
       mapped json
 
@@ -214,7 +218,9 @@ let opens t reader path =
 
 let command reader (command : Protocol.command) =
   let refused path = Option.fold ~none:(Ok command) ~some:(fun _ -> Error (Protocol.Hidden_from_guests { path })) (Hidden.of_path path) in
-  let named (json : Yojson.Safe.t) = match json with `Assoc fields -> ( match List.assoc_opt "path" fields with Some (`String path) -> Some path | Some _ | None -> None) | _ -> None in
+  let named json =
+    Option.bind (Result.to_option (Derived.read (Derived.Object.first Wire.path_of_json) json)) (fun given -> Some given.Wire.path)
+  in
   let sourced source =
     Option.bind (String.index_opt source '?') (fun question ->
         match Yojson.Safe.from_string (String.sub source (question + 1) (String.length source - question - 1)) with

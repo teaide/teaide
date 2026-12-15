@@ -154,9 +154,8 @@ let append t ~session body =
     in
     match json with
     | `String text -> `String (utf8 text)
-    | `Assoc _ -> Derived.Object.map (fun (name, value) -> (utf8 name, written value)) json
     | `List items -> `List (List.map written items)
-    | (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _) as plain -> plain
+    | other -> Derived.Object.map (fun (name, value) -> (utf8 name, written value)) other
   in
   let given = { Protocol.seq = Dynarray.length t.events + 1; ts = Unix.gettimeofday (); session; body } in
   let json = written (Protocol.event_to_json given) in
@@ -164,7 +163,7 @@ let append t ~session body =
   let event =
     match String.length line > cap with
     | true ->
-        set_aside ~aside:t.aside ~seq:given.seq ~ts:given.ts ~session ~kind:Yojson.Safe.Util.(to_string_option (member "kind" json)) ~reason:Set_aside_too_large
+        set_aside ~aside:t.aside ~seq:given.seq ~ts:given.ts ~session ~kind:(Some (Protocol.event_kind given)) ~reason:Set_aside_too_large
           line
     | false -> Result.value ~default:given (Protocol.event_parsed json)
   in

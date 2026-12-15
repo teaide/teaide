@@ -424,7 +424,7 @@ let tools t caller =
   in
   let foreign json = Derived.Foreign.Foreign (Yojson.Safe.to_basic json) in
   let search { domain; query; stack; limit; row } ~given:_ =
-    let written = Yojson.Basic.Util.to_string (domain_to_json domain) in
+    let written = Jsonkit.Primitives.string_of_json (domain_to_json domain) in
     match Design.Search.Domain.of_string ~stack written with
     | None ->
         refused { (refusal "unknown_domain") with domain = Some written; domains = Some Design.Search.Domain.names; stacks = Some Design.Search.Domain.stacks }

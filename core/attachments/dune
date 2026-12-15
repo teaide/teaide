@@ -1,4 +1,5 @@
 (library
  (name attachments)
  (public_name teaide.attachments)
- (libraries protocol chat base64 digestif.c unix yojson))
+ (libraries derived jsonkit protocol chat base64 digestif.c unix yojson)
+ (preprocess (pps jsonkit.ppx)))

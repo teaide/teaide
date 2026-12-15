@@ -143,7 +143,7 @@ let load ~name ~spec ~base ~token =
     let operation value =
       let members = fields value in
       let body =
-        Option.bind (List.assoc_opt "parameters" members) (fun value ->
+        Option.bind (List.find_map (function "parameters", value -> Some value | _ -> None) members) (fun value ->
             Option.bind (given value (list_of_json Derived.Foreign.of_json))
               (List.find_map (fun parameter ->
                    match given parameter Swagger.parameter_of_json with

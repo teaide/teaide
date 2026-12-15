@@ -50,9 +50,8 @@ let run ~project ~author ~answers ~say ~relayed link =
                 let home = Option.value ~default:"" (Sys.getenv_opt "HOME") in
                 let rec leaves = function
                   | `String text -> [ text ]
-                  | `Assoc fields -> List.concat_map (fun (_, value) -> leaves value) fields
                   | `List items -> List.concat_map leaves items
-                  | _ -> []
+                  | value -> Option.fold ~none:[] ~some:(List.concat_map (fun (_, child) -> leaves child)) (Derived.Object.fields value)
                 in
                 Brought.Wire.Secrets.of_list
                   (List.filter_map Sys.getenv_opt [ "OPENAI_API_KEY"; "ANTHROPIC_API_KEY"; "CODEX_API_KEY"; "CLAUDE_CODE_OAUTH_TOKEN" ]

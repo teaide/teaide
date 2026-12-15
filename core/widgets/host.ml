@@ -1,3 +1,10 @@
+module Widget_fields = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type t = { body : Derived.Foreign.t option; [@option] title : string option [@option] } [@@deriving of_json]
+end
+
 (** What the log says of a widget's tree. *)
 type looks = { shape : Protocol.widget_shape; parts : Protocol.widget_part list }
 
@@ -1135,12 +1142,16 @@ let drew t name manifest live previous =
   @@ fun value ->
   Result.map
        (fun tree ->
+         let read_fields json = Result.to_option (Derived.read Widget_fields.of_json json) in
          let rec parts found (json : Yojson.Safe.t) =
            match json with
            | `List [ `String "Markdown"; `String source ] ->
                let fenced = List.exists (fun line -> String.starts_with ~prefix:"```widget " (String.trim line)) (String.split_on_char '\n' source) in
                if fenced && not (List.mem Protocol.Embeds found) then found @ [ Protocol.Embeds ] else found
-           | `List [ `String "LiveTile"; `Assoc fields ] -> Option.fold ~none:found ~some:(parts found) (List.assoc_opt "body" fields)
+           | `List [ `String "LiveTile"; node ] -> (
+               match read_fields node with
+               | Some { body; _ } -> Option.fold ~none:found ~some:(fun body -> parts found (Derived.Foreign.given body)) body
+               | None -> parts found node)
            | `List (`String tag :: rest) ->
                List.fold_left parts
                  (Option.fold ~none:found
@@ -1148,17 +1159,22 @@ let drew t name manifest live previous =
                     (List.assoc_opt tag [ ("Terminal", Protocol.Holds_terminal); ("FindInFiles", Finds_in_files); ("Embed", Embeds) ]))
                  rest
            | `List items -> List.fold_left parts found items
-           | `Assoc members -> List.fold_left (fun found (_, value) -> parts found value) found members
-           | _ -> found
+           | json ->
+               Option.fold ~none:found ~some:(List.fold_left (fun found (_, child) -> parts found child) found) (Derived.Object.fields json)
          in
          let looks =
            {
              shape =
                (let rec shape (json : Yojson.Safe.t) =
                   match json with
-                  | `List [ `String "LiveTile"; `Assoc fields ] -> Option.fold ~none:Protocol.Card_shape ~some:shape (List.assoc_opt "body" fields)
-                  | `List [ `String "Screen"; `Assoc fields ] -> (
-                      match List.assoc_opt "title" fields with Some (`String title) -> Protocol.Screen_shape { title } | Some _ | None -> Card_shape)
+                  | `List [ `String "LiveTile"; node ] -> (
+                      match read_fields node with
+                      | Some { body = Some body; _ } -> shape (Derived.Foreign.given body)
+                      | Some _ | None -> Protocol.Card_shape)
+                  | `List [ `String "Screen"; node ] -> (
+                      match read_fields node with
+                      | Some { title = Some title; _ } -> Protocol.Screen_shape { title }
+                      | Some _ | None -> Card_shape)
                   | _ -> Card_shape
                 in
                 shape tree);

@@ -144,6 +144,7 @@ val event_kind : event -> string
 
 val inbound_to_json : inbound -> Yojson.Safe.t
 val reply_to_json : reply -> Yojson.Safe.t
+val reply_payload : reply -> Yojson.Safe.t
 val reply_parsed : Yojson.Safe.t -> (reply, [> `Protocol of fault ]) result
 
 (** The JSON Schema of every command's payload, by the command's kind. *)
@@ -263,6 +264,7 @@ let event_kind event = (message_of (body_to_json event.body)).kind
 let command_to_json command = Json.of_json (message_to_json (message_of (command_to_json command)))
 let command_parsed json = Result.bind (read ~about:"command: " message_of_json (Json.to_json json)) (routed command_of_json command_shape)
 let command_of_kind ~kind payload = routed command_of_json command_shape { kind; payload = Json.to_json payload }
+let reply_payload reply = Json.of_json (message_of (reply_to_json reply)).payload
 let reply_parsed json = Result.bind (read ~about:"reply: " message_of_json (Json.to_json json)) (routed reply_of_json reply_shape)
 
 let inbound_to_json inbound =

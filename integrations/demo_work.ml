@@ -860,7 +860,7 @@ let airtable { World.Airtable.base; tables; records } =
                   records = Derived.Foreign.taken (`List
                       (List.filter_map
                          (fun ((t, _, _, values) as r) ->
-                           if t = id && matches arguments "status" (Option.value ~default:"" (List.assoc_opt "Status" values)) then Some (record r) else None)
+                           if t = id && matches arguments "status" (Option.value ~default:"" (List.find_map (function "Status", value -> Some value | _ -> None) values)) then Some (record r) else None)
                          !records));
                 } :> Yojson.Safe.t))
             (table arguments));
@@ -873,10 +873,10 @@ let airtable { World.Airtable.base; tables; records } =
       run =
         (fun arguments ->
           Result.bind (table arguments) (fun (id, _, names) ->
-              match Yojson.Safe.Util.member "fields" arguments with
-              | `Assoc given ->
+              match Option.bind (By_fields.field arguments "fields") Derived.Object.fields with
+              | Some given ->
                   let values =
-                    List.filter_map (fun name -> Option.map (fun value -> (name, value)) (Option.bind (List.assoc_opt name given) Yojson.Safe.Util.to_string_option)) names
+                    List.filter_map (fun name -> Option.map (fun value -> (name, value)) (Option.bind (List.assoc_opt name given) (function `String text -> Some text | _ -> None))) names
                   in
                   let created = (id, Printf.sprintf "rec%02d" (List.length !records + 21), "2026-11-18", values) in
                   records := !records @ [ created ];

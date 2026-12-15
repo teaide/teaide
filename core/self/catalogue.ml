@@ -79,6 +79,18 @@ let unseen =
     custom = no_custom;
   }
 
+module Custom_wire = struct
+  open Jsonkit.Primitives
+
+  type t = {
+    aliases : Derived.Foreign.t option; [@option]
+    hidden : Derived.Foreign.t option; [@option]
+    pointing : Derived.Foreign.t option; [@option]
+    agents : Derived.Foreign.t option; [@option]
+  }
+  [@@deriving of_json]
+end
+
 let custom_of_json json =
   let refs what items =
     List.fold_left
@@ -99,28 +111,29 @@ let custom_of_json json =
     | `Null -> Ok []
     | other -> Error (`Custom (what ^ " is not a list: " ^ Yojson.Safe.to_string other))
   in
-  match json with
-  | `Assoc fields ->
-      let member name = Option.value ~default:`Null (List.assoc_opt name fields) in
+  match Derived.read Custom_wire.of_json json with
+  | Ok fields ->
+      let value raw = Option.fold ~none:`Null ~some:Derived.Foreign.given raw in
       Result.bind
-        (match member "aliases" with
-        | `Assoc named ->
+        (let aliases = value fields.aliases in
+         match (aliases, Derived.Object.fields aliases) with
+         | _, Some named ->
             List.fold_left
               (fun found (uri, names) ->
                 Result.bind found (fun aliases ->
                     Result.bind (Result.map_error (fun (`Ref _) -> `Custom ("aliases: not a ref: " ^ uri)) (Ref.of_uri uri)) (fun ref ->
                         Result.map (fun names -> aliases @ [ (ref, names) ]) (texts "aliases" names))))
               (Ok []) named
-        | `Null -> Ok []
-        | other -> Error (`Custom ("aliases is not an object: " ^ Yojson.Safe.to_string other)))
+         | `Null, None -> Ok []
+         | other, None -> Error (`Custom ("aliases is not an object: " ^ Yojson.Safe.to_string other)))
         (fun aliases ->
           Result.bind
-            (match member "hidden" with `List items -> refs "hidden" items | `Null -> Ok [] | other -> Error (`Custom ("hidden is not a list: " ^ Yojson.Safe.to_string other)))
+            (match value fields.hidden with `List items -> refs "hidden" items | `Null -> Ok [] | other -> Error (`Custom ("hidden is not a list: " ^ Yojson.Safe.to_string other)))
             (fun hidden ->
-              Result.bind (texts "pointing" (member "pointing")) (fun pointing ->
+              Result.bind (texts "pointing" (value fields.pointing)) (fun pointing ->
                   Result.map
                     (fun agents -> { aliases; hidden; pointing = List.map Sessions.Words.lowered pointing; agents })
-                    (match member "agents" with
+                    (match value fields.agents with
                     | `Null -> Ok Every_kind
                     | named ->
                         Result.bind (texts "agents" named) (fun words ->
@@ -131,8 +144,8 @@ let custom_of_json json =
                                    Result.bind found (fun kinds ->
                                        Option.fold ~none:(Error (`Custom ("agents: not a kind: " ^ word))) ~some:(fun kind -> Ok (kinds @ [ kind ])) (Ref.kind_of_word word)))
                                  (Ok []) words))))))
-  | `Null -> Ok no_custom
-  | other -> Error (`Custom ("not an object: " ^ Yojson.Safe.to_string other))
+  | Error _ when json = `Null -> Ok no_custom
+  | Error _ -> Error (`Custom ("not an object: " ^ Yojson.Safe.to_string json))
 
 let views_by_hand : (string * string list * Protocol.dock_side) list =
   [

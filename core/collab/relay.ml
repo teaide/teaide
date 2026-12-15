@@ -237,7 +237,7 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
   match
     ( header "sec-websocket-key",
       Option.bind (header "origin") (origin t ~local),
-      Option.fold vouched ~none:(Option.bind (List.assoc_opt "token" query) (person t)) ~some:Option.some,
+      Option.fold vouched ~none:(Option.bind (List.find_map (function "token", value -> Some value | _ -> None) query) (person t)) ~some:Option.some,
       name )
   with
   | Some key, Some _, Some person, Some "feed" -> Lwt.bind (Socket.accept ~key input output) (feed person)
