@@ -1,12 +1,19 @@
 open Jsonkit.Primitives
 
 module Wire = struct
+  type profile_details = {
+    name : string;
+    company : string;
+  }
+  [@@deriving to_json]
+
   type user = {
     login : string;
     type_ : string; [@key "type"]
     id : int;
     profile_url : string;
     avatar_url : string;
+    details : profile_details option; [@option] [@drop_default]
   }
   [@@deriving to_json]
 
@@ -169,12 +176,6 @@ module Wire = struct
     name : string;
     data_type : string;
     value : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type profile_details = {
-    name : string;
-    company : string;
   }
   [@@deriving to_json]
 
@@ -619,6 +620,7 @@ module Wire = struct
     commit : commit_detail;
     author : Derived.Foreign.t;
     committer : Derived.Foreign.t;
+    files : commit_file list option; [@option] [@drop_default]
   }
   [@@deriving to_json]
 
@@ -757,6 +759,148 @@ module Wire = struct
     run_duration_ms : int;
   }
   [@@deriving to_json]
+  type issue = {
+    number : int;
+    title : string;
+    body : string;
+    state : string;
+    state_reason : string option; [@option] [@drop_default]
+    closed_at : string option; [@option] [@drop_default]
+    closed_by : string option; [@option] [@drop_default]
+    draft : bool option; [@option] [@drop_default]
+    html_url : string;
+    user : Derived.Foreign.t;
+    author_association : string option; [@option] [@drop_default]
+    labels : string list;
+    assignees : string list;
+    milestone : string option;
+    comments : int;
+    created_at : string;
+    updated_at : string;
+    has_parent : bool option; [@option] [@drop_default]
+    has_children : bool option; [@option] [@drop_default]
+    closed_by_pull_requests : references option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type pull = {
+    number : int;
+    title : string;
+    body : string;
+    state : string;
+    draft : bool;
+    merged : bool;
+    mergeable_state : string;
+    html_url : string;
+    user : Derived.Foreign.t;
+    labels : string list;
+    assignees : string list;
+    requested_reviewers : string list;
+    head : branch_ref;
+    base : branch_ref;
+    additions : int;
+    deletions : int;
+    changed_files : int;
+    commits : int;
+    comments : int;
+    created_at : string;
+    updated_at : string;
+    milestone : string option;
+    merged_by : string option; [@option] [@drop_default]
+    merged_at : string option; [@option] [@drop_default]
+    closed_at : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type pull_file = {
+    filename : string;
+    status : string;
+    additions : int;
+    deletions : int;
+    changes : int;
+    patch : string;
+    previous_filename : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type release = {
+    id : int;
+    tag_name : string;
+    name : string;
+    body : string;
+    html_url : string;
+    prerelease : bool;
+    draft : bool;
+    author : Derived.Foreign.t;
+    published_at : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type discussion_answer = {
+    id : string;
+    body : string;
+    is_answer : bool; [@key "isAnswer"]
+    author : string;
+    created_at : string;
+    reply_total_count : int; [@key "replyTotalCount"]
+    replies : discussion_reply list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type repository_tree_entry = {
+    path : string;
+    kind : string; [@key "type"]
+    mode : string;
+    sha : string;
+    url : string;
+    size : int option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type check_result = {
+    id : int;
+    name : string;
+    status : Derived.Foreign.t;
+    conclusion : Derived.Foreign.t;
+    html_url : string;
+    started_at : string;
+    completed_at : Derived.Foreign.t;
+    details_url : string;
+    app : check_app;
+  }
+  [@@deriving to_json]
+
+  type job_step = {
+    name : string;
+    status : Derived.Foreign.t;
+    conclusion : Derived.Foreign.t;
+    number : int;
+    started_at : string option; [@option] [@drop_default]
+    completed_at : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type subject = {
+    number : int;
+    title : string;
+    state : string;
+    html_url : string;
+    repository : string;
+    author : string;
+    assignees : string list;
+    labels : string list;
+    draft : bool option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type response = {
+    message : string;
+    state : string option; [@option] [@drop_default]
+    user : Derived.Foreign.t option; [@option] [@drop_default]
+    thread_id : string option; [@key "threadId"] [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
 end
 
 (** GitHub as the official GitHub MCP server describes it: the same tool names, arguments and answer shapes,
@@ -806,13 +950,13 @@ let tools ~root (world : World.Github.t) =
   let failure code id text = { Tool.code; id; text } in
   let missing what id = failure "not_found" id ("Not Found: " ^ what) in
   let strings_of arguments key =
-    match Yojson.Safe.Util.member key arguments with `List items -> Some (List.filter_map Yojson.Safe.Util.to_string_option items) | _ -> None
+    match By_fields.field arguments key with Some (`List items) -> Some (List.filter_map (function `String text -> Some text | _ -> None) items) | _ -> None
   in
   let number_of arguments key =
-    match Yojson.Safe.Util.member key arguments with
-    | `Int n -> Some n
-    | `Float f -> Some (int_of_float f)
-    | `String s -> int_of_string_opt s
+    match By_fields.field arguments key with
+    | Some (`Int n) -> Some n
+    | Some (`Float f) -> Some (int_of_float f)
+    | Some (`String s) -> int_of_string_opt s
     | _ -> None
   in
   let required_number arguments key = Option.to_result ~none:(failure "missing_argument" (`String key) ("Missing argument " ^ key)) (number_of arguments key) in
@@ -826,13 +970,14 @@ let tools ~root (world : World.Github.t) =
   let ( let* ) = Result.bind in
   let strings items = `List (List.map (fun item -> `String item) items) in
   let opt f = Option.fold ~none:`Null ~some:f in
-  let user login =
+  let user ?details login =
     (Wire.user_to_json {
         login = login;
         type_ = (if String.ends_with ~suffix:"[bot]" login || login = "Copilot" then "Bot" else "User");
         id = (Hashtbl.hash login mod 9_000_000);
         profile_url = ("https://github.com/" ^ login);
         avatar_url = ("https://avatars.githubusercontent.com/" ^ login);
+        details;
       } :> Yojson.Safe.t)
   in
   let repo_ref = (Wire.repo_ref_to_json {
@@ -891,85 +1036,87 @@ let tools ~root (world : World.Github.t) =
         else (plus, minus))
       (0, 0) (String.split_on_char '\n' patch)
   in
-  let issue_state_json (i : issue) =
-    match i.state with
-    | Open -> [ ("state", `String "open") ]
-    | Closed { by; at; reason } ->
-        [
-          ("state", `String "closed");
-          ("state_reason", `String (match reason with Completed -> "completed" | Not_planned -> "not_planned"));
-          ("closed_at", `String at);
-          ("closed_by", `String by);
-        ]
-  in
   let pull_state (p : pull) = match p.state with Draft | Ready -> "open" | Merged _ | Shut _ -> "closed" in
-  let issue_json (i : issue) =
-    `Assoc
-      ([
-         ("number", `Int i.number);
-         ("title", `String i.title);
-         ("body", `String i.body);
-       ]
-      @ issue_state_json i
-      @ [
-          ("html_url", `String (Printf.sprintf "%s/issues/%d" site i.number));
-          ("user", user i.author);
-          ("author_association", `String (association i.author));
-          ("labels", strings i.labels);
-          ("assignees", strings i.assignees);
-          ("milestone", opt (fun m -> `String m) i.milestone);
-          ("comments", `Int (List.length i.comments));
-          ("created_at", `String i.created);
-          ("updated_at", `String (List.fold_left (fun _ (c : comment) -> c.at) i.created i.comments));
-        ])
+  let issue_info (i : issue) : Wire.issue =
+    let state, state_reason, closed_at, closed_by =
+      match i.state with
+      | Open -> ("open", None, None, None)
+      | Closed { by; at; reason } ->
+          ("closed", Some (match reason with Completed -> "completed" | Not_planned -> "not_planned"), Some at, Some by)
+    in
+    {
+      number = i.number;
+      title = i.title;
+      body = i.body;
+      state;
+      state_reason;
+      closed_at;
+      closed_by;
+      draft = None;
+      html_url = Printf.sprintf "%s/issues/%d" site i.number;
+      user = Derived.Foreign.taken (user i.author);
+      author_association = Some (association i.author);
+      labels = i.labels;
+      assignees = i.assignees;
+      milestone = i.milestone;
+      comments = List.length i.comments;
+      created_at = i.created;
+      updated_at = List.fold_left (fun _ (c : comment) -> c.at) i.created i.comments;
+      has_parent = None;
+      has_children = None;
+      closed_by_pull_requests = None;
+    }
   in
-  let pull_json (p : pull) =
-    let plus, minus = List.fold_left (fun (a, d) (f : file) -> let p, m = counted f.patch in (a + p, d + m)) (0, 0) p.files in
-    let branch name sha = (Wire.branch_ref_to_json {
-        ref_ = name;
-        sha = sha;
-        repo = {
-          full_name = full_name;
-          description = world.description;
-        };
-      } :> Yojson.Safe.t) in
+  let issue_json i = (Wire.issue_to_json (issue_info i) :> Yojson.Safe.t) in
+  let pull_info (p : pull) : Wire.pull =
+    let additions, deletions = List.fold_left (fun (a, d) (f : file) -> let p, m = counted f.patch in (a + p, d + m)) (0, 0) p.files in
+    let branch ref_ sha : Wire.branch_ref = { ref_; sha; repo = { full_name; description = world.description } } in
     let head_sha = Option.fold ~none:(sha p.head) ~some:(fun (c : commit) -> c.sha) (List.nth_opt (List.rev p.commits) 0) in
-    `Assoc
-      ([
-         ("number", `Int p.number);
-         ("title", `String p.title);
-         ("body", `String p.body);
-         ("state", `String (pull_state p));
-         ("draft", `Bool (p.state = Draft));
-         ("merged", `Bool (match p.state with Merged _ -> true | _ -> false));
-         ("mergeable_state", `String (mergeable p));
-         ("html_url", `String (Printf.sprintf "%s/pull/%d" site p.number));
-         ("user", user p.author);
-         ("labels", strings p.labels);
-         ("assignees", strings p.assignees);
-         ("requested_reviewers", strings p.requested);
-         ("head", branch p.head head_sha);
-         ("base", branch p.base (sha p.base));
-         ("additions", `Int plus);
-         ("deletions", `Int minus);
-         ("changed_files", `Int (List.length p.files));
-         ("commits", `Int (List.length p.commits));
-         ("comments", `Int (List.length p.comments));
-         ("created_at", `String p.created);
-         ("updated_at", `String (List.fold_left (fun _ (c : comment) -> c.at) p.created p.comments));
-         ("milestone", opt (fun m -> `String m) p.milestone);
-       ]
-      @
+    let merged, merged_by, merged_at, closed_at =
       match p.state with
-      | Merged { by; at } -> [ ("merged_by", `String by); ("merged_at", `String at); ("closed_at", `String at) ]
-      | Shut at -> [ ("closed_at", `String at) ]
-      | Draft | Ready -> [])
+      | Merged { by; at } -> (true, Some by, Some at, Some at)
+      | Shut at -> (false, None, None, Some at)
+      | Draft | Ready -> (false, None, None, None)
+    in
+    {
+      number = p.number;
+      title = p.title;
+      body = p.body;
+      state = pull_state p;
+      draft = (p.state = Draft);
+      merged;
+      mergeable_state = mergeable p;
+      html_url = Printf.sprintf "%s/pull/%d" site p.number;
+      user = Derived.Foreign.taken (user p.author);
+      labels = p.labels;
+      assignees = p.assignees;
+      requested_reviewers = p.requested;
+      head = branch p.head head_sha;
+      base = branch p.base (sha p.base);
+      additions;
+      deletions;
+      changed_files = List.length p.files;
+      commits = List.length p.commits;
+      comments = List.length p.comments;
+      created_at = p.created;
+      updated_at = List.fold_left (fun _ (c : comment) -> c.at) p.created p.comments;
+      milestone = p.milestone;
+      merged_by;
+      merged_at;
+      closed_at;
+    }
   in
-  let pull_as_issue (p : pull) =
-    match pull_json p with
-    | `Assoc fields ->
-        `Assoc (List.filter (fun (key, _) -> List.mem key [ "number"; "title"; "body"; "state"; "draft"; "html_url"; "user"; "labels"; "assignees"; "milestone"; "comments"; "created_at"; "updated_at"; "closed_at" ]) fields)
-    | other -> other
+  let pull_json p = (Wire.pull_to_json (pull_info p) :> Yojson.Safe.t) in
+  let pull_as_issue p =
+    let p = pull_info p in
+    (Wire.issue_to_json
+       {
+         number = p.number; title = p.title; body = p.body; state = p.state; state_reason = None;
+         closed_at = p.closed_at; closed_by = None; draft = Some p.draft; html_url = p.html_url; user = p.user; author_association = None;
+         labels = p.labels; assignees = p.assignees; milestone = p.milestone; comments = p.comments; created_at = p.created_at; updated_at = p.updated_at;
+         has_parent = None; has_children = None; closed_by_pull_requests = None;
+       }
+      :> Yojson.Safe.t)
   in
   let find_issue n = List.find_opt (fun (i : issue) -> i.number = n) !issues in
   let find_pull n = List.find_opt (fun (p : pull) -> p.number = n) !pulls in
@@ -1032,7 +1179,7 @@ let tools ~root (world : World.Github.t) =
          @ [ resolved reference ]
          @ match path with "" -> [] | dir -> [ "--"; (if String.ends_with ~suffix:"/" dir then dir else dir ^ "/") ]))
   in
-  let commit_json (c : commit) =
+  let commit_json ?files (c : commit) =
     let who = (Wire.commit_identity_to_json {
         name = c.author;
         email = (c.author ^ "@users.noreply.github.com");
@@ -1048,6 +1195,7 @@ let tools ~root (world : World.Github.t) =
         };
         author = Derived.Foreign.taken (if List.mem_assoc c.author world.collaborators then user c.author else `Null);
         committer = Derived.Foreign.taken (if List.mem_assoc c.author world.collaborators then user c.author else `Null);
+        files;
       } :> Yojson.Safe.t)
   in
   let local_commits path limit =
@@ -1071,13 +1219,13 @@ let tools ~root (world : World.Github.t) =
             (fun (at, acc) (s : step) -> (at + s.seconds, (s, at, at + s.seconds) :: acc))
             (start, []) job.steps))
   in
-  let job_json (job : job) =
+  let job_info (job : job) : Wire.job =
     let status, conclusion = status_of (job_progress job) in
     let timed = job_times job in
     let r = run_by job.run in
     let first = Option.fold ~none:0 ~some:(fun (_, at, _) -> at) (List.nth_opt timed 0) in
     let last = List.fold_left (fun _ (_, _, finish) -> finish) first timed in
-    (Wire.job_to_json {
+    {
         id = job.id;
         run_id = job.run;
         name = job.name;
@@ -1094,15 +1242,22 @@ let tools ~root (world : World.Github.t) =
             (List.mapi
                (fun index ((s : step), at, finish) ->
                  let status, conclusion = status_of s.progress in
-                 `Assoc
-                   ([ ("name", `String s.name); ("status", status); ("conclusion", conclusion); ("number", `Int (index + 1)) ]
-                   @ match s.progress with Queued -> [] | In_progress -> [ ("started_at", `String (iso_of at)) ] | Completed _ -> [ ("started_at", `String (iso_of at)); ("completed_at", `String (iso_of finish)) ]))
+                 let started_at, completed_at =
+                   match s.progress with
+                   | Queued -> (None, None)
+                   | In_progress -> (Some (iso_of at), None)
+                   | Completed _ -> (Some (iso_of at), Some (iso_of finish))
+                 in
+                 (Wire.job_step_to_json
+                    { name = s.name; status = Derived.Foreign.taken status; conclusion = Derived.Foreign.taken conclusion; number = index + 1; started_at; completed_at }
+                   :> Yojson.Safe.t))
                timed));
         created_at = Derived.Foreign.taken (opt (fun (r : run) -> `String r.started) r);
         started_at = (iso_of first);
         completed_at = Derived.Foreign.taken (match job_progress job with Completed _ -> `String (iso_of last) | _ -> `Null);
-      } :> Yojson.Safe.t)
+      }
   in
+  let job_json job = (Wire.job_to_json (job_info job) :> Yojson.Safe.t) in
   let run_json (r : run) =
     let status, conclusion = status_of r.progress in
     let w = workflow_of r in
@@ -1281,19 +1436,16 @@ let tools ~root (world : World.Github.t) =
           (fun (job : job) ->
             if job.run <> r.id then None
             else
-              match job_json job with
-              | `Assoc fields ->
-                  Some
-                    (`Assoc
-                      (List.filter (fun (key, _) -> List.mem key [ "id"; "name"; "status"; "conclusion"; "html_url"; "started_at"; "completed_at" ]) fields
-                      @ [
-                          ("details_url", `String (Printf.sprintf "%s/actions/runs/%d/job/%d" site r.id job.id));
-                          ("app", (Wire.check_app_to_json {
-                              slug = "github-actions";
-                              name = "GitHub Actions";
-                            } :> Yojson.Safe.t));
-                        ]))
-              | _ -> None)
+              let info = job_info job in
+              Some
+                (Wire.check_result_to_json
+                   {
+                     id = info.id; name = info.name; status = info.status; conclusion = info.conclusion; html_url = info.html_url;
+                     started_at = info.started_at; completed_at = info.completed_at;
+                     details_url = Printf.sprintf "%s/actions/runs/%d/job/%d" site r.id job.id;
+                     app = { slug = "github-actions"; name = "GitHub Actions" };
+                   }
+                  :> Yojson.Safe.t))
           !jobs)
       (latest_run p)
     @ List.filter_map
@@ -1316,7 +1468,9 @@ let tools ~root (world : World.Github.t) =
                 } :> Yojson.Safe.t))
         world.checks
   in
-  let respond message pairs = `Assoc (("message", `String message) :: pairs) in
+  let respond ?state ?user ?thread_id message =
+    (Wire.response_to_json { message; state; user = Option.map Derived.Foreign.taken user; thread_id } :> Yojson.Safe.t)
+  in
   let rerun ~only_failed (r : run) =
     Hashtbl.replace attempts r.id (1 + Option.value ~default:1 (Hashtbl.find_opt attempts r.id));
     runs := List.map (fun (x : run) -> if x.id = r.id then { x with progress = Queued; started = now () } else x) !runs;
@@ -1352,40 +1506,40 @@ let tools ~root (world : World.Github.t) =
       } :> Yojson.Safe.t)
   in
   let release_json (r : release) =
-    `Assoc
-      ([
-         ("id", `Int r.id);
-         ("tag_name", `String r.tag);
-         ("name", `String r.name);
-         ("body", `String r.body);
-         ("html_url", `String (site ^ "/releases/tag/" ^ r.tag));
-         ("prerelease", `Bool (match r.publication with Prerelease _ -> true | _ -> false));
-         ("draft", `Bool (r.publication = Unpublished));
-         ("author", user r.author);
-       ]
-      @ match r.publication with Unpublished -> [] | Prerelease at | Published at -> [ ("published_at", `String at) ])
+    (Wire.release_to_json
+       {
+         id = r.id;
+         tag_name = r.tag;
+         name = r.name;
+         body = r.body;
+         html_url = site ^ "/releases/tag/" ^ r.tag;
+         prerelease = (match r.publication with Prerelease _ -> true | _ -> false);
+         draft = (r.publication = Unpublished);
+         author = Derived.Foreign.taken (user r.author);
+         published_at = (match r.publication with Unpublished -> None | Prerelease at | Published at -> Some at);
+       }
+      :> Yojson.Safe.t)
   in
   let subject_content = function
     | Issue n ->
         Option.map
           (fun (i : issue) ->
-            ( "Issue",
-              [
-                ("number", `Int i.number); ("title", `String i.title); ("state", `String (if i.state = Open then "OPEN" else "CLOSED"));
-                ("html_url", `String (Printf.sprintf "%s/issues/%d" site i.number)); ("repository", `String full_name); ("author", `String i.author);
-                ("assignees", strings i.assignees); ("labels", strings i.labels);
-              ] ))
+            let content : Wire.subject =
+              { number = i.number; title = i.title; state = (if i.state = Open then "OPEN" else "CLOSED");
+                html_url = Printf.sprintf "%s/issues/%d" site i.number; repository = full_name; author = i.author;
+                assignees = i.assignees; labels = i.labels; draft = None }
+            in
+            ("Issue", content))
           (find_issue n)
     | Pull n ->
         Option.map
           (fun (p : pull) ->
-            ( "PullRequest",
-              [
-                ("number", `Int p.number); ("title", `String p.title);
-                ("state", `String (match p.state with Merged _ -> "MERGED" | Shut _ -> "CLOSED" | Draft | Ready -> "OPEN"));
-                ("html_url", `String (Printf.sprintf "%s/pull/%d" site p.number)); ("repository", `String full_name); ("author", `String p.author);
-                ("assignees", strings p.assignees); ("labels", strings p.labels); ("draft", `Bool (p.state = Draft));
-              ] ))
+            let content : Wire.subject =
+              { number = p.number; title = p.title; state = (match p.state with Merged _ -> "MERGED" | Shut _ -> "CLOSED" | Draft | Ready -> "OPEN");
+                html_url = Printf.sprintf "%s/pull/%d" site p.number; repository = full_name; author = p.author;
+                assignees = p.assignees; labels = p.labels; draft = Some (p.state = Draft) }
+            in
+            ("PullRequest", content))
           (find_pull n)
     | Run _ | Tagged _ | Discussion _ -> None
   in
@@ -1401,14 +1555,14 @@ let tools ~root (world : World.Github.t) =
             id = c.item;
             node_id = ("PVTI_lADO" ^ string_of_int c.item);
             content_type = kind;
-            content = Derived.Foreign.taken (`Assoc content);
+            content = Derived.Foreign.of_json (Wire.subject_to_json content);
             fields = Derived.Foreign.taken (`List
                 [
                   (Wire.card_title_field_to_json {
                       id = 101;
                       name = "Title";
                       data_type = "title";
-                      value = (match List.assoc_opt "title" content with Some (`String t) -> t | _ -> "");
+                      value = content.title;
                     } :> Yojson.Safe.t);
                   (Wire.card_select_field_to_json {
                       id = 102;
@@ -1434,10 +1588,7 @@ let tools ~root (world : World.Github.t) =
       about = "Get details of the authenticated GitHub user.";
       access = Reads;
       fields = [];
-      run = (fun _ -> Ok (match user world.me with `Assoc fields -> `Assoc (fields @ [ ("details", (Wire.profile_details_to_json {
-          name = (String.capitalize_ascii world.me);
-          company = owner_name;
-        } :> Yojson.Safe.t)) ]) | other -> other));
+      run = (fun _ -> Ok (user ~details:{ name = String.capitalize_ascii world.me; company = owner_name } world.me));
     };
     {
       name = "search_repositories";
@@ -1557,9 +1708,7 @@ let tools ~root (world : World.Github.t) =
                 tree = Derived.Foreign.taken (`List
                      (List.map
                         (fun (mode, kind, sha, size, file) ->
-                          `Assoc
-                            ([ ("path", `String file); ("type", `String kind); ("mode", `String mode); ("sha", `String sha); ("url", `String (api ^ "/git/" ^ kind ^ "s/" ^ sha)) ]
-                            @ Option.fold ~none:[] ~some:(fun s -> [ ("size", `Int s) ]) size))
+                          (Wire.repository_tree_entry_to_json { path = file; kind; mode; sha; url = api ^ "/git/" ^ kind ^ "s/" ^ sha; size } :> Yojson.Safe.t))
                         entries));
                 tree_sha = tree;
                 owner = owner_name;
@@ -1628,20 +1777,12 @@ let tools ~root (world : World.Github.t) =
           let* wanted = given arguments "sha" in
           let all = !commits @ List.concat_map (fun (p : pull) -> p.commits) !pulls in
           match List.find_opt (fun (c : commit) -> c.sha = wanted || String.starts_with ~prefix:wanted c.sha) all with
-          | Some c -> (
-              match commit_json c with
-              | `Assoc fields -> Ok (`Assoc (fields @ [ ("files", `List (List.map (fun f -> (Wire.commit_file_to_json {
-                  filename = f;
-                  status = "modified";
-                } :> Yojson.Safe.t)) c.files)) ]))
-              | other -> Ok other)
+          | Some c ->
+              let files = List.map (fun filename : Wire.commit_file -> { filename; status = "modified" }) c.files in
+              Ok (commit_json ~files c)
           | None ->
               Option.to_result ~none:(missing "commit" (`String wanted))
-                (Option.map
-                   (fun c ->
-                     match commit_json c with
-                     | `Assoc fields -> `Assoc (fields @ [ ("files", `List []) ])
-                     | other -> other)
+                (Option.map (fun c -> commit_json ~files:[] c)
                    (List.find_opt (fun (c : commit) -> String.starts_with ~prefix:wanted c.sha) (local_commits None 200))));
     };
     {
@@ -1725,33 +1866,26 @@ let tools ~root (world : World.Github.t) =
           let as_issue = Option.map (fun i -> `Issue i) (find_issue n) and as_pull = Option.map (fun p -> `Pull p) (find_pull n) in
           let* found = Option.to_result ~none:(missing "issue" (`Int n)) (match as_issue with Some _ -> as_issue | None -> as_pull) in
           match (meth, found) with
-          | "get", `Issue i -> (
-              match issue_json i with
-              | `Assoc fields ->
-                  let references = List.filter_map find_pull i.closing in
-                  Ok
-                    (`Assoc
-                      (fields
-                      @ [
-                          ("has_parent", `Bool false);
-                          ("has_children", `Bool false);
-                          ( "closed_by_pull_requests",
-                            (Wire.references_to_json {
-                                total_count = (List.length references);
-                                references = Derived.Foreign.taken (`List
-                                    (List.map
-                                       (fun (p : pull) ->
-                                         (Wire.issue_reference_to_json {
-                                             number = p.number;
-                                             title = p.title;
-                                             state = (match p.state with Merged _ -> "MERGED" | Shut _ -> "CLOSED" | Draft | Ready -> "OPEN");
-                                             url = (Printf.sprintf "%s/pull/%d" site p.number);
-                                             repository = full_name;
-                                           } :> Yojson.Safe.t))
-                                       references));
-                              } :> Yojson.Safe.t) );
-                        ]))
-              | other -> Ok other)
+          | "get", `Issue i ->
+              let references = List.filter_map find_pull i.closing in
+              let closed_by_pull_requests : Wire.references =
+                {
+                  total_count = List.length references;
+                  references =
+                    Derived.Foreign.of_json
+                      (list_to_json Wire.issue_reference_to_json
+                         (List.map
+                            (fun (p : pull) : Wire.issue_reference ->
+                              { number = p.number; title = p.title;
+                                state = (match p.state with Merged _ -> "MERGED" | Shut _ -> "CLOSED" | Draft | Ready -> "OPEN");
+                                url = Printf.sprintf "%s/pull/%d" site p.number; repository = full_name })
+                            references));
+                }
+              in
+              Ok
+                (Wire.issue_to_json
+                   { (issue_info i) with has_parent = Some false; has_children = Some false; closed_by_pull_requests = Some closed_by_pull_requests }
+                  :> Yojson.Safe.t)
           | "get", `Pull p -> Ok (pull_as_issue p)
           | "get_comments", `Issue i -> Ok (`List (List.map (comment_json "issues" i.number) i.comments))
           | "get_comments", `Pull p -> Ok (`List (List.map (comment_json "pull" p.number) p.comments))
@@ -2000,16 +2134,17 @@ let tools ~root (world : World.Github.t) =
                    (List.map
                       (fun (f : file) ->
                         let plus, minus = counted f.patch in
-                        `Assoc
-                          ([
-                             ("filename", `String f.path);
-                             ("status", `String (match f.change with Added -> "added" | Modified -> "modified" | Removed -> "removed" | Renamed _ -> "renamed"));
-                             ("additions", `Int plus);
-                             ("deletions", `Int minus);
-                             ("changes", `Int (plus + minus));
-                             ("patch", `String f.patch);
-                           ]
-                          @ match f.change with Renamed old -> [ ("previous_filename", `String old) ] | _ -> []))
+                        (Wire.pull_file_to_json
+                           {
+                             filename = f.path;
+                             status = (match f.change with Added -> "added" | Modified -> "modified" | Removed -> "removed" | Renamed _ -> "renamed");
+                             additions = plus;
+                             deletions = minus;
+                             changes = plus + minus;
+                             patch = f.patch;
+                             previous_filename = (match f.change with Renamed old -> Some old | _ -> None);
+                           }
+                          :> Yojson.Safe.t))
                       p.files))
           | "get_commits" ->
               Ok
@@ -2082,14 +2217,15 @@ let tools ~root (world : World.Github.t) =
               };
             Hashtbl.remove pending p.number;
             Ok
-              (respond "pull request review submitted successfully"
-                 [ ("state", `String (match verdict with Approved -> "APPROVED" | Changes_requested -> "CHANGES_REQUESTED" | Commented -> "COMMENTED")); ("user", user world.me) ])
+              (respond
+                 ~state:(match verdict with Approved -> "APPROVED" | Changes_requested -> "CHANGES_REQUESTED" | Commented -> "COMMENTED")
+                 ~user:(user world.me) "pull request review submitted successfully")
           in
           let toggled resolution =
             let* wanted = given arguments "threadId" in
             if List.exists (fun t -> thread_id t = wanted) p.threads then begin
               replace_pull { p with threads = List.map (fun t -> if thread_id t = wanted then { t with resolution } else t) p.threads };
-              Ok (respond (match resolution with Resolved -> "review thread resolved successfully" | Unresolved -> "review thread unresolved successfully") [ ("threadId", `String wanted) ])
+              Ok (respond ~thread_id:wanted (match resolution with Resolved -> "review thread resolved successfully" | Unresolved -> "review thread unresolved successfully"))
             end
             else Error (missing "review thread" (`String wanted))
           in
@@ -2100,7 +2236,7 @@ let tools ~root (world : World.Github.t) =
                   if Hashtbl.mem pending p.number then Error (failure "pending_review_exists" (`Int p.number) "You already have a pending review on this pull request")
                   else begin
                     Hashtbl.replace pending p.number (Option.value ~default:"" (text arguments "body"), []);
-                    Ok (respond "pending pull request review created successfully" [])
+                    Ok (respond "pending pull request review created successfully")
                   end
               | given ->
                   let* verdict = verdict_of given in
@@ -2115,7 +2251,7 @@ let tools ~root (world : World.Github.t) =
           | "delete_pending" ->
               if Hashtbl.mem pending p.number then begin
                 Hashtbl.remove pending p.number;
-                Ok (respond "pending pull request review deleted successfully" [])
+                Ok (respond "pending pull request review deleted successfully")
               end
               else Error (failure "no_pending_review" (`Int p.number) "No pending review to delete")
           | "resolve_thread" -> toggled Resolved
@@ -2145,7 +2281,7 @@ let tools ~root (world : World.Github.t) =
           | Some (started, comments) ->
               let side = match text arguments "side" with Some "LEFT" -> Left | _ -> Right in
               Hashtbl.replace pending p.number (started, (next () * 100, path, Option.value ~default:1 (number_of arguments "line"), side, body) :: comments);
-              Ok (respond "pull request review comment successfully added to pending review" []));
+              Ok (respond "pull request review comment successfully added to pending review"));
     };
     {
       name = "add_reply_to_pull_request_comment";
@@ -2301,7 +2437,7 @@ let tools ~root (world : World.Github.t) =
           let* () = repository arguments in
           let* p = pull_of arguments in
           let state =
-            match (text arguments "state", Yojson.Safe.Util.member "draft" arguments, p.state) with
+            match (text arguments "state", Option.value ~default:`Null (By_fields.field arguments "draft"), p.state) with
             | Some "closed", _, (Draft | Ready) -> Shut (now ())
             | Some "open", _, Shut _ -> Ready
             | _, `Bool false, Draft -> Ready
@@ -2426,7 +2562,7 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* () = repository arguments in
           let* meth = given arguments "method" in
-          let resource = match Yojson.Safe.Util.member "resource_id" arguments with `String s -> Some s | `Int n -> Some (string_of_int n) | _ -> None in
+          let resource = match Option.value ~default:`Null (By_fields.field arguments "resource_id") with `String s -> Some s | `Int n -> Some (string_of_int n) | _ -> None in
           let run_of_resource () =
             let* id = Option.to_result ~none:(failure "missing_argument" (`String "resource_id") "Missing argument resource_id") (Option.bind resource int_of_string_opt) in
             Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id)
@@ -2451,7 +2587,7 @@ let tools ~root (world : World.Github.t) =
                             world.workflows));
                   } :> Yojson.Safe.t)
           | "list_workflow_runs" ->
-              let filter key = match Yojson.Safe.Util.member "workflow_runs_filter" arguments with `Assoc _ as f -> text f key | _ -> None in
+              let filter key = Option.bind (By_fields.field arguments "workflow_runs_filter") (fun fields -> text fields key) in
               let workflow =
                 Option.bind resource (fun given ->
                     List.find_map (fun (w : workflow) -> if string_of_int w.id = given || Filename.basename w.path = given || w.name = given then Some w.id else None) world.workflows)
@@ -2525,7 +2661,7 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* () = repository arguments in
           let* meth = given arguments "method" in
-          let* resource = match Yojson.Safe.Util.member "resource_id" arguments with `String s -> Ok s | `Int n -> Ok (string_of_int n) | _ -> Error (failure "missing_argument" (`String "resource_id") "Missing argument resource_id") in
+          let* resource = match Option.value ~default:`Null (By_fields.field arguments "resource_id") with `String s -> Ok s | `Int n -> Ok (string_of_int n) | _ -> Error (failure "missing_argument" (`String "resource_id") "Missing argument resource_id") in
           let id = Option.value ~default:0 (int_of_string_opt resource) in
           match meth with
           | "get_workflow" ->
@@ -2750,7 +2886,7 @@ let tools ~root (world : World.Github.t) =
             (match state with
             | "done" -> notifications := List.filter (fun (n : notification) -> n.thread <> id) !notifications
             | _ -> notifications := List.map (fun (n : notification) -> if n.thread = id then { n with unread = `Read } else n) !notifications);
-            Ok (respond (Printf.sprintf "Notification marked as %s" state) [])
+            Ok (respond (Printf.sprintf "Notification marked as %s" state))
           end);
     };
     {
@@ -2761,7 +2897,7 @@ let tools ~root (world : World.Github.t) =
       run =
         (fun _ ->
           notifications := List.map (fun (n : notification) -> { n with unread = `Read }) !notifications;
-          Ok (respond "All notifications marked as read" []));
+          Ok (respond "All notifications marked as read"));
     };
     {
       name = "list_discussion_categories";
@@ -2876,20 +3012,15 @@ let tools ~root (world : World.Github.t) =
                      comments = Derived.Foreign.taken (`List
                          (List.map
                             (fun (a : answer) ->
-                              `Assoc
-                                ([
-                                   ("id", `String (node a.said)); ("body", `String a.said.body); ("isAnswer", `Bool (a.chosen = `Answer));
-                                   ("author", `String a.said.author); ("created_at", `String a.said.at); ("replyTotalCount", `Int (List.length a.replies));
-                                 ]
-                                @
+                              let replies =
                                 if replies then
-                                  [ ("replies", `List (List.map (fun (c : comment) -> (Wire.discussion_reply_to_json {
-                                      id = (node c);
-                                      body = c.body;
-                                      author = c.author;
-                                      created_at = c.at;
-                                    } :> Yojson.Safe.t)) a.replies)) ]
-                                else []))
+                                  Some (List.map (fun (c : comment) : Wire.discussion_reply -> { id = node c; body = c.body; author = c.author; created_at = c.at }) a.replies)
+                                else None
+                              in
+                              (Wire.discussion_answer_to_json
+                                 { id = node a.said; body = a.said.body; is_answer = (a.chosen = `Answer); author = a.said.author;
+                                   created_at = a.said.at; reply_total_count = List.length a.replies; replies }
+                                :> Yojson.Safe.t))
                             d.answers));
                      page_info = {
                        has_next_page = false;
@@ -2946,7 +3077,7 @@ let tools ~root (world : World.Github.t) =
                   (fun (d : discussion) ->
                     { d with answers = List.map (fun (a : answer) -> if node a.said = target then { a with chosen = (if chosen = "mark_answer" then `Answer else `Reply) } else a) d.answers })
                   !discussions;
-              Ok (respond "discussion answer updated" [])
+              Ok (respond "discussion answer updated")
           | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
     };
     {
@@ -3057,9 +3188,9 @@ let tools ~root (world : World.Github.t) =
           match meth with
           | "update_project_item" ->
               let* item = required_number arguments "item_id" in
-              let field = Yojson.Safe.Util.member "updated_field" arguments in
+              let field = Option.value ~default:`Null (By_fields.field arguments "updated_field") in
               let name = Option.value ~default:"" (text field "name") in
-              let value = match Yojson.Safe.Util.member "value" field with `String v -> Some v | `Assoc _ as o -> text o "name" | _ -> None in
+              let value = match By_fields.field field "value" with Some (`String value) -> Some value | Some value -> text value "name" | None -> None in
               let* value = Option.to_result ~none:(failure "missing_argument" (`String "updated_field") "updated_field needs a value") value in
               let* card = Option.to_result ~none:(missing "project item" (`Int item)) (List.find_opt (fun (c : card) -> c.item = item) !cards) in
               let updated =
@@ -3088,7 +3219,7 @@ let tools ~root (world : World.Github.t) =
           | "delete_project_item" ->
               let* item = required_number arguments "item_id" in
               cards := List.filter (fun (c : card) -> c.item <> item) !cards;
-              Ok (respond "project item deleted" [])
+              Ok (respond "project item deleted")
           | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
     };
   ]

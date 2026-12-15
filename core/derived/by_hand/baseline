@@ -53,7 +53,6 @@ core/work/doc.ml 0 3
 integrations/debug.ml 0 2
 integrations/demo.ml 4 0
 integrations/demo_comms.ml 10 6
-integrations/demo_github.ml 15 18
 integrations/demo_grafana.ml 5 4
 integrations/demo_notion.ml 6 31
 integrations/demo_pagerduty.ml 2 11
