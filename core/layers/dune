@@ -4,7 +4,7 @@
  (libraries derived protocol log layout jsonkit lwt yojson unix)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) stack))))
+   ((pps jsonkit.ppx) desktop stack))))
 
 (rule
  (targets library.ml)

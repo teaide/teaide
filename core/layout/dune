@@ -4,4 +4,4 @@
  (libraries derived older protocol log integration sessions self jsonkit lwt yojson)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) arranging store))))
+   ((pps jsonkit.ppx) arranging frame store))))

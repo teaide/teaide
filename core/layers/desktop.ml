@@ -57,9 +57,57 @@ type t = {
 
 type error = Misshaped of { part : string; found : string }
 
+module Wire = struct
+  let absent = Derived.Foreign.of_json `Null
+
+  type view = {
+    id : Derived.Foreign.t; [@default absent]
+    title : Derived.Foreign.t; [@default absent]
+    shows : Derived.Foreign.t; [@default absent]
+  }
+  [@@deriving of_json]
+
+  type layout = { name : Derived.Foreign.t; [@default absent] frame : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+  type status = { id : Derived.Foreign.t; [@default absent] shows : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+  type fact = { text : Derived.Foreign.t; [@default absent] run : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+
+  type menu = {
+    id : Derived.Foreign.t; [@default absent]
+    items : Derived.Foreign.t; [@default absent]
+    sections : Derived.Foreign.t; [@default absent]
+  }
+  [@@deriving of_json]
+
+  type section = { items : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+  type summoned = { dock : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+
+  type command = {
+    id : Derived.Foreign.t; [@default absent]
+    title : Derived.Foreign.t; [@default absent]
+    run : Derived.Foreign.t; [@default absent]
+  }
+  [@@deriving of_json]
+
+  type chord = { key : Derived.Foreign.t; [@default absent] modifiers : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+  type binding = { chord : Derived.Foreign.t; [@default absent] run : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+  type rule = { on : Derived.Foreign.t; [@default absent] run : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+
+  type layer = {
+    views : Derived.Foreign.t; [@default absent]
+    layouts : Derived.Foreign.t; [@default absent]
+    status : Derived.Foreign.t; [@default absent]
+    header : Derived.Foreign.t; [@default absent]
+    commands : Derived.Foreign.t; [@default absent]
+    keys : Derived.Foreign.t; [@default absent]
+    rules : Derived.Foreign.t; [@default absent]
+  }
+  [@@deriving of_json]
+end
+
 let of_wire json =
   let misshaped part found = Error (`Desktop (Misshaped { part; found = Yojson.Safe.to_string found })) in
-  let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
+  let ( let* ) = Result.bind in
+  let wire part read json = Result.map_error (fun _ -> `Desktop (Misshaped { part; found = "null" })) (Derived.read read json) in
   let text part = function `String value -> Ok value | other -> misshaped part other in
   let listed part read = function
     | `List items -> List.fold_right (fun item rest -> Result.bind rest (fun rest -> Result.map (fun value -> value :: rest) (read item))) items (Ok [])
@@ -111,50 +159,58 @@ let of_wire json =
     | other -> misshaped "an action" other
   in
   let maybe read = function `String "Nothing" -> Ok None | `List [ `String "Just"; inner ] -> Result.map Option.some (read inner) | other -> misshaped "a Maybe" other in
+  let at field = Derived.Foreign.given field in
   let view json =
-    Result.bind (text "a view's id" (member "id" json)) (fun id ->
-        Result.bind (text "a view's title" (member "title" json)) (fun title ->
-            Result.map
-              (fun shows -> { id; title; shows })
-              (match member "shows" json with
-              | `List (`String "Drawn" :: _) -> Ok Drawn
-              | `List [ `String "WidgetNamed"; `String name ] -> Ok (Widget_named name)
-              | `List [ `String "System"; `String system ] -> Ok (System system)
-              | `List [ `String "Opens"; ref_ ] -> Result.map (fun ref_ -> Opens ref_) (reference ref_)
-              | other -> misshaped "what a view shows" other)))
+    let* input = wire "a view's id" Wire.view_of_json json in
+    let* id = text "a view's id" (at input.id) in
+    let* title = text "a view's title" (at input.title) in
+    let* shows =
+      match at input.shows with
+      | `List (`String "Drawn" :: _) -> Ok Drawn
+      | `List [ `String "WidgetNamed"; `String name ] -> Ok (Widget_named name)
+      | `List [ `String "System"; `String system ] -> Ok (System system)
+      | `List [ `String "Opens"; ref_ ] -> Result.map (fun ref_ -> Opens ref_) (reference ref_)
+      | other -> misshaped "what a view shows" other
+    in
+    Ok { id; title; shows }
   in
   let layout json =
-    Result.bind (text "a layout's name" (member "name" json)) (fun name ->
-        Result.map
-          (fun frame -> (name, frame))
-          (Result.map_error (fun (`Frame (Layout.Frame.Misshaped { part; found })) -> `Desktop (Misshaped { part; found })) (Layout.Frame.of_wire (member "frame" json))))
+    let* input = wire "a layout's name" Wire.layout_of_json json in
+    let* name = text "a layout's name" (at input.name) in
+    Result.map (fun frame -> (name, frame))
+      (Result.map_error (fun (`Frame (Layout.Frame.Misshaped { part; found })) -> `Desktop (Misshaped { part; found })) (Layout.Frame.of_wire (at input.frame)))
   in
   let status json =
-    Result.bind (text "a status item's id" (member "id" json)) (fun id ->
-        match member "shows" json with
-        | `List [ `String "Fact"; fact ] ->
-            Result.bind (text "a fact's text" (member "text" fact)) (fun text ->
-                Result.map (fun run -> { id; says = Fact text; run }) (maybe action (member "run" fact)))
-        | `List [ `String "Indicator"; `String indicator ] -> Ok { id; says = Indicator indicator; run = None }
-        | other -> misshaped "what a status item shows" other)
+    let* input = wire "a status item's id" Wire.status_of_json json in
+    let* id = text "a status item's id" (at input.id) in
+    match at input.shows with
+    | `List [ `String "Fact"; fact ] ->
+        let* fact = wire "a fact's text" Wire.fact_of_json fact in
+        let* text = text "a fact's text" (at fact.text) in
+        Result.map (fun run -> { id; says = Fact text; run }) (maybe action (at fact.run))
+    | `List [ `String "Indicator"; `String indicator ] -> Ok { id; says = Indicator indicator; run = None }
+    | other -> misshaped "what a status item shows" other
   in
-  let header = function
+  let header json =
+    let item = function `List [ _; run ] -> action run | other -> misshaped "a menu item" other in
+    match json with
     | `List [ `String "Menu"; menu ] ->
-        Result.bind (text "a menu's id" (member "id" menu)) (fun item ->
-            Result.map
-              (fun actions -> { item; actions })
-              (listed "a menu's items" (function `List [ _; run ] -> action run | other -> misshaped "a menu item" other) (member "items" menu)))
+        let* menu = wire "a menu's id" Wire.menu_of_json menu in
+        let* name = text "a menu's id" (at menu.id) in
+        Result.map (fun actions -> { item = name; actions }) (listed "a menu's items" item (at menu.items))
     | `List [ `String "Sections"; menu ] ->
-        Result.bind (text "a menu's id" (member "id" menu)) (fun item ->
-            Result.map
-              (fun sections -> { item; actions = List.concat sections })
-              (listed "a menu's sections"
-                 (fun section -> listed "a section's items" (function `List [ _; run ] -> action run | other -> misshaped "a menu item" other) (member "items" section))
-                 (member "sections" menu)))
+        let* menu = wire "a menu's id" Wire.menu_of_json menu in
+        let* name = text "a menu's id" (at menu.id) in
+        let section json =
+          let* section = wire "a section's items" Wire.section_of_json json in
+          listed "a section's items" item (at section.items)
+        in
+        Result.map (fun sections -> { item = name; actions = List.concat sections }) (listed "a menu's sections" section (at menu.sections))
     | `List [ `String "Modes"; layouts ] ->
         Result.map (fun layouts -> { item = "Modes"; actions = List.map (fun layout -> Switch layout) layouts }) (listed "the modes" (text "a mode's layout") layouts)
     | `List [ `String "Summon"; summoned ] ->
-        Result.map (fun dock -> { item = "Summon " ^ dock; actions = [ Toggle dock ] }) (text "a summoned dock" (member "dock" summoned))
+        let* summoned = wire "a summoned dock" Wire.summoned_of_json summoned in
+        Result.map (fun dock -> { item = "Summon " ^ dock; actions = [ Toggle dock ] }) (text "a summoned dock" (at summoned.dock))
     | `String item -> Ok { item; actions = [] }
     | other -> misshaped "a header item" other
   in
@@ -166,32 +222,39 @@ let of_wire json =
     | other -> misshaped "a modifier" other
   in
   let command json =
-    Result.bind (text "a command's id" (member "id" json)) (fun id ->
-        Result.bind (text "a command's title" (member "title" json)) (fun title -> Result.map (fun run -> { id; title; run }) (action (member "run" json))))
+    let* command = wire "a command's id" Wire.command_of_json json in
+    let* id = text "a command's id" (at command.id) in
+    let* title = text "a command's title" (at command.title) in
+    Result.map (fun run -> { id; title; run }) (action (at command.run))
   in
   let binding json =
-    let chord = member "chord" json in
-    Result.bind (text "a chord's key" (member "key" chord)) (fun key ->
-        Result.bind (listed "a chord's modifiers" modifier (member "modifiers" chord)) (fun modifiers ->
-            Result.map (fun run -> { chord = { key = String.lowercase_ascii key; modifiers = List.sort_uniq compare modifiers }; run }) (action (member "run" json))))
+    let* binding = wire "a chord's key" Wire.binding_of_json json in
+    let* chord = wire "a chord's key" Wire.chord_of_json (at binding.chord) in
+    let* key = text "a chord's key" (at chord.key) in
+    let* modifiers = listed "a chord's modifiers" modifier (at chord.modifiers) in
+    Result.map (fun run -> { chord = { key = String.lowercase_ascii key; modifiers = List.sort_uniq compare modifiers }; run }) (action (at binding.run))
   in
   let rule json =
-    Result.bind
-      (match member "on" json with
+    let* rule = wire "a trigger" Wire.rule_of_json json in
+    let* on =
+      match at rule.on with
       | `String "Started" -> Ok Started
       | `List [ `String "Entered"; `String layout ] -> Ok (Entered layout)
       | `String "ChangeStaged" -> Ok Change_staged
-      | other -> misshaped "a trigger" other)
-      (fun on -> Result.map (fun run -> { on; run }) (action (member "run" json)))
+      | other -> misshaped "a trigger" other
+    in
+    Result.map (fun run -> { on; run }) (action (at rule.run))
   in
-  let optional key read = match member key json with `Null -> Ok [] | found -> listed key read found in
-  Result.bind (listed "views" view (member "views" json)) (fun views ->
-      Result.bind (listed "layouts" layout (member "layouts" json)) (fun layouts ->
-          Result.bind (listed "status" status (member "status" json)) (fun status ->
-              Result.bind (listed "header" header (member "header" json)) (fun header ->
-                  Result.bind (optional "commands" command) (fun commands ->
-                      Result.bind (optional "keys" binding) (fun keys ->
-                          Result.map (fun rules -> { views; layouts; status; header; commands; keys; rules }) (optional "rules" rule)))))))
+  let optional key read value = match at value with `Null -> Ok [] | found -> listed key read found in
+  let* input = wire "views" Wire.layer_of_json json in
+  let* views = listed "views" view (at input.views) in
+  let* layouts = listed "layouts" layout (at input.layouts) in
+  let* status = listed "status" status (at input.status) in
+  let* header = listed "header" header (at input.header) in
+  let* commands = optional "commands" command input.commands in
+  let* keys = optional "keys" binding input.keys in
+  let* rules = optional "rules" rule input.rules in
+  Ok { views; layouts; status; header; commands; keys; rules }
 
 let chord_text chord =
   String.concat "+"

@@ -1,3 +1,26 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type problem = { code : string; detail : Derived.Foreign.t option; [@option] [@drop_default] } [@@deriving to_json]
+  type refused = { refused : problem } [@@deriving to_json]
+  type attach = { id : string; title : string } [@@deriving to_json]
+  type attached = { attached : attach } [@@deriving to_json]
+  type exit = { code : int option } [@@deriving to_json]
+  type exited = { exited : exit } [@@deriving to_json]
+  type stream_failure = { stream : string } [@@deriving to_json]
+  type identified = { id : string } [@@deriving json]
+  type opening = { cols : int; rows : int; cwd : string option; [@option] [@drop_default] } [@@deriving to_json]
+  type stream = { port : int; key : string } [@@deriving of_json]
+  type size = { cols : int; rows : int } [@@deriving of_json]
+  type resizing = { resize : size } [@@deriving of_json] [@@disallow_extra_fields]
+  type closing = { close : Derived.Foreign.t } [@@deriving of_json] [@@disallow_extra_fields]
+
+  module Read = struct
+    open Derived.Lenient
+    type problem = { code : string option [@option] } [@@deriving of_json]
+  end
+end
+
 (** What a socket asks for: a fresh session of a size, or one that already runs. *)
 type target = Fresh of { cols : int; rows : int; cwd : string option } | Existing of string
 
@@ -12,24 +35,22 @@ let route hub ~path ~query =
     Lwt.map
       (function
         | Ok answer -> Ok answer
-        | Error (`Client (Integration.Client.Tool_failed { error = `Assoc fields; _ })) ->
-            Error (Refused (match List.assoc_opt "code" fields with Some (`String code) -> code | Some _ | None -> "tool_failed"))
+        | Error (`Client (Integration.Client.Tool_failed { error; _ }) as refusal) -> (
+            match Derived.read Wire.Read.problem_of_json error with
+            | Ok { code } -> Error (Refused (Option.value ~default:"tool_failed" code))
+            | Error _ -> Error (Unreachable (Integration.Hub.error_to_json refusal :> Yojson.Safe.t)))
         | Error other -> Error (Unreachable (Integration.Hub.error_to_json other :> Yojson.Safe.t)))
       (Integration.Hub.call hub ~integration:"terminal" ~tool arguments)
   in
   let serve target socket =
-    let say json = Collab.Socket.send socket (Collab.Socket.Text (Yojson.Safe.to_string json)) in
+    let say json = Collab.Socket.send socket (Collab.Socket.Text (Yojson.Basic.to_string json)) in
     let refused refusal =
-      Lwt.map
-        (fun () -> `Ours)
-        (say
-           (`Assoc
-             [
-               ( "refused",
-                 match refusal with
-                 | Refused code -> `Assoc [ ("code", `String code) ]
-                 | Unreachable detail -> `Assoc [ ("code", `String "unreachable"); ("detail", detail) ] );
-             ]))
+      let refused : Wire.problem =
+        match refusal with
+        | Refused code -> { code; detail = None }
+        | Unreachable detail -> { code = "unreachable"; detail = Some (Derived.Foreign.taken detail) }
+      in
+      Lwt.map (fun () -> `Ours) (say (Wire.refused_to_json { refused }))
     in
     let relay id port key =
       let fd = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
@@ -47,12 +68,12 @@ let route hub ~path ~query =
             Lwt.bind (Lwt_io.read_into_exactly input payload 0 (Bytes.length payload)) (fun () ->
                 let text = Bytes.to_string payload in
                 match Bytes.get head 0 with
-                | 'a' -> Lwt.bind (say (`Assoc [ ("attached", `Assoc [ ("id", `String id); ("title", `String text) ]) ])) downstream
+                | 'a' -> Lwt.bind (say (Wire.attached_to_json { attached = { id; title = text } })) downstream
                 | 'o' -> Lwt.bind (Collab.Socket.send socket (Collab.Socket.Binary text)) downstream
                 | 'x' ->
                     Lwt.map
                       (fun () -> `Ours)
-                      (say (`Assoc [ ("exited", `Assoc [ ("code", Option.fold ~none:`Null ~some:(fun code -> `Int code) (int_of_string_opt text)) ]) ]))
+                      (say (Wire.exited_to_json { exited = { code = int_of_string_opt text } }))
                 | 'u' -> refused (Refused "unknown_session")
                 | _ -> downstream ()))
       in
@@ -64,16 +85,14 @@ let route hub ~path ~query =
               let request =
                 match Yojson.Safe.from_string text with
                 | exception Yojson.Json_error _ -> Unknown
-                | `Assoc [ ("resize", `Assoc fields) ] -> (
-                    match (List.assoc_opt "cols" fields, List.assoc_opt "rows" fields) with
-                    | Some (`Int cols), Some (`Int rows) -> Resize { cols; rows }
-                    | _ -> Unknown)
-                | `Assoc [ ("close", _) ] -> Close
-                | _ -> Unknown
+                | json -> (
+                    match Derived.read Wire.resizing_of_json json with
+                    | Ok { resize = { cols; rows } } -> Resize { cols; rows }
+                    | Error _ -> Result.fold ~ok:(fun { Wire.close = _ } -> Close) ~error:(fun _ -> Unknown) (Derived.read Wire.closing_of_json json))
               in
               match request with
               | Resize { cols; rows } -> Lwt.bind (frame 's' (Printf.sprintf "%d %d" cols rows)) upstream
-              | Close -> Lwt.bind (call "pty_close" (`Assoc [ ("id", `String id) ])) (fun _ -> upstream ())
+              | Close -> Lwt.bind (call "pty_close" (Wire.identified_to_json { id } :> Yojson.Safe.t)) (fun _ -> upstream ())
               | Unknown -> upstream ()))
       in
       Lwt.finalize
@@ -85,7 +104,7 @@ let route hub ~path ~query =
                   Lwt.bind (Lwt_io.write output (key ^ " " ^ id ^ "\n")) (fun () ->
                       Lwt.bind (Lwt_io.flush output) (fun () -> Lwt.pick [ downstream (); upstream () ]))))
             (function
-              | Unix.Unix_error (error, _, _) -> refused (Unreachable (`Assoc [ ("stream", `String (Unix.error_message error)) ]))
+              | Unix.Unix_error (error, _, _) -> refused (Unreachable (Wire.stream_failure_to_json { stream = Unix.error_message error } :> Yojson.Safe.t))
               | End_of_file -> Lwt.return `Ours
               | other -> Lwt.reraise other))
         (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
@@ -97,23 +116,19 @@ let route hub ~path ~query =
           Lwt.map
             (fun answered ->
               Result.bind answered (fun answer ->
-                  match answer with
-                  | `Assoc fields -> (
-                      match List.assoc_opt "id" fields with Some (`String id) -> Ok id | Some _ | None -> Error (Unreachable answer))
-                  | _ -> Error (Unreachable answer)))
-            (call "pty_open" (`Assoc ([ ("cols", `Int cols); ("rows", `Int rows) ] @ Option.fold ~none:[] ~some:(fun cwd -> [ ("cwd", `String cwd) ]) cwd)))
+                  Result.fold ~ok:(fun ({ id } : Wire.identified) -> Ok id) ~error:(fun _ -> Error (Unreachable answer)) (Derived.read Wire.identified_of_json answer)))
+            (call "pty_open" (Wire.opening_to_json { cols; rows; cwd } :> Yojson.Safe.t))
     in
     Lwt.bind
       (Lwt.bind opened (function
         | Error refusal -> refused refusal
         | Ok id ->
-            Lwt.bind (call "pty_stream" (`Assoc [])) (function
+            Lwt.bind (call "pty_stream" (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)) (function
               | Error refusal -> refused refusal
-              | Ok (`Assoc fields) -> (
-                  match (List.assoc_opt "port" fields, List.assoc_opt "key" fields) with
-                  | Some (`Int port), Some (`String key) -> relay id port key
-                  | _ -> refused (Unreachable (`Assoc fields)))
-              | Ok other -> refused (Unreachable other))))
+              | Ok answer -> (
+                  match Derived.read Wire.stream_of_json answer with
+                  | Ok { port; key } -> relay id port key
+                  | Error _ -> refused (Unreachable answer)))))
       (function `Ours -> Collab.Socket.close socket Collab.Socket.Done | `Theirs -> Lwt.return_unit)
   in
   let prefix = "/pty/" in

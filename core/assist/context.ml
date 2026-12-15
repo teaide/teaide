@@ -1,3 +1,62 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  module Line = struct
+    type t = Line of int
+
+    let of_json json =
+      let number = match json with `Int number -> Some number | `String text -> int_of_string_opt (String.trim text) | _ -> None in
+      match number with Some number when number >= 1 -> Line number | _ -> Jsonkit.of_json_error ~json "expected a positive line number"
+  end
+
+  module Read = struct
+    open Derived.Lenient
+
+    type t = {
+      kind : Derived.Words.t option; [@option]
+      path : Derived.Words.t option; [@option]
+      first : Line.t option; [@option]
+      last : Line.t option; [@option]
+      line : Line.t option; [@option]
+      text : string option; [@option]
+      name : Derived.Words.t option; [@option]
+      terminal : Derived.Words.t option; [@option]
+      hash : Derived.Words.t option; [@option]
+      message : Derived.Words.t option; [@option]
+      url : Derived.Words.t option; [@option]
+      integration : Derived.Words.t option; [@option]
+      tool : Derived.Words.t option; [@option]
+      arguments : Derived.Foreign.t; [@default Derived.Foreign.of_json (Derived.Empty.to_json Derived.Empty.Empty)]
+      goal : Derived.Words.t option; [@option]
+      conversation : Derived.Words.t option; [@option]
+      file : Derived.Words.t option; [@option]
+      media : Derived.Words.t option; [@option]
+    }
+    [@@deriving of_json]
+
+    type screen = { scrollback : string list option; [@option] lines : string list option [@option] } [@@deriving of_json]
+  end
+
+  type terminal = { id : string; scrollback : int } [@@deriving to_json]
+  type commit = { hash : string } [@@deriving to_json]
+  type diff = { path : string } [@@deriving to_json]
+
+  type error = {
+    code : string;
+    cause : string;
+    index : int;
+    url : string option; [@option] [@drop_default]
+    path : string option; [@option] [@drop_default]
+    lines : int option; [@option] [@drop_default]
+    integration : string option; [@option] [@drop_default]
+    tool : string option; [@option] [@drop_default]
+    report : string option; [@option] [@drop_default]
+    goal : string option; [@option] [@drop_default]
+    conversation : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+end
+
 type item =
   | File of { path : string }
   | Lines of { path : string; first : int; last : int }
@@ -34,12 +93,12 @@ let parse json =
   let one index item =
     let ( let* ) = Result.bind in
     let malformed report = Error (`Context (Malformed { index; report })) in
-    let field key = match item with `Assoc fields -> List.assoc_opt key fields | _ -> None in
-    let given key pick = Option.fold ~none:(malformed ("missing " ^ key)) ~some:Result.ok (Option.bind (field key) pick) in
-    let text key = given key (function `String text when String.trim text <> "" -> Some text | _ -> None) in
-    let number key = given key (function `Int n when n >= 1 -> Some n | `String text -> Option.bind (int_of_string_opt (String.trim text)) (fun n -> if n >= 1 then Some n else None) | _ -> None) in
-    let path key =
-      let* written = text key in
+    let given key value = Option.to_result ~none:(`Context (Malformed { index; report = "missing " ^ key })) value in
+    let words key value = Result.map (fun (text : Derived.Words.t) -> (text :> string)) (given key value) in
+    let number key value = Result.map (fun (Wire.Line.Line number) -> number) (given key value) in
+    let* fields = Result.map_error (fun _ -> `Context (Malformed { index; report = "missing kind" })) (Derived.read Wire.Read.of_json item) in
+    let path () =
+      let* written = words "path" fields.path in
       let trimmed = String.trim written in
       let relative = match String.starts_with ~prefix:"./" trimmed with true -> String.sub trimmed 2 (String.length trimmed - 2) | false -> trimmed in
       match (Filename.is_relative relative, List.mem ".." (String.split_on_char '/' relative)) with
@@ -47,67 +106,59 @@ let parse json =
       | false, _ | _, true -> Error (`Context (Outside { index; path = written }))
     in
     let span () =
-      let* first = number "first" in
-      let* last = number "last" in
+      let* first = number "first" fields.first in
+      let* last = number "last" fields.last in
       match compare first last with 1 -> malformed "first comes after last" | _ -> Ok (first, last)
     in
-    let* kind = text "kind" in
+    let selection () = given "text" (Option.bind fields.text (function "" -> None | text -> Some text)) in
+    let* kind = words "kind" fields.kind in
     match kind with
-    | "file" | "folder" ->
-        let* path = path "path" in
-        Ok (File { path })
+    | "file" | "folder" -> Result.map (fun path -> File { path }) (path ())
     | "lines" | "range" ->
-        let* path = path "path" in
+        let* path = path () in
         let* first, last = span () in
         Ok (Lines { path; first; last })
     | "selection" ->
-        let* path = path "path" in
+        let* path = path () in
         let* first, last = span () in
-        let* text = given "text" (function `String text when text <> "" -> Some text | _ -> None) in
+        let* text = selection () in
         Ok (Selection { path; first; last; text })
     | "symbol" ->
-        let* name = text "name" in
-        let* path = path "path" in
-        let* line = number "line" in
+        let* name = words "name" fields.name in
+        let* path = path () in
+        let* line = number "line" fields.line in
         Ok (Symbol { name; path; line })
-    | "terminal" ->
-        let* terminal = text "terminal" in
-        Ok (Terminal { terminal })
+    | "terminal" -> Result.map (fun terminal -> Terminal { terminal }) (words "terminal" fields.terminal)
     | "output" ->
-        let* terminal = text "terminal" in
-        let* text = given "text" (function `String text when text <> "" -> Some text | _ -> None) in
+        let* terminal = words "terminal" fields.terminal in
+        let* text = selection () in
         Ok (Output { terminal; text })
-    | "commit" ->
-        let* hash = text "hash" in
-        Ok (Commit { hash = String.trim hash })
-    | "diff" ->
-        let* path = path "path" in
-        Ok (Diff { path })
+    | "commit" -> Result.map (fun hash -> Commit { hash = String.trim hash }) (words "hash" fields.hash)
+    | "diff" -> Result.map (fun path -> Diff { path }) (path ())
     | "problem" ->
-        let* path = path "path" in
-        let* line = number "line" in
-        let* message = text "message" in
+        let* path = path () in
+        let* line = number "line" fields.line in
+        let* message = words "message" fields.message in
         Ok (Problem { path; line; message })
-    | "url" -> (
-        let* url = text "url" in
+    | "url" ->
+        let* url = words "url" fields.url in
         let url = String.trim url in
-        match (String.starts_with ~prefix:"https://" url, String.starts_with ~prefix:"http://" url) with
+        (match (String.starts_with ~prefix:"https://" url, String.starts_with ~prefix:"http://" url) with
         | false, false -> malformed "a URL starts with http:// or https://"
         | true, _ | _, true -> Ok (Url { url }))
     | "result" | "tool" ->
-        let* integration = text "integration" in
-        let* tool = text "tool" in
-        Ok (Tool { integration; tool; arguments = Option.value ~default:(`Assoc []) (field "arguments") })
-    | "goal" ->
-        let* goal = text "goal" in
-        Ok (Goal { goal = Protocol.Goal_id (String.trim goal) })
+        let* integration = words "integration" fields.integration in
+        let* tool = words "tool" fields.tool in
+        Ok (Tool { integration; tool; arguments = Derived.Foreign.given fields.arguments })
+    | "goal" -> Result.map (fun goal -> Goal { goal = Protocol.Goal_id (String.trim goal) }) (words "goal" fields.goal)
     | "conversation" | "thread" ->
-        let* conversation = given "conversation" (function `String text when String.trim text <> "" -> Some text | _ -> None) in
-        Ok (Conversation { conversation = Protocol.Conversation_id (String.trim conversation) })
+        Result.map
+          (fun conversation -> Conversation { conversation = Protocol.Conversation_id (String.trim conversation) })
+          (words "conversation" fields.conversation)
     | "attachment" ->
-        let* file = text "file" in
-        let* name = text "name" in
-        let* media = text "media" in
+        let* file = words "file" fields.file in
+        let* name = words "name" fields.name in
+        let* media = words "media" fields.media in
         Ok (Attachment { file; name; media })
     | other -> malformed ("unknown kind " ^ other)
   in
@@ -161,7 +212,6 @@ let resolve ~project ~hub ~recall log items =
                `Context (Refused { index; integration; tool; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })))
           (Integration.Hub.call hub ~integration ~tool arguments)
   in
-  let strings key json = match Yojson.Safe.Util.member key json with `List lines -> List.filter_map Yojson.Safe.Util.to_string_option lines | _ -> [] in
   let read index item =
     match item with
     | File { path } -> (
@@ -178,10 +228,13 @@ let resolve ~project ~hub ~recall log items =
     | Problem { path; line; message } -> Lwt.return (Result.map (fun around -> message ^ "\n\n" ^ around) (slice index path (max 1 (line - 3)) (line + 3)))
     | Terminal { terminal } ->
         Lwt.map
-          (Result.map (fun screen -> String.trim (String.concat "\n" (strings "scrollback" screen @ strings "lines" screen))))
-          (called index "terminal" "pty_screen" (`Assoc [ ("id", `String terminal); ("scrollback", `Int 200) ]))
-    | Commit { hash } -> Lwt.map (Result.map Yojson.Safe.pretty_to_string) (called index "git" "git_show" (`Assoc [ ("hash", `String hash) ]))
-    | Diff { path } -> Lwt.map (Result.map Yojson.Safe.pretty_to_string) (called index "git" "git_diff" (`Assoc [ ("path", `String path) ]))
+          (Result.map (fun screen ->
+               match Derived.read Wire.Read.screen_of_json screen with
+               | Error _ -> ""
+               | Ok { scrollback; lines } -> String.trim (String.concat "\n" (Option.value ~default:[] scrollback @ Option.value ~default:[] lines))))
+          (called index "terminal" "pty_screen" (Wire.terminal_to_json { id = terminal; scrollback = 200 } :> Yojson.Safe.t))
+    | Commit { hash } -> Lwt.map (Result.map Yojson.Safe.pretty_to_string) (called index "git" "git_show" (Wire.commit_to_json { hash } :> Yojson.Safe.t))
+    | Diff { path } -> Lwt.map (Result.map Yojson.Safe.pretty_to_string) (called index "git" "git_diff" (Wire.diff_to_json { path } :> Yojson.Safe.t))
     | Tool { integration; tool; arguments } -> Lwt.map (Result.map Yojson.Safe.pretty_to_string) (called index integration tool arguments)
     | Url { url } ->
         Lwt.map
@@ -289,15 +342,23 @@ let prompt resolved =
         @ [ "</context>" ])
 
 let json_of_error error =
-  let coded cause index fields = `Assoc ([ ("code", `String "context_unresolved"); ("cause", `String cause); ("index", `Int index) ] @ fields) in
-  match error with
-  | Malformed { index; report } -> coded "malformed" index [ ("report", `String report) ]
-  | Outside { index; path } -> coded "path_outside" index [ ("path", `String path) ]
-  | Unreadable { index; path } -> coded "unreadable" index [ ("path", `String path) ]
-  | Beyond { index; path; lines } -> coded "beyond_end" index [ ("path", `String path); ("lines", `Int lines) ]
-  | Refused { index; integration; tool; report } ->
-      coded "tool_refused" index [ ("integration", `String integration); ("tool", `String tool); ("report", `String report) ]
-  | Changes { index; integration; tool } -> coded "tool_changes" index [ ("integration", `String integration); ("tool", `String tool) ]
-  | Unfetched { index; url; report } -> coded "unfetched" index [ ("url", `String url); ("report", `String report) ]
-  | Unknown_goal { index; goal } -> coded "unknown_goal" index [ ("goal", `String goal) ]
-  | Unknown_conversation { index; conversation } -> coded "unknown_conversation" index [ ("conversation", `String conversation) ]
+  let coded cause index : Wire.error =
+    {
+      code = "context_unresolved"; cause; index; url = None; path = None; lines = None;
+      integration = None; tool = None; report = None; goal = None; conversation = None;
+    }
+  in
+  let wire =
+    match error with
+    | Malformed { index; report } -> { (coded "malformed" index) with report = Some report }
+    | Outside { index; path } -> { (coded "path_outside" index) with path = Some path }
+    | Unreadable { index; path } -> { (coded "unreadable" index) with path = Some path }
+    | Beyond { index; path; lines } -> { (coded "beyond_end" index) with path = Some path; lines = Some lines }
+    | Refused { index; integration; tool; report } ->
+        { (coded "tool_refused" index) with integration = Some integration; tool = Some tool; report = Some report }
+    | Changes { index; integration; tool } -> { (coded "tool_changes" index) with integration = Some integration; tool = Some tool }
+    | Unfetched { index; url; report } -> { (coded "unfetched" index) with url = Some url; report = Some report }
+    | Unknown_goal { index; goal } -> { (coded "unknown_goal" index) with goal = Some goal }
+    | Unknown_conversation { index; conversation } -> { (coded "unknown_conversation" index) with conversation = Some conversation }
+  in
+  (Wire.error_to_json wire :> Yojson.Safe.t)

@@ -25,7 +25,7 @@ type tile = View_tile of string | Document_tile of ref_
 type kind = Files | Reviews | Screens | Places
 
 (** A workspace of a tiled centre: its name, its layout, its tiles in order, the kinds of document it takes. *)
-type space = { name : string; tiling : tiling; tiles : tile list; takes : kind list }
+type space = { name : string; takes : kind list; tiles : tile list; tiling : tiling }
 
 (** A live tile's size on a start screen ([Widget.TileSize]). *)
 type size = Small | Medium | Wide | Large

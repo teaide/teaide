@@ -1,17 +1,29 @@
-type axis = Across | Down
+open Jsonkit.Primitives
+
+type axis = Across | Down [@@deriving to_json] [@@compact_variants]
 type grid = Split of axis * (int * grid) * (int * grid) * (int * grid) list | Stack of string list * string * string list
-type shown = Shown | Hidden
+[@@deriving to_json] [@@compact_variants]
+type shown = Shown | Hidden [@@deriving to_json] [@@compact_variants]
 type dock = { grid : grid option; size : int; shown : shown }
-type ref_ = File of string | Line of string * int | Review of string | Newest_review | Hosted of string | Agents_board | Gallery | Projects | Store
-type tiler = Dwindle | Master | Even
-type tiling = Tiled of tiler * axis | Monocle of tiler * axis
-type tile = View_tile of string | Document_tile of ref_
-type kind = Files | Reviews | Screens | Places
-type space = { name : string; tiling : tiling; tiles : tile list; takes : kind list }
-type size = Small | Medium | Wide | Large
-type pin = View_pin of string | Document_pin of ref_ | Command_pin of string | Agent_pin of string | Thread_pin of string | Integration_pin of string
-type pinned = { pin : pin; size : size }
-type group = { name : string; tiles : pinned list }
+type ref_ = File of string | Line of string * int | Review of string | Newest_review [@name "NewestReview"] | Hosted of string
+  | Agents_board [@name "AgentsBoard"] | Gallery | Projects | Store
+[@@deriving to_json] [@@compact_variants]
+type tiler = Dwindle | Master | Even [@@deriving to_json] [@@compact_variants]
+type tiling = Tiled of tiler * axis | Monocle of tiler * axis [@@deriving to_json] [@@compact_variants]
+type tile = View_tile of string [@name "ViewTile"] | Document_tile of ref_ [@name "DocumentTile"] [@@deriving to_json] [@@compact_variants]
+type kind = Files | Reviews | Screens | Places [@@deriving to_json] [@@compact_variants]
+type space = { name : string; takes : kind list; tiles : tile list; tiling : tiling } [@@deriving to_json]
+type size = Small | Medium | Wide | Large [@@deriving to_json] [@@compact_variants]
+type pin =
+  | View_pin of string [@name "ViewPin"]
+  | Document_pin of ref_ [@name "DocumentPin"]
+  | Command_pin of string [@name "CommandPin"]
+  | Agent_pin of string [@name "AgentPin"]
+  | Thread_pin of string [@name "ThreadPin"]
+  | Integration_pin of string [@name "IntegrationPin"]
+[@@deriving to_json] [@@compact_variants]
+type pinned = { pin : pin; size : size } [@@deriving to_json]
+type group = { name : string; tiles : pinned list } [@@deriving to_json]
 
 module Page = struct
   type t = pinned list
@@ -30,11 +42,15 @@ module Page = struct
     in
     Option.map (fun _ -> widgets) (List.fold_left placed (Some []) widgets)
 
+  type wire = Page of pinned list [@@deriving to_json] [@@compact_variants]
+
+  let to_json page = wire_to_json (Page page)
   let pinned t = t
 end
 
-type home = { dock : pin list; pages : Page.t list }
+type home = { dock : pin list; pages : Page.t list } [@@deriving to_json]
 type center = Documents of ref_ list | Welcome of string | Canvas of string | Tiles of space list | Start of group list | Home of home
+[@@deriving to_json] [@@compact_variants]
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : center }
 type error = Misshaped of { part : string; found : string }
 
@@ -53,9 +69,50 @@ let ref_of_wire json =
   | `String "Store" -> Ok Store
   | other -> misshaped "a document" other
 
+module Read = struct
+  let absent = Derived.Foreign.of_json `Null
+
+  type dock = {
+    grid : Derived.Foreign.t; [@default absent]
+    size : Derived.Foreign.t; [@default absent]
+    shown : Derived.Foreign.t; [@default absent]
+  }
+  [@@deriving of_json]
+
+  type space = {
+    name : Derived.Foreign.t; [@default absent]
+    tiling : Derived.Foreign.t; [@default absent]
+    tiles : Derived.Foreign.t; [@default absent]
+    takes : Derived.Foreign.t; [@default absent]
+  }
+  [@@deriving of_json]
+
+  type pinned = { pin : Derived.Foreign.t; [@default absent] size : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+  type group = { name : Derived.Foreign.t; [@default absent] tiles : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+  type home = { dock : Derived.Foreign.t; [@default absent] pages : Derived.Foreign.t [@default absent] } [@@deriving of_json]
+
+  type frame = {
+    rail : Derived.Foreign.t; [@default absent]
+    foot : Derived.Foreign.t; [@default absent]
+    left : Derived.Foreign.t; [@default absent]
+    right : Derived.Foreign.t; [@default absent]
+    bottom : Derived.Foreign.t; [@default absent]
+    center : Derived.Foreign.t; [@default absent]
+  }
+  [@@deriving of_json]
+end
+
+module Write = struct
+  type 'a maybe = Nothing | Just of 'a [@@deriving to_json] [@@compact_variants]
+  type dock = { grid : grid maybe; shown : shown; size : int } [@@deriving to_json]
+  type frame = { bottom : dock; center : center; foot : string list; left : dock; rail : string list; right : dock } [@@deriving to_json]
+end
+
 let of_wire json =
   let misshaped part found = Error (`Frame (Misshaped { part; found = Yojson.Safe.to_string found })) in
-  let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
+  let ( let* ) = Result.bind in
+  let read part decoder json = Result.map_error (fun _ -> `Frame (Misshaped { part; found = "null" })) (Derived.read decoder json) in
+  let at json = Derived.Foreign.given json in
   let text part = function `String value -> Ok value | other -> misshaped part other in
   let number part = function `Int value -> Ok value | `Float value when Float.is_integer value -> Ok (Float.to_int value) | other -> misshaped part other in
   let listed part read = function
@@ -77,24 +134,26 @@ let of_wire json =
     | other -> misshaped "a grid" other
   in
   let dock json =
+    let* input = read "a dock's grid" Read.dock_of_json json in
     Result.bind
-      (match member "grid" json with
+      (match at input.grid with
       | `String "Nothing" -> Ok None
       | `List [ `String "Just"; inner ] -> Result.map Option.some (grid inner)
       | other -> misshaped "a dock's grid" other)
       (fun grid ->
-        Result.bind (number "a dock's size" (member "size" json)) (fun size ->
+        Result.bind (number "a dock's size" (at input.size)) (fun size ->
             Result.map
               (fun shown -> { grid; size; shown })
-              (match member "shown" json with `String "Shown" -> Ok Shown | `String "Hidden" -> Ok Hidden | other -> misshaped "a dock's shown" other)))
+              (match at input.shown with `String "Shown" -> Ok Shown | `String "Hidden" -> Ok Hidden | other -> misshaped "a dock's shown" other)))
   in
   let reference = ref_of_wire in
   let axis_of = function `String "Across" -> Ok Across | `String "Down" -> Ok Down | other -> misshaped "an axis" other in
   let tiler = function `String "Dwindle" -> Ok Dwindle | `String "Master" -> Ok Master | `String "Even" -> Ok Even | other -> misshaped "a tiler" other in
   let space json =
-    Result.bind (text "a workspace's name" (member "name" json)) (fun name ->
+    let* input = read "a workspace's name" Read.space_of_json json in
+    Result.bind (text "a workspace's name" (at input.name)) (fun name ->
         Result.bind
-          (match member "tiling" json with
+          (match at input.tiling with
           | `List [ `String "Tiled"; laid; axis ] -> Result.bind (tiler laid) (fun laid -> Result.map (fun axis -> Tiled (laid, axis)) (axis_of axis))
           | `List [ `String "Monocle"; laid; axis ] -> Result.bind (tiler laid) (fun laid -> Result.map (fun axis -> Monocle (laid, axis)) (axis_of axis))
           | other -> misshaped "a workspace's tiling" other)
@@ -105,7 +164,7 @@ let of_wire json =
                    | `List [ `String "ViewTile"; `String view ] -> Ok (View_tile view)
                    | `List [ `String "DocumentTile"; ref_ ] -> Result.map (fun ref_ -> Document_tile ref_) (reference ref_)
                    | other -> misshaped "a tile" other)
-                 (member "tiles" json))
+                 (at input.tiles))
               (fun tiles ->
                 Result.map
                   (fun takes -> { name; tiling; tiles; takes })
@@ -116,7 +175,7 @@ let of_wire json =
                        | `String "Screens" -> Ok Screens
                        | `String "Places" -> Ok Places
                        | other -> misshaped "a kind" other)
-                     (member "takes" json)))))
+                     (at input.takes)))))
   in
   let pin = function
     | `List [ `String "ViewPin"; `String view ] -> Ok (View_pin view)
@@ -128,10 +187,11 @@ let of_wire json =
     | other -> misshaped "a pin" other
   in
   let pinned json =
-    Result.bind (pin (member "pin" json)) (fun pin ->
+    let* input = read "a pin" Read.pinned_of_json json in
+    Result.bind (pin (at input.pin)) (fun pin ->
         Result.map
           (fun size -> { pin; size })
-          (match member "size" json with
+          (match at input.size with
           | `String "Small" -> Ok Small
           | `String "Medium" -> Ok Medium
           | `String "Wide" -> Ok Wide
@@ -139,11 +199,13 @@ let of_wire json =
           | other -> misshaped "a tile's size" other))
   in
   let group json =
-    Result.bind (text "a group's name" (member "name" json)) (fun name ->
-        Result.map (fun tiles -> { name; tiles }) (listed "a group's tiles" pinned (member "tiles" json)))
+    let* input = read "a group's name" Read.group_of_json json in
+    Result.bind (text "a group's name" (at input.name)) (fun name ->
+        Result.map (fun tiles -> { name; tiles }) (listed "a group's tiles" pinned (at input.tiles)))
   in
   let home json =
-    Result.bind (listed "the dock" pin (member "dock" json)) (fun dock ->
+    let* input = read "the dock" Read.home_of_json json in
+    Result.bind (listed "the dock" pin (at input.dock)) (fun dock ->
         Result.map
           (fun pages -> { dock; pages })
           (listed "the home pages"
@@ -152,16 +214,17 @@ let of_wire json =
                    Result.bind (listed "a home page" pinned widgets) (fun widgets ->
                        Option.fold ~none:(misshaped "a home page within its cells" found) ~some:Result.ok (Page.of_pinned widgets))
                | other -> misshaped "a home page" other)
-             (member "pages" json)))
+             (at input.pages)))
   in
-  Result.bind (listed "the rail" (text "a view") (member "rail" json)) (fun rail ->
-      Result.bind (listed "the rail's foot" (text "a view") (member "foot" json)) (fun foot ->
-          Result.bind (dock (member "left" json)) (fun left ->
-              Result.bind (dock (member "right" json)) (fun right ->
-                  Result.bind (dock (member "bottom" json)) (fun bottom ->
+  let* input = read "the rail" Read.frame_of_json json in
+  Result.bind (listed "the rail" (text "a view") (at input.rail)) (fun rail ->
+      Result.bind (listed "the rail's foot" (text "a view") (at input.foot)) (fun foot ->
+          Result.bind (dock (at input.left)) (fun left ->
+              Result.bind (dock (at input.right)) (fun right ->
+                  Result.bind (dock (at input.bottom)) (fun bottom ->
                       Result.map
                         (fun center -> { rail; foot; left; right; bottom; center })
-                        (match member "center" json with
+                        (match at input.center with
                         | `List [ `String "Documents"; refs ] -> Result.map (fun refs -> Documents refs) (listed "the documents" reference refs)
                         | `List [ `String "Welcome"; `String view ] -> Ok (Welcome view)
                         | `List [ `String "Canvas"; `String view ] -> Ok (Canvas view)
@@ -171,80 +234,11 @@ let of_wire json =
                         | other -> misshaped "the centre" other))))))
 
 let to_wire t =
-  let strings items = `List (List.map (fun item -> `String item) items) in
-  let rec grid = function
-    | Stack (before, shown, after) -> `List [ `String "Stack"; strings before; `String shown; strings after ]
-    | Split (axis, first, second, rest) ->
-        let part (weight, inner) = `List [ `Int weight; grid inner ] in
-        `List [ `String "Split"; `String (match axis with Across -> "Across" | Down -> "Down"); part first; part second; `List (List.map part rest) ]
+  let dock (dock : dock) : Write.dock =
+    { grid = (match dock.grid with None -> Nothing | Some grid -> Just grid); shown = dock.shown; size = dock.size }
   in
-  let reference = function
-    | File path -> `List [ `String "File"; `String path ]
-    | Line (path, line) -> `List [ `String "Line"; `String path; `Int line ]
-    | Review diff -> `List [ `String "Review"; `String diff ]
-    | Newest_review -> `String "NewestReview"
-    | Hosted name -> `List [ `String "Hosted"; `String name ]
-    | Agents_board -> `String "AgentsBoard"
-    | Gallery -> `String "Gallery"
-    | Projects -> `String "Projects"
-    | Store -> `String "Store"
-  in
-  let axis = function Across -> `String "Across" | Down -> `String "Down" in
-  let tiler = function Dwindle -> `String "Dwindle" | Master -> `String "Master" | Even -> `String "Even" in
-  let space (space : space) =
-    `Assoc
-      [
-        ("name", `String space.name);
-        ("takes", `List (List.map (fun kind -> `String (match kind with Files -> "Files" | Reviews -> "Reviews" | Screens -> "Screens" | Places -> "Places")) space.takes));
-        ("tiles", `List (List.map (function View_tile view -> `List [ `String "ViewTile"; `String view ] | Document_tile ref_ -> `List [ `String "DocumentTile"; reference ref_ ]) space.tiles));
-        ( "tiling",
-          match space.tiling with
-          | Tiled (laid, along) -> `List [ `String "Tiled"; tiler laid; axis along ]
-          | Monocle (laid, along) -> `List [ `String "Monocle"; tiler laid; axis along ] );
-      ]
-  in
-  let pin = function
-    | View_pin view -> `List [ `String "ViewPin"; `String view ]
-    | Document_pin ref_ -> `List [ `String "DocumentPin"; reference ref_ ]
-    | Command_pin command -> `List [ `String "CommandPin"; `String command ]
-    | Agent_pin goal -> `List [ `String "AgentPin"; `String goal ]
-    | Thread_pin thread -> `List [ `String "ThreadPin"; `String thread ]
-    | Integration_pin integration -> `List [ `String "IntegrationPin"; `String integration ]
-  in
-  let pinned pinned = `Assoc [ ("pin", pin pinned.pin); ("size", `String (match pinned.size with Small -> "Small" | Medium -> "Medium" | Wide -> "Wide" | Large -> "Large")) ] in
-  let dock (dock : dock) =
-    `Assoc
-      [
-        ("grid", Option.fold ~none:(`String "Nothing") ~some:(fun inner -> `List [ `String "Just"; grid inner ]) dock.grid);
-        ("shown", `String (match dock.shown with Shown -> "Shown" | Hidden -> "Hidden"));
-        ("size", `Int dock.size);
-      ]
-  in
-  `Assoc
-    [
-      ("bottom", dock t.bottom);
-      ( "center",
-        match t.center with
-        | Documents refs -> `List [ `String "Documents"; `List (List.map reference refs) ]
-        | Welcome view -> `List [ `String "Welcome"; `String view ]
-        | Canvas view -> `List [ `String "Canvas"; `String view ]
-        | Tiles spaces -> `List [ `String "Tiles"; `List (List.map space spaces) ]
-        | Start groups -> `List [ `String "Start"; `List (List.map (fun group -> `Assoc [ ("name", `String group.name); ("tiles", `List (List.map pinned group.tiles)) ]) groups) ]
-        | Home screen ->
-            `List
-              [
-                `String "Home";
-                `Assoc
-                  [
-                    ("dock", `List (List.map pin screen.dock));
-                    ("pages", `List (List.map (fun page -> `List [ `String "Page"; `List (List.map pinned (Page.pinned page)) ]) screen.pages));
-                  ];
-              ] );
-      ("foot", strings t.foot);
-      ("left", dock t.left);
-      ("rail", strings t.rail);
-      ("right", dock t.right);
-    ]
+  (Write.frame_to_json { bottom = dock t.bottom; center = t.center; foot = t.foot; left = dock t.left; rail = t.rail; right = dock t.right }
+   :> Yojson.Safe.t)
 
 let module_name ~pack ~name =
   let camel words = String.concat "" (List.map String.capitalize_ascii (List.filter (fun word -> word <> "") words)) in

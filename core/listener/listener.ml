@@ -1,3 +1,25 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type refusal = { problem : Protocol.problem } [@@deriving to_json]
+  type device = { device : string; name : string; push : string option; reach : string } [@@deriving to_json]
+  type paired = { device : string; name : string } [@@deriving to_json]
+  type push = { key : string; note : string option } [@@deriving to_json]
+  type failure = { reason : string } [@@deriving to_json]
+
+  module Read = struct
+    open Derived.Lenient
+
+    type pairing = { code : string option; [@option] name : string option [@option] } [@@deriving of_json]
+    type presence = { screen : string option; [@option] item : string option [@option] } [@@deriving of_json]
+    type location = { here : presence option [@option] } [@@deriving of_json]
+    type tag = { kind : string option; [@option] traceparent : string option [@option] } [@@deriving of_json]
+    type frame = { event : tag option; [@option] reply : tag option [@option] } [@@deriving of_json]
+  end
+
+  let refusal problem = (refusal_to_json { problem } :> Yojson.Safe.t)
+end
+
 type call = { meth : string; path : string; query : (string * string) list; headers : (string * string) list; body : string }
 type page = { status : string; headers : (string * string) list; body : string }
 
@@ -317,7 +339,6 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
              (Yojson.Safe.to_string json))
           (fun () -> Lwt_io.flush output)
       in
-      let refusal problem = `Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ] in
       let cookie (request : Request.t) =
         Option.bind (List.assoc_opt "cookie" request.headers) (fun header ->
             List.find_map
@@ -476,9 +497,9 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                         | File _ -> Result.map (fun _ -> Collab.Room.Reads) (Team.Asks.room_file (now room) (Collab.Doc.to_string doc)));
                     lens =
                       (fun state ->
-                        match Yojson.Safe.Util.(path [ "here"; "item" ] state) with
-                        | Some (`String item) -> Option.map (fun _ -> state) (Team.Room.names room item)
-                        | Some _ | None -> None);
+                        let location = Result.to_option (Derived.read Wire.Read.location_of_json state) in
+                        let item = Option.bind (Option.bind location (fun location -> location.here)) (fun here -> here.item) in
+                        Option.bind item (fun item -> Option.map (fun _ -> state) (Team.Room.names room item)));
                   });
           invite =
             (fun ~name ~role ~hours ~scope ->
@@ -569,34 +590,27 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                     let reached, _ = reach () in
                     let (Protocol.Device_id id) = device.id in
                     answer output "200 OK"
-                      (`Assoc
-                        [
-                          ("device", `String id);
-                          ("name", `String (Collab.Person.Name.to_string device.name));
-                          ("push", Option.fold ~none:`Null ~some:(fun _ -> `String "/push-key") notifier);
-                          ("reach", `String (Protocol.reach_name reached));
-                        ])
-                | Some (Devices.Registry.Revoked device) -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
-                | None -> answer output "401 Unauthorized" (refusal Device_unpaired))
+                      (Wire.device_to_json
+                         { device = id; name = Collab.Person.Name.to_string device.name;
+                           push = Option.map (fun _ -> "/push-key") notifier; reach = Protocol.reach_name reached }
+                       :> Yojson.Safe.t)
+                | Some (Devices.Registry.Revoked device) -> answer output "401 Unauthorized" (Wire.refusal (Credential_revoked { device }))
+                | None -> answer output "401 Unauthorized" (Wire.refusal Device_unpaired))
             | Request.Get, "/push-key", _ -> (
                 match (standing request, notifier) with
                 | Some (Devices.Registry.Paired _), Some notifier ->
                     Lwt.bind (notifier.key ()) (function
                       | Ok { key; note } ->
-                          answer output "200 OK" (`Assoc [ ("key", `String key); ("note", Option.fold ~none:`Null ~some:(fun note -> `String note) note) ])
-                      | Error reason -> answer output "503 Service Unavailable" (`Assoc [ ("reason", `String reason) ]))
+                          answer output "200 OK" (Wire.push_to_json { key; note } :> Yojson.Safe.t)
+                      | Error reason -> answer output "503 Service Unavailable" (Wire.failure_to_json { reason } :> Yojson.Safe.t))
                 | Some (Devices.Registry.Paired _), None ->
-                    answer output "503 Service Unavailable" (`Assoc [ ("reason", `String "Push notifications are off in the core on your computer.") ])
-                | Some (Devices.Registry.Revoked device), _ -> answer output "401 Unauthorized" (refusal (Credential_revoked { device }))
-                | None, _ -> answer output "401 Unauthorized" (refusal Device_unpaired))
+                    answer output "503 Service Unavailable" (Wire.failure_to_json { reason = "Push notifications are off in the core on your computer." } :> Yojson.Safe.t)
+                | Some (Devices.Registry.Revoked device), _ -> answer output "401 Unauthorized" (Wire.refusal (Credential_revoked { device }))
+                | None, _ -> answer output "401 Unauthorized" (Wire.refusal Device_unpaired))
             | Request.Post body, "/pair", Some sent -> (
-                let field name =
-                  match Yojson.Safe.from_string body with
-                  | `Assoc fields -> ( match List.assoc_opt name fields with Some (`String text) -> text | Some _ | None -> "")
-                  | _ -> ""
-                  | exception Yojson.Json_error _ -> ""
-                in
-                match Devices.Pairing.redeem pairing ~master:(Token.to_string token) ~code:(field "code") ~name:(field "name") with
+                let given = Option.value ~default:{ Wire.Read.code = None; name = None } (Result.to_option (Derived.parsed Wire.Read.pairing_of_json body)) in
+                let code = Option.value ~default:"" given.code and name = Option.value ~default:"" given.name in
+                match Devices.Pairing.redeem pairing ~master:(Token.to_string token) ~code ~name with
                 | Ok (device, credential) ->
                     let (Protocol.Device_id id) = device.id in
                     answer output "200 OK"
@@ -606,24 +620,24 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                             "teaide_device=" ^ Devices.Credential.to_string credential ^ "; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict"
                             ^ if String.starts_with ~prefix:"https://" sent then "; Secure" else "" );
                         ]
-                      (`Assoc [ ("device", `String id); ("name", `String (Collab.Person.Name.to_string device.name)) ])
-                | Error (`Registry Devices.Registry.Code_unknown) -> answer output "400 Bad Request" (refusal Pairing_code_unknown)
-                | Error (`Registry Devices.Registry.Code_used) -> answer output "400 Bad Request" (refusal Pairing_code_used)
-                | Error (`Registry Devices.Registry.Code_expired) -> answer output "400 Bad Request" (refusal Pairing_code_expired)
-                | Error (`Registry Devices.Registry.Locked) -> answer output "429 Too Many Requests" (refusal Pairing_locked)
-                | Error (`Registry (Devices.Registry.Device_unknown device)) -> answer output "400 Bad Request" (refusal (Device_unknown { device }))
-                | Error (`Name Collab.Person.Name.Empty) -> answer output "400 Bad Request" (refusal Name_empty)
-                | Error (`Name Collab.Person.Name.Too_long) -> answer output "400 Bad Request" (refusal (Name_too_long { name = field "name" }))
-                | Error (`Name Collab.Person.Name.Not_text) -> answer output "400 Bad Request" (refusal (Name_not_text { name = field "name" }))
-                | Error (`Pairing (Devices.Pairing.Unwritable report)) -> answer output "500 Internal Server Error" (refusal (Pairing_unsaved { report })))
+                      (Wire.paired_to_json { device = id; name = Collab.Person.Name.to_string device.name } :> Yojson.Safe.t)
+                | Error (`Registry Devices.Registry.Code_unknown) -> answer output "400 Bad Request" (Wire.refusal Pairing_code_unknown)
+                | Error (`Registry Devices.Registry.Code_used) -> answer output "400 Bad Request" (Wire.refusal Pairing_code_used)
+                | Error (`Registry Devices.Registry.Code_expired) -> answer output "400 Bad Request" (Wire.refusal Pairing_code_expired)
+                | Error (`Registry Devices.Registry.Locked) -> answer output "429 Too Many Requests" (Wire.refusal Pairing_locked)
+                | Error (`Registry (Devices.Registry.Device_unknown device)) -> answer output "400 Bad Request" (Wire.refusal (Device_unknown { device }))
+                | Error (`Name Collab.Person.Name.Empty) -> answer output "400 Bad Request" (Wire.refusal Name_empty)
+                | Error (`Name Collab.Person.Name.Too_long) -> answer output "400 Bad Request" (Wire.refusal (Name_too_long { name }))
+                | Error (`Name Collab.Person.Name.Not_text) -> answer output "400 Bad Request" (Wire.refusal (Name_not_text { name }))
+                | Error (`Pairing (Devices.Pairing.Unwritable report)) -> answer output "500 Internal Server Error" (Wire.refusal (Pairing_unsaved { report })))
             | Request.Post _, "/unpair", Some _ -> (
                 match phone request with
                 | Some device ->
                     ignore (Devices.Pairing.revoke pairing ~by:Protocol.By_device device.id);
                     answer output "200 OK"
                       ~headers:[ ("Set-Cookie", "teaide_device=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict") ]
-                      (`Assoc [])
-                | None -> answer output "401 Unauthorized" (refusal Device_unpaired))
+                      (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)
+                | None -> answer output "401 Unauthorized" (Wire.refusal Device_unpaired))
             | Request.Post _, ("/pair" | "/unpair"), None -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
             | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
           pairing ()
@@ -705,19 +719,19 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       Lwt.map (fun () -> Ok []) (!settle ()))
           | Protocol.Presence_read, _, _ ->
               let people, typists = Option.fold collab ~none:([], []) ~some:Collab.Relay.here in
-              let field key (here : Yojson.Safe.t) =
-                match here with `Assoc fields -> Option.bind (List.assoc_opt key fields) (function `String text -> Some text | _ -> None) | _ -> None
-              in
               let listed =
                 List.fold_left
                   (fun (kept : Protocol.presence_person list) (presence : Collab.Room.presence) ->
                     let (Protocol.Person_id id) = presence.person.id in
+                    let here =
+                      Option.value ~default:{ Wire.Read.screen = None; item = None } (Result.to_option (Derived.read Wire.Read.presence_of_json presence.here))
+                    in
                     let shown : Protocol.presence_person =
                       {
                         person = id;
                         name = Collab.Person.Name.to_string presence.person.name;
-                        screen = field "screen" presence.here;
-                        item = field "item" presence.here;
+                        screen = here.screen;
+                        item = here.item;
                         typing = List.find_map (fun ((typist : Collab.Person.t), item) -> if typist.id = presence.person.id then Some item else None) typists;
                       }
                     in
@@ -905,17 +919,13 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       (commands.use ~integration (match use with Demo_side -> `Demo | Live_side -> `Live | Off_side -> `Off))
                       (Result.fold ~ok:(fun () -> say (Info { info = Integration_used { integration; use } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
-          | Protocol.Tool_call ({ integration = "agents" | "room"; arguments = `Assoc fields; _ } as call), _, _ ->
-              Some
-                (commands.handle ~by:speaker ~runs ~reply:say
-                   (Tool_call
-                      {
-                        call with
-                        arguments =
-                          `Assoc
-                            (( "caller", (Protocol.steerer_to_json speaker :> Yojson.Safe.t) )
-                            :: List.remove_assoc "caller" fields);
-                      }))
+          | Protocol.Tool_call ({ integration = "agents" | "room"; arguments; _ } as call), _, _ ->
+              Option.map
+                (fun (Derived.Keyed.Keyed fields) ->
+                  let caller = Derived.Foreign.of_json (Protocol.steerer_to_json speaker) in
+                  let arguments = Derived.Keyed.to_json Derived.Foreign.to_json (Derived.Keyed.Keyed (("caller", caller) :: List.remove_assoc "caller" fields)) in
+                  commands.handle ~by:speaker ~runs ~reply:say (Tool_call { call with arguments = (arguments :> Yojson.Safe.t) }))
+                (Result.to_option (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) arguments))
           | (Protocol.Browser_look _ | Browser_fit _ | Browser_open _ | Browser_go _ | Browser_pick _ | Browser_hover _ | Browser_copy _ | Browser_logs), _, _ ->
               Lwt.async (fun () -> Lwt.catch (fun () -> commands.handle ~by:speaker ~runs ~reply:say command) (fun _ -> Lwt.return_unit));
               Some Lwt.return_unit
@@ -956,10 +966,11 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           match String.length text <= Log.cap && String.is_valid_utf_8 text with
           | true -> send text
           | false ->
+              let shown = Result.to_option (Derived.read Wire.Read.frame_of_json json) in
               let kind, seq =
                 match frame with
-                | Protocol.Logged event -> (Option.bind (Yojson.Safe.Util.path [ "event"; "kind" ] json) Yojson.Safe.Util.to_string_option, Some event.seq)
-                | Replied _ -> (Option.bind (Yojson.Safe.Util.path [ "reply"; "kind" ] json) Yojson.Safe.Util.to_string_option, None)
+                | Protocol.Logged event -> (Option.bind shown (fun shown -> Option.bind shown.event (fun tag -> tag.kind)), Some event.seq)
+                | Replied _ -> (Option.bind shown (fun shown -> Option.bind shown.reply (fun tag -> tag.kind)), None)
               in
               send
                 (Yojson.Safe.to_string
@@ -1046,11 +1057,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       | Ok (Protocol.Display_acks { acks }) -> Lwt.return (Display.acked compositor acks)
                       | Ok (Protocol.Surface_visibility { surface; visibility }) -> Lwt.return (Display.seen compositor surface visibility)
                       | Ok command ->
-                          let kind = Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "kind" json)) in
+                          let kind = Protocol.command_kind command in
+                          let traceparent = Option.bind (Result.to_option (Derived.read Wire.Read.tag_of_json json)) (fun tag -> tag.traceparent) in
                           Telemetry.Span.lwt
                             (Option.fold ~none:Telemetry.Span.Entry
                                ~some:(fun context -> Telemetry.Span.Remote context)
-                               (Option.bind Yojson.Safe.Util.(to_string_option (member "traceparent" json)) Telemetry.Context.of_traceparent))
+                               (Option.bind traceparent Telemetry.Context.of_traceparent))
                             ("command " ^ kind)
                             [ ("teaide.command", `String kind) ]
                             (fun _ -> dispatched command)
@@ -1109,7 +1121,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           tools = held_tools (commands.mcp.tools ());
           calls =
             (fun ~client entry arguments ->
-              let refused problem = Lwt.return_error (`Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ]) in
+              let refused problem = Lwt.return_error (Wire.refusal problem) in
               match commands.mcp.placed entry.call with
               | None -> refused (Protocol.Wrong_channel { kind = "tool.call" })
               | Some { integration; tool; access } -> (
@@ -1119,8 +1131,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                   let acts =
                     acting ~local principal (function
                       | Protocol.Replied (Tool_answered { call = id; result }) when id = call -> Lwt.return (settle (Ok result))
-                      | Protocol.Replied (Tool_refused { call = id; problem }) when id = call -> Lwt.return (settle (Error (`Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ])))
-                      | Protocol.Replied (Problem { problem }) -> Lwt.return (settle (Error (`Assoc [ ("problem", (Protocol.problem_to_json problem :> Yojson.Safe.t)) ])))
+                      | Protocol.Replied (Tool_refused { call = id; problem }) when id = call -> Lwt.return (settle (Error (Wire.refusal problem)))
+                      | Protocol.Replied (Problem { problem }) -> Lwt.return (settle (Error (Wire.refusal problem)))
                       | Protocol.Replied _ | Logged _ -> Lwt.return_unit)
                   in
                   let command = Protocol.Tool_call { call; integration; tool; arguments } in
