@@ -1,18 +1,28 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type item = {
+    id : string;
+    kind : string; [@key "type"]
+    text : string;
+    color : string;
+    x : int;
+    y : int;
+    width : int;
+    height : int;
+    parent : string;
+  }
+  [@@deriving to_json]
+
+  type board = { id : string; name : string } [@@deriving to_json]
+  type boards = { boards : board list } [@@deriving to_json]
+  type contents = { name : string; items : item list } [@@deriving to_json]
+end
+
 let miro { World.Miro.boards; items } =
   let items = ref items in
-  let item (_, id, kind, text, color, x, y, width, height, parent) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("type", `String kind);
-        ("text", `String text);
-        ("color", `String color);
-        ("x", `Int x);
-        ("y", `Int y);
-        ("width", `Int width);
-        ("height", `Int height);
-        ("parent", `String parent);
-      ]
+  let item (_, id, kind, text, color, x, y, width, height, parent) : Wire.item =
+    { id; kind; text; color; x; y; width; height; parent }
   in
   [
     {
@@ -20,7 +30,7 @@ let miro { World.Miro.boards; items } =
       about = "Boards.";
       access = Tool.Reads;
       fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("boards", `List (List.map (fun (id, name) -> `Assoc [ ("id", `String id); ("name", `String name) ]) boards)) ]));
+      run = (fun _ -> Ok (Wire.boards_to_json { boards = List.map (fun (id, name) : Wire.board -> { id; name }) boards } :> Yojson.Safe.t));
     };
     {
       name = "board_list_items";
@@ -31,11 +41,12 @@ let miro { World.Miro.boards; items } =
         (fun arguments ->
           Result.map
             (fun board ->
-              `Assoc
-                [
-                  ("name", `String (Option.value ~default:"" (List.assoc_opt board boards)));
-                  ("items", `List (List.filter_map (fun ((b, _, _, _, _, _, _, _, _, _) as i) -> if b = board then Some (item i) else None) !items));
-                ])
+              (Wire.contents_to_json
+                 {
+                   name = Option.value ~default:"" (List.assoc_opt board boards);
+                   items = List.filter_map (fun ((b, _, _, _, _, _, _, _, _, _) as i) -> if b = board then Some (item i) else None) !items;
+                 }
+                :> Yojson.Safe.t))
             (By_fields.given arguments "board_id"));
     };
     {
@@ -67,7 +78,7 @@ let miro { World.Miro.boards; items } =
                       "" )
                   in
                   items := !items @ [ sticky ];
-                  item sticky)
+                  (Wire.item_to_json (item sticky) :> Yojson.Safe.t))
                 (By_fields.given arguments "text")));
     };
   ]

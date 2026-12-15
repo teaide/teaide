@@ -2,4 +2,4 @@
  (name devices)
  (public_name teaide.devices)
  (libraries derived jsonkit protocol log collab yojson lwt lwt.unix unix digestif.c base64 eqaf qrc)
- (preprocess (per_module ((pps jsonkit.ppx) pairing))))
+ (preprocess (per_module ((pps jsonkit.ppx) pairing wifi))))

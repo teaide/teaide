@@ -4,4 +4,4 @@
  (libraries protocol log consent derived integration jsonkit lwt lwt.unix yojson unix teagent.device)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) pulls queue snapshot))))
+   ((pps jsonkit.ppx) pulls queue snapshot write))))

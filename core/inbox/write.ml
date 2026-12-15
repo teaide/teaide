@@ -1,4 +1,5 @@
-type event = Approve | Request_changes | Comment
+type event = Approve [@name "APPROVE"] | Request_changes [@name "REQUEST_CHANGES"] | Comment [@name "COMMENT"]
+[@@deriving json] [@@compact_variants]
 type t = { owner : string; repo : string; number : int; commit : string; event : event; body : string }
 type error = Misshaped of string
 
@@ -16,26 +17,29 @@ let of_ruling (snapshot : Protocol.pull_snapshot) (ruling : Protocol.pull_ruling
 let ruling write : Protocol.pull_ruling =
   match write.event with Approve -> Approve_pull | Request_changes -> Ask_changes { note = write.body } | Comment -> Comment_pull { note = write.body }
 
+module Wire = struct
+  open Jsonkit.Primitives
+
+  type method_ = Create [@name "create"] [@@deriving json] [@@compact_variants]
+
+  type t = {
+    method_ : method_; [@key "method"]
+    owner : string;
+    repo : string;
+    number : int; [@key "pullNumber"]
+    commit : string; [@key "commitID"]
+    event : event;
+    body : string;
+  }
+  [@@deriving json]
+end
+
 let arguments write =
-  `Assoc
-    [
-      ("method", `String "create");
-      ("owner", `String write.owner);
-      ("repo", `String write.repo);
-      ("pullNumber", `Int write.number);
-      ("commitID", `String write.commit);
-      ("event", `String (match write.event with Approve -> "APPROVE" | Request_changes -> "REQUEST_CHANGES" | Comment -> "COMMENT"));
-      ("body", `String write.body);
-    ]
+  (Wire.to_json
+     { method_ = Create; owner = write.owner; repo = write.repo; number = write.number; commit = write.commit; event = write.event; body = write.body }
+    :> Yojson.Safe.t)
 
 let of_arguments json =
-  let member key = match json with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
-  let text key = match member key with `String value -> Some value | _ -> None in
-  match (text "method", text "owner", text "repo", member "pullNumber", text "commitID", text "event", text "body") with
-  | Some "create", Some owner, Some repo, `Int number, Some commit, Some event, Some body -> (
-      match event with
-      | "APPROVE" -> Ok { owner; repo; number; commit; event = Approve; body }
-      | "REQUEST_CHANGES" -> Ok { owner; repo; number; commit; event = Request_changes; body }
-      | "COMMENT" -> Ok { owner; repo; number; commit; event = Comment; body }
-      | _ -> Error (`Write (Misshaped (Yojson.Safe.to_string json))))
-  | _ -> Error (`Write (Misshaped (Yojson.Safe.to_string json)))
+  match Derived.read Wire.of_json json with
+  | Ok { method_ = Create; owner; repo; number; commit; event; body } -> Ok { owner; repo; number; commit; event; body }
+  | Error _ -> Error (`Write (Misshaped (Yojson.Safe.to_string json)))

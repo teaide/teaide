@@ -31,15 +31,28 @@ let address t =
       | exception Unix.Unix_error (problem, _, _) -> Error (`Wifi (No_address ("this computer is on no network: " ^ Unix.error_message problem)))
       | text -> Result.map (fun lan -> (lan, 7777)) (parsed text))
 
+module Wire = struct
+  open Jsonkit.Primitives
+
+  type setting = On [@name "on"] | Off [@name "off"] [@@deriving json] [@@compact_variants]
+
+  type t = {
+    wifi : setting;
+    address : string option; [@option] [@drop_default]
+    port : int option; [@option] [@drop_default]
+  }
+  [@@deriving json]
+end
+
 let standing t =
   let kept =
     match Yojson.Safe.from_file t.file with
     | exception (Sys_error _ | Yojson.Json_error _) -> None
     | json -> (
-        Yojson.Safe.Util.(
-          match (to_string_option (member "wifi" json), to_string_option (member "address" json), to_int_option (member "port" json)) with
-          | Some "on", Some address, Some port -> Option.map (fun lan -> Opened { lan; port }) (Result.to_option (Lan.parse address))
-          | _ -> None))
+        match Derived.read Wire.of_json json with
+        | Ok { wifi = On; address = Some address; port = Some port } ->
+            Option.map (fun lan -> Opened { lan; port }) (Result.to_option (Lan.parse address))
+        | Ok _ | Error _ -> None)
   in
   Option.value kept
     ~default:
@@ -54,7 +67,7 @@ let set t switch =
     match
       (try Unix.mkdir (Filename.dirname t.file) 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
       Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 temporary (fun channel ->
-          Out_channel.output_string channel (Yojson.Safe.to_string json));
+          Out_channel.output_string channel (Yojson.Basic.to_string json));
       Unix.rename temporary t.file
     with
     | exception Sys_error report -> Error (`Wifi (Unsaved { path = t.file; report }))
@@ -62,9 +75,9 @@ let set t switch =
     | () -> Ok ()
   in
   match (switch : Protocol.wifi_switch) with
-  | Wifi_off -> Result.map (fun () -> standing t) (written (`Assoc [ ("wifi", `String "off") ]))
+  | Wifi_off -> Result.map (fun () -> standing t) (written (Wire.to_json { wifi = Off; address = None; port = None }))
   | Wifi_on ->
       Result.bind (address t) (fun (lan, port) ->
           Result.map
             (fun () -> Opened { lan; port })
-            (written (`Assoc [ ("wifi", `String "on"); ("address", `String (Unix.string_of_inet_addr (Lan.address lan))); ("port", `Int port) ])))
+            (written (Wire.to_json { wifi = On; address = Some (Unix.string_of_inet_addr (Lan.address lan)); port = Some port })))
