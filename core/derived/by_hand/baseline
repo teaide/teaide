@@ -11,7 +11,6 @@ core/browse/selector.ml 0 1
 core/capability/capability.ml 4 6
 core/chat/redaction.ml 2 9
 core/chat/ulid.ml 1 0
-core/code/index.ml 4 9
 core/code/symbol.ml 0 4
 core/code/symbols.ml 2 7
 core/collab/awareness.ml 2 1

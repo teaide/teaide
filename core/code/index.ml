@@ -89,68 +89,77 @@ let object_name hash analysis =
 
 let object_path root hash name = List.fold_left Filename.concat (folder root) [ "objects"; String.sub hash 0 2; name ]
 
+module Cache = struct
+  open Jsonkit.Primitives
+
+  type outline = {
+    module_name : string option; [@key "module"] [@option]
+    definitions : (string * int * string) list; [@default []]
+  }
+  [@@deriving json]
+
+  type served = { server : string; symbols : (string * string * string * int * int) list [@default []] }
+  [@@deriving json]
+
+  type analysis = {
+    outline : outline option; [@option]
+    served : served option; [@option]
+    words : (string * int) list; [@default []]
+  }
+  [@@deriving json]
+
+  type tree = {
+    format : int;
+    root : string; [@default ""]
+    files : (string * string * int * float * float * string option) list; [@default []]
+  }
+  [@@deriving json]
+end
+
 let loaded root =
-  let open Yojson.Safe.Util in
-  let listed json = match json with `List items -> items | _ -> [] in
-  let analysis json =
-    {
-      outline =
-        Option.map
-          (fun outline ->
-            {
-              Outline.module_name = to_string_option (member "module" outline);
-              definitions =
-                List.map
-                  (function
-                    | `List [ `String name; `Int line; `String signature ] -> { Outline.name; line; signature }
-                    | other -> raise (Type_error ("not a definition", other)))
-                  (listed (member "definitions" outline));
-            })
-          (match member "outline" json with `Null -> None | outline -> Some outline);
-      served =
-        Option.map
-          (fun served ->
-            {
-              server = to_string (member "server" served);
-              symbols =
-                List.map
-                  (function
-                    | `List [ `String name; `String kind; `String detail; `Int line; `Int depth ] -> { Symbol.name; kind; detail; line; depth }
-                    | other -> raise (Type_error ("not a symbol", other)))
-                  (listed (member "symbols" served));
-            })
-          (match member "served" json with `Null -> None | served -> Some served);
-      words = List.map (function `List [ `String word; `Int count ] -> (word, count) | other -> raise (Type_error ("not a word", other))) (listed (member "words" json));
-    }
+  let read decode file =
+    match Yojson.Safe.from_file file with
+    | exception (Sys_error _ | Yojson.Json_error _) -> None
+    | json -> Result.to_option (Derived.read decode json)
   in
-  match Yojson.Safe.from_file (Filename.concat (folder root) "tree.json") with
-  | exception (Sys_error _ | Yojson.Json_error _) -> built root
-  | tree when member "format" tree <> `Int 1 -> built root
-  | tree -> (
-      match
-        List.map
-          (function
-            | `List [ `String path; `String hash; `Int size; (`Float _ | `Int _) as mtime; (`Float _ | `Int _) as read_at; server ] ->
-                (path, { size; mtime = to_number mtime; read_at = to_number read_at; hash }, to_string_option server)
-            | other -> raise (Type_error ("not a file", other)))
-          (listed (member "files" tree))
-      with
-      | exception Type_error _ -> built root
-      | files ->
-          let analyses =
-            List.fold_left
-              (fun analyses (_, kept, server) ->
-                match (kept.hash = unread, Paths.mem kept.hash analyses) with
-                | true, _ -> Paths.add unread nothing analyses
-                | false, true -> analyses
-                | false, false -> (
-                    let named = object_name kept.hash { nothing with served = Option.map (fun server -> { server; symbols = [] }) server } in
-                    match analysis (Yojson.Safe.from_file (object_path root kept.hash named)) with
-                    | exception (Sys_error _ | Yojson.Json_error _ | Type_error _) -> analyses
-                    | read -> Paths.add kept.hash read analyses))
-              Paths.empty files
-          in
-          refreshed { root; files = List.fold_left (fun known (path, kept, _) -> Paths.add path kept known) Paths.empty files; analyses; counts = Hashtbl.create 0 })
+  let analysis file =
+    Option.map
+      (fun (known : Cache.analysis) ->
+        {
+          outline =
+            Option.map
+              (fun (outline : Cache.outline) ->
+                { Outline.module_name = outline.module_name; definitions = List.map (fun (name, line, signature) -> { Outline.name; line; signature }) outline.definitions })
+              known.outline;
+          served =
+            Option.map
+              (fun (served : Cache.served) ->
+                { server = served.server; symbols = List.map (fun (name, kind, detail, line, depth) -> { Symbol.name; kind; detail; line; depth }) served.symbols })
+              known.served;
+          words = known.words;
+        })
+      (read Cache.analysis_of_json file)
+  in
+  match read Cache.tree_of_json (Filename.concat (folder root) "tree.json") with
+  | None -> built root
+  | Some { format = 1; files; _ } ->
+      let files, analyses =
+        List.fold_left
+          (fun (files, analyses) (path, hash, size, mtime, read_at, server) ->
+            let kept = { size; mtime; read_at; hash } in
+            let analyses =
+              match (hash = unread, Paths.mem hash analyses) with
+              | true, _ -> Paths.add unread nothing analyses
+              | false, true -> analyses
+              | false, false ->
+                  let name = object_name hash { nothing with served = Option.map (fun server -> { server; symbols = [] }) server } in
+                  Option.fold ~none:analyses ~some:(fun value -> Paths.add hash value analyses) (analysis (object_path root hash name))
+            in
+            (Paths.add path kept files, analyses))
+          (Paths.empty, Paths.empty) files
+      in
+      refreshed { root; files; analyses; counts = Hashtbl.create 0 }
+  | Some _ -> built root
 
 let hash t = Digest.to_hex (Digest.string (String.concat "" (List.map (fun (path, kept) -> path ^ "\000" ^ kept.hash ^ "\n") (Paths.bindings t.files))))
 
@@ -163,29 +172,20 @@ let saved t =
   let rec made directory = match Sys.file_exists directory with true -> () | false -> made (Filename.dirname directory); Sys.mkdir directory 0o755 in
   let wanted = Paths.fold (fun hash analysis found -> match hash = unread with true -> found | false -> (hash, object_name hash analysis, analysis) :: found) t.analyses [] in
   let json analysis =
-    `Assoc
-      [
-        ( "outline",
-          Option.fold ~none:`Null
-            ~some:(fun (outline : Outline.t) ->
-              `Assoc
-                [
-                  ("module", Option.fold ~none:`Null ~some:(fun name -> `String name) outline.module_name);
-                  ("definitions", `List (List.map (fun (definition : Outline.definition) -> `List [ `String definition.name; `Int definition.line; `String definition.signature ]) outline.definitions));
-                ])
-            analysis.outline );
-        ( "served",
-          Option.fold ~none:`Null
-            ~some:(fun served ->
-              `Assoc
-                [
-                  ("server", `String served.server);
-                  ( "symbols",
-                    `List (List.map (fun (symbol : Symbol.t) -> `List [ `String symbol.name; `String symbol.kind; `String symbol.detail; `Int symbol.line; `Int symbol.depth ]) served.symbols) );
-                ])
-            analysis.served );
-        ("words", `List (List.map (fun (word, count) -> `List [ `String word; `Int count ]) analysis.words));
-      ]
+    Cache.analysis_to_json
+      {
+        outline =
+          Option.map
+            (fun (outline : Outline.t) : Cache.outline ->
+              { module_name = outline.module_name; definitions = List.map (fun (definition : Outline.definition) -> (definition.name, definition.line, definition.signature)) outline.definitions })
+            analysis.outline;
+        served =
+          Option.map
+            (fun served : Cache.served ->
+              { server = served.server; symbols = List.map (fun (symbol : Symbol.t) -> (symbol.name, symbol.kind, symbol.detail, symbol.line, symbol.depth)) served.symbols })
+            analysis.served;
+        words = analysis.words;
+      }
   in
   match
     List.iter
@@ -195,31 +195,23 @@ let saved t =
         | true -> ()
         | false ->
             made (Filename.dirname file);
-            written file (Yojson.Safe.to_string (json analysis)))
+            written file (Yojson.Basic.to_string (json analysis)))
       wanted;
     made (folder t.root);
     written
       (Filename.concat (folder t.root) "tree.json")
-      (Yojson.Safe.to_string
-         (`Assoc
-            [
-              ("format", `Int 1);
-              ("root", `String (hash t));
-              ( "files",
-                `List
-                  (List.map
-                     (fun (path, kept) ->
-                       `List
-                         [
-                           `String path;
-                           `String kept.hash;
-                           `Int kept.size;
-                           `Float kept.mtime;
-                           `Float kept.read_at;
-                           Option.fold ~none:`Null ~some:(fun served -> `String served.server) (Option.bind (Paths.find_opt kept.hash t.analyses) (fun analysis -> analysis.served));
-                         ])
-                     (Paths.bindings t.files)) );
-            ]));
+      (Yojson.Basic.to_string
+         (Cache.tree_to_json
+            {
+              format = 1;
+              root = hash t;
+              files =
+                List.map
+                  (fun (path, kept) ->
+                    let server = Option.bind (Paths.find_opt kept.hash t.analyses) (fun analysis -> Option.map (fun served -> served.server) analysis.served) in
+                    (path, kept.hash, kept.size, kept.mtime, kept.read_at, server))
+                  (Paths.bindings t.files);
+            }));
     let names = Hashtbl.create (List.length wanted) in
     List.iter (fun (_, name, _) -> Hashtbl.replace names name ()) wanted;
     let objects = Filename.concat (folder t.root) "objects" in
