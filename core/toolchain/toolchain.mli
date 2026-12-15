@@ -48,5 +48,5 @@ val remedy : switch:string -> string list -> string
 val wrapped : root:string -> string -> string list -> string * string list
 val environment_of_sexp : string -> ((string * string) list, [> `Toolchain of error ]) result
 val holds : t -> string -> string option
-val json_of_source : source -> Yojson.Safe.t
+val source_to_json : source -> Yojson.Basic.t
 val json_of_error : error -> Yojson.Safe.t

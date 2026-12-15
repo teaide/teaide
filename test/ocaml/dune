@@ -3,4 +3,5 @@
 (test
  (name pbt_ocaml)
  (modules :standard)
- (libraries pbt toolchain qcheck-core yojson str))
+ (libraries pbt toolchain derived jsonkit qcheck-core yojson str)
+ (preprocess (pps jsonkit.ppx)))

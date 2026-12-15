@@ -69,6 +69,39 @@ module Keys = struct
   let of_json json = match json with `Assoc fields -> Keys (List.map fst fields) | _ -> Jsonkit.of_json_error ~json "expected an object"
 end
 
+module Sifted = struct
+  type 'a t = Sifted of 'a list
+
+  let of_json item json =
+    match json with
+    | `List items -> Sifted (List.filter_map (fun json -> match item json with value -> Some value | exception Jsonkit.Of_json_error _ -> None) items)
+    | _ -> Jsonkit.of_json_error ~json "expected an array"
+
+  let to_json item (Sifted items) = `List (List.map item items)
+end
+
+module Named = struct
+  type 'a t = Named of (string * 'a) list
+
+  let of_json value json =
+    match json with `Assoc fields -> Named (List.map (fun (key, json) -> (key, value json)) fields) | _ -> Jsonkit.of_json_error ~json "expected an object"
+
+  let to_json value (Named fields) = `Assoc (List.map (fun (key, given) -> (key, value given)) fields)
+end
+
+module Texts = struct
+  type t = Texts of string list
+
+  let of_json json =
+    match json with
+    | `String text -> Texts [ text ]
+    | `List items -> Texts (List.map (function `String text -> text | json -> Jsonkit.of_json_error ~json "expected a string") items)
+    | _ -> Jsonkit.of_json_error ~json "expected strings"
+
+  let to_json (Texts texts) = `List (List.map (fun text -> `String text) texts)
+  let t_jsonschema : Yojson.Basic.t = `Assoc [ ("type", `String "array"); ("items", `Assoc [ ("type", `String "string") ]) ]
+end
+
 module One_of (Set : sig
   type t
 

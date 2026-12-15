@@ -74,6 +74,31 @@ module Keys : sig
   val of_json : Yojson.Basic.t -> t
 end
 
+(** A list another program sends, of which an element the reader refuses is left out and the others kept. *)
+module Sifted : sig
+  type 'a t = Sifted of 'a list
+
+  val of_json : (Yojson.Basic.t -> 'a) -> Yojson.Basic.t -> 'a t
+  val to_json : ('a -> Yojson.Basic.t) -> 'a t -> Yojson.Basic.t
+end
+
+(** An object whose keys are not ours, such as the files of a coverage summary: each key with its value, in order. *)
+module Named : sig
+  type 'a t = Named of (string * 'a) list
+
+  val of_json : (Yojson.Basic.t -> 'a) -> Yojson.Basic.t -> 'a t
+  val to_json : ('a -> Yojson.Basic.t) -> 'a t -> Yojson.Basic.t
+end
+
+(** Several texts a model sends as a JSON array, or one alone. *)
+module Texts : sig
+  type t = Texts of string list
+
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
+end
+
 (** A word of a closed set that a program lists itself, such as the kinds of a protocol's variant: the schema lists the words,
     and any other is refused as it is read. *)
 module One_of (Set : sig

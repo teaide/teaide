@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 (** Why an ocaml call failed. *)
 type error =
   | Unstartable of { program : string; report : string }  (** The program is missing or the system refused to start it. *)
@@ -12,6 +14,72 @@ type build =
   | Never
   | Running of { stamp : float; last : outcome option }
   | Built of { stamp : float; outcome : outcome }
+
+(** Where a build stands. *)
+type phase = Building [@name "building"] | Passed [@name "passed"] | Failed [@name "failed"] [@@deriving to_json] [@@compact_variants]
+
+(** A build as a client reads it; one that has not ended yet has no time and no output. *)
+type built = {
+  state : phase;
+  seconds : float option; [@option] [@drop_default]
+  finished : float option; [@option] [@drop_default]
+  problems : Ocaml_output.problem list;
+  output : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+(** A program that could not start, and why. *)
+type unstartable = { program : string; report : string } [@@deriving to_json]
+
+(** A program that ran and failed. *)
+type refused = { program : string; status : int; output : string } [@@deriving to_json]
+
+(** The code of a toolchain's fault. *)
+type coded = { code : string } [@@deriving of_json]
+
+(** Whether the switch holds the project's libraries. *)
+type ready = Ready [@name "ready"] | Unchecked [@name "unchecked"] | Missing [@name "missing"] [@@deriving to_json] [@@compact_variants]
+
+type readiness = {
+  state : ready;
+  switch : string option; [@option] [@drop_default]
+  missing : string list option; [@option] [@drop_default]
+  fix : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+(** Whether a tool is on the toolchain's path. *)
+type present = Found [@name "found"] | Absent [@name "missing"] [@@deriving to_json] [@@compact_variants]
+
+type tool = { name : string; state : present; version : string option; [@option] [@drop_default] path : string option [@option] [@drop_default] }
+[@@deriving to_json]
+
+(** The project's toolchain. *)
+type toolchain = { source : Toolchain.source; readiness : readiness; prefix : string option; tools : tool list } [@@deriving to_json]
+
+(** The targets to build. *)
+type targets = { targets : string option [@option] [@description "Targets separated by spaces, e.g. @check or example/3-router/router.exe"] }
+[@@deriving of_json, jsonschema]
+
+type units = { units : Ocaml_output.described list } [@@deriving to_json]
+
+(** A file to promote. *)
+type promoting = { path : string option [@option] [@description "A file to promote; all files by default"] } [@@deriving of_json, jsonschema]
+
+type promoted = { promoted : string list } [@@deriving to_json]
+
+(** An installed package. *)
+type package = { name : string; version : string; latest : string; scope : Ocaml_output.scope } [@@deriving to_json]
+
+type packages = { switch : string option; packages : package list } [@@deriving to_json]
+
+(** How many packages have a licence of one family. *)
+type family = { family : Ocaml_output.family; count : int } [@@deriving to_json]
+
+(** A package's licences. *)
+type licensed = { name : string; version : string; licenses : string list; family : Ocaml_output.family } [@@deriving to_json]
+
+type licenses = { families : family list; packages : licensed list } [@@deriving to_json]
 
 let run program arguments =
   let reading, writing = Unix.pipe ~cloexec:true () in
@@ -39,15 +107,15 @@ let failure = function
   | (`Tool _ | `Files _) as wrong -> Files.failure wrong
   | `Toolchain error ->
       let described = Toolchain.json_of_error error in
-      { Tool.code = Yojson.Safe.Util.(to_string (member "code" described)); id = Yojson.Safe.to_basic described; text = "The project's toolchain: " ^ Yojson.Safe.to_string described }
-  | `Ocaml (Unstartable { program; report }) ->
-      { Tool.code = "unstartable"; id = `Assoc [ ("program", `String program); ("report", `String report) ]; text = Printf.sprintf "Cannot start %s: %s" program report }
-  | `Ocaml (Refused { program; status; output }) ->
       {
-        Tool.code = "refused";
-        id = `Assoc [ ("program", `String program); ("status", `Int status); ("output", `String output) ];
-        text = Printf.sprintf "%s exited with %d: %s" program status output;
+        Tool.code = Result.fold ~ok:(fun ({ code } : coded) -> code) ~error:(fun (`Derived _) -> "toolchain") (Derived.read coded_of_json described);
+        id = Yojson.Safe.to_basic described;
+        text = "The project's toolchain: " ^ Yojson.Safe.to_string described;
       }
+  | `Ocaml (Unstartable { program; report }) ->
+      { Tool.code = "unstartable"; id = unstartable_to_json { program; report }; text = Printf.sprintf "Cannot start %s: %s" program report }
+  | `Ocaml (Refused { program; status; output }) ->
+      { Tool.code = "refused"; id = refused_to_json { program; status; output }; text = Printf.sprintf "%s exited with %d: %s" program status output }
   | `Ocaml No_dune_project ->
       { Tool.code = "no_dune_project"; id = `Null; text = "Not an OCaml project: no dune-project here or in a folder of it, so dune does not run." }
 
@@ -128,22 +196,22 @@ let ocaml () =
         })
       (dune folder ([ "build"; "--display=quiet" ] @ targets))
   in
-  let unlocked outcome =
+  let unlocked (outcome : outcome) =
     match Str.search_forward (Str.regexp "locked the build directory\\|Another Dune instance is currently running") outcome.output 0 with
     | _ -> None
     | exception Not_found -> Some outcome
   in
-  let described (outcome : outcome) phase =
-    `Assoc
-      [
-        ("state", `String phase);
-        ("seconds", `Float (Float.round (outcome.seconds *. 100.) /. 100.));
-        ("finished", `Float outcome.finished);
-        ("problems", `List (List.map Ocaml_output.json_of_problem outcome.problems));
-        ("output", `String (match (outcome.ending, outcome.problems) with `Failed, [] -> outcome.output | _ -> ""));
-      ]
+  let described (outcome : outcome) state =
+    {
+      state;
+      seconds = Some (Float.round (outcome.seconds *. 100.) /. 100.);
+      finished = Some outcome.finished;
+      problems = outcome.problems;
+      output = Some (match (outcome.ending, outcome.problems) with `Failed, [] -> outcome.output | _ -> "");
+    }
   in
-  let ended outcome = match outcome.ending with `Passed -> "passed" | `Failed -> "failed" in
+  let building = { state = Building; seconds = None; finished = None; problems = []; output = None } in
+  let ended outcome = match outcome.ending with `Passed -> Passed | `Failed -> Failed in
   let watched folder =
     let seen = newest folder in
     let start last =
@@ -165,12 +233,12 @@ let ocaml () =
         match !state with
         | Never ->
             start None;
-            `Assoc [ ("state", `String "building"); ("problems", `List []) ]
-        | Running { last = Some outcome; _ } -> described outcome "building"
-        | Running { last = None; _ } -> `Assoc [ ("state", `String "building"); ("problems", `List []) ]
+            building
+        | Running { last = Some outcome; _ } -> described outcome Building
+        | Running { last = None; _ } -> building
         | Built { stamp; outcome } when seen > stamp ->
             start (Some outcome);
-            described outcome "building"
+            described outcome Building
         | Built { outcome; _ } -> described outcome (ended outcome))
   in
   let packages () =
@@ -200,28 +268,20 @@ let ocaml () =
                   | text -> Ocaml_output.depends text)
                 own
             in
-            `Assoc
-              [
-                ("switch", Option.fold ~none:`Null ~some:(fun prefix -> `String prefix) (Sys.getenv_opt "OPAM_SWITCH_PREFIX"));
-                ( "packages",
-                  `List
-                    (List.map
-                       (fun (name, version) ->
-                         let scope =
-                           match List.filter_map (fun (named, scope) -> if named = name then Some scope else None) declared with
-                           | [] -> "transitive"
-                           | scopes when List.mem Ocaml_output.Direct scopes -> "direct"
-                           | _ -> "test"
-                         in
-                         `Assoc
-                           [
-                             ("name", `String name);
-                             ("version", `String version);
-                             ("latest", `String (Option.value ~default:version (List.assoc_opt name available)));
-                             ("scope", `String scope);
-                           ])
-                       (List.filter (fun (name, _) -> not (List.mem name own)) installed)) );
-              ])
+            {
+              switch = Sys.getenv_opt "OPAM_SWITCH_PREFIX";
+              packages =
+                List.map
+                  (fun (name, version) ->
+                    let scope : Ocaml_output.scope =
+                      match List.filter_map (fun (named, scope) -> if named = name then Some scope else None) declared with
+                      | [] -> Transitive
+                      | scopes when List.mem Ocaml_output.Direct scopes -> Direct
+                      | _ -> Test
+                    in
+                    ({ name; version; latest = Option.value ~default:version (List.assoc_opt name available); scope } : package))
+                  (List.filter (fun (name, _) -> not (List.mem name own)) installed);
+            })
           (match !latest with
           | Some found -> Ok found
           | None ->
@@ -231,201 +291,131 @@ let ocaml () =
                   found)
                 (listed [ "list"; "--available"; "--columns=name,version" ])))
   in
-  let tools =
-    [
-      {
-        By_fields.name = "ocaml_toolchain";
-        about =
-          "The project's OCaml toolchain: where it comes from (the opam switch or command prefix .teaide/toolchain.json names, a \
-           local _opam, or the environment TeaIDE started in), its folder, whether its switch holds every library the project's \
-           dune files use (and how to install the missing ones), and the version of each tool in it (ocaml, dune, ocamllsp, \
-           ocamlformat, opam).";
-        access = Tool.Reads;
-        fields = [];
-        run =
-          (fun _ ->
-            Result.map_error failure
-              (Result.map
-                 (fun (found : Toolchain.t) ->
-                   `Assoc
+  [
+    Tool.typed ~name:"ocaml_toolchain"
+      ~about:
+        "The project's OCaml toolchain: where it comes from (the opam switch or command prefix .teaide/toolchain.json names, a \
+         local _opam, or the environment TeaIDE started in), its folder, whether its switch holds every library the project's \
+         dune files use (and how to install the missing ones), and the version of each tool in it (ocaml, dune, ocamllsp, \
+         ocamlformat, opam)."
+      Reads Derived.nothing toolchain_to_json (fun () ->
+        Result.map_error failure
+          (Result.map
+             (fun (found : Toolchain.t) ->
+               {
+                 source = found.source;
+                 readiness =
+                   (match Toolchain.readiness found root with
+                   | Ready -> { state = Ready; switch = None; missing = None; fix = None }
+                   | Unchecked -> { state = Unchecked; switch = None; missing = None; fix = None }
+                   | Missing { switch; libraries = first, rest } ->
+                       { state = Missing; switch = Some switch; missing = Some (first :: rest); fix = Some (Toolchain.remedy ~switch (first :: rest)) });
+                 prefix = found.prefix;
+                 tools =
+                   List.map
+                     (fun (name, program, flag) ->
+                       Option.fold
+                         ~none:{ name; state = Absent; version = None; path = None }
+                         ~some:(fun path ->
+                           let version =
+                             match run path [ flag ] with Ok (0, output) -> String.trim (List.hd (String.split_on_char '\n' output)) | Ok _ | Error _ -> ""
+                           in
+                           { name; state = Found; version = Some version; path = Some path })
+                         (located program))
                      [
-                       ("source", Toolchain.json_of_source found.source);
-                       ( "readiness",
-                         match Toolchain.readiness found root with
-                         | Ready -> `Assoc [ ("state", `String "ready") ]
-                         | Unchecked -> `Assoc [ ("state", `String "unchecked") ]
-                         | Missing { switch; libraries = first, rest } ->
-                             `Assoc
-                               [
-                                 ("state", `String "missing");
-                                 ("switch", `String switch);
-                                 ("missing", `List (List.map (fun name -> `String name) (first :: rest)));
-                                 ("fix", `String (Toolchain.remedy ~switch (first :: rest)));
-                               ] );
-                       ("prefix", Option.fold ~none:`Null ~some:(fun prefix -> `String prefix) found.prefix);
-                       ( "tools",
-                         `List
-                           (List.map
-                              (fun (name, program, flag) ->
-                                Option.fold
-                                  ~none:(`Assoc [ ("name", `String name); ("state", `String "missing") ])
-                                  ~some:(fun path ->
-                                    let version =
-                                      match run path [ flag ] with
-                                      | Ok (0, output) -> String.trim (List.hd (String.split_on_char '\n' output))
-                                      | Ok _ | Error _ -> ""
-                                    in
-                                    `Assoc [ ("name", `String name); ("state", `String "found"); ("version", `String version); ("path", `String path) ])
-                                  (located program))
-                              [
-                                ("ocaml", "ocamlc", "-version");
-                                ("dune", "dune", "--version");
-                                ("ocamllsp", "ocamllsp", "--version");
-                                ("ocamlformat", "ocamlformat", "--version");
-                                ("opam", "opam", "--version");
-                              ]) );
-                     ])
-                 (Toolchain.detect root)));
-      };
-      {
-        name = "ocaml_build";
-        about =
-          "Build with dune now (default target @check, which type-checks everything) and answer how it ended, how long it took and \
-           every error, warning and alert with its place.";
-        access = Tool.Reads;
-        fields = [ By_fields.optional "targets" `String "Targets separated by spaces, e.g. @check or example/3-router/router.exe" ];
-        run =
-          (fun arguments ->
-            let targets = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"@check" (By_fields.text arguments "targets"))) in
-            Result.map_error failure
-              (Result.bind (project ()) (fun folder ->
-                   Result.map
-                     (fun outcome ->
-                       Mutex.protect lock (fun () -> Option.iter (fun outcome -> state := Built { stamp = newest folder; outcome }) (unlocked outcome));
-                       described outcome (ended outcome))
-                     (build folder (match targets with [] -> [ "@check" ] | given -> given)))));
-      };
-      {
-        name = "ocaml_problems";
-        about =
-          "The latest dune build's errors, warnings and alerts; when a source changed since it began, a new @check build starts in \
-           the background and state is building until it ends (then passed or failed). Read it repeatedly to watch the build.";
-        access = Tool.Reads;
-        fields = [];
-        run = (fun _ -> Result.map_error failure (Result.map watched (project ())));
-      };
-      {
-        name = "ocaml_describe";
-        about =
-          "The project's libraries and executables from dune describe: each with its folder, modules (and in sources, each module's .ml and .mli) and the libraries it requires; \
-           origin is project or installed.";
-        access = Tool.Reads;
-        fields = [];
-        run =
-          (fun _ ->
-            Result.map_error failure
-              (Result.bind (project ()) (fun folder ->
-                   Result.bind (dune folder [ "describe"; "workspace" ]) (fun (status, output) ->
+                       ("ocaml", "ocamlc", "-version");
+                       ("dune", "dune", "--version");
+                       ("ocamllsp", "ocamllsp", "--version");
+                       ("ocamlformat", "ocamlformat", "--version");
+                       ("opam", "opam", "--version");
+                     ];
+               })
+             (Toolchain.detect root)));
+    Tool.typed ~name:"ocaml_build"
+      ~about:
+        "Build with dune now (default target @check, which type-checks everything) and answer how it ended, how long it took and \
+         every error, warning and alert with its place."
+      Reads { schema = targets_jsonschema; of_json = targets_of_json } built_to_json (fun { targets } ->
+        let targets = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"@check" targets)) in
+        Result.map_error failure
+          (Result.bind (project ()) (fun folder ->
+               Result.map
+                 (fun outcome ->
+                   Mutex.protect lock (fun () -> Option.iter (fun outcome -> state := Built { stamp = newest folder; outcome }) (unlocked outcome));
+                   described outcome (ended outcome))
+                 (build folder (match targets with [] -> [ "@check" ] | given -> given)))));
+    Tool.typed ~name:"ocaml_problems"
+      ~about:
+        "The latest dune build's errors, warnings and alerts; when a source changed since it began, a new @check build starts in \
+         the background and state is building until it ends (then passed or failed). Read it repeatedly to watch the build."
+      Reads Derived.nothing built_to_json (fun () -> Result.map_error failure (Result.map watched (project ())));
+    Tool.typed ~name:"ocaml_describe"
+      ~about:
+        "The project's libraries and executables from dune describe: each with its folder, modules (and in sources, each module's .ml and .mli) and the libraries it requires; \
+         origin is project or installed."
+      Reads Derived.nothing units_to_json (fun () ->
+        Result.map_error failure
+          (Result.bind (project ()) (fun folder ->
+               Result.bind (dune folder [ "describe"; "workspace" ]) (fun (status, output) ->
+                   if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output })) else Ok { units = Ocaml_output.units output }))));
+    Tool.typed ~name:"ocaml_promote"
+      ~about:"Accept the outputs the last dune test printed (expect tests, cram) into the sources: dune promote, for one file or all." Changes
+      { schema = promoting_jsonschema; of_json = promoting_of_json } promoted_to_json (fun { path } ->
+        Result.map_error failure
+          (Result.bind
+             (Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) path)
+             (fun paths ->
+               Result.bind (project ()) (fun folder ->
+                   let within path =
+                     match String.starts_with ~prefix:(folder ^ "/") path with
+                     | true -> String.sub path (String.length folder + 1) (String.length path - String.length folder - 1)
+                     | false -> path
+                   in
+                   Result.bind (dune folder ("promote" :: List.map within paths)) (fun (status, output) ->
                        if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
-                       else Ok (`Assoc [ ("units", `List (Ocaml_output.units output)) ])))));
-      };
-      {
-        name = "ocaml_promote";
-        about = "Accept the outputs the last dune test printed (expect tests, cram) into the sources: dune promote, for one file or all.";
-        access = Tool.Changes;
-        fields = [ By_fields.optional "path" `String "A file to promote; all files by default" ];
-        run =
-          (fun arguments ->
-            Result.map_error failure
-              (Result.bind
-                 (Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) (By_fields.text arguments "path"))
-                 (fun paths ->
-                   Result.bind (project ()) (fun folder ->
-                       let within path =
-                         match String.starts_with ~prefix:(folder ^ "/") path with
-                         | true -> String.sub path (String.length folder + 1) (String.length path - String.length folder - 1)
-                         | false -> path
-                       in
-                       Result.bind (dune folder ("promote" :: List.map within paths)) (fun (status, output) ->
-                           if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
-                           else Ok (`Assoc [ ("promoted", `List (List.map (fun path -> `String (placed folder path)) (Ocaml_output.promoted output))) ]))))));
-      };
-      {
-        name = "ocaml_packages";
-        about =
-          "The opam packages installed in the project's switch, each with its version, the newest version opam knows and its scope: \
-           direct (the project's .opam files depend on it), test (only for tests or docs) or transitive.";
-        access = Tool.Reads;
-        fields = [];
-        run = (fun _ -> Result.map_error failure (packages ()));
-      };
-      {
-        name = "ocaml_licenses";
-        about =
-          "The licence of every opam package installed in the project's switch, from its opam metadata, with its family: \
-           permissive (MIT, ISC, BSD, Apache…), linking exception (LGPL with the OCaml linking exception), weak copyleft (LGPL \
-           without it, MPL), strong copyleft (GPL, AGPL) or unknown; a package with several licences takes the most binding. \
-           families counts the packages of each. The compiler's virtual base-* packages are left out.";
-        access = Tool.Reads;
-        fields = [];
-        run =
-          (fun _ ->
-            let folder = Filename.concat (Option.value ~default:root (Sys.getenv_opt "OPAM_SWITCH_PREFIX")) ".opam-switch/packages" in
-            match Sys.readdir folder with
-            | exception Sys_error report ->
-                Error { Tool.code = "no_switch"; id = `String folder; text = "No opam switch metadata here: " ^ report }
-            | entries ->
-                let packages =
+                       else Ok { promoted = List.map (fun path -> placed folder path) (Ocaml_output.promoted output) })))));
+    Tool.typed ~name:"ocaml_packages"
+      ~about:
+        "The opam packages installed in the project's switch, each with its version, the newest version opam knows and its scope: \
+         direct (the project's .opam files depend on it), test (only for tests or docs) or transitive."
+      Reads Derived.nothing packages_to_json (fun () -> Result.map_error failure (packages ()));
+    Tool.typed ~name:"ocaml_licenses"
+      ~about:
+        "The licence of every opam package installed in the project's switch, from its opam metadata, with its family: \
+         permissive (MIT, ISC, BSD, Apache…), linking exception (LGPL with the OCaml linking exception), weak copyleft (LGPL \
+         without it, MPL), strong copyleft (GPL, AGPL) or unknown; a package with several licences takes the most binding. \
+         families counts the packages of each. The compiler's virtual base-* packages are left out."
+      Reads Derived.nothing licenses_to_json (fun () ->
+        let folder = Filename.concat (Option.value ~default:root (Sys.getenv_opt "OPAM_SWITCH_PREFIX")) ".opam-switch/packages" in
+        match Sys.readdir folder with
+        | exception Sys_error report -> Error { Tool.code = "no_switch"; id = `String folder; text = "No opam switch metadata here: " ^ report }
+        | entries ->
+            let packages =
+              List.filter_map
+                (fun entry ->
+                  Option.map
+                    (fun dot ->
+                      let licenses =
+                        match In_channel.with_open_bin (Filename.concat (Filename.concat folder entry) "opam") In_channel.input_all with
+                        | text -> Ocaml_output.licenses text
+                        | exception Sys_error _ -> []
+                      in
+                      (String.sub entry 0 dot, String.sub entry (dot + 1) (String.length entry - dot - 1), licenses))
+                    (String.index_opt entry '.'))
+                (List.filter (fun entry -> not (String.ends_with ~suffix:".base" entry)) (List.sort compare (Array.to_list entries)))
+            in
+            let family (_, _, licenses) = Ocaml_output.strictest licenses in
+            Ok
+              {
+                families =
                   List.filter_map
-                    (fun entry ->
-                      Option.map
-                        (fun dot ->
-                          let licenses =
-                            match In_channel.with_open_bin (Filename.concat (Filename.concat folder entry) "opam") In_channel.input_all with
-                            | text -> Ocaml_output.licenses text
-                            | exception Sys_error _ -> []
-                          in
-                          (String.sub entry 0 dot, String.sub entry (dot + 1) (String.length entry - dot - 1), licenses))
-                        (String.index_opt entry '.'))
-                    (List.filter (fun entry -> not (String.ends_with ~suffix:".base" entry)) (List.sort compare (Array.to_list entries)))
-                in
-                let family (_, _, licenses) = Ocaml_output.strictest licenses in
-                Ok
-                  (`Assoc
-                     [
-                       ( "families",
-                         `List
-                           (List.filter_map
-                              (fun kind ->
-                                match List.length (List.filter (fun package -> family package = kind) packages) with
-                                | 0 -> None
-                                | count -> Some (`Assoc [ ("family", `String (Ocaml_output.family_name kind)); ("count", `Int count) ]))
-                              [ Ocaml_output.Permissive; Linking_exception; Weak_copyleft; Unknown; Strong_copyleft ]) );
-                       ( "packages",
-                         `List
-                           (List.map
-                              (fun ((name, version, licenses) as package) ->
-                                `Assoc
-                                  [
-                                    ("name", `String name);
-                                    ("version", `String version);
-                                    ("licenses", `List (List.map (fun license -> `String license) licenses));
-                                    ("family", `String (Ocaml_output.family_name (family package)));
-                                  ])
-                              packages) );
-                     ]));
-      };
-    ]
-  in
-  List.map
-    (fun (tool : By_fields.t) ->
-      {
-        tool with
-        run =
-          (fun arguments ->
-            try tool.run arguments
-            with Yojson.Safe.Util.Type_error (report, _) -> Error { Tool.code = "mistyped_arguments"; id = `String report; text = "Wrong arguments: " ^ report });
-      })
-    tools
+                    (fun kind ->
+                      match List.length (List.filter (fun package -> family package = kind) packages) with
+                      | 0 -> None
+                      | count -> Some { family = kind; count })
+                    [ Ocaml_output.Permissive; Linking_exception; Weak_copyleft; Unknown; Strong_copyleft ];
+                packages = List.map (fun ((name, version, licenses) as package) -> { name; version; licenses; family = family package }) packages;
+              });
+  ]
 
-let servers : (string * (unit -> By_fields.t list)) list = [ ("ocaml", ocaml) ]
+let servers : (string * (unit -> Tool.t list)) list = [ ("ocaml", ocaml) ]

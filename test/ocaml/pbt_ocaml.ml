@@ -196,11 +196,10 @@ let module_sources =
         Printf.sprintf "((root /tmp/p) (build_context _build/default) (library ((name dream) (uid a1) (local true) (requires ()) (source_dir _build/default/src) (modules (%s)))))"
           (String.concat "\n " (List.map entry modules))
       in
-      let path present name extension = if present then `String (Printf.sprintf "src/%s.%s" (String.uncapitalize_ascii name) extension) else `Null in
+      let path present name extension = if present then Some (Printf.sprintf "src/%s.%s" (String.uncapitalize_ascii name) extension) else None in
       match Ocaml_output.units text with
-      | [ `Assoc fields ] ->
-          List.assoc_opt "sources" fields
-          = Some (`List (List.map (fun (name, impl, intf) -> `Assoc [ ("module", `String name); ("impl", path impl name "ml"); ("intf", path intf name "mli") ]) modules))
+      | [ { sources; _ } ] ->
+          sources = List.map (fun (name, impl, intf) -> { Ocaml_output.name; impl = path impl name "ml"; intf = path intf name "mli" }) modules
       | _ -> false)
 
 let route_needle =
@@ -265,6 +264,50 @@ let missing_named =
       | Missing { switch; libraries = first, rest }, _ :: _ -> switch = Filename.basename prefix && first :: rest = expected
       | (Ready | Missing _ | Unchecked), _ -> false)
 
+let outcome_kept =
+  let before (outcome : Tests_case.outcome) =
+    let case = outcome.case in
+    `Assoc
+      ([
+         ( "case",
+           `Assoc
+             ([ ("group", `List (List.map (fun group -> `String group) case.group)); ("title", `String case.title) ]
+             @ Option.fold ~none:[] ~some:(fun file -> [ ("file", `String file) ]) case.file
+             @ Option.fold ~none:[] ~some:(fun line -> [ ("line", `Int line) ]) case.line) );
+       ]
+      @ (match outcome.verdict with
+        | Passed -> [ ("status", `String "passed") ]
+        | Skipped -> [ ("status", `String "skipped") ]
+        | Failed { message; comparison } ->
+            [ ("status", `String "failed"); ("message", `String message) ]
+            @ Option.fold ~none:[]
+                ~some:(fun (compared : Tests_case.comparison) -> [ ("expected", `String compared.expected); ("actual", `String compared.actual) ])
+                comparison)
+      @ Option.fold ~none:[] ~some:(fun ms -> [ ("ms", `Int ms) ]) outcome.ms)
+  in
+  let outcome =
+    Gen.(
+      let text = oneof [ Pbt.utf8; oneof_list [ ""; "adds"; "a > b" ] ] in
+      let case = map (fun (file, group, title, line) -> { Tests_case.file; group; title; line }) (quad (option text) (list_size (int_range 0 3) text) text (option nat_small)) in
+      let verdict =
+        oneof
+          [
+            pure Tests_case.Passed;
+            pure Tests_case.Skipped;
+            map
+              (fun (message, comparison) -> Tests_case.Failed { message; comparison = Option.map (fun (expected, actual) -> { Tests_case.expected; actual }) comparison })
+              (pair text (option (pair text text)));
+          ]
+      in
+      map (fun (case, verdict, ms) -> { Tests_case.case; verdict; ms }) (triple case verdict (option nat_small)))
+  in
+  Test.make ~name:"a test's outcome is kept in a run's file as before, and read back as it was" ~count:(Pbt.count 500)
+    ~print:(fun outcome -> Yojson.Basic.to_string (Tests_case.outcome_to_json outcome))
+    outcome
+    (fun outcome ->
+      let written = Tests_case.outcome_to_json outcome in
+      Yojson.Basic.equal written (before outcome) && Tests_case.outcome_of_json (before outcome) = outcome)
+
 let () =
   Pbt.run
-    [ route_needle; licences_read; module_sources; characters; promoted_wrapped; environment_round_trip; environment_rejects; problems_round_trip; routes_found; depends_scoped; config_read_back; missing_named ]
+    [ outcome_kept; route_needle; licences_read; module_sources; characters; promoted_wrapped; environment_round_trip; environment_rejects; problems_round_trip; routes_found; depends_scoped; config_read_back; missing_named ]

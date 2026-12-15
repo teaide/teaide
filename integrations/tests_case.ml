@@ -52,53 +52,61 @@ let suite_id suite =
 let name case = String.concat " > " (case.group @ [ case.title ])
 let case_id ~suite case = suite ^ "::" ^ Option.fold ~none:"" ~some:(fun file -> file ^ "::") case.file ^ name case
 
+(** An outcome as a run's file keeps it. *)
+module Kept = struct
+  open Jsonkit.Primitives
+
+  type case = {
+    group : string list; [@default []]
+    title : string;
+    file : string option; [@option] [@drop_default]
+    line : int option; [@option] [@drop_default]
+  }
+  [@@deriving json]
+
+  type status = Passed [@name "passed"] | Skipped [@name "skipped"] | Failed [@name "failed"] [@@deriving json] [@@compact_variants]
+
+  type t = {
+    case : case;
+    status : status;
+    message : string option; [@option] [@drop_default]
+    expected : string option; [@option] [@drop_default]
+    actual : string option; [@option] [@drop_default]
+    ms : int option; [@option] [@drop_default]
+  }
+  [@@deriving json]
+end
+
 let outcome_to_json outcome =
-  let case = outcome.case in
-  `Assoc
-    ([
-       ( "case",
-         `Assoc
-           ([ ("group", `List (List.map (fun group -> `String group) case.group)); ("title", `String case.title) ]
-           @ Option.fold ~none:[] ~some:(fun file -> [ ("file", `String file) ]) case.file
-           @ Option.fold ~none:[] ~some:(fun line -> [ ("line", `Int line) ]) case.line) );
-     ]
-    @ (match outcome.verdict with
-      | Passed -> [ ("status", `String "passed") ]
-      | Skipped -> [ ("status", `String "skipped") ]
-      | Failed { message; comparison } ->
-          [ ("status", `String "failed"); ("message", `String message) ]
-          @ Option.fold ~none:[]
-              ~some:(fun compared -> [ ("expected", `String compared.expected); ("actual", `String compared.actual) ])
-              comparison)
-    @ Option.fold ~none:[] ~some:(fun ms -> [ ("ms", `Int ms) ]) outcome.ms)
+  let status, message, comparison =
+    match outcome.verdict with
+    | Passed -> (Kept.Passed, None, None)
+    | Skipped -> (Kept.Skipped, None, None)
+    | Failed { message; comparison } -> (Kept.Failed, Some message, comparison)
+  in
+  Kept.to_json
+    {
+      case = { group = outcome.case.group; title = outcome.case.title; file = outcome.case.file; line = outcome.case.line };
+      status;
+      message;
+      expected = Option.map (fun compared -> compared.expected) comparison;
+      actual = Option.map (fun compared -> compared.actual) comparison;
+      ms = outcome.ms;
+    }
 
 let outcome_of_json json =
-  let open Yojson.Safe.Util in
-  let text key = to_string_option (member key json) in
-  let case =
-    let json = member "case" json in
-    Option.map
-      (fun title ->
-        {
-          file = to_string_option (member "file" json);
-          group = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "group" json)));
-          title;
-          line = to_int_option (member "line" json);
-        })
-      (to_string_option (member "title" json))
-  in
-  Option.bind case (fun case ->
-      Option.map
-        (fun verdict -> { case; verdict; ms = to_int_option (member "ms" json) })
-        (match text "status" with
-        | Some "passed" -> Some Passed
-        | Some "skipped" -> Some Skipped
-        | Some "failed" ->
-            Some
-              (Failed
-                 {
-                   message = Option.value ~default:"" (text "message");
-                   comparison =
-                     Option.bind (text "expected") (fun expected -> Option.map (fun actual -> { expected; actual }) (text "actual"));
-                 })
-        | Some _ | None -> None))
+  let ({ case; status; message; expected; actual; ms } : Kept.t) = Kept.of_json json in
+  {
+    case = { file = case.file; group = case.group; title = case.title; line = case.line };
+    verdict =
+      (match status with
+      | Passed -> Passed
+      | Skipped -> Skipped
+      | Failed ->
+          Failed
+            {
+              message = Option.value ~default:"" message;
+              comparison = Option.bind expected (fun expected -> Option.map (fun actual -> { expected; actual }) actual);
+            });
+    ms;
+  }

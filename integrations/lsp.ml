@@ -1042,7 +1042,7 @@ let lsp () =
                        ~ok:(fun (found : Toolchain.t) ->
                          `Assoc
                            [
-                             ("source", Toolchain.json_of_source found.source);
+                             ("source", (Toolchain.source_to_json found.source :> Yojson.Safe.t));
                              ("prefix", Option.fold ~none:`Null ~some:(fun prefix -> `String prefix) found.prefix);
                            ])
                        ~error:(fun (`Toolchain error) -> `Assoc [ ("problem", Toolchain.json_of_error error) ])
