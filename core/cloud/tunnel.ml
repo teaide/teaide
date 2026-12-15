@@ -1,12 +1,19 @@
+open Jsonkit.Primitives
 open Lwt.Syntax
 
 type carrier = { send : string -> unit Lwt.t; receive : unit -> string option Lwt.t; close : unit -> unit Lwt.t }
 type error = Silent | Stranger of string | Sealing of Cloud_seal.Channel.error
 
+type greeting = { device : string; hello : Derived.Foreign.t } [@@deriving to_json]
+
 let say (credentials : Credentials.t) carrier hello =
-  carrier.send
-    (Yojson.Safe.to_string
-       (`Assoc [ ("device", Cloud_wire.Device.Id.to_json credentials.device.id); ("hello", Cloud_wire.Decode.encoded (Cloud_seal.Channel.Hello.to_octets hello)) ]))
+  let greeting =
+    greeting_to_json {
+      device = Cloud_wire.Device.Id.to_string credentials.device.id;
+      hello = Derived.Foreign.taken (Cloud_wire.Decode.encoded (Cloud_seal.Channel.Hello.to_octets hello));
+    }
+  in
+  carrier.send (Yojson.Basic.to_string greeting)
 
 let heard carrier =
   let+ frame = carrier.receive () in

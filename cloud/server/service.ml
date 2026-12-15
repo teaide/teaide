@@ -1,3 +1,7 @@
+open Jsonkit.Primitives
+
+type unavailable = { code : string; report : string } [@@deriving to_json]
+
 (** An open [/link] socket, the lock that keeps its frames in order, and its device's name for the log. *)
 type socket = { websocket : Dream.websocket; lock : Lwt_mutex.t; named : string }
 
@@ -7,7 +11,7 @@ let handler store budget ~idle =
   let open Lwt.Syntax in
   let reply ?(status = `OK) json = Dream.json ~status (Yojson.Safe.to_string json) in
   let refuse = function
-    | `Store (Store.Unavailable report) -> reply ~status:`Internal_Server_Error (`Assoc [ ("code", `String "store_unavailable"); ("report", `String report) ])
+    | `Store (Store.Unavailable report) -> reply ~status:`Internal_Server_Error (unavailable_to_json { code = "store_unavailable"; report } :> Yojson.Safe.t)
     | `Store (Store.Refused problem) | `Problem problem ->
         let status =
           match (problem : Cloud_wire.Problem.t) with
@@ -124,7 +128,7 @@ let handler store budget ~idle =
               | Member _ -> Error (`Problem Cloud_wire.Problem.Unauthenticated))));
       Dream.get "/devices" (fun request ->
           answered
-            (fun devices -> `Assoc [ ("devices", `List (List.map Cloud_wire.Device.to_json devices)) ])
+            Cloud_wire.Device.list_to_json
             (Result.bind (principal request) (fun principal -> Store.devices store (account_of principal))));
       Dream.post "/devices/:device/revoke" (fun request ->
           match
@@ -137,11 +141,11 @@ let handler store budget ~idle =
           | Ok device ->
               Dream.log "devices: %s revoked" (Cloud_wire.Device.Id.to_string device);
               Lwt.async (fun () -> step (fun hub -> Hub.revoked hub device));
-              reply (`Assoc [ ("revoked", Cloud_wire.Device.Id.to_json device) ]));
+              reply (Cloud_wire.Device.revoked_to_json device));
       Dream.post "/challenge" (fun request ->
           let* asked = body request Cloud_wire.Challenge.request_of_json in
           answered
-            (fun challenge -> `Assoc [ ("challenge", Cloud_wire.Challenge.to_json challenge) ])
+            Cloud_wire.Challenge.issued_to_json
             (Result.bind asked (fun (asked : Cloud_wire.Challenge.request) -> Store.challenge store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets asked.device)));
       Dream.post "/session" (fun request ->
           let* proof = body request Cloud_wire.Proof.of_json in

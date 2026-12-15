@@ -13,3 +13,9 @@ type t = {
 
 val to_json : t -> Yojson.Safe.t
 val of_json : Yojson.Safe.t -> (t, [> `Cloud_wire of Decode.error ]) result
+
+val list_to_json : t list -> Yojson.Safe.t
+val list_of_json : Yojson.Safe.t -> (t list, [> `Cloud_wire of Decode.error ]) result
+
+val revoked_to_json : Id.t -> Yojson.Safe.t
+val revoked_of_json : Yojson.Safe.t -> (Id.t, [> `Cloud_wire of Decode.error ]) result

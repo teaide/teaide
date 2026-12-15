@@ -1,3 +1,4 @@
+open Jsonkit.Primitives
 open Lwt.Syntax
 
 type error = Refused of Cloud_wire.Problem.t | Unreachable of string | Garbled of string
@@ -19,21 +20,20 @@ let call server ~path ?authorization request read =
 let sign_in server name = call server ~path:"/signin" (Post (Cloud_wire.Sign_in.to_json { name })) Cloud_wire.Sign_in.answer_of_json
 
 let devices server session =
-  call server ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization session) Get (fun json ->
-      Cloud_wire.Decode.list "devices" Cloud_wire.Device.of_json json)
+  call server ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization session) Get Cloud_wire.Device.list_of_json
 
 let revoke server session device =
   call server
     ~path:("/devices/" ^ Cloud_wire.Device.Id.to_string device ^ "/revoke")
     ~authorization:(Cloud_wire.Session.authorization session)
-    (Post (`Assoc []))
-    (Cloud_wire.Device.Id.of_json "revoked")
+    (Post (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t))
+    Cloud_wire.Device.revoked_of_json
 
 let session (credentials : Credentials.t) =
   let* challenge =
     call credentials.server ~path:"/challenge"
       (Post (Cloud_wire.Challenge.request_to_json { device = credentials.device.id }))
-      (Cloud_wire.Challenge.of_json "challenge")
+      Cloud_wire.Challenge.issued_of_json
   in
   match challenge with
   | Error failure -> Lwt.return_error failure
@@ -91,7 +91,9 @@ let login ~config ~server ~name ~device =
              let credentials = { Credentials.server; account; session; device; keys } in
              Result.map (fun () -> { credentials; naming }) (Credentials.write ~config credentials))))
 
+type refusal = { code : string; problem : Derived.Foreign.t } [@@deriving to_json]
+
 let json_of_error = function
-  | Refused problem -> `Assoc [ ("code", `String "cloud_refused"); ("problem", Cloud_wire.Problem.to_json problem) ]
-  | Unreachable report -> `Assoc [ ("code", `String "cloud_unreachable"); ("report", `String report) ]
-  | Garbled report -> `Assoc [ ("code", `String "cloud_garbled"); ("report", `String report) ]
+  | Refused problem -> (refusal_to_json { code = "cloud_refused"; problem = Derived.Foreign.taken (Cloud_wire.Problem.to_json problem) } :> Yojson.Safe.t)
+  | Unreachable report -> Http.json_of_error (Unreachable report)
+  | Garbled report -> Http.json_of_error (Garbled report)

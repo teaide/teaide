@@ -2011,7 +2011,6 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
 let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
   [
     ("vercel", fun () -> vercel world.World.vercel);
-    ("datadog", fun () -> Demo_datadog.tools world.World.datadog);
     ("pagerduty", fun () -> Demo_pagerduty.tools world.World.pagerduty);
     ("grafana", fun () -> Demo_grafana.tools world.World.grafana);
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);
@@ -2021,6 +2020,5 @@ let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
     ("cloudflare", fun () -> cloudflare world.World.cloudflare);
     ("actions", fun () -> actions world.World.actions);
     ("launchdarkly", fun () -> Demo_launchdarkly.tools world.World.launchdarkly);
-    ("posthog", fun () -> Demo_posthog.tools world.World.posthog);
     ("docker", fun () -> docker world.World.docker);
   ]

@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = {
   server : Cloud_wire.Origin.t;
   account : Cloud_wire.Account.t;
@@ -33,23 +35,26 @@ let read ~config =
       in
       Result.map_error (fun report -> `Credentials (Unreadable { path; report })) parsed)
 
-let write ~config t =
+type wire = { server : string; account : Derived.Foreign.t; session : string; device : Derived.Foreign.t; keys : Derived.Foreign.t }
+[@@deriving to_json]
+
+let write ~config (t : t) =
   let path = path ~config in
   let json =
-    `Assoc
-      [
-        ("server", Cloud_wire.Origin.to_json t.server);
-        ("account", Cloud_wire.Account.to_json t.account);
-        ("session", Cloud_wire.Session.to_json t.session);
-        ("device", Cloud_wire.Device.to_json t.device);
-        ("keys", Cloud_seal.Keys.to_json t.keys);
-      ]
+    wire_to_json
+      {
+        server = Cloud_wire.Origin.to_string t.server;
+        account = Derived.Foreign.taken (Cloud_wire.Account.to_json t.account);
+        session = Cloud_wire.Session.to_string t.session;
+        device = Derived.Foreign.taken (Cloud_wire.Device.to_json t.device);
+        keys = Derived.Foreign.taken (Cloud_seal.Keys.to_json t.keys);
+      }
   in
   match
     let temporary = path ^ ".tmp" in
     (try Sys.mkdir config 0o700 with Sys_error _ -> ());
     Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 temporary (fun channel ->
-        Out_channel.output_string channel (Yojson.Safe.pretty_to_string json));
+        Out_channel.output_string channel (Yojson.Basic.pretty_to_string json));
     Unix.chmod temporary 0o600;
     Sys.rename temporary path
   with
@@ -63,6 +68,12 @@ let forget ~config =
   | exception Sys_error _ when not (Sys.file_exists path) -> Ok ()
   | exception Sys_error report -> Error (`Credentials (Unwritable { path; report }))
 
-let json_of_error = function
-  | Unreadable { path; report } -> `Assoc [ ("code", `String "cloud_credentials_unreadable"); ("path", `String path); ("report", `String report) ]
-  | Unwritable { path; report } -> `Assoc [ ("code", `String "cloud_credentials_unwritable"); ("path", `String path); ("report", `String report) ]
+type failure = { code : string; path : string; report : string } [@@deriving to_json]
+
+let json_of_error error =
+  let code, path, report =
+    match error with
+    | Unreadable { path; report } -> ("cloud_credentials_unreadable", path, report)
+    | Unwritable { path; report } -> ("cloud_credentials_unwritable", path, report)
+  in
+  (failure_to_json { code; path; report } :> Yojson.Safe.t)

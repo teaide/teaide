@@ -43,7 +43,7 @@ let () =
           @ before Slack_web.answers
               (Demo.servers world @ Demo_comms.servers world @ Demo_github.servers ~root world @ Demo_jira.servers world @ Demo_linear.servers world
              @ Demo_gitlab.servers world @ Demo_work.servers world @ Demo_ops.servers world)
-          @ Demo_confluence.servers world @ Telemetry_server.servers @ Debug.servers @ Tests.servers @ Ocaml.servers @ Http.servers)
+          @ Demo_confluence.servers world @ Demo_posthog.servers world @ Demo_datadog.servers world @ Telemetry_server.servers @ Debug.servers @ Tests.servers @ Ocaml.servers @ Http.servers)
         @ List.map (fun (name, tools) -> (name, (Rpc.Concurrent, tools))) (Lsp.servers @ Terminal.servers)
       in
       match arguments with

@@ -14,3 +14,8 @@ type identified = { device : string } [@@deriving to_json]
 let request_to_json ({ device } : request) = (identified_to_json { device = Device.Id.to_string device } :> Yojson.Safe.t)
 
 let request_of_json json = Result.map (fun device -> ({ device } : request)) (Device.Id.of_json "device" json)
+
+type issued = { challenge : Derived.Foreign.t } [@@deriving to_json]
+
+let issued_to_json challenge = (issued_to_json { challenge = Derived.Foreign.taken (to_json challenge) } :> Yojson.Safe.t)
+let issued_of_json json = of_json "challenge" json

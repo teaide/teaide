@@ -15,12 +15,15 @@ let verified key ~signature message =
 
 let agree t peer = Result.to_option (Mirage_crypto_ec.X25519.key_exchange t.boxing (Cloud_wire.Public_key.Box.to_octets peer))
 
+type wire = { sign_secret : Derived.Foreign.t; box_secret : Derived.Foreign.t } [@@deriving to_json]
+
 let to_json t =
-  `Assoc
-    [
-      ("sign_secret", Cloud_wire.Decode.encoded (Mirage_crypto_ec.Ed25519.priv_to_octets t.signing));
-      ("box_secret", Cloud_wire.Decode.encoded (Mirage_crypto_ec.X25519.secret_to_octets t.boxing));
-    ]
+  (wire_to_json
+     {
+       sign_secret = Derived.Foreign.taken (Cloud_wire.Decode.encoded (Mirage_crypto_ec.Ed25519.priv_to_octets t.signing));
+       box_secret = Derived.Foreign.taken (Cloud_wire.Decode.encoded (Mirage_crypto_ec.X25519.secret_to_octets t.boxing));
+     }
+   :> Yojson.Safe.t)
 
 let of_json json =
   let ( let* ) = Result.bind in

@@ -144,6 +144,8 @@ val no_fields : Yojson.Safe.t
 type 'a arguments = { schema : Yojson.Basic.t; of_json : Yojson.Basic.t -> 'a }
 
 (** A tool that takes no arguments. *)
+val alternatives : Yojson.Basic.t list -> Yojson.Basic.t
+
 val nothing : unit arguments
 
 val given : 'a arguments -> Yojson.Safe.t -> ('a, [> `Arguments of string ]) result

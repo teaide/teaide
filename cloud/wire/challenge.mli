@@ -13,3 +13,6 @@ val to_json : t -> Yojson.Safe.t
 val of_json : string -> Yojson.Safe.t -> (t, [> `Cloud_wire of Decode.error ]) result
 val request_to_json : request -> Yojson.Safe.t
 val request_of_json : Yojson.Safe.t -> (request, [> `Cloud_wire of Decode.error ]) result
+
+val issued_to_json : t -> Yojson.Safe.t
+val issued_of_json : Yojson.Safe.t -> (t, [> `Cloud_wire of Decode.error ]) result

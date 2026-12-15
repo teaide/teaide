@@ -14,15 +14,15 @@ type wire = {
 }
 [@@deriving to_json]
 
-let to_json ({ id; name; sign; box; kind } : t) =
-  (wire_to_json
-     {
+let wire ({ id; name; sign; box; kind } : t) =
+  {
        id = Id.to_string id; name = Name.to_string name;
        sign = Derived.Foreign.taken (Public_key.Sign.to_json sign);
        box = Derived.Foreign.taken (Public_key.Box.to_json box);
        kind = Option.map Kind.to_string kind;
-     }
-    :> Yojson.Safe.t)
+  }
+
+let to_json device = (wire_to_json (wire device) :> Yojson.Safe.t)
 
 let of_json json =
   let ( let* ) = Result.bind in
@@ -32,3 +32,11 @@ let of_json json =
   let* box = Public_key.Box.of_json "box" json in
   let* kind = Kind.of_json "kind" json in
   Ok ({ id; name; sign; box; kind } : t)
+
+type listing = { devices : wire list } [@@deriving to_json]
+type revoked = { revoked : string } [@@deriving to_json]
+
+let list_to_json devices = (listing_to_json { devices = List.map wire devices } :> Yojson.Safe.t)
+let list_of_json json = Decode.list "devices" of_json json
+let revoked_of_json json = Id.of_json "revoked" json
+let revoked_to_json id = (revoked_to_json { revoked = Id.to_string id } :> Yojson.Safe.t)

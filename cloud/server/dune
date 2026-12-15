@@ -5,6 +5,7 @@
   cloud_wire
   cloud_seal
   cloud_sql
+  jsonkit
   sqlgg.sqlite3
   sqlite3
   dream
@@ -18,7 +19,8 @@
   logs
   lwt
   lwt.unix
-  unix))
+  unix)
+ (preprocess (per_module ((pps jsonkit.ppx) service))))
 
 (executable
  (name main)

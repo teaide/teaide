@@ -1,6 +1,7 @@
 type error = Unreachable of string | Garbled of string
 type request = Get | Post of Yojson.Safe.t
 
+open Jsonkit.Primitives
 open Lwt.Syntax
 
 let connect (origin : Cloud_wire.Origin.t) =
@@ -83,6 +84,8 @@ let exchange (origin : Cloud_wire.Origin.t) ~path ?authorization request =
         (fun () -> Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit)));
     ]
 
-let json_of_error = function
-  | Unreachable report -> `Assoc [ ("code", `String "cloud_unreachable"); ("report", `String report) ]
-  | Garbled report -> `Assoc [ ("code", `String "cloud_garbled"); ("report", `String report) ]
+type failure = { code : string; report : string } [@@deriving to_json]
+
+let json_of_error error =
+  let code, report = match error with Unreachable report -> ("cloud_unreachable", report) | Garbled report -> ("cloud_garbled", report) in
+  (failure_to_json { code; report } :> Yojson.Safe.t)

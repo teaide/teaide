@@ -144,6 +144,8 @@ module Texts = struct
   let t_jsonschema : Yojson.Basic.t = `Assoc [ ("type", `String "array"); ("items", `Assoc [ ("type", `String "string") ]) ]
 end
 
+let alternatives schemas : Yojson.Basic.t = `Assoc [ ("anyOf", `List schemas) ]
+
 module One_of (Set : sig
   type t
 
@@ -164,7 +166,7 @@ struct
       (match json with `String text -> named text | _ -> None)
       ()
 
-  let t_jsonschema : Yojson.Basic.t = `Assoc [ ("anyOf", `List (List.map (fun word -> `Assoc [ ("const", to_json (One word)) ]) Set.all)) ]
+  let t_jsonschema = alternatives (List.map (fun word -> `Assoc [ ("const", to_json (One word)) ]) Set.all)
 end
 
 let nothing = { schema = `Assoc [ ("type", `String "object"); ("properties", `Assoc []) ]; of_json = ignore }

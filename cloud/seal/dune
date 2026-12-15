@@ -2,10 +2,13 @@
  (name cloud_seal)
  (libraries
   cloud_wire
+  derived
+  jsonkit
   yojson
   digestif
   kdf.hkdf
   mirage-crypto
   mirage-crypto-ec
   mirage-crypto-rng
-  mirage-crypto-rng.unix))
+  mirage-crypto-rng.unix)
+ (preprocess (per_module ((pps jsonkit.ppx) keys))))
