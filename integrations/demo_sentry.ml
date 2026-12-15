@@ -1,3 +1,547 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type geo = {
+    country_code : unit; [@key "countryCode"]
+    city : string;
+    region : unit;
+  }
+  [@@deriving to_json]
+
+  type tag = {
+    key : string;
+    value : string;
+  }
+  [@@deriving to_json]
+
+  type issue_summary = {
+    short_id : string; [@key "shortId"]
+    title : string;
+    url : string;
+    status : string;
+    substatus : Derived.Foreign.t;
+    issue_category : string; [@key "issueCategory"]
+    occurrences : int;
+    users_impacted : int; [@key "usersImpacted"]
+    assigned_to : string option; [@key "assignedTo"]
+    assignee_email : string option; [@key "assigneeEmail"]
+    reporter : unit;
+    first_seen : string; [@key "firstSeen"]
+    last_seen : string; [@key "lastSeen"]
+    culprit : string;
+    seer_actionability : string; [@key "seerActionability"]
+    project_slug : string; [@key "projectSlug"]
+  }
+  [@@deriving to_json]
+
+  type suspect = {
+    id : string;
+    message : string;
+    author : string;
+    date_created : string; [@key "dateCreated"]
+  }
+  [@@deriving to_json]
+
+  type release_summary = {
+    id : string;
+    environment : string;
+    date_started : string; [@key "dateStarted"]
+    date_finished : string; [@key "dateFinished"]
+    name : string;
+    url : unit;
+  }
+  [@@deriving to_json]
+
+  type activity_entry = {
+    id : string;
+    type_ : string; [@key "type"]
+    author : string;
+    date_created : string; [@key "dateCreated"]
+    comment_id : Derived.Foreign.t; [@key "commentId"]
+    text : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type viewer = {
+    id : string;
+    name : string;
+    email : string;
+  }
+  [@@deriving to_json]
+
+  type organizations = {
+    organizations : Derived.Foreign.t;
+    has_more : bool; [@key "hasMore"]
+    next_cursor : unit; [@key "nextCursor"]
+  }
+  [@@deriving to_json]
+
+  type site = {
+    slug : string;
+    web_url : string; [@key "webUrl"]
+    region_url : string; [@key "regionUrl"]
+  }
+  [@@deriving to_json]
+
+  type projects = {
+    projects : Derived.Foreign.t;
+    has_more : bool; [@key "hasMore"]
+    next_cursor : unit; [@key "nextCursor"]
+  }
+  [@@deriving to_json]
+
+  type project = {
+    slug : string;
+  }
+  [@@deriving to_json]
+
+  type teams = {
+    teams : Derived.Foreign.t;
+    has_more : bool; [@key "hasMore"]
+    next_cursor : unit; [@key "nextCursor"]
+  }
+  [@@deriving to_json]
+
+  type team = {
+    slug : string;
+    id : string;
+  }
+  [@@deriving to_json]
+
+  type issue_query = {
+    query : string;
+    sort : string;
+    period : string;
+    project_slug_or_id : string option; [@key "projectSlugOrId"]
+  }
+  [@@deriving to_json]
+
+  type issue = {
+    short_id : string; [@key "shortId"]
+    title : string;
+    culprit : string;
+    first_seen : string; [@key "firstSeen"]
+    last_seen : string; [@key "lastSeen"]
+    occurrences : int;
+    users_impacted : int; [@key "usersImpacted"]
+    status : string;
+    substatus : Derived.Foreign.t;
+    assigned_to : string option; [@key "assignedTo"]
+    issue_type : string; [@key "issueType"]
+    issue_category : string; [@key "issueCategory"]
+    seer_actionability : string; [@key "seerActionability"]
+    platform : string;
+    project : string;
+    url : string;
+    location : unit;
+    query_pattern : unit; [@key "queryPattern"]
+  }
+  [@@deriving to_json]
+
+  type related = {
+    issues : Derived.Foreign.t;
+    unavailable_types : Derived.Foreign.t; [@key "unavailableTypes"]
+  }
+  [@@deriving to_json]
+
+  type related_issue = {
+    short_id : string; [@key "shortId"]
+    title : string;
+    status : string;
+    project : string;
+    relations : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type mechanism = {
+    type_ : string; [@key "type"]
+    handled : bool;
+  }
+  [@@deriving to_json]
+
+  type stacktrace = {
+    frames : Derived.Foreign.t;
+    frames_omitted : unit; [@key "framesOmitted"]
+  }
+  [@@deriving to_json]
+
+  type stack_frame = {
+    filename : string;
+    function_ : string; [@key "function"]
+    line_no : int; [@key "lineNo"]
+    col_no : int; [@key "colNo"]
+    in_app : bool; [@key "inApp"]
+    context_line : string; [@key "contextLine"]
+    pre_context : Derived.Foreign.t; [@key "preContext"]
+    post_context : Derived.Foreign.t; [@key "postContext"]
+  }
+  [@@deriving to_json]
+
+  type http_request = {
+    method_ : string; [@key "method"]
+    url : string;
+  }
+  [@@deriving to_json]
+
+  type analysis = {
+    status : string;
+    root_cause : string; [@key "rootCause"]
+    solution : unit;
+    failure_reason : unit; [@key "failureReason"]
+  }
+  [@@deriving to_json]
+
+  type code_location = {
+    repository : unit;
+    path : string;
+    line : int;
+    url : string;
+  }
+  [@@deriving to_json]
+
+  type suspect_commit = {
+    id : string;
+    message : string;
+    author : string;
+    suspect_commit_type : string; [@key "suspectCommitType"]
+  }
+  [@@deriving to_json]
+
+  type external_issue = {
+    service_type : string; [@key "serviceType"]
+    display_name : string; [@key "displayName"]
+    web_url : string; [@key "webUrl"]
+  }
+  [@@deriving to_json]
+
+  type event_range = {
+    stats_period : string; [@key "statsPeriod"]
+    start : unit;
+    end_ : unit; [@key "end"]
+  }
+  [@@deriving to_json]
+
+  type event_summary = {
+    id : string;
+    url : string;
+    event_type : string; [@key "eventType"]
+    title : string;
+    message : unit;
+    culprit : string;
+    location : Derived.Foreign.t;
+    platform : string;
+    date_created : string; [@key "dateCreated"]
+    user : Derived.Foreign.t;
+    tags : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type tag_details = {
+    key : string;
+    name : string;
+    total_values : int; [@key "totalValues"]
+    top_values : Derived.Foreign.t; [@key "topValues"]
+  }
+  [@@deriving to_json]
+
+  type tag_value = {
+    value : string;
+    count : int;
+    first_seen : string; [@key "firstSeen"]
+    last_seen : string; [@key "lastSeen"]
+  }
+  [@@deriving to_json]
+
+  type activity = {
+    organization_slug : string; [@key "organizationSlug"]
+    issue_id : string; [@key "issueId"]
+    issue_url : string; [@key "issueUrl"]
+    activity : Derived.Foreign.t;
+    comments : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type note = {
+    id : string;
+    type_ : string; [@key "type"]
+    author : string;
+    date_created : string; [@key "dateCreated"]
+    text : string;
+  }
+  [@@deriving to_json]
+
+  type difference = {
+    from_ : Derived.Foreign.t; [@key "from"]
+    to_ : Derived.Foreign.t; [@key "to"]
+  }
+  [@@deriving to_json]
+
+  type changes = {
+    status : Derived.Foreign.t;
+    ignore_behavior : Derived.Foreign.t; [@key "ignoreBehavior"]
+    assigned_to : Derived.Foreign.t; [@key "assignedTo"]
+    priority : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type current = {
+    status : string;
+    ignore_behavior : Derived.Foreign.t; [@key "ignoreBehavior"]
+    assigned_to : string; [@key "assignedTo"]
+    priority : string;
+  }
+  [@@deriving to_json]
+
+  type feedback = {
+    status : string;
+    text : string;
+    error : unit;
+  }
+  [@@deriving to_json]
+
+  type release_fields = {
+    id : string option; [@option] [@drop_default]
+    version : string;
+    date_created : string; [@key "dateCreated"]
+    date_released : string option; [@key "dateReleased"]
+    first_event : string option; [@key "firstEvent"]
+    last_event : string option; [@key "lastEvent"]
+    new_issues : int; [@key "newIssues"]
+    projects : string list;
+    short_version : string option; [@key "shortVersion"] [@option] [@drop_default]
+    url : string option; [@option] [@drop_default]
+    last_commit : Derived.Foreign.t;
+    [@key "lastCommit"]
+    last_deploy : Derived.Foreign.t option; [@key "lastDeploy"] [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  module Read = struct
+    open Derived.Lenient
+    type fields = { fields : string list option [@option] } [@@deriving of_json]
+  end
+
+  type releases = {
+    releases : release_fields list;
+    has_more : bool; [@key "hasMore"]
+  }
+  [@@deriving to_json]
+
+  type release = {
+    release : release_fields;
+    health : unit;
+    deploys : Derived.Foreign.t;
+    commits : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type release_commit = {
+    id : string;
+    message : string;
+    author : string;
+    repository : unit;
+    date_created : string; [@key "dateCreated"]
+  }
+  [@@deriving to_json]
+
+  type timeseries = {
+    y_axis : string; [@key "yAxis"]
+    interval : string;
+    total : int;
+    total_includes_incomplete_buckets : bool; [@key "totalIncludesIncompleteBuckets"]
+    peak : Derived.Foreign.t;
+    ingestion : unit;
+    bucket_count : int; [@key "bucketCount"]
+    buckets : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type peak = {
+    time : string;
+    value : int;
+  }
+  [@@deriving to_json]
+
+  type bucket = {
+    time : string;
+    value : int;
+    incomplete : bool;
+    outside_retention : bool; [@key "outsideRetention"]
+  }
+  [@@deriving to_json]
+
+  type span_links = {
+    issue_url : Derived.Foreign.t; [@key "issueUrl"]
+  }
+  [@@deriving to_json]
+
+  type error_links = {
+    issue_url : string; [@key "issueUrl"]
+  }
+  [@@deriving to_json]
+
+  type search_range = {
+    stats_period : string; [@key "statsPeriod"]
+    start : unit;
+    end_ : unit; [@key "end"]
+  }
+  [@@deriving to_json]
+
+  type event_user = {
+    id : string;
+    email : string;
+    username : unit;
+    name : string;
+    ip_address : string; [@key "ipAddress"]
+    geo : geo;
+  }
+  [@@deriving to_json]
+
+  type identity = {
+    user : viewer;
+    session_constraints : unit; [@key "sessionConstraints"]
+  }
+  [@@deriving to_json]
+
+  type issue_search = {
+    query : string;
+    explanation : unit;
+    executed_search : issue_query; [@key "executedSearch"]
+    url : string;
+    presentation_hint : string; [@key "presentationHint"]
+    notes : Derived.Foreign.t;
+    issues : Derived.Foreign.t;
+    suggested_actions : Derived.Foreign.t; [@key "suggestedActions"]
+  }
+  [@@deriving to_json]
+
+  type event = {
+    id : string;
+    type_ : string; [@key "type"]
+    occurred_at : string; [@key "occurredAt"]
+    platform : string;
+    message : unit;
+    exceptions : Derived.Foreign.t;
+    threads : unit;
+    thread_count : int; [@key "threadCount"]
+    crashed_thread : unit; [@key "crashedThread"]
+    request : http_request;
+    csp : unit;
+    performance : unit;
+    metric_alert : unit; [@key "metricAlert"]
+    evidence : unit;
+    user : Derived.Foreign.t;
+    tags : Derived.Foreign.t;
+    extra : unit;
+    contexts : unit;
+  }
+  [@@deriving to_json]
+
+  type event_query = {
+    issue_id : string; [@key "issueId"]
+    query : string;
+    time_range : event_range; [@key "timeRange"]
+  }
+  [@@deriving to_json]
+
+  type tag_result = {
+    tag : tag_details;
+  }
+  [@@deriving to_json]
+
+  type posted_note = {
+    organization_slug : string; [@key "organizationSlug"]
+    issue_id : string; [@key "issueId"]
+    issue_url : string; [@key "issueUrl"]
+    note : note;
+  }
+  [@@deriving to_json]
+
+  type span_row = {
+    values : Derived.Foreign.t Derived.Keyed.t;
+    links : span_links;
+  }
+  [@@deriving to_json]
+
+  type error_row = {
+    values : Derived.Foreign.t Derived.Keyed.t;
+    links : error_links;
+  }
+  [@@deriving to_json]
+
+  type search_query = {
+    dataset : string;
+    query : string;
+    fields : Derived.Foreign.t;
+    sort : string option;
+    time_range : search_range; [@key "timeRange"]
+  }
+  [@@deriving to_json]
+
+  type exception_detail = {
+    type_ : string; [@key "type"]
+    value : string;
+    module_ : unit; [@key "module"]
+    mechanism : mechanism;
+    stacktrace : stacktrace;
+  }
+  [@@deriving to_json]
+
+  type issue_events = {
+    query : string;
+    explanation : unit;
+    executed_search : event_query; [@key "executedSearch"]
+    url : string;
+    issue_url : string; [@key "issueUrl"]
+    presentation_hint : string; [@key "presentationHint"]
+    notes : Derived.Foreign.t;
+    events : Derived.Foreign.t;
+    suggested_actions : Derived.Foreign.t; [@key "suggestedActions"]
+  }
+  [@@deriving to_json]
+
+  type updated_issue = {
+    organization_slug : string; [@key "organizationSlug"]
+    issue_id : string; [@key "issueId"]
+    title : string;
+    issue_url : string; [@key "issueUrl"]
+    updated : bool;
+    changes : changes;
+    current : current;
+    effect_ : unit; [@key "effect"]
+    reason_comment : Derived.Foreign.t; [@key "reasonComment"]
+  }
+  [@@deriving to_json]
+
+  type events = {
+    query : string;
+    explanation : unit;
+    executed_search : search_query; [@key "executedSearch"]
+    url : string;
+    presentation_hint : string; [@key "presentationHint"]
+    notes : Derived.Foreign.t;
+    result_type : string; [@key "resultType"]
+    results : Derived.Foreign.t;
+    time_series : Derived.Foreign.t; [@key "timeSeries"]
+    suggested_actions : Derived.Foreign.t; [@key "suggestedActions"]
+  }
+  [@@deriving to_json]
+
+  type issue_details = {
+    issue : issue;
+    related_issues : related; [@key "relatedIssues"]
+    event : event;
+    seer : Derived.Foreign.t;
+    code_location : Derived.Foreign.t; [@key "codeLocation"]
+    suspect_commit : Derived.Foreign.t; [@key "suspectCommit"]
+    replays : unit;
+    external_issues : Derived.Foreign.t; [@key "externalIssues"]
+    ai_conversations : unit; [@key "aiConversations"]
+    suggested_actions : Derived.Foreign.t; [@key "suggestedActions"]
+  }
+  [@@deriving to_json]
+end
+
 (** Sentry's hosted MCP server (mcp.sentry.dev) over a demo world: its tool names, input schemas and structured answers. *)
 
 (** Where an issue stands now. *)
@@ -131,39 +675,44 @@ let tools (world : World.Sentry.t) =
     (id, moment, (name, mail, city, i mod List.length world.reporters), tags)
   in
   let user_json (name, mail, city, n) =
-    `Assoc
-      [
-        ("id", `String (string_of_int (5000 + n)));
-        ("email", `String mail);
-        ("username", `Null);
-        ("name", `String name);
-        ("ipAddress", `String (Printf.sprintf "203.0.113.%d" (10 + n)));
-        ("geo", `Assoc [ ("countryCode", `Null); ("city", `String city); ("region", `Null) ]);
-      ]
+    (Wire.event_user_to_json {
+        id = (string_of_int (5000 + n));
+        email = mail;
+        username = ();
+        name = name;
+        ip_address = (Printf.sprintf "203.0.113.%d" (10 + n));
+        geo = {
+          country_code = ();
+          city = city;
+          region = ();
+        };
+      } :> Yojson.Safe.t)
   in
-  let tags_json tags = `List (List.map (fun (key, value) -> `Assoc [ ("key", `String key); ("value", `String value) ]) tags) in
+  let tags_json tags = `List (List.map (fun (key, value) -> (Wire.tag_to_json {
+      key = key;
+      value = value;
+    } :> Yojson.Safe.t)) tags) in
   let location issue = Option.map (fun (frame : frame) -> Printf.sprintf "%s:%d" frame.file frame.line) (crashing issue) in
   let summary (issue : issue) =
     let now = triage issue in
-    `Assoc
-      [
-        ("shortId", `String issue.id);
-        ("title", `String issue.title);
-        ("url", `String (issue_url issue));
-        ("status", `String (status_name now.standing));
-        ("substatus", substatus issue now.standing);
-        ("issueCategory", `String "error");
-        ("occurrences", `Int issue.events);
-        ("usersImpacted", `Int issue.users);
-        ("assignedTo", nullable text now.assignee);
-        ("assigneeEmail", nullable text (Option.bind now.assignee email));
-        ("reporter", `Null);
-        ("firstSeen", `String issue.first_seen);
-        ("lastSeen", `String issue.last_seen);
-        ("culprit", `String issue.culprit);
-        ("seerActionability", `String (if Option.is_some issue.cause then "high" else "low"));
-        ("projectSlug", `String world.project);
-      ]
+    (Wire.issue_summary_to_json {
+        short_id = issue.id;
+        title = issue.title;
+        url = (issue_url issue);
+        status = (status_name now.standing);
+        substatus = Derived.Foreign.taken (substatus issue now.standing);
+        issue_category = "error";
+        occurrences = issue.events;
+        users_impacted = issue.users;
+        assigned_to = now.assignee;
+        assignee_email = (Option.bind now.assignee email);
+        reporter = ();
+        first_seen = issue.first_seen;
+        last_seen = issue.last_seen;
+        culprit = issue.culprit;
+        seer_actionability = (if Option.is_some issue.cause then "high" else "low");
+        project_slug = world.project;
+      } :> Yojson.Safe.t)
   in
   let words query = List.filter (fun word -> word <> "") (String.split_on_char ' ' query) in
   let has_tag (issue : issue) key value =
@@ -204,43 +753,51 @@ let tools (world : World.Sentry.t) =
     | "untilUserCount" -> counted "untilUserCount" "ignoreUserCount"
     | other -> failure "invalid_ignore_mode" (`String other) ("No ignore mode " ^ other)
   in
-  let release_json (release : release) =
-    let touched = List.filter (fun (issue : issue) -> issue.release = release.version || has_tag issue "release" release.version) world.issues in
-    let earliest pick better = List.fold_left (fun best (issue : issue) -> match best with Some b when better b (pick issue) -> best | _ -> Some (pick issue)) None touched in
-    [
-      ("version", `String release.version);
-      ("dateCreated", `String release.created);
-      ("dateReleased", nullable text release.released);
-      ("firstEvent", nullable text (earliest (fun issue -> issue.first_seen) (fun best seen -> best <= seen)));
-      ("lastEvent", nullable text (earliest (fun issue -> issue.last_seen) (fun best seen -> best >= seen)));
-      ("newIssues", `Int (List.length (List.filter (fun (issue : issue) -> issue.release = release.version) world.issues)));
-      ("projects", `List [ `String world.project ]);
-    ]
-  in
   let commit_json (commit : commit) =
-    `Assoc [ ("id", `String commit.sha); ("message", `String commit.message); ("author", `String commit.author); ("dateCreated", `String commit.date) ]
+    (Wire.suspect_to_json {
+        id = commit.sha;
+        message = commit.message;
+        author = commit.author;
+        date_created = commit.date;
+      } :> Yojson.Safe.t)
   in
   let deploy_json (release : release) i (deploy : deploy) =
-    `Assoc
-      [
-        ("id", `String (Printf.sprintf "%d" (900 + (100 * List.length world.releases) - i)));
-        ("environment", `String deploy.environment);
-        ("dateStarted", `String deploy.started);
-        ("dateFinished", `String deploy.finished);
-        ("name", `String (release.version ^ " to " ^ deploy.environment));
-        ("url", `Null);
-      ]
+    (Wire.release_summary_to_json {
+        id = (Printf.sprintf "%d" (900 + (100 * List.length world.releases) - i));
+        environment = deploy.environment;
+        date_started = deploy.started;
+        date_finished = deploy.finished;
+        name = (release.version ^ " to " ^ deploy.environment);
+        url = ();
+      } :> Yojson.Safe.t)
+  in
+  let release_fields (release : release) : Wire.release_fields =
+    let touched = List.filter (fun (issue : issue) -> issue.release = release.version || has_tag issue "release" release.version) world.issues in
+    let earliest pick better = List.fold_left (fun best (issue : issue) -> match best with Some b when better b (pick issue) -> best | _ -> Some (pick issue)) None touched in
+    {
+      id = None;
+      version = release.version;
+      date_created = release.created;
+      date_released = release.released;
+      first_event = earliest (fun issue -> issue.first_seen) (fun best seen -> best <= seen);
+      last_event = earliest (fun issue -> issue.last_seen) (fun best seen -> best >= seen);
+      new_issues = List.length (List.filter (fun (issue : issue) -> issue.release = release.version) world.issues);
+      projects = [ world.project ];
+      short_version = None;
+      url = None;
+      last_commit = Derived.Foreign.taken (nullable commit_json (List.nth_opt release.commits 0));
+      last_deploy = None;
+    }
   in
   let entry_json (entry : entry) =
-    `Assoc
-      [
-        ("id", `String entry.id);
-        ("type", `String entry.kind);
-        ("author", `String entry.author);
-        ("dateCreated", `String entry.time);
-        ("commentId", if entry.kind = "note" then `String entry.id else `Null);
-        ("text", nullable text entry.text);
-      ]
+    (Wire.activity_entry_to_json {
+        id = entry.id;
+        type_ = entry.kind;
+        author = entry.author;
+        date_created = entry.time;
+        comment_id = Derived.Foreign.taken (if entry.kind = "note" then `String entry.id else `Null);
+        text = Derived.Foreign.taken (nullable text entry.text);
+      } :> Yojson.Safe.t)
   in
   let story_end = List.fold_left (fun latest (issue : issue) -> max latest (seconds issue.last_seen)) 0 world.issues in
   let limit arguments default = max 1 (min 100 (By_fields.number arguments "limit" ~default)) in
@@ -253,11 +810,14 @@ let tools (world : World.Sentry.t) =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ("user", `Assoc [ ("id", `String world.you.id); ("name", `String world.you.name); ("email", `String world.you.email) ]);
-                 ("sessionConstraints", `Null);
-               ]));
+            (Wire.identity_to_json {
+                user = {
+                  id = world.you.id;
+                  name = world.you.name;
+                  email = world.you.email;
+                };
+                session_constraints = ();
+              } :> Yojson.Safe.t));
     };
     {
       name = "find_organizations";
@@ -267,16 +827,18 @@ let tools (world : World.Sentry.t) =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ( "organizations",
-                   `List
+            (Wire.organizations_to_json {
+                organizations = Derived.Foreign.taken (`List
                      (if contains world.organization (Option.value ~default:"" (By_fields.text arguments "query")) then
-                        [ `Assoc [ ("slug", `String world.organization); ("webUrl", `String web); ("regionUrl", `String world.region) ] ]
-                      else []) );
-                 ("hasMore", `Bool false);
-                 ("nextCursor", `Null);
-               ]));
+                        [ (Wire.site_to_json {
+                            slug = world.organization;
+                            web_url = web;
+                            region_url = world.region;
+                          } :> Yojson.Safe.t) ]
+                      else []));
+                has_more = false;
+                next_cursor = ();
+              } :> Yojson.Safe.t));
     };
     {
       name = "find_projects";
@@ -292,15 +854,15 @@ let tools (world : World.Sentry.t) =
         (fun arguments ->
           required_organization arguments (fun () ->
               Ok
-                (`Assoc
-                   [
-                     ( "projects",
-                       `List
-                         (if contains world.project (Option.value ~default:"" (By_fields.text arguments "query")) then [ `Assoc [ ("slug", `String world.project) ] ]
-                          else []) );
-                     ("hasMore", `Bool false);
-                     ("nextCursor", `Null);
-                   ])));
+                (Wire.projects_to_json {
+                    projects = Derived.Foreign.taken (`List
+                         (if contains world.project (Option.value ~default:"" (By_fields.text arguments "query")) then [ (Wire.project_to_json {
+                             slug = world.project;
+                           } :> Yojson.Safe.t) ]
+                          else []));
+                    has_more = false;
+                    next_cursor = ();
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "find_teams";
@@ -317,16 +879,17 @@ let tools (world : World.Sentry.t) =
           required_organization arguments (fun () ->
               let query = Option.value ~default:"" (By_fields.text arguments "query") in
               Ok
-                (`Assoc
-                   [
-                     ( "teams",
-                       `List
+                (Wire.teams_to_json {
+                    teams = Derived.Foreign.taken (`List
                          (List.filter_map
-                            (fun (slug, id) -> if contains slug query then Some (`Assoc [ ("slug", `String slug); ("id", `String id) ]) else None)
-                            world.teams) );
-                     ("hasMore", `Bool false);
-                     ("nextCursor", `Null);
-                   ])));
+                            (fun (slug, id) -> if contains slug query then Some (Wire.team_to_json {
+                                slug = slug;
+                                id = id;
+                              } :> Yojson.Safe.t) else None)
+                            world.teams));
+                    has_more = false;
+                    next_cursor = ();
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "search_issues";
@@ -365,18 +928,21 @@ let tools (world : World.Sentry.t) =
                 | _ -> List.filteri (fun i _ -> i < limit arguments 10) (List.stable_sort order (filtered ~noise:[] query world.issues))
               in
               Ok
-                (`Assoc
-                   [
-                     ("query", `String query);
-                     ("explanation", `Null);
-                     ( "executedSearch",
-                       `Assoc [ ("query", `String query); ("sort", `String sort); ("period", `String period); ("projectSlugOrId", nullable text project) ] );
-                     ("url", `String (web ^ "/issues/?query=" ^ query));
-                     ("presentationHint", `String "");
-                     ("notes", `List []);
-                     ("issues", `List (List.map summary issues));
-                     ("suggestedActions", `List []);
-                   ])));
+                (Wire.issue_search_to_json {
+                    query = query;
+                    explanation = ();
+                    executed_search = {
+                      query = query;
+                      sort = sort;
+                      period = period;
+                      project_slug_or_id = project;
+                    };
+                    url = (web ^ "/issues/?query=" ^ query);
+                    presentation_hint = "";
+                    notes = Derived.Foreign.taken (`List []);
+                    issues = Derived.Foreign.taken (`List (List.map summary issues));
+                    suggested_actions = Derived.Foreign.taken (`List []);
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "get_issue_details";
@@ -409,135 +975,135 @@ let tools (world : World.Sentry.t) =
                   in
                   let meth, url = match String.split_on_char ' ' issue.request with [ meth; url ] -> (meth, url) | _ -> ("GET", issue.request) in
                   let lines = List.map text in
-                  `Assoc
-                    [
-                      ( "issue",
-                        `Assoc
-                          [
-                            ("shortId", `String issue.id);
-                            ("title", `String issue.title);
-                            ("culprit", `String issue.culprit);
-                            ("firstSeen", `String issue.first_seen);
-                            ("lastSeen", `String issue.last_seen);
-                            ("occurrences", `Int issue.events);
-                            ("usersImpacted", `Int issue.users);
-                            ("status", `String (status_name now.standing));
-                            ("substatus", substatus issue now.standing);
-                            ("assignedTo", nullable text now.assignee);
-                            ("issueType", `String "error");
-                            ("issueCategory", `String "error");
-                            ("seerActionability", `String (if Option.is_some issue.cause then "high" else "low"));
-                            ("platform", `String "node");
-                            ("project", `String world.project);
-                            ("url", `String (issue_url issue));
-                            ("location", `Null);
-                            ("queryPattern", `Null);
-                          ] );
-                      ( "relatedIssues",
-                        `Assoc
-                          [
-                            ( "issues",
-                              `List
+                  (Wire.issue_details_to_json {
+                      issue = {
+                        short_id = issue.id;
+                        title = issue.title;
+                        culprit = issue.culprit;
+                        first_seen = issue.first_seen;
+                        last_seen = issue.last_seen;
+                        occurrences = issue.events;
+                        users_impacted = issue.users;
+                        status = (status_name now.standing);
+                        substatus = Derived.Foreign.taken (substatus issue now.standing);
+                        assigned_to = now.assignee;
+                        issue_type = "error";
+                        issue_category = "error";
+                        seer_actionability = (if Option.is_some issue.cause then "high" else "low");
+                        platform = "node";
+                        project = world.project;
+                        url = (issue_url issue);
+                        location = ();
+                        query_pattern = ();
+                      };
+                      related_issues = {
+                        issues = Derived.Foreign.taken (`List
                                 (List.filter_map
                                    (fun (other : issue) ->
                                      if other.id <> issue.id && other.title = issue.title then
                                        Some
-                                         (`Assoc
-                                           [
-                                             ("shortId", `String other.id);
-                                             ("title", `String other.title);
-                                             ("status", `String (status_name (triage other).standing));
-                                             ("project", `String world.project);
-                                             ("relations", `List [ `String "similar_stacktrace" ]);
-                                           ])
+                                         (Wire.related_issue_to_json {
+                                             short_id = other.id;
+                                             title = other.title;
+                                             status = (status_name (triage other).standing);
+                                             project = world.project;
+                                             relations = Derived.Foreign.taken (`List [ `String "similar_stacktrace" ]);
+                                           } :> Yojson.Safe.t)
                                      else None)
-                                   world.issues) );
-                            ("unavailableTypes", `List []);
-                          ] );
-                      ( "event",
-                        `Assoc
-                          [
-                            ("id", `String id);
-                            ("type", `String "error");
-                            ("occurredAt", `String (iso moment));
-                            ("platform", `String "node");
-                            ("message", `Null);
-                            ( "exceptions",
-                              `List
+                                   world.issues));
+                        unavailable_types = Derived.Foreign.taken (`List []);
+                      };
+                      event = {
+                        id = id;
+                        type_ = "error";
+                        occurred_at = (iso moment);
+                        platform = "node";
+                        message = ();
+                        exceptions = Derived.Foreign.taken (`List
                                 [
-                                  `Assoc
-                                    [
-                                      ("type", `String kind);
-                                      ("value", `String value);
-                                      ("module", `Null);
-                                      ("mechanism", `Assoc [ ("type", `String "generic"); ("handled", `Bool false) ]);
-                                      ( "stacktrace",
-                                        `Assoc
-                                          [
-                                            ( "frames",
-                                              `List
+                                  (Wire.exception_detail_to_json {
+                                      type_ = kind;
+                                      value = value;
+                                      module_ = ();
+                                      mechanism = {
+                                        type_ = "generic";
+                                        handled = false;
+                                      };
+                                      stacktrace = {
+                                        frames = Derived.Foreign.taken (`List
                                                 (List.map
                                                    (fun (frame : frame) ->
-                                                     `Assoc
-                                                       [
-                                                         ("filename", `String frame.file);
-                                                         ("function", `String frame.call);
-                                                         ("lineNo", `Int frame.line);
-                                                         ("colNo", `Int frame.column);
-                                                         ("inApp", `Bool (in_app frame));
-                                                         ("contextLine", `String frame.code);
-                                                         ("preContext", `List (lines frame.before));
-                                                         ("postContext", `List (lines frame.after));
-                                                       ])
-                                                   issue.frames) );
-                                            ("framesOmitted", `Null);
-                                          ] );
-                                    ];
-                                ] );
-                            ("threads", `Null);
-                            ("threadCount", `Int 0);
-                            ("crashedThread", `Null);
-                            ("request", `Assoc [ ("method", `String meth); ("url", `String url) ]);
-                            ("csp", `Null);
-                            ("performance", `Null);
-                            ("metricAlert", `Null);
-                            ("evidence", `Null);
-                            ("user", user_json user);
-                            ("tags", tags_json tags);
-                            ("extra", `Null);
-                            ("contexts", `Null);
-                          ] );
-                      ( "seer",
-                        nullable
-                          (fun cause -> `Assoc [ ("status", `String "COMPLETED"); ("rootCause", `String cause); ("solution", `Null); ("failureReason", `Null) ])
-                          issue.cause );
-                      ( "codeLocation",
-                        nullable
+                                                     (Wire.stack_frame_to_json {
+                                                         filename = frame.file;
+                                                         function_ = frame.call;
+                                                         line_no = frame.line;
+                                                         col_no = frame.column;
+                                                         in_app = (in_app frame);
+                                                         context_line = frame.code;
+                                                         pre_context = Derived.Foreign.taken (`List (lines frame.before));
+                                                         post_context = Derived.Foreign.taken (`List (lines frame.after));
+                                                       } :> Yojson.Safe.t))
+                                                   issue.frames));
+                                        frames_omitted = ();
+                                      };
+                                    } :> Yojson.Safe.t);
+                                ]);
+                        threads = ();
+                        thread_count = 0;
+                        crashed_thread = ();
+                        request = {
+                          method_ = meth;
+                          url = url;
+                        };
+                        csp = ();
+                        performance = ();
+                        metric_alert = ();
+                        evidence = ();
+                        user = Derived.Foreign.taken (user_json user);
+                        tags = Derived.Foreign.taken (tags_json tags);
+                        extra = ();
+                        contexts = ();
+                      };
+                      seer = Derived.Foreign.taken (nullable
+                          (fun cause -> (Wire.analysis_to_json {
+                              status = "COMPLETED";
+                              root_cause = cause;
+                              solution = ();
+                              failure_reason = ();
+                            } :> Yojson.Safe.t))
+                          issue.cause);
+                      code_location = Derived.Foreign.taken (nullable
                           (fun (frame : frame) ->
-                            `Assoc [ ("repository", `Null); ("path", `String frame.file); ("line", `Int frame.line); ("url", `String (issue_url issue)) ])
-                          (crashing issue) );
-                      ( "suspectCommit",
-                        nullable
+                            (Wire.code_location_to_json {
+                                repository = ();
+                                path = frame.file;
+                                line = frame.line;
+                                url = (issue_url issue);
+                              } :> Yojson.Safe.t))
+                          (crashing issue));
+                      suspect_commit = Derived.Foreign.taken (nullable
                           (fun (commit : commit) ->
-                            `Assoc
-                              [
-                                ("id", `String commit.sha);
-                                ("message", `String commit.message);
-                                ("author", `String commit.author);
-                                ("suspectCommitType", `String "via commit in release");
-                              ])
-                          issue.suspect );
-                      ("replays", `Null);
-                      ( "externalIssues",
-                        `List
+                            (Wire.suspect_commit_to_json {
+                                id = commit.sha;
+                                message = commit.message;
+                                author = commit.author;
+                                suspect_commit_type = "via commit in release";
+                              } :> Yojson.Safe.t))
+                          issue.suspect);
+                      replays = ();
+                      external_issues = Derived.Foreign.taken (`List
                           (Option.to_list
                              (Option.map
                                 (fun key ->
-                                  `Assoc [ ("serviceType", `String "jira"); ("displayName", `String key); ("webUrl", `String (world.tracker ^ "/browse/" ^ key)) ])
-                                issue.ticket)) );
-                      ("aiConversations", `Null);
-                      ("suggestedActions", `List []);
-                    ])
+                                  (Wire.external_issue_to_json {
+                                      service_type = "jira";
+                                      display_name = key;
+                                      web_url = (world.tracker ^ "/browse/" ^ key);
+                                    } :> Yojson.Safe.t))
+                                issue.ticket)));
+                      ai_conversations = ();
+                      suggested_actions = Derived.Foreign.taken (`List []);
+                    } :> Yojson.Safe.t))
                 chosen));
     };
     {
@@ -574,43 +1140,41 @@ let tools (world : World.Sentry.t) =
               in
               let events = List.filteri (fun i _ -> i < limit arguments 10) (List.filter wanted (List.init (min 500 issue.events) (sample issue))) in
               Ok
-                (`Assoc
-                   [
-                     ("query", `String query);
-                     ("explanation", `Null);
-                     ( "executedSearch",
-                       `Assoc
-                         [
-                           ("issueId", `String issue.id);
-                           ("query", `String query);
-                           ( "timeRange",
-                             `Assoc [ ("statsPeriod", `String (Option.value ~default:"14d" (By_fields.text arguments "period"))); ("start", `Null); ("end", `Null) ] );
-                         ] );
-                     ("url", `String (issue_url issue ^ "events/"));
-                     ("issueUrl", `String (issue_url issue));
-                     ("presentationHint", `String "");
-                     ("notes", `List []);
-                     ( "events",
-                       `List
+                (Wire.issue_events_to_json {
+                    query = query;
+                    explanation = ();
+                    executed_search = {
+                      issue_id = issue.id;
+                      query = query;
+                      time_range = {
+                        stats_period = (Option.value ~default:"14d" (By_fields.text arguments "period"));
+                        start = ();
+                        end_ = ();
+                      };
+                    };
+                    url = (issue_url issue ^ "events/");
+                    issue_url = (issue_url issue);
+                    presentation_hint = "";
+                    notes = Derived.Foreign.taken (`List []);
+                    events = Derived.Foreign.taken (`List
                          (List.map
                             (fun (id, moment, user, tags) ->
-                              `Assoc
-                                [
-                                  ("id", `String id);
-                                  ("url", `String (issue_url issue ^ "events/" ^ id ^ "/"));
-                                  ("eventType", `String "error");
-                                  ("title", `String issue.title);
-                                  ("message", `Null);
-                                  ("culprit", `String issue.culprit);
-                                  ("location", nullable text (location issue));
-                                  ("platform", `String "node");
-                                  ("dateCreated", `String (iso moment));
-                                  ("user", user_json user);
-                                  ("tags", tags_json tags);
-                                ])
-                            events) );
-                     ("suggestedActions", `List []);
-                   ])));
+                              (Wire.event_summary_to_json {
+                                  id = id;
+                                  url = (issue_url issue ^ "events/" ^ id ^ "/");
+                                  event_type = "error";
+                                  title = issue.title;
+                                  message = ();
+                                  culprit = issue.culprit;
+                                  location = Derived.Foreign.taken (nullable text (location issue));
+                                  platform = "node";
+                                  date_created = (iso moment);
+                                  user = Derived.Foreign.taken (user_json user);
+                                  tags = Derived.Foreign.taken (tags_json tags);
+                                } :> Yojson.Safe.t))
+                            events));
+                    suggested_actions = Derived.Foreign.taken (`List []);
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "get_issue_tag_values";
@@ -632,23 +1196,23 @@ let tools (world : World.Sentry.t) =
                     ~none:(Stdlib.Error (Tool.unknown "tag" (`String key)))
                     ~some:(fun values ->
                       Ok
-                        (`Assoc
-                           [
-                             ( "tag",
-                               `Assoc
-                                 [
-                                   ("key", `String key);
-                                   ("name", `String (String.capitalize_ascii key));
-                                   ("totalValues", `Int (List.fold_left (fun sum (_, count) -> sum + count) 0 values));
-                                   ( "topValues",
-                                     `List
+                        (Wire.tag_result_to_json {
+                            tag = {
+                              key = key;
+                              name = (String.capitalize_ascii key);
+                              total_values = (List.fold_left (fun sum (_, count) -> sum + count) 0 values);
+                              top_values = Derived.Foreign.taken (`List
                                        (List.map
                                           (fun (value, count) ->
-                                            `Assoc
-                                              [ ("value", `String value); ("count", `Int count); ("firstSeen", `String issue.first_seen); ("lastSeen", `String issue.last_seen) ])
-                                          values) );
-                                 ] );
-                           ]))
+                                            (Wire.tag_value_to_json {
+                                                value = value;
+                                                count = count;
+                                                first_seen = issue.first_seen;
+                                                last_seen = issue.last_seen;
+                                              } :> Yojson.Safe.t))
+                                          values));
+                            };
+                          } :> Yojson.Safe.t))
                     (List.assoc_opt key (("level", [ (level_name issue.level, issue.events) ]) :: issue.tags)))));
     };
     {
@@ -669,17 +1233,15 @@ let tools (world : World.Sentry.t) =
           found arguments (fun issue ->
               let activity = List.filteri (fun i _ -> i < limit arguments 25) (triage issue).activity in
               Ok
-                (`Assoc
-                   [
-                     ("organizationSlug", `String world.organization);
-                     ("issueId", `String issue.id);
-                     ("issueUrl", `String (issue_url issue));
-                     ("activity", `List (List.map entry_json activity));
-                     ( "comments",
-                       By_fields.flag arguments "includeComments"
+                (Wire.activity_to_json {
+                    organization_slug = world.organization;
+                    issue_id = issue.id;
+                    issue_url = (issue_url issue);
+                    activity = Derived.Foreign.taken (`List (List.map entry_json activity));
+                    comments = Derived.Foreign.taken (By_fields.flag arguments "includeComments"
                          ~set:(`List (List.map entry_json (List.filter (fun entry -> entry.kind = "note") activity)))
-                         ~unset:`Null );
-                   ])));
+                         ~unset:`Null);
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "add_issue_note";
@@ -699,14 +1261,18 @@ let tools (world : World.Sentry.t) =
               Result.map
                 (fun said ->
                   let entry = record issue "note" (Some said) in
-                  `Assoc
-                    [
-                      ("organizationSlug", `String world.organization);
-                      ("issueId", `String issue.id);
-                      ("issueUrl", `String (issue_url issue));
-                      ( "note",
-                        `Assoc [ ("id", `String entry.id); ("type", `String "note"); ("author", `String entry.author); ("dateCreated", `String entry.time); ("text", `String said) ] );
-                    ])
+                  (Wire.posted_note_to_json {
+                      organization_slug = world.organization;
+                      issue_id = issue.id;
+                      issue_url = (issue_url issue);
+                      note = {
+                        id = entry.id;
+                        type_ = "note";
+                        author = entry.author;
+                        date_created = entry.time;
+                        text = said;
+                      };
+                    } :> Yojson.Safe.t))
                 (By_fields.given arguments "text")));
     };
     {
@@ -747,22 +1313,19 @@ let tools (world : World.Sentry.t) =
                 | None, None, None -> Ok None
               in
               let assignee =
-                match arguments with
-                | `Assoc fields -> (
-                    match List.assoc_opt "assignedTo" fields with
-                    | None -> Ok None
-                    | Some `Null -> Ok (Some None)
-                    | Some (`String who) -> (
-                        match String.split_on_char ':' who with
-                        | [ "user"; id ] ->
-                            Option.fold ~none:(Stdlib.Error (Tool.unknown "assignee" (`String who))) ~some:(fun (member : member) -> Ok (Some (Some member.name)))
-                              (List.find_opt (fun (member : member) -> member.id = id) people)
-                        | [ "team"; id ] ->
-                            Option.fold ~none:(Stdlib.Error (Tool.unknown "assignee" (`String who))) ~some:(fun (slug, _) -> Ok (Some (Some slug)))
-                              (List.find_opt (fun (slug, number) -> slug = id || number = id) world.teams)
-                        | _ -> Stdlib.Error (Tool.unknown "assignee" (`String who)))
-                    | Some other -> Stdlib.Error (Tool.unknown "assignee" (`String (Yojson.Safe.to_string other))))
-                | _ -> Ok None
+                match By_fields.field arguments "assignedTo" with
+                | None -> Ok None
+                | Some `Null -> Ok (Some None)
+                | Some (`String who) -> (
+                    match String.split_on_char ':' who with
+                    | [ "user"; id ] ->
+                        Option.fold ~none:(Stdlib.Error (Tool.unknown "assignee" (`String who))) ~some:(fun (member : member) -> Ok (Some (Some member.name)))
+                          (List.find_opt (fun (member : member) -> member.id = id) people)
+                    | [ "team"; id ] ->
+                        Option.fold ~none:(Stdlib.Error (Tool.unknown "assignee" (`String who))) ~some:(fun (slug, _) -> Ok (Some (Some slug)))
+                          (List.find_opt (fun (slug, number) -> slug = id || number = id) world.teams)
+                    | _ -> Stdlib.Error (Tool.unknown "assignee" (`String who)))
+                | Some other -> Stdlib.Error (Tool.unknown "assignee" (`String (Yojson.Safe.to_string other)))
               in
               let priority =
                 match By_fields.text arguments "priority" with
@@ -786,35 +1349,35 @@ let tools (world : World.Sentry.t) =
                           let reason = Option.map (fun said -> (said, record issue "note" (Some said))) (By_fields.text arguments "reason") in
                           let behaviour = function Muted mode -> `String mode | Open | Fixed _ -> `Null in
                           let owner_name = Option.value ~default:"unassigned" in
-                          let change differs from to_ = if differs then `Assoc [ ("from", from); ("to", to_) ] else `Null in
-                          `Assoc
-                            [
-                              ("organizationSlug", `String world.organization);
-                              ("issueId", `String issue.id);
-                              ("title", `String issue.title);
-                              ("issueUrl", `String (issue_url issue));
-                              ("updated", `Bool (Option.is_some status || Option.is_some assignee || Option.is_some priority));
-                              ( "changes",
-                                `Assoc
-                                  [
-                                    ( "status",
-                                      change (status_name standing <> status_name before.standing) (`String (status_name before.standing)) (`String (status_name standing)) );
-                                    ("ignoreBehavior", change (behaviour standing <> behaviour before.standing) (behaviour before.standing) (behaviour standing));
-                                    ("assignedTo", change (owner <> before.assignee) (`String (owner_name before.assignee)) (`String (owner_name owner)));
-                                    ("priority", change (rank <> before.priority) (`String (priority_name before.priority)) (`String (priority_name rank)));
-                                  ] );
-                              ( "current",
-                                `Assoc
-                                  [
-                                    ("status", `String (status_name standing));
-                                    ("ignoreBehavior", behaviour standing);
-                                    ("assignedTo", `String (owner_name owner));
-                                    ("priority", `String (priority_name rank));
-                                  ] );
-                              ("effect", `Null);
-                              ( "reasonComment",
-                                nullable (fun (said, _) -> `Assoc [ ("status", `String "posted"); ("text", `String said); ("error", `Null) ]) reason );
-                            ])
+                          let change differs from to_ = if differs then (Wire.difference_to_json {
+                              from_ = Derived.Foreign.taken (from);
+                              to_ = Derived.Foreign.taken (to_);
+                            } :> Yojson.Safe.t) else `Null in
+                          (Wire.updated_issue_to_json {
+                              organization_slug = world.organization;
+                              issue_id = issue.id;
+                              title = issue.title;
+                              issue_url = (issue_url issue);
+                              updated = (Option.is_some status || Option.is_some assignee || Option.is_some priority);
+                              changes = {
+                                status = Derived.Foreign.taken (change (status_name standing <> status_name before.standing) (`String (status_name before.standing)) (`String (status_name standing)));
+                                ignore_behavior = Derived.Foreign.taken (change (behaviour standing <> behaviour before.standing) (behaviour before.standing) (behaviour standing));
+                                assigned_to = Derived.Foreign.taken (change (owner <> before.assignee) (`String (owner_name before.assignee)) (`String (owner_name owner)));
+                                priority = Derived.Foreign.taken (change (rank <> before.priority) (`String (priority_name before.priority)) (`String (priority_name rank)));
+                              };
+                              current = {
+                                status = (status_name standing);
+                                ignore_behavior = Derived.Foreign.taken (behaviour standing);
+                                assigned_to = (owner_name owner);
+                                priority = (priority_name rank);
+                              };
+                              effect_ = ();
+                              reason_comment = Derived.Foreign.taken (nullable (fun (said, _) -> (Wire.feedback_to_json {
+                                    status = "posted";
+                                    text = said;
+                                    error = ();
+                                  } :> Yojson.Safe.t)) reason);
+                            } :> Yojson.Safe.t))
                         priority))));
     };
     {
@@ -833,24 +1396,17 @@ let tools (world : World.Sentry.t) =
           required_organization arguments (fun () ->
               let query = Option.value ~default:"" (By_fields.text arguments "query") in
               Ok
-                (`Assoc
-                   [
-                     ( "releases",
-                       `List
-                         (List.filter_map
-                            (fun (release : release) ->
-                              if contains release.version query then
-                                Some
-                                  (`Assoc
-                                    (release_json release
-                                    @ [
-                                        ("lastCommit", nullable commit_json (List.nth_opt release.commits 0));
-                                        ("lastDeploy", nullable (deploy_json release 0) (List.nth_opt release.deploys 0));
-                                      ]))
-                              else None)
-                            world.releases) );
-                     ("hasMore", `Bool false);
-                   ])));
+                (Wire.releases_to_json {
+                    releases =
+                      List.filter_map
+                        (fun (release : release) ->
+                          if contains release.version query then
+                            let last_deploy = Derived.Foreign.taken (nullable (deploy_json release 0) (List.nth_opt release.deploys 0)) in
+                            Some { (release_fields release) with last_deploy = Some last_deploy }
+                          else None)
+                        world.releases;
+                    has_more = false;
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "get_release_details";
@@ -877,33 +1433,25 @@ let tools (world : World.Sentry.t) =
                       let short = match String.index_opt version '@' with Some at -> String.sub version (at + 1) (String.length version - at - 1) | None -> version in
                       let wanted key listed = By_fields.flag arguments key ~set:(`List listed) ~unset:`Null in
                       Ok
-                        (`Assoc
-                           [
-                             ( "release",
-                               `Assoc
-                                 ([ ("id", `String (Digest.to_hex (Digest.string version))) ]
-                                 @ release_json release
-                                 @ [
-                                     ("shortVersion", `String short);
-                                     ("url", `String (web ^ "/releases/" ^ version ^ "/"));
-                                     ("lastCommit", nullable commit_json (List.nth_opt release.commits 0));
-                                   ]) );
-                             ("health", `Null);
-                             ("deploys", wanted "includeDeploys" (List.mapi (deploy_json release) release.deploys));
-                             ( "commits",
-                               wanted "includeCommits"
+                        (Wire.release_to_json {
+                            release = {
+                              (release_fields release) with id = Some (Digest.to_hex (Digest.string version));
+                              short_version = Some short; url = Some (web ^ "/releases/" ^ version ^ "/");
+                            };
+                            health = ();
+                            deploys = Derived.Foreign.taken (wanted "includeDeploys" (List.mapi (deploy_json release) release.deploys));
+                            commits = Derived.Foreign.taken (wanted "includeCommits"
                                  (List.map
                                     (fun (commit : commit) ->
-                                      `Assoc
-                                        [
-                                          ("id", `String commit.sha);
-                                          ("message", `String commit.message);
-                                          ("author", `String commit.author);
-                                          ("repository", `Null);
-                                          ("dateCreated", `String commit.date);
-                                        ])
-                                    release.commits) );
-                           ]))
+                                      (Wire.release_commit_to_json {
+                                          id = commit.sha;
+                                          message = commit.message;
+                                          author = commit.author;
+                                          repository = ();
+                                          date_created = commit.date;
+                                        } :> Yojson.Safe.t))
+                                    release.commits));
+                          } :> Yojson.Safe.t))
                     (List.find_opt (fun (release : release) -> release.version = version) world.releases))));
     };
     {
@@ -929,9 +1477,9 @@ let tools (world : World.Sentry.t) =
               let query = Option.value ~default:"" (By_fields.text arguments "query") in
               let period = Option.value ~default:"24h" (By_fields.text arguments "period") in
               let asked =
-                match Yojson.Safe.Util.member "fields" arguments with
-                | `List fields -> List.filter_map Yojson.Safe.Util.to_string_option fields
-                | _ -> []
+                match Derived.read Wire.Read.fields_of_json arguments with
+                | Ok { fields } -> Option.value ~default:[] fields
+                | Error _ -> []
               in
               let noise = [ "errors"; "error"; "events"; "per"; "hour"; "day"; "over"; "time"; "count"; "trend" ] in
               let issues = filtered ~noise query world.issues in
@@ -971,21 +1519,27 @@ let tools (world : World.Sentry.t) =
                   let peak = List.fold_left (fun best (time, value) -> match best with Some (_, top) when top >= value -> best | _ -> Some (time, value)) None buckets in
                   ( "timeSeries",
                     [],
-                    `Assoc
-                      [
-                        ("yAxis", `String "count()");
-                        ("interval", `String (match step with 86400 -> "1d" | 60 -> "1m" | _ -> "1h"));
-                        ("total", `Int total);
-                        ("totalIncludesIncompleteBuckets", `Bool false);
-                        ("peak", nullable (fun (time, value) -> `Assoc [ ("time", `String time); ("value", `Int value) ]) peak);
-                        ("ingestion", `Null);
-                        ("bucketCount", `Int count);
-                        ( "buckets",
-                          `List
+                    (Wire.timeseries_to_json {
+                        y_axis = "count()";
+                        interval = (match step with 86400 -> "1d" | 60 -> "1m" | _ -> "1h");
+                        total = total;
+                        total_includes_incomplete_buckets = false;
+                        peak = Derived.Foreign.taken (nullable (fun (time, value) -> (Wire.peak_to_json {
+                            time = time;
+                            value = value;
+                          } :> Yojson.Safe.t)) peak);
+                        ingestion = ();
+                        bucket_count = count;
+                        buckets = Derived.Foreign.taken (`List
                             (List.map
-                               (fun (time, value) -> `Assoc [ ("time", `String time); ("value", `Int value); ("incomplete", `Bool false); ("outsideRetention", `Bool false) ])
-                               buckets) );
-                      ] )
+                               (fun (time, value) -> (Wire.bucket_to_json {
+                                   time = time;
+                                   value = value;
+                                   incomplete = false;
+                                   outside_retention = false;
+                                 } :> Yojson.Safe.t))
+                               buckets));
+                      } :> Yojson.Safe.t) )
                 else if List.exists aggregate asked && groups <> [] then
                   let rows =
                     List.fold_left
@@ -1004,20 +1558,17 @@ let tools (world : World.Sentry.t) =
                   ( "aggregates",
                     List.filteri (fun i _ -> i < limit arguments 10) sorted
                     |> List.map (fun (key, (events, users, link)) ->
-                           `Assoc
-                             [
-                               ( "values",
-                                 `Assoc
-                                   (List.combine groups key
-                                   @ List.filter_map
-                                       (fun field ->
-                                         match field with
-                                         | "count()" -> Some (field, `Int events)
-                                         | "count_unique(user)" -> Some (field, `Int users)
-                                         | _ -> None)
-                                       asked) );
-                               ("links", `Assoc [ ("issueUrl", nullable text link) ]);
-                             ]),
+                           (Wire.span_row_to_json {
+                               values =
+                                 (let columns = List.combine groups key
+                                   @ List.filter_map (function "count()" as field -> Some (field, `Int events)
+                                       | "count_unique(user)" as field -> Some (field, `Int users) | _ -> None) asked
+                                 in
+                                 Derived.Keyed.Keyed (List.map (fun (key, value) -> (key, Derived.Foreign.taken value)) columns));
+                               links = {
+                                 issue_url = Derived.Foreign.taken (nullable text link);
+                               };
+                             } :> Yojson.Safe.t)),
                     `Null )
                 else
                   let columns = if asked = [] then [ "issue"; "title"; "project"; "timestamp"; "level"; "message"; "culprit"; "user.email" ] else asked in
@@ -1027,44 +1578,47 @@ let tools (world : World.Sentry.t) =
                   ( "samples",
                     List.filteri (fun i _ -> i < limit arguments 10) latest
                     |> List.map (fun ((issue : issue), (_, moment, (_, mail, _, _), _)) ->
-                           `Assoc
-                             [
-                               ( "values",
-                                 `Assoc
-                                   (List.map
-                                      (fun field ->
-                                        ( field,
-                                          match field with
-                                          | "timestamp" -> `String (iso moment)
-                                          | "message" -> `String issue.title
-                                          | "user.email" -> `String mail
-                                          | other -> value_of issue other ))
-                                      columns) );
-                               ("links", `Assoc [ ("issueUrl", `String (issue_url issue)) ]);
-                             ]),
+                           (Wire.error_row_to_json {
+                               values =
+                                 Derived.Keyed.Keyed (List.map
+                                   (fun field ->
+                                     let value =
+                                       match field with
+                                       | "timestamp" -> `String (iso moment)
+                                       | "message" -> `String issue.title
+                                       | "user.email" -> `String mail
+                                       | other -> value_of issue other
+                                     in
+                                     (field, Derived.Foreign.taken value))
+                                   columns);
+                               links = {
+                                 issue_url = (issue_url issue);
+                               };
+                             } :> Yojson.Safe.t)),
                     `Null )
               in
               Ok
-                (`Assoc
-                   [
-                     ("query", `String query);
-                     ("explanation", `Null);
-                     ( "executedSearch",
-                       `Assoc
-                         [
-                           ("dataset", `String "errors");
-                           ("query", `String query);
-                           ("fields", `List (List.map text asked));
-                           ("sort", nullable text (By_fields.text arguments "sort"));
-                           ("timeRange", `Assoc [ ("statsPeriod", `String period); ("start", `Null); ("end", `Null) ]);
-                         ] );
-                     ("url", `String (web ^ "/explore/discover/homepage/?dataset=errors&query=" ^ query));
-                     ("presentationHint", `String "");
-                     ("notes", `List []);
-                     ("resultType", `String result_type);
-                     ("results", `List results);
-                     ("timeSeries", series);
-                     ("suggestedActions", `List []);
-                   ])));
+                (Wire.events_to_json {
+                    query = query;
+                    explanation = ();
+                    executed_search = {
+                      dataset = "errors";
+                      query = query;
+                      fields = Derived.Foreign.taken (`List (List.map text asked));
+                      sort = (By_fields.text arguments "sort");
+                      time_range = {
+                        stats_period = period;
+                        start = ();
+                        end_ = ();
+                      };
+                    };
+                    url = (web ^ "/explore/discover/homepage/?dataset=errors&query=" ^ query);
+                    presentation_hint = "";
+                    notes = Derived.Foreign.taken (`List []);
+                    result_type = result_type;
+                    results = Derived.Foreign.taken (`List results);
+                    time_series = Derived.Foreign.taken (series);
+                    suggested_actions = Derived.Foreign.taken (`List []);
+                  } :> Yojson.Safe.t)));
     };
   ]

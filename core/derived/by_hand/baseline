@@ -72,7 +72,7 @@ integrations/demo_jira.ml 21 18
 integrations/demo_notion.ml 28 31
 integrations/demo_ops.ml 141 10
 integrations/demo_pagerduty.ml 26 11
-integrations/demo_sentry.ml 63 5
+integrations/demo_sentry.ml 0 1
 integrations/demo_stripe.ml 27 9
 integrations/demo_work.ml 39 4
 integrations/slack_web.ml 16 2
