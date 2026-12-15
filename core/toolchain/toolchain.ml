@@ -1,23 +1,37 @@
 module Config = struct
   type t = Opam_switch of string | Command of { program : string; arguments : string list }
 
+  open Jsonkit.Primitives
+
+  type switch = { opam_switch : string } [@@deriving to_json]
+  type command = { command : string list } [@@deriving to_json]
+
   let of_string text =
-    let rec strings = function [] -> Some [] | `String text :: rest -> Option.map (List.cons text) (strings rest) | _ :: _ -> None in
     match Yojson.Safe.from_string text with
     | exception Yojson.Json_error report -> Error ("not JSON: " ^ report)
-    | `Assoc [ ("opam_switch", `String switch) ] when String.trim switch <> "" -> Ok (Opam_switch switch)
-    | `Assoc [ ("opam_switch", _) ] -> Error "opam_switch is not the name or folder of a switch"
-    | `Assoc [ ("command", `List (`String program :: rest)) ] when String.trim program <> "" ->
-        Option.to_result ~none:"command holds something other than strings"
-          (Option.map (fun arguments -> Command { program; arguments }) (strings rest))
-    | `Assoc [ ("command", _) ] -> Error "command is not a list of strings that starts with a program"
-    | `Assoc [] -> Error "it names neither opam_switch nor command"
-    | `Assoc fields -> Error ("it holds " ^ String.concat ", " (List.map fst fields) ^ "; name one of opam_switch or command")
-    | _ -> Error "not a JSON object"
+    | json -> (
+        match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json with
+        | Ok (Derived.Keyed.Keyed [ ("opam_switch", value) ]) -> (
+            match Derived.Foreign.read string_of_json value with
+            | Ok switch when String.trim switch <> "" -> Ok (Opam_switch switch)
+            | Ok _ | Error _ -> Error "opam_switch is not the name or folder of a switch")
+        | Ok (Derived.Keyed.Keyed [ ("command", value) ]) -> (
+            match Derived.Foreign.given value with
+            | `List (`String program :: rest) when String.trim program <> "" ->
+                Result.map (fun arguments -> Command { program; arguments })
+                  (Result.map_error (fun _ -> "command holds something other than strings") (Derived.read (list_of_json string_of_json) (`List rest)))
+            | _ -> Error "command is not a list of strings that starts with a program")
+        | Ok (Derived.Keyed.Keyed []) -> Error "it names neither opam_switch nor command"
+        | Ok (Derived.Keyed.Keyed fields) ->
+            Error ("it holds " ^ String.concat ", " (List.map fst fields) ^ "; name one of opam_switch or command")
+        | Error _ -> Error "not a JSON object")
 
-  let to_string = function
-    | Opam_switch switch -> Yojson.Safe.to_string (`Assoc [ ("opam_switch", `String switch) ])
-    | Command { program; arguments } -> Yojson.Safe.to_string (`Assoc [ ("command", `List (List.map (fun text -> `String text) (program :: arguments))) ])
+  let to_string given =
+    Yojson.Basic.to_string
+      (match given with
+      | Opam_switch opam_switch -> switch_to_json { opam_switch }
+      | Command { program; arguments } -> command_to_json { command = program :: arguments })
+
 end
 
 type source = Configured of string | Prefixed of { program : string; arguments : string list } | Local of string | Inherited
@@ -274,10 +288,21 @@ let source_to_json source =
     | Local folder -> { kind = Local; switch = Some folder; command = None }
     | Inherited -> { kind = Inherited; switch = None; command = None })
 
-let json_of_error = function
-  | Unreadable_config { path; report } -> `Assoc [ ("code", `String "toolchain_unreadable"); ("path", `String path); ("report", `String report) ]
-  | Malformed_config { path; reason } -> `Assoc [ ("code", `String "toolchain_malformed"); ("path", `String path); ("reason", `String reason) ]
-  | Opam_missing -> `Assoc [ ("code", `String "opam_missing") ]
-  | Opam_refused { switch; status; output } ->
-      `Assoc [ ("code", `String "opam_refused"); ("switch", `String switch); ("status", `Int status); ("output", `String output) ]
-  | Environment_malformed part -> `Assoc [ ("code", `String "environment_malformed"); ("part", `String part) ]
+module Fault = struct
+  open Jsonkit.Primitives
+
+  type unreadable = { code : string; path : string; report : string } [@@deriving to_json]
+  type malformed = { code : string; path : string; reason : string } [@@deriving to_json]
+  type missing = { code : string } [@@deriving to_json]
+  type refused = { code : string; switch : string; status : int; output : string } [@@deriving to_json]
+  type environment = { code : string; part : string } [@@deriving to_json]
+end
+
+let json_of_error error =
+  ((match error with
+    | Unreadable_config { path; report } -> Fault.unreadable_to_json { code = "toolchain_unreadable"; path; report }
+    | Malformed_config { path; reason } -> Fault.malformed_to_json { code = "toolchain_malformed"; path; reason }
+    | Opam_missing -> Fault.missing_to_json { code = "opam_missing" }
+    | Opam_refused { switch; status; output } -> Fault.refused_to_json { code = "opam_refused"; switch; status; output }
+    | Environment_malformed part -> Fault.environment_to_json { code = "environment_malformed"; part })
+    :> Yojson.Safe.t)

@@ -38,6 +38,76 @@ type answer = {
 }
 [@@deriving to_json, jsonschema]
 
+module Wire = struct
+  module Field = struct
+    type t = Missing | Given of Derived.Foreign.t
+
+    let of_json json = Given (Derived.Foreign.of_json json)
+  end
+
+  type manifest = { commands : Field.t [@default Field.Missing] } [@@deriving of_json]
+
+  module Loose_text = struct
+    type t = Text of string option
+
+    let of_json = function
+      | `String words when String.trim words <> "" -> Text (Some words)
+      | _ -> Text None
+  end
+
+  type declaration = {
+    program : Loose_text.t option; [@option]
+    title : Loose_text.t option; [@option]
+    about : Loose_text.t option; [@option]
+    parameters : Field.t; [@default Field.Missing]
+    arguments : Field.t; [@default Field.Missing]
+    reach : Field.t; [@default Field.Missing]
+    seconds : Field.t; [@default Field.Missing]
+  }
+  [@@deriving of_json]
+
+  type property = {
+    kind : string; [@key "type"]
+    enum : string list option; [@option] [@drop_default]
+    description : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type command_schema = {
+    kind : string; [@key "type"]
+    properties : property Derived.Keyed.t;
+    required : string list;
+  }
+  [@@deriving to_json]
+
+  type slot = { slot : string } [@@deriving to_json]
+
+  module Argument = struct
+    type t = Written of string | Substitution of slot
+
+    let to_json = function
+      | Written text -> string_to_json text
+      | Substitution slot -> slot_to_json slot
+  end
+
+  module Parameter = struct
+    type t = Allowed of string list | In_argv | On_stdin
+
+    let to_json = function
+      | Allowed words -> list_to_json string_to_json words
+      | In_argv -> string_to_json "word"
+      | On_stdin -> string_to_json "input"
+  end
+
+  type consent_shape = {
+    program : string;
+    arguments : Argument.t list;
+    parameters : (string * Parameter.t) list;
+    reach : string;
+  }
+  [@@deriving to_json]
+end
+
 let file ~project = List.fold_left Filename.concat project [ ".teaide"; "commands.json" ]
 
 let declared ~project =
@@ -48,8 +118,14 @@ let declared ~project =
     | false -> Error first
   in
   let parsed (name, json) =
-    let field key = match json with `Assoc fields -> List.assoc_opt key fields | _ -> None in
-    let text key = Option.bind (field key) (function `String text when String.trim text <> "" -> Some text | _ -> None) in
+    let given : Wire.declaration =
+      Option.value
+        ~default:{ Wire.program = None; title = None; about = None; parameters = Wire.Field.Missing; arguments = Wire.Field.Missing; reach = Wire.Field.Missing; seconds = Wire.Field.Missing }
+        (Result.to_option (Derived.Foreign.read Wire.declaration_of_json json))
+    in
+    let text value = Option.bind value (fun (Wire.Loose_text.Text words) -> words) in
+    let supplied = function Wire.Field.Missing -> None | Wire.Field.Given value -> Some value in
+    let kept value = Option.map Derived.Foreign.given (supplied value) in
     let ( let* ) = Result.bind in
     let* _ =
       all
@@ -57,28 +133,34 @@ let declared ~project =
            (lower (Printf.sprintf "the command %S is not lowercase words joined by dots" name) (function 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false))
            (String.split_on_char '.' name))
     in
-    let* program = Option.to_result ~none:(name ^ " names no program") (text "program") in
+    let* program = Option.to_result ~none:(name ^ " names no program") (text given.program) in
     let* parameters =
-      match field "parameters" with
+      match Option.map (Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json)) (supplied given.parameters) with
       | None -> Ok []
-      | Some (`Assoc parameters) ->
+      | Some (Ok (Derived.Keyed.Keyed parameters)) ->
           all
             (List.map
                (fun (key, kind) ->
                  let* key = lower (Printf.sprintf "%s: the parameter %S is not a lowercase name" name key) (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false) key in
-                 match kind with
-                 | `Assoc [ ("choice", `List (_ :: _ as words)) ] ->
-                     Result.map
-                       (fun words -> (key, Choice words))
-                       (all (List.map (function `String word when String.trim word <> "" -> Ok word | _ -> Error (Printf.sprintf "%s: the choices of %s are not words" name key)) words))
-                 | `Assoc [ ("word", `String about) ] -> Ok (key, Word about)
-                 | `Assoc [ ("input", `String noun) ] when String.trim noun <> "" -> Ok (key, Input noun)
-                 | _ -> Error (Printf.sprintf "%s: %s is not {\"choice\": [...]}, {\"word\": \"...\"} or {\"input\": \"...\"}" name key))
+                 let invalid =
+                   Printf.sprintf "%s: %s is not {\"choice\": [...]}, {\"word\": \"...\"} or {\"input\": \"...\"}" name key
+                 in
+                 match Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) kind with
+                 | Ok (Derived.Keyed.Keyed [ (label, value) ]) -> (
+                     match (label, Derived.Foreign.given value) with
+                     | "choice", `List (_ :: _ as words) ->
+                         Result.map
+                           (fun words -> (key, Choice words))
+                           (all (List.map (function `String word when String.trim word <> "" -> Ok word | _ -> Error (Printf.sprintf "%s: the choices of %s are not words" name key)) words))
+                     | "word", `String about -> Ok (key, Word about)
+                     | "input", `String noun when String.trim noun <> "" -> Ok (key, Input noun)
+                     | _ -> Error invalid)
+                 | Ok _ | Error _ -> Error invalid)
                parameters)
       | Some _ -> Error (name ^ ": parameters is not an object")
     in
     let* pieces =
-      match field "arguments" with
+      match kept given.arguments with
       | None -> Ok []
       | Some (`List arguments) ->
           all
@@ -105,17 +187,17 @@ let declared ~project =
       | None, ([] | [ _ ]) -> Ok ()
     in
     let* reach =
-      match field "reach" with
+      match kept given.reach with
       | None | Some (`String "changes") -> Ok Protocol.Call_changes
       | Some (`String "reads") -> Ok Protocol.Call_reads
       | Some _ -> Error (name ^ ": reach is \"reads\" or \"changes\"")
     in
-    let* seconds = match field "seconds" with None -> Ok 60 | Some (`Int seconds) when seconds >= 1 && seconds <= 600 -> Ok seconds | Some _ -> Error (name ^ ": seconds is 1 to 600") in
+    let* seconds = match kept given.seconds with None -> Ok 60 | Some (`Int seconds) when seconds >= 1 && seconds <= 600 -> Ok seconds | Some _ -> Error (name ^ ": seconds is 1 to 600") in
     Ok
       {
         name;
-        title = Option.value (text "title") ~default:(String.concat " " (List.concat_map (String.split_on_char '_') (String.split_on_char '.' name)));
-        about = Option.value (text "about") ~default:("Runs " ^ program ^ ".");
+        title = Option.value (text given.title) ~default:(String.concat " " (List.concat_map (String.split_on_char '_') (String.split_on_char '.' name)));
+        about = Option.value (text given.about) ~default:("Runs " ^ program ^ ".");
         program;
         pieces;
         parameters;
@@ -128,17 +210,19 @@ let declared ~project =
   | text -> (
       match Yojson.Safe.from_string text with
       | exception Yojson.Json_error report -> Error (".teaide/commands.json is not JSON: " ^ report)
-      | `Assoc fields -> (
-          match List.assoc_opt "commands" fields with
-          | Some (`Assoc commands) ->
-              Result.bind (all (List.map parsed commands)) (fun commands ->
-                  let tools = List.map (fun command -> String.map (function '.' -> '_' | c -> c) command.name) commands in
-                  match List.length (List.sort_uniq compare tools) = List.length tools with
-                  | true -> Ok commands
-                  | false -> Error ".teaide/commands.json names two commands the same once dots are underscores")
-          | None -> Ok []
-          | Some _ -> Error ".teaide/commands.json: commands is not an object")
-      | _ -> Error ".teaide/commands.json is not an object")
+      | json -> (
+          match Derived.read Wire.manifest_of_json json with
+          | Error _ -> Error ".teaide/commands.json is not an object"
+          | Ok { commands = Wire.Field.Missing } -> Ok []
+          | Ok { commands = Wire.Field.Given commands } -> (
+              match Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) commands with
+              | Error _ -> Error ".teaide/commands.json: commands is not an object"
+              | Ok (Derived.Keyed.Keyed commands) ->
+                  Result.bind (all (List.map parsed commands)) (fun commands ->
+                      let tools = List.map (fun command -> String.map (function '.' -> '_' | c -> c) command.name) commands in
+                      match List.length (List.sort_uniq compare tools) = List.length tools with
+                      | true -> Ok commands
+                      | false -> Error ".teaide/commands.json names two commands the same once dots are underscores"))))
 
 let name t = t.name
 let seconds (t : t) = t.seconds
@@ -146,10 +230,11 @@ let reach t = t.reach
 let command call = call.command
 
 let tool t : Integration.Client.tool =
-  let described = function
-    | Choice words -> `Assoc [ ("type", `String "string"); ("enum", `List (List.map (fun word -> `String word) words)) ]
-    | Word about -> `Assoc [ ("type", `String "string"); ("description", `String about) ]
-    | Input noun -> `Assoc [ ("type", `String "string"); ("description", `String ("Given to the program on stdin: " ^ noun)) ]
+  let described kind : Wire.property =
+    match kind with
+    | Choice words -> { kind = "string"; enum = Some words; description = None }
+    | Word about -> { kind = "string"; enum = None; description = Some about }
+    | Input noun -> { kind = "string"; enum = None; description = Some ("Given to the program on stdin: " ^ noun) }
   in
   {
     name = String.map (function '.' -> '_' | c -> c) t.name;
@@ -159,25 +244,22 @@ let tool t : Integration.Client.tool =
       ^ " Answers stdout, stderr, exitCode, durationMs and timedOut.";
     access = Changes;
     schema =
-      `Assoc
-        [
-          ("type", `String "object");
-          ("properties", `Assoc (List.map (fun (key, kind) -> (key, described kind)) t.parameters));
-          ("required", `List (List.map (fun (key, _) -> `String key) t.parameters));
-        ];
+      (Wire.command_schema_to_json
+         { kind = "object"; properties = Derived.Keyed.Keyed (List.map (fun (key, kind) -> (key, described kind)) t.parameters); required = List.map fst t.parameters }
+        :> Yojson.Safe.t);
     answer = Some (Integration.Schema.of_json (Derived.declared answer_jsonschema));
   }
 
 let called t arguments =
-  match arguments with
-  | `Assoc fields -> (
+  match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) arguments with
+  | Ok (Derived.Keyed.Keyed fields) -> (
       match List.find_opt (fun (key, _) -> not (List.mem_assoc key t.parameters)) fields with
       | Some (key, _) -> Error (Printf.sprintf "%s takes no %s" t.name key)
       | None ->
           List.fold_left
             (fun call (key, kind) ->
               Result.bind call (fun call ->
-                  match (kind, List.assoc_opt key fields) with
+                  match (kind, Option.map Derived.Foreign.given (List.assoc_opt key fields)) with
                   | Choice words, Some (`String word) when List.mem word words -> Ok { call with values = call.values @ [ (key, word) ] }
                   | Choice words, _ -> Error (Printf.sprintf "%s: %s is one of %s" t.name key (String.concat ", " words))
                   | Word _, Some (`String word) when word <> "" && word.[0] <> '-' && not (String.contains word '\000') -> Ok { call with values = call.values @ [ (key, word) ] }
@@ -198,27 +280,19 @@ let consent call =
       input = List.find_map (function _, Input noun -> Some noun | _, (Choice _ | Word _) -> None) t.parameters;
       reach = t.reach;
       shape =
-        "sha256:"
-        ^ Digestif.SHA256.(
-            to_hex
-              (digest_string
-                 (Yojson.Safe.to_string
-                    (`Assoc
-                       [
-                         ("program", `String t.program);
-                         ("arguments", `List (List.map (function Literal text -> `String text | Slot key -> `Assoc [ ("slot", `String key) ]) t.pieces));
-                         ( "parameters",
-                           `List
-                             (List.map
-                                (fun (key, kind) ->
-                                  `List
-                                    [
-                                      `String key;
-                                      (match kind with Choice words -> `List (List.map (fun word -> `String word) words) | Word _ -> `String "word" | Input _ -> `String "input");
-                                    ])
-                                t.parameters) );
-                         ("reach", `String (match t.reach with Call_reads -> "reads" | Call_changes -> "changes"));
-                       ]))));
+        (let shape : Wire.consent_shape =
+           {
+             program = t.program;
+             arguments = List.map (function Literal text -> Wire.Argument.Written text | Slot key -> Wire.Argument.Substitution { slot = key }) t.pieces;
+             parameters =
+               List.map
+                 (fun (key, kind) ->
+                   (key, match kind with Choice words -> Wire.Parameter.Allowed words | Word _ -> Wire.Parameter.In_argv | Input _ -> Wire.Parameter.On_stdin))
+                 t.parameters;
+             reach = (match t.reach with Call_reads -> "reads" | Call_changes -> "changes");
+           }
+         in
+         "sha256:" ^ Digestif.SHA256.(to_hex (digest_string (Yojson.Basic.to_string (Wire.consent_shape_to_json shape)))));
       arguments = call.arguments;
     }
 
