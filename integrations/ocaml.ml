@@ -39,7 +39,7 @@ let failure = function
   | (`Tool _ | `Files _) as wrong -> Files.failure wrong
   | `Toolchain error ->
       let described = Toolchain.json_of_error error in
-      { Tool.code = Yojson.Safe.Util.(to_string (member "code" described)); id = described; text = "The project's toolchain: " ^ Yojson.Safe.to_string described }
+      { Tool.code = Yojson.Safe.Util.(to_string (member "code" described)); id = Yojson.Safe.to_basic described; text = "The project's toolchain: " ^ Yojson.Safe.to_string described }
   | `Ocaml (Unstartable { program; report }) ->
       { Tool.code = "unstartable"; id = `Assoc [ ("program", `String program); ("report", `String report) ]; text = Printf.sprintf "Cannot start %s: %s" program report }
   | `Ocaml (Refused { program; status; output }) ->
@@ -234,7 +234,7 @@ let ocaml () =
   let tools =
     [
       {
-        Tool.name = "ocaml_toolchain";
+        By_fields.name = "ocaml_toolchain";
         about =
           "The project's OCaml toolchain: where it comes from (the opam switch or command prefix .teaide/toolchain.json names, a \
            local _opam, or the environment TeaIDE started in), its folder, whether its switch holds every library the project's \
@@ -293,10 +293,10 @@ let ocaml () =
           "Build with dune now (default target @check, which type-checks everything) and answer how it ended, how long it took and \
            every error, warning and alert with its place.";
         access = Tool.Reads;
-        fields = [ Tool.optional "targets" `String "Targets separated by spaces, e.g. @check or example/3-router/router.exe" ];
+        fields = [ By_fields.optional "targets" `String "Targets separated by spaces, e.g. @check or example/3-router/router.exe" ];
         run =
           (fun arguments ->
-            let targets = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"@check" (Tool.text arguments "targets"))) in
+            let targets = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"@check" (By_fields.text arguments "targets"))) in
             Result.map_error failure
               (Result.bind (project ()) (fun folder ->
                    Result.map
@@ -333,12 +333,12 @@ let ocaml () =
         name = "ocaml_promote";
         about = "Accept the outputs the last dune test printed (expect tests, cram) into the sources: dune promote, for one file or all.";
         access = Tool.Changes;
-        fields = [ Tool.optional "path" `String "A file to promote; all files by default" ];
+        fields = [ By_fields.optional "path" `String "A file to promote; all files by default" ];
         run =
           (fun arguments ->
             Result.map_error failure
               (Result.bind
-                 (Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) (Tool.text arguments "path"))
+                 (Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) (By_fields.text arguments "path"))
                  (fun paths ->
                    Result.bind (project ()) (fun folder ->
                        let within path =
@@ -418,7 +418,7 @@ let ocaml () =
     ]
   in
   List.map
-    (fun (tool : Tool.t) ->
+    (fun (tool : By_fields.t) ->
       {
         tool with
         run =
@@ -428,4 +428,4 @@ let ocaml () =
       })
     tools
 
-let servers : (string * (unit -> Tool.t list)) list = [ ("ocaml", ocaml) ]
+let servers : (string * (unit -> By_fields.t list)) list = [ ("ocaml", ocaml) ]

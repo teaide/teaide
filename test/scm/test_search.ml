@@ -26,7 +26,7 @@ let () =
     let tool = List.find (fun (tool : Tool.t) -> tool.name = name) tools in
     match tool.run (Yojson.Safe.from_string arguments) with Ok json -> json | Error failure -> `Assoc [ ("error", `String failure.code) ]
   in
-  let open Yojson.Safe.Util in
+  let open Yojson.Basic.Util in
   let summary json =
     match member "error" json with
     | `String code -> code
@@ -45,7 +45,7 @@ let () =
   expect "an empty pattern" "empty_pattern" (summary (call "grep" {|{"pattern":""}|}));
   let page = call "grep" {|{"pattern":"zorb","limit":2}|} in
   expect "a page ends at a file's end once the limit is reached" "a.txt:3" (summary page);
-  expect "the next page starts after it" "2" (Yojson.Safe.to_string (member "next" page));
+  expect "the next page starts after it" "2" (Yojson.Basic.to_string (member "next" page));
   expect "the next page" "notes/b.txt:1 wide.txt:1" (summary (call "grep" {|{"pattern":"zorb","cursor":2}|}));
   let first = List.hd (to_list (member "matches" (List.hd (to_list (member "files" (call "grep" {|{"pattern":"zorb","include":"wide.txt"}|})))))) in
   expect "long lines are clipped around the match" "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx|zorb|120"

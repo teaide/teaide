@@ -48,7 +48,7 @@ let tools (world : World.Pagerduty.t) =
     let rec at i = i + n <= String.length text && (String.sub text i n = word || at (i + 1)) in
     n = 0 || at 0
   in
-  let capped arguments items = List.filteri (fun i _ -> i < Tool.number arguments "limit" ~default:100) items in
+  let capped arguments items = List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:100) items in
   let state =
     Hashtbl.of_seq
       (List.to_seq
@@ -209,7 +209,7 @@ let tools (world : World.Pagerduty.t) =
   in
   [
     {
-      Tool.name = "get_user_data";
+      By_fields.name = "get_user_data";
       about = "The current user: name, email, role and teams.";
       access = Tool.Reads;
       fields = [];
@@ -223,13 +223,13 @@ let tools (world : World.Pagerduty.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "request_scope" `String "all, assigned (to the current user) or teams.";
-          Tool.optional "statuses" `Strings "triggered, acknowledged, resolved.";
-          Tool.optional "since" `String "ISO 8601 start of the window.";
-          Tool.optional "until" `String "ISO 8601 end of the window.";
-          Tool.optional "urgencies" `Strings "high, low.";
-          Tool.optional "priorities" `Strings "Priority ids.";
-          Tool.optional "limit" `Integer "Maximum incidents.";
+          By_fields.optional "request_scope" `String "all, assigned (to the current user) or teams.";
+          By_fields.optional "statuses" `Strings "triggered, acknowledged, resolved.";
+          By_fields.optional "since" `String "ISO 8601 start of the window.";
+          By_fields.optional "until" `String "ISO 8601 end of the window.";
+          By_fields.optional "urgencies" `Strings "high, low.";
+          By_fields.optional "priorities" `Strings "Priority ids.";
+          By_fields.optional "limit" `Integer "Maximum incidents.";
         ];
       run =
         (fun arguments ->
@@ -238,9 +238,9 @@ let tools (world : World.Pagerduty.t) =
             let now = live incident in
             among "statuses" (status_name now.status)
             && among "urgencies" (urgency_name now.urgency)
-            && Option.fold ~none:true ~some:(fun since -> incident.created >= since) (Tool.text arguments "since")
-            && Option.fold ~none:true ~some:(fun until -> incident.created <= until) (Tool.text arguments "until")
-            && match Tool.text arguments "request_scope" with Some "assigned" -> now.assignee = world.you | _ -> true
+            && Option.fold ~none:true ~some:(fun since -> incident.created >= since) (By_fields.text arguments "since")
+            && Option.fold ~none:true ~some:(fun until -> incident.created <= until) (By_fields.text arguments "until")
+            && match By_fields.text arguments "request_scope" with Some "assigned" -> now.assignee = world.you | _ -> true
           in
           Ok (listed "Incident" (List.map incident_json (capped arguments (List.filter keeps world.incidents)))));
     };
@@ -248,8 +248,8 @@ let tools (world : World.Pagerduty.t) =
       name = "get_incident";
       about = "One incident by id.";
       access = Tool.Reads;
-      fields = [ Tool.required "incident_id" `String "The incident id."; Tool.optional "query_model" `Object "{include: [...]}." ];
-      run = (fun arguments -> Result.bind (Tool.given arguments "incident_id") (fun id -> found id (fun incident -> Ok (incident_json incident))));
+      fields = [ By_fields.required "incident_id" `String "The incident id."; By_fields.optional "query_model" `Object "{include: [...]}." ];
+      run = (fun arguments -> Result.bind (By_fields.given arguments "incident_id") (fun id -> found id (fun incident -> Ok (incident_json incident))));
     };
     {
       name = "manage_incidents";
@@ -257,7 +257,7 @@ let tools (world : World.Pagerduty.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "manage_request" `Object
+          By_fields.required "manage_request" `Object
             "{incident_ids: [...], status: acknowledged | resolved, urgency: high | low, assignement: {id: user id}, escalation_level: n}.";
         ];
       run =
@@ -322,33 +322,33 @@ let tools (world : World.Pagerduty.t) =
       name = "add_note_to_incident";
       about = "Add a note to an incident.";
       access = Tool.Changes;
-      fields = [ Tool.required "incident_id" `String "The incident id."; Tool.required "note" `String "The note." ];
+      fields = [ By_fields.required "incident_id" `String "The incident id."; By_fields.required "note" `String "The note." ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "incident_id") (fun id ->
+          Result.bind (By_fields.given arguments "incident_id") (fun id ->
               found id (fun incident ->
                   Result.map
                     (fun text ->
                       let note = (Printf.sprintf "N%s%d" incident.id (List.length (live incident).notes), world.you, now (), text) in
                       record incident "annotate" text (fun current _ -> { current with notes = current.notes @ [ note ] });
                       note_json note)
-                    (Tool.given arguments "note"))));
+                    (By_fields.given arguments "note"))));
     };
     {
       name = "list_incident_notes";
       about = "The notes of an incident.";
       access = Tool.Reads;
-      fields = [ Tool.required "incident_id" `String "The incident id." ];
+      fields = [ By_fields.required "incident_id" `String "The incident id." ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "incident_id") (fun id ->
+          Result.bind (By_fields.given arguments "incident_id") (fun id ->
               found id (fun incident -> Ok (listed "IncidentNote" (List.map note_json (live incident).notes)))));
     };
     {
       name = "list_log_entries";
       about = "Log entries across the account, newest first: triggers, notifications, acknowledgements, notes, resolutions.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query_model" `Object "{since, until, limit, offset, is_overview, include, team_ids, time_zone, total}." ];
+      fields = [ By_fields.optional "query_model" `Object "{since, until, limit, offset, is_overview, include, team_ids, time_zone, total}." ];
       run =
         (fun arguments ->
           let model = query arguments in
@@ -362,8 +362,8 @@ let tools (world : World.Pagerduty.t) =
           let kept =
             List.filter
               (fun (_, _, entry) ->
-                Option.fold ~none:true ~some:(fun since -> entry.time >= since) (Tool.text model "since")
-                && Option.fold ~none:true ~some:(fun until -> entry.time <= until) (Tool.text model "until"))
+                Option.fold ~none:true ~some:(fun since -> entry.time >= since) (By_fields.text model "since")
+                && Option.fold ~none:true ~some:(fun until -> entry.time <= until) (By_fields.text model "until"))
               (List.stable_sort (fun (_, _, a) (_, _, b) -> compare b.time a.time) entries)
           in
           Ok
@@ -397,15 +397,15 @@ let tools (world : World.Pagerduty.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "time_zone" `String "IANA time zone.";
-          Tool.optional "user_ids" `Strings "Only these users.";
-          Tool.optional "escalation_policy_ids" `Strings "Only these escalation policies.";
-          Tool.optional "schedule_ids" `Strings "Only these schedules.";
-          Tool.optional "service_ids" `Strings "Only the escalation policies of these services.";
-          Tool.optional "since" `String "ISO 8601 start.";
-          Tool.optional "until" `String "ISO 8601 end.";
-          Tool.optional "earliest" `Boolean "Only the earliest on-call of each combination.";
-          Tool.optional "limit" `Integer "Maximum entries.";
+          By_fields.optional "time_zone" `String "IANA time zone.";
+          By_fields.optional "user_ids" `Strings "Only these users.";
+          By_fields.optional "escalation_policy_ids" `Strings "Only these escalation policies.";
+          By_fields.optional "schedule_ids" `Strings "Only these schedules.";
+          By_fields.optional "service_ids" `Strings "Only the escalation policies of these services.";
+          By_fields.optional "since" `String "ISO 8601 start.";
+          By_fields.optional "until" `String "ISO 8601 end.";
+          By_fields.optional "earliest" `Boolean "Only the earliest on-call of each combination.";
+          By_fields.optional "limit" `Integer "Maximum entries.";
         ];
       run =
         (fun arguments ->
@@ -442,11 +442,11 @@ let tools (world : World.Pagerduty.t) =
       name = "list_schedules";
       about = "On-call schedules.";
       access = Tool.Reads;
-      fields = [ Tool.required "query_model" `Object "{query, team_ids, user_ids, include, limit}; {} lists all."; Tool.optional "enrich" `Boolean "Also the kind and time zone." ];
+      fields = [ By_fields.required "query_model" `Object "{query, team_ids, user_ids, include, limit}; {} lists all."; By_fields.optional "enrich" `Boolean "Also the kind and time zone." ];
       run =
         (fun arguments ->
           let model = query arguments in
-          let kept = capped model (List.filter (fun (schedule : schedule) -> mentions schedule.name (Option.value ~default:"" (Tool.text model "query"))) world.schedules) in
+          let kept = capped model (List.filter (fun (schedule : schedule) -> mentions schedule.name (Option.value ~default:"" (By_fields.text model "query"))) world.schedules) in
           Ok
             (`Assoc
                [
@@ -473,10 +473,10 @@ let tools (world : World.Pagerduty.t) =
       name = "get_schedule";
       about = "One schedule with its layers and the users in rotation.";
       access = Tool.Reads;
-      fields = [ Tool.required "schedule_id" `String "The schedule id."; Tool.optional "kind" (`Choice [ "layer_based"; "shift_based" ]) "The kind of schedule." ];
+      fields = [ By_fields.required "schedule_id" `String "The schedule id."; By_fields.optional "kind" (`Choice [ "layer_based"; "shift_based" ]) "The kind of schedule." ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "schedule_id") (fun id ->
+          Result.bind (By_fields.given arguments "schedule_id") (fun id ->
               Option.fold
                 ~none:(Error (Tool.unknown "schedule" (`String id)))
                 ~some:(fun (schedule : schedule) ->
@@ -518,7 +518,7 @@ let tools (world : World.Pagerduty.t) =
       name = "list_services";
       about = "Services, with their escalation policy and team.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of the name."; Tool.optional "teams_ids" `Strings "Only these teams."; Tool.optional "limit" `Integer "Maximum services." ];
+      fields = [ By_fields.optional "query" `String "Part of the name."; By_fields.optional "teams_ids" `Strings "Only these teams."; By_fields.optional "limit" `Integer "Maximum services." ];
       run =
         (fun arguments ->
           Ok
@@ -527,7 +527,7 @@ let tools (world : World.Pagerduty.t) =
                   (capped arguments
                      (List.filter
                         (fun (service : service) ->
-                          mentions service.name (Option.value ~default:"" (Tool.text arguments "query"))
+                          mentions service.name (Option.value ~default:"" (By_fields.text arguments "query"))
                           && Option.fold ~none:true ~some:(List.mem service.team) (strings arguments "teams_ids"))
                         world.services)))));
     };
@@ -535,10 +535,10 @@ let tools (world : World.Pagerduty.t) =
       name = "get_service";
       about = "One service by id.";
       access = Tool.Reads;
-      fields = [ Tool.required "service_id" `String "The service id." ];
+      fields = [ By_fields.required "service_id" `String "The service id." ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "service_id") (fun id ->
+          Result.bind (By_fields.given arguments "service_id") (fun id ->
               Option.to_result ~none:(Tool.unknown "service" (`String id))
                 (Option.map service_json (List.find_opt (fun (service : service) -> service.id = id) world.services))));
     };
@@ -546,10 +546,10 @@ let tools (world : World.Pagerduty.t) =
       name = "list_users";
       about = "Users of the account.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of the name or email."; Tool.optional "teams_ids" `Strings "Only these teams."; Tool.optional "limit" `Integer "Maximum users." ];
+      fields = [ By_fields.optional "query" `String "Part of the name or email."; By_fields.optional "teams_ids" `Strings "Only these teams."; By_fields.optional "limit" `Integer "Maximum users." ];
       run =
         (fun arguments ->
-          let asked = Option.value ~default:"" (Tool.text arguments "query") in
+          let asked = Option.value ~default:"" (By_fields.text arguments "query") in
           Ok
             (listed "User"
                (List.map user_json
@@ -563,7 +563,7 @@ let tools (world : World.Pagerduty.t) =
       name = "list_teams";
       about = "Teams of the account.";
       access = Tool.Reads;
-      fields = [ Tool.optional "scope" `String "all or my."; Tool.optional "query" `String "Part of the name."; Tool.optional "limit" `Integer "Maximum teams." ];
+      fields = [ By_fields.optional "scope" `String "all or my."; By_fields.optional "query" `String "Part of the name."; By_fields.optional "limit" `Integer "Maximum teams." ];
       run =
         (fun arguments ->
           Ok
@@ -571,28 +571,28 @@ let tools (world : World.Pagerduty.t) =
                (List.map
                   (fun (team : team) ->
                     `Assoc [ ("id", `String team.id); ("summary", `String team.name); ("name", `String team.name); ("description", `String team.about); ("type", `String "team") ])
-                  (capped arguments (List.filter (fun (team : team) -> mentions team.name (Option.value ~default:"" (Tool.text arguments "query"))) world.teams)))));
+                  (capped arguments (List.filter (fun (team : team) -> mentions team.name (Option.value ~default:"" (By_fields.text arguments "query"))) world.teams)))));
     };
     {
       name = "list_escalation_policies";
       about = "Escalation policies with their rules.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of the name."; Tool.optional "limit" `Integer "Maximum policies." ];
+      fields = [ By_fields.optional "query" `String "Part of the name."; By_fields.optional "limit" `Integer "Maximum policies." ];
       run =
         (fun arguments ->
           Ok
             (listed "EscalationPolicy"
                (List.map policy_json
-                  (capped arguments (List.filter (fun (policy : policy) -> mentions policy.name (Option.value ~default:"" (Tool.text arguments "query"))) world.policies)))));
+                  (capped arguments (List.filter (fun (policy : policy) -> mentions policy.name (Option.value ~default:"" (By_fields.text arguments "query"))) world.policies)))));
     };
     {
       name = "get_escalation_policy";
       about = "One escalation policy by id.";
       access = Tool.Reads;
-      fields = [ Tool.required "policy_id" `String "The escalation policy id." ];
+      fields = [ By_fields.required "policy_id" `String "The escalation policy id." ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "policy_id") (fun id ->
+          Result.bind (By_fields.given arguments "policy_id") (fun id ->
               Option.to_result ~none:(Tool.unknown "escalation_policy" (`String id))
                 (Option.map policy_json (List.find_opt (fun (policy : policy) -> policy.id = id) world.policies))));
     };

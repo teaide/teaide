@@ -22,6 +22,53 @@ module Words = struct
   let t_jsonschema = `Assoc [ ("type", `String "string") ]
 end
 
+module Number = struct
+  type t = Number of int
+
+  let value ~default given = Option.fold ~none:default ~some:(fun (Number number) -> number) given
+
+  let of_json json =
+    match json with
+    | `Int number -> Number number
+    | `Float number when Float.is_integer number -> Number (int_of_float number)
+    | `String text -> ( match int_of_string_opt text with Some number -> Number number | None -> Jsonkit.of_json_error ~json "expected an integer")
+    | _ -> Jsonkit.of_json_error ~json "expected an integer"
+
+  let to_json (Number number) = `Int number
+  let t_jsonschema : Yojson.Basic.t = `Assoc [ ("type", `String "integer") ]
+end
+
+module Flag = struct
+  type t = On | Off
+
+  let fold ~on ~off given = match given with Some On -> on | Some Off | None -> off
+
+  let of_json json =
+    match json with `Bool true | `String "true" -> On | `Bool false | `String "false" -> Off | _ -> Jsonkit.of_json_error ~json "expected true or false"
+
+  let to_json flag = `Bool (match flag with On -> true | Off -> false)
+  let t_jsonschema : Yojson.Basic.t = `Assoc [ ("type", `String "boolean") ]
+end
+
+module Lines = struct
+  type t = Lines of string list
+
+  let of_json json =
+    match json with
+    | `String text -> Lines (List.filter (fun line -> line <> "") (List.map String.trim (String.split_on_char '\n' text)))
+    | `List items -> Lines (List.map (function `String line -> line | json -> Jsonkit.of_json_error ~json "expected a string") items)
+    | _ -> Jsonkit.of_json_error ~json "expected strings, or one a line"
+
+  let to_json (Lines lines) = `List (List.map (fun line -> `String line) lines)
+  let t_jsonschema : Yojson.Basic.t = `Assoc [ ("type", `String "string") ]
+end
+
+module Keys = struct
+  type t = Keys of string list
+
+  let of_json json = match json with `Assoc fields -> Keys (List.map fst fields) | _ -> Jsonkit.of_json_error ~json "expected an object"
+end
+
 module One_of (Set : sig
   type t
 
@@ -62,6 +109,13 @@ let given arguments json =
   match arguments.of_json (Yojson.Safe.to_basic json) with
   | value -> Ok value
   | exception Jsonkit.Of_json_error (Json_error why | Unexpected_variant why) -> Error (`Arguments why)
+
+let missing arguments json =
+  match (arguments.schema, json) with
+  | `Assoc schema, `Assoc given ->
+      let absent = function `String key -> ( match List.assoc_opt key given with None | Some `Null -> Some key | Some _ -> None) | _ -> None in
+      Option.bind (List.assoc_opt "required" schema) (function `List keys -> List.find_map absent (List.rev keys) | _ -> None)
+  | _ -> None
 
 let rec declared : Yojson.Basic.t -> Yojson.Safe.t = function
   | `Assoc fields ->

@@ -103,11 +103,11 @@ let lsp () =
       ~error:(fun refused -> Option.to_result ~none:refused (Option.bind (Result.to_option toolchain) (fun found -> Toolchain.holds found path)))
   in
   let touch arguments =
-    Result.bind (Tool.argument arguments "path") (fun path ->
+    Result.bind (By_fields.argument arguments "path") (fun path ->
         Result.bind (located path) (fun file ->
         Result.bind (Lsp_language.of_path path) (fun (language, id) ->
             Result.bind
-              (match Tool.text arguments "text" with
+              (match By_fields.text arguments "text" with
               | Some text -> Ok text
               | None -> (
                   match In_channel.with_open_bin file In_channel.input_all with
@@ -118,7 +118,7 @@ let lsp () =
                     let uri = Lsp_uri.of_path file in
                     Result.map (fun document -> { session; uri; document }) (Lsp_session.sync session ~uri ~language:id
                          ~revision:
-                           (match Tool.text arguments "reading" with
+                           (match By_fields.text arguments "reading" with
                            | Some "review" -> Lsp_document.Reviewing
                            | Some _ | None ->
                                Option.fold ~none:Lsp_document.Unstamped
@@ -128,7 +128,7 @@ let lsp () =
   in
   let identified opened = ("textDocument", `Assoc [ ("uri", `String opened.uri) ]) in
   let pointed arguments =
-    let number key = Result.map_error (fun failure -> `Tool failure) (Tool.given_number arguments key) in
+    let number key = Result.map_error (fun failure -> `Tool failure) (By_fields.given_number arguments key) in
     Result.bind (number "line") (fun line ->
         Result.bind (number "column") (fun column ->
             Result.map
@@ -196,19 +196,19 @@ let lsp () =
              edits)
          changed)
   in
-  let path = Tool.required "path" `String "Path from the project root"
-  and line = Tool.required "line" `Integer "Line, from 1"
-  and column = Tool.required "column" `Integer "Column in characters, from 1"
-  and text = Tool.optional "text" `String "The file's current unsaved text; without it the file on disk is read"
-  and revision = Tool.optional "revision" `Integer "The editor's stamp for that text; an older stamp never replaces a newer text"
+  let path = By_fields.required "path" `String "Path from the project root"
+  and line = By_fields.required "line" `Integer "Line, from 1"
+  and column = By_fields.required "column" `Integer "Column in characters, from 1"
+  and text = By_fields.optional "text" `String "The file's current unsaved text; without it the file on disk is read"
+  and revision = By_fields.optional "revision" `Integer "The editor's stamp for that text; an older stamp never replaces a newer text"
   and reading =
-    Tool.optional "reading" (`Choice [ "review" ])
+    By_fields.optional "reading" (`Choice [ "review" ])
       "review: the text is a change under review; it answers this call, and an editor holding the file keeps it"
-  and from_line = Tool.optional "fromLine" `Integer "First line to cover, from 1; the whole file by default"
-  and to_line = Tool.optional "toLine" `Integer "Last line to cover" in
+  and from_line = By_fields.optional "fromLine" `Integer "First line to cover, from 1; the whole file by default"
+  and to_line = By_fields.optional "toLine" `Integer "Last line to cover" in
   let spanning opened arguments =
     let lines = Array.length opened.document.Lsp_text.starts in
-    let first = max 1 (Tool.number arguments "fromLine" ~default:1) and last = min lines (Tool.number arguments "toLine" ~default:lines) in
+    let first = max 1 (By_fields.number arguments "fromLine" ~default:1) and last = min lines (By_fields.number arguments "toLine" ~default:lines) in
     `Assoc
       [
         ("start", Lsp_text.position opened.document { line = first; column = 1 });
@@ -288,7 +288,7 @@ let lsp () =
   let tools =
     [
       {
-        Tool.name = "lsp_diagnostics";
+        By_fields.name = "lsp_diagnostics";
         about =
           "The language server's errors and warnings for a file; state is pending, with the last ones it published, while it has not \
            answered for this text yet.";
@@ -488,7 +488,7 @@ let lsp () =
            depth) and the server that read them, or why none did. Only a server that runs, or one installed for its \
            language (not through npx), reads a file; a file this call opened is closed again.";
         access = Tool.Reads;
-        fields = [ Tool.required "paths" `Strings "Paths from the project root, at most 100" ];
+        fields = [ By_fields.required "paths" `Strings "Paths from the project root, at most 100" ];
         run =
           (fun arguments ->
             let skipped path code = `Assoc [ ("path", `String path); ("skipped", `String code) ] in
@@ -534,10 +534,10 @@ let lsp () =
         name = "lsp_workspace_symbols";
         about = "Definitions across the project by part of their name.";
         access = Tool.Reads;
-        fields = [ Tool.required "query" `String "Part of the name" ];
+        fields = [ By_fields.required "query" `String "Part of the name" ];
         run =
           (fun arguments -> Result.map_error failure (
-            Result.bind (Tool.argument arguments "query") (fun query ->
+            Result.bind (By_fields.argument arguments "query") (fun query ->
                 let answers =
                   List.map
                     (fun language ->
@@ -579,10 +579,10 @@ let lsp () =
         name = "lsp_rename";
         about = "The edits that would rename what stands at the position; the edits are not applied.";
         access = Tool.Reads;
-        fields = [ path; line; column; Tool.required "newName" `String "The new name"; text; revision ];
+        fields = [ path; line; column; By_fields.required "newName" `String "The new name"; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
-            Result.bind (Tool.argument arguments "newName") (fun name ->
+            Result.bind (By_fields.argument arguments "newName") (fun name ->
                 Result.bind (pointed arguments) (fun (opened, _, params) ->
                     Result.map
                       (fun reply -> `Assoc [ ("edits", flattened (reader opened.session) reply) ])
@@ -746,7 +746,7 @@ let lsp () =
                 let provider = Lsp_json.member "semanticTokensProvider" opened.session.capabilities in
                 let legend key = Array.of_list (List.map Lsp_json.text (Lsp_json.items (Lsp_json.member key (Lsp_json.member "legend" provider)))) in
                 let types = legend "tokenTypes" and modifiers = legend "tokenModifiers" in
-                let first = Tool.number arguments "fromLine" ~default:1 and last = Tool.number arguments "toLine" ~default:max_int in
+                let first = By_fields.number arguments "fromLine" ~default:1 and last = By_fields.number arguments "toLine" ~default:max_int in
                 Result.map
                   (fun reply ->
                     let rec decoded row character found = function
@@ -786,11 +786,11 @@ let lsp () =
           "The function at the position and its callers (incoming, the default) or the functions it calls (outgoing), each with where it \
            is defined and where the calls are.";
         access = Tool.Reads;
-        fields = [ path; line; column; Tool.optional "direction" (`Choice [ "incoming"; "outgoing" ]) "incoming or outgoing"; text; revision ];
+        fields = [ path; line; column; By_fields.optional "direction" (`Choice [ "incoming"; "outgoing" ]) "incoming or outgoing"; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind
-              (match Tool.text arguments "direction" with
+              (match By_fields.text arguments "direction" with
               | None | Some "incoming" -> Ok `Incoming
               | Some "outgoing" -> Ok `Outgoing
               | Some other -> Error (`Lsp (Unknown_direction other)))
@@ -839,11 +839,11 @@ let lsp () =
         name = "lsp_type_hierarchy";
         about = "The type at the position and its supertypes (the default) or subtypes, each with where it is defined.";
         access = Tool.Reads;
-        fields = [ path; line; column; Tool.optional "direction" (`Choice [ "supertypes"; "subtypes" ]) "supertypes or subtypes"; text; revision ];
+        fields = [ path; line; column; By_fields.optional "direction" (`Choice [ "supertypes"; "subtypes" ]) "supertypes or subtypes"; text; revision ];
         run =
           (fun arguments -> Result.map_error failure (
             Result.bind
-              (match Tool.text arguments "direction" with
+              (match By_fields.text arguments "direction" with
               | None | Some "supertypes" -> Ok "typeHierarchy/supertypes"
               | Some "subtypes" -> Ok "typeHierarchy/subtypes"
               | Some other -> Error (`Lsp (Unknown_direction other)))
@@ -873,7 +873,7 @@ let lsp () =
         fields = [ path ];
         run =
           (fun arguments -> Result.map_error failure (
-            Result.bind (Tool.argument arguments "path") (fun path ->
+            Result.bind (By_fields.argument arguments "path") (fun path ->
                 Result.map
                   (fun file ->
                     let paired =
@@ -953,19 +953,19 @@ let lsp () =
           "Hands an editor's buffer to the file's language server before a request about another file, so that the request sees \
            it; an older stamp than the server holds changes nothing.";
         access = Tool.Reads;
-        fields = [ path; Tool.required "text" `String "The file's current unsaved text"; revision ];
+        fields = [ path; By_fields.required "text" `String "The file's current unsaved text"; revision ];
         run = (fun arguments -> Result.map_error failure (Result.map (fun opened -> `Assoc [ ("path", `String (shown opened.uri)) ]) (touch arguments)));
       };
       {
         name = "lsp_release";
         about = "An editor no longer holds the file: its language server drops the buffer and reads the file on disk again.";
         access = Tool.Reads;
-        fields = [ path; Tool.required "revision" `Integer "The stamp when the editor let go; a buffer stamped later stays" ];
+        fields = [ path; By_fields.required "revision" `Integer "The stamp when the editor let go; a buffer stamped later stays" ];
         run =
           (fun arguments ->
             Result.map_error failure
-              (Result.bind (Tool.argument arguments "path") (fun path ->
-                   Result.bind (Result.map_error (fun failure -> `Tool failure) (Tool.given_number arguments "revision")) (fun stamp ->
+              (Result.bind (By_fields.argument arguments "path") (fun path ->
+                   Result.bind (Result.map_error (fun failure -> `Tool failure) (By_fields.given_number arguments "revision")) (fun stamp ->
                        Result.bind (located path) (fun file ->
                            Result.bind (Lsp_language.of_path path) (fun (language, _) ->
                                Result.map
@@ -992,7 +992,7 @@ let lsp () =
                             let invocation =
                               match wanted with Lsp_language.Found invocation | Lsp_language.Absent { wanted = invocation; _ } -> invocation
                             in
-                            let stopped error = [ ("reason", Tool.coded (Lsp_session.failure error)) ] in
+                            let stopped error = [ ("reason", (Tool.coded (Lsp_session.failure error) :> Yojson.Safe.t)) ] in
                             let phase, details =
                               match (!state, wanted) with
                               | Running running, _ -> (
@@ -1052,7 +1052,7 @@ let lsp () =
     ]
   in
   List.map
-    (fun (tool : Tool.t) ->
+    (fun (tool : By_fields.t) ->
       {
         tool with
         run =
@@ -1063,4 +1063,4 @@ let lsp () =
       })
     tools
 
-let servers : (string * (unit -> Tool.t list)) list = [ ("lsp", lsp) ]
+let servers : (string * (unit -> By_fields.t list)) list = [ ("lsp", lsp) ]

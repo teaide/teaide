@@ -5,7 +5,8 @@
  (foreign_stubs
   (language c)
   (names pty_stubs))
- (libraries yojson unix str re threads.posix teaide.telemetry teaide.toolchain teaide.served))
+ (libraries derived jsonkit yojson unix str re threads.posix teaide.telemetry teaide.toolchain teaide.served)
+ (preprocess (pps jsonkit.ppx)))
 
 (rule
  (targets catalog_json.ml)

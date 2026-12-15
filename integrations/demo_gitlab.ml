@@ -10,7 +10,7 @@ let gitlab (world : World.Gitlab.t) =
   let user name = `Assoc [ ("username", `String (String.lowercase_ascii name)); ("name", `String name) ] in
   let strings values = `List (List.map (fun value -> `String value) values) in
   let project arguments key =
-    let* given = Tool.given arguments key in
+    let* given = By_fields.given arguments key in
     if given = world.repository || given = "1" then Ok () else Error (Tool.unknown "project" (`String given))
   in
   let run_name = function
@@ -95,7 +95,7 @@ let gitlab (world : World.Gitlab.t) =
   in
   let request arguments =
     let* () = project arguments "project_id" in
-    let* iid = Tool.given_number arguments "merge_request_iid" in
+    let* iid = By_fields.given_number arguments "merge_request_iid" in
     Option.to_result ~none:(Tool.unknown "merge_request" (`Int iid)) (List.find_opt (fun (request : World.Gitlab.merge_request) -> request.iid = iid) !merge_requests)
   in
   let kept (changed : World.Gitlab.merge_request) =
@@ -103,7 +103,7 @@ let gitlab (world : World.Gitlab.t) =
     changed
   in
   let pipeline arguments =
-    let* id = Tool.given_number arguments "pipeline_id" in
+    let* id = By_fields.given_number arguments "pipeline_id" in
     Option.to_result ~none:(Tool.unknown "pipeline" (`Int id)) (List.find_opt (fun (pipeline : World.Gitlab.pipeline) -> pipeline.id = id) !pipelines)
   in
   let issue_json (issue : World.Gitlab.issue) =
@@ -124,21 +124,21 @@ let gitlab (world : World.Gitlab.t) =
   in
   let issue arguments =
     let* () = project arguments "project_id" in
-    let* iid = Tool.given_number arguments "work_item_iid" in
+    let* iid = By_fields.given_number arguments "work_item_iid" in
     Option.to_result ~none:(Tool.unknown "work_item" (`Int iid)) (List.find_opt (fun (issue : World.Gitlab.issue) -> issue.iid = iid) !issues)
   in
   let included arguments facet =
     match Yojson.Safe.Util.member "include" arguments with `List facets -> List.mem (`String facet) facets | `String given -> given = facet | _ -> false
   in
   let invalid key value = Error { Tool.code = "invalid_argument"; id = `String key; text = Printf.sprintf "%s cannot be %s" key value } in
-  let project_field = Tool.required "project_id" `String "Project id or full path" in
-  let request_field = Tool.required "merge_request_iid" `Integer "The merge request's iid" in
+  let project_field = By_fields.required "project_id" `String "Project id or full path" in
+  let request_field = By_fields.required "merge_request_iid" `Integer "The merge request's iid" in
   [
     {
-      Tool.name = "list_projects";
+      By_fields.name = "list_projects";
       about = "Projects you are a member of.";
       access = Tool.Reads;
-      fields = [ Tool.optional "search" `String "Name, path or description" ];
+      fields = [ By_fields.optional "search" `String "Name, path or description" ];
       run =
         (fun _ ->
           Ok
@@ -167,19 +167,19 @@ let gitlab (world : World.Gitlab.t) =
       fields =
         [
           project_field;
-          Tool.optional "state" (`Choice [ "opened"; "closed"; "merged"; "all" ]) "Which ones; all by default";
-          Tool.optional "search" `String "Text in the title or description";
-          Tool.optional "author_username" `String "Author";
-          Tool.optional "first" `Integer "How many, 20 by default";
+          By_fields.optional "state" (`Choice [ "opened"; "closed"; "merged"; "all" ]) "Which ones; all by default";
+          By_fields.optional "search" `String "Text in the title or description";
+          By_fields.optional "author_username" `String "Author";
+          By_fields.optional "first" `Integer "How many, 20 by default";
         ];
       run =
         (fun arguments ->
           let* () = project arguments "project_id" in
-          let state = Option.value ~default:"all" (Tool.text arguments "state") in
+          let state = Option.value ~default:"all" (By_fields.text arguments "state") in
           let keeps (request : World.Gitlab.merge_request) =
             (state = "all" || state = merge_state_name request.state)
             && Demo_work.searched arguments "search" [ request.title; request.description ]
-            && Option.fold ~none:true ~some:(String.equal (String.lowercase_ascii request.author)) (Tool.text arguments "author_username")
+            && Option.fold ~none:true ~some:(String.equal (String.lowercase_ascii request.author)) (By_fields.text arguments "author_username")
           in
           Ok (`Assoc [ ("merge_requests", `List (List.map (fun request -> `Assoc (request_json request)) (List.filter keeps !merge_requests))) ]));
     };
@@ -187,7 +187,7 @@ let gitlab (world : World.Gitlab.t) =
       name = "get_merge_request";
       about = "One merge request; include adds diffs, notes, pipelines, approvals.";
       access = Tool.Reads;
-      fields = [ project_field; request_field; Tool.optional "include" `Strings "Any of diffs, notes, pipelines, approvals"; Tool.optional "detail" (`Choice [ "none"; "stats"; "full_patch" ]) "How much of each diff" ];
+      fields = [ project_field; request_field; By_fields.optional "include" `Strings "Any of diffs, notes, pipelines, approvals"; By_fields.optional "detail" (`Choice [ "none"; "stats"; "full_patch" ]) "How much of each diff" ];
       run =
         (fun arguments ->
           let* found = request arguments in
@@ -232,20 +232,20 @@ let gitlab (world : World.Gitlab.t) =
         [
           project_field;
           request_field;
-          Tool.required "method" (`Choice [ "create_note"; "approve"; "unapprove" ]) "What to do";
-          Tool.optional "body" `String "The comment, for create_note";
-          Tool.optional "sha" `String "The head SHA the approval is for";
+          By_fields.required "method" (`Choice [ "create_note"; "approve"; "unapprove" ]) "What to do";
+          By_fields.optional "body" `String "The comment, for create_note";
+          By_fields.optional "sha" `String "The head SHA the approval is for";
         ];
       run =
         (fun arguments ->
           let* found = request arguments in
-          let* operation = Tool.given arguments "method" in
+          let* operation = By_fields.given arguments "method" in
           let guarded () =
-            Option.fold ~none:(Ok ()) ~some:(fun given -> if given = sha found then Ok () else invalid "sha" given) (Tool.text arguments "sha")
+            Option.fold ~none:(Ok ()) ~some:(fun given -> if given = sha found then Ok () else invalid "sha" given) (By_fields.text arguments "sha")
           in
           match operation with
           | "create_note" ->
-              let* body = Tool.given arguments "body" in
+              let* body = By_fields.given arguments "body" in
               let note = { World.Gitlab.author = world.me; created = now (); body } in
               let changed = kept { found with notes = found.notes @ [ note ]; updated = now () } in
               Ok (note_json (Printf.sprintf "mr-%d" changed.iid) (List.length found.notes) note)
@@ -266,11 +266,11 @@ let gitlab (world : World.Gitlab.t) =
       name = "accept_merge_request";
       about = "Merge a merge request whose head is still the given SHA.";
       access = Tool.Changes;
-      fields = [ project_field; request_field; Tool.required "sha" `String "The head SHA from get_merge_request's diffHeadSha"; Tool.optional "squash" `Boolean "Squash the commits" ];
+      fields = [ project_field; request_field; By_fields.required "sha" `String "The head SHA from get_merge_request's diffHeadSha"; By_fields.optional "squash" `Boolean "Squash the commits" ];
       run =
         (fun arguments ->
           let* found = request arguments in
-          let* given = Tool.given arguments "sha" in
+          let* given = By_fields.given arguments "sha" in
           let* () = if given = sha found then Ok () else invalid "sha" given in
           match (found.state, merge_status found) with
           | Merged, _ -> Ok (`Assoc (request_json found @ [ ("status", `String "already_merged") ]))
@@ -284,21 +284,21 @@ let gitlab (world : World.Gitlab.t) =
       fields =
         [
           project_field;
-          Tool.optional "merge_request_iid" `Integer "The merge request to update; leave out to create";
-          Tool.optional "title" `String "Title";
-          Tool.optional "source_branch" `String "Source branch, to create";
-          Tool.optional "target_branch" `String "Target branch, to create";
-          Tool.optional "description" `String "Markdown";
-          Tool.optional "state_event" (`Choice [ "close"; "reopen" ]) "Close or reopen, on update";
+          By_fields.optional "merge_request_iid" `Integer "The merge request to update; leave out to create";
+          By_fields.optional "title" `String "Title";
+          By_fields.optional "source_branch" `String "Source branch, to create";
+          By_fields.optional "target_branch" `String "Target branch, to create";
+          By_fields.optional "description" `String "Markdown";
+          By_fields.optional "state_event" (`Choice [ "close"; "reopen" ]) "Close or reopen, on update";
         ];
       run =
         (fun arguments ->
           let* () = project arguments "project_id" in
           match Yojson.Safe.Util.member "merge_request_iid" arguments with
           | `Null ->
-              let* title = Tool.given arguments "title" in
-              let* source = Tool.given arguments "source_branch" in
-              let* target = Tool.given arguments "target_branch" in
+              let* title = By_fields.given arguments "title" in
+              let* source = By_fields.given arguments "source_branch" in
+              let* target = By_fields.given arguments "target_branch" in
               let created : World.Gitlab.merge_request =
                 {
                   iid = 1 + List.fold_left (fun most (request : World.Gitlab.merge_request) -> max most request.iid) 0 !merge_requests;
@@ -308,7 +308,7 @@ let gitlab (world : World.Gitlab.t) =
                   source;
                   target;
                   issue = "";
-                  description = Option.value ~default:"" (Tool.text arguments "description");
+                  description = Option.value ~default:"" (By_fields.text arguments "description");
                   labels = [];
                   reviewers = [];
                   approved_by = [];
@@ -323,7 +323,7 @@ let gitlab (world : World.Gitlab.t) =
           | _ ->
               let* found = request arguments in
               let* state =
-                match (Tool.text arguments "state_event", found.state) with
+                match (By_fields.text arguments "state_event", found.state) with
                 | None, state -> Ok state
                 | Some "close", Opened -> Ok World.Gitlab.Closed
                 | Some "reopen", Closed -> Ok World.Gitlab.Opened
@@ -336,8 +336,8 @@ let gitlab (world : World.Gitlab.t) =
                          {
                            found with
                            state;
-                           title = Option.value ~default:found.title (Tool.text arguments "title");
-                           description = Option.value ~default:found.description (Tool.text arguments "description");
+                           title = Option.value ~default:found.title (By_fields.text arguments "title");
+                           description = Option.value ~default:found.description (By_fields.text arguments "description");
                            updated = now ();
                          }))));
     };
@@ -347,26 +347,26 @@ let gitlab (world : World.Gitlab.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "id" `String "Project id or full path";
-          Tool.optional "ref" `String "Branch or tag";
-          Tool.optional "status" `String "running, success, failed, canceled…";
-          Tool.optional "per_page" `Integer "How many, 20 by default";
+          By_fields.required "id" `String "Project id or full path";
+          By_fields.optional "ref" `String "Branch or tag";
+          By_fields.optional "status" `String "running, success, failed, canceled…";
+          By_fields.optional "per_page" `Integer "How many, 20 by default";
         ];
       run =
         (fun arguments ->
           let* () = project arguments "id" in
           let keeps (pipeline : World.Gitlab.pipeline) =
-            Option.fold ~none:true ~some:(String.equal pipeline.branch) (Tool.text arguments "ref")
-            && Option.fold ~none:true ~some:(String.equal (run_name pipeline.status)) (Tool.text arguments "status")
+            Option.fold ~none:true ~some:(String.equal pipeline.branch) (By_fields.text arguments "ref")
+            && Option.fold ~none:true ~some:(String.equal (run_name pipeline.status)) (By_fields.text arguments "status")
           in
-          let size = Tool.number arguments "per_page" ~default:20 in
+          let size = By_fields.number arguments "per_page" ~default:20 in
           Ok (`List (List.filteri (fun i _ -> i < size) (List.map (fun pipeline -> `Assoc (pipeline_json pipeline)) (List.filter keeps !pipelines)))));
     };
     {
       name = "get_pipeline";
       about = "One pipeline; include jobs adds its jobs in stage order.";
       access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Project id or full path"; Tool.required "pipeline_id" `Integer "Pipeline id"; Tool.optional "include" `Strings "jobs" ];
+      fields = [ By_fields.required "id" `String "Project id or full path"; By_fields.required "pipeline_id" `Integer "Pipeline id"; By_fields.optional "include" `Strings "jobs" ];
       run =
         (fun arguments ->
           let* () = project arguments "id" in
@@ -380,11 +380,11 @@ let gitlab (world : World.Gitlab.t) =
       name = "get_job";
       about = "One job; include log adds its log.";
       access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Project id or full path"; Tool.required "job_id" `Integer "Job id"; Tool.optional "include" `Strings "log" ];
+      fields = [ By_fields.required "id" `String "Project id or full path"; By_fields.required "job_id" `Integer "Job id"; By_fields.optional "include" `Strings "log" ];
       run =
         (fun arguments ->
           let* () = project arguments "id" in
-          let* id = Tool.given_number arguments "job_id" in
+          let* id = By_fields.given_number arguments "job_id" in
           Option.to_result ~none:(Tool.unknown "job" (`Int id))
             (List.find_map
                (fun (pipeline : World.Gitlab.pipeline) ->
@@ -399,12 +399,12 @@ let gitlab (world : World.Gitlab.t) =
       about = "Retry the failed and canceled jobs of a pipeline, or cancel a running one.";
       access = Tool.Changes;
       fields =
-        [ project_field; Tool.required "pipeline_id" `Integer "Pipeline id"; Tool.required "action" (`Choice [ "retry"; "cancel" ]) "What to do with it" ];
+        [ project_field; By_fields.required "pipeline_id" `Integer "Pipeline id"; By_fields.required "action" (`Choice [ "retry"; "cancel" ]) "What to do with it" ];
       run =
         (fun arguments ->
           let* () = project arguments "project_id" in
           let* found = pipeline arguments in
-          let* action = Tool.given arguments "action" in
+          let* action = By_fields.given arguments "action" in
           let* changed =
             match (action, found.status) with
             | "retry", (Failed | Canceled) ->
@@ -439,11 +439,11 @@ let gitlab (world : World.Gitlab.t) =
       about = "Issues and other work items of a project, newest first.";
       access = Tool.Reads;
       fields =
-        [ project_field; Tool.optional "state" (`Choice [ "opened"; "closed"; "all" ]) "Which ones; all by default"; Tool.optional "search" `String "Text in the title or description" ];
+        [ project_field; By_fields.optional "state" (`Choice [ "opened"; "closed"; "all" ]) "Which ones; all by default"; By_fields.optional "search" `String "Text in the title or description" ];
       run =
         (fun arguments ->
           let* () = project arguments "project_id" in
-          let state = Option.value ~default:"all" (Tool.text arguments "state") in
+          let state = Option.value ~default:"all" (By_fields.text arguments "state") in
           Ok
             (`Assoc
                [
@@ -461,7 +461,7 @@ let gitlab (world : World.Gitlab.t) =
       name = "get_work_item";
       about = "One work item with its description; include notes adds the comments.";
       access = Tool.Reads;
-      fields = [ project_field; Tool.required "work_item_iid" `Integer "The work item's iid"; Tool.optional "include" `Strings "notes" ];
+      fields = [ project_field; By_fields.required "work_item_iid" `Integer "The work item's iid"; By_fields.optional "include" `Strings "notes" ];
       run =
         (fun arguments ->
           let* found = issue arguments in
@@ -478,20 +478,20 @@ let gitlab (world : World.Gitlab.t) =
       fields =
         [
           project_field;
-          Tool.optional "work_item_iid" `Integer "The work item to update; leave out to create";
-          Tool.optional "title" `String "Title";
-          Tool.optional "type_name" `String "Issue or Task, to create";
-          Tool.optional "description" `String "Markdown";
-          Tool.optional "state" (`Choice [ "opened"; "closed" ]) "On update";
-          Tool.optional "labels" `Strings "Labels, on create";
+          By_fields.optional "work_item_iid" `Integer "The work item to update; leave out to create";
+          By_fields.optional "title" `String "Title";
+          By_fields.optional "type_name" `String "Issue or Task, to create";
+          By_fields.optional "description" `String "Markdown";
+          By_fields.optional "state" (`Choice [ "opened"; "closed" ]) "On update";
+          By_fields.optional "labels" `Strings "Labels, on create";
         ];
       run =
         (fun arguments ->
           let* () = project arguments "project_id" in
           match Yojson.Safe.Util.member "work_item_iid" arguments with
           | `Null ->
-              let* title = Tool.given arguments "title" in
-              let* _ = Tool.given arguments "type_name" in
+              let* title = By_fields.given arguments "title" in
+              let* _ = By_fields.given arguments "type_name" in
               let created : World.Gitlab.issue =
                 {
                   iid = 1 + List.fold_left (fun most (issue : World.Gitlab.issue) -> max most issue.iid) 0 !issues;
@@ -501,7 +501,7 @@ let gitlab (world : World.Gitlab.t) =
                   assignee = None;
                   labels = (match Yojson.Safe.Util.member "labels" arguments with `List labels -> List.filter_map Yojson.Safe.Util.to_string_option labels | _ -> []);
                   created = now ();
-                  description = Option.value ~default:"" (Tool.text arguments "description");
+                  description = Option.value ~default:"" (By_fields.text arguments "description");
                   notes = [];
                 }
               in
@@ -510,7 +510,7 @@ let gitlab (world : World.Gitlab.t) =
           | _ ->
               let* found = issue arguments in
               let* state =
-                match Tool.text arguments "state" with
+                match By_fields.text arguments "state" with
                 | None -> Ok found.state
                 | Some "opened" -> Ok World.Gitlab.Issue_opened
                 | Some "closed" -> Ok World.Gitlab.Issue_closed
@@ -520,8 +520,8 @@ let gitlab (world : World.Gitlab.t) =
                 {
                   found with
                   state;
-                  title = Option.value ~default:found.title (Tool.text arguments "title");
-                  description = Option.value ~default:found.description (Tool.text arguments "description");
+                  title = Option.value ~default:found.title (By_fields.text arguments "title");
+                  description = Option.value ~default:found.description (By_fields.text arguments "description");
                 }
               in
               issues := List.map (fun (other : World.Gitlab.issue) -> if other.iid = changed.iid then changed else other) !issues;
@@ -534,13 +534,13 @@ let gitlab (world : World.Gitlab.t) =
       fields =
         [
           project_field;
-          Tool.optional "work_item_iid" `Integer "The work item to comment on";
-          Tool.optional "merge_request_iid" `Integer "The merge request to comment on";
-          Tool.required "body" `String "Markdown";
+          By_fields.optional "work_item_iid" `Integer "The work item to comment on";
+          By_fields.optional "merge_request_iid" `Integer "The merge request to comment on";
+          By_fields.required "body" `String "Markdown";
         ];
       run =
         (fun arguments ->
-          let* body = Tool.given arguments "body" in
+          let* body = By_fields.given arguments "body" in
           let note = { World.Gitlab.author = world.me; created = now (); body } in
           match Yojson.Safe.Util.member "merge_request_iid" arguments with
           | `Null ->
@@ -554,4 +554,4 @@ let gitlab (world : World.Gitlab.t) =
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list = [ ("gitlab", fun () -> gitlab world.gitlab) ]
+let servers (world : World.t) : (string * (unit -> By_fields.t list)) list = [ ("gitlab", fun () -> gitlab world.gitlab) ]

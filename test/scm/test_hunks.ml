@@ -70,7 +70,7 @@ let () =
       expect "no patch before the first hunk" "none" (Option.fold ~none:"none" ~some:snd (Git.Patch.only patch (-1)));
       expect "the JSON of a hunk"
         {|{"index":0,"header":"@@ -1,3 +1,3 @@","oldStart":1,"oldLines":3,"newStart":1,"newLines":3,"lines":[{"kind":"removed","text":"one"},{"kind":"added","text":"ONE"},{"kind":"context","text":"two"},{"kind":"context","text":"three"}]}|}
-        (Yojson.Safe.to_string (Git.Hunk.to_json 0 (List.hd patch.hunks)))
+        (Yojson.Basic.to_string (Git.Hunk.numbered_to_json (Git.Hunk.numbered 0 (List.hd patch.hunks))))
 
 let () =
   expect "an empty diff has no hunks" "0" (Result.fold ~ok:(fun (patch : Git.Patch.t) -> string_of_int (List.length patch.hunks)) ~error:Fun.id (parsed ""));

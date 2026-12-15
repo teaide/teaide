@@ -4,11 +4,11 @@ let clock () =
   let now = Unix.localtime (Unix.time ()) in
   Printf.sprintf "%02d:%02d" now.tm_hour now.tm_min
 
-let matches arguments key value = Option.fold ~none:true ~some:(String.equal value) (Tool.text arguments key)
-let chosen arguments key current = Option.value ~default:current (Tool.text arguments key)
+let matches arguments key value = Option.fold ~none:true ~some:(String.equal value) (By_fields.text arguments key)
+let chosen arguments key current = Option.value ~default:current (By_fields.text arguments key)
 
 let searched arguments key texts =
-  let query = String.lowercase_ascii (Option.value ~default:"" (Tool.text arguments key))
+  let query = String.lowercase_ascii (Option.value ~default:"" (By_fields.text arguments key))
   and text = String.lowercase_ascii (String.concat " " texts) in
   let n = String.length query in
   let rec at i = i + n <= String.length text && (String.sub text i n = query || at (i + 1)) in
@@ -30,7 +30,7 @@ let asana { World.Asana.projects; tasks } =
   let found gid = Option.to_result ~none:(Tool.unknown "task" (`String gid)) (List.find_opt (fun (g, _, _, _, _, _, _) -> g = gid) !tasks) in
   [
     {
-      Tool.name = "asana_get_projects";
+      By_fields.name = "asana_get_projects";
       about = "Projects in the workspace.";
       access = Tool.Reads;
       fields = [];
@@ -58,9 +58,9 @@ let asana { World.Asana.projects; tasks } =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "project_gid" `String "Project id";
-          Tool.optional "assignee" `String "Assignee";
-          Tool.optional "section" `String "To Do, In Progress, Done";
+          By_fields.optional "project_gid" `String "Project id";
+          By_fields.optional "assignee" `String "Assignee";
+          By_fields.optional "section" `String "To Do, In Progress, Done";
         ];
       run =
         (fun arguments ->
@@ -81,12 +81,12 @@ let asana { World.Asana.projects; tasks } =
       name = "asana_get_task";
       about = "One task with its notes.";
       access = Tool.Reads;
-      fields = [ Tool.required "task_gid" `String "Task id" ];
+      fields = [ By_fields.required "task_gid" `String "Task id" ];
       run =
         (fun arguments ->
           Result.map
             (fun ((_, _, _, _, _, _, notes) as task) -> `Assoc (fields task @ [ ("notes", `String notes) ]))
-            (Result.bind (Tool.given arguments "task_gid") found));
+            (Result.bind (By_fields.given arguments "task_gid") found));
     };
     {
       name = "asana_update_task";
@@ -94,10 +94,10 @@ let asana { World.Asana.projects; tasks } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "task_gid" `String "Task id";
-          Tool.optional "section" `String "To Do, In Progress, Done";
-          Tool.optional "assignee" `String "New assignee";
-          Tool.optional "due_on" `String "Due date, YYYY-MM-DD";
+          By_fields.required "task_gid" `String "Task id";
+          By_fields.optional "section" `String "To Do, In Progress, Done";
+          By_fields.optional "assignee" `String "New assignee";
+          By_fields.optional "due_on" `String "Due date, YYYY-MM-DD";
         ];
       run =
         (fun arguments ->
@@ -106,7 +106,7 @@ let asana { World.Asana.projects; tasks } =
               let updated = (gid, name, chosen arguments "section" section, chosen arguments "assignee" assignee, chosen arguments "due_on" due, project, notes) in
               tasks := List.map (fun ((other, _, _, _, _, _, _) as task) -> if other = gid then updated else task) !tasks;
               `Assoc (fields updated @ [ ("notes", `String notes) ]))
-            (Result.bind (Tool.given arguments "task_gid") found));
+            (Result.bind (By_fields.given arguments "task_gid") found));
     };
   ]
 
@@ -124,12 +124,12 @@ let trello { World.Trello.board; lists; cards } =
       ]
   in
   let list arguments =
-    Result.bind (Tool.given arguments "listId") (fun id ->
+    Result.bind (By_fields.given arguments "listId") (fun id ->
         if List.mem_assoc id lists then Ok id else Error (Tool.unknown "list" (`String id)))
   in
   [
     {
-      Tool.name = "get_lists";
+      By_fields.name = "get_lists";
       about = "Lists on the board \"" ^ board ^ "\".";
       access = Tool.Reads;
       fields = [];
@@ -155,7 +155,7 @@ let trello { World.Trello.board; lists; cards } =
       name = "get_cards_by_list_id";
       about = "Cards in one list.";
       access = Tool.Reads;
-      fields = [ Tool.required "listId" `String "List id" ];
+      fields = [ By_fields.required "listId" `String "List id" ];
       run =
         (fun arguments ->
           Result.map
@@ -166,11 +166,11 @@ let trello { World.Trello.board; lists; cards } =
       name = "move_card";
       about = "Move a card to another list.";
       access = Tool.Changes;
-      fields = [ Tool.required "cardId" `String "Card id"; Tool.required "listId" `String "List id" ];
+      fields = [ By_fields.required "cardId" `String "Card id"; By_fields.required "listId" `String "List id" ];
       run =
         (fun arguments ->
           Result.bind (list arguments) (fun target ->
-              Result.bind (Tool.given arguments "cardId") (fun id ->
+              Result.bind (By_fields.given arguments "cardId") (fun id ->
                   Option.to_result ~none:(Tool.unknown "card" (`String id))
                     (Option.map
                        (fun (c, _, name, member, due, labels) ->
@@ -183,7 +183,7 @@ let trello { World.Trello.board; lists; cards } =
       name = "add_card_to_list";
       about = "Add a new card to a list.";
       access = Tool.Changes;
-      fields = [ Tool.required "listId" `String "List id"; Tool.required "name" `String "Name"; Tool.optional "member" `String "Member" ];
+      fields = [ By_fields.required "listId" `String "List id"; By_fields.required "name" `String "Name"; By_fields.optional "member" `String "Member" ];
       run =
         (fun arguments ->
           Result.bind (list arguments) (fun target ->
@@ -192,7 +192,7 @@ let trello { World.Trello.board; lists; cards } =
                   let added = ("c" ^ string_of_int (List.length !cards + 1), target, name, chosen arguments "member" "You", "", []) in
                   cards := !cards @ [ added ];
                   card added)
-                (Tool.given arguments "name")));
+                (By_fields.given arguments "name")));
     };
   ]
 
@@ -213,12 +213,12 @@ let figma { World.Figma.files; comments } =
       ]
   in
   let file arguments =
-    Result.bind (Tool.given arguments "file_key") (fun key ->
+    Result.bind (By_fields.given arguments "file_key") (fun key ->
         Option.to_result ~none:(Tool.unknown "file" (`String key)) (List.find_opt (fun (k, _, _, _, _) -> k = key) files))
   in
   [
     {
-      Tool.name = "get_project_files";
+      By_fields.name = "get_project_files";
       about = "Files in the team project.";
       access = Tool.Reads;
       fields = [];
@@ -228,7 +228,7 @@ let figma { World.Figma.files; comments } =
       name = "get_file";
       about = "A file: its pages and frames.";
       access = Tool.Reads;
-      fields = [ Tool.required "file_key" `String "File key" ];
+      fields = [ By_fields.required "file_key" `String "File key" ];
       run =
         (fun arguments ->
           Result.map
@@ -245,7 +245,7 @@ let figma { World.Figma.files; comments } =
       name = "get_comments";
       about = "Comments on a file.";
       access = Tool.Reads;
-      fields = [ Tool.required "file_key" `String "File key" ];
+      fields = [ By_fields.required "file_key" `String "File key" ];
       run =
         (fun arguments ->
           Result.map
@@ -257,7 +257,7 @@ let figma { World.Figma.files; comments } =
       name = "post_comment";
       about = "Leave a comment on a file.";
       access = Tool.Changes;
-      fields = [ Tool.required "file_key" `String "File key"; Tool.required "message" `String "Text"; Tool.optional "frame" `String "Frame" ];
+      fields = [ By_fields.required "file_key" `String "File key"; By_fields.required "message" `String "Text"; By_fields.optional "frame" `String "Frame" ];
       run =
         (fun arguments ->
           Result.bind (file arguments) (fun (key, _, _, _, _) ->
@@ -266,7 +266,7 @@ let figma { World.Figma.files; comments } =
                   let posted = (string_of_int (List.length !comments + 1), key, "You", message, chosen arguments "frame" "", "2026-11-18T" ^ clock (), `Open) in
                   comments := !comments @ [ posted ];
                   comment posted)
-                (Tool.given arguments "message")));
+                (By_fields.given arguments "message")));
     };
   ]
 
@@ -274,12 +274,12 @@ let telegram { World.Telegram.chats; messages } =
   let messages = Hashtbl.of_seq (List.to_seq messages) in
   let message (id, from, text, date) = `Assoc [ ("id", `Int id); ("from", `String from); ("text", `String text); ("date", `String date) ] in
   let chat arguments =
-    Result.bind (Tool.given_number arguments "chat_id") (fun id ->
+    Result.bind (By_fields.given_number arguments "chat_id") (fun id ->
         if Hashtbl.mem messages id then Ok id else Error (Tool.unknown "chat" (`Int id)))
   in
   [
     {
-      Tool.name = "get_chats";
+      By_fields.name = "get_chats";
       about = "The account's chats.";
       access = Tool.Reads;
       fields = [];
@@ -299,13 +299,13 @@ let telegram { World.Telegram.chats; messages } =
       name = "get_messages";
       about = "Latest chat messages, oldest first.";
       access = Tool.Reads;
-      fields = [ Tool.required "chat_id" `Integer "Chat id"; Tool.optional "limit" `Integer "How many messages" ];
+      fields = [ By_fields.required "chat_id" `Integer "Chat id"; By_fields.optional "limit" `Integer "How many messages" ];
       run =
         (fun arguments ->
           Result.map
             (fun id ->
               let all = Hashtbl.find messages id in
-              let skip = max 0 (List.length all - Tool.number arguments "limit" ~default:50) in
+              let skip = max 0 (List.length all - By_fields.number arguments "limit" ~default:50) in
               `Assoc [ ("messages", `List (List.map message (List.filteri (fun i _ -> i >= skip) all))) ])
             (chat arguments));
     };
@@ -313,7 +313,7 @@ let telegram { World.Telegram.chats; messages } =
       name = "send_message";
       about = "Send a message to a chat.";
       access = Tool.Changes;
-      fields = [ Tool.required "chat_id" `Integer "Chat id"; Tool.required "message" `String "Text" ];
+      fields = [ By_fields.required "chat_id" `Integer "Chat id"; By_fields.required "message" `String "Text" ];
       run =
         (fun arguments ->
           Result.bind (chat arguments) (fun id ->
@@ -323,7 +323,7 @@ let telegram { World.Telegram.chats; messages } =
                   let sent = (List.length all + 1, "You", text, clock ()) in
                   Hashtbl.replace messages id (all @ [ sent ]);
                   message sent)
-                (Tool.given arguments "message")));
+                (By_fields.given arguments "message")));
     };
   ]
 
@@ -344,10 +344,10 @@ let hubspot { World.Hubspot.companies; deals } =
   in
   [
     {
-      Tool.name = "search_companies";
+      By_fields.name = "search_companies";
       about = "Companies in the CRM.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of a name or city" ];
+      fields = [ By_fields.optional "query" `String "Part of a name or city" ];
       run =
         (fun arguments ->
           Ok
@@ -376,7 +376,7 @@ let hubspot { World.Hubspot.companies; deals } =
       name = "search_deals";
       about = "Deals; filter by stage.";
       access = Tool.Reads;
-      fields = [ Tool.optional "stage" `String "For example \"Negotiation\"" ];
+      fields = [ By_fields.optional "stage" `String "For example \"Negotiation\"" ];
       run =
         (fun arguments ->
           Ok
@@ -387,10 +387,10 @@ let hubspot { World.Hubspot.companies; deals } =
       name = "update_deal";
       about = "Move a deal to another stage or change its owner.";
       access = Tool.Changes;
-      fields = [ Tool.required "dealId" `String "Deal id"; Tool.optional "stage" `String "New stage"; Tool.optional "owner" `String "Owner" ];
+      fields = [ By_fields.required "dealId" `String "Deal id"; By_fields.optional "stage" `String "New stage"; By_fields.optional "owner" `String "Owner" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "dealId") (fun id ->
+          Result.bind (By_fields.given arguments "dealId") (fun id ->
               Option.to_result ~none:(Tool.unknown "deal" (`String id))
                 (Option.map
                    (fun (i, name, stage, amount, owner_company, owner, close) ->
@@ -429,15 +429,15 @@ let zendesk { World.Zendesk.tickets; comments } =
         ])
   in
   let found arguments =
-    Result.bind (Tool.given_number arguments "ticket_id") (fun id ->
+    Result.bind (By_fields.given_number arguments "ticket_id") (fun id ->
         Option.to_result ~none:(Tool.unknown "ticket" (`Int id)) (List.find_opt (fun (i, _, _, _, _, _, _, _, _) -> i = id) !tickets))
   in
   [
     {
-      Tool.name = "get_tickets";
+      By_fields.name = "get_tickets";
       about = "Support tickets; filter by status.";
       access = Tool.Reads;
-      fields = [ Tool.optional "status" `String "New, Open, Pending, Solved" ];
+      fields = [ By_fields.optional "status" `String "New, Open, Pending, Solved" ];
       run =
         (fun arguments ->
           Ok
@@ -454,7 +454,7 @@ let zendesk { World.Zendesk.tickets; comments } =
       name = "get_ticket";
       about = "A ticket with its description and comments.";
       access = Tool.Reads;
-      fields = [ Tool.required "ticket_id" `Integer "Ticket number" ];
+      fields = [ By_fields.required "ticket_id" `Integer "Ticket number" ];
       run = (fun arguments -> Result.map full (found arguments));
     };
     {
@@ -463,10 +463,10 @@ let zendesk { World.Zendesk.tickets; comments } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "ticket_id" `Integer "Ticket number";
-          Tool.optional "status" `String "New status";
-          Tool.optional "priority" `String "Urgent, High, Normal, Low";
-          Tool.optional "assignee" `String "Assignee";
+          By_fields.required "ticket_id" `Integer "Ticket number";
+          By_fields.optional "status" `String "New status";
+          By_fields.optional "priority" `String "Urgent, High, Normal, Low";
+          By_fields.optional "assignee" `String "Assignee";
         ];
       run =
         (fun arguments ->
@@ -491,7 +491,7 @@ let zendesk { World.Zendesk.tickets; comments } =
       name = "create_ticket_comment";
       about = "Reply on a ticket.";
       access = Tool.Changes;
-      fields = [ Tool.required "ticket_id" `Integer "Ticket number"; Tool.required "comment" `String "Reply text" ];
+      fields = [ By_fields.required "ticket_id" `Integer "Ticket number"; By_fields.required "comment" `String "Reply text" ];
       run =
         (fun arguments ->
           Result.bind (found arguments) (fun ((id, _, _, _, _, _, _, _, _) as ticket) ->
@@ -499,7 +499,7 @@ let zendesk { World.Zendesk.tickets; comments } =
                 (fun body ->
                   Hashtbl.replace comments id (Option.value ~default:[] (Hashtbl.find_opt comments id) @ [ ("You", body) ]);
                   full ticket)
-                (Tool.given arguments "comment")));
+                (By_fields.given arguments "comment")));
     };
   ]
 
@@ -518,15 +518,15 @@ let intercom { World.Intercom.contacts; conversations } =
         ])
   in
   let found arguments =
-    Result.bind (Tool.given arguments "id") (fun id ->
+    Result.bind (By_fields.given arguments "id") (fun id ->
         Option.to_result ~none:(Tool.unknown "conversation" (`String id)) (List.find_opt (fun (i, _, _, _, _, _) -> i = id) !conversations))
   in
   [
     {
-      Tool.name = "search_conversations";
+      By_fields.name = "search_conversations";
       about = "In-app chat conversations; filter by state.";
       access = Tool.Reads;
-      fields = [ Tool.optional "state" `String "open, snoozed or closed" ];
+      fields = [ By_fields.optional "state" `String "open, snoozed or closed" ];
       run =
         (fun arguments ->
           Ok
@@ -548,14 +548,14 @@ let intercom { World.Intercom.contacts; conversations } =
       name = "get_conversation";
       about = "A conversation with all its messages.";
       access = Tool.Reads;
-      fields = [ Tool.required "id" `String "Conversation id" ];
+      fields = [ By_fields.required "id" `String "Conversation id" ];
       run = (fun arguments -> Result.map full (found arguments));
     };
     {
       name = "search_contacts";
       about = "App users.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Part of a name, email or city" ];
+      fields = [ By_fields.optional "query" `String "Part of a name, email or city" ];
       run =
         (fun arguments ->
           Ok
@@ -575,7 +575,7 @@ let intercom { World.Intercom.contacts; conversations } =
       name = "reply_to_conversation";
       about = "Reply in a conversation.";
       access = Tool.Changes;
-      fields = [ Tool.required "id" `String "Conversation id"; Tool.required "body" `String "Reply text" ];
+      fields = [ By_fields.required "id" `String "Conversation id"; By_fields.required "body" `String "Reply text" ];
       run =
         (fun arguments ->
           Result.bind (found arguments) (fun (id, contact, title, state, _, parts) ->
@@ -585,7 +585,7 @@ let intercom { World.Intercom.contacts; conversations } =
                   let replied = (id, contact, title, state, "2026-11-18T" ^ time, parts @ [ ("You", body, time) ]) in
                   conversations := List.map (fun ((other, _, _, _, _, _) as c) -> if other = id then replied else c) !conversations;
                   full replied)
-                (Tool.given arguments "body")));
+                (By_fields.given arguments "body")));
     };
   ]
 
@@ -601,12 +601,12 @@ let airtable { World.Airtable.base; tables; records } =
     `Assoc [ ("id", `String id); ("createdTime", `String created); ("fields", `Assoc (List.map (fun (name, value) -> (name, `String value)) values)) ]
   in
   let table arguments =
-    Result.bind (Tool.given arguments "tableId") (fun id ->
+    Result.bind (By_fields.given arguments "tableId") (fun id ->
         Option.to_result ~none:(Tool.unknown "table" (`String id)) (List.find_opt (fun (t, _, _) -> t = id) tables))
   in
   [
     {
-      Tool.name = "list_tables";
+      By_fields.name = "list_tables";
       about = "Tables in the \"" ^ base ^ "\" base.";
       access = Tool.Reads;
       fields = [];
@@ -633,7 +633,7 @@ let airtable { World.Airtable.base; tables; records } =
       name = "list_records";
       about = "Records of a table; can be filtered by the Status field.";
       access = Tool.Reads;
-      fields = [ Tool.required "tableId" `String "Table id"; Tool.optional "status" `String "Value of the Status field" ];
+      fields = [ By_fields.required "tableId" `String "Table id"; By_fields.optional "status" `String "Value of the Status field" ];
       run =
         (fun arguments ->
           Result.map
@@ -653,7 +653,7 @@ let airtable { World.Airtable.base; tables; records } =
       name = "create_record";
       about = "Add a record; fields is an object of field: string.";
       access = Tool.Changes;
-      fields = [ Tool.required "tableId" `String "Table id"; Tool.required "fields" `Object "For example {\"Case\": \"…\", \"Status\": \"In Progress\"}" ];
+      fields = [ By_fields.required "tableId" `String "Table id"; By_fields.required "fields" `Object "For example {\"Case\": \"…\", \"Status\": \"In Progress\"}" ];
       run =
         (fun arguments ->
           Result.bind (table arguments) (fun (id, _, names) ->
@@ -669,7 +669,7 @@ let airtable { World.Airtable.base; tables; records } =
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
+let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
   [
     ("asana", fun () -> asana world.World.asana);
     ("trello", fun () -> trello world.World.trello);

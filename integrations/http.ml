@@ -133,24 +133,24 @@ let http () =
   in
   [
       {
-        Tool.name = "http_request";
+        By_fields.name = "http_request";
         about =
           "Send an HTTP request to the app running on this machine (http://127.0.0.1, localhost or [::1] only) and answer its status, \
            headers, body (the first 64 KB) and how long it took.";
         access = Tool.Changes;
         fields =
           [
-            Tool.required "url" `String "e.g. http://127.0.0.1:8080/echo/hello";
-            Tool.optional "method" (`Choice [ "GET"; "POST"; "PUT"; "PATCH"; "DELETE"; "HEAD"; "OPTIONS" ]) "GET by default";
-            Tool.optional "headers" `String "One \"Name: value\" per line";
-            Tool.optional "body" `String "The request body";
+            By_fields.required "url" `String "e.g. http://127.0.0.1:8080/echo/hello";
+            By_fields.optional "method" (`Choice [ "GET"; "POST"; "PUT"; "PATCH"; "DELETE"; "HEAD"; "OPTIONS" ]) "GET by default";
+            By_fields.optional "headers" `String "One \"Name: value\" per line";
+            By_fields.optional "body" `String "The request body";
           ];
         run =
           (fun arguments ->
             Result.map_error failure
-              (Result.bind (Result.bind (Tool.argument arguments "url") loopback) (fun url ->
-                   Result.bind (headers (Option.value ~default:"" (Tool.text arguments "headers"))) (fun sent ->
-                       request (String.uppercase_ascii (Option.value ~default:"GET" (Tool.text arguments "method"))) url sent (Tool.text arguments "body")))));
+              (Result.bind (Result.bind (By_fields.argument arguments "url") loopback) (fun url ->
+                   Result.bind (headers (Option.value ~default:"" (By_fields.text arguments "headers"))) (fun sent ->
+                       request (String.uppercase_ascii (Option.value ~default:"GET" (By_fields.text arguments "method"))) url sent (By_fields.text arguments "body")))));
       };
       {
         name = "http_routes";
@@ -158,13 +158,13 @@ let http () =
           "The routes the project's Dream routers declare (Dream.get, post, … inside Dream.router and Dream.scope), each with its \
            method, full path, file, line and handler.";
         access = Tool.Reads;
-        fields = [ Tool.optional "path" `String "A folder or file to look in; the whole project by default" ];
+        fields = [ By_fields.optional "path" `String "A folder or file to look in; the whole project by default" ];
         run =
           (fun arguments ->
             Result.map_error failure
               (Result.map
                  (fun start -> `Assoc [ ("routes", `List (List.map (fun (file, route) -> described file route) (routes start))) ])
-                 (Option.fold ~none:(Ok "") ~some:Files.inside (Tool.text arguments "path"))));
+                 (Option.fold ~none:(Ok "") ~some:Files.inside (By_fields.text arguments "path"))));
       };
       {
         name = "http_route_tests";
@@ -174,7 +174,7 @@ let http () =
            parameter (needle; none for / and paths that start with a parameter) (reach mentions), with how often they mention \
            it; a route no test reaches has an empty tests list.";
         access = Tool.Reads;
-        fields = [ Tool.optional "path" `String "A folder or file whose routes to check; the whole project by default" ];
+        fields = [ By_fields.optional "path" `String "A folder or file whose routes to check; the whole project by default" ];
         run =
           (fun arguments ->
             Result.map_error failure
@@ -228,8 +228,8 @@ let http () =
                                 | other -> other)
                               (routes start)) );
                      ])
-                 (Option.fold ~none:(Ok "") ~some:Files.inside (Tool.text arguments "path"))));
+                 (Option.fold ~none:(Ok "") ~some:Files.inside (By_fields.text arguments "path"))));
       };
   ]
 
-let servers : (string * (unit -> Tool.t list)) list = [ ("http", http) ]
+let servers : (string * (unit -> By_fields.t list)) list = [ ("http", http) ]

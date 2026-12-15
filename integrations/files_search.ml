@@ -1,17 +1,32 @@
+open Jsonkit.Primitives
+
+(** A pattern that is not one, with what Re said of it. *)
+type bad_regex = { pattern : string; report : string } [@@deriving to_json]
+
 (** Why a find-in-files query cannot run. *)
 type error =
   | Empty_pattern
   | Multiline_pattern
-  | Bad_regex of { pattern : string; report : string }  (** What Re said of the expression. *)
+  | Bad_regex of bad_regex
   | Bad_glob of string
   | Selection_ambiguous of string  (** A file of [only] names both [keep] and [skip]. *)
-  | Selection_malformed of int  (** The entry of [only] at this index has no path. *)
 
 (** Whether a match must stand between non-word characters. *)
 type bounds = Anywhere | Whole_word
 
 (** One piece of a replacement: text as written, or a group the match captured. *)
 type piece = Text of string | Group of int
+
+(** What a search asks for, before it is read. *)
+type asked = {
+  pattern : string;
+  replacement : string;
+  regex : Derived.Flag.t option;
+  ignore_case : Derived.Flag.t option;
+  whole_word : Derived.Flag.t option;
+  include_ : string option;
+  exclude : string option;
+}
 
 (** A query read once: the compiled pattern, which paths it covers and what it puts instead. *)
 type t = {
@@ -32,6 +47,18 @@ type selection = Every | Only of int list | Except of int list
 (** A file a replacement is limited to: the version it was previewed at, if given, and its matches. *)
 type target = { path : string; version : string option; selection : selection }
 
+(** A file a caller limits a replacement to, its matches by index. *)
+type only = {
+  path : string; [@description "Path from the project root"]
+  version : string option; [@option] [@description "The version find_replace gave"]
+  keep : Derived.Number.t list option; [@option] [@description "Replace these matches only"]
+  skip : Derived.Number.t list option; [@option] [@description "Replace every match but these"]
+}
+[@@deriving of_json, jsonschema]
+
+(** A match as a client reads it: its place, and the line around it, cut where it is long. *)
+type found = { index : int; line : int; column : int; before : string; text : string; after : string } [@@deriving to_json, jsonschema]
+
 (** Where a replacement goes: every file the query covers, or the listed files only. *)
 type reach = Everywhere | Listed of target list
 
@@ -40,17 +67,14 @@ let failure (error : error) =
     match error with
     | Empty_pattern -> ("empty_pattern", `Null, "The pattern is empty")
     | Multiline_pattern -> ("multiline_pattern", `Null, "The pattern must fit on one line")
-    | Bad_regex { pattern; report } ->
-        ("bad_regex", `Assoc [ ("pattern", `String pattern); ("report", `String report) ], "Not a regular expression: " ^ pattern)
+    | Bad_regex bad -> ("bad_regex", bad_regex_to_json bad, "Not a regular expression: " ^ bad.pattern)
     | Bad_glob glob -> ("bad_glob", `String glob, "Not a glob: " ^ glob)
     | Selection_ambiguous path -> ("selection_ambiguous", `String path, "Give keep or skip for " ^ path ^ ", not both")
-    | Selection_malformed index -> ("selection_malformed", `Int index, Printf.sprintf "Entry %d of only needs a path" index)
   in
   { Tool.code; id; text }
 
-let parse arguments =
-  let flag key ~set ~unset = Tool.flag arguments key ~set ~unset in
-  let globs key =
+let parse { pattern = written; replacement = given; regex; ignore_case; whole_word; include_; exclude } =
+  let globs written =
     let alternatives glob =
       let glob = if String.starts_with ~prefix:"./" glob then String.sub glob 2 (String.length glob - 2) else glob in
       let glob = if String.starts_with ~prefix:"/" glob then String.sub glob 1 (String.length glob - 1) else glob in
@@ -67,13 +91,12 @@ let parse arguments =
             with
             | exception Re.Glob.Parse_error -> Error (`Search (Bad_glob glob))
             | compiled -> Ok (compiled @ rest)))
-      (List.filter (fun glob -> glob <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" (Tool.text arguments key)))))
+      (List.filter (fun glob -> glob <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" written))))
       (Ok [])
     |> Result.map (function [] -> None | some -> Some (Re.compile (Re.alt some)))
   in
-  Result.bind (Tool.argument arguments "pattern") (fun written ->
-      let syntax : [ `Regular | `Literal ] = flag "regex" ~set:`Regular ~unset:`Literal in
-      let case : [ `Caseless | `Sensitive ] = flag "ignoreCase" ~set:`Caseless ~unset:`Sensitive in
+  let syntax : [ `Regular | `Literal ] = Derived.Flag.fold ~on:`Regular ~off:`Literal regex in
+  let case : [ `Caseless | `Sensitive ] = Derived.Flag.fold ~on:`Caseless ~off:`Sensitive ignore_case in
       let compiled =
         match (written, syntax, case) with
         | "", _, _ -> Error (`Search Empty_pattern)
@@ -88,7 +111,6 @@ let parse arguments =
             | regex -> Ok regex)
       in
       let replacement =
-        let given = Option.value ~default:"" (Tool.text arguments "replacement") in
         match syntax with
         | `Literal -> [ Text given ]
         | `Regular ->
@@ -108,18 +130,18 @@ let parse arguments =
             read 0 []
       in
       Result.bind compiled (fun (pattern, across) ->
-          Result.bind (globs "include") (fun covered ->
+          Result.bind (globs include_) (fun covered ->
               Result.map
                 (fun skipped ->
                   {
                     pattern = Re.compile pattern;
                     across = Re.compile across;
-                    bounds = flag "wholeWord" ~set:Whole_word ~unset:Anywhere;
+                    bounds = Derived.Flag.fold ~on:Whole_word ~off:Anywhere whole_word;
                     covered;
                     skipped;
                     replacement;
                   })
-                (globs "exclude"))))
+                (globs exclude)))
 
 let scope t paths =
   List.filter
@@ -178,27 +200,24 @@ let rewritten t selection text =
   in
   (String.concat "\n" lines, !count)
 
-let reach arguments =
-  let open Yojson.Safe.Util in
-  match member "only" arguments with
-  | `List entries ->
+let reach only =
+  Option.fold ~none:(Ok Everywhere)
+    ~some:(fun (entries : only list) ->
       Result.map
         (fun targets -> Listed targets)
         (List.fold_right
-           (fun (index, entry) rest ->
+           (fun ({ path; version; keep; skip } : only) rest ->
              Result.bind rest (fun rest ->
-                 let numbers key = Option.map (List.filter_map to_int_option) (to_option to_list (member key entry)) in
-                 match (to_string_option (member "path" entry), numbers "keep", numbers "skip") with
-                 | None, _, _ -> Error (`Search (Selection_malformed index))
-                 | Some path, Some _, Some _ -> Error (`Search (Selection_ambiguous path))
-                 | Some path, kept, skipped ->
-                     let selection = Option.fold ~none:(Option.fold ~none:Every ~some:(fun skipped -> Except skipped) skipped) ~some:(fun kept -> Only kept) kept in
-                     Ok ({ path; version = to_string_option (member "version" entry); selection } :: rest)))
-           (List.mapi (fun index entry -> (index, entry)) entries)
-           (Ok []))
-  | _ -> Ok Everywhere
+                 let numbers = List.map (fun (Derived.Number.Number number) -> number) in
+                 match (keep, skip) with
+                 | Some _, Some _ -> Error (`Search (Selection_ambiguous path))
+                 | Some kept, None -> Ok ({ path; version; selection = Only (numbers kept) } :: rest)
+                 | None, Some skipped -> Ok ({ path; version; selection = Except (numbers skipped) } :: rest)
+                 | None, None -> Ok ({ path; version; selection = Every } :: rest)))
+           entries (Ok [])))
+    only
 
-let found_json index hit =
+let found index hit =
   let start, stop = Re.Group.offset hit.group 0 in
   let line = hit.line in
   let starts i = i >= String.length line || Char.code line.[i] land 0xC0 <> 0x80 in
@@ -225,11 +244,11 @@ let found_json index hit =
     let cut = ahead from most in
     if cut < upto then String.sub line from (cut - from) ^ "…" else String.sub line from (upto - from)
   in
-  [
-    ("index", `Int index);
-    ("line", `Int hit.number);
-    ("column", `Int (1 + characters 0 start));
-    ("before", `String before);
-    ("text", `String (clip start stop 200));
-    ("after", `String (clip stop (String.length line) 120));
-  ]
+  {
+    index;
+    line = hit.number;
+    column = 1 + characters 0 start;
+    before;
+    text = clip start stop 200;
+    after = clip stop (String.length line) 120;
+  }

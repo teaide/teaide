@@ -34,7 +34,7 @@ let recorded ~failing : Slack_web.call =
   in
   Slack_web.answer meth (Yojson.Safe.from_string reply)
 
-let tool name = List.find (fun (tool : Tool.t) -> tool.name = name) (Slack_web.tools (recorded ~failing:`Never))
+let tool name = List.find (fun (tool : By_fields.t) -> tool.name = name) (Slack_web.tools (recorded ~failing:`Never))
 
 let read_channel_shape =
   Test.make ~name:"conversations.history maps to the demo slack_read_channel shape" ~count:1 Gen.unit (fun () ->
@@ -79,7 +79,7 @@ let refusals_are_errors =
 
 let refusals_reach_tools =
   Test.make ~name:"a refused call fails the tool with Slack's error" ~count:(Pbt.count 100) ~print:Fun.id error_word (fun error ->
-      let read = List.find (fun (tool : Tool.t) -> tool.name = "slack_read_channel") (Slack_web.tools (recorded ~failing:(`Fails_on ("conversations.history", error)))) in
+      let read = List.find (fun (tool : By_fields.t) -> tool.name = "slack_read_channel") (Slack_web.tools (recorded ~failing:(`Fails_on ("conversations.history", error)))) in
       match read.run (`Assoc [ ("channel_id", `String "C01") ]) with Error failure -> failure.code = "slack_" ^ error | Ok _ -> false)
 
 let well_known_refusals =
@@ -94,7 +94,7 @@ let well_known_refusals =
 let writes_ask_consent =
   Test.make ~name:"posting, scheduling and reacting are changes; reading is not" ~count:1 Gen.unit (fun () ->
       List.for_all
-        (fun (tool : Tool.t) ->
+        (fun (tool : By_fields.t) ->
           (tool.access = Tool.Changes) = List.mem tool.name [ "slack_send_message"; "slack_send_message_draft"; "slack_schedule_message"; "slack_add_reaction" ])
         (Slack_web.tools (recorded ~failing:`Never)))
 
@@ -169,7 +169,7 @@ let mentions_in_channels =
                  {|{"ok":true,"messages":[{"user":"U02","ts":"1.1","text":"<@U01> see <#C02>, <#C77> and <@U404> <!here>"}]}|}
              | _ -> {|{"ok":false,"error":"unknown_method"}|}))
       in
-      let read = List.find (fun (tool : Tool.t) -> tool.name = "slack_read_channel") (Slack_web.tools call) in
+      let read = List.find (fun (tool : By_fields.t) -> tool.name = "slack_read_channel") (Slack_web.tools call) in
       match read.run (`Assoc [ ("channel_id", `String "C01") ]) with
       | Ok answer -> (
           match Yojson.Safe.Util.(member "messages" answer |> to_list |> List.map (fun message -> member "text" message)) with
@@ -197,9 +197,9 @@ let rec fits (shape : Answer.t) (json : Yojson.Safe.t) =
 let answers_are_typed =
   Test.make ~name:"every live Slack tool declares a typed answer, and its recorded answers fit it" ~count:1 Gen.unit (fun () ->
       let tools = Slack_web.tools (recorded ~failing:`Never) in
-      let declared = List.for_all (fun (tool : Tool.t) -> List.mem_assoc tool.name Slack_web.answers) tools in
+      let declared = List.for_all (fun (tool : By_fields.t) -> List.mem_assoc tool.name Slack_web.answers) tools in
       let answered name arguments =
-        match ((List.find (fun (tool : Tool.t) -> tool.name = name) tools).run (`Assoc arguments), List.assoc_opt name Slack_web.answers) with
+        match ((List.find (fun (tool : By_fields.t) -> tool.name = name) tools).run (`Assoc arguments), List.assoc_opt name Slack_web.answers) with
         | Ok answer, Some shape -> fits shape answer || Test.fail_reportf "%s answered %s" name (Yojson.Safe.to_string answer)
         | Error failure, _ -> Test.fail_reportf "%s: %s" name failure.text
         | Ok _, None -> Test.fail_reportf "%s has no answer" name

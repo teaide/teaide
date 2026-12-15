@@ -120,7 +120,7 @@ let debug () =
     | `Debug No_target -> { Tool.code = "missing_program"; id = `Null; text = "Pass program or command" }
     | `Debug Both_targets -> { Tool.code = "program_and_command"; id = `Null; text = "Pass program or command, not both" }
     | `Debug No_process -> { Tool.code = "missing_port_or_pid"; id = `Null; text = "Pass port or pid" }
-    | `Debug (Bad_lines given) -> { Tool.code = "invalid_lines"; id = given; text = "lines must be line numbers or {line, condition?, logMessage?}" }
+    | `Debug (Bad_lines given) -> { Tool.code = "invalid_lines"; id = Yojson.Safe.to_basic given; text = "lines must be line numbers or {line, condition?, logMessage?}" }
     | `Debug (Bad_number key) -> { Tool.code = "not_a_number"; id = `String key; text = key ^ " must be a whole number" }
     | `Debug (Adapter_missing { language; needs; install }) ->
         {
@@ -288,31 +288,31 @@ let debug () =
             reading session)
           (Debug_session.resume session command))
   in
-  let session_field = Tool.optional "session" `Integer "The session id from debug_launch; the latest live session by default" in
+  let session_field = By_fields.optional "session" `Integer "The session id from debug_launch; the latest live session by default" in
   let tools =
     [
       {
-        Tool.name = "debug_launch";
+        By_fields.name = "debug_launch";
         about =
           "Start a program under the debugger and return its session. Node/TypeScript runs on js-debug, Python on debugpy, OCaml \
            bytecode on earlybird, C/C++/Rust/Swift on lldb-dap. Breakpoints set before are applied first.";
         access = Tool.Changes;
         fields =
           [
-            Tool.optional "name" `String "A name for the session; the program or command by default";
-            Tool.optional "language" `String "node, python, ocaml or native; guessed from the program or command when left out";
-            Tool.optional "program" `String "The file to run, from the project root, for example src/server.js";
-            Tool.optional "command" `String "A command line to run instead of program, for example \"npm run dev\" or \"python3 -m app\"";
-            Tool.optional "args" `Strings "Arguments for the program";
-            Tool.optional "cwd" `String "The working folder from the project root; the root by default";
-            Tool.optional "stopOnEntry" `Boolean "Pause before the first line";
+            By_fields.optional "name" `String "A name for the session; the program or command by default";
+            By_fields.optional "language" `String "node, python, ocaml or native; guessed from the program or command when left out";
+            By_fields.optional "program" `String "The file to run, from the project root, for example src/server.js";
+            By_fields.optional "command" `String "A command line to run instead of program, for example \"npm run dev\" or \"python3 -m app\"";
+            By_fields.optional "args" `Strings "Arguments for the program";
+            By_fields.optional "cwd" `String "The working folder from the project root; the root by default";
+            By_fields.optional "stopOnEntry" `Boolean "Pause before the first line";
           ];
         run =
           (fun arguments ->
             Result.map_error failure
               (let ( let* ) = Result.bind in
                let* target =
-                 match (Tool.text arguments "program", Tool.text arguments "command") with
+                 match (By_fields.text arguments "program", By_fields.text arguments "command") with
                  | Some program, None ->
                      Result.map
                        (fun path ->
@@ -330,8 +330,8 @@ let debug () =
                  | None, None -> Error (`Debug No_target)
                  | Some _, Some _ -> Error (`Debug Both_targets)
                in
-               let* language = Option.fold ~none:(Debug_adapter.guess target) ~some:Debug_adapter.of_name (Tool.text arguments "language") in
-               let* cwd = Option.fold ~none:(Ok root) ~some:(fun cwd -> Result.map absolute (Files.inside cwd)) (Tool.text arguments "cwd") in
+               let* language = Option.fold ~none:(Debug_adapter.guess target) ~some:Debug_adapter.of_name (By_fields.text arguments "language") in
+               let* cwd = Option.fold ~none:(Ok root) ~some:(fun cwd -> Result.map absolute (Files.inside cwd)) (By_fields.text arguments "cwd") in
                let entry =
                  match Yojson.Safe.Util.member "stopOnEntry" arguments with
                  | `Bool true | `String "true" -> Debug_adapter.Pause_at_entry
@@ -340,7 +340,7 @@ let debug () =
                let name =
                  Option.value
                    ~default:(match target with Debug_adapter.Program { path; _ } -> relative path | Command command -> command)
-                   (Tool.text arguments "name")
+                   (By_fields.text arguments "name")
                in
                opened ~name language (Debug_adapter.Launch { target; cwd; entry })));
       };
@@ -350,16 +350,16 @@ let debug () =
         access = Tool.Changes;
         fields =
           [
-            Tool.required "language" `String "node, python or native";
-            Tool.optional "port" `Integer "The debug port on 127.0.0.1";
-            Tool.optional "pid" `Integer "The process id";
-            Tool.optional "name" `String "A name for the session";
+            By_fields.required "language" `String "node, python or native";
+            By_fields.optional "port" `Integer "The debug port on 127.0.0.1";
+            By_fields.optional "pid" `Integer "The process id";
+            By_fields.optional "name" `String "A name for the session";
           ];
         run =
           (fun arguments ->
             Result.map_error failure
               (let ( let* ) = Result.bind in
-               let* language = Result.bind (Tool.argument arguments "language") Debug_adapter.of_name in
+               let* language = Result.bind (By_fields.argument arguments "language") Debug_adapter.of_name in
                let* port = integer arguments "port" in
                let* pid = integer arguments "pid" in
                let* process =
@@ -371,7 +371,7 @@ let debug () =
                let name =
                  Option.value
                    ~default:(match process with Port port -> Printf.sprintf "port %d" port | Pid pid -> Printf.sprintf "pid %d" pid)
-                   (Tool.text arguments "name")
+                   (By_fields.text arguments "name")
                in
                opened ~name language (Debug_adapter.Attach process)));
       };
@@ -429,7 +429,7 @@ let debug () =
                               | _, Ready ready -> [ ("state", `String "ready"); ("adapter", `String (Debug_adapter.described ready)) ]
                               | Some Installing, Absent _ -> [ ("state", `String "installing") ]
                               | Some (Install_failed error), Absent _ ->
-                                  [ ("state", `String "failed"); ("error", Tool.coded (failure (`Debug (Adapter_install_failed { language; error })))) ]
+                                  [ ("state", `String "failed"); ("error", (Tool.coded (failure (`Debug (Adapter_install_failed { language; error }))) :> Yojson.Safe.t)) ]
                               | None, Absent (Missing { needs; install }) ->
                                   [ ("state", `String "missing"); ("needs", `String needs); ("install", `String install) ]
                               | None, Absent (Fetchable (Download { url; _ })) -> [ ("state", `String "installable"); ("source", `String url) ]
@@ -444,13 +444,13 @@ let debug () =
         access = Tool.Changes;
         fields =
           [
-            Tool.required "path" `String "The file, from the project root";
-            Tool.required "lines" `Objects "Line numbers from 1, or {line, condition?, logMessage?} objects; also \"3, 12\"";
+            By_fields.required "path" `String "The file, from the project root";
+            By_fields.required "lines" `Objects "Line numbers from 1, or {line, condition?, logMessage?} objects; also \"3, 12\"";
           ];
         run =
           (fun arguments ->
             Result.map_error failure
-              (Result.bind (Result.bind (Tool.argument arguments "path") Files.inside) (fun given ->
+              (Result.bind (Result.bind (By_fields.argument arguments "path") Files.inside) (fun given ->
                    let path = relative (absolute given) in
                    let lines = Yojson.Safe.Util.member "lines" arguments in
                    let parsed =
@@ -580,7 +580,7 @@ let debug () =
         name = "debug_scopes";
         about = "The variable scopes of a frame of the stopped program (locals, globals…), each with a reference for debug_variables.";
         access = Tool.Reads;
-        fields = [ session_field; Tool.required "frame" `Integer "A frame id from debug_state" ];
+        fields = [ session_field; By_fields.required "frame" `Integer "A frame id from debug_state" ];
         run =
           (fun arguments ->
             Result.map_error failure
@@ -608,7 +608,7 @@ let debug () =
         name = "debug_variables";
         about = "The variables under a reference from debug_scopes, debug_variables or debug_evaluate; a variable with a reference expands.";
         access = Tool.Reads;
-        fields = [ session_field; Tool.required "reference" `Integer "A variables reference" ];
+        fields = [ session_field; By_fields.required "reference" `Integer "A variables reference" ];
         run =
           (fun arguments ->
             Result.map_error failure
@@ -640,7 +640,7 @@ let debug () =
         name = "debug_evaluate";
         about = "Evaluate an expression in a frame of the stopped program (the top frame by default), or globally while it runs.";
         access = Tool.Changes;
-        fields = [ session_field; Tool.optional "frame" `Integer "A frame id from debug_state"; Tool.required "expression" `String "The expression" ];
+        fields = [ session_field; By_fields.optional "frame" `Integer "A frame id from debug_state"; By_fields.required "expression" `String "The expression" ];
         run =
           (fun arguments ->
             Result.map_error failure
@@ -650,7 +650,7 @@ let debug () =
                       | Debug_adapter.Earlybird _ -> Error (`Debug (Evaluate_unsupported Debug_adapter.Ocaml))
                       | Js_debug _ | Debugpy _ | Lldb _ -> Ok session))
                  (fun session ->
-                   Result.bind (Tool.argument arguments "expression") (fun expression ->
+                   Result.bind (By_fields.argument arguments "expression") (fun expression ->
                        Result.bind (integer arguments "frame") (fun frame ->
                            let frame =
                              match frame with
@@ -680,7 +680,7 @@ let debug () =
         name = "debug_output";
         about = "The debug console: what the program printed (stdout, stderr) and the adapter's messages, newest last.";
         access = Tool.Reads;
-        fields = [ session_field; Tool.optional "tail" `Integer "How many last lines, 200 by default" ];
+        fields = [ session_field; By_fields.optional "tail" `Integer "How many last lines, 200 by default" ];
         run =
           (fun arguments ->
             Result.map_error failure
@@ -692,14 +692,14 @@ let debug () =
                          `List
                            (List.map
                               (fun (line : Debug_session.line) -> `Assoc [ ("category", `String line.category); ("text", `String line.text) ])
-                              (Debug_session.output session (Tool.number arguments "tail" ~default:200))) );
+                              (Debug_session.output session (By_fields.number arguments "tail" ~default:200))) );
                      ])
                  (chosen arguments)));
       };
     ]
   in
   List.map
-    (fun (tool : Tool.t) ->
+    (fun (tool : By_fields.t) ->
       {
         tool with
         run =
@@ -710,4 +710,4 @@ let debug () =
       })
     tools
 
-let servers : (string * (unit -> Tool.t list)) list = [ ("debug", debug) ]
+let servers : (string * (unit -> By_fields.t list)) list = [ ("debug", debug) ]

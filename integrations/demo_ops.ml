@@ -127,15 +127,15 @@ let vercel (world : World.Vercel.t) =
   let teamed arguments =
     Option.fold ~none:(Ok team)
       ~some:(fun given -> if given = team.team_id || given = team.slug then Ok team else Error (Tool.unknown "team" (`String given)))
-      (Tool.text arguments "teamId")
+      (By_fields.text arguments "teamId")
   in
   let project_named wanted =
     Option.to_result ~none:(Tool.unknown "project" (`String wanted)) (List.find_opt (fun p -> p.project_id = wanted || p.name = wanted) world.projects)
   in
-  let project arguments key = Result.bind (teamed arguments) (fun _ -> Result.bind (Tool.given arguments key) project_named) in
+  let project arguments key = Result.bind (teamed arguments) (fun _ -> Result.bind (By_fields.given arguments key) project_named) in
   let deployment arguments key =
     Result.bind (teamed arguments) (fun _ ->
-        Result.bind (Tool.given arguments key) (fun wanted ->
+        Result.bind (By_fields.given arguments key) (fun wanted ->
             Option.to_result ~none:(Tool.unknown "deployment" (`String wanted))
               (List.find_opt (fun d -> d.id = wanted || url d = wanted || "https://" ^ url d = wanted) !deployments)))
   in
@@ -231,13 +231,13 @@ let vercel (world : World.Vercel.t) =
                 Ok (`Assoc [])
             | true, _, _, _ -> Error { Tool.code = "not_promotable"; id = `String d.id; text = "Only a ready deployment can serve production" }))
   in
-  let team_field = Tool.optional "teamId" `String "Team ID or slug" in
+  let team_field = By_fields.optional "teamId" `String "Team ID or slug" in
   [
     {
-      Tool.name = "list_teams";
+      By_fields.name = "list_teams";
       about = "List the teams you can access.";
       access = Tool.Reads;
-      fields = [ Tool.optional "limit" `Integer "Maximum number of teams" ];
+      fields = [ By_fields.optional "limit" `Integer "Maximum number of teams" ];
       run =
         (fun _ ->
           Ok
@@ -261,12 +261,12 @@ let vercel (world : World.Vercel.t) =
       name = "list_projects";
       about = "List projects in your account or selected team.";
       access = Tool.Reads;
-      fields = [ team_field; Tool.optional "search" `String "Search projects by the name field"; Tool.optional "limit" `String "Limit the number of projects returned" ];
+      fields = [ team_field; By_fields.optional "search" `String "Search projects by the name field"; By_fields.optional "limit" `String "Limit the number of projects returned" ];
       run =
         (fun arguments ->
           Result.map
             (fun _ ->
-              let shown = List.filter (fun p -> Option.fold ~none:true ~some:(fun words -> mentions p.name words) (Tool.text arguments "search")) world.projects in
+              let shown = List.filter (fun p -> Option.fold ~none:true ~some:(fun words -> mentions p.name words) (By_fields.text arguments "search")) world.projects in
               `Assoc
                 [
                   ("projects", `List (List.map project_json shown));
@@ -278,7 +278,7 @@ let vercel (world : World.Vercel.t) =
       name = "get_project";
       about = "Get a project by ID or name, including its configuration.";
       access = Tool.Reads;
-      fields = [ Tool.required "idOrName" `String "The unique project identifier or the project name"; team_field ];
+      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; team_field ];
       run = (fun arguments -> Result.map project_json (project arguments "idOrName"));
     };
     {
@@ -287,11 +287,11 @@ let vercel (world : World.Vercel.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "projectId" `String "Filter deployments from the given ID or name";
-          Tool.optional "target" `String "Filter deployments based on the environment";
-          Tool.optional "state" `String "Filter deployments based on their state (BUILDING, ERROR, INITIALIZING, QUEUED, READY, CANCELED)";
-          Tool.optional "branch" `String "Filter deployments based on the branch name";
-          Tool.optional "limit" `Integer "Maximum number of deployments to list from a request";
+          By_fields.optional "projectId" `String "Filter deployments from the given ID or name";
+          By_fields.optional "target" `String "Filter deployments based on the environment";
+          By_fields.optional "state" `String "Filter deployments based on their state (BUILDING, ERROR, INITIALIZING, QUEUED, READY, CANCELED)";
+          By_fields.optional "branch" `String "Filter deployments based on the branch name";
+          By_fields.optional "limit" `Integer "Maximum number of deployments to list from a request";
           team_field;
         ];
       run =
@@ -301,13 +301,13 @@ let vercel (world : World.Vercel.t) =
                 (fun within ->
                   let keeps d =
                     Option.fold ~none:true ~some:(fun p -> p.name = d.project) within
-                    && Option.fold ~none:true ~some:(fun wanted -> wanted = target_name d.target) (Tool.text arguments "target")
-                    && Option.fold ~none:true ~some:(fun wanted -> List.mem (state_name d) (String.split_on_char ',' wanted)) (Tool.text arguments "state")
-                    && Option.fold ~none:true ~some:(fun wanted -> wanted = d.branch) (Tool.text arguments "branch")
+                    && Option.fold ~none:true ~some:(fun wanted -> wanted = target_name d.target) (By_fields.text arguments "target")
+                    && Option.fold ~none:true ~some:(fun wanted -> List.mem (state_name d) (String.split_on_char ',' wanted)) (By_fields.text arguments "state")
+                    && Option.fold ~none:true ~some:(fun wanted -> wanted = d.branch) (By_fields.text arguments "branch")
                   in
                   let shown =
                     List.filteri
-                      (fun i _ -> i < Tool.number arguments "limit" ~default:20)
+                      (fun i _ -> i < By_fields.number arguments "limit" ~default:20)
                       (List.sort (fun a b -> compare (stamp b) (stamp a)) (List.filter keeps !deployments))
                   in
                   `Assoc
@@ -315,13 +315,13 @@ let vercel (world : World.Vercel.t) =
                       ("deployments", `List (List.map summary shown));
                       ("pagination", `Assoc [ ("count", `Int (List.length shown)); ("next", `Null); ("prev", `Null) ]);
                     ])
-                (Option.fold ~none:(Ok None) ~some:(fun wanted -> Result.map Option.some (project_named wanted)) (Tool.text arguments "projectId"))));
+                (Option.fold ~none:(Ok None) ~some:(fun wanted -> Result.map Option.some (project_named wanted)) (By_fields.text arguments "projectId"))));
     };
     {
       name = "get_deployment";
       about = "Get a deployment by ID or hostname.";
       access = Tool.Reads;
-      fields = [ Tool.required "idOrUrl" `String "The unique identifier or hostname of the deployment"; team_field ];
+      fields = [ By_fields.required "idOrUrl" `String "The unique identifier or hostname of the deployment"; team_field ];
       run = (fun arguments -> Result.map detail (deployment arguments "idOrUrl"));
     };
     {
@@ -330,22 +330,22 @@ let vercel (world : World.Vercel.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "idOrUrl" `String "The unique identifier or hostname of the deployment";
-          Tool.required "teamId" `String "The team ID or slug";
-          Tool.optional "limit" `Integer "Maximum number of log lines to return";
-          Tool.optional "errorsOnly" `Boolean "Return only error, stderr, exit, and fatal events";
+          By_fields.required "idOrUrl" `String "The unique identifier or hostname of the deployment";
+          By_fields.required "teamId" `String "The team ID or slug";
+          By_fields.optional "limit" `Integer "Maximum number of log lines to return";
+          By_fields.optional "errorsOnly" `Boolean "Return only error, stderr, exit, and fatal events";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "teamId") (fun _ ->
+          Result.bind (By_fields.given arguments "teamId") (fun _ ->
               Result.map
                 (fun d ->
                   let lines =
-                    Tool.flag arguments "errorsOnly"
+                    By_fields.flag arguments "errorsOnly"
                       ~set:(List.filter (fun line -> Yojson.Safe.Util.(member "type" line) = `String "stderr") (log_lines d))
                       ~unset:(log_lines d)
                   in
-                  let limit = Tool.number arguments "limit" ~default:100 in
+                  let limit = By_fields.number arguments "limit" ~default:100 in
                   `Assoc
                     [
                       ("deploymentId", `String d.id);
@@ -358,14 +358,14 @@ let vercel (world : World.Vercel.t) =
       name = "list_project_domains";
       about = "Retrieve project domains by project by id or name.";
       access = Tool.Reads;
-      fields = [ Tool.required "idOrName" `String "The unique project identifier or the project name"; Tool.optional "production" `String "Only production domains when true"; team_field ];
+      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; By_fields.optional "production" `String "Only production domains when true"; team_field ];
       run =
         (fun arguments ->
           Result.map
             (fun p ->
               let shown =
                 List.filter
-                  (fun domain -> Tool.text arguments "production" <> Some "true" || domain.serves = Production_domain)
+                  (fun domain -> By_fields.text arguments "production" <> Some "true" || domain.serves = Production_domain)
                   p.domains
               in
               let created = epoch p.updated - (86_400_000 * 30) in
@@ -397,7 +397,7 @@ let vercel (world : World.Vercel.t) =
       name = "filter_project_envs";
       about = "Retrieve the environment variables of a project by id or name.";
       access = Tool.Reads;
-      fields = [ Tool.required "idOrName" `String "The unique project identifier or the project name"; Tool.optional "gitBranch" `String "Git branch of preview variables"; team_field ];
+      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; By_fields.optional "gitBranch" `String "Git branch of preview variables"; team_field ];
       run =
         (fun arguments ->
           Result.map
@@ -410,26 +410,26 @@ let vercel (world : World.Vercel.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "idOrName" `String "The unique project identifier or the project name";
-          Tool.optional "upsert" `String "Allow override of environment variable if it already exists";
+          By_fields.required "idOrName" `String "The unique project identifier or the project name";
+          By_fields.optional "upsert" `String "Allow override of environment variable if it already exists";
           team_field;
-          Tool.required "requestBody" `Object "{ key, value, type: plain | encrypted | sensitive, target: [production, preview] }";
+          By_fields.required "requestBody" `Object "{ key, value, type: plain | encrypted | sensitive, target: [production, preview] }";
         ];
       run =
         (fun arguments ->
           Result.bind (project arguments "idOrName") (fun p ->
               let wanted = body arguments in
-              Result.bind (Tool.given wanted "key") (fun key ->
-                  Result.bind (Tool.given wanted "value") (fun value ->
+              Result.bind (By_fields.given wanted "key") (fun key ->
+                  Result.bind (By_fields.given wanted "value") (fun value ->
                       match targets_of wanted with
                       | [] -> Error { Tool.code = "missing_argument"; id = `String "target"; text = "Missing argument target" }
                       | targets ->
                           let present = Option.value ~default:[] (Hashtbl.find_opt envs p.name) in
                           let clashes env = env.key = key && List.exists (fun target -> List.mem target env.targets) targets in
-                          if List.exists clashes present && Tool.text arguments "upsert" <> Some "true" then
+                          if List.exists clashes present && By_fields.text arguments "upsert" <> Some "true" then
                             Error { Tool.code = "env_exists"; id = `String key; text = "The variable already exists in that environment" }
                           else
-                            let secrecy = match Tool.text wanted "type" with Some "sensitive" -> Sensitive | Some "plain" -> Plain | _ -> Encrypted in
+                            let secrecy = match By_fields.text wanted "type" with Some "sensitive" -> Sensitive | Some "plain" -> Plain | _ -> Encrypted in
                             let t = Unix.gmtime (Unix.time ()) in
                             let today = Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min in
                             let created = { key; value; targets; secrecy; updated = today } in
@@ -449,22 +449,22 @@ let vercel (world : World.Vercel.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.optional "forceNew" `String "Set to 1 to bypass deployment deduplication";
+          By_fields.optional "forceNew" `String "Set to 1 to bypass deployment deduplication";
           team_field;
-          Tool.required "requestBody" `Object "{ name, deploymentId, target: production | preview, gitSource: { ref } }";
+          By_fields.required "requestBody" `Object "{ name, deploymentId, target: production | preview, gitSource: { ref } }";
         ];
       run =
         (fun arguments ->
           Result.bind (teamed arguments) (fun _ ->
               let wanted = body arguments in
               let target_or source = match targets_of wanted with target :: _ -> target | [] -> source.target in
-              match Tool.text wanted "deploymentId" with
+              match By_fields.text wanted "deploymentId" with
               | Some id ->
                   Result.map
                     (fun source -> detail (redeploy source (target_or source)))
                     (Option.to_result ~none:(Tool.unknown "deployment" (`String id)) (List.find_opt (fun d -> d.id = id) !deployments))
               | None ->
-                  Result.bind (Tool.given wanted "name") (fun name ->
+                  Result.bind (By_fields.given wanted "name") (fun name ->
                       let branch = Option.value ~default:"main" Yojson.Safe.Util.(to_string_option (member "ref" (member "gitSource" wanted))) in
                       Result.map
                         (fun source -> detail (redeploy source (target_or source)))
@@ -475,7 +475,7 @@ let vercel (world : World.Vercel.t) =
       name = "cancel_deployment";
       about = "Cancel a deployment.";
       access = Tool.Changes;
-      fields = [ Tool.required "id" `String "The unique identifier of the deployment"; team_field ];
+      fields = [ By_fields.required "id" `String "The unique identifier of the deployment"; team_field ];
       run =
         (fun arguments ->
           Result.bind (deployment arguments "id") (fun d ->
@@ -491,7 +491,7 @@ let vercel (world : World.Vercel.t) =
       name = "request_promote";
       about = "Point production traffic to a given deployment.";
       access = Tool.Changes;
-      fields = [ Tool.required "projectId" `String "The project ID"; Tool.required "deploymentId" `String "The deployment ID"; team_field ];
+      fields = [ By_fields.required "projectId" `String "The project ID"; By_fields.required "deploymentId" `String "The deployment ID"; team_field ];
       run = (fun arguments -> point arguments `Promote);
     };
     {
@@ -500,9 +500,9 @@ let vercel (world : World.Vercel.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "projectId" `String "The project ID";
-          Tool.required "deploymentId" `String "The ID of the deployment to rollback to";
-          Tool.optional "description" `String "The reason for the rollback";
+          By_fields.required "projectId" `String "The project ID";
+          By_fields.required "deploymentId" `String "The ID of the deployment to rollback to";
+          By_fields.optional "description" `String "The reason for the rollback";
           team_field;
         ];
       run = (fun arguments -> point arguments `Rollback);
@@ -558,17 +558,17 @@ let kubernetes (world : World.Kubernetes.t) =
   let all () = List.concat_map pods world.deployments in
   let status pod = match pod.pod_health with Some (Crashing { reason; _ }) -> reason | Some (Restarted _) | None -> "Running" in
   let serving pod = match pod.pod_health with Some (Crashing _) -> `Down | Some (Restarted _) | None -> `Up in
-  let in_namespace arguments (d : deployment) = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = d.namespace) (Tool.text arguments "namespace") in
+  let in_namespace arguments (d : deployment) = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = d.namespace) (By_fields.text arguments "namespace") in
   let labelled arguments (d : deployment) =
-    Option.fold ~none:true ~some:(fun selector -> selector = "" || selector = "app=" ^ d.name || selector = "app.kubernetes.io/name=" ^ d.name) (Tool.text arguments "labelSelector")
+    Option.fold ~none:true ~some:(fun selector -> selector = "" || selector = "app=" ^ d.name || selector = "app.kubernetes.io/name=" ^ d.name) (By_fields.text arguments "labelSelector")
   in
   let find arguments =
-    Result.bind (Tool.given arguments "name") (fun wanted ->
+    Result.bind (By_fields.given arguments "name") (fun wanted ->
         Option.to_result ~none:(Tool.unknown "pod" (`String wanted))
           (List.find_opt (fun pod -> pod.pod_name = wanted && in_namespace arguments pod.deployment) (all ())))
   in
   let named arguments =
-    Result.bind (Tool.given arguments "name") (fun wanted ->
+    Result.bind (By_fields.given arguments "name") (fun wanted ->
         Option.to_result ~none:(Tool.unknown "deployment" (`String wanted)) (List.find_opt (fun d -> d.name = wanted && in_namespace arguments d) world.deployments))
   in
   let app_row pod =
@@ -704,11 +704,11 @@ let kubernetes (world : World.Kubernetes.t) =
       ]
   in
   let resource arguments =
-    Result.bind (Tool.given arguments "apiVersion") (fun api ->
-        Result.map (fun kind -> (api, kind)) (Tool.given arguments "kind"))
+    Result.bind (By_fields.given arguments "apiVersion") (fun api ->
+        Result.map (fun kind -> (api, kind)) (By_fields.given arguments "kind"))
   in
   let unsupported api kind = { Tool.code = "unsupported_resource"; id = `String (api ^ "/" ^ kind); text = "The demo cluster serves v1 Pod, v1 Namespace and apps/v1 Deployment" } in
-  let namespace_field = Tool.optional "namespace" `String "Namespace" in
+  let namespace_field = By_fields.optional "namespace" `String "Namespace" in
   let deleted pod =
     let d = pod.deployment and i = pod.slot in
     incr made;
@@ -717,10 +717,10 @@ let kubernetes (world : World.Kubernetes.t) =
   in
   [
     {
-      Tool.name = "namespaces_list";
+      By_fields.name = "namespaces_list";
       about = "List all the Kubernetes namespaces in the current cluster";
       access = Tool.Reads;
-      fields = [ Tool.optional "limit" `Integer "Maximum number of items to return" ];
+      fields = [ By_fields.optional "limit" `Integer "Maximum number of items to return" ];
       run =
         (fun _ ->
           Ok
@@ -747,7 +747,7 @@ let kubernetes (world : World.Kubernetes.t) =
       name = "pods_list";
       about = "List all the Kubernetes pods in the current cluster from all namespaces";
       access = Tool.Reads;
-      fields = [ Tool.optional "labelSelector" `String "Kubernetes label selector (e.g. 'app=myapp')"; Tool.optional "fieldSelector" `String "Kubernetes field selector" ];
+      fields = [ By_fields.optional "labelSelector" `String "Kubernetes label selector (e.g. 'app=myapp')"; By_fields.optional "fieldSelector" `String "Kubernetes field selector" ];
       run =
         (fun arguments ->
           Ok
@@ -758,7 +758,7 @@ let kubernetes (world : World.Kubernetes.t) =
       name = "pods_list_in_namespace";
       about = "List all the Kubernetes pods in the specified namespace in the current cluster";
       access = Tool.Reads;
-      fields = [ Tool.required "namespace" `String "Namespace to list pods from"; Tool.optional "labelSelector" `String "Kubernetes label selector" ];
+      fields = [ By_fields.required "namespace" `String "Namespace to list pods from"; By_fields.optional "labelSelector" `String "Kubernetes label selector" ];
       run =
         (fun arguments ->
           Result.map
@@ -768,13 +768,13 @@ let kubernetes (world : World.Kubernetes.t) =
                   ("columns", app_columns);
                   ("items", `List (List.map app_row (List.filter (fun pod -> in_namespace arguments pod.deployment && labelled arguments pod.deployment) (all ()))));
                 ])
-            (Tool.given arguments "namespace"));
+            (By_fields.given arguments "namespace"));
     };
     {
       name = "pods_get";
       about = "Get a Kubernetes Pod in the current or provided namespace with the provided name";
       access = Tool.Reads;
-      fields = [ Tool.required "name" `String "Name of the Pod"; namespace_field ];
+      fields = [ By_fields.required "name" `String "Name of the Pod"; namespace_field ];
       run = (fun arguments -> Result.map pod_object (find arguments));
     };
     {
@@ -783,18 +783,18 @@ let kubernetes (world : World.Kubernetes.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "name" `String "Name of the Pod to get the logs from";
+          By_fields.required "name" `String "Name of the Pod to get the logs from";
           namespace_field;
-          Tool.optional "container" `String "Name of the Pod container to get the logs from";
-          Tool.optional "previous" `Boolean "Return previous terminated container logs";
-          Tool.optional "tail" `Integer "Number of lines to retrieve from the end of the logs";
+          By_fields.optional "container" `String "Name of the Pod container to get the logs from";
+          By_fields.optional "previous" `Boolean "Return previous terminated container logs";
+          By_fields.optional "tail" `Integer "Number of lines to retrieve from the end of the logs";
         ];
       run =
         (fun arguments ->
           Result.map
             (fun { deployment = d; _ } ->
               let lines = Option.value ~default:world.quiet (List.assoc_opt d.name world.logs) in
-              let tail = Tool.number arguments "tail" ~default:100 in
+              let tail = By_fields.number arguments "tail" ~default:100 in
               `String (String.concat "\n" (List.filteri (fun i _ -> i >= List.length lines - tail) lines)))
             (find arguments));
     };
@@ -802,14 +802,14 @@ let kubernetes (world : World.Kubernetes.t) =
       name = "pods_delete";
       about = "Delete a Kubernetes Pod in the current or provided namespace with the provided name";
       access = Tool.Changes;
-      fields = [ Tool.required "name" `String "Name of the Pod to delete"; namespace_field ];
+      fields = [ By_fields.required "name" `String "Name of the Pod to delete"; namespace_field ];
       run = (fun arguments -> Result.map deleted (find arguments));
     };
     {
       name = "pods_top";
       about = "List the resource consumption (CPU and memory) as recorded by the Kubernetes Metrics Server for the specified Kubernetes Pods";
       access = Tool.Reads;
-      fields = [ namespace_field; Tool.optional "all_namespaces" `Boolean "Whether to include all namespaces"; Tool.optional "name" `String "Name of the Pod" ];
+      fields = [ namespace_field; By_fields.optional "all_namespaces" `Boolean "Whether to include all namespaces"; By_fields.optional "name" `String "Name of the Pod" ];
       run =
         (fun arguments ->
           Ok
@@ -830,8 +830,8 @@ let kubernetes (world : World.Kubernetes.t) =
                             ])
                         (List.filter
                            (fun { deployment = d; pod_name = name; _ } ->
-                             (Tool.flag arguments "all_namespaces" ~set:true ~unset:(in_namespace arguments d))
-                             && Option.fold ~none:true ~some:(fun wanted -> wanted = name) (Tool.text arguments "name"))
+                             (By_fields.flag arguments "all_namespaces" ~set:true ~unset:(in_namespace arguments d))
+                             && Option.fold ~none:true ~some:(fun wanted -> wanted = name) (By_fields.text arguments "name"))
                            (all ()))) );
                ]));
     };
@@ -884,10 +884,10 @@ let kubernetes (world : World.Kubernetes.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "apiVersion" `String "apiVersion of the resources (examples of valid apiVersion are: v1, apps/v1, networking.k8s.io/v1)";
-          Tool.required "kind" `String "kind of the resources (examples of valid kind are: Pod, Service, Deployment, Ingress)";
+          By_fields.required "apiVersion" `String "apiVersion of the resources (examples of valid apiVersion are: v1, apps/v1, networking.k8s.io/v1)";
+          By_fields.required "kind" `String "kind of the resources (examples of valid kind are: Pod, Service, Deployment, Ingress)";
           namespace_field;
-          Tool.optional "labelSelector" `String "Optional Kubernetes label selector";
+          By_fields.optional "labelSelector" `String "Optional Kubernetes label selector";
         ];
       run =
         (fun arguments ->
@@ -902,7 +902,7 @@ let kubernetes (world : World.Kubernetes.t) =
       name = "resources_get";
       about = "Get a Kubernetes resource in the current cluster by providing its apiVersion, kind, optionally the namespace, and its name";
       access = Tool.Reads;
-      fields = [ Tool.required "apiVersion" `String "apiVersion of the resource"; Tool.required "kind" `String "kind of the resource"; Tool.required "name" `String "Name of the resource"; namespace_field ];
+      fields = [ By_fields.required "apiVersion" `String "apiVersion of the resource"; By_fields.required "kind" `String "kind of the resource"; By_fields.required "name" `String "Name of the resource"; namespace_field ];
       run =
         (fun arguments ->
           Result.bind (resource arguments) (fun (api, kind) ->
@@ -917,11 +917,11 @@ let kubernetes (world : World.Kubernetes.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "apiVersion" `String "apiVersion of the resource";
-          Tool.required "kind" `String "kind of the resource";
-          Tool.required "name" `String "Name of the resource";
+          By_fields.required "apiVersion" `String "apiVersion of the resource";
+          By_fields.required "kind" `String "kind of the resource";
+          By_fields.required "name" `String "Name of the resource";
           namespace_field;
-          Tool.optional "scale" `Integer "Optional scale to update the resource's replica count to; omit it to only read the scale";
+          By_fields.optional "scale" `Integer "Optional scale to update the resource's replica count to; omit it to only read the scale";
         ];
       run =
         (fun arguments ->
@@ -933,7 +933,7 @@ let kubernetes (world : World.Kubernetes.t) =
                         match Yojson.Safe.Util.member "scale" arguments with
                         | `Null -> Ok ()
                         | _ ->
-                            Result.bind (Tool.given_number arguments "scale") (fun count ->
+                            Result.bind (By_fields.given_number arguments "scale") (fun count ->
                                 if count < 0 || count > Array.length suffixes then Error { Tool.code = "out_of_range"; id = `Int count; text = "The demo cluster allows 0 to 8 replicas" }
                                 else Ok (Hashtbl.replace replicas d.name count))
                       in
@@ -1154,26 +1154,26 @@ let postgres (world : World.Postgres.t) =
   let schema = `String "public" in
   [
     {
-      Tool.name = "list_tables";
+      By_fields.name = "list_tables";
       about = "Lists detailed schema information (object type, columns, constraints, indexes, triggers, owner, comment) as JSON for user-created tables of " ^ world.database ^ ".";
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "table_names" `String "Optional: A comma-separated list of table names. If empty, details for all tables will be listed.";
-          Tool.optional "output_format" `String "Optional: Use 'simple' for names only or 'detailed' for full info.";
+          By_fields.optional "table_names" `String "Optional: A comma-separated list of table names. If empty, details for all tables will be listed.";
+          By_fields.optional "output_format" `String "Optional: Use 'simple' for names only or 'detailed' for full info.";
         ];
       run =
         (fun arguments ->
-          let wanted = List.filter (fun name -> name <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" (Tool.text arguments "table_names")))) in
+          let wanted = List.filter (fun name -> name <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" (By_fields.text arguments "table_names")))) in
           let shown = List.filter (fun t -> wanted = [] || List.mem t.table wanted) (List.sort (fun a b -> compare a.table b.table) !tables) in
-          match Tool.text arguments "output_format" with
+          match By_fields.text arguments "output_format" with
           | Some ("simple" | "detailed") | None ->
               Ok
                 (`List
                    (List.map
                       (fun table ->
                         let details =
-                          if Tool.text arguments "output_format" = Some "simple" then `Assoc [ ("name", `String table.table) ]
+                          if By_fields.text arguments "output_format" = Some "simple" then `Assoc [ ("name", `String table.table) ]
                           else
                             `Assoc
                               [
@@ -1254,15 +1254,15 @@ let postgres (world : World.Postgres.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "schema_name" `String "Optional: a text to filter results by schema name.";
-          Tool.optional "table_name" `String "Optional: a text to filter results by table name.";
-          Tool.optional "index_name" `String "Optional: a text to filter results by index name.";
-          Tool.optional "only_unused" `Boolean "Optional: If true, only returns indexes that have never been used.";
-          Tool.optional "limit" `Integer "Optional: The maximum number of rows to return. Default is 50";
+          By_fields.optional "schema_name" `String "Optional: a text to filter results by schema name.";
+          By_fields.optional "table_name" `String "Optional: a text to filter results by table name.";
+          By_fields.optional "index_name" `String "Optional: a text to filter results by index name.";
+          By_fields.optional "only_unused" `Boolean "Optional: If true, only returns indexes that have never been used.";
+          By_fields.optional "limit" `Integer "Optional: The maximum number of rows to return. Default is 50";
         ];
       run =
         (fun arguments ->
-          let keeps key value = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = value) (Tool.text arguments key) in
+          let keeps key value = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = value) (By_fields.text arguments key) in
           let rows =
             List.concat_map
               (fun table ->
@@ -1274,8 +1274,8 @@ let postgres (world : World.Postgres.t) =
               !tables
             |> List.filter (fun (table, index, used) ->
                    keeps "table_name" table.table && keeps "index_name" index.index && keeps "schema_name" "public"
-                   && Tool.flag arguments "only_unused" ~set:(used = 0) ~unset:true)
-            |> List.filteri (fun i _ -> i < Tool.number arguments "limit" ~default:50)
+                   && By_fields.flag arguments "only_unused" ~set:(used = 0) ~unset:true)
+            |> List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:50)
           in
           Ok
             (`List
@@ -1304,11 +1304,11 @@ let postgres (world : World.Postgres.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "schema_name" `String "Optional: A specific schema name to filter by";
-          Tool.optional "table_name" `String "Optional: A specific table name to filter by";
-          Tool.optional "owner" `String "Optional: A specific owner to filter by";
-          Tool.optional "sort_by" `String "Optional: The column to sort by";
-          Tool.optional "limit" `Integer "Optional: The maximum number of results to return";
+          By_fields.optional "schema_name" `String "Optional: A specific schema name to filter by";
+          By_fields.optional "table_name" `String "Optional: A specific table name to filter by";
+          By_fields.optional "owner" `String "Optional: A specific owner to filter by";
+          By_fields.optional "sort_by" `String "Optional: The column to sort by";
+          By_fields.optional "limit" `Integer "Optional: The maximum number of results to return";
         ];
       run =
         (fun arguments ->
@@ -1316,7 +1316,7 @@ let postgres (world : World.Postgres.t) =
             (`List
                (List.filter_map
                   (fun table ->
-                    if Option.fold ~none:false ~some:(fun wanted -> wanted <> table.table) (Tool.text arguments "table_name") then None
+                    if Option.fold ~none:false ~some:(fun wanted -> wanted <> table.table) (By_fields.text arguments "table_name") then None
                     else
                       let live = List.length table.rows in
                       let seq = 40 + (live * 13) and idx = List.fold_left (fun sum index -> sum + scans table index) 0 table.indexes in
@@ -1368,10 +1368,10 @@ let postgres (world : World.Postgres.t) =
       name = "get_query_plan";
       about = "Generate the execution plan of a statement (EXPLAIN in JSON).";
       access = Tool.Reads;
-      fields = [ Tool.required "query" `String "The SQL statement for which you want to generate plan (omit the EXPLAIN keyword)." ];
+      fields = [ By_fields.required "query" `String "The SQL statement for which you want to generate plan (omit the EXPLAIN keyword)." ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "query") (fun query ->
+          Result.bind (By_fields.given arguments "query") (fun query ->
               Result.bind (tokens query) (fun words ->
                   let rec from words = match words with `Name "from" :: `Name table :: rest -> Some (table, rest) | _ :: rest -> from rest | [] -> None in
                   match from words with
@@ -1413,8 +1413,8 @@ let postgres (world : World.Postgres.t) =
       name = "execute_sql";
       about = "Use this tool to execute a single SQL statement. The demo database runs SELECT (WHERE, GROUP BY, ORDER BY, LIMIT, OFFSET), UPDATE and DELETE.";
       access = Tool.Changes;
-      fields = [ Tool.required "sql" `String "The sql to execute." ];
-      run = (fun arguments -> Result.bind (Tool.given arguments "sql") (fun sql -> Result.map snd (statement sql)));
+      fields = [ By_fields.required "sql" `String "The sql to execute." ];
+      run = (fun arguments -> Result.bind (By_fields.given arguments "sql") (fun sql -> Result.map snd (statement sql)));
     };
   ]
 
@@ -1600,7 +1600,7 @@ let aws (world : World.Aws.t) =
   in
   [
     {
-      Tool.name = "aws___list_regions";
+      By_fields.name = "aws___list_regions";
       about = "Retrieve a list of all AWS regions, including their identifiers and names.";
       access = Tool.Reads;
       fields = [];
@@ -1621,10 +1621,10 @@ let aws (world : World.Aws.t) =
       about =
         "Execute Python code with AWS API access via `await call_boto3(service_name=..., operation_name=..., params={...})`. The demo account runs scripts whose result is one call_boto3 call, or a dict of them, with string-literal names and a JSON dict of params.";
       access = Tool.Changes;
-      fields = [ Tool.required "code" `String "Python code to execute" ];
+      fields = [ By_fields.required "code" `String "Python code to execute" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "code") (fun code ->
+          Result.bind (By_fields.given arguments "code") (fun code ->
               Result.bind (calls code) (fun found ->
                   let answers =
                     List.fold_right
@@ -1666,7 +1666,7 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
   let found name = Option.to_result ~none:(Tool.unknown "zone" (`String name)) (List.find_opt (fun (_, n, _, _, _) -> n = name) (first :: others)) in
   [
     {
-      Tool.name = "zones_list";
+      By_fields.name = "zones_list";
       about = "Zones of the account with traffic for the last day.";
       access = Tool.Reads;
       fields = [];
@@ -1676,10 +1676,10 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
       name = "get_zone_analytics";
       about = "Zone requests and 5xx over two hours in 10-minute steps.";
       access = Tool.Reads;
-      fields = [ Tool.optional "zone" `String ("Domain, " ^ main ^ " by default") ];
+      fields = [ By_fields.optional "zone" `String ("Domain, " ^ main ^ " by default") ];
       run =
         (fun arguments ->
-          let name = Option.value ~default:main (Tool.text arguments "zone") in
+          let name = Option.value ~default:main (By_fields.text arguments "zone") in
           Result.map
             (fun (_, _, _, daily, _) ->
               let scaled values = List.map (fun value -> Float.round (value *. float_of_int daily /. float_of_int traffic)) values in
@@ -1714,14 +1714,14 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
       name = "purge_cache";
       about = "Purge a zone's cache entirely or for one path.";
       access = Tool.Changes;
-      fields = [ Tool.required "zone" `String "Domain"; Tool.optional "path" `String "Path; without it, the whole cache" ];
+      fields = [ By_fields.required "zone" `String "Domain"; By_fields.optional "path" `String "Path; without it, the whole cache" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "zone") (fun name ->
+          Result.bind (By_fields.given arguments "zone") (fun name ->
               Result.map
                 (fun chosen ->
                   Hashtbl.replace purged name (clock ());
-                  `Assoc [ ("zone", zone chosen); ("purged", `String (Option.value ~default:"everything" (Tool.text arguments "path"))) ])
+                  `Assoc [ ("zone", zone chosen); ("purged", `String (Option.value ~default:"everything" (By_fields.text arguments "path"))) ])
                 (found name)));
     };
   ]
@@ -1764,25 +1764,25 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
       [ ("id", `Int id); ("name", `String name); ("status", `String status); ("conclusion", conclusion); ("duration", `Int duration); ("failed_step", step) ]
   in
   let found arguments =
-    Result.bind (Tool.given_number arguments "run_id") (fun id ->
+    Result.bind (By_fields.given_number arguments "run_id") (fun id ->
         Option.to_result ~none:(Tool.unknown "run" (`Int id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) runs))
   in
   [
     {
-      Tool.name = "list_workflow_runs";
+      By_fields.name = "list_workflow_runs";
       about = "GitHub Actions runs in " ^ repository ^ ", newest first.";
       access = Tool.Reads;
-      fields = [ Tool.optional "branch" `String "Branch, e.g. main" ];
+      fields = [ By_fields.optional "branch" `String "Branch, e.g. main" ];
       run =
         (fun arguments ->
-          let keeps (_, _, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) (Tool.text arguments "branch") in
+          let keeps (_, _, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) (By_fields.text arguments "branch") in
           Ok (`Assoc [ ("workflow_runs", `List (List.map run (List.filter keeps runs))) ]));
     };
     {
       name = "list_workflow_jobs";
       about = "Jobs of one run.";
       access = Tool.Reads;
-      fields = [ Tool.required "run_id" `Integer "Run id" ];
+      fields = [ By_fields.required "run_id" `Integer "Run id" ];
       run =
         (fun arguments ->
           Result.map
@@ -1793,10 +1793,10 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
       name = "get_job_logs";
       about = "Job log.";
       access = Tool.Reads;
-      fields = [ Tool.required "job_id" `Integer "Job id" ];
+      fields = [ By_fields.required "job_id" `Integer "Job id" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given_number arguments "job_id") (fun id ->
+          Result.bind (By_fields.given_number arguments "job_id") (fun id ->
               Option.to_result ~none:(Tool.unknown "job" (`Int id))
                 (Option.map
                    (fun (_, _, name, _) ->
@@ -1814,7 +1814,7 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
       name = "rerun_failed_jobs";
       about = "Rerun the failed jobs of a run.";
       access = Tool.Changes;
-      fields = [ Tool.required "run_id" `Integer "Run id" ];
+      fields = [ By_fields.required "run_id" `Integer "Run id" ];
       run =
         (fun arguments ->
           Result.bind (found arguments) (fun ((id, _, _, _, _, _, _, _) as found) ->
@@ -1920,22 +1920,22 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
   let container found = `Assoc (described found) in
   let present () = List.filter (fun (id, _, _, _) -> not (Hashtbl.mem removed id)) containers in
   let found arguments =
-    Result.bind (Tool.given arguments "container_id") (fun wanted ->
+    Result.bind (By_fields.given arguments "container_id") (fun wanted ->
         Option.to_result ~none:(Tool.unknown "container" (`String wanted))
           (List.find_opt (fun (id, name, _, _) -> id = wanted || name = wanted || String.starts_with ~prefix:id wanted) (present ())))
   in
-  let id_field = Tool.required "container_id" `String "Container ID or name" in
+  let id_field = By_fields.required "container_id" `String "Container ID or name" in
   [
     {
-      Tool.name = "list_containers";
+      By_fields.name = "list_containers";
       about = "List all Docker containers";
       access = Tool.Reads;
-      fields = [ Tool.optional "all" `Boolean "Show all containers (default shows just running)"; Tool.optional "filters" `Object "Filter containers" ];
+      fields = [ By_fields.optional "all" `Boolean "Show all containers (default shows just running)"; By_fields.optional "filters" `Object "Filter containers" ];
       run =
         (fun arguments ->
           let shown =
             List.filter
-              (fun (id, _, _, _) -> Tool.flag arguments "all" ~set:true ~unset:(match state id with `Up _ -> true | `Exited _ -> false))
+              (fun (id, _, _, _) -> By_fields.flag arguments "all" ~set:true ~unset:(match state id with `Up _ -> true | `Exited _ -> false))
               (present ())
           in
           Ok (`Assoc [ ("result", `List (List.map container shown)) ]));
@@ -1944,23 +1944,23 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
       name = "list_images";
       about = "List Docker images";
       access = Tool.Reads;
-      fields = [ Tool.optional "name" `String "Filter images by repository name"; Tool.optional "all" `Boolean "Show all images (default hides intermediate)" ];
+      fields = [ By_fields.optional "name" `String "Filter images by repository name"; By_fields.optional "all" `Boolean "Show all images (default hides intermediate)" ];
       run =
         (fun arguments ->
-          let keeps (_, repository, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> mentions repository wanted) (Tool.text arguments "name") in
+          let keeps (_, repository, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> mentions repository wanted) (By_fields.text arguments "name") in
           Ok (`Assoc [ ("result", `List (List.map image_json (List.filter keeps images))) ]));
     };
     {
       name = "fetch_container_logs";
       about = "Fetch logs for a Docker container";
       access = Tool.Reads;
-      fields = [ id_field; Tool.optional "tail" `Integer "Number of lines to show from the end" ];
+      fields = [ id_field; By_fields.optional "tail" `Integer "Number of lines to show from the end" ];
       run =
         (fun arguments ->
           Result.map
             (fun (_, name, _, _) ->
               let lines = Option.value ~default:quiet (List.assoc_opt name logs) in
-              let tail = Tool.number arguments "tail" ~default:100 in
+              let tail = By_fields.number arguments "tail" ~default:100 in
               `Assoc [ ("logs", `List (List.map (fun line -> `String line) (List.filteri (fun i _ -> i >= List.length lines - tail) lines))) ])
             (found arguments));
     };
@@ -1995,11 +1995,11 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
       name = "remove_container";
       about = "Remove a Docker container";
       access = Tool.Changes;
-      fields = [ id_field; Tool.optional "force" `Boolean "Force remove the container" ];
+      fields = [ id_field; By_fields.optional "force" `Boolean "Force remove the container" ];
       run =
         (fun arguments ->
           Result.bind (found arguments) (fun ((id, name, _, _) as found) ->
-              match (state id, Tool.flag arguments "force" ~set:`Force ~unset:`Gentle) with
+              match (state id, By_fields.flag arguments "force" ~set:`Force ~unset:`Gentle) with
               | `Up _, `Gentle -> Error { Tool.code = "container_running"; id = `String name; text = "Stop the container before removing it, or force the removal" }
               | `Exited _, _ | `Up _, `Force ->
                   let last = described found in
@@ -2008,7 +2008,7 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
+let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
   [
     ("vercel", fun () -> vercel world.World.vercel);
     ("datadog", fun () -> Demo_datadog.tools world.World.datadog);

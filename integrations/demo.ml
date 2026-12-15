@@ -16,7 +16,7 @@ let miro { World.Miro.boards; items } =
   in
   [
     {
-      Tool.name = "board_list";
+      By_fields.name = "board_list";
       about = "Boards.";
       access = Tool.Reads;
       fields = [];
@@ -26,7 +26,7 @@ let miro { World.Miro.boards; items } =
       name = "board_list_items";
       about = "Stickies, frames and text on a board, with coordinates.";
       access = Tool.Reads;
-      fields = [ Tool.required "board_id" `String "Board id" ];
+      fields = [ By_fields.required "board_id" `String "Board id" ];
       run =
         (fun arguments ->
           Result.map
@@ -36,7 +36,7 @@ let miro { World.Miro.boards; items } =
                   ("name", `String (Option.value ~default:"" (List.assoc_opt board boards)));
                   ("items", `List (List.filter_map (fun ((b, _, _, _, _, _, _, _, _, _) as i) -> if b = board then Some (item i) else None) !items));
                 ])
-            (Tool.given arguments "board_id"));
+            (By_fields.given arguments "board_id"));
     };
     {
       name = "board_create_sticky";
@@ -44,13 +44,13 @@ let miro { World.Miro.boards; items } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "board_id" `String "Board id";
-          Tool.required "text" `String "Text";
-          Tool.optional "color" `String "yellow, green, red, blue";
+          By_fields.required "board_id" `String "Board id";
+          By_fields.required "text" `String "Text";
+          By_fields.optional "color" `String "yellow, green, red, blue";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "board_id") (fun board ->
+          Result.bind (By_fields.given arguments "board_id") (fun board ->
               Result.map
                 (fun text ->
                   let count = List.length !items in
@@ -59,7 +59,7 @@ let miro { World.Miro.boards; items } =
                       "n" ^ string_of_int count,
                       "sticky",
                       text,
-                      Option.value ~default:"yellow" (Tool.text arguments "color"),
+                      Option.value ~default:"yellow" (By_fields.text arguments "color"),
                       40 * (count mod 10),
                       460,
                       120,
@@ -68,11 +68,11 @@ let miro { World.Miro.boards; items } =
                   in
                   items := !items @ [ sticky ];
                   item sticky)
-                (Tool.given arguments "text")));
+                (By_fields.given arguments "text")));
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
+let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
   [
     ("miro", fun () -> miro world.World.miro);
     ("sentry", fun () -> Demo_sentry.tools world.World.sentry);

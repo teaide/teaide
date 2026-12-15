@@ -54,7 +54,7 @@ let slack { World.Slack.me; users; channels } =
       ]
   in
   let channel arguments =
-    Result.bind (Tool.given arguments "channel_id") (fun id ->
+    Result.bind (By_fields.given arguments "channel_id") (fun id ->
         Option.to_result ~none:(Tool.unknown "channel" (`String id)) (List.find_opt (fun (channel : World.Slack.channel) -> channel.id = id) !channels))
   in
   let profile (user : World.Slack.user) =
@@ -97,9 +97,9 @@ let slack { World.Slack.me; users; channels } =
       ~some:(fun parent ->
         Option.to_result ~none:(Tool.unknown "message" (`String parent))
           (Option.map
-             (fun _ -> `Thread (parent, Tool.flag arguments "reply_broadcast" ~set:`Broadcast ~unset:`Thread_only))
+             (fun _ -> `Thread (parent, By_fields.flag arguments "reply_broadcast" ~set:`Broadcast ~unset:`Thread_only))
              (List.find_opt (fun (message : World.Slack.message) -> message.post.ts = parent) channel.messages)))
-      (Tool.text arguments "thread_ts")
+      (By_fields.text arguments "thread_ts")
   in
   let search visible arguments =
     Result.map
@@ -148,37 +148,37 @@ let slack { World.Slack.me; users; channels } =
             !channels
         in
         let newest = List.map snd (List.sort (fun (a, _) (b, _) -> compare b a) found) in
-        `Assoc [ ("messages", `List (List.filteri (fun i _ -> i < Tool.number arguments "limit" ~default:20) newest)); ("total", `Int (List.length newest)) ])
-      (Tool.given arguments "query")
+        `Assoc [ ("messages", `List (List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:20) newest)); ("total", `Int (List.length newest)) ])
+      (By_fields.given arguments "query")
   in
   let search_fields =
     [
-      Tool.required "query" `String "Search text; understands in:#channel and from:@user";
-      Tool.optional "limit" `Integer "How many results";
-      Tool.optional "cursor" `String "Pagination cursor";
-      Tool.optional "sort" (`Choice [ "score"; "timestamp" ]) "Order of the results";
-      Tool.optional "sort_dir" (`Choice [ "asc"; "desc" ]) "Direction";
-      Tool.optional "content_types" `String "messages, files";
-      Tool.optional "include_context" `Boolean "Surrounding messages";
-      Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+      By_fields.required "query" `String "Search text; understands in:#channel and from:@user";
+      By_fields.optional "limit" `Integer "How many results";
+      By_fields.optional "cursor" `String "Pagination cursor";
+      By_fields.optional "sort" (`Choice [ "score"; "timestamp" ]) "Order of the results";
+      By_fields.optional "sort_dir" (`Choice [ "asc"; "desc" ]) "Direction";
+      By_fields.optional "content_types" `String "messages, files";
+      By_fields.optional "include_context" `Boolean "Surrounding messages";
+      By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
     ]
   in
   let outgoing arguments k =
     Result.bind (channel arguments) (fun channel ->
-        Result.bind (Tool.given arguments "message") (fun text -> Result.bind (thread arguments channel) (fun thread -> k channel text thread)))
+        Result.bind (By_fields.given arguments "message") (fun text -> Result.bind (thread arguments channel) (fun thread -> k channel text thread)))
   in
   [
     {
-      Tool.name = "slack_search_channels";
+      By_fields.name = "slack_search_channels";
       about = "Channels whose name, topic or purpose matches the query.";
       access = Tool.Reads;
       fields =
         [
-          Tool.required "query" `String "Part of a channel name or description";
-          Tool.optional "limit" `Integer "How many channels";
-          Tool.optional "cursor" `String "Pagination cursor";
-          Tool.optional "include_archived" `Boolean "Archived channels too";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.required "query" `String "Part of a channel name or description";
+          By_fields.optional "limit" `Integer "How many channels";
+          By_fields.optional "cursor" `String "Pagination cursor";
+          By_fields.optional "include_archived" `Boolean "Archived channels too";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
@@ -193,7 +193,7 @@ let slack { World.Slack.me; users; channels } =
                             (fun (channel : World.Slack.channel) -> contains ~within:(String.concat " " [ channel.name; channel.topic; channel.purpose ]) query)
                             !channels)) );
                 ])
-            (Tool.given arguments "query"));
+            (By_fields.given arguments "query"));
     };
     {
       name = "slack_read_channel";
@@ -201,19 +201,19 @@ let slack { World.Slack.me; users; channels } =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id (C…, G…, D…)";
-          Tool.optional "limit" `Integer "How many messages";
-          Tool.optional "cursor" `String "Pagination cursor";
-          Tool.optional "latest" `String "Upper timestamp bound";
-          Tool.optional "oldest" `String "Lower timestamp bound";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.required "channel_id" `String "Channel id (C…, G…, D…)";
+          By_fields.optional "limit" `Integer "How many messages";
+          By_fields.optional "cursor" `String "Pagination cursor";
+          By_fields.optional "latest" `String "Upper timestamp bound";
+          By_fields.optional "oldest" `String "Lower timestamp bound";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
           Result.map
             (fun (channel : World.Slack.channel) ->
               let newest = List.rev channel.messages in
-              let limit = Tool.number arguments "limit" ~default:50 in
+              let limit = By_fields.number arguments "limit" ~default:50 in
               `Assoc
                 [
                   ("channel", summary channel);
@@ -228,16 +228,16 @@ let slack { World.Slack.me; users; channels } =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "channel_id" `String "Channel of the thread";
-          Tool.required "message_ts" `String "Timestamp of the parent message";
-          Tool.optional "limit" `Integer "How many replies";
-          Tool.optional "cursor" `String "Pagination cursor";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.required "channel_id" `String "Channel of the thread";
+          By_fields.required "message_ts" `String "Timestamp of the parent message";
+          By_fields.optional "limit" `Integer "How many replies";
+          By_fields.optional "cursor" `String "Pagination cursor";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
           Result.bind (channel arguments) (fun (channel : World.Slack.channel) ->
-              Result.bind (Tool.given arguments "message_ts") (fun ts ->
+              Result.bind (By_fields.given arguments "message_ts") (fun ts ->
                   Option.to_result ~none:(Tool.unknown "message" (`String ts))
                     (Option.map
                        (fun (parent : World.Slack.message) ->
@@ -264,10 +264,10 @@ let slack { World.Slack.me; users; channels } =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "query" `String "Name, email or title";
-          Tool.optional "limit" `Integer "How many users";
-          Tool.optional "cursor" `String "Pagination cursor";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.required "query" `String "Name, email or title";
+          By_fields.optional "limit" `Integer "How many users";
+          By_fields.optional "cursor" `String "Pagination cursor";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
@@ -282,7 +282,7 @@ let slack { World.Slack.me; users; channels } =
                             (fun (user : World.Slack.user) -> contains ~within:(String.concat " " [ user.handle; user.real_name; user.title; user.email ]) query)
                             users)) );
                 ])
-            (Tool.given arguments "query"));
+            (By_fields.given arguments "query"));
     };
     {
       name = "slack_read_user_profile";
@@ -290,13 +290,13 @@ let slack { World.Slack.me; users; channels } =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "user_id" `String "User id, e.g. U01";
-          Tool.optional "include_locale" `Boolean "Locale fields";
-          Tool.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
+          By_fields.optional "user_id" `String "User id, e.g. U01";
+          By_fields.optional "include_locale" `Boolean "Locale fields";
+          By_fields.optional "response_format" (`Choice [ "detailed"; "concise" ]) "Detail";
         ];
       run =
         (fun arguments ->
-          let id = Option.value ~default:me (Tool.text arguments "user_id") in
+          let id = Option.value ~default:me (By_fields.text arguments "user_id") in
           Option.to_result ~none:(Tool.unknown "user" (`String id))
             (Option.map (fun user -> `Assoc [ ("user", profile user) ]) (List.find_opt (fun (user : World.Slack.user) -> user.id = id) users)));
     };
@@ -306,18 +306,18 @@ let slack { World.Slack.me; users; channels } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id";
-          Tool.required "message" `String "Message text, Slack markdown";
-          Tool.optional "thread_ts" `String "Parent message timestamp, to reply in its thread";
-          Tool.optional "reply_broadcast" `Boolean "Also send the thread reply to the channel";
-          Tool.optional "draft_id" `String "A draft this message sends and removes";
+          By_fields.required "channel_id" `String "Channel id";
+          By_fields.required "message" `String "Message text, Slack markdown";
+          By_fields.optional "thread_ts" `String "Parent message timestamp, to reply in its thread";
+          By_fields.optional "reply_broadcast" `Boolean "Also send the thread reply to the channel";
+          By_fields.optional "draft_id" `String "A draft this message sends and removes";
         ];
       run =
         (fun arguments ->
           outgoing arguments (fun channel text thread ->
               let post = { World.Slack.ts = now (); user = me; text; reactions = [] } in
               posted channel post thread;
-              drafts := List.filter (fun (id, _, _) -> Some id <> Tool.text arguments "draft_id") !drafts;
+              drafts := List.filter (fun (id, _, _) -> Some id <> By_fields.text arguments "draft_id") !drafts;
               Ok
                 (`Assoc
                    [
@@ -333,9 +333,9 @@ let slack { World.Slack.me; users; channels } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id";
-          Tool.required "message" `String "Draft text";
-          Tool.optional "thread_ts" `String "Parent message timestamp";
+          By_fields.required "channel_id" `String "Channel id";
+          By_fields.required "message" `String "Draft text";
+          By_fields.optional "thread_ts" `String "Parent message timestamp";
         ];
       run =
         (fun arguments ->
@@ -350,12 +350,12 @@ let slack { World.Slack.me; users; channels } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "channel_id" `String "Channel id";
-          Tool.required "message" `String "Message text";
-          Tool.required "post_at" `Integer "Unix time in the future";
-          Tool.optional "thread_ts" `String "Parent message timestamp";
-          Tool.optional "reply_broadcast" `Boolean "Also send the thread reply to the channel";
-          Tool.optional "draft_id" `String "A draft to remove once scheduled";
+          By_fields.required "channel_id" `String "Channel id";
+          By_fields.required "message" `String "Message text";
+          By_fields.required "post_at" `Integer "Unix time in the future";
+          By_fields.optional "thread_ts" `String "Parent message timestamp";
+          By_fields.optional "reply_broadcast" `Boolean "Also send the thread reply to the channel";
+          By_fields.optional "draft_id" `String "A draft to remove once scheduled";
         ];
       run =
         (fun arguments ->
@@ -365,7 +365,7 @@ let slack { World.Slack.me; users; channels } =
                   let id = Printf.sprintf "Q%02d" (List.length !scheduled + 1) in
                   scheduled := !scheduled @ [ (id, channel.id, text, at) ];
                   `Assoc [ ("ok", `Bool true); ("scheduled_message_id", `String id); ("channel", `String channel.id); ("post_at", `Int at) ])
-                (Tool.given_number arguments "post_at")));
+                (By_fields.given_number arguments "post_at")));
     };
   ]
 
@@ -375,7 +375,7 @@ let listed arguments key =
   | `String value -> List.filter (fun part -> part <> "") (List.map String.trim (String.split_on_char ',' value))
   | _ -> []
 
-let paged arguments ~default values = List.filteri (fun i _ -> i < Tool.number arguments "pageSize" ~default) values
+let paged arguments ~default values = List.filteri (fun i _ -> i < By_fields.number arguments "pageSize" ~default) values
 
 let gdrive { World.Gdrive.me; files } =
   let files = ref files in
@@ -397,26 +397,26 @@ let gdrive { World.Gdrive.me; files } =
       ]
   in
   let found arguments =
-    Result.bind (Tool.given arguments "fileId") (fun id ->
+    Result.bind (By_fields.given arguments "fileId") (fun id ->
         Option.to_result ~none:(Tool.unknown "file" (`String id)) (List.find_opt (fun (file : World.Gdrive.file) -> file.id = id) !files))
   in
   let clause = Str.regexp "^ *\\([A-Za-z]+\\) +\\(contains\\|!=\\|=\\) +'\\(.*\\)' *$" in
   [
     {
-      Tool.name = "search_files";
+      By_fields.name = "search_files";
       about =
         "Drive files that match a query of clauses joined by and: title contains 'x', fullText contains 'x', mimeType = 'x', parentId = 'folder id' ('root' for My Drive), owner = 'email' ('me' for the person).";
       access = Tool.Reads;
       fields =
         [
-          Tool.required "query" `String "For example: parentId = 'root' and title contains 'plan'";
-          Tool.optional "pageSize" `Integer "How many files";
-          Tool.optional "pageToken" `String "Pagination token";
-          Tool.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out";
+          By_fields.required "query" `String "For example: parentId = 'root' and title contains 'plan'";
+          By_fields.optional "pageSize" `Integer "How many files";
+          By_fields.optional "pageToken" `String "Pagination token";
+          By_fields.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "query") (fun query ->
+          Result.bind (By_fields.given arguments "query") (fun query ->
               let keeps =
                 List.fold_left
                   (fun keeps part ->
@@ -447,10 +447,10 @@ let gdrive { World.Gdrive.me; files } =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "orderBy" (`Choice [ "recency"; "lastModified"; "lastModifiedByMe" ]) "Sort order";
-          Tool.optional "pageSize" `Integer "How many files, 10 by default";
-          Tool.optional "pageToken" `String "Pagination token";
-          Tool.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out";
+          By_fields.optional "orderBy" (`Choice [ "recency"; "lastModified"; "lastModifiedByMe" ]) "Sort order";
+          By_fields.optional "pageSize" `Integer "How many files, 10 by default";
+          By_fields.optional "pageToken" `String "Pagination token";
+          By_fields.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out";
         ];
       run =
         (fun arguments ->
@@ -470,14 +470,14 @@ let gdrive { World.Gdrive.me; files } =
       name = "get_file_metadata";
       about = "One file's metadata.";
       access = Tool.Reads;
-      fields = [ Tool.required "fileId" `String "File id"; Tool.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out" ];
+      fields = [ By_fields.required "fileId" `String "File id"; By_fields.optional "excludeContentSnippets" `Boolean "Leave contentSnippet out" ];
       run = (fun arguments -> Result.map file (found arguments));
     };
     {
       name = "read_file_content";
       about = "A file's content as text (spreadsheets as CSV).";
       access = Tool.Reads;
-      fields = [ Tool.required "fileId" `String "File id"; Tool.optional "includeComments" `Boolean "Inline the comments" ];
+      fields = [ By_fields.required "fileId" `String "File id"; By_fields.optional "includeComments" `Boolean "Inline the comments" ];
       run =
         (fun arguments ->
           Result.map
@@ -489,7 +489,7 @@ let gdrive { World.Gdrive.me; files } =
       name = "get_file_permissions";
       about = "Who a file is shared with.";
       access = Tool.Reads;
-      fields = [ Tool.required "fileId" `String "File id" ];
+      fields = [ By_fields.required "fileId" `String "File id" ];
       run =
         (fun arguments ->
           Result.map
@@ -517,11 +517,11 @@ let gdrive { World.Gdrive.me; files } =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "title" `String "File title";
-          Tool.optional "textContent" `String "UTF-8 text content";
-          Tool.optional "contentMimeType" `String "MIME type of the content, e.g. text/plain";
-          Tool.optional "parentId" `String "Folder id; My Drive by default";
-          Tool.optional "disableConversionToGoogleType" `Boolean "Keep the content's MIME type";
+          By_fields.required "title" `String "File title";
+          By_fields.optional "textContent" `String "UTF-8 text content";
+          By_fields.optional "contentMimeType" `String "MIME type of the content, e.g. text/plain";
+          By_fields.optional "parentId" `String "Folder id; My Drive by default";
+          By_fields.optional "disableConversionToGoogleType" `Boolean "Keep the content's MIME type";
         ];
       run =
         (fun arguments ->
@@ -531,22 +531,22 @@ let gdrive { World.Gdrive.me; files } =
                 {
                   World.Gdrive.id = Printf.sprintf "n%d" (List.length !files + 1);
                   title;
-                  parent = Option.value ~default:"root" (Tool.text arguments "parentId");
+                  parent = Option.value ~default:"root" (By_fields.text arguments "parentId");
                   mime =
-                    Tool.flag arguments "disableConversionToGoogleType"
-                      ~set:(Option.value ~default:"text/plain" (Tool.text arguments "contentMimeType"))
+                    By_fields.flag arguments "disableConversionToGoogleType"
+                      ~set:(Option.value ~default:"text/plain" (By_fields.text arguments "contentMimeType"))
                       ~unset:"application/vnd.google-apps.document";
                   owner = me;
                   created = "2026-11-18T12:00:00Z";
                   modified = "2026-11-18T12:00:00Z";
                   description = "";
-                  content = Option.value ~default:"" (Tool.text arguments "textContent");
+                  content = Option.value ~default:"" (By_fields.text arguments "textContent");
                   shared = [ { role = "owner"; kind = "user"; name = "Me"; email = me } ];
                 }
               in
               files := !files @ [ created ];
               file created)
-            (Tool.given arguments "title"));
+            (By_fields.given arguments "title"));
     };
   ]
 
@@ -583,13 +583,13 @@ let gmail { World.Gmail.labels; threads; _ } =
   in
   let relabelled name ~about change =
     {
-      Tool.name;
+      By_fields.name;
       about;
       access = Tool.Changes;
-      fields = [ Tool.required "threadId" `String "Thread id"; Tool.required "labelIds" `Strings "Label ids, e.g. INBOX, UNREAD, STARRED or a user label's id" ];
+      fields = [ By_fields.required "threadId" `String "Thread id"; By_fields.required "labelIds" `Strings "Label ids, e.g. INBOX, UNREAD, STARRED or a user label's id" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "threadId") (fun id ->
+          Result.bind (By_fields.given arguments "threadId") (fun id ->
               Option.to_result ~none:(Tool.unknown "thread" (`String id))
                 (Option.map
                    (fun (found : World.Gmail.thread) ->
@@ -603,20 +603,20 @@ let gmail { World.Gmail.labels; threads; _ } =
   in
   [
     {
-      Tool.name = "search_threads";
+      By_fields.name = "search_threads";
       about = "Threads that match a Gmail query (label:, in:, is:unread, is:starred, from:, subject:, words), newest first.";
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "query" `String "Gmail search syntax; every thread but spam and trash without it";
-          Tool.optional "pageSize" `Integer "How many threads, 20 by default";
-          Tool.optional "pageToken" `String "Pagination token";
-          Tool.optional "includeTrash" `Boolean "Trash too";
-          Tool.optional "view" (`Choice [ "THREAD_VIEW_MINIMAL"; "THREAD_VIEW_METADATA_ONLY" ]) "Which fields come back";
+          By_fields.optional "query" `String "Gmail search syntax; every thread but spam and trash without it";
+          By_fields.optional "pageSize" `Integer "How many threads, 20 by default";
+          By_fields.optional "pageToken" `String "Pagination token";
+          By_fields.optional "includeTrash" `Boolean "Trash too";
+          By_fields.optional "view" (`Choice [ "THREAD_VIEW_MINIMAL"; "THREAD_VIEW_METADATA_ONLY" ]) "Which fields come back";
         ];
       run =
         (fun arguments ->
-          let words = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"" (Tool.text arguments "query"))) in
+          let words = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Option.value ~default:"" (By_fields.text arguments "query"))) in
           let labelled wanted (message : World.Gmail.message) =
             List.exists
               (fun id ->
@@ -649,19 +649,19 @@ let gmail { World.Gmail.labels; threads; _ } =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "threadId" `String "Thread id";
-          Tool.optional "messageFormat" (`Choice [ "MINIMAL"; "FULL_CONTENT"; "METADATA_ONLY" ]) "How much of each message";
+          By_fields.required "threadId" `String "Thread id";
+          By_fields.optional "messageFormat" (`Choice [ "MINIMAL"; "FULL_CONTENT"; "METADATA_ONLY" ]) "How much of each message";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "threadId") (fun id ->
+          Result.bind (By_fields.given arguments "threadId") (fun id ->
               Option.to_result ~none:(Tool.unknown "thread" (`String id)) (Option.map thread (List.find_opt (fun (thread : World.Gmail.thread) -> thread.id = id) !threads))));
     };
     {
       name = "list_labels";
       about = "The mailbox's labels with their thread counts.";
       access = Tool.Reads;
-      fields = [ Tool.optional "pageSize" `Integer "How many labels"; Tool.optional "pageToken" `String "Pagination token" ];
+      fields = [ By_fields.optional "pageSize" `Integer "How many labels"; By_fields.optional "pageToken" `String "Pagination token" ];
       run =
         (fun _ ->
           let count wanted =
@@ -691,10 +691,10 @@ let gmail { World.Gmail.labels; threads; _ } =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "pageSize" `Integer "How many drafts";
-          Tool.optional "pageToken" `String "Pagination token";
-          Tool.optional "query" `String "Gmail search syntax";
-          Tool.optional "view" (`Choice [ "DRAFT_VIEW_METADATA_ONLY"; "DRAFT_VIEW_FULL" ]) "Which fields come back";
+          By_fields.optional "pageSize" `Integer "How many drafts";
+          By_fields.optional "pageToken" `String "Pagination token";
+          By_fields.optional "query" `String "Gmail search syntax";
+          By_fields.optional "view" (`Choice [ "DRAFT_VIEW_METADATA_ONLY"; "DRAFT_VIEW_FULL" ]) "Which fields come back";
         ];
       run = (fun arguments -> Ok (`Assoc [ ("drafts", `List (List.map draft (paged arguments ~default:20 (List.rev !drafts)))) ]));
     };
@@ -704,13 +704,13 @@ let gmail { World.Gmail.labels; threads; _ } =
       access = Tool.Changes;
       fields =
         [
-          Tool.optional "to" `Strings "Recipient addresses";
-          Tool.optional "cc" `Strings "Cc addresses";
-          Tool.optional "bcc" `Strings "Bcc addresses";
-          Tool.optional "subject" `String "Subject";
-          Tool.optional "body" `String "Plain text";
-          Tool.optional "htmlBody" `String "HTML";
-          Tool.optional "replyToMessageId" `String "The message this draft replies to";
+          By_fields.optional "to" `Strings "Recipient addresses";
+          By_fields.optional "cc" `Strings "Cc addresses";
+          By_fields.optional "bcc" `Strings "Bcc addresses";
+          By_fields.optional "subject" `String "Subject";
+          By_fields.optional "body" `String "Plain text";
+          By_fields.optional "htmlBody" `String "HTML";
+          By_fields.optional "replyToMessageId" `String "The message this draft replies to";
         ];
       run =
         (fun arguments ->
@@ -722,14 +722,14 @@ let gmail { World.Gmail.labels; threads; _ } =
                      (fun (thread : World.Gmail.thread) ->
                        Option.map (fun message -> Some (thread, message)) (List.find_opt (fun (message : World.Gmail.message) -> message.id = id) thread.messages))
                      !threads))
-              (Tool.text arguments "replyToMessageId")
+              (By_fields.text arguments "replyToMessageId")
           in
           Result.map
             (fun replied ->
               let subject =
                 Option.value
                   ~default:(Option.fold ~none:"" ~some:(fun (_, (message : World.Gmail.message)) -> if String.starts_with ~prefix:"Re: " message.subject then message.subject else "Re: " ^ message.subject) replied)
-                  (Tool.text arguments "subject")
+                  (By_fields.text arguments "subject")
               in
               let recipients =
                 match (listed arguments "to", replied) with [], Some (_, (message : World.Gmail.message)) -> [ message.sender ] | given, _ -> given
@@ -740,7 +740,7 @@ let gmail { World.Gmail.labels; threads; _ } =
                   recipients,
                   listed arguments "cc",
                   subject,
-                  Option.value ~default:"" (Tool.text arguments "body") )
+                  Option.value ~default:"" (By_fields.text arguments "body") )
               in
               drafts := !drafts @ [ saved ];
               draft saved)
@@ -794,7 +794,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
       ]
   in
   let found arguments =
-    Result.bind (Tool.given arguments "eventId") (fun id ->
+    Result.bind (By_fields.given arguments "eventId") (fun id ->
         Option.to_result ~none:(Tool.unknown "event" (`String id)) (List.find_opt (fun (event : World.Calendar.event) -> event.id = id) !events))
   in
   let replaced (changed : World.Calendar.event) =
@@ -802,14 +802,14 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
     event changed
   in
   let local time = if String.length time >= 19 then String.sub time 0 19 else if String.length time = 16 then time ^ ":00" else time in
-  let which = Tool.optional "calendarId" `String "Calendar id (an email address); the primary calendar by default" in
-  let notify = Tool.optional "notificationLevel" (`Choice [ "NONE"; "EXTERNAL_ONLY"; "ALL" ]) "Who gets an email about it" in
+  let which = By_fields.optional "calendarId" `String "Calendar id (an email address); the primary calendar by default" in
+  let notify = By_fields.optional "notificationLevel" (`Choice [ "NONE"; "EXTERNAL_ONLY"; "ALL" ]) "Who gets an email about it" in
   [
     {
-      Tool.name = "list_calendars";
+      By_fields.name = "list_calendars";
       about = "The calendars the person sees.";
       access = Tool.Reads;
-      fields = [ Tool.optional "pageSize" `Integer "How many calendars"; Tool.optional "pageToken" `String "Pagination token" ];
+      fields = [ By_fields.optional "pageSize" `Integer "How many calendars"; By_fields.optional "pageToken" `String "Pagination token" ];
       run =
         (fun _ ->
           Ok
@@ -831,27 +831,27 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
       fields =
         [
           which;
-          Tool.optional "startTime" `String "Lower bound, ISO 8601";
-          Tool.optional "endTime" `String "Upper bound, ISO 8601";
-          Tool.optional "timeZone" `String "IANA zone of times given without one";
-          Tool.optional "orderBy" (`Choice [ "default"; "startTime"; "startTimeDesc"; "lastModified" ]) "Sort order";
-          Tool.optional "fullText" `String "Words in the title, description, location or attendees";
-          Tool.optional "pageSize" `Integer "How many events, 100 by default";
-          Tool.optional "pageToken" `String "Pagination token";
+          By_fields.optional "startTime" `String "Lower bound, ISO 8601";
+          By_fields.optional "endTime" `String "Upper bound, ISO 8601";
+          By_fields.optional "timeZone" `String "IANA zone of times given without one";
+          By_fields.optional "orderBy" (`Choice [ "default"; "startTime"; "startTimeDesc"; "lastModified" ]) "Sort order";
+          By_fields.optional "fullText" `String "Words in the title, description, location or attendees";
+          By_fields.optional "pageSize" `Integer "How many events, 100 by default";
+          By_fields.optional "pageToken" `String "Pagination token";
         ];
       run =
         (fun arguments ->
-          let calendar = Option.value ~default:primary.id (Tool.text arguments "calendarId") in
+          let calendar = Option.value ~default:primary.id (By_fields.text arguments "calendarId") in
           let within (event : World.Calendar.event) =
             (event.calendar = calendar || (calendar = "primary" && event.calendar = primary.id))
-            && Option.fold ~none:true ~some:(fun from -> event.finish > local from) (Tool.text arguments "startTime")
-            && Option.fold ~none:true ~some:(fun until -> event.start < local until) (Tool.text arguments "endTime")
+            && Option.fold ~none:true ~some:(fun from -> event.finish > local from) (By_fields.text arguments "startTime")
+            && Option.fold ~none:true ~some:(fun until -> event.start < local until) (By_fields.text arguments "endTime")
             && Option.fold ~none:true
                  ~some:(fun words ->
                    contains
                      ~within:(String.concat " " ([ event.summary; event.description; event.location ] @ List.map (fun (attendee : World.Calendar.attendee) -> attendee.name) event.attendees))
                      words)
-                 (Tool.text arguments "fullText")
+                 (By_fields.text arguments "fullText")
           in
           let ordered = List.sort (fun (a : World.Calendar.event) (b : World.Calendar.event) -> compare a.start b.start) (List.filter within !events) in
           Ok
@@ -860,14 +860,14 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
                  ("summary", `String (Option.fold ~none:calendar ~some:(fun (found : World.Calendar.calendar) -> found.summary) (List.find_opt (fun (one : World.Calendar.calendar) -> one.id = calendar) (primary :: others))));
                  ("timeZone", `String time_zone);
                  ("accessRole", `String "owner");
-                 ("events", `List (List.map event (paged arguments ~default:100 (match Tool.text arguments "orderBy" with Some "startTimeDesc" -> List.rev ordered | _ -> ordered))));
+                 ("events", `List (List.map event (paged arguments ~default:100 (match By_fields.text arguments "orderBy" with Some "startTimeDesc" -> List.rev ordered | _ -> ordered))));
                ]));
     };
     {
       name = "get_event";
       about = "One event with its attendees.";
       access = Tool.Reads;
-      fields = [ Tool.required "eventId" `String "Event id"; which ];
+      fields = [ By_fields.required "eventId" `String "Event id"; which ];
       run = (fun arguments -> Result.map event (found arguments));
     };
     {
@@ -876,21 +876,21 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
       access = Tool.Changes;
       fields =
         [
-          Tool.required "summary" `String "Title";
-          Tool.required "startTime" `String "Start, ISO 8601, e.g. 2026-11-19T12:00:00";
-          Tool.required "endTime" `String "End, ISO 8601";
-          Tool.optional "attendees" `Objects "Attendees, each {email}";
-          Tool.optional "description" `String "Description";
-          Tool.optional "location" `String "Location";
-          Tool.optional "addGoogleMeetUrl" `Boolean "Add a Google Meet link";
-          Tool.optional "timeZone" `String "IANA zone";
+          By_fields.required "summary" `String "Title";
+          By_fields.required "startTime" `String "Start, ISO 8601, e.g. 2026-11-19T12:00:00";
+          By_fields.required "endTime" `String "End, ISO 8601";
+          By_fields.optional "attendees" `Objects "Attendees, each {email}";
+          By_fields.optional "description" `String "Description";
+          By_fields.optional "location" `String "Location";
+          By_fields.optional "addGoogleMeetUrl" `Boolean "Add a Google Meet link";
+          By_fields.optional "timeZone" `String "IANA zone";
           which;
           notify;
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "summary") (fun summary ->
-              Result.bind (Tool.given arguments "startTime") (fun start ->
+          Result.bind (By_fields.given arguments "summary") (fun summary ->
+              Result.bind (By_fields.given arguments "startTime") (fun start ->
                   Result.map
                     (fun finish ->
                       let id = Printf.sprintf "ev%02d" (List.length !events + 1) in
@@ -906,27 +906,27 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
                                       name = String.capitalize_ascii (List.hd (String.split_on_char '@' email));
                                       response = World.Calendar.Needs_action;
                                     })
-                                  (Tool.text guest "email"))
+                                  (By_fields.text guest "email"))
                               guests
                         | _ -> []
                       in
                       let created =
                         {
                           World.Calendar.id;
-                          calendar = (match Tool.text arguments "calendarId" with None | Some "primary" -> primary.id | Some other -> other);
+                          calendar = (match By_fields.text arguments "calendarId" with None | Some "primary" -> primary.id | Some other -> other);
                           summary;
-                          description = Option.value ~default:"" (Tool.text arguments "description");
-                          location = Option.value ~default:"" (Tool.text arguments "location");
+                          description = Option.value ~default:"" (By_fields.text arguments "description");
+                          location = Option.value ~default:"" (By_fields.text arguments "location");
                           start = local start;
                           finish = local finish;
                           organizer = me;
                           attendees = { email = me; name = primary.summary; response = World.Calendar.Accepted } :: invited;
-                          conference = Tool.flag arguments "addGoogleMeetUrl" ~set:("https://meet.google.com/tea-" ^ id) ~unset:"";
+                          conference = By_fields.flag arguments "addGoogleMeetUrl" ~set:("https://meet.google.com/tea-" ^ id) ~unset:"";
                         }
                       in
                       events := !events @ [ created ];
                       event created)
-                    (Tool.given arguments "endTime"))));
+                    (By_fields.given arguments "endTime"))));
     };
     {
       name = "update_event";
@@ -934,12 +934,12 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
       access = Tool.Changes;
       fields =
         [
-          Tool.required "eventId" `String "Event id";
-          Tool.optional "summary" `String "Title";
-          Tool.optional "startTime" `String "Start, ISO 8601";
-          Tool.optional "endTime" `String "End, ISO 8601";
-          Tool.optional "description" `String "Description";
-          Tool.optional "location" `String "Location";
+          By_fields.required "eventId" `String "Event id";
+          By_fields.optional "summary" `String "Title";
+          By_fields.optional "startTime" `String "Start, ISO 8601";
+          By_fields.optional "endTime" `String "End, ISO 8601";
+          By_fields.optional "description" `String "Description";
+          By_fields.optional "location" `String "Location";
           which;
           notify;
         ];
@@ -947,7 +947,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
         (fun arguments ->
           Result.map
             (fun (found : World.Calendar.event) ->
-              let text key current = Option.value ~default:current (Tool.text arguments key) in
+              let text key current = Option.value ~default:current (By_fields.text arguments key) in
               replaced
                 {
                   found with
@@ -963,7 +963,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
       name = "delete_event";
       about = "Delete an event.";
       access = Tool.Changes;
-      fields = [ Tool.required "eventId" `String "Event id"; which; notify ];
+      fields = [ By_fields.required "eventId" `String "Event id"; which; notify ];
       run =
         (fun arguments ->
           Result.map
@@ -978,16 +978,16 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
       access = Tool.Changes;
       fields =
         [
-          Tool.required "eventId" `String "Event id";
-          Tool.required "responseStatus" (`Choice [ "accepted"; "tentative"; "declined" ]) "The answer";
-          Tool.optional "responseComment" `String "A comment for the organizer";
+          By_fields.required "eventId" `String "Event id";
+          By_fields.required "responseStatus" (`Choice [ "accepted"; "tentative"; "declined" ]) "The answer";
+          By_fields.optional "responseComment" `String "A comment for the organizer";
           which;
           notify;
         ];
       run =
         (fun arguments ->
           Result.bind (found arguments) (fun (found : World.Calendar.event) ->
-              Result.bind (Tool.given arguments "responseStatus") (fun status ->
+              Result.bind (By_fields.given arguments "responseStatus") (fun status ->
                   Result.map
                     (fun answer ->
                       replaced
@@ -1006,8 +1006,8 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
 
 let zoom { World.Zoom.meetings } =
   let between arguments (meeting : World.Zoom.meeting) =
-    Option.fold ~none:true ~some:(fun from -> String.sub meeting.start 0 10 >= String.sub (from ^ "          ") 0 10) (Tool.text arguments "from")
-    && Option.fold ~none:true ~some:(fun until -> String.sub meeting.start 0 10 <= String.sub (until ^ "          ") 0 10) (Tool.text arguments "to")
+    Option.fold ~none:true ~some:(fun from -> String.sub meeting.start 0 10 >= String.sub (from ^ "          ") 0 10) (By_fields.text arguments "from")
+    && Option.fold ~none:true ~some:(fun until -> String.sub meeting.start 0 10 <= String.sub (until ^ "          ") 0 10) (By_fields.text arguments "to")
   in
   let fields (meeting : World.Zoom.meeting) =
     [
@@ -1028,29 +1028,29 @@ let zoom { World.Zoom.meetings } =
       match Yojson.Safe.Util.member "meetingId" arguments with
       | `Int id -> Ok (string_of_int id)
       | `String id -> Ok id
-      | _ -> Tool.given arguments "meetingId"
+      | _ -> By_fields.given arguments "meetingId"
     in
     Result.bind id (fun id ->
         Option.to_result ~none:(Tool.unknown "meeting" (`String id))
           (List.find_opt (fun (meeting : World.Zoom.meeting) -> string_of_int meeting.id = id || Printf.sprintf "uuid-%d" meeting.id = id) meetings))
   in
-  let paging = [ Tool.optional "page_size" `Integer "How many results"; Tool.optional "next_page_token" `String "Pagination token" ] in
+  let paging = [ By_fields.optional "page_size" `Integer "How many results"; By_fields.optional "next_page_token" `String "Pagination token" ] in
   [
     {
-      Tool.name = "search_meetings";
+      By_fields.name = "search_meetings";
       about = "Meetings the person hosts or attends, past and upcoming, that match the words; past ones carry their AI summary.";
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "q" `String "Search words";
-          Tool.optional "from" `String "Start date or time, UTC";
-          Tool.optional "to" `String "End date or time, UTC";
-          Tool.optional "include_zoom_my_notes" `Boolean "My Notes too";
+          By_fields.optional "q" `String "Search words";
+          By_fields.optional "from" `String "Start date or time, UTC";
+          By_fields.optional "to" `String "End date or time, UTC";
+          By_fields.optional "include_zoom_my_notes" `Boolean "My Notes too";
         ]
         @ paging;
       run =
         (fun arguments ->
-          let words = Option.value ~default:"" (Tool.text arguments "q") in
+          let words = Option.value ~default:"" (By_fields.text arguments "q") in
           Ok
             (`Assoc
                [
@@ -1069,7 +1069,7 @@ let zoom { World.Zoom.meetings } =
       name = "get_meeting_assets";
       about = "What a meeting left behind: its AI summary, next steps, recordings and linked documents.";
       access = Tool.Reads;
-      fields = [ Tool.required "meetingId" `String "Meeting number or UUID" ];
+      fields = [ By_fields.required "meetingId" `String "Meeting number or UUID" ];
       run =
         (fun arguments ->
           Result.map
@@ -1093,10 +1093,10 @@ let zoom { World.Zoom.meetings } =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "from" `String "Start date";
-          Tool.optional "to" `String "End date";
-          Tool.optional "meeting_id" `Integer "Only this meeting number";
-          Tool.optional "trash" `Boolean "Trashed recordings";
+          By_fields.optional "from" `String "Start date";
+          By_fields.optional "to" `String "End date";
+          By_fields.optional "meeting_id" `Integer "Only this meeting number";
+          By_fields.optional "trash" `Boolean "Trashed recordings";
         ]
         @ paging;
       run =
@@ -1120,10 +1120,10 @@ let zoom { World.Zoom.meetings } =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "meetingId" `String "Meeting UUID or number";
-          Tool.optional "types" `String "Which resources: summary, transcript, play_url";
-          Tool.optional "clip_num" `Integer "Clip of the recording";
-          Tool.optional "play_time" `Integer "Playback position";
+          By_fields.required "meetingId" `String "Meeting UUID or number";
+          By_fields.optional "types" `String "Which resources: summary, transcript, play_url";
+          By_fields.optional "clip_num" `Integer "Clip of the recording";
+          By_fields.optional "play_time" `Integer "Playback position";
         ];
       run =
         (fun arguments ->
@@ -1160,13 +1160,13 @@ let discord { World.Discord.guild; server; me; members; channels } =
       ]
   in
   let channel arguments =
-    Result.bind (Tool.given arguments "channelId") (fun id ->
+    Result.bind (By_fields.given arguments "channelId") (fun id ->
         Option.to_result ~none:(Tool.unknown "channel" (`String id)) (List.find_opt (fun (channel : World.Discord.channel) -> channel.id = id) !channels))
   in
   let kept (changed : World.Discord.channel) = channels := List.map (fun (other : World.Discord.channel) -> if other.id = changed.id then changed else other) !channels in
   let on_message arguments change =
     Result.bind (channel arguments) (fun (channel : World.Discord.channel) ->
-        Result.bind (Tool.given arguments "messageId") (fun id ->
+        Result.bind (By_fields.given arguments "messageId") (fun id ->
             Option.to_result ~none:(Tool.unknown "message" (`String id))
               (Option.map
                  (fun found ->
@@ -1176,11 +1176,11 @@ let discord { World.Discord.guild; server; me; members; channels } =
                  (List.find_opt (fun (message : World.Discord.message) -> message.id = id) channel.messages))))
   in
   let guilded arguments k =
-    Result.bind (Tool.given arguments "guildId") (fun id -> if id = guild then Ok (k ()) else Error (Tool.unknown "server" (`String id)))
+    Result.bind (By_fields.given arguments "guildId") (fun id -> if id = guild then Ok (k ()) else Error (Tool.unknown "server" (`String id)))
   in
-  let reacting = [ Tool.required "channelId" `String "Channel id"; Tool.required "messageId" `String "Message id"; Tool.required "emoji" `String "Emoji" ] in
+  let reacting = [ By_fields.required "channelId" `String "Channel id"; By_fields.required "messageId" `String "Message id"; By_fields.required "emoji" `String "Emoji" ] in
   let reacted arguments step =
-    Result.bind (Tool.given arguments "emoji") (fun emoji ->
+    Result.bind (By_fields.given arguments "emoji") (fun emoji ->
         on_message arguments (fun (found : World.Discord.message) ->
             let count = step (Option.value ~default:0 (List.assoc_opt emoji found.reactions)) in
             let others = List.remove_assoc emoji found.reactions in
@@ -1188,10 +1188,10 @@ let discord { World.Discord.guild; server; me; members; channels } =
   in
   [
     {
-      Tool.name = "discord_login";
+      By_fields.name = "discord_login";
       about = "Log in to Discord with the configured token.";
       access = Tool.Reads;
-      fields = [ Tool.optional "token" `String "Bot token; the configured one by default" ];
+      fields = [ By_fields.optional "token" `String "Bot token; the configured one by default" ];
       run = (fun _ -> Ok (`Assoc [ ("loggedIn", `Bool true); ("username", `String (named me)) ]));
     };
     {
@@ -1205,7 +1205,7 @@ let discord { World.Discord.guild; server; me; members; channels } =
       name = "discord_get_server_info";
       about = "A server with its channels.";
       access = Tool.Reads;
-      fields = [ Tool.required "guildId" `String "Server id" ];
+      fields = [ By_fields.required "guildId" `String "Server id" ];
       run =
         (fun arguments ->
           guilded arguments (fun () ->
@@ -1226,7 +1226,7 @@ let discord { World.Discord.guild; server; me; members; channels } =
       name = "discord_list_members";
       about = "A server's members with their roles.";
       access = Tool.Reads;
-      fields = [ Tool.required "guildId" `String "Server id"; Tool.optional "limit" `Integer "How many members"; Tool.optional "after" `String "Member id to continue after" ];
+      fields = [ By_fields.required "guildId" `String "Server id"; By_fields.optional "limit" `Integer "How many members"; By_fields.optional "after" `String "Member id to continue after" ];
       run =
         (fun arguments ->
           guilded arguments (fun () ->
@@ -1246,17 +1246,17 @@ let discord { World.Discord.guild; server; me; members; channels } =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "channelId" `String "Channel id";
-          Tool.optional "limit" `Integer "How many messages, 50 by default";
-          Tool.optional "before" `String "Message id or ISO 8601 date";
-          Tool.optional "after" `String "Message id or ISO 8601 date";
-          Tool.optional "around" `String "Message id or ISO 8601 date";
+          By_fields.required "channelId" `String "Channel id";
+          By_fields.optional "limit" `Integer "How many messages, 50 by default";
+          By_fields.optional "before" `String "Message id or ISO 8601 date";
+          By_fields.optional "after" `String "Message id or ISO 8601 date";
+          By_fields.optional "around" `String "Message id or ISO 8601 date";
         ];
       run =
         (fun arguments ->
           Result.map
             (fun (channel : World.Discord.channel) ->
-              let newest = List.filteri (fun i _ -> i < Tool.number arguments "limit" ~default:50) (List.rev channel.messages) in
+              let newest = List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:50) (List.rev channel.messages) in
               `Assoc [ ("channelId", `String channel.id); ("messageCount", `Int (List.length newest)); ("messages", `List (List.map message newest)) ])
             (channel arguments));
     };
@@ -1266,26 +1266,26 @@ let discord { World.Discord.guild; server; me; members; channels } =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "guildId" `String "Server id";
-          Tool.optional "content" `String "Words to look for";
-          Tool.optional "authorId" `String "Only this author";
-          Tool.optional "channelId" `String "Only this channel";
-          Tool.optional "limit" `Integer "How many messages";
+          By_fields.required "guildId" `String "Server id";
+          By_fields.optional "content" `String "Words to look for";
+          By_fields.optional "authorId" `String "Only this author";
+          By_fields.optional "channelId" `String "Only this channel";
+          By_fields.optional "limit" `Integer "How many messages";
         ];
       run =
         (fun arguments ->
           guilded arguments (fun () ->
-              let words = Option.value ~default:"" (Tool.text arguments "content") in
+              let words = Option.value ~default:"" (By_fields.text arguments "content") in
               `Assoc
                 [
                   ( "messages",
                     `List
                       (List.concat_map
                          (fun (channel : World.Discord.channel) ->
-                           if Option.fold ~none:true ~some:(String.equal channel.id) (Tool.text arguments "channelId") then
+                           if Option.fold ~none:true ~some:(String.equal channel.id) (By_fields.text arguments "channelId") then
                              List.filter_map
                                (fun (found : World.Discord.message) ->
-                                 if contains ~within:found.content words && Option.fold ~none:true ~some:(String.equal found.author) (Tool.text arguments "authorId") then
+                                 if contains ~within:found.content words && Option.fold ~none:true ~some:(String.equal found.author) (By_fields.text arguments "authorId") then
                                    Some (match message found with `Assoc fields -> `Assoc (fields @ [ ("channelId", `String channel.id); ("channelName", `String channel.name) ]) | other -> other)
                                  else None)
                                channel.messages
@@ -1297,7 +1297,7 @@ let discord { World.Discord.guild; server; me; members; channels } =
       name = "discord_send";
       about = "Send a message to a channel, optionally as a reply.";
       access = Tool.Changes;
-      fields = [ Tool.required "channelId" `String "Channel id"; Tool.required "message" `String "Text"; Tool.optional "replyToMessageId" `String "The message to reply to" ];
+      fields = [ By_fields.required "channelId" `String "Channel id"; By_fields.required "message" `String "Text"; By_fields.optional "replyToMessageId" `String "The message to reply to" ];
       run =
         (fun arguments ->
           Result.bind (channel arguments) (fun (channel : World.Discord.channel) ->
@@ -1316,7 +1316,7 @@ let discord { World.Discord.guild; server; me; members; channels } =
                   in
                   kept { channel with messages = channel.messages @ [ posted ] };
                   `Assoc [ ("success", `Bool true); ("messageId", `String posted.id); ("channelId", `String channel.id) ])
-                (Tool.given arguments "message")));
+                (By_fields.given arguments "message")));
     };
     {
       name = "discord_add_reaction";
@@ -1329,19 +1329,19 @@ let discord { World.Discord.guild; server; me; members; channels } =
       name = "discord_remove_reaction";
       about = "Take a reaction off a message.";
       access = Tool.Changes;
-      fields = reacting @ [ Tool.optional "userId" `String "Whose reaction; the bot's own by default" ];
+      fields = reacting @ [ By_fields.optional "userId" `String "Whose reaction; the bot's own by default" ];
       run = (fun arguments -> reacted arguments pred);
     };
     {
       name = "discord_delete_message";
       about = "Delete a message from a channel.";
       access = Tool.Changes;
-      fields = [ Tool.required "channelId" `String "Channel id"; Tool.required "messageId" `String "Message id"; Tool.optional "reason" `String "Why" ];
+      fields = [ By_fields.required "channelId" `String "Channel id"; By_fields.required "messageId" `String "Message id"; By_fields.optional "reason" `String "Why" ];
       run = (fun arguments -> on_message arguments (fun _ -> None));
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
+let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
   [
     ("slack", fun () -> slack world.World.slack);
     ("gdrive", fun () -> gdrive world.World.gdrive);

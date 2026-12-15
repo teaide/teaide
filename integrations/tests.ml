@@ -59,7 +59,7 @@ type snapshot = {
 (** A run the server knows: still going, or kept after it ended. *)
 type entry = Live of run | Kept of snapshot
 
-let servers : (string * (unit -> Tool.t list)) list =
+let servers : (string * (unit -> By_fields.t list)) list =
   [
     ( "tests",
       fun () ->
@@ -368,7 +368,7 @@ let servers : (string * (unit -> Tool.t list)) list =
               (Tests_adapter.discover project) )
         in
         let found arguments =
-          Result.bind (Tool.argument arguments "run") (fun wanted ->
+          Result.bind (By_fields.argument arguments "run") (fun wanted ->
               Mutex.protect lock (fun () ->
                   let entry = match wanted with "latest" -> List.nth_opt !entries 0 | _ -> Option.map (fun entry -> (wanted, entry)) (List.assoc_opt wanted !entries) in
                   Option.to_result ~none:(`Tests (Unknown_run wanted))
@@ -389,7 +389,7 @@ let servers : (string * (unit -> Tool.t list)) list =
         in
         [
           {
-            Tool.name = "tests_discover";
+            By_fields.name = "tests_discover";
             about =
               "The project's tests, found without running them: dune test stanzas and inline tests (ppx_inline_test, ppx_expect), Vitest, Jest, \
                Playwright, pytest, and Gradle or Maven through their JUnit XML. Each suite lists its tests with file and line; tests only a run can \
@@ -435,10 +435,10 @@ let servers : (string * (unit -> Tool.t list)) list =
             access = Tool.Changes;
             fields =
               [
-                Tool.optional "ids" `Strings "Suite or test ids to run";
-                Tool.optional "path" `String "Run the suites and tests under this folder or file";
-                Tool.optional "watch" `Boolean "Keep running and rerun on changes";
-                Tool.optional "coverage" `Boolean "Measure coverage";
+                By_fields.optional "ids" `Strings "Suite or test ids to run";
+                By_fields.optional "path" `String "Run the suites and tests under this folder or file";
+                By_fields.optional "watch" `Boolean "Keep running and rerun on changes";
+                By_fields.optional "coverage" `Boolean "Measure coverage";
               ];
             run =
               (fun arguments ->
@@ -506,8 +506,8 @@ let servers : (string * (unit -> Tool.t list)) list =
                       in
                       match merged with [] -> Error (`Tests (Nothing_to_run (Option.value ~default:"." path))) | _ -> Ok (List.map snd merged))
                 in
-                let watch = Tool.flag arguments "watch" ~set:Tests_case.Watching ~unset:Tests_case.Once in
-                let coverage = Tool.flag arguments "coverage" ~set:Tests_case.Covered ~unset:Tests_case.Uncovered in
+                let watch = By_fields.flag arguments "watch" ~set:Tests_case.Watching ~unset:Tests_case.Once in
+                let coverage = By_fields.flag arguments "coverage" ~set:Tests_case.Covered ~unset:Tests_case.Uncovered in
                 Result.map_error failure
                   (Result.bind selection (fun selection ->
                        match (watch, selection) with
@@ -568,7 +568,7 @@ let servers : (string * (unit -> Tool.t list)) list =
                {run, state, startedAt, durationMs, passed, failed, skipped, done, total?, results: [{id, name, suite, status, durationMs?, \
                message?, expected?, actual?, path?, line?}], errors?: [{suite, code, exitCode?, output?}]}.";
             access = Tool.Reads;
-            fields = [ Tool.required "run" `String "A run id from tests_run or tests_runs, or \"latest\"" ];
+            fields = [ By_fields.required "run" `String "A run id from tests_run or tests_runs, or \"latest\"" ];
             run =
               (fun arguments ->
                 Result.map_error failure
@@ -609,7 +609,7 @@ let servers : (string * (unit -> Tool.t list)) list =
             name = "tests_stop";
             about = "Stop a running or watching test run: its current process group gets SIGTERM, then SIGKILL; suites not started yet are skipped.";
             access = Tool.Changes;
-            fields = [ Tool.required "run" `String "The run id, or \"latest\"" ];
+            fields = [ By_fields.required "run" `String "The run id, or \"latest\"" ];
             run =
               (fun arguments ->
                 Result.map_error failure
@@ -631,7 +631,7 @@ let servers : (string * (unit -> Tool.t list)) list =
               "Coverage a finished run measured, in percent per file and in total: lines, statements, functions, branches. Only for runs started with \
                coverage on, by Vitest with @vitest/coverage-v8 or -istanbul, or Jest.";
             access = Tool.Reads;
-            fields = [ Tool.required "run" `String "The run id, or \"latest\"" ];
+            fields = [ By_fields.required "run" `String "The run id, or \"latest\"" ];
             run =
               (fun arguments ->
                 Result.map_error failure

@@ -108,11 +108,11 @@ let listed tools =
       | Ok answer ->
           List.map
             (fun entry ->
-              let open Yojson.Safe.Util in
+              let open Yojson.Basic.Util in
               let segments = String.split_on_char '/' (to_string (member "path" entry)) in
               let kind = match to_string (member "kind" entry) with "directory" -> Directory | _ -> File in
               (segments, kind, to_int (member "depth" entry)))
-            Yojson.Safe.Util.(to_list (member "entries" answer)))
+            Yojson.Basic.Util.(to_list (member "entries" answer)))
 
 let show_outcome = function Done -> "done" | Refused code -> code
 let show_entries entries = String.concat ", " (List.map (fun (path, kind) -> joined path ^ match kind with Directory -> "/" | File -> "") entries)

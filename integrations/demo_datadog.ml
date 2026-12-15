@@ -24,8 +24,8 @@ let tools (world : World.Datadog.t) =
           | _ -> Some (`Text word))
       (String.split_on_char ' ' query)
   in
-  let common = [ Tool.optional "start_at" `Integer "Where to continue a long answer."; Tool.optional "max_tokens" `Integer "How much to answer."; Tool.optional "telemetry" `Object "Why the call is made." ] in
-  let window = [ Tool.optional "from" `String "Relative such as now-1h, or ISO 8601."; Tool.optional "to" `String "Relative such as now, or ISO 8601." ] in
+  let common = [ By_fields.optional "start_at" `Integer "Where to continue a long answer."; By_fields.optional "max_tokens" `Integer "How much to answer."; By_fields.optional "telemetry" `Object "Why the call is made." ] in
+  let window = [ By_fields.optional "from" `String "Relative such as now-1h, or ISO 8601."; By_fields.optional "to" `String "Relative such as now, or ISO 8601." ] in
   let state_name = function Alert -> "Alert" | Warn -> "Warn" | Ok -> "OK" | No_data -> "No Data" in
   let drafts : draft list ref = ref [] in
   let monitor_json (monitor : monitor) =
@@ -85,13 +85,13 @@ let tools (world : World.Datadog.t) =
   in
   [
     {
-      Tool.name = "search_datadog_monitors";
+      By_fields.name = "search_datadog_monitors";
       about = "Monitors with their status, query and tags; filter with monitor search syntax such as status:alert muted:false service:api priority:p1.";
       access = Tool.Reads;
-      fields = [ Tool.optional "query" `String "Monitor search syntax."; Tool.optional "sort" `String "A field such as name or status."; Tool.optional "include_tags" `Boolean "Also the tags." ] @ common;
+      fields = [ By_fields.optional "query" `String "Monitor search syntax."; By_fields.optional "sort" `String "A field such as name or status."; By_fields.optional "include_tags" `Boolean "Also the tags." ] @ common;
       run =
         (fun arguments ->
-          let asked = terms (Option.value ~default:"" (Tool.text arguments "query")) in
+          let asked = terms (Option.value ~default:"" (By_fields.text arguments "query")) in
           let keeps name status service priority muted draft =
             List.for_all
               (function
@@ -119,17 +119,17 @@ let tools (world : World.Datadog.t) =
       access = Tool.Changes;
       fields =
         [
-          Tool.required "name" `String "The monitor's name.";
-          Tool.required "type" `String "metric alert, log alert, query alert…";
-          Tool.required "query" `String "The monitor query.";
-          Tool.optional "message" `String "What the notification says.";
-          Tool.optional "tags" `Strings "Tags such as service:api.";
-          Tool.optional "telemetry" `Object "Why the call is made.";
+          By_fields.required "name" `String "The monitor's name.";
+          By_fields.required "type" `String "metric alert, log alert, query alert…";
+          By_fields.required "query" `String "The monitor query.";
+          By_fields.optional "message" `String "What the notification says.";
+          By_fields.optional "tags" `Strings "Tags such as service:api.";
+          By_fields.optional "telemetry" `Object "Why the call is made.";
         ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "name") (fun name ->
-              Result.bind (Tool.given arguments "type") (fun kind ->
+          Result.bind (By_fields.given arguments "name") (fun name ->
+              Result.bind (By_fields.given arguments "type") (fun kind ->
                   Result.map
                     (fun query ->
                       let draft =
@@ -138,7 +138,7 @@ let tools (world : World.Datadog.t) =
                           name;
                           kind;
                           query;
-                          message = Option.value ~default:"" (Tool.text arguments "message");
+                          message = Option.value ~default:"" (By_fields.text arguments "message");
                           tags =
                             (match Yojson.Safe.Util.member "tags" arguments with
                             | `List tags -> List.filter_map Yojson.Safe.Util.to_string_option tags
@@ -147,7 +147,7 @@ let tools (world : World.Datadog.t) =
                       in
                       drafts := !drafts @ [ draft ];
                       draft_json draft)
-                    (Tool.given arguments "query"))));
+                    (By_fields.given arguments "query"))));
     };
     {
       name = "get_datadog_metric";
@@ -155,11 +155,11 @@ let tools (world : World.Datadog.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.required "queries" `Strings "Metric queries such as avg:system.cpu.user{env:prod} by {host}.";
-          Tool.optional "formulas" `Strings "Expressions over the queries.";
+          By_fields.required "queries" `Strings "Metric queries such as avg:system.cpu.user{env:prod} by {host}.";
+          By_fields.optional "formulas" `Strings "Expressions over the queries.";
         ]
         @ window
-        @ [ Tool.optional "interval" `Integer "The step."; Tool.optional "raw_data" `Boolean "Raw points instead of binned ones."; Tool.optional "response_format" `String "How to answer." ]
+        @ [ By_fields.optional "interval" `Integer "The step."; By_fields.optional "raw_data" `Boolean "Raw points instead of binned ones."; By_fields.optional "response_format" `String "How to answer." ]
         @ common;
       run =
         (fun arguments ->
@@ -191,10 +191,10 @@ let tools (world : World.Datadog.t) =
       name = "search_datadog_metrics";
       about = "Metric names, filtered by a name pattern or tags.";
       access = Tool.Reads;
-      fields = [ Tool.optional "name_filter" `String "Part of the name."; Tool.optional "tag_filter" `String "Tags the metric carries."; Tool.optional "from" `String "Active since." ] @ common;
+      fields = [ By_fields.optional "name_filter" `String "Part of the name."; By_fields.optional "tag_filter" `String "Tags the metric carries."; By_fields.optional "from" `String "Active since." ] @ common;
       run =
         (fun arguments ->
-          let asked = String.concat "" (String.split_on_char '*' (Option.value ~default:"" (Tool.text arguments "name_filter"))) in
+          let asked = String.concat "" (String.split_on_char '*' (Option.value ~default:"" (By_fields.text arguments "name_filter"))) in
           Result.Ok
             (`Assoc
                [
@@ -210,19 +210,19 @@ let tools (world : World.Datadog.t) =
       about = "Search logs with log search syntax such as service:api status:error P2022.";
       access = Tool.Reads;
       fields =
-        [ Tool.optional "query" `String "Log search syntax." ]
+        [ By_fields.optional "query" `String "Log search syntax." ]
         @ window
         @ [
-            Tool.optional "sort" `String "-timestamp (newest first, the default) or timestamp.";
-            Tool.optional "indexes" `Strings "Index names.";
-            Tool.optional "extra_fields" `Strings "More attributes to return.";
-            Tool.optional "use_log_patterns" `Boolean "Cluster the logs into patterns.";
+            By_fields.optional "sort" `String "-timestamp (newest first, the default) or timestamp.";
+            By_fields.optional "indexes" `Strings "Index names.";
+            By_fields.optional "extra_fields" `Strings "More attributes to return.";
+            By_fields.optional "use_log_patterns" `Boolean "Cluster the logs into patterns.";
           ]
         @ common;
       run =
         (fun arguments ->
-          let found = logs_matching (Option.value ~default:"" (Tool.text arguments "query")) in
-          let ordered = match Tool.text arguments "sort" with Some "timestamp" -> List.rev found | _ -> found in
+          let found = logs_matching (Option.value ~default:"" (By_fields.text arguments "query")) in
+          let ordered = match By_fields.text arguments "sort" with Some "timestamp" -> List.rev found | _ -> found in
           Result.Ok
             (`Assoc
                [
@@ -248,13 +248,13 @@ let tools (world : World.Datadog.t) =
       about = "Count and aggregate logs with SQL over the logs table, e.g. SELECT service, COUNT(*) FROM logs GROUP BY service.";
       access = Tool.Reads;
       fields =
-        [ Tool.required "sql_query" `String "SQL over the logs table."; Tool.optional "filter" `String "Log search syntax applied first." ]
+        [ By_fields.required "sql_query" `String "SQL over the logs table."; By_fields.optional "filter" `String "Log search syntax applied first." ]
         @ window
-        @ [ Tool.optional "indexes" `Strings "Index names."; Tool.optional "extra_columns" `Strings "More attributes as columns." ]
+        @ [ By_fields.optional "indexes" `Strings "Index names."; By_fields.optional "extra_columns" `Strings "More attributes as columns." ]
         @ common;
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "sql_query") (fun sql ->
+          Result.bind (By_fields.given arguments "sql_query") (fun sql ->
               let grouped =
                 List.find_opt
                   (fun column -> mentions sql ("group by " ^ column))
@@ -268,7 +268,7 @@ let tools (world : World.Datadog.t) =
                     List.fold_left
                       (fun counts log -> (value log, 1 + Option.value ~default:0 (List.assoc_opt (value log) counts)) :: List.remove_assoc (value log) counts)
                       []
-                      (logs_matching (Option.value ~default:"" (Tool.text arguments "filter")))
+                      (logs_matching (Option.value ~default:"" (By_fields.text arguments "filter")))
                   in
                   Result.Ok
                     (`Assoc
@@ -288,10 +288,10 @@ let tools (world : World.Datadog.t) =
       access = Tool.Reads;
       fields =
         [
-          Tool.optional "query" `String "Part of the title.";
-          Tool.optional "sort" `String "A field such as title or modified.";
-          Tool.optional "include_description" `Boolean "Also the description.";
-          Tool.optional "max_queries_per_dashboard" `Integer "How many widget queries to list.";
+          By_fields.optional "query" `String "Part of the title.";
+          By_fields.optional "sort" `String "A field such as title or modified.";
+          By_fields.optional "include_description" `Boolean "Also the description.";
+          By_fields.optional "max_queries_per_dashboard" `Integer "How many widget queries to list.";
         ]
         @ common;
       run =
@@ -303,7 +303,7 @@ let tools (world : World.Datadog.t) =
                    `List
                      (List.filter_map
                         (fun (dashboard : dashboard) ->
-                          if mentions dashboard.title (Option.value ~default:"" (Tool.text arguments "query")) then
+                          if mentions dashboard.title (Option.value ~default:"" (By_fields.text arguments "query")) then
                             Some
                               (`Assoc
                                 [
@@ -322,10 +322,10 @@ let tools (world : World.Datadog.t) =
       name = "get_datadog_dashboard";
       about = "One dashboard: its title, description and widgets with their queries.";
       access = Tool.Reads;
-      fields = [ Tool.required "dashboard_id" `String "The dashboard id."; Tool.optional "include_widgets" `Boolean "Also the widgets."; Tool.optional "telemetry" `Object "Why the call is made." ];
+      fields = [ By_fields.required "dashboard_id" `String "The dashboard id."; By_fields.optional "include_widgets" `Boolean "Also the widgets."; By_fields.optional "telemetry" `Object "Why the call is made." ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "dashboard_id") (fun id ->
+          Result.bind (By_fields.given arguments "dashboard_id") (fun id ->
               Option.fold
                 ~none:(Result.Error (Tool.unknown "dashboard" (`String id)))
                 ~some:(fun (dashboard : dashboard) ->

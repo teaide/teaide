@@ -207,8 +207,8 @@ end = struct
     | _, _ -> Ok { name; command; port = None; cwd = None }
 
   let order arguments =
-    Result.bind (Tool.argument arguments "name") (fun name ->
-        Result.bind (Tool.argument arguments "command") (fun command ->
+    Result.bind (By_fields.argument arguments "name") (fun name ->
+        Result.bind (By_fields.argument arguments "command") (fun command ->
             Result.bind (ordered ~name ~command) (fun order ->
                 let order = match Yojson.Safe.Util.member "cwd" arguments with `String cwd when String.trim cwd <> "" -> { order with cwd = Some cwd } | _ -> order in
                 match Yojson.Safe.Util.member "port" arguments with
@@ -271,14 +271,14 @@ end
 let terminal () =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let root = Sys.getcwd () in
-  let seconds arguments = max 1 (min 3600 (Tool.number arguments "timeout" ~default:60)) in
-  let timeout_field = Tool.optional "timeout" `Integer "How many seconds to wait, 60 by default" in
+  let seconds arguments = max 1 (min 3600 (By_fields.number arguments "timeout" ~default:60)) in
+  let timeout_field = By_fields.optional "timeout" `Integer "How many seconds to wait, 60 by default" in
   let failure = function
     | `Tool (failure : Tool.failure) -> failure
     | `Terminal Empty_command -> { Tool.code = "empty_command"; id = `Null; text = "Empty command" }
     | `Terminal (Unknown_task name) -> { Tool.code = "unknown_task"; id = `String name; text = "No task " ^ name }
     | `Terminal Empty_name -> { Tool.code = "empty_name"; id = `Null; text = "Empty process name" }
-    | `Terminal (Invalid_port port) -> { Tool.code = "invalid_port"; id = port; text = "Invalid port" }
+    | `Terminal (Invalid_port port) -> { Tool.code = "invalid_port"; id = Yojson.Safe.to_basic port; text = "Invalid port" }
     | `Terminal (Unknown_process name) -> { Tool.code = "unknown_process"; id = `String name; text = "No process " ^ name }
     | `Terminal (Already_running name) -> { Tool.code = "already_running"; id = `String name; text = "Already running: " ^ name }
     | `Terminal (Not_running name) -> { Tool.code = "not_running"; id = `String name; text = "Not running: " ^ name }
@@ -289,7 +289,7 @@ let terminal () =
     | `Session (Session.Unstartable error) -> { Tool.code = "unstartable"; id = `Null; text = Unix.error_message error }
     | `Session Session.Not_running -> { Tool.code = "session_ended"; id = `Null; text = "Session ended" }
     | `Session Session.Not_a_terminal -> { Tool.code = "not_a_terminal"; id = `Null; text = "No terminal to type into" }
-    | `Size given -> { Tool.code = "invalid_size"; id = given; text = "Invalid terminal size" }
+    | `Size given -> { Tool.code = "invalid_size"; id = Yojson.Safe.to_basic given; text = "Invalid terminal size" }
   in
   let lock = Mutex.create () in
   let sessions = ref [] and processes = ref [] and count = ref 0 in
@@ -301,7 +301,7 @@ let terminal () =
   let find id = Mutex.protect lock (fun () -> List.assoc_opt id !sessions) in
   let stream = Stream.start ~find in
   let session arguments =
-    Result.bind (Tool.argument arguments "id") (fun id -> Option.to_result ~none:(`Terminal (Unknown_session id)) (find id))
+    Result.bind (By_fields.argument arguments "id") (fun id -> Option.to_result ~none:(`Terminal (Unknown_session id)) (find id))
   in
   let known name = Option.to_result ~none:(`Terminal (Unknown_process name)) (Mutex.protect lock (fun () -> List.assoc_opt name !processes)) in
   let running name =
@@ -372,24 +372,24 @@ let terminal () =
       (Session.start ~id ~cwd ~env:terminal_env Session.Terminal size program)
   in
   let forgotten session = Mutex.protect lock (fun () -> sessions := List.filter (fun (_, other) -> other != session) !sessions) in
-  let name_field = Tool.required "name" `String "The process name, for example \"npm: dev\"" in
-  let id_field = Tool.required "id" `String "The session id from pty_open or pty_list, such as \"t1\"" in
+  let name_field = By_fields.required "name" `String "The process name, for example \"npm: dev\"" in
+  let id_field = By_fields.required "id" `String "The session id from pty_open or pty_list, such as \"t1\"" in
   let size_fields need =
     [
-      { Tool.key = "cols"; kind = `Integer; about = "Columns, 120 by default"; need };
-      { Tool.key = "rows"; kind = `Integer; about = "Rows, 30 by default"; need };
+      { By_fields.key = "cols"; kind = `Integer; about = "Columns, 120 by default"; need };
+      { By_fields.key = "rows"; kind = `Integer; about = "Rows, 30 by default"; need };
     ]
   in
   [
     {
-      Tool.name = "run_command";
+      By_fields.name = "run_command";
       about = "Run a shell command (/bin/sh -c) in the project root.";
       access = Tool.Changes;
-      fields = [ Tool.required "command" `String "The command"; timeout_field ];
+      fields = [ By_fields.required "command" `String "The command"; timeout_field ];
       run =
         (fun arguments ->
           Result.map_error failure
-            (Result.bind (Tool.argument arguments "command") (fun command ->
+            (Result.bind (By_fields.argument arguments "command") (fun command ->
                  if String.trim command = "" then Error (`Terminal Empty_command) else Ok (execute root ~seconds:(seconds arguments) command))));
     };
     {
@@ -413,11 +413,11 @@ let terminal () =
       name = "run_task";
       about = "Run a project task by its name from list_tasks.";
       access = Tool.Changes;
-      fields = [ Tool.required "name" `String "The task name, for example \"dune: build\""; timeout_field ];
+      fields = [ By_fields.required "name" `String "The task name, for example \"dune: build\""; timeout_field ];
       run =
         (fun arguments ->
           Result.map_error failure
-            (Result.bind (Tool.argument arguments "name") (fun name ->
+            (Result.bind (By_fields.argument arguments "name") (fun name ->
                  Result.map
                    (fun task -> execute root ~seconds:(seconds arguments) task.command)
                    (Option.to_result ~none:(`Terminal (Unknown_task name)) (List.find_opt (fun task -> task.label = name) (tasks root))))));
@@ -432,9 +432,9 @@ let terminal () =
       fields =
         [
           name_field;
-          Tool.required "command" `String "The command, for example \"npm run dev\"";
-          Tool.optional "port" `Integer "The port it serves on: passed as PORT and used as its address until it prints one";
-          Tool.optional "cwd" `String "Where it runs, relative to the project root or absolute; the project root by default";
+          By_fields.required "command" `String "The command, for example \"npm run dev\"";
+          By_fields.optional "port" `Integer "The port it serves on: passed as PORT and used as its address until it prints one";
+          By_fields.optional "cwd" `String "Where it runs, relative to the project root or absolute; the project root by default";
         ];
       run =
         (fun arguments ->
@@ -453,7 +453,7 @@ let terminal () =
       name = "process_logs";
       about = "The last lines a process printed (terminal colours removed, up to 2000).";
       access = Tool.Reads;
-      fields = [ name_field; Tool.optional "tail" `Integer "How many last lines, all by default" ];
+      fields = [ name_field; By_fields.optional "tail" `Integer "How many last lines, all by default" ];
       run =
         (fun arguments ->
           Result.map_error failure
@@ -462,9 +462,9 @@ let terminal () =
                  `Assoc
                    [
                      ( "lines",
-                       `List (List.map (fun line -> `String line) (Process.tail process (Tool.number arguments "tail" ~default:2000))) );
+                       `List (List.map (fun line -> `String line) (Process.tail process (By_fields.number arguments "tail" ~default:2000))) );
                    ])
-               (Result.bind (Tool.argument arguments "name") known)));
+               (Result.bind (By_fields.argument arguments "name") known)));
     };
     {
       name = "stop_process";
@@ -474,7 +474,7 @@ let terminal () =
       run =
         (fun arguments ->
           Result.map_error failure
-            (Result.bind (Tool.argument arguments "name") (fun name ->
+            (Result.bind (By_fields.argument arguments "name") (fun name ->
                  Result.bind (known name) (fun _ ->
                      Option.fold ~none:(Error (`Terminal (Not_running name)))
                        ~some:(fun process ->
@@ -490,7 +490,7 @@ let terminal () =
       run =
         (fun arguments ->
           Result.map_error failure
-            (Result.bind (Tool.argument arguments "name") (fun name ->
+            (Result.bind (By_fields.argument arguments "name") (fun name ->
                  Result.bind (known name) (fun process ->
                      match Option.map Process.stop (running name) with
                      | Some (Running | Stopping) -> Error (`Terminal (Already_running name))
@@ -505,14 +505,14 @@ let terminal () =
       fields =
         size_fields `Optional
         @ [
-            Tool.optional "cwd" `String "The working directory, relative to the project root";
-            Tool.optional "command" `String "A command to run instead of the login shell";
+            By_fields.optional "cwd" `String "The working directory, relative to the project root";
+            By_fields.optional "command" `String "A command to run instead of the login shell";
           ];
       run =
         (fun arguments ->
           Result.map_error failure
             (Result.bind (Size.of_arguments arguments) (fun size ->
-                 let wanted = Option.value ~default:"." (Tool.text arguments "cwd") in
+                 let wanted = Option.value ~default:"." (By_fields.text arguments "cwd") in
                  let cwd = if Filename.is_relative wanted then Filename.concat root wanted else wanted in
                  match Sys.is_directory cwd with
                  | true ->
@@ -520,7 +520,7 @@ let terminal () =
                        (opened cwd size
                           (Option.fold ~none:Session.Shell
                              ~some:(fun command -> if String.trim command = "" then Session.Shell else Session.Command command)
-                             (Tool.text arguments "command")))
+                             (By_fields.text arguments "command")))
                  | false | (exception Sys_error _) -> Error (`Terminal (Unknown_directory wanted)))));
     };
     {
@@ -534,12 +534,12 @@ let terminal () =
       name = "pty_write";
       about = "Type into a session: the bytes as a person's keys would send them, so Enter is \"\\r\" and Ctrl+C is \"\\u0003\".";
       access = Tool.Changes;
-      fields = [ id_field; Tool.required "data" `String "What to type" ];
+      fields = [ id_field; By_fields.required "data" `String "What to type" ];
       run =
         (fun arguments ->
           Result.map_error failure
             (Result.bind (session arguments) (fun session ->
-                 Result.bind (Tool.argument arguments "data") (fun data ->
+                 Result.bind (By_fields.argument arguments "data") (fun data ->
                      Result.map
                        (fun () -> `Assoc [ ("id", `String (Session.id session)); ("bytes", `Int (String.length data)) ])
                        (Result.map_error
@@ -552,13 +552,13 @@ let terminal () =
       name = "pty_screen";
       about = "What a session's screen shows now: its rows as text, the cursor (1-based), which screen is drawn, and the last lines of history.";
       access = Tool.Reads;
-      fields = [ id_field; Tool.optional "scrollback" `Integer "How many lines of history above the screen, none by default" ];
+      fields = [ id_field; By_fields.optional "scrollback" `Integer "How many lines of history above the screen, none by default" ];
       run =
         (fun arguments ->
           Result.map_error failure
             (Result.map
                (fun session ->
-                 let screen = Session.screen session ~scrollback:(max 0 (Tool.number arguments "scrollback" ~default:0)) in
+                 let screen = Session.screen session ~scrollback:(max 0 (By_fields.number arguments "scrollback" ~default:0)) in
                  let strings lines = `List (List.map (fun line -> `String line) lines) in
                  `Assoc
                    [
@@ -609,11 +609,11 @@ let terminal () =
         "Run a command (/bin/sh -c) on a fresh terminal in the project root, wait for it, and return what the terminal showed, as a person \
          would read it.";
       access = Tool.Changes;
-      fields = (Tool.required "command" `String "The command" :: timeout_field :: size_fields `Optional);
+      fields = (By_fields.required "command" `String "The command" :: timeout_field :: size_fields `Optional);
       run =
         (fun arguments ->
           Result.map_error failure
-            (Result.bind (Tool.argument arguments "command") (fun command ->
+            (Result.bind (By_fields.argument arguments "command") (fun command ->
                  Result.bind (if String.trim command = "" then Error (`Terminal Empty_command) else Size.of_arguments arguments) (fun size ->
                      let started = Unix.gettimeofday () and limit = seconds arguments in
                      Result.map
@@ -653,7 +653,7 @@ let terminal () =
     };
   ]
 
-let servers : (string * (unit -> Tool.t list)) list = [ ("terminal", terminal) ]
+let servers : (string * (unit -> By_fields.t list)) list = [ ("terminal", terminal) ]
 
 let answers =
   let ran =

@@ -36,6 +36,44 @@ module Foreign : sig
   val t_jsonschema : Yojson.Basic.t
 end
 
+(** A whole number a model sends, which may come as text. *)
+module Number : sig
+  type t = Number of int
+
+  val value : default:int -> t option -> int
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
+end
+
+(** A yes or no a model sends, which may come as text. *)
+module Flag : sig
+  type t = On | Off
+
+  (** What is meant when it is on, and when it is off or not given. *)
+  val fold : on:'a -> off:'a -> t option -> 'a
+
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
+end
+
+(** Several texts a model sends, such as paths: as one text with one a line, or as a JSON array. *)
+module Lines : sig
+  type t = Lines of string list
+
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t
+end
+
+(** The names of an object whose keys are not ours, such as the scripts of a package.json. *)
+module Keys : sig
+  type t = Keys of string list
+
+  val of_json : Yojson.Basic.t -> t
+end
+
 (** A word of a closed set that a program lists itself, such as the kinds of a protocol's variant: the schema lists the words,
     and any other is refused as it is read. *)
 module One_of (Set : sig
@@ -59,6 +97,9 @@ val nothing : unit arguments
 
 val given : 'a arguments -> Yojson.Safe.t -> ('a, [> `Arguments of string ]) result
 (** The arguments a model sent, or what is wrong in them; the words quote what it sent, so they go back to it only. *)
+
+val missing : 'a arguments -> Yojson.Safe.t -> string option
+(** The first field the type cannot do without that the JSON lacks. *)
 
 val declared : Yojson.Basic.t -> Yojson.Safe.t
 (** A derived schema with the fields of each object in the order their type declares them: jsonkit writes them last first. *)

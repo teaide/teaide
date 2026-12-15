@@ -224,7 +224,7 @@ let tools root =
   let spans_read = Hashtbl.create 4 and logs_read = Hashtbl.create 4 and metrics_read = Hashtbl.create 4 in
   let spans () = read spans_read (Telemetry.Files.of_project ~project:root Telemetry.Files.Spans) spans_of in
   let status_of = function Clean -> `String "ok" | Failed _ -> `String "error" in
-  let limit arguments default = max 1 (Tool.number arguments "limit" ~default) in
+  let limit arguments default = max 1 (By_fields.number arguments "limit" ~default) in
   let first count list = List.filteri (fun at _ -> at < count) list in
   let level_name = function Debug -> "debug" | Info -> "info" | Warning -> "warning" | Severe -> "error" in
   let span_row (span : span) =
@@ -240,15 +240,15 @@ let tools root =
   in
   [
     {
-      Tool.name = "traces_search";
+      By_fields.name = "traces_search";
       about = "Recent traces of this project's TeaIDE processes, newest first, each summarised by its root span.";
       access = Reads;
       fields =
         [
-          Tool.optional "name" `String "Part of a span name the trace must contain, e.g. \"integration.call jira\"";
-          Tool.optional "minMs" `Integer "Shortest trace duration to keep, in milliseconds";
-          Tool.optional "status" `String "\"ok\" or \"error\"";
-          Tool.optional "limit" `Integer "How many traces, default 20";
+          By_fields.optional "name" `String "Part of a span name the trace must contain, e.g. \"integration.call jira\"";
+          By_fields.optional "minMs" `Integer "Shortest trace duration to keep, in milliseconds";
+          By_fields.optional "status" `String "\"ok\" or \"error\"";
+          By_fields.optional "limit" `Integer "How many traces, default 20";
         ];
       run =
         (fun arguments ->
@@ -281,9 +281,9 @@ let tools root =
               grouped []
           in
           let wanted summary =
-            Option.fold ~none:true ~some:(fun part -> List.exists (fun span -> contains ~part span.name) summary.members) (Tool.text arguments "name")
-            && summary.duration >= float (Tool.number arguments "minMs" ~default:0)
-            && Option.fold ~none:true ~some:(fun wanted -> `String wanted = status_of summary.outcome) (Tool.text arguments "status")
+            Option.fold ~none:true ~some:(fun part -> List.exists (fun span -> contains ~part span.name) summary.members) (By_fields.text arguments "name")
+            && summary.duration >= float (By_fields.number arguments "minMs" ~default:0)
+            && Option.fold ~none:true ~some:(fun wanted -> `String wanted = status_of summary.outcome) (By_fields.text arguments "status")
           in
           Ok
             (`Assoc
@@ -306,13 +306,13 @@ let tools root =
                ]));
     };
     {
-      Tool.name = "trace_get";
+      By_fields.name = "trace_get";
       about = "Every span of one trace, in start order, with offsets from the trace start for a waterfall.";
       access = Reads;
-      fields = [ Tool.required "traceId" `String "The trace, as traces_search gives it" ];
+      fields = [ By_fields.required "traceId" `String "The trace, as traces_search gives it" ];
       run =
         (fun arguments ->
-          Result.bind (Tool.given arguments "traceId") (fun trace ->
+          Result.bind (By_fields.given arguments "traceId") (fun trace ->
               match List.sort (fun a b -> compare a.start b.start) (List.filter (fun span -> span.trace = trace) (spans ())) with
               | [] -> Error (Tool.unknown "trace" (`String trace))
               | first :: _ as members ->
@@ -335,25 +335,25 @@ let tools root =
                 ])));
     };
     {
-      Tool.name = "metrics_query";
+      By_fields.name = "metrics_query";
       about =
         "Points of one metric over a recent window: counters as the increase per export, histograms as the mean in milliseconds, gauges as the value.";
       access = Reads;
       fields =
         [
-          Tool.required "name" `String "Metric name, e.g. \"teaide.integration.call.duration\"";
-          Tool.optional "window" `Integer "How far back, in seconds, default 3600";
-          Tool.optional "by" `String "Attribute that splits the points into groups, e.g. \"teaide.integration\"";
-          Tool.optional "where" `String "Only series with this attribute value, as key=value";
+          By_fields.required "name" `String "Metric name, e.g. \"teaide.integration.call.duration\"";
+          By_fields.optional "window" `Integer "How far back, in seconds, default 3600";
+          By_fields.optional "by" `String "Attribute that splits the points into groups, e.g. \"teaide.integration\"";
+          By_fields.optional "where" `String "Only series with this attribute value, as key=value";
         ];
       run =
         (fun arguments ->
           Result.map
             (fun name ->
-              let window = float (Tool.number arguments "window" ~default:3600) *. 1000. in
+              let window = float (By_fields.number arguments "window" ~default:3600) *. 1000. in
               let since = (Unix.gettimeofday () *. 1000.) -. window in
               let where =
-                Option.bind (Tool.text arguments "where") (fun pair ->
+                Option.bind (By_fields.text arguments "where") (fun pair ->
                     Option.map
                       (fun at -> (String.sub pair 0 at, String.sub pair (at + 1) (String.length pair - at - 1)))
                       (String.index_opt pair '='))
@@ -399,7 +399,7 @@ let tools root =
                   let group =
                     Option.fold ~none:""
                       ~some:(fun key -> Option.fold ~none:"" ~some:shown (List.assoc_opt key reading.attributes))
-                      (Tool.text arguments "by")
+                      (By_fields.text arguments "by")
                   in
                   let key = (group, Float.round (reading.time /. 1000.)) in
                   Hashtbl.replace merged key
@@ -427,17 +427,17 @@ let tools root =
                                  | Weighted _ -> points)
                                merged []))) );
                 ])
-            (Tool.given arguments "name"));
+            (By_fields.given arguments "name"));
     };
     {
-      Tool.name = "logs_search";
+      By_fields.name = "logs_search";
       about = "Recent log lines of this project's TeaIDE processes, newest first.";
       access = Reads;
       fields =
         [
-          Tool.optional "level" `String "Lowest level to keep: debug, info, warning or error";
-          Tool.optional "text" `String "Part of the line to look for";
-          Tool.optional "limit" `Integer "How many lines, default 50";
+          By_fields.optional "level" `String "Lowest level to keep: debug, info, warning or error";
+          By_fields.optional "text" `String "Part of the line to look for";
+          By_fields.optional "limit" `Integer "How many lines, default 50";
         ];
       run =
         (fun arguments ->
@@ -445,7 +445,7 @@ let tools root =
           let lowest =
             Option.fold ~none:Debug
               ~some:(function "info" -> Info | "warning" -> Warning | "error" -> Severe | _ -> Debug)
-              (Tool.text arguments "level")
+              (By_fields.text arguments "level")
           in
           Ok
             (`Assoc
@@ -469,15 +469,15 @@ let tools root =
                               (List.filter
                                  (fun log ->
                                    rank log.level >= rank lowest
-                                   && Option.fold ~none:true ~some:(fun part -> contains ~part log.text) (Tool.text arguments "text"))
+                                   && Option.fold ~none:true ~some:(fun part -> contains ~part log.text) (By_fields.text arguments "text"))
                                  (read logs_read (Telemetry.Files.of_project ~project:root Telemetry.Files.Logs) logs_of))))) );
                ]));
     };
     {
-      Tool.name = "slowest";
+      By_fields.name = "slowest";
       about = "The longest spans on record, longest first.";
       access = Reads;
-      fields = [ Tool.optional "limit" `Integer "How many spans, default 10" ];
+      fields = [ By_fields.optional "limit" `Integer "How many spans, default 10" ];
       run =
         (fun arguments ->
           Ok
@@ -491,10 +491,10 @@ let tools root =
                ]));
     };
     {
-      Tool.name = "errors";
+      By_fields.name = "errors";
       about = "Failed spans and error log lines, newest first.";
       access = Reads;
-      fields = [ Tool.optional "limit" `Integer "How many, default 20" ];
+      fields = [ By_fields.optional "limit" `Integer "How many, default 20" ];
       run =
         (fun arguments ->
           let failed =
@@ -534,4 +534,4 @@ let tools root =
     };
   ]
 
-let servers : (string * (unit -> Tool.t list)) list = [ ("telemetry", fun () -> tools (Sys.getcwd ())) ]
+let servers : (string * (unit -> By_fields.t list)) list = [ ("telemetry", fun () -> tools (Sys.getcwd ())) ]
