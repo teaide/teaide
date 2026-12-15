@@ -55,11 +55,26 @@ type shooting = {
   format : string;
   quality : int option; [@option] [@drop_default]
   clip : clip option; [@option] [@drop_default]
+  capture_beyond_viewport : bool option; [@key "captureBeyondViewport"] [@option] [@drop_default]
 }
 [@@deriving to_json]
 
 type clearing = { origin : string; storage_types : string [@key "storageTypes"] } [@@deriving to_json]
 type node = { backend_node_id : int [@key "backendNodeId"] } [@@deriving to_json]
+type closing = { target_id : string [@key "targetId"] } [@@deriving to_json]
+type pattern = { url_pattern : string [@key "urlPattern"] } [@@deriving to_json]
+type fetching = { patterns : pattern list } [@@deriving to_json]
+type failing = { request_id : string; [@key "requestId"] error_reason : string [@key "errorReason"] } [@@deriving to_json]
+type continuing = { request_id : string [@key "requestId"] } [@@deriving to_json]
+type header = { name : string; value : string } [@@deriving to_json]
+
+type fulfilling = {
+  request_id : string; [@key "requestId"]
+  response_code : int; [@key "responseCode"]
+  response_headers : header list option; [@key "responseHeaders"] [@option] [@drop_default]
+  body : string;
+}
+[@@deriving to_json]
 
 (** A message of the browser: an answer to [id], or an event. *)
 type message = {
@@ -103,6 +118,9 @@ type excepted = { exception_details : thrown option [@key "exceptionDetails"] [@
 type entry = { level : string option; [@option] text : string option [@option] } [@@deriving of_json]
 type logged = { entry : entry } [@@deriving of_json]
 type request = { method_ : string option; [@key "method"] [@option] url : string option [@option] } [@@deriving of_json]
+
+(** A request the page makes, held until it is answered. *)
+type paused = { request_id : string option; [@key "requestId"] [@option] request : request option [@option] } [@@deriving of_json]
 
 type sent = { request_id : string option; [@key "requestId"] [@option] timestamp : float option; [@option] request : request option [@option] }
 [@@deriving of_json]

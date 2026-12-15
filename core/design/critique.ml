@@ -110,86 +110,184 @@ let check_name = function
 
 let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
 
+(** What the audit script answers, each field read only when it has its type. *)
+module Audit = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type size = { width : float option; [@option] height : float option [@option] } [@@deriving of_json]
+
+  type text = {
+    where : string option; [@option]
+    text : string option; [@option]
+    chars : float option; [@option]
+    size : float option; [@option]
+    weight : float option; [@option]
+    line : float option; [@option]
+    color : string option; [@option]
+    backgrounds : string list option; [@option]
+    heading : bool option; [@option]
+  }
+  [@@deriving of_json]
+
+  type spaced = { where : string option; [@option] value : float option [@option] } [@@deriving of_json]
+
+  type overflow = {
+    where : string option; [@option]
+    kind : string option; [@option]
+    scroll : float option; [@option]
+    client : float option; [@option]
+    titled : bool option; [@option]
+  }
+  [@@deriving of_json]
+
+  type target = { where : string option; [@option] width : float option; [@option] height : float option [@option] } [@@deriving of_json]
+
+  type inset = {
+    where : string option; [@option]
+    text : string option; [@option]
+    left : float option; [@option]
+    right : float option; [@option]
+    region : string option; [@option]
+  }
+  [@@deriving of_json]
+
+  type edge = { where : string option; [@option] heading : string option; [@option] offset : float option [@option] } [@@deriving of_json]
+  type broken = { where : string option; [@option] word : string option; [@option] label : string option [@option] } [@@deriving of_json]
+
+  type cut = { where : string option; [@option] text : string option; [@option] by : string option; [@option] kind : string option [@option] }
+  [@@deriving of_json]
+
+  type hole = { where : string option; [@option] after : string option; [@option] hole : float option [@option] } [@@deriving of_json]
+  type astray = { where : string option; [@option] past : float option; [@option] kind : string option [@option] } [@@deriving of_json]
+
+  type violation = { rule : string option; [@option] impact : string option; [@option] help : string option; [@option] places : string list option [@option] }
+  [@@deriving of_json]
+
+  type states = {
+    loading : float option; [@option]
+    errors : float option; [@option]
+    empty : float option; [@option]
+    emptied : string list option; [@option]
+  }
+  [@@deriving of_json]
+
+  type filed = { rule : string option; [@option] kind : string option; [@option] detail : string option [@option] } [@@deriving of_json]
+
+  type t = {
+    viewport : size option; [@option]
+    page : size option; [@option]
+    texts : text list option; [@option]
+    spacing : spaced list option; [@option]
+    overflows : overflow list option; [@option]
+    targets : target list option; [@option]
+    insets : inset list option; [@option]
+    edges : edge list option; [@option]
+    breaks : broken list option; [@option]
+    clipped : cut list option; [@option]
+    gaps : hole list option; [@option]
+    fields : astray list option; [@option]
+    axe : violation list option; [@option]
+    ibm : violation list option; [@option]
+    states : states option; [@option]
+    carbon : filed list option; [@option]
+  }
+  [@@deriving of_json]
+end
+
 let measured json =
-  let open Yojson.Safe.Util in
-  let number key item = Option.value ~default:0. (to_number_option (member key item)) in
-  let text key item = Option.value ~default:"" (to_string_option (member key item)) in
-  let items key json = Option.value ~default:[] (to_option to_list (member key json)) in
-  let pair key = (number "width" (member key json), number "height" (member key json)) in
-  let states = member "states" json in
+  let audit =
+    Result.value (Derived.read Audit.of_json json) ~default:
+      {
+        Audit.viewport = None;
+        page = None;
+        texts = None;
+        spacing = None;
+        overflows = None;
+        targets = None;
+        insets = None;
+        edges = None;
+        breaks = None;
+        clipped = None;
+        gaps = None;
+        fields = None;
+        axe = None;
+        ibm = None;
+        states = None;
+        carbon = None;
+      }
+  in
+  let number value = Option.value ~default:0. value and text value = Option.value ~default:"" value and items value = Option.value ~default:[] value in
+  let pair (size : Audit.size option) = Option.fold ~none:(0., 0.) ~some:(fun (size : Audit.size) -> (number size.width, number size.height)) size in
+  let states = Option.value ~default:{ Audit.loading = None; errors = None; empty = None; emptied = None } audit.states in
   {
-    viewport = pair "viewport";
-    page = pair "page";
+    viewport = pair audit.viewport;
+    page = pair audit.page;
     texts =
       List.map
-        (fun item ->
+        (fun (item : Audit.text) : text ->
           {
-            where = text "where" item;
-            words = text "text" item;
-            chars = int_of_float (number "chars" item);
-            size = number "size" item;
-            weight = int_of_float (number "weight" item);
-            line = number "line" item;
-            colour = Colour.of_css (text "color" item);
-            layers =
-              List.filter_map
-                (fun layer ->
-                  match to_string_option layer with
-                  | Some "image" -> Some Image
-                  | Some css -> Option.map (fun colour -> Paint colour) (Colour.of_css css)
-                  | None -> None)
-                (items "backgrounds" item);
-            heading = (match member "heading" item with `Bool true -> `Heading | _ -> `Text);
+            where = text item.where;
+            words = text item.text;
+            chars = int_of_float (number item.chars);
+            size = number item.size;
+            weight = int_of_float (number item.weight);
+            line = number item.line;
+            colour = Colour.of_css (text item.color);
+            layers = List.filter_map (function "image" -> Some Image | css -> Option.map (fun colour -> Paint colour) (Colour.of_css css)) (items item.backgrounds);
+            heading = (match item.heading with Some true -> `Heading | Some false | None -> `Text);
           })
-        (items "texts" json);
-    spacing = List.map (fun item : spaced -> { where = text "where" item; value = number "value" item }) (items "spacing" json);
+        (items audit.texts);
+    spacing = List.map (fun (item : Audit.spaced) : spaced -> { where = text item.where; value = number item.value }) (items audit.spacing);
     overflows =
       List.map
-        (fun item : overflow ->
+        (fun (item : Audit.overflow) : overflow ->
           {
-            where = text "where" item;
-            cut = (match text "kind" item with "ellipsis" -> `Ellipsis | _ -> `Clipped);
-            wide = number "scroll" item;
-            room = number "client" item;
-            named = (match member "titled" item with `Bool true -> `Titled | _ -> `Untitled);
+            where = text item.where;
+            cut = (match item.kind with Some "ellipsis" -> `Ellipsis | Some _ | None -> `Clipped);
+            wide = number item.scroll;
+            room = number item.client;
+            named = (match item.titled with Some true -> `Titled | Some false | None -> `Untitled);
           })
-        (items "overflows" json);
-    targets = List.map (fun item : target -> { where = text "where" item; width = number "width" item; height = number "height" item }) (items "targets" json);
+        (items audit.overflows);
+    targets = List.map (fun (item : Audit.target) : target -> { where = text item.where; width = number item.width; height = number item.height }) (items audit.targets);
     insets =
       List.map
-        (fun item : inset -> { where = text "where" item; words = text "text" item; left = number "left" item; right = number "right" item; region = text "region" item })
-        (items "insets" json);
-    edges = List.map (fun item : edge -> { where = text "where" item; heading = text "heading" item; offset = number "offset" item }) (items "edges" json);
-    breaks = List.map (fun item : broken -> { where = text "where" item; word = text "word" item; label = text "label" item }) (items "breaks" json);
+        (fun (item : Audit.inset) : inset ->
+          { where = text item.where; words = text item.text; left = number item.left; right = number item.right; region = text item.region })
+        (items audit.insets);
+    edges = List.map (fun (item : Audit.edge) : edge -> { where = text item.where; heading = text item.heading; offset = number item.offset }) (items audit.edges);
+    breaks = List.map (fun (item : Audit.broken) : broken -> { where = text item.where; word = text item.word; label = text item.label }) (items audit.breaks);
     cuts =
       List.map
-        (fun item : cut ->
-          { where = text "where" item; words = text "text" item; by = text "by" item; how = (match text "kind" item with "covered" -> `Covered | _ -> `Cut) })
-        (items "clipped" json);
-    holes = List.map (fun item : hole -> { where = text "where" item; after = text "after" item; height = number "hole" item }) (items "gaps" json);
+        (fun (item : Audit.cut) : cut ->
+          { where = text item.where; words = text item.text; by = text item.by; how = (match item.kind with Some "covered" -> `Covered | Some _ | None -> `Cut) })
+        (items audit.clipped);
+    holes = List.map (fun (item : Audit.hole) : hole -> { where = text item.where; after = text item.after; height = number item.hole }) (items audit.gaps);
     strays =
       List.map
-        (fun item : astray -> { where = text "where" item; past = number "past" item; what = (match text "kind" item with "column" -> `Field | _ -> `Icon) })
-        (items "fields" json);
+        (fun (item : Audit.astray) : astray ->
+          { where = text item.where; past = number item.past; what = (match item.kind with Some "column" -> `Field | Some _ | None -> `Icon) })
+        (items audit.fields);
     violations =
       List.concat_map
-        (fun (key, engine) ->
+        (fun (found, engine) ->
           List.map
-            (fun item ->
+            (fun (item : Audit.violation) : violation ->
               {
                 engine;
-                rule = text "rule" item;
-                impact = (match (engine, text "impact" item) with `Axe, "critical" -> `Critical | (`Axe, "serious" | `Ibm, _) -> `Serious | `Axe, _ -> `Lesser);
-                help = text "help" item;
-                at = List.filter_map to_string_option (items "places" item);
+                rule = text item.rule;
+                impact = (match (engine, text item.impact) with `Axe, "critical" -> `Critical | (`Axe, "serious" | `Ibm, _) -> `Serious | `Axe, _ -> `Lesser);
+                help = text item.help;
+                at = items item.places;
               })
-            (items key json))
-        [ ("axe", `Axe); ("ibm", `Ibm) ];
-    loading = int_of_float (number "loading" states);
-    errors = int_of_float (number "errors" states);
-    empty = int_of_float (number "empty" states);
-    emptied = List.filter_map to_string_option (items "emptied" states);
-    filed = List.map (fun item -> { rule = text "rule" item; kind = text "kind" item; detail = text "detail" item }) (items "carbon" json);
+            (items found))
+        [ (audit.axe, `Axe); (audit.ibm, `Ibm) ];
+    loading = int_of_float (number states.loading);
+    errors = int_of_float (number states.errors);
+    empty = int_of_float (number states.empty);
+    emptied = items states.emptied;
+    filed = List.map (fun (item : Audit.filed) : filed -> { rule = text item.rule; kind = text item.kind; detail = text item.detail }) (items audit.carbon);
   }
 
 let judge (scale : Scale.t) measured =

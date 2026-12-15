@@ -527,7 +527,7 @@ let input t ~by (input : Protocol.browser_input) =
                 t.jpeg <- data;
                 Lwt_condition.broadcast t.changed ()
             | Ok _ | Error _ -> ())
-          (Lwt.map (read Devtools.shot_of_json) (send run "Page.captureScreenshot" (Devtools.shooting_to_json { format = "jpeg"; quality = Some 70; clip = None } :> Yojson.Safe.t)))
+          (Lwt.map (read Devtools.shot_of_json) (send run "Page.captureScreenshot" (Devtools.shooting_to_json { format = "jpeg"; quality = Some 70; clip = None; capture_beyond_viewport = None } :> Yojson.Safe.t)))
     | (Told | Telling), (Still | Casting), _ -> Lwt.return_unit
   in
   let rec telling run =
@@ -656,6 +656,7 @@ let pick t ~(by : Protocol.steerer) (at : Protocol.browser_at) =
                 format = "png";
                 quality = None;
                 clip = Some { x = left +. scroll.x; y = top +. scroll.y; width = Float.max 1. (right -. left); height = Float.max 1. (bottom -. top); scale = 1. };
+                capture_beyond_viewport = None;
               }
              :> Yojson.Safe.t))
     in
@@ -905,7 +906,7 @@ let agent_type t ~agent aim ~text:typed ~submit =
 
 let agent_screenshot t ~agent =
   let*! run = acting t ~agent in
-  let*! shot = Lwt.map (read Devtools.shot_of_json) (send run "Page.captureScreenshot" (Devtools.shooting_to_json { format = "jpeg"; quality = Some 70; clip = None } :> Yojson.Safe.t)) in
+  let*! shot = Lwt.map (read Devtools.shot_of_json) (send run "Page.captureScreenshot" (Devtools.shooting_to_json { format = "jpeg"; quality = Some 70; clip = None; capture_beyond_viewport = None } :> Yojson.Safe.t)) in
   Lwt.return_ok ({ step = "Looked at the page"; url = t.url; output = t.title }, Option.fold ~none:"" ~some:(fun ({ data } : Devtools.shot) -> data) shot)
 
 let agent_console t =

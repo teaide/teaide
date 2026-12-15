@@ -12,7 +12,7 @@ type recipient = Browser_itself | Tab of string
 (** One running Chrome: the pipe to it, the commands waiting for their answers, and what the reader saw. *)
 type connection = {
   output : Lwt_io.output_channel;
-  pending : (int, (Yojson.Safe.t, [ `Closed | `Said of string ]) result Lwt.u) Hashtbl.t;
+  pending : (int, (Derived.Foreign.t, [ `Closed | `Said of string ]) result Lwt.u) Hashtbl.t;
   next : int ref;
   loaded : unit Lwt_condition.t;
   blocked : string list ref;
@@ -27,14 +27,12 @@ let send connection recipient name params =
   incr connection.next;
   let answer, answered = Lwt.wait () in
   Hashtbl.replace connection.pending id answered;
-  let message =
-    `Assoc
-      ([ ("id", `Int id); ("method", `String name); ("params", params) ]
-      @ match recipient with Browser_itself -> [] | Tab session -> [ ("sessionId", `String session) ])
+  let message : Devtools.asking =
+    { id; method_ = name; params = Foreign params; session_id = (match recipient with Browser_itself -> None | Tab session -> Some session) }
   in
   Lwt.catch
     (fun () ->
-      let* () = Lwt_io.write connection.output (Yojson.Safe.to_string message ^ "\000") in
+      let* () = Lwt_io.write connection.output (Yojson.Basic.to_string (Devtools.asking_to_json message) ^ "\000") in
       let* () = Lwt_io.flush connection.output in
       Lwt.map (Result.map_error (function `Closed -> `Browser (Exited name) | `Said report -> `Browser (Refused (name ^ ": " ^ report)))) answer)
     (function
@@ -47,17 +45,17 @@ let evaluate tab expression =
   Lwt.map
     (fun answer ->
       Result.bind answer (fun evaluated ->
-          let open Yojson.Safe.Util in
-          match member "exceptionDetails" evaluated with
-          | `Null -> Ok (member "value" (member "result" evaluated))
-          | thrown ->
+          match Derived.Foreign.read Devtools.evaluated_of_json evaluated with
+          | Ok { exception_details = Some thrown; _ } ->
               Error
                 (`Browser
                   (Refused
                      ("Runtime.evaluate: "
-                     ^ Option.value ~default:(Yojson.Safe.to_string thrown) (to_string_option (member "description" (member "exception" thrown))))))))
-    (send tab.connection tab.recipient "Runtime.evaluate"
-       (`Assoc [ ("expression", `String expression); ("awaitPromise", `Bool true); ("returnByValue", `Bool true) ]))
+                     ^ Option.value ~default:(Option.value ~default:"it threw" thrown.text) (Option.bind thrown.exception_ (fun (described : Devtools.described) -> described.description)))))
+          | Ok { result; exception_details = None } ->
+              Ok (Option.fold ~none:`Null ~some:Derived.Foreign.given (Option.bind result (fun (remote : Devtools.remote) -> remote.value)))
+          | Error _ -> Ok `Null))
+    (send tab.connection tab.recipient "Runtime.evaluate" (Devtools.evaluating_to_json { expression; await_promise = Some true; return_by_value = true }))
 
 let screenshot tab clip =
   Lwt.map
@@ -65,18 +63,15 @@ let screenshot tab clip =
       Result.bind answer (fun shot ->
           Result.map_error
             (fun (`Msg report) -> `Browser (Refused ("Page.captureScreenshot: " ^ report)))
-            (Base64.decode (Option.value ~default:"" Yojson.Safe.Util.(to_string_option (member "data" shot))))))
+            (Base64.decode (Result.fold ~ok:(fun (shot : Devtools.shot) -> shot.data) ~error:(fun _ -> "") (Derived.Foreign.read Devtools.shot_of_json shot)))))
     (send tab.connection tab.recipient "Page.captureScreenshot"
-       (`Assoc
-         (("format", `String "png")
-         :: Option.fold ~none:[]
-              ~some:(fun clip ->
-                [
-                  ( "clip",
-                    `Assoc [ ("x", `Float clip.x); ("y", `Float clip.y); ("width", `Float clip.width); ("height", `Float clip.height); ("scale", `Float clip.scale) ] );
-                  ("captureBeyondViewport", `Bool true);
-                ])
-              clip)))
+       (Devtools.shooting_to_json
+          {
+            format = "png";
+            quality = None;
+            clip = Option.map (fun (clip : clip) : Devtools.clip -> { x = clip.x; y = clip.y; width = clip.width; height = clip.height; scale = clip.scale }) clip;
+            capture_beyond_viewport = Option.map (fun _ -> true) clip;
+          }))
 
 let blocked tab = List.rev !(tab.connection.blocked)
 
@@ -136,13 +131,16 @@ let visit source pages work =
       in
       let read_from input connection =
         let intercepted connection session params =
-          let open Yojson.Safe.Util in
-          let request = Option.value ~default:"" (to_string_option (member "requestId" params))
-          and url = Option.value ~default:"" (to_string_option (member "url" (member "request" params))) in
-          let tab = Tab session and id = ("requestId", `String request) in
+          let paused = Result.to_option (Derived.Foreign.read Devtools.paused_of_json params) in
+          let request_id = Option.value ~default:"" (Option.bind paused (fun (paused : Devtools.paused) -> paused.request_id))
+          and url =
+            Option.value ~default:""
+              (Option.bind paused (fun (paused : Devtools.paused) -> Option.bind paused.request (fun (request : Devtools.request) -> request.url)))
+          in
+          let tab = Tab session in
           let refuse () =
             connection.blocked := List.filteri (fun at _ -> at < 20) (url :: !(connection.blocked));
-            send connection tab "Fetch.failRequest" (`Assoc [ id; ("errorReason", `String "BlockedByClient") ])
+            send connection tab "Fetch.failRequest" (Devtools.failing_to_json { request_id; error_reason = "BlockedByClient" })
           in
           let answered =
             match (connection.served, String.starts_with ~prefix:origin url, Target.reach url) with
@@ -178,16 +176,22 @@ let visit source pages work =
                 match found with
                 | Some body ->
                     send connection tab "Fetch.fulfillRequest"
-                      (`Assoc
-                        [ id; ("responseCode", `Int 200); ( "responseHeaders",
-                            `List
-                              [
-                                `Assoc [ ("name", `String "Content-Type"); ("value", `String kind) ];
-                                `Assoc [ ("name", `String "Content-Security-Policy"); ("value", `String "default-src 'self' data: blob: 'unsafe-inline'") ];
-                              ] ); ("body", `String (Base64.encode_string body)) ])
-                | None -> send connection tab "Fetch.fulfillRequest" (`Assoc [ id; ("responseCode", `Int 404); ("body", `String "") ]))
-            | Address _, _, Loopback -> send connection tab "Fetch.continueRequest" (`Assoc [ id ])
-            | _, _, (Loopback | Elsewhere) when String.starts_with ~prefix:"data:" url || String.starts_with ~prefix:"blob:" url -> send connection tab "Fetch.continueRequest" (`Assoc [ id ])
+                      (Devtools.fulfilling_to_json
+                         {
+                           request_id;
+                           response_code = 200;
+                           response_headers =
+                             Some
+                               [
+                                 { name = "Content-Type"; value = kind };
+                                 { name = "Content-Security-Policy"; value = "default-src 'self' data: blob: 'unsafe-inline'" };
+                               ];
+                           body = Base64.encode_string body;
+                         })
+                | None -> send connection tab "Fetch.fulfillRequest" (Devtools.fulfilling_to_json { request_id; response_code = 404; response_headers = None; body = "" }))
+            | Address _, _, Loopback -> send connection tab "Fetch.continueRequest" (Devtools.continuing_to_json { request_id })
+            | _, _, (Loopback | Elsewhere) when String.starts_with ~prefix:"data:" url || String.starts_with ~prefix:"blob:" url ->
+                send connection tab "Fetch.continueRequest" (Devtools.continuing_to_json { request_id })
             | _, _, (Loopback | Elsewhere) -> refuse ()
           in
           Lwt.map ignore answered
@@ -209,27 +213,29 @@ let visit source pages work =
               Buffer.add_string buffer (List.nth messages (List.length messages - 1));
               List.iter
                 (fun message ->
-                  match Yojson.Safe.from_string message with
-                  | exception Yojson.Json_error _ -> ()
-                  | json -> (
-                      let open Yojson.Safe.Util in
-                      match (to_int_option (member "id" json), to_string_option (member "method" json)) with
-                      | Some id, _ ->
-                          Option.iter
-                            (fun answered ->
-                              Hashtbl.remove connection.pending id;
-                              Lwt.wakeup_later answered
-                                (match member "error" json with
-                                | `Null -> Ok (member "result" json)
-                                | error -> Error (`Said (Option.value ~default:(Yojson.Safe.to_string error) (to_string_option (member "message" error))))))
-                            (Hashtbl.find_opt connection.pending id)
-                      | None, Some "Fetch.requestPaused" ->
-                          Lwt.async (fun () ->
-                              Lwt.catch
-                                (fun () -> intercepted connection (Option.value ~default:"" (to_string_option (member "sessionId" json))) (member "params" json))
-                                (fun _ -> Lwt.return_unit))
-                      | None, Some "Page.loadEventFired" -> Lwt_condition.broadcast connection.loaded ()
-                      | None, (Some _ | None) -> ()))
+                  match Derived.parsed Devtools.message_of_json message with
+                  | Error _ -> ()
+                  | Ok ({ id = Some id; _ } as answer) ->
+                      Option.iter
+                        (fun answered ->
+                          Hashtbl.remove connection.pending id;
+                          Lwt.wakeup_later answered
+                            (Option.fold
+                               ~none:(Ok (Option.value ~default:(Derived.Foreign.Foreign `Null) answer.result))
+                               ~some:(fun (Derived.Foreign.Foreign error as given) ->
+                                 Error
+                                   (`Said
+                                     (Option.value ~default:(Yojson.Basic.to_string error)
+                                        (Option.bind (Result.to_option (Derived.Foreign.read Devtools.said_of_json given)) (fun (said : Devtools.said) -> said.message)))))
+                               (Option.bind answer.error (function Derived.Foreign.Foreign `Null -> None | error -> Some error))))
+                        (Hashtbl.find_opt connection.pending id)
+                  | Ok { id = None; method_ = Some "Fetch.requestPaused"; session_id; params; _ } ->
+                      Lwt.async (fun () ->
+                          Lwt.catch
+                            (fun () -> intercepted connection (Option.value ~default:"" session_id) (Option.value ~default:(Derived.Foreign.Foreign `Null) params))
+                            (fun _ -> Lwt.return_unit))
+                  | Ok { id = None; method_ = Some "Page.loadEventFired"; _ } -> Lwt_condition.broadcast connection.loaded ()
+                  | Ok { id = None; _ } -> ())
                 complete;
               loop ()
         in
@@ -253,31 +259,28 @@ let visit source pages work =
       in
       let opened (viewport, scale) =
         let open Lwt_result.Syntax in
-        let* created = send connection Browser_itself "Target.createTarget" (`Assoc [ ("url", `String "about:blank") ]) in
-        let target = Yojson.Safe.Util.member "targetId" created in
-        let closed () = Lwt.map ignore (send connection Browser_itself "Target.closeTarget" (`Assoc [ ("targetId", target) ])) in
+        let* created = send connection Browser_itself "Target.createTarget" (Devtools.creating_to_json { url = "about:blank" }) in
+        let target = Result.fold ~ok:(fun (created : Devtools.created) -> created.target_id) ~error:(fun _ -> "") (Derived.Foreign.read Devtools.created_of_json created) in
+        let closed () = Lwt.map ignore (send connection Browser_itself "Target.closeTarget" (Devtools.closing_to_json { target_id = target })) in
         Lwt.finalize
           (fun () ->
-            let* attached = send connection Browser_itself "Target.attachToTarget" (`Assoc [ ("targetId", target); ("flatten", `Bool true) ]) in
+            let* attached = send connection Browser_itself "Target.attachToTarget" (Devtools.attaching_to_json { target_id = target; flatten = true }) in
             let tab =
-              { connection; recipient = Tab (Option.value ~default:"" (Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member "sessionId" attached))) }
+              {
+                connection;
+                recipient = Tab (Result.fold ~ok:(fun (attached : Devtools.attached) -> attached.session_id) ~error:(fun _ -> "") (Derived.Foreign.read Devtools.attached_of_json attached));
+              }
             in
-            let* _ = send connection tab.recipient "Page.enable" (`Assoc []) in
-            let* _ = send connection tab.recipient "Fetch.enable" (`Assoc [ ("patterns", `List [ `Assoc [ ("urlPattern", `String "*") ] ]) ]) in
+            let* _ = send connection tab.recipient "Page.enable" (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed [])) in
+            let* _ = send connection tab.recipient "Fetch.enable" (Devtools.fetching_to_json { patterns = [ { url_pattern = "*" } ] }) in
             let* _ =
               send connection tab.recipient "Emulation.setDeviceMetricsOverride"
-                (`Assoc
-                  [
-                    ("width", `Int viewport.Shot.Viewport.width);
-                    ("height", `Int viewport.height);
-                    ("deviceScaleFactor", `Int scale);
-                    ("mobile", `Bool false);
-                  ])
+                (Devtools.metrics_to_json { width = viewport.Shot.Viewport.width; height = viewport.height; device_scale_factor = scale; mobile = false })
             in
             let loaded = Lwt_condition.wait connection.loaded in
-            let* navigated = send connection tab.recipient "Page.navigate" (`Assoc [ ("url", `String address) ]) in
+            let* navigated = send connection tab.recipient "Page.navigate" (Devtools.navigating_to_json { url = address }) in
             let* () =
-              match Yojson.Safe.Util.(to_string_option (member "errorText" navigated)) with
+              match Option.bind (Result.to_option (Derived.Foreign.read Devtools.gone_of_json navigated)) (fun (gone : Devtools.gone) -> gone.error_text) with
               | Some failure -> Lwt.return_error (`Browser (Refused ("Page.navigate: " ^ failure ^ " (" ^ address ^ ")")))
               | None -> Lwt.pick [ Lwt.map Result.ok loaded; Lwt.map (fun () -> Error (`Browser (Timed_out "the page's load event"))) (Lwt_unix.sleep 20.) ]
             in
@@ -298,7 +301,7 @@ let visit source pages work =
       Lwt.finalize
         (fun () ->
           let* result = Lwt.pick [ work; Lwt.map (fun () -> Error (`Browser (Timed_out "the capture"))) (Lwt_unix.sleep 180.) ] in
-          let* _ = Lwt.pick [ send connection Browser_itself "Browser.close" (`Assoc []); Lwt.map (fun () -> Ok `Null) (Lwt_unix.sleep 3.) ] in
+          let* _ = Lwt.pick [ send connection Browser_itself "Browser.close" (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed [])); Lwt.map (fun () -> Ok (Derived.Foreign.Foreign `Null)) (Lwt_unix.sleep 3.) ] in
           Lwt.return result)
         (fun () ->
           (try process#terminate with Unix.Unix_error _ -> ());
@@ -307,9 +310,26 @@ let visit source pages work =
           removed profile;
           Lwt.return_unit)
 
+(** What a measured capture adds to the audit: each checker's findings, or why it could not run. *)
+module Measured = struct
+  open Jsonkit.Primitives
+
+  type failed = { error : string } [@@deriving to_json]
+  type checked = { axe : Derived.Foreign.t; ibm : Derived.Foreign.t; carbon : Derived.Foreign.t } [@@deriving to_json]
+end
+
 let capture source viewports look =
   let open Lwt_result.Syntax in
-  let kept answer = Lwt.map (function Ok value -> value | Error (`Browser error) -> `Assoc [ ("error", `String (match error with No_browser -> "no browser" | Exited asked -> "exited while " ^ asked | Timed_out waiting -> "timed out waiting for " ^ waiting | Refused report -> report)) ]) answer in
+  let kept answer =
+    Lwt.map
+      (function
+        | Ok value -> Derived.Foreign.taken value
+        | Error (`Browser error) ->
+            Derived.Foreign.Foreign
+              (Measured.failed_to_json
+                 { error = (match error with No_browser -> "no browser" | Exited asked -> "exited while " ^ asked | Timed_out waiting -> "timed out waiting for " ^ waiting | Refused report -> report) }))
+      answer
+  in
   visit source
     (List.map (fun viewport -> (viewport, 1)) viewports)
     (fun viewport tab ->
@@ -345,7 +365,7 @@ let capture source viewports look =
                    (ran Scripts.ace
                       "(async () => { const report = await new ace.Checker().check(document, ['IBM_Accessibility']); const rules = {}; for (const result of report.results) { if (result.value[0] !== 'VIOLATION' || result.value[1] !== 'FAIL') continue; const rule = rules[result.ruleId] || (rules[result.ruleId] = { rule: result.ruleId, help: result.message, places: [] }); if (result.path && result.path.dom && rule.places.length < 5) rule.places.push(result.path.dom); } return Object.values(rules); })()"))
             in
-            Some (match audited with `Assoc fields -> `Assoc (fields @ [ ("axe", axe); ("ibm", ibm); ("carbon", filed) ]) | other -> other)
+            Some (Derived.merged ~own:[] (Measured.checked_to_json { axe; ibm; carbon = Derived.Foreign.taken filed }) audited)
       in
       let* styles = evaluate tab Scripts.styles in
       let* png = screenshot tab None in

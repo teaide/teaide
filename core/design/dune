@@ -1,7 +1,8 @@
 (library
  (name design)
  (public_name teaide.design)
- (libraries yojson lwt lwt.unix unix base64 str))
+ (libraries derived devtools jsonkit yojson lwt lwt.unix unix base64 str)
+ (preprocess (per_module ((pps jsonkit.ppx) browser critic critique styles))))
 
 (rule
  (target scripts.ml)

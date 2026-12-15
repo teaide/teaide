@@ -44,10 +44,6 @@ core/collab/relay.ml 0 1
 core/collab/room.ml 6 5
 core/consent/consent.ml 0 5
 core/converse/converse.ml 19 0
-core/design/browser.ml 22 21
-core/design/critic.ml 0 7
-core/design/critique.ml 0 3
-core/design/styles.ml 7 4
 core/devices/pairing.ml 4 4
 core/devices/wifi.ml 2 3
 core/display/display.ml 1 0

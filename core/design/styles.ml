@@ -8,29 +8,60 @@ type diff = { changed : changed list; added : element list; removed : element li
 let make elements = List.fold_left (fun kept element -> if List.exists (fun (seen : element) -> seen.key = element.key) kept then kept else kept @ [ element ]) [] elements
 let elements t = t
 
+(** What the styles script answers and what a diff of two captures says, as JSON. *)
+module Wire = struct
+  open Jsonkit.Primitives
+
+  (** Each field read only when it has its type. *)
+  module Read = struct
+    open Derived.Lenient
+
+    type box = { x : float option; [@option] y : float option; [@option] width : float option; [@option] height : float option [@option] } [@@deriving of_json]
+
+    type element = {
+      key : string option; [@option]
+      where : string option; [@option]
+      text : string option; [@option]
+      box : box option; [@option]
+      styles : Derived.Foreign.t Derived.Keyed.t option; [@option]
+    }
+    [@@deriving of_json]
+
+    type t = { elements : element list option [@option] } [@@deriving of_json]
+  end
+
+  type moved = { x : float; y : float; width : float; height : float } [@@deriving to_json]
+  type named = { where : string; text : string } [@@deriving to_json]
+  type change = { where : string; text : string; moved : moved option; [@option] [@drop_default] styles : string list Derived.Keyed.t } [@@deriving to_json]
+  type counts = { changed : int; added : int; removed : int } [@@deriving to_json]
+  type t = { changed : change list; added : named list; removed : named list; counts : counts } [@@deriving to_json]
+end
+
 let of_json json =
-  let open Yojson.Safe.Util in
-  let text key item = Option.value ~default:"" (to_string_option (member key item)) in
-  let number key item = Option.value ~default:0. (to_number_option (member key item)) in
+  let read = Result.value ~default:{ Wire.Read.elements = None } (Derived.read Wire.Read.of_json json) in
+  let number value = Option.value ~default:0. value in
   make
     (List.filter_map
-       (fun item ->
-         match text "key" item with
+       (fun (item : Wire.Read.element) ->
+         match Option.value ~default:"" item.key with
          | "" -> None
          | key ->
-             let box = member "box" item in
+             let box = Option.value ~default:{ Wire.Read.x = None; y = None; width = None; height = None } item.box in
              Some
                {
                  key;
-                 where = text "where" item;
-                 text = text "text" item;
-                 box = { x = number "x" box; y = number "y" box; width = number "width" box; height = number "height" box };
+                 where = Option.value ~default:"" item.where;
+                 text = Option.value ~default:"" item.text;
+                 box = { x = number box.x; y = number box.y; width = number box.width; height = number box.height };
                  styles =
-                   (match member "styles" item with
-                   | `Assoc pairs -> List.filter_map (fun (name, value) -> Option.map (fun value -> (name, value)) (to_string_option value)) pairs
-                   | _ -> []);
+                   Option.fold ~none:[]
+                     ~some:(fun (Derived.Keyed.Keyed pairs) ->
+                       List.filter_map
+                         (fun (name, value) -> Option.map (fun value -> (name, value)) (Result.to_option (Derived.Foreign.read Jsonkit.Primitives.string_of_json value)))
+                         pairs)
+                     item.styles;
                })
-       (Option.value ~default:[] (to_option to_list (member "elements" json))))
+       (Option.value ~default:[] read.elements))
 
 let diff ~before ~after =
   let found key = List.find_opt (fun (element : element) -> element.key = key) in
@@ -57,26 +88,26 @@ let diff ~before ~after =
   }
 
 let diff_json diff =
-  let rounded value = `Float (Float.round (value *. 10.) /. 10.) in
-  let named (element : element) = [ ("where", `String element.where); ("text", `String element.text) ] in
+  let rounded value = Float.round (value *. 10.) /. 10. in
   let first n items = List.filteri (fun at _ -> at < n) items in
-  `Assoc
-    [
-      ( "changed",
-        `List
-          (List.map
-             (fun change ->
-               `Assoc
-                 (named change.element
-                 @ Option.fold ~none:[]
-                     ~some:(fun moved -> [ ("moved", `Assoc [ ("x", rounded moved.x); ("y", rounded moved.y); ("width", rounded moved.width); ("height", rounded moved.height) ]) ])
-                     change.moved
-                 @ [ ("styles", `Assoc (List.map (fun (name, (old, fresh)) -> (name, `List [ `String old; `String fresh ])) change.restyled)) ]))
-             (first 40 diff.changed)) );
-      ("added", `List (List.map (fun element -> `Assoc (named element)) (first 20 diff.added)));
-      ("removed", `List (List.map (fun element -> `Assoc (named element)) (first 20 diff.removed)));
-      ("counts", `Assoc [ ("changed", `Int (List.length diff.changed)); ("added", `Int (List.length diff.added)); ("removed", `Int (List.length diff.removed)) ]);
-    ]
+  let named (element : element) : Wire.named = { where = element.where; text = element.text } in
+  (Wire.to_json
+     {
+       changed =
+         List.map
+           (fun change : Wire.change ->
+             {
+               where = change.element.where;
+               text = change.element.text;
+               moved = Option.map (fun (moved : box) : Wire.moved -> { x = rounded moved.x; y = rounded moved.y; width = rounded moved.width; height = rounded moved.height }) change.moved;
+               styles = Keyed (List.map (fun (name, (old, fresh)) -> (name, [ old; fresh ])) change.restyled);
+             })
+           (first 40 diff.changed);
+       added = List.map named (first 20 diff.added);
+       removed = List.map named (first 20 diff.removed);
+       counts = { changed = List.length diff.changed; added = List.length diff.added; removed = List.length diff.removed };
+     }
+    :> Yojson.Safe.t)
 
 let at t ~x ~y =
   let depth (element : element) = List.length (String.split_on_char '/' element.key) in

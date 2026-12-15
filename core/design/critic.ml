@@ -39,34 +39,46 @@ let block text =
   let rec opening = function [] -> text | line :: rest when String.starts_with ~prefix:"```" (String.trim line) -> String.concat "\n" (inside [] rest) | _ :: rest -> opening rest in
   opening lines
 
+(** A critic's answer as it writes it, each field read only when it has its type. *)
+module Said = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type verdict = { id : int option; [@option] verdict : string option [@option] } [@@deriving of_json]
+
+  type claim = { summary : string option; [@option] x : float option; [@option] y : float option; [@option] check : string option [@option] }
+  [@@deriving of_json]
+
+  type t = { items : verdict list option; [@option] claims : claim list option [@option] } [@@deriving of_json]
+
+  (** Which of two versions a critic found better. *)
+  type preferred = { better : string option [@option] } [@@deriving of_json]
+end
+
 let read text =
   match Yojson.Safe.from_string (block text) with
   | exception Yojson.Json_error report -> Error (`Critic ("not JSON: " ^ report))
   | json ->
-      let open Yojson.Safe.Util in
-      let listed key = Option.value ~default:[] (to_option to_list (member key json)) in
+      let said = Result.value ~default:{ Said.items = None; claims = None } (Derived.read Said.of_json json) in
       Ok
         {
           verdicts =
             List.filter_map
-              (fun item ->
-                match (to_option to_int (member "id" item), to_string_option (member "verdict" item)) with
+              (fun (item : Said.verdict) ->
+                match (item.id, item.verdict) with
                 | Some id, Some "defect" -> Some (id, Defect)
                 | Some id, Some ("no_defect" | "no defect") -> Some (id, No_defect)
                 | _ -> None)
-              (listed "items");
+              (Option.value ~default:[] said.items);
           claims =
             List.filter_map
-              (fun item ->
+              (fun (item : Said.claim) ->
                 match
-                  ( to_string_option (member "summary" item),
-                    to_number_option (member "x" item),
-                    to_number_option (member "y" item),
-                    Option.bind (to_string_option (member "check" item)) (fun name -> List.find_opt (fun check -> Critique.check_name check = name) Critique.checks) )
+                  (item.summary, item.x, item.y, Option.bind item.check (fun name -> List.find_opt (fun check -> Critique.check_name check = name) Critique.checks))
                 with
                 | Some summary, Some x, Some y, Some check -> Some { summary; x; y; check }
                 | _ -> None)
-              (listed "claims");
+              (Option.value ~default:[] said.claims);
         }
 
 let confirmed items answer =
@@ -112,4 +124,7 @@ let preference text =
   match Yojson.Safe.from_string (block text) with
   | exception Yojson.Json_error _ -> Rounds.Neither
   | json -> (
-      match Yojson.Safe.Util.(to_string_option (member "better" json)) with Some "first" -> First | Some "second" -> Second | Some _ | None -> Neither)
+      match Option.bind (Result.to_option (Derived.read Said.preferred_of_json json)) (fun (said : Said.preferred) -> said.better) with
+      | Some "first" -> First
+      | Some "second" -> Second
+      | Some _ | None -> Neither)
