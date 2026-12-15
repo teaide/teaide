@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = { endpoint : string; audience : string; key : string; secret : string }
 
 type refusal = Not_json | Not_https of string | Unknown_service of string | Bad_key | Bad_secret
@@ -7,15 +9,13 @@ type service =
   | Host of string  (** Exactly this host. *)
   | Domain of string  (** Any host below this domain, never the domain itself. *)
 
+type keys = { p256dh : string; auth : string } [@@deriving json]
+type wire = { endpoint : string; keys : keys } [@@deriving json]
+
 let parse ?also json =
   let open Result.Syntax in
-  let field name = function `Assoc fields -> List.assoc_opt name fields | _ -> None in
-  let text name json = Option.bind (field name json) (function `String text -> Some text | _ -> None) in
-  let* endpoint, p256dh, auth =
-    Option.to_result ~none:(`Subscription Not_json)
-      (Option.bind (text "endpoint" json) (fun endpoint ->
-           Option.bind (field "keys" json) (fun keys ->
-               Option.bind (text "p256dh" keys) (fun p256dh -> Option.map (fun auth -> (endpoint, p256dh, auth)) (text "auth" keys)))))
+  let* { endpoint; keys = { p256dh; auth } } =
+    Result.map_error (fun _ -> `Subscription Not_json) (Derived.read wire_of_json json)
   in
   let* audience =
     let* scheme, authority =
@@ -76,19 +76,11 @@ let parse ?also json =
   in
   { endpoint; audience; key; secret }
 
-let endpoint t = t.endpoint
+let endpoint (t : t) = t.endpoint
 let audience t = t.audience
 let key t = t.key
 let secret t = t.secret
 
-let to_json t =
-  `Assoc
-    [
-      ("endpoint", `String t.endpoint);
-      ( "keys",
-        `Assoc
-          [
-            ("p256dh", `String (Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet t.key));
-            ("auth", `String (Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet t.secret));
-          ] );
-    ]
+let to_json (t : t) =
+  let base64 = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet in
+  (wire_to_json { endpoint = t.endpoint; keys = { p256dh = base64 t.key; auth = base64 t.secret } } :> Yojson.Safe.t)

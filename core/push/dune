@@ -10,8 +10,11 @@
   digestif.c
   base64
   yojson
+  derived
+  jsonkit
   lwt
   lwt.unix
   unix
   integration
-  teagent.api))
+  teagent.api)
+ (preprocess (pps jsonkit.ppx)))

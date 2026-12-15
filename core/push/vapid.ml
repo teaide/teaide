@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = { key : Mirage_crypto_ec.P256.Dsa.priv; point : string }
 type refusal = Not_a_key
 
@@ -14,12 +16,15 @@ let of_octets octets =
 let to_octets t = Mirage_crypto_ec.P256.Dsa.priv_to_octets t.key
 let public_key t = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet t.point
 
+type header = { typ : string; alg : string } [@@deriving to_json]
+type claims = { aud : string; exp : int; sub : string } [@@deriving to_json]
+
 let authorization t ~audience ~subject ~expires =
-  let segment json = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet (Yojson.Safe.to_string json) in
+  let segment json = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet (Yojson.Basic.to_string json) in
   let signed =
-    segment (`Assoc [ ("typ", `String "JWT"); ("alg", `String "ES256") ])
+    segment (header_to_json { typ = "JWT"; alg = "ES256" })
     ^ "."
-    ^ segment (`Assoc [ ("aud", `String audience); ("exp", `Int (Float.to_int expires)); ("sub", `String subject) ])
+    ^ segment (claims_to_json { aud = audience; exp = Float.to_int expires; sub = subject })
   in
   let r, s =
     Mirage_crypto_ec.P256.Dsa.sign
