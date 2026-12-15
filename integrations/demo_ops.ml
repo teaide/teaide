@@ -1,9 +1,830 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type point = {
+    time : string;
+    value : float;
+  }
+  [@@deriving to_json]
+
+  type commit_meta = {
+    github_commit_ref : string; [@key "githubCommitRef"]
+    github_commit_sha : string; [@key "githubCommitSha"]
+    github_commit_message : string; [@key "githubCommitMessage"]
+    github_commit_author_name : string; [@key "githubCommitAuthorName"]
+    github_commit_org : string; [@key "githubCommitOrg"]
+    github_commit_repo : string; [@key "githubCommitRepo"]
+  }
+  [@@deriving to_json]
+
+  type creator = {
+    uid : string;
+    username : string;
+  }
+  [@@deriving to_json]
+
+  type repository_link = {
+    type_ : string; [@key "type"]
+    org : string;
+    repo : string;
+    production_branch : string; [@key "productionBranch"]
+  }
+  [@@deriving to_json]
+
+  type build_log = {
+    created : int;
+    type_ : string; [@key "type"]
+    text : string;
+  }
+  [@@deriving to_json]
+
+  type membership = {
+    role : string;
+  }
+  [@@deriving to_json]
+
+  type pagination = {
+    count : int;
+    next : unit;
+    prev : unit;
+  }
+  [@@deriving to_json]
+
+  type vercel_logs = {
+    deployment_id : string; [@key "deploymentId"]
+    ready_state : string; [@key "readyState"]
+    logs : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type vercel_domain = {
+    name : string;
+    apex_name : string; [@key "apexName"]
+    project_id : string; [@key "projectId"]
+    redirect : Derived.Foreign.t;
+    redirect_status_code : Derived.Foreign.t; [@key "redirectStatusCode"]
+    git_branch : Derived.Foreign.t; [@key "gitBranch"]
+    verified : bool;
+    created_at : int; [@key "createdAt"]
+    updated_at : int; [@key "updatedAt"]
+  }
+  [@@deriving to_json]
+
+  type vercel_envs = {
+    envs : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type environment_created = {
+    created : Derived.Foreign.t;
+    failed : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type kube_resource_row = {
+    name : string; [@key "Name"]
+    namespace : string; [@key "Namespace"]
+    status : string; [@key "Status"]
+    age : string; [@key "Age"]
+    labels : string; [@key "Labels"]
+    api_version : string; [@key "apiVersion"]
+    kind : string;
+  }
+  [@@deriving to_json]
+
+  type kube_pod_row = {
+    name : string; [@key "Name"]
+    ready : string; [@key "Ready"]
+    status : string; [@key "Status"]
+    restarts : string; [@key "Restarts"]
+    age : string; [@key "Age"]
+    ip : string; [@key "IP"]
+    node : string; [@key "Node"]
+    nominated_node : string; [@key "Nominated Node"]
+    readiness_gates : string; [@key "Readiness Gates"]
+    namespace : string; [@key "Namespace"]
+  }
+  [@@deriving to_json]
+
+  type kube_deployment_row = {
+    name : string; [@key "Name"]
+    ready : string; [@key "Ready"]
+    up_to_date : int; [@key "Up-to-date"]
+    available : int; [@key "Available"]
+    age : string; [@key "Age"]
+    namespace : string; [@key "Namespace"]
+  }
+  [@@deriving to_json]
+
+  type app_label = {
+    app : string;
+  }
+  [@@deriving to_json]
+
+  type deployment_strategy = {
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type template_spec = {
+    containers : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type container = {
+    name : string;
+    image : string;
+  }
+  [@@deriving to_json]
+
+  type deployment_status = {
+    replicas : int;
+    ready_replicas : int; [@key "readyReplicas"]
+    available_replicas : int; [@key "availableReplicas"]
+    updated_replicas : int; [@key "updatedReplicas"]
+    conditions : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type condition = {
+    type_ : string; [@key "type"]
+    status : string;
+    reason : string;
+    message : string;
+  }
+  [@@deriving to_json]
+
+  type waiting = {
+    reason : string;
+    message : string;
+  }
+  [@@deriving to_json]
+
+  type running = {
+    started_at : string; [@key "startedAt"]
+  }
+  [@@deriving to_json]
+
+  type terminated = {
+    reason : string;
+    exit_code : int; [@key "exitCode"]
+    finished_at : string; [@key "finishedAt"]
+  }
+  [@@deriving to_json]
+
+  type pod_labels = {
+    app : string;
+    pod_template_hash : string; [@key "pod-template-hash"]
+  }
+  [@@deriving to_json]
+
+  type owner_reference = {
+    api_version : string; [@key "apiVersion"]
+    kind : string;
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type pod_spec = {
+    node_name : string; [@key "nodeName"]
+    containers : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type pod_status = {
+    phase : string;
+    pod_ip : string; [@key "podIP"]
+    start_time : string; [@key "startTime"]
+    container_statuses : Derived.Foreign.t; [@key "containerStatuses"]
+  }
+  [@@deriving to_json]
+
+  type container_status = {
+    name : string;
+    image : string;
+    ready : bool;
+    restart_count : int; [@key "restartCount"]
+    state : Derived.Foreign.t;
+    last_state : Derived.Foreign.t; [@key "lastState"]
+  }
+  [@@deriving to_json]
+
+  type kube_table = {
+    columns : Derived.Foreign.t;
+    items : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type kube_namespaced_row = {
+    name : string; [@key "Name"]
+    status : string; [@key "Status"]
+    age : string; [@key "Age"]
+    labels : string; [@key "Labels"]
+    api_version : string; [@key "apiVersion"]
+    kind : string;
+  }
+  [@@deriving to_json]
+
+  type resource_usage = {
+    namespace : string; [@key "Namespace"]
+    name : string; [@key "Name"]
+    cpu : string; [@key "CPU"]
+    memory : string; [@key "Memory"]
+  }
+  [@@deriving to_json]
+
+  type kube_event = {
+    namespace : string; [@key "Namespace"]
+    timestamp : string; [@key "Timestamp"]
+    type_ : string; [@key "Type"]
+    reason : string; [@key "Reason"]
+    involved_object : string; [@key "InvolvedObject"]
+    message : string; [@key "Message"]
+  }
+  [@@deriving to_json]
+
+  type kube_namespace = {
+    name : string; [@key "Name"]
+    status : string; [@key "Status"]
+    age : string; [@key "Age"]
+  }
+  [@@deriving to_json]
+
+  type scaled_meta = {
+    name : string;
+    namespace : string;
+  }
+  [@@deriving to_json]
+
+  type scaled_spec = {
+    replicas : int;
+  }
+  [@@deriving to_json]
+
+  type scaled_status = {
+    replicas : int;
+    selector : string;
+  }
+  [@@deriving to_json]
+
+  type postgres_count = {
+    count : int;
+  }
+  [@@deriving to_json]
+
+  type postgres_object_name = {
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type postgres_description = {
+    schema_name : Derived.Foreign.t;
+    object_name : string;
+    object_type : string;
+    owner : string;
+    comment : unit;
+    columns : Derived.Foreign.t;
+    constraints : Derived.Foreign.t;
+    indexes : Derived.Foreign.t;
+    triggers : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type postgres_column = {
+    column_name : string;
+    data_type : string;
+    ordinal_position : int;
+    is_not_nullable : bool;
+    column_default : Derived.Foreign.t;
+    column_comment : unit;
+  }
+  [@@deriving to_json]
+
+  type postgres_constraint = {
+    constraint_name : string;
+    constraint_type : string;
+    constraint_definition : string;
+    constraint_columns : Derived.Foreign.t;
+    foreign_key_referenced_table : unit;
+    foreign_key_referenced_columns : unit;
+  }
+  [@@deriving to_json]
+
+  type postgres_foreign_key = {
+    constraint_name : string;
+    constraint_type : string;
+    constraint_definition : string;
+    constraint_columns : Derived.Foreign.t;
+    foreign_key_referenced_table : string;
+    foreign_key_referenced_columns : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type postgres_index = {
+    index_name : string;
+    index_definition : string;
+    is_unique : bool;
+    is_primary : bool;
+    index_method : string;
+    index_columns : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type postgres_object = {
+    schema_name : Derived.Foreign.t;
+    object_name : string;
+    object_details : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type postgres_index_stats = {
+    schema_name : Derived.Foreign.t;
+    table_name : string;
+    index_name : string;
+    index_type : string;
+    is_unique : bool;
+    is_primary : bool;
+    index_definition : string;
+    index_size_bytes : int;
+    index_scans : int;
+    tuples_read : int;
+    tuples_fetched : int;
+    is_used : bool;
+  }
+  [@@deriving to_json]
+
+  type postgres_table_stats = {
+    schema_name : Derived.Foreign.t;
+    table_name : string;
+    owner : string;
+    total_size_bytes : int;
+    seq_scan : int;
+    idx_scan : int;
+    idx_scan_ratio_percent : float;
+    live_rows : int;
+    dead_rows : int;
+    dead_row_ratio_percent : float;
+    n_tup_ins : int;
+    n_tup_upd : int;
+    n_tup_del : int;
+    last_vacuum : unit;
+    last_autovacuum : string;
+    last_autoanalyze : string;
+  }
+  [@@deriving to_json]
+
+  type postgres_connection_stats = {
+    pg_version : string;
+    is_replica : bool;
+    uptime : string;
+    max_connections : int;
+    current_connections : int;
+    active_connections : int;
+    pct_connections_used : float;
+  }
+  [@@deriving to_json]
+
+  type postgres_query_plan = {
+    query_plan : Derived.Foreign.t; [@key "QUERY PLAN"]
+  }
+  [@@deriving to_json]
+
+  type postgres_plan = {
+    plan : Derived.Foreign.t; [@key "Plan"]
+  }
+  [@@deriving to_json]
+
+  type ec2_state = {
+    code : int; [@key "Code"]
+    name : string; [@key "Name"]
+  }
+  [@@deriving to_json]
+
+  type ec2_placement = {
+    availability_zone : string; [@key "AvailabilityZone"]
+  }
+  [@@deriving to_json]
+
+  type aws_tag = {
+    key : string; [@key "Key"]
+    value : string; [@key "Value"]
+  }
+  [@@deriving to_json]
+
+  type instance_state_name = {
+    name : string; [@key "Name"]
+  }
+  [@@deriving to_json]
+
+  type cloudwatch_alarm = {
+    alarm_name : string; [@key "AlarmName"]
+    alarm_description : string; [@key "AlarmDescription"]
+    state_value : string; [@key "StateValue"]
+    state_updated_timestamp : string; [@key "StateUpdatedTimestamp"]
+    state_reason : string; [@key "StateReason"]
+    namespace : string; [@key "Namespace"]
+    metric_name : string; [@key "MetricName"]
+    comparison_operator : string; [@key "ComparisonOperator"]
+    threshold : float; [@key "Threshold"]
+    period : int; [@key "Period"]
+    evaluation_periods : int; [@key "EvaluationPeriods"]
+  }
+  [@@deriving to_json]
+
+  type aws_identity = {
+    account : string; [@key "Account"]
+    arn : string; [@key "Arn"]
+    user_id : string; [@key "UserId"]
+  }
+  [@@deriving to_json]
+
+  type ec2_reservations = {
+    reservations : Derived.Foreign.t; [@key "Reservations"]
+  }
+  [@@deriving to_json]
+
+  type ec2_reservation = {
+    reservation_id : string; [@key "ReservationId"]
+    instances : Derived.Foreign.t; [@key "Instances"]
+  }
+  [@@deriving to_json]
+
+  type cloudwatch_alarms = {
+    metric_alarms : Derived.Foreign.t; [@key "MetricAlarms"]
+  }
+  [@@deriving to_json]
+
+  type cloudwatch_series = {
+    label : string; [@key "Label"]
+    datapoints : Derived.Foreign.t; [@key "Datapoints"]
+  }
+  [@@deriving to_json]
+
+  type cloudwatch_point = {
+    timestamp : string; [@key "Timestamp"]
+    average : float; [@key "Average"]
+    unit : string; [@key "Unit"]
+  }
+  [@@deriving to_json]
+
+  type cloudwatch_metrics = {
+    metrics : Derived.Foreign.t; [@key "Metrics"]
+  }
+  [@@deriving to_json]
+
+  type cloudwatch_metric = {
+    namespace : string; [@key "Namespace"]
+    metric_name : string; [@key "MetricName"]
+    dimensions : Derived.Foreign.t; [@key "Dimensions"]
+  }
+  [@@deriving to_json]
+
+  type aws_functions = {
+    functions : Derived.Foreign.t; [@key "Functions"]
+  }
+  [@@deriving to_json]
+
+  type aws_function = {
+    function_name : string; [@key "FunctionName"]
+    function_arn : string; [@key "FunctionArn"]
+    runtime : string; [@key "Runtime"]
+    memory_size : int; [@key "MemorySize"]
+    timeout : int; [@key "Timeout"]
+    last_modified : string; [@key "LastModified"]
+  }
+  [@@deriving to_json]
+
+  type s3_buckets = {
+    buckets : Derived.Foreign.t; [@key "Buckets"]
+  }
+  [@@deriving to_json]
+
+  type s3_bucket = {
+    name : string; [@key "Name"]
+    creation_date : string; [@key "CreationDate"]
+  }
+  [@@deriving to_json]
+
+  type aws_regions = {
+    regions : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type aws_region = {
+    region_id : string;
+    region_long_name : string;
+  }
+  [@@deriving to_json]
+
+  type aws_call = {
+    service_name : string;
+    operation_name : string;
+    region_name : string;
+    status : string;
+  }
+  [@@deriving to_json]
+
+  type aws_result = {
+    return_value : Derived.Foreign.t;
+    api_calls : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type aws_results = {
+    return_value : Derived.Foreign.t;
+    api_calls : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type cloudflare_zone = {
+    id : string;
+    name : string;
+    status : string;
+    plan : string;
+    requests : int;
+    threats : int;
+    last_purge : string;
+  }
+  [@@deriving to_json]
+
+  type cloudflare_zones = {
+    zones : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type cloudflare_analytics = {
+    zone : string;
+    requests : Derived.Foreign.t;
+    errors : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type cloudflare_workers = {
+    workers : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type cloudflare_worker = {
+    name : string;
+    route : string;
+    requests : int;
+    errors : int;
+    updated : string;
+  }
+  [@@deriving to_json]
+
+  type cloudflare_purge = {
+    zone : Derived.Foreign.t;
+    purged : string;
+  }
+  [@@deriving to_json]
+
+  type actions_run = {
+    id : int;
+    name : string;
+    branch : string;
+    pr : Derived.Foreign.t;
+    event : string;
+    status : string;
+    conclusion : Derived.Foreign.t;
+    actor : string;
+    duration : int;
+    started : string;
+  }
+  [@@deriving to_json]
+
+  type actions_job = {
+    id : int;
+    name : string;
+    status : string;
+    conclusion : Derived.Foreign.t;
+    duration : int;
+    failed_step : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type actions_runs = {
+    workflow_runs : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type actions_jobs = {
+    jobs : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type actions_log = {
+    job_id : int;
+    lines : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type docker_image = {
+    id : string;
+    tags : Derived.Foreign.t;
+    short_id : string;
+    labels : Derived.Foreign.t;
+    repo_tags : Derived.Foreign.t;
+    repo_digests : Derived.Foreign.t;
+    created : string;
+    size : int;
+  }
+  [@@deriving to_json]
+
+  type docker_port = {
+    host_ip : string; [@key "HostIp"]
+    host_port : string; [@key "HostPort"]
+  }
+  [@@deriving to_json]
+
+  type docker_labels = {
+    com_docker_compose_service : string; [@key "com.docker.compose.service"]
+  }
+  [@@deriving to_json]
+
+  type docker_state = {
+    status : string; [@key "Status"]
+    running : bool; [@key "Running"]
+    exit_code : int; [@key "ExitCode"]
+    started_at : string; [@key "StartedAt"]
+    finished_at : string; [@key "FinishedAt"]
+    error : string; [@key "Error"]
+  }
+  [@@deriving to_json]
+
+  type docker_config = {
+    hostname : string;
+    user : string;
+    image : string;
+  }
+  [@@deriving to_json]
+
+  type docker_result = {
+    result : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type docker_logs = {
+    logs : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type vercel_project = {
+    id : string;
+    name : string;
+    account_id : string; [@key "accountId"]
+    framework : string;
+    updated_at : int; [@key "updatedAt"]
+    link : repository_link;
+    latest_deployments : Derived.Foreign.t; [@key "latestDeployments"]
+    targets : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type vercel_teams = {
+    teams : Derived.Foreign.t;
+    pagination : pagination;
+  }
+  [@@deriving to_json]
+
+  type vercel_team = {
+    id : string;
+    slug : string;
+    name : string;
+    membership : membership;
+  }
+  [@@deriving to_json]
+
+  type vercel_projects = {
+    projects : Derived.Foreign.t;
+    pagination : pagination;
+  }
+  [@@deriving to_json]
+
+  type vercel_deployments = {
+    deployments : Derived.Foreign.t;
+    pagination : pagination;
+  }
+  [@@deriving to_json]
+
+  type vercel_domains = {
+    domains : Derived.Foreign.t;
+    pagination : pagination;
+  }
+  [@@deriving to_json]
+
+  type deployment_meta = {
+    name : string;
+    namespace : string;
+    labels : app_label;
+    creation_timestamp : string; [@key "creationTimestamp"]
+    generation : int;
+  }
+  [@@deriving to_json]
+
+  type deployment_selector = {
+    match_labels : app_label; [@key "matchLabels"]
+  }
+  [@@deriving to_json]
+
+  type template_meta = {
+    labels : app_label;
+  }
+  [@@deriving to_json]
+
+  type waiting_state = {
+    waiting : waiting;
+  }
+  [@@deriving to_json]
+
+  type running_state = {
+    running : running;
+  }
+  [@@deriving to_json]
+
+  type terminated_state = {
+    terminated : terminated;
+  }
+  [@@deriving to_json]
+
+  type pod_meta = {
+    name : string;
+    namespace : string;
+    labels : pod_labels;
+    creation_timestamp : string; [@key "creationTimestamp"]
+    owner_references : Derived.Foreign.t; [@key "ownerReferences"]
+  }
+  [@@deriving to_json]
+
+  type ec2_instance = {
+    instance_id : string; [@key "InstanceId"]
+    instance_type : string; [@key "InstanceType"]
+    state : ec2_state; [@key "State"]
+    placement : ec2_placement; [@key "Placement"]
+    private_ip_address : string; [@key "PrivateIpAddress"]
+    launch_time : string; [@key "LaunchTime"]
+    tags : Derived.Foreign.t; [@key "Tags"]
+  }
+  [@@deriving to_json]
+
+  type instance_state_change = {
+    instance_id : string; [@key "InstanceId"]
+    previous_state : instance_state_name; [@key "PreviousState"]
+    current_state : instance_state_name; [@key "CurrentState"]
+  }
+  [@@deriving to_json]
+
+  type pod_template = {
+    metadata : template_meta;
+    spec : template_spec;
+  }
+  [@@deriving to_json]
+
+  type kube_scaled_deployment = {
+    api_version : string; [@key "apiVersion"]
+    kind : string;
+    metadata : scaled_meta;
+    spec : scaled_spec;
+    status : scaled_status;
+  }
+  [@@deriving to_json]
+
+  type kube_pod = {
+    api_version : string; [@key "apiVersion"]
+    kind : string;
+    metadata : pod_meta;
+    spec : pod_spec;
+    status : pod_status;
+  }
+  [@@deriving to_json]
+
+  type deployment_spec = {
+    replicas : int;
+    selector : deployment_selector;
+    strategy : deployment_strategy;
+    template : pod_template;
+  }
+  [@@deriving to_json]
+
+  type kube_deployment = {
+    api_version : string; [@key "apiVersion"]
+    kind : string;
+    metadata : deployment_meta;
+    spec : deployment_spec;
+    status : deployment_status;
+  }
+  [@@deriving to_json]
+end
+
 let series ~start:(hour, minute) ~step values =
   `List
     (List.mapi
        (fun i value ->
          let at = (hour * 60) + minute + (i * step) in
-         `Assoc [ ("time", `String (Printf.sprintf "%02d:%02d" (at / 60 mod 24) (at mod 60))); ("value", `Float value) ])
+         (Wire.point_to_json {
+             time = (Printf.sprintf "%02d:%02d" (at / 60 mod 24) (at mod 60));
+             value = value;
+           } :> Yojson.Safe.t))
        values)
 
 let clock () =
@@ -65,15 +886,14 @@ let vercel (world : World.Vercel.t) =
   in
   let meta d =
     let org, repo = Option.fold ~none:(team.slug, d.project) ~some:(fun p -> match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo)) (project_of d) in
-    `Assoc
-      [
-        ("githubCommitRef", `String d.branch);
-        ("githubCommitSha", `String d.sha);
-        ("githubCommitMessage", `String d.message);
-        ("githubCommitAuthorName", `String d.author);
-        ("githubCommitOrg", `String org);
-        ("githubCommitRepo", `String repo);
-      ]
+    (Wire.commit_meta_to_json {
+        github_commit_ref = d.branch;
+        github_commit_sha = d.sha;
+        github_commit_message = d.message;
+        github_commit_author_name = d.author;
+        github_commit_org = org;
+        github_commit_repo = repo;
+      } :> Yojson.Safe.t)
   in
   let timing d =
     let created = stamp d in
@@ -92,7 +912,10 @@ let vercel (world : World.Vercel.t) =
          ("type", `String "LAMBDAS");
          ("target", match d.target with Production -> `String "production" | Preview -> `Null);
          ("projectId", `String (Option.fold ~none:"" ~some:(fun p -> p.project_id) (project_of d)));
-         ("creator", `Assoc [ ("uid", `String ("usr_" ^ username d)); ("username", `String (username d)) ]);
+         ("creator", (Wire.creator_to_json {
+             uid = ("usr_" ^ username d);
+             username = (username d);
+           } :> Yojson.Safe.t));
          ("meta", meta d);
          ("inspectorUrl", `String (String.concat "/" [ "https://vercel.com"; team.slug; d.project; String.sub d.id 4 (String.length d.id - 4) ]));
        ]
@@ -112,17 +935,21 @@ let vercel (world : World.Vercel.t) =
   let project_json p =
     let latest = List.filteri (fun i _ -> i < 3) (List.filter (fun d -> d.project = p.name) !deployments) in
     let org, repo = match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo) in
-    `Assoc
-      [
-        ("id", `String p.project_id);
-        ("name", `String p.name);
-        ("accountId", `String team.team_id);
-        ("framework", `String p.framework);
-        ("updatedAt", `Int (epoch p.updated));
-        ("link", `Assoc [ ("type", `String "github"); ("org", `String org); ("repo", `String repo); ("productionBranch", `String "main") ]);
-        ("latestDeployments", `List (List.map summary latest));
-        ("targets", `Assoc (Option.fold ~none:[] ~some:(fun d -> [ ("production", detail d) ]) (current p)));
-      ]
+    (Wire.vercel_project_to_json {
+        id = p.project_id;
+        name = p.name;
+        account_id = team.team_id;
+        framework = p.framework;
+        updated_at = (epoch p.updated);
+        link = {
+          type_ = "github";
+          org = org;
+          repo = repo;
+          production_branch = "main";
+        };
+        latest_deployments = Derived.Foreign.taken (`List (List.map summary latest));
+        targets = Derived.Foreign.taken (`Assoc (Option.fold ~none:[] ~some:(fun d -> [ ("production", detail d) ]) (current p)));
+      } :> Yojson.Safe.t)
   in
   let teamed arguments =
     Option.fold ~none:(Ok team)
@@ -190,7 +1017,11 @@ let vercel (world : World.Vercel.t) =
             ("stdout", "Deployment completed");
           ]
     in
-    List.mapi (fun i (kind, text) -> `Assoc [ ("created", `Int (stamp d + 4000 + (i * 900))); ("type", `String kind); ("text", `String text) ]) (start @ rest)
+    List.mapi (fun i (kind, text) -> (Wire.build_log_to_json {
+        created = (stamp d + 4000 + (i * 900));
+        type_ = kind;
+        text = text;
+      } :> Yojson.Safe.t)) (start @ rest)
   in
   let redeploy source target =
     incr made;
@@ -241,21 +1072,24 @@ let vercel (world : World.Vercel.t) =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ( "teams",
-                   `List
+            (Wire.vercel_teams_to_json {
+                teams = Derived.Foreign.taken (`List
                      [
-                       `Assoc
-                         [
-                           ("id", `String team.team_id);
-                           ("slug", `String team.slug);
-                           ("name", `String team.team_name);
-                           ("membership", `Assoc [ ("role", `String "OWNER") ]);
-                         ];
-                     ] );
-                 ("pagination", `Assoc [ ("count", `Int 1); ("next", `Null); ("prev", `Null) ]);
-               ]));
+                       (Wire.vercel_team_to_json {
+                           id = team.team_id;
+                           slug = team.slug;
+                           name = team.team_name;
+                           membership = {
+                             role = "OWNER";
+                           };
+                         } :> Yojson.Safe.t);
+                     ]);
+                pagination = {
+                  count = 1;
+                  next = ();
+                  prev = ();
+                };
+              } :> Yojson.Safe.t));
     };
     {
       name = "list_projects";
@@ -267,11 +1101,14 @@ let vercel (world : World.Vercel.t) =
           Result.map
             (fun _ ->
               let shown = List.filter (fun p -> Option.fold ~none:true ~some:(fun words -> mentions p.name words) (By_fields.text arguments "search")) world.projects in
-              `Assoc
-                [
-                  ("projects", `List (List.map project_json shown));
-                  ("pagination", `Assoc [ ("count", `Int (List.length shown)); ("next", `Null); ("prev", `Null) ]);
-                ])
+              (Wire.vercel_projects_to_json {
+                  projects = Derived.Foreign.taken (`List (List.map project_json shown));
+                  pagination = {
+                    count = (List.length shown);
+                    next = ();
+                    prev = ();
+                  };
+                } :> Yojson.Safe.t))
             (teamed arguments));
     };
     {
@@ -310,11 +1147,14 @@ let vercel (world : World.Vercel.t) =
                       (fun i _ -> i < By_fields.number arguments "limit" ~default:20)
                       (List.sort (fun a b -> compare (stamp b) (stamp a)) (List.filter keeps !deployments))
                   in
-                  `Assoc
-                    [
-                      ("deployments", `List (List.map summary shown));
-                      ("pagination", `Assoc [ ("count", `Int (List.length shown)); ("next", `Null); ("prev", `Null) ]);
-                    ])
+                  (Wire.vercel_deployments_to_json {
+                      deployments = Derived.Foreign.taken (`List (List.map summary shown));
+                      pagination = {
+                        count = (List.length shown);
+                        next = ();
+                        prev = ();
+                      };
+                    } :> Yojson.Safe.t))
                 (Option.fold ~none:(Ok None) ~some:(fun wanted -> Result.map Option.some (project_named wanted)) (By_fields.text arguments "projectId"))));
     };
     {
@@ -346,12 +1186,11 @@ let vercel (world : World.Vercel.t) =
                       ~unset:(log_lines d)
                   in
                   let limit = By_fields.number arguments "limit" ~default:100 in
-                  `Assoc
-                    [
-                      ("deploymentId", `String d.id);
-                      ("readyState", `String (state_name d));
-                      ("logs", `List (List.filteri (fun i _ -> i >= List.length lines - limit) lines));
-                    ])
+                  (Wire.vercel_logs_to_json {
+                      deployment_id = d.id;
+                      ready_state = (state_name d);
+                      logs = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i >= List.length lines - limit) lines));
+                    } :> Yojson.Safe.t))
                 (deployment arguments "idOrUrl")));
     };
     {
@@ -369,28 +1208,29 @@ let vercel (world : World.Vercel.t) =
                   p.domains
               in
               let created = epoch p.updated - (86_400_000 * 30) in
-              `Assoc
-                [
-                  ( "domains",
-                    `List
+              (Wire.vercel_domains_to_json {
+                  domains = Derived.Foreign.taken (`List
                       (List.map
                          (fun domain ->
                            let apex = match List.rev (String.split_on_char '.' domain.domain) with top :: name :: _ -> name ^ "." ^ top | _ -> domain.domain in
-                           `Assoc
-                             [
-                               ("name", `String domain.domain);
-                               ("apexName", `String apex);
-                               ("projectId", `String p.project_id);
-                               ("redirect", match domain.serves with Redirect target -> `String target | Production_domain | Branch _ -> `Null);
-                               ("redirectStatusCode", match domain.serves with Redirect _ -> `Int 308 | Production_domain | Branch _ -> `Null);
-                               ("gitBranch", match domain.serves with Branch branch -> `String branch | Production_domain | Redirect _ -> `Null);
-                               ("verified", `Bool true);
-                               ("createdAt", `Int created);
-                               ("updatedAt", `Int created);
-                             ])
-                         shown) );
-                  ("pagination", `Assoc [ ("count", `Int (List.length shown)); ("next", `Null); ("prev", `Null) ]);
-                ])
+                           (Wire.vercel_domain_to_json {
+                               name = domain.domain;
+                               apex_name = apex;
+                               project_id = p.project_id;
+                               redirect = Derived.Foreign.taken (match domain.serves with Redirect target -> `String target | Production_domain | Branch _ -> `Null);
+                               redirect_status_code = Derived.Foreign.taken (match domain.serves with Redirect _ -> `Int 308 | Production_domain | Branch _ -> `Null);
+                               git_branch = Derived.Foreign.taken (match domain.serves with Branch branch -> `String branch | Production_domain | Redirect _ -> `Null);
+                               verified = true;
+                               created_at = created;
+                               updated_at = created;
+                             } :> Yojson.Safe.t))
+                         shown));
+                  pagination = {
+                    count = (List.length shown);
+                    next = ();
+                    prev = ();
+                  };
+                } :> Yojson.Safe.t))
             (project arguments "idOrName"));
     };
     {
@@ -401,7 +1241,9 @@ let vercel (world : World.Vercel.t) =
       run =
         (fun arguments ->
           Result.map
-            (fun p -> `Assoc [ ("envs", `List (List.map (env_json p) (Option.value ~default:[] (Hashtbl.find_opt envs p.name)))) ])
+            (fun p -> (Wire.vercel_envs_to_json {
+                envs = Derived.Foreign.taken (`List (List.map (env_json p) (Option.value ~default:[] (Hashtbl.find_opt envs p.name))));
+              } :> Yojson.Safe.t))
             (project arguments "idOrName"));
     };
     {
@@ -441,7 +1283,10 @@ let vercel (world : World.Vercel.t) =
                                 present
                             in
                             Hashtbl.replace envs p.name (kept @ [ created ]);
-                            Ok (`Assoc [ ("created", env_json p created); ("failed", `List []) ])))));
+                            Ok (Wire.environment_created_to_json {
+                                created = Derived.Foreign.taken (env_json p created);
+                                failed = Derived.Foreign.taken (`List []);
+                              } :> Yojson.Safe.t)))));
     };
     {
       name = "create_deployment";
@@ -572,136 +1417,173 @@ let kubernetes (world : World.Kubernetes.t) =
         Option.to_result ~none:(Tool.unknown "deployment" (`String wanted)) (List.find_opt (fun d -> d.name = wanted && in_namespace arguments d) world.deployments))
   in
   let app_row pod =
-    `Assoc
-      [
-        ("Name", `String pod.pod_name);
-        ("Namespace", `String pod.deployment.namespace);
-        ("Status", `String "Running");
-        ("Age", `String pod.pod_age);
-        ("Labels", `String ("app=" ^ pod.deployment.name ^ ",pod-template-hash=" ^ pod.deployment.hash));
-        ("apiVersion", `String "v1");
-        ("kind", `String "Pod");
-      ]
+    (Wire.kube_resource_row_to_json {
+        name = pod.pod_name;
+        namespace = pod.deployment.namespace;
+        status = "Running";
+        age = pod.pod_age;
+        labels = ("app=" ^ pod.deployment.name ^ ",pod-template-hash=" ^ pod.deployment.hash);
+        api_version = "v1";
+        kind = "Pod";
+      } :> Yojson.Safe.t)
   in
   let app_columns = `List (List.map (fun c -> `String c) [ "Name"; "Namespace"; "Status"; "Age"; "Labels"; "apiVersion"; "kind" ]) in
   let pod_row pod =
-    `Assoc
-      [
-        ("Name", `String pod.pod_name);
-        ("Ready", `String (match serving pod with `Up -> "1/1" | `Down -> "0/1"));
-        ("Status", `String (status pod));
-        ("Restarts", `String (if pod.restarts = 0 then "0" else Printf.sprintf "%d (%s ago)" pod.restarts (match serving pod with `Up -> "41m" | `Down -> "2m")));
-        ("Age", `String pod.pod_age);
-        ("IP", `String pod.ip);
-        ("Node", `String pod.node);
-        ("Nominated Node", `String "<none>");
-        ("Readiness Gates", `String "<none>");
-        ("Namespace", `String pod.deployment.namespace);
-      ]
+    (Wire.kube_pod_row_to_json {
+        name = pod.pod_name;
+        ready = (match serving pod with `Up -> "1/1" | `Down -> "0/1");
+        status = (status pod);
+        restarts = (if pod.restarts = 0 then "0" else Printf.sprintf "%d (%s ago)" pod.restarts (match serving pod with `Up -> "41m" | `Down -> "2m"));
+        age = pod.pod_age;
+        ip = pod.ip;
+        node = pod.node;
+        nominated_node = "<none>";
+        readiness_gates = "<none>";
+        namespace = pod.deployment.namespace;
+      } :> Yojson.Safe.t)
   in
   let deployment_ready d = List.length (List.filter_map (fun pod -> match serving pod with `Up -> Some pod | `Down -> None) (pods d)) in
   let deployment_row d =
     let wanted = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
-    `Assoc
-      [
-        ("Name", `String d.name);
-        ("Ready", `String (Printf.sprintf "%d/%d" (deployment_ready d) wanted));
-        ("Up-to-date", `Int wanted);
-        ("Available", `Int (deployment_ready d));
-        ("Age", `String d.age);
-        ("Namespace", `String d.namespace);
-      ]
+    (Wire.kube_deployment_row_to_json {
+        name = d.name;
+        ready = (Printf.sprintf "%d/%d" (deployment_ready d) wanted);
+        up_to_date = wanted;
+        available = (deployment_ready d);
+        age = d.age;
+        namespace = d.namespace;
+      } :> Yojson.Safe.t)
   in
   let deployment_object d =
     let wanted = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
     let available = deployment_ready d in
-    `Assoc
-      [
-        ("apiVersion", `String "apps/v1");
-        ("kind", `String "Deployment");
-        ( "metadata",
-          `Assoc [ ("name", `String d.name); ("namespace", `String d.namespace); ("labels", `Assoc [ ("app", `String d.name) ]); ("creationTimestamp", `String (stamp d.age)); ("generation", `Int 3) ] );
-        ( "spec",
-          `Assoc
-            [
-              ("replicas", `Int wanted);
-              ("selector", `Assoc [ ("matchLabels", `Assoc [ ("app", `String d.name) ]) ]);
-              ("strategy", `Assoc [ ("type", `String "RollingUpdate") ]);
-              ( "template",
-                `Assoc
+    (Wire.kube_deployment_to_json {
+        api_version = "apps/v1";
+        kind = "Deployment";
+        metadata = {
+          name = d.name;
+          namespace = d.namespace;
+          labels = {
+            app = d.name;
+          };
+          creation_timestamp = (stamp d.age);
+          generation = 3;
+        };
+        spec = {
+          replicas = wanted;
+          selector = {
+            match_labels = {
+              app = d.name;
+            };
+          };
+          strategy = {
+            type_ = "RollingUpdate";
+          };
+          template = {
+            metadata = {
+              labels = {
+                app = d.name;
+              };
+            };
+            spec = {
+              containers = Derived.Foreign.taken (`List [ (Wire.container_to_json {
+                        name = d.name;
+                        image = d.image;
+                      } :> Yojson.Safe.t) ]);
+            };
+          };
+        };
+        status = {
+          replicas = wanted;
+          ready_replicas = available;
+          available_replicas = available;
+          updated_replicas = wanted;
+          conditions = Derived.Foreign.taken (`List
                   [
-                    ("metadata", `Assoc [ ("labels", `Assoc [ ("app", `String d.name) ]) ]);
-                    ("spec", `Assoc [ ("containers", `List [ `Assoc [ ("name", `String d.name); ("image", `String d.image) ] ]) ]);
-                  ] );
-            ] );
-        ( "status",
-          `Assoc
-            [
-              ("replicas", `Int wanted);
-              ("readyReplicas", `Int available);
-              ("availableReplicas", `Int available);
-              ("updatedReplicas", `Int wanted);
-              ( "conditions",
-                `List
-                  [
-                    `Assoc
-                      [
-                        ("type", `String "Available");
-                        ("status", `String (if available >= wanted then "True" else "False"));
-                        ("reason", `String (if available >= wanted then "MinimumReplicasAvailable" else "MinimumReplicasUnavailable"));
-                        ("message", `String (if available >= wanted then "Deployment has minimum availability." else "Deployment does not have minimum availability."));
-                      ];
-                  ] );
-            ] );
-      ]
+                    (Wire.condition_to_json {
+                        type_ = "Available";
+                        status = (if available >= wanted then "True" else "False");
+                        reason = (if available >= wanted then "MinimumReplicasAvailable" else "MinimumReplicasUnavailable");
+                        message = (if available >= wanted then "Deployment has minimum availability." else "Deployment does not have minimum availability.");
+                      } :> Yojson.Safe.t);
+                  ]);
+        };
+      } :> Yojson.Safe.t)
   in
   let pod_object ({ deployment = d; pod_name = name; pod_health = health; restarts; pod_age = age; node; ip; _ } as pod) =
     let state =
       match health with
-      | Some (Crashing { reason; _ }) -> `Assoc [ ("waiting", `Assoc [ ("reason", `String reason); ("message", `String ("back-off 5m0s restarting failed container=" ^ d.name ^ " pod=" ^ name)) ]) ]
-      | Some (Restarted _) | None -> `Assoc [ ("running", `Assoc [ ("startedAt", `String (stamp age)) ]) ]
+      | Some (Crashing { reason; _ }) -> (Wire.waiting_state_to_json {
+          waiting = {
+            reason = reason;
+            message = ("back-off 5m0s restarting failed container=" ^ d.name ^ " pod=" ^ name);
+          };
+        } :> Yojson.Safe.t)
+      | Some (Restarted _) | None -> (Wire.running_state_to_json {
+          running = {
+            started_at = (stamp age);
+          };
+        } :> Yojson.Safe.t)
     in
     let last =
       match health with
-      | Some (Crashing { exit_code; _ }) -> `Assoc [ ("terminated", `Assoc [ ("reason", `String "Error"); ("exitCode", `Int exit_code); ("finishedAt", `String clock) ]) ]
-      | Some (Restarted _) -> `Assoc [ ("terminated", `Assoc [ ("reason", `String "OOMKilled"); ("exitCode", `Int 137); ("finishedAt", `String (stamp "41m")) ]) ]
+      | Some (Crashing { exit_code; _ }) -> (Wire.terminated_state_to_json {
+          terminated = {
+            reason = "Error";
+            exit_code = exit_code;
+            finished_at = clock;
+          };
+        } :> Yojson.Safe.t)
+      | Some (Restarted _) -> (Wire.terminated_state_to_json {
+          terminated = {
+            reason = "OOMKilled";
+            exit_code = 137;
+            finished_at = (stamp "41m");
+          };
+        } :> Yojson.Safe.t)
       | None -> `Assoc []
     in
-    `Assoc
-      [
-        ("apiVersion", `String "v1");
-        ("kind", `String "Pod");
-        ( "metadata",
-          `Assoc
-            [
-              ("name", `String name);
-              ("namespace", `String d.namespace);
-              ("labels", `Assoc [ ("app", `String d.name); ("pod-template-hash", `String d.hash) ]);
-              ("creationTimestamp", `String (stamp age));
-              ("ownerReferences", `List [ `Assoc [ ("apiVersion", `String "apps/v1"); ("kind", `String "ReplicaSet"); ("name", `String (d.name ^ "-" ^ d.hash)) ] ]);
-            ] );
-        ("spec", `Assoc [ ("nodeName", `String node); ("containers", `List [ `Assoc [ ("name", `String d.name); ("image", `String d.image) ] ]) ]);
-        ( "status",
-          `Assoc
-            [
-              ("phase", `String "Running");
-              ("podIP", `String ip);
-              ("startTime", `String (stamp age));
-              ( "containerStatuses",
-                `List
+    (Wire.kube_pod_to_json {
+        api_version = "v1";
+        kind = "Pod";
+        metadata = {
+          name = name;
+          namespace = d.namespace;
+          labels = {
+            app = d.name;
+            pod_template_hash = d.hash;
+          };
+          creation_timestamp = (stamp age);
+          owner_references = Derived.Foreign.taken (`List [ (Wire.owner_reference_to_json {
+                  api_version = "apps/v1";
+                  kind = "ReplicaSet";
+                  name = (d.name ^ "-" ^ d.hash);
+                } :> Yojson.Safe.t) ]);
+        };
+        spec = {
+          node_name = node;
+          containers = Derived.Foreign.taken (`List [ (Wire.container_to_json {
+            name = d.name;
+            image = d.image;
+          } :> Yojson.Safe.t) ]);
+        };
+        status = {
+          phase = "Running";
+          pod_ip = ip;
+          start_time = (stamp age);
+          container_statuses = Derived.Foreign.taken (`List
                   [
-                    `Assoc
-                      [
-                        ("name", `String d.name);
-                        ("image", `String d.image);
-                        ("ready", `Bool (serving pod = `Up));
-                        ("restartCount", `Int restarts);
-                        ("state", state);
-                        ("lastState", last);
-                      ];
-                  ] );
-            ] );
-      ]
+                    (Wire.container_status_to_json {
+                        name = d.name;
+                        image = d.image;
+                        ready = (serving pod = `Up);
+                        restart_count = restarts;
+                        state = Derived.Foreign.taken (state);
+                        last_state = Derived.Foreign.taken (last);
+                      } :> Yojson.Safe.t);
+                  ]);
+        };
+      } :> Yojson.Safe.t)
   in
   let resource arguments =
     Result.bind (By_fields.given arguments "apiVersion") (fun api ->
@@ -724,24 +1606,21 @@ let kubernetes (world : World.Kubernetes.t) =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ("columns", app_columns);
-                 ( "items",
-                   `List
+            (Wire.kube_table_to_json {
+                columns = Derived.Foreign.taken (app_columns);
+                items = Derived.Foreign.taken (`List
                      (List.map
                         (fun (name, age) ->
-                          `Assoc
-                            [
-                              ("Name", `String name);
-                              ("Status", `String "Active");
-                              ("Age", `String age);
-                              ("Labels", `String ("kubernetes.io/metadata.name=" ^ name));
-                              ("apiVersion", `String "v1");
-                              ("kind", `String "Namespace");
-                            ])
-                        world.namespaces) );
-               ]));
+                          (Wire.kube_namespaced_row_to_json {
+                              name = name;
+                              status = "Active";
+                              age = age;
+                              labels = ("kubernetes.io/metadata.name=" ^ name);
+                              api_version = "v1";
+                              kind = "Namespace";
+                            } :> Yojson.Safe.t))
+                        world.namespaces));
+              } :> Yojson.Safe.t));
     };
     {
       name = "pods_list";
@@ -751,8 +1630,10 @@ let kubernetes (world : World.Kubernetes.t) =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [ ("columns", app_columns); ("items", `List (List.map app_row (List.filter (fun pod -> labelled arguments pod.deployment) (all ())))) ]));
+            (Wire.kube_table_to_json {
+                columns = Derived.Foreign.taken (app_columns);
+                items = Derived.Foreign.taken (`List (List.map app_row (List.filter (fun pod -> labelled arguments pod.deployment) (all ()))));
+              } :> Yojson.Safe.t));
     };
     {
       name = "pods_list_in_namespace";
@@ -763,11 +1644,10 @@ let kubernetes (world : World.Kubernetes.t) =
         (fun arguments ->
           Result.map
             (fun _ ->
-              `Assoc
-                [
-                  ("columns", app_columns);
-                  ("items", `List (List.map app_row (List.filter (fun pod -> in_namespace arguments pod.deployment && labelled arguments pod.deployment) (all ()))));
-                ])
+              (Wire.kube_table_to_json {
+                  columns = Derived.Foreign.taken (app_columns);
+                  items = Derived.Foreign.taken (`List (List.map app_row (List.filter (fun pod -> in_namespace arguments pod.deployment && labelled arguments pod.deployment) (all ()))));
+                } :> Yojson.Safe.t))
             (By_fields.given arguments "namespace"));
     };
     {
@@ -813,27 +1693,24 @@ let kubernetes (world : World.Kubernetes.t) =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ("columns", `List (List.map (fun c -> `String c) [ "Namespace"; "Name"; "CPU"; "Memory" ]));
-                 ( "items",
-                   `List
+            (Wire.kube_table_to_json {
+                columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) [ "Namespace"; "Name"; "CPU"; "Memory" ]));
+                items = Derived.Foreign.taken (`List
                      (List.map
                         (fun ({ deployment = d; slot = i; pod_name = name; _ } as pod) ->
                           let weight = String.length d.name + (i * 3) in
-                          `Assoc
-                            [
-                              ("Namespace", `String d.namespace);
-                              ("Name", `String name);
-                              ("CPU", `String (match serving pod with `Up -> Printf.sprintf "%dm" (weight * 7) | `Down -> "1m"));
-                              ("Memory", `String (match serving pod with `Up -> Printf.sprintf "%dMi" (weight * 19) | `Down -> "12Mi"));
-                            ])
+                          (Wire.resource_usage_to_json {
+                              namespace = d.namespace;
+                              name = name;
+                              cpu = (match serving pod with `Up -> Printf.sprintf "%dm" (weight * 7) | `Down -> "1m");
+                              memory = (match serving pod with `Up -> Printf.sprintf "%dMi" (weight * 19) | `Down -> "12Mi");
+                            } :> Yojson.Safe.t))
                         (List.filter
                            (fun { deployment = d; pod_name = name; _ } ->
                              (By_fields.flag arguments "all_namespaces" ~set:true ~unset:(in_namespace arguments d))
                              && Option.fold ~none:true ~some:(fun wanted -> wanted = name) (By_fields.text arguments "name"))
-                           (all ()))) );
-               ]));
+                           (all ()))));
+              } :> Yojson.Safe.t));
     };
     {
       name = "events_list";
@@ -864,19 +1741,21 @@ let kubernetes (world : World.Kubernetes.t) =
                             event.message
                             [ ("pod", name); ("node", node) ]
                         in
-                        `Assoc
-                          [
-                            ("Namespace", `String d.namespace);
-                            ("Timestamp", `String (stamp event.age));
-                            ("Type", `String (match event.severity with Normal -> "Normal" | Warning -> "Warning"));
-                            ("Reason", `String event.reason);
-                            ("InvolvedObject", `String ("Pod/" ^ name));
-                            ("Message", `String (if event.count > 1 then Printf.sprintf "%s (x%d over %s)" filled event.count event.age else filled));
-                          ])
+                        (Wire.kube_event_to_json {
+                            namespace = d.namespace;
+                            timestamp = (stamp event.age);
+                            type_ = (match event.severity with Normal -> "Normal" | Warning -> "Warning");
+                            reason = event.reason;
+                            involved_object = ("Pod/" ^ name);
+                            message = (if event.count > 1 then Printf.sprintf "%s (x%d over %s)" filled event.count event.age else filled);
+                          } :> Yojson.Safe.t))
                       (List.nth_opt (pods d) event.pod)))
               world.events
           in
-          Ok (`Assoc [ ("columns", `List (List.map (fun c -> `String c) [ "Namespace"; "Timestamp"; "Type"; "Reason"; "InvolvedObject"; "Message" ])); ("items", `List rows) ]));
+          Ok (Wire.kube_table_to_json {
+              columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) [ "Namespace"; "Timestamp"; "Type"; "Reason"; "InvolvedObject"; "Message" ]));
+              items = Derived.Foreign.taken (`List rows);
+            } :> Yojson.Safe.t));
     };
     {
       name = "resources_list";
@@ -895,7 +1774,11 @@ let kubernetes (world : World.Kubernetes.t) =
               match (api, kind) with
               | "v1", "Pod" -> Ok (`List (List.map pod_row (List.filter (fun pod -> in_namespace arguments pod.deployment && labelled arguments pod.deployment) (all ()))))
               | "apps/v1", "Deployment" -> Ok (`List (List.map deployment_row (List.filter (fun d -> in_namespace arguments d && labelled arguments d) world.deployments)))
-              | "v1", "Namespace" -> Ok (`List (List.map (fun (name, age) -> `Assoc [ ("Name", `String name); ("Status", `String "Active"); ("Age", `String age) ]) world.namespaces))
+              | "v1", "Namespace" -> Ok (`List (List.map (fun (name, age) -> (Wire.kube_namespace_to_json {
+                  name = name;
+                  status = "Active";
+                  age = age;
+                } :> Yojson.Safe.t)) world.namespaces))
               | _ -> Error (unsupported api kind)));
     };
     {
@@ -940,14 +1823,21 @@ let kubernetes (world : World.Kubernetes.t) =
                       Result.map
                         (fun () ->
                           let count = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
-                          `Assoc
-                            [
-                              ("apiVersion", `String "autoscaling/v1");
-                              ("kind", `String "Scale");
-                              ("metadata", `Assoc [ ("name", `String d.name); ("namespace", `String d.namespace) ]);
-                              ("spec", `Assoc [ ("replicas", `Int count) ]);
-                              ("status", `Assoc [ ("replicas", `Int count); ("selector", `String ("app=" ^ d.name)) ]);
-                            ])
+                          (Wire.kube_scaled_deployment_to_json {
+                              api_version = "autoscaling/v1";
+                              kind = "Scale";
+                              metadata = {
+                                name = d.name;
+                                namespace = d.namespace;
+                              };
+                              spec = {
+                                replicas = count;
+                              };
+                              status = {
+                                replicas = count;
+                                selector = ("app=" ^ d.name);
+                              };
+                            } :> Yojson.Safe.t))
                         set)
               | _ -> Error (unsupported api kind)));
     };
@@ -1095,7 +1985,9 @@ let postgres (world : World.Postgres.t) =
                                         (fun value -> `Assoc [ (column, value); ("count", `Int (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
                                         values)))
                               (column_of table column)
-                        | None, [ `Count ] -> Ok (`List [ `Assoc [ ("count", `Int (List.length rows)) ] ])
+                        | None, [ `Count ] -> Ok (`List [ (Wire.postgres_count_to_json {
+                            count = (List.length rows);
+                          } :> Yojson.Safe.t) ])
                         | None, picked ->
                             Result.map
                               (fun columns -> `List (List.map (fun row -> `Assoc (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows)))
@@ -1173,78 +2065,75 @@ let postgres (world : World.Postgres.t) =
                    (List.map
                       (fun table ->
                         let details =
-                          if By_fields.text arguments "output_format" = Some "simple" then `Assoc [ ("name", `String table.table) ]
+                          if By_fields.text arguments "output_format" = Some "simple" then (Wire.postgres_object_name_to_json {
+                              name = table.table;
+                            } :> Yojson.Safe.t)
                           else
-                            `Assoc
-                              [
-                                ("schema_name", schema);
-                                ("object_name", `String table.table);
-                                ("object_type", `String "TABLE");
-                                ("owner", `String world.database);
-                                ("comment", `Null);
-                                ( "columns",
-                                  `List
+                            (Wire.postgres_description_to_json {
+                                schema_name = Derived.Foreign.taken (schema);
+                                object_name = table.table;
+                                object_type = "TABLE";
+                                owner = world.database;
+                                comment = ();
+                                columns = Derived.Foreign.taken (`List
                                     (List.mapi
                                        (fun i c ->
-                                         `Assoc
-                                           [
-                                             ("column_name", `String c.column);
-                                             ("data_type", `String c.kind);
-                                             ("ordinal_position", `Int (i + 1));
-                                             ("is_not_nullable", `Bool (c.nullability = Not_null));
-                                             ("column_default", Option.fold ~none:`Null ~some:(fun d -> `String d) c.default);
-                                             ("column_comment", `Null);
-                                           ])
-                                       table.columns) );
-                                ( "constraints",
-                                  `List
+                                         (Wire.postgres_column_to_json {
+                                             column_name = c.column;
+                                             data_type = c.kind;
+                                             ordinal_position = (i + 1);
+                                             is_not_nullable = (c.nullability = Not_null);
+                                             column_default = Derived.Foreign.taken (Option.fold ~none:`Null ~some:(fun d -> `String d) c.default);
+                                             column_comment = ();
+                                           } :> Yojson.Safe.t))
+                                       table.columns));
+                                constraints = Derived.Foreign.taken (`List
                                     (List.filter_map
                                        (fun index ->
                                          match index.uniqueness with
                                          | Lookup -> None
                                          | Primary | Unique ->
                                              Some
-                                               (`Assoc
-                                                  [
-                                                    ("constraint_name", `String index.index);
-                                                    ("constraint_type", `String (constraint_kind index));
-                                                    ("constraint_definition", `String (constraint_kind index ^ " (" ^ String.concat ", " index.on ^ ")"));
-                                                    ("constraint_columns", `List (List.map (fun c -> `String c) index.on));
-                                                    ("foreign_key_referenced_table", `Null);
-                                                    ("foreign_key_referenced_columns", `Null);
-                                                  ]))
+                                               (Wire.postgres_constraint_to_json {
+                                                   constraint_name = index.index;
+                                                   constraint_type = (constraint_kind index);
+                                                   constraint_definition = (constraint_kind index ^ " (" ^ String.concat ", " index.on ^ ")");
+                                                   constraint_columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) index.on));
+                                                   foreign_key_referenced_table = ();
+                                                   foreign_key_referenced_columns = ();
+                                                 } :> Yojson.Safe.t))
                                        table.indexes
                                     @ List.map
                                         (fun r ->
-                                          `Assoc
-                                            [
-                                              ("constraint_name", `String r.constraint_name);
-                                              ("constraint_type", `String "FOREIGN KEY");
-                                              ( "constraint_definition",
-                                                `String (Printf.sprintf "FOREIGN KEY (%s) REFERENCES %s(%s) ON UPDATE CASCADE ON DELETE CASCADE" r.from r.target r.target_column) );
-                                              ("constraint_columns", `List [ `String r.from ]);
-                                              ("foreign_key_referenced_table", `String r.target);
-                                              ("foreign_key_referenced_columns", `List [ `String r.target_column ]);
-                                            ])
-                                        table.references) );
-                                ( "indexes",
-                                  `List
+                                          (Wire.postgres_foreign_key_to_json {
+                                              constraint_name = r.constraint_name;
+                                              constraint_type = "FOREIGN KEY";
+                                              constraint_definition = (Printf.sprintf "FOREIGN KEY (%s) REFERENCES %s(%s) ON UPDATE CASCADE ON DELETE CASCADE" r.from r.target r.target_column);
+                                              constraint_columns = Derived.Foreign.taken (`List [ `String r.from ]);
+                                              foreign_key_referenced_table = r.target;
+                                              foreign_key_referenced_columns = Derived.Foreign.taken (`List [ `String r.target_column ]);
+                                            } :> Yojson.Safe.t))
+                                        table.references));
+                                indexes = Derived.Foreign.taken (`List
                                     (List.map
                                        (fun index ->
-                                         `Assoc
-                                           [
-                                             ("index_name", `String index.index);
-                                             ("index_definition", `String (definition table index));
-                                             ("is_unique", `Bool (index.uniqueness <> Lookup));
-                                             ("is_primary", `Bool (index.uniqueness = Primary));
-                                             ("index_method", `String "btree");
-                                             ("index_columns", `List (List.map (fun c -> `String c) index.on));
-                                           ])
-                                       table.indexes) );
-                                ("triggers", `List []);
-                              ]
+                                         (Wire.postgres_index_to_json {
+                                             index_name = index.index;
+                                             index_definition = (definition table index);
+                                             is_unique = (index.uniqueness <> Lookup);
+                                             is_primary = (index.uniqueness = Primary);
+                                             index_method = "btree";
+                                             index_columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) index.on));
+                                           } :> Yojson.Safe.t))
+                                       table.indexes));
+                                triggers = Derived.Foreign.taken (`List []);
+                              } :> Yojson.Safe.t)
                         in
-                        `Assoc [ ("schema_name", schema); ("object_name", `String table.table); ("object_details", details) ])
+                        (Wire.postgres_object_to_json {
+                            schema_name = Derived.Foreign.taken (schema);
+                            object_name = table.table;
+                            object_details = Derived.Foreign.taken (details);
+                          } :> Yojson.Safe.t))
                       shown))
           | Some other -> Error (failure "invalid_output_format" other "output_format must be 'simple' or 'detailed'"));
     };
@@ -1281,21 +2170,20 @@ let postgres (world : World.Postgres.t) =
             (`List
                (List.map
                   (fun (table, index, used) ->
-                    `Assoc
-                      [
-                        ("schema_name", schema);
-                        ("table_name", `String table.table);
-                        ("index_name", `String index.index);
-                        ("index_type", `String "btree");
-                        ("is_unique", `Bool (index.uniqueness <> Lookup));
-                        ("is_primary", `Bool (index.uniqueness = Primary));
-                        ("index_definition", `String (definition table index));
-                        ("index_size_bytes", `Int (16384 + (List.length table.rows * 8192)));
-                        ("index_scans", `Int used);
-                        ("tuples_read", `Int (used * 3));
-                        ("tuples_fetched", `Int (used * 2));
-                        ("is_used", `Bool (used > 0));
-                      ])
+                    (Wire.postgres_index_stats_to_json {
+                        schema_name = Derived.Foreign.taken (schema);
+                        table_name = table.table;
+                        index_name = index.index;
+                        index_type = "btree";
+                        is_unique = (index.uniqueness <> Lookup);
+                        is_primary = (index.uniqueness = Primary);
+                        index_definition = (definition table index);
+                        index_size_bytes = (16384 + (List.length table.rows * 8192));
+                        index_scans = used;
+                        tuples_read = (used * 3);
+                        tuples_fetched = (used * 2);
+                        is_used = (used > 0);
+                      } :> Yojson.Safe.t))
                   rows)));
     };
     {
@@ -1321,25 +2209,24 @@ let postgres (world : World.Postgres.t) =
                       let live = List.length table.rows in
                       let seq = 40 + (live * 13) and idx = List.fold_left (fun sum index -> sum + scans table index) 0 table.indexes in
                       Some
-                        (`Assoc
-                           [
-                             ("schema_name", schema);
-                             ("table_name", `String table.table);
-                             ("owner", `String world.database);
-                             ("total_size_bytes", `Int (24576 + (live * 8192)));
-                             ("seq_scan", `Int seq);
-                             ("idx_scan", `Int idx);
-                             ("idx_scan_ratio_percent", `Float (if seq + idx = 0 then 0. else Float.round (float_of_int idx *. 10000. /. float_of_int (seq + idx)) /. 100.));
-                             ("live_rows", `Int live);
-                             ("dead_rows", `Int (live / 3));
-                             ("dead_row_ratio_percent", `Float (if live = 0 then 0. else Float.round (float_of_int (live / 3) *. 10000. /. float_of_int live) /. 100.));
-                             ("n_tup_ins", `Int live);
-                             ("n_tup_upd", `Int (live * 2));
-                             ("n_tup_del", `Int 0);
-                             ("last_vacuum", `Null);
-                             ("last_autovacuum", `String "2026-11-18 06:12:40+00");
-                             ("last_autoanalyze", `String "2026-11-18 08:41:02+00");
-                           ]))
+                        (Wire.postgres_table_stats_to_json {
+                            schema_name = Derived.Foreign.taken (schema);
+                            table_name = table.table;
+                            owner = world.database;
+                            total_size_bytes = (24576 + (live * 8192));
+                            seq_scan = seq;
+                            idx_scan = idx;
+                            idx_scan_ratio_percent = (if seq + idx = 0 then 0. else Float.round (float_of_int idx *. 10000. /. float_of_int (seq + idx)) /. 100.);
+                            live_rows = live;
+                            dead_rows = (live / 3);
+                            dead_row_ratio_percent = (if live = 0 then 0. else Float.round (float_of_int (live / 3) *. 10000. /. float_of_int live) /. 100.);
+                            n_tup_ins = live;
+                            n_tup_upd = (live * 2);
+                            n_tup_del = 0;
+                            last_vacuum = ();
+                            last_autovacuum = "2026-11-18 06:12:40+00";
+                            last_autoanalyze = "2026-11-18 08:41:02+00";
+                          } :> Yojson.Safe.t))
                   !tables)));
     };
     {
@@ -1352,16 +2239,15 @@ let postgres (world : World.Postgres.t) =
           Ok
             (`List
                [
-                 `Assoc
-                   [
-                     ("pg_version", `String world.version);
-                     ("is_replica", `Bool false);
-                     ("uptime", `String "12 days 03:14:09.52");
-                     ("max_connections", `Int 100);
-                     ("current_connections", `Int 92);
-                     ("active_connections", `Int 37);
-                     ("pct_connections_used", `Float 92.0);
-                   ];
+                 (Wire.postgres_connection_stats_to_json {
+                     pg_version = world.version;
+                     is_replica = false;
+                     uptime = "12 days 03:14:09.52";
+                     max_connections = 100;
+                     current_connections = 92;
+                     active_connections = 37;
+                     pct_connections_used = 92.0;
+                   } :> Yojson.Safe.t);
                ]));
     };
     {
@@ -1406,7 +2292,11 @@ let postgres (world : World.Postgres.t) =
                             | _ ->
                                 [ ("Node Type", `String "Seq Scan"); ("Relation Name", `String table.table); ("Startup Cost", `Float 0.); ("Total Cost", `Float (float_of_int rows +. 1.)); ("Plan Rows", `Int rows) ]
                           in
-                          `List [ `Assoc [ ("QUERY PLAN", `List [ `Assoc [ ("Plan", `Assoc node) ] ]) ] ])
+                          `List [ (Wire.postgres_query_plan_to_json {
+                              query_plan = Derived.Foreign.taken (`List [ (Wire.postgres_plan_to_json {
+                              plan = Derived.Foreign.taken (`Assoc node);
+                            } :> Yojson.Safe.t) ]);
+                            } :> Yojson.Safe.t) ])
                         (named name))));
     };
     {
@@ -1423,16 +2313,23 @@ let aws (world : World.Aws.t) =
   let state id = Option.value ~default:"running" (Hashtbl.find_opt states id) in
   let failure code id text = { Tool.code; id = `String id; text } in
   let instance (id, name, kind, zone, _) =
-    `Assoc
-      [
-        ("InstanceId", `String id);
-        ("InstanceType", `String kind);
-        ("State", `Assoc [ ("Code", `Int (match state id with "running" -> 16 | "pending" -> 0 | "stopping" -> 64 | _ -> 80)); ("Name", `String (state id)) ]);
-        ("Placement", `Assoc [ ("AvailabilityZone", `String zone) ]);
-        ("PrivateIpAddress", `String (Printf.sprintf "10.0.%d.%d" (Char.code zone.[String.length zone - 1] - 96) (10 + (Hashtbl.hash id mod 200))));
-        ("LaunchTime", `String "2026-11-06T07:12:00Z");
-        ("Tags", `List [ `Assoc [ ("Key", `String "Name"); ("Value", `String name) ] ]);
-      ]
+    (Wire.ec2_instance_to_json {
+        instance_id = id;
+        instance_type = kind;
+        state = {
+          code = (match state id with "running" -> 16 | "pending" -> 0 | "stopping" -> 64 | _ -> 80);
+          name = (state id);
+        };
+        placement = {
+          availability_zone = zone;
+        };
+        private_ip_address = (Printf.sprintf "10.0.%d.%d" (Char.code zone.[String.length zone - 1] - 96) (10 + (Hashtbl.hash id mod 200)));
+        launch_time = "2026-11-06T07:12:00Z";
+        tags = Derived.Foreign.taken (`List [ (Wire.aws_tag_to_json {
+            key = "Name";
+            value = name;
+          } :> Yojson.Safe.t) ]);
+      } :> Yojson.Safe.t)
   in
   let ids params =
     match Yojson.Safe.Util.member "InstanceIds" params with
@@ -1454,12 +2351,15 @@ let aws (world : World.Aws.t) =
             (fun id ->
               let before = state id in
               if List.mem before from then Hashtbl.replace states id into;
-              `Assoc
-                [
-                  ("InstanceId", `String id);
-                  ("PreviousState", `Assoc [ ("Name", `String before) ]);
-                  ("CurrentState", `Assoc [ ("Name", `String (state id)) ]);
-                ])
+              (Wire.instance_state_change_to_json {
+                  instance_id = id;
+                  previous_state = {
+                    name = before;
+                  };
+                  current_state = {
+                    name = (state id);
+                  };
+                } :> Yojson.Safe.t))
             found
         in
         `Assoc [ (key, `List changes) ])
@@ -1473,32 +2373,42 @@ let aws (world : World.Aws.t) =
             Scanf.sscanf_opt number "%f" Fun.id |> Option.value ~default:0. )
       | _ -> ("GreaterThanThreshold", 0.)
     in
-    `Assoc
-      [
-        ("AlarmName", `String name);
-        ("AlarmDescription", `String (metric ^ " " ^ threshold));
-        ("StateValue", `String alarm_state);
-        ("StateUpdatedTimestamp", `String ("2026-11-18T" ^ since ^ ":00Z"));
-        ("StateReason", `String (if alarm_state = "ALARM" then "Threshold Crossed: 1 datapoint was " ^ threshold else "Insufficient Data: 1 datapoint was unknown"));
-        ("Namespace", `String namespace);
-        ("MetricName", `String metric);
-        ("ComparisonOperator", `String comparison);
-        ("Threshold", `Float limit);
-        ("Period", `Int 300);
-        ("EvaluationPeriods", `Int 1);
-      ]
+    (Wire.cloudwatch_alarm_to_json {
+        alarm_name = name;
+        alarm_description = (metric ^ " " ^ threshold);
+        state_value = alarm_state;
+        state_updated_timestamp = ("2026-11-18T" ^ since ^ ":00Z");
+        state_reason = (if alarm_state = "ALARM" then "Threshold Crossed: 1 datapoint was " ^ threshold else "Insufficient Data: 1 datapoint was unknown");
+        namespace = namespace;
+        metric_name = metric;
+        comparison_operator = comparison;
+        threshold = limit;
+        period = 300;
+        evaluation_periods = 1;
+      } :> Yojson.Safe.t)
   in
   let operation service name params =
     match (String.lowercase_ascii service, name) with
     | "sts", "GetCallerIdentity" ->
-        Ok (`Assoc [ ("Account", `String world.account_id); ("Arn", `String ("arn:aws:iam::" ^ world.account_id ^ ":user/" ^ world.account)); ("UserId", `String "AIDAEXAMPLETEAIDE") ])
-    | "ec2", "DescribeInstances" -> Ok (`Assoc [ ("Reservations", `List [ `Assoc [ ("ReservationId", `String "r-0demo"); ("Instances", `List (List.map instance world.instances)) ] ]) ])
+        Ok (Wire.aws_identity_to_json {
+            account = world.account_id;
+            arn = ("arn:aws:iam::" ^ world.account_id ^ ":user/" ^ world.account);
+            user_id = "AIDAEXAMPLETEAIDE";
+          } :> Yojson.Safe.t)
+    | "ec2", "DescribeInstances" -> Ok (Wire.ec2_reservations_to_json {
+        reservations = Derived.Foreign.taken (`List [ (Wire.ec2_reservation_to_json {
+        reservation_id = "r-0demo";
+        instances = Derived.Foreign.taken (`List (List.map instance world.instances));
+      } :> Yojson.Safe.t) ]);
+      } :> Yojson.Safe.t)
     | "ec2", "StartInstances" -> moved params "StartingInstances" ~from:[ "stopped" ] ~into:"running"
     | "ec2", "StopInstances" -> moved params "StoppingInstances" ~from:[ "running" ] ~into:"stopped"
     | "ec2", "RebootInstances" -> Result.map (fun _ -> `Assoc []) (ids params)
     | "cloudwatch", "DescribeAlarms" ->
         let wanted = Yojson.Safe.Util.(to_string_option (member "StateValue" params)) in
-        Ok (`Assoc [ ("MetricAlarms", `List (List.map alarm (List.filter (fun (_, s, _, _, _, _) -> Option.fold ~none:true ~some:(fun w -> w = s) wanted) world.alarms))) ])
+        Ok (Wire.cloudwatch_alarms_to_json {
+            metric_alarms = Derived.Foreign.taken (`List (List.map alarm (List.filter (fun (_, s, _, _, _, _) -> Option.fold ~none:true ~some:(fun w -> w = s) wanted) world.alarms)));
+          } :> Yojson.Safe.t)
     | "cloudwatch", "GetMetricStatistics" ->
         let fallback, others = world.metrics in
         let asked = Yojson.Safe.Util.(to_string_option (member "MetricName" params)) in
@@ -1506,43 +2416,51 @@ let aws (world : World.Aws.t) =
           Option.value ~default:fallback (Option.bind asked (fun asked -> List.find_opt (fun (_, _, metric, _, _) -> metric = asked) (fallback :: others)))
         in
         Ok
-          (`Assoc
-             [
-               ("Label", `String metric);
-               ( "Datapoints",
-                 `List
+          (Wire.cloudwatch_series_to_json {
+              label = metric;
+              datapoints = Derived.Foreign.taken (`List
                    (List.mapi
                       (fun i value ->
-                        `Assoc
-                          [ ("Timestamp", `String (Printf.sprintf "2026-11-18T%02d:%02d:00Z" (8 + (i / 6)) (i mod 6 * 10))); ("Average", `Float value); ("Unit", `String unit) ])
-                      values) );
-             ])
+                        (Wire.cloudwatch_point_to_json {
+                            timestamp = (Printf.sprintf "2026-11-18T%02d:%02d:00Z" (8 + (i / 6)) (i mod 6 * 10));
+                            average = value;
+                            unit = unit;
+                          } :> Yojson.Safe.t))
+                      values));
+            } :> Yojson.Safe.t)
     | "cloudwatch", "ListMetrics" ->
         let fallback, others = world.metrics in
         Ok
-          (`Assoc
-             [ ("Metrics", `List (List.map (fun (_, namespace, metric, _, _) -> `Assoc [ ("Namespace", `String namespace); ("MetricName", `String metric); ("Dimensions", `List []) ]) (fallback :: others))) ])
+          (Wire.cloudwatch_metrics_to_json {
+              metrics = Derived.Foreign.taken (`List (List.map (fun (_, namespace, metric, _, _) -> (Wire.cloudwatch_metric_to_json {
+                 namespace = namespace;
+                 metric_name = metric;
+                 dimensions = Derived.Foreign.taken (`List []);
+               } :> Yojson.Safe.t)) (fallback :: others)));
+            } :> Yojson.Safe.t)
     | "lambda", "ListFunctions" ->
         Ok
-          (`Assoc
-             [
-               ( "Functions",
-                 `List
+          (Wire.aws_functions_to_json {
+              functions = Derived.Foreign.taken (`List
                    (List.map
                       (fun (f : World.Aws.lambda) ->
-                        `Assoc
-                          [
-                            ("FunctionName", `String f.function_name);
-                            ("FunctionArn", `String (String.concat ":" [ "arn:aws:lambda"; world.region; world.account_id; "function"; f.function_name ]));
-                            ("Runtime", `String f.runtime);
-                            ("MemorySize", `Int f.memory);
-                            ("Timeout", `Int f.timeout);
-                            ("LastModified", `String f.modified);
-                          ])
-                      world.functions) );
-             ])
+                        (Wire.aws_function_to_json {
+                            function_name = f.function_name;
+                            function_arn = (String.concat ":" [ "arn:aws:lambda"; world.region; world.account_id; "function"; f.function_name ]);
+                            runtime = f.runtime;
+                            memory_size = f.memory;
+                            timeout = f.timeout;
+                            last_modified = f.modified;
+                          } :> Yojson.Safe.t))
+                      world.functions));
+            } :> Yojson.Safe.t)
     | "s3", "ListBuckets" ->
-        Ok (`Assoc [ ("Buckets", `List (List.map (fun (b : World.Aws.bucket) -> `Assoc [ ("Name", `String b.bucket); ("CreationDate", `String b.created) ]) world.buckets)) ])
+        Ok (Wire.s3_buckets_to_json {
+            buckets = Derived.Foreign.taken (`List (List.map (fun (b : World.Aws.bucket) -> (Wire.s3_bucket_to_json {
+            name = b.bucket;
+            creation_date = b.created;
+          } :> Yojson.Safe.t)) world.buckets));
+          } :> Yojson.Safe.t)
     | _ -> Error (failure "unsupported_operation" (service ^ ":" ^ name) "The demo account answers a few EC2, CloudWatch, Lambda, S3 and STS operations")
   in
   let calls code =
@@ -1607,14 +2525,15 @@ let aws (world : World.Aws.t) =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ( "regions",
-                   `List
+            (Wire.aws_regions_to_json {
+                regions = Derived.Foreign.taken (`List
                      (List.map
-                        (fun (id, name) -> `Assoc [ ("region_id", `String id); ("region_long_name", `String name) ])
-                        [ ("us-east-1", "US East (N. Virginia)"); ("us-west-2", "US West (Oregon)"); ("eu-central-1", "Europe (Frankfurt)"); ("eu-west-1", "Europe (Ireland)"); ("ap-northeast-1", "Asia Pacific (Tokyo)") ]) );
-               ]));
+                        (fun (id, name) -> (Wire.aws_region_to_json {
+                            region_id = id;
+                            region_long_name = name;
+                          } :> Yojson.Safe.t))
+                        [ ("us-east-1", "US East (N. Virginia)"); ("us-west-2", "US West (Oregon)"); ("eu-central-1", "Europe (Frankfurt)"); ("eu-west-1", "Europe (Ireland)"); ("ap-northeast-1", "Asia Pacific (Tokyo)") ]));
+              } :> Yojson.Safe.t));
     };
     {
       name = "aws___run_script";
@@ -1633,18 +2552,25 @@ let aws (world : World.Aws.t) =
                   in
                   Result.bind answers (fun answers ->
                       let api_calls =
-                        `List (List.map (fun (_, service, name, _) -> `Assoc [ ("service_name", `String service); ("operation_name", `String name); ("region_name", `String world.region); ("status", `String "success") ]) answers)
+                        `List (List.map (fun (_, service, name, _) -> (Wire.aws_call_to_json {
+                            service_name = service;
+                            operation_name = name;
+                            region_name = world.region;
+                            status = "success";
+                          } :> Yojson.Safe.t)) answers)
                       in
                       match answers with
                       | [] -> Error (failure "no_api_calls" "call_boto3" "The script calls no AWS API")
-                      | [ (None, _, _, answer) ] -> Ok (`Assoc [ ("return_value", answer); ("api_calls", api_calls) ])
+                      | [ (None, _, _, answer) ] -> Ok (Wire.aws_result_to_json {
+                          return_value = Derived.Foreign.taken (answer);
+                          api_calls = Derived.Foreign.taken (api_calls);
+                        } :> Yojson.Safe.t)
                       | several ->
                           Ok
-                            (`Assoc
-                               [
-                                 ("return_value", `Assoc (List.mapi (fun i (key, _, _, answer) -> (Option.value ~default:(string_of_int i) key, answer)) several));
-                                 ("api_calls", api_calls);
-                               ])))));
+                            (Wire.aws_results_to_json {
+                                return_value = Derived.Foreign.taken (`Assoc (List.mapi (fun i (key, _, _, answer) -> (Option.value ~default:(string_of_int i) key, answer)) several));
+                                api_calls = Derived.Foreign.taken (api_calls);
+                              } :> Yojson.Safe.t)))));
     };
   ]
 
@@ -1652,16 +2578,15 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
   let ((_, main, _, traffic, _) as first), others = zones in
   let purged = Hashtbl.create 5 in
   let zone (id, name, plan, requests, threats) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("name", `String name);
-        ("status", `String "active");
-        ("plan", `String plan);
-        ("requests", `Int requests);
-        ("threats", `Int threats);
-        ("last_purge", `String (Option.value ~default:"yesterday 18:12" (Hashtbl.find_opt purged name)));
-      ]
+    (Wire.cloudflare_zone_to_json {
+        id = id;
+        name = name;
+        status = "active";
+        plan = plan;
+        requests = requests;
+        threats = threats;
+        last_purge = (Option.value ~default:"yesterday 18:12" (Hashtbl.find_opt purged name));
+      } :> Yojson.Safe.t)
   in
   let found name = Option.to_result ~none:(Tool.unknown "zone" (`String name)) (List.find_opt (fun (_, n, _, _, _) -> n = name) (first :: others)) in
   [
@@ -1670,7 +2595,9 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
       about = "Zones of the account with traffic for the last day.";
       access = Tool.Reads;
       fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("zones", `List (List.map zone (first :: others))) ]));
+      run = (fun _ -> Ok (Wire.cloudflare_zones_to_json {
+          zones = Derived.Foreign.taken (`List (List.map zone (first :: others)));
+        } :> Yojson.Safe.t));
     };
     {
       name = "get_zone_analytics";
@@ -1683,12 +2610,11 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
           Result.map
             (fun (_, _, _, daily, _) ->
               let scaled values = List.map (fun value -> Float.round (value *. float_of_int daily /. float_of_int traffic)) values in
-              `Assoc
-                [
-                  ("zone", `String name);
-                  ("requests", series ~start:(8, 0) ~step:10 (scaled requests));
-                  ("errors", series ~start:(8, 0) ~step:10 (scaled errors));
-                ])
+              (Wire.cloudflare_analytics_to_json {
+                  zone = name;
+                  requests = Derived.Foreign.taken (series ~start:(8, 0) ~step:10 (scaled requests));
+                  errors = Derived.Foreign.taken (series ~start:(8, 0) ~step:10 (scaled errors));
+                } :> Yojson.Safe.t))
             (found name));
     };
     {
@@ -1699,16 +2625,19 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ( "workers",
-                   `List
+            (Wire.cloudflare_workers_to_json {
+                workers = Derived.Foreign.taken (`List
                      (List.map
                         (fun (name, route, requests, errors, updated) ->
-                          `Assoc
-                            [ ("name", `String name); ("route", `String route); ("requests", `Int requests); ("errors", `Int errors); ("updated", `String updated) ])
-                        workers) );
-               ]));
+                          (Wire.cloudflare_worker_to_json {
+                              name = name;
+                              route = route;
+                              requests = requests;
+                              errors = errors;
+                              updated = updated;
+                            } :> Yojson.Safe.t))
+                        workers));
+              } :> Yojson.Safe.t));
     };
     {
       name = "purge_cache";
@@ -1721,7 +2650,10 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
               Result.map
                 (fun chosen ->
                   Hashtbl.replace purged name (clock ());
-                  `Assoc [ ("zone", zone chosen); ("purged", `String (Option.value ~default:"everything" (By_fields.text arguments "path"))) ])
+                  (Wire.cloudflare_purge_to_json {
+                      zone = Derived.Foreign.taken (zone chosen);
+                      purged = (Option.value ~default:"everything" (By_fields.text arguments "path"));
+                    } :> Yojson.Safe.t))
                 (found name)));
     };
   ]
@@ -1738,19 +2670,18 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
       | `Failure -> ("completed", `String "failure")
       | `Cancelled -> ("completed", `String "cancelled")
     in
-    `Assoc
-      [
-        ("id", `Int id);
-        ("name", `String name);
-        ("branch", `String branch);
-        ("pr", Option.fold ~none:`Null ~some:(fun number -> `Int number) pr);
-        ("event", `String event);
-        ("status", `String status);
-        ("conclusion", conclusion);
-        ("actor", `String actor);
-        ("duration", `Int duration);
-        ("started", `String started);
-      ]
+    (Wire.actions_run_to_json {
+        id = id;
+        name = name;
+        branch = branch;
+        pr = Derived.Foreign.taken (Option.fold ~none:`Null ~some:(fun number -> `Int number) pr);
+        event = event;
+        status = status;
+        conclusion = Derived.Foreign.taken (conclusion);
+        actor = actor;
+        duration = duration;
+        started = started;
+      } :> Yojson.Safe.t)
   in
   let job (id, _, name, duration) =
     let status, conclusion, step =
@@ -1760,8 +2691,14 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
       | `Success -> ("completed", `String "success", `Null)
       | `Failed_at step -> ("completed", `String "failure", `String step)
     in
-    `Assoc
-      [ ("id", `Int id); ("name", `String name); ("status", `String status); ("conclusion", conclusion); ("duration", `Int duration); ("failed_step", step) ]
+    (Wire.actions_job_to_json {
+        id = id;
+        name = name;
+        status = status;
+        conclusion = Derived.Foreign.taken (conclusion);
+        duration = duration;
+        failed_step = Derived.Foreign.taken (step);
+      } :> Yojson.Safe.t)
   in
   let found arguments =
     Result.bind (By_fields.given_number arguments "run_id") (fun id ->
@@ -1776,7 +2713,9 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
       run =
         (fun arguments ->
           let keeps (_, _, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) (By_fields.text arguments "branch") in
-          Ok (`Assoc [ ("workflow_runs", `List (List.map run (List.filter keeps runs))) ]));
+          Ok (Wire.actions_runs_to_json {
+              workflow_runs = Derived.Foreign.taken (`List (List.map run (List.filter keeps runs)));
+            } :> Yojson.Safe.t));
     };
     {
       name = "list_workflow_jobs";
@@ -1786,7 +2725,9 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
       run =
         (fun arguments ->
           Result.map
-            (fun (id, _, _, _, _, _, _, _) -> `Assoc [ ("jobs", `List (List.map job (List.filter (fun (_, owner, _, _) -> owner = id) jobs))) ])
+            (fun (id, _, _, _, _, _, _, _) -> (Wire.actions_jobs_to_json {
+                jobs = Derived.Foreign.taken (`List (List.map job (List.filter (fun (_, owner, _, _) -> owner = id) jobs)));
+              } :> Yojson.Safe.t))
             (found arguments));
     };
     {
@@ -1807,7 +2748,10 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
                        | `In_progress -> [ "Running " ^ name ^ "…" ]
                        | `Queued -> [ "Waiting for a runner…" ]
                      in
-                     `Assoc [ ("job_id", `Int id); ("lines", `List (List.map (fun line -> `String line) lines)) ])
+                     (Wire.actions_log_to_json {
+                         job_id = id;
+                         lines = Derived.Foreign.taken (`List (List.map (fun line -> `String line) lines));
+                       } :> Yojson.Safe.t))
                    (List.find_opt (fun (i, _, _, _) -> i = id) jobs))));
     };
     {
@@ -1860,17 +2804,16 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
   in
   let image_json (id, repository, tag, size, created) =
     let full = id ^ String.make (max 0 (71 - String.length id)) '0' in
-    `Assoc
-      [
-        ("id", `String full);
-        ("tags", `List [ `String (repository ^ ":" ^ tag) ]);
-        ("short_id", `String (String.sub full 0 (min (String.length full) 17)));
-        ("labels", `Assoc []);
-        ("repo_tags", `List [ `String (repository ^ ":" ^ tag) ]);
-        ("repo_digests", `List []);
-        ("created", `String (ago created));
-        ("size", `Int (bytes size));
-      ]
+    (Wire.docker_image_to_json {
+        id = full;
+        tags = Derived.Foreign.taken (`List [ `String (repository ^ ":" ^ tag) ]);
+        short_id = (String.sub full 0 (min (String.length full) 17));
+        labels = Derived.Foreign.taken (`Assoc []);
+        repo_tags = Derived.Foreign.taken (`List [ `String (repository ^ ":" ^ tag) ]);
+        repo_digests = Derived.Foreign.taken (`List []);
+        created = (ago created);
+        size = (bytes size);
+      } :> Yojson.Safe.t)
   in
   let state id = Option.value ~default:(`Up "2 hours") (Hashtbl.find_opt states id) in
   let described (id, name, image, ports) =
@@ -1885,7 +2828,10 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
           match String.split_on_char '>' binding with
           | [ host; inner ] -> (
               match String.split_on_char ':' (String.sub host 0 (String.length host - 1)) with
-              | [ ip; port ] -> Some (inner, `List [ `Assoc [ ("HostIp", `String ip); ("HostPort", `String port) ] ])
+              | [ ip; port ] -> Some (inner, `List [ (Wire.docker_port_to_json {
+                  host_ip = ip;
+                  host_port = port;
+                } :> Yojson.Safe.t) ])
               | _ -> None)
           | _ -> None)
         (List.filter (fun part -> part <> "") (String.split_on_char ',' (String.concat "" (String.split_on_char ' ' ports))))
@@ -1898,23 +2844,28 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
           Option.fold ~none:`Null ~some:image_json
             (List.find_opt (fun (_, repository, tag, _, _) -> repository ^ ":" ^ tag = image) images) );
         ("status", `String status);
-        ("labels", `Assoc [ ("com.docker.compose.service", `String name) ]);
+        ("labels", (Wire.docker_labels_to_json {
+            com_docker_compose_service = name;
+          } :> Yojson.Safe.t));
         ("ports", `Assoc (if running then bindings else []));
         ("created", `String (ago "2 hours"));
         ( "state",
-          `Assoc
-            [
-              ("Status", `String status);
-              ("Running", `Bool running);
-              ("ExitCode", `Int exit_code);
-              ("StartedAt", `String started);
-              ("FinishedAt", `String finished);
-              ("Error", `String "");
-            ] );
+          (Wire.docker_state_to_json {
+              status = status;
+              running = running;
+              exit_code = exit_code;
+              started_at = started;
+              finished_at = finished;
+              error = "";
+            } :> Yojson.Safe.t) );
         ("restart_count", `Int (Option.value ~default:0 (Hashtbl.find_opt restarts id)));
         ("networks", `List [ `String "compose_default" ]);
         ("mounts", `List []);
-        ("config", `Assoc [ ("hostname", `String id); ("user", `String ""); ("image", `String image) ]);
+        ("config", (Wire.docker_config_to_json {
+            hostname = id;
+            user = "";
+            image = image;
+          } :> Yojson.Safe.t));
       ]
   in
   let container found = `Assoc (described found) in
@@ -1938,7 +2889,9 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
               (fun (id, _, _, _) -> By_fields.flag arguments "all" ~set:true ~unset:(match state id with `Up _ -> true | `Exited _ -> false))
               (present ())
           in
-          Ok (`Assoc [ ("result", `List (List.map container shown)) ]));
+          Ok (Wire.docker_result_to_json {
+              result = Derived.Foreign.taken (`List (List.map container shown));
+            } :> Yojson.Safe.t));
     };
     {
       name = "list_images";
@@ -1948,7 +2901,9 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
       run =
         (fun arguments ->
           let keeps (_, repository, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> mentions repository wanted) (By_fields.text arguments "name") in
-          Ok (`Assoc [ ("result", `List (List.map image_json (List.filter keeps images))) ]));
+          Ok (Wire.docker_result_to_json {
+              result = Derived.Foreign.taken (`List (List.map image_json (List.filter keeps images)));
+            } :> Yojson.Safe.t));
     };
     {
       name = "fetch_container_logs";
@@ -1961,7 +2916,9 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
             (fun (_, name, _, _) ->
               let lines = Option.value ~default:quiet (List.assoc_opt name logs) in
               let tail = By_fields.number arguments "tail" ~default:100 in
-              `Assoc [ ("logs", `List (List.map (fun line -> `String line) (List.filteri (fun i _ -> i >= List.length lines - tail) lines))) ])
+              (Wire.docker_logs_to_json {
+                  logs = Derived.Foreign.taken (`List (List.map (fun line -> `String line) (List.filteri (fun i _ -> i >= List.length lines - tail) lines)));
+                } :> Yojson.Safe.t))
             (found arguments));
     };
     {

@@ -1,3 +1,764 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type user = {
+    login : string;
+    type_ : string; [@key "type"]
+    id : int;
+    profile_url : string;
+    avatar_url : string;
+  }
+  [@@deriving to_json]
+
+  type repo_ref = {
+    id : int;
+    name : string;
+    full_name : string;
+    private_ : bool; [@key "private"]
+    html_url : string;
+  }
+  [@@deriving to_json]
+
+  type issue_comment = {
+    id : int;
+    body : string;
+    html_url : string;
+    user : Derived.Foreign.t;
+    author_association : string;
+    created_at : string;
+    updated_at : string;
+  }
+  [@@deriving to_json]
+
+  type branch_repo = {
+    full_name : string;
+    description : string;
+  }
+  [@@deriving to_json]
+
+  type tree_entry = {
+    type_ : string; [@key "type"]
+    name : string;
+    path : string;
+    sha : string;
+    size : int;
+    html_url : string;
+  }
+  [@@deriving to_json]
+
+  type commit_identity = {
+    name : string;
+    email : string;
+    date : string;
+  }
+  [@@deriving to_json]
+
+  type commit_detail = {
+    message : string;
+    author : Derived.Foreign.t;
+    committer : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type job = {
+    id : int;
+    run_id : int;
+    name : string;
+    workflow_name : Derived.Foreign.t;
+    status : Derived.Foreign.t;
+    conclusion : Derived.Foreign.t;
+    head_branch : Derived.Foreign.t;
+    head_sha : Derived.Foreign.t;
+    html_url : string;
+    run_attempt : int;
+    runner_name : string;
+    labels : Derived.Foreign.t;
+    steps : Derived.Foreign.t;
+    created_at : Derived.Foreign.t;
+    started_at : string;
+    completed_at : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type head_commit = {
+    message : string;
+  }
+  [@@deriving to_json]
+
+  type search_results = {
+    total_count : int;
+    incomplete_results : bool;
+    items : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type review_thread = {
+    id : string;
+    is_resolved : bool;
+    is_outdated : bool;
+    is_collapsed : bool;
+    comments : Derived.Foreign.t;
+    total_count : int;
+  }
+  [@@deriving to_json]
+
+  type thread_comment = {
+    body : string;
+    path : string;
+    line : int;
+    original_line : int;
+    side : string;
+    author : string;
+    created_at : string;
+    updated_at : string;
+    html_url : string;
+  }
+  [@@deriving to_json]
+
+  type pull_review = {
+    id : int;
+    state : string;
+    body : string;
+    html_url : string;
+    user : Derived.Foreign.t;
+    commit_id : string;
+    submitted_at : string;
+    author_association : string;
+  }
+  [@@deriving to_json]
+
+  type check_app = {
+    slug : string;
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type notification_subject = {
+    title : string;
+    type_ : string; [@key "type"]
+    url : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type field_option = {
+    id : string;
+    name : string;
+    color : string;
+  }
+  [@@deriving to_json]
+
+  type project_card = {
+    id : int;
+    node_id : string;
+    content_type : string;
+    content : Derived.Foreign.t;
+    fields : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type card_title_field = {
+    id : int;
+    name : string;
+    data_type : string;
+    value : string;
+  }
+  [@@deriving to_json]
+
+  type card_select_field = {
+    id : int;
+    name : string;
+    data_type : string;
+    value : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type profile_details = {
+    name : string;
+    company : string;
+  }
+  [@@deriving to_json]
+
+  type repository = {
+    id : int;
+    name : string;
+    full_name : string;
+    description : string;
+    html_url : string;
+    homepage : string;
+    language : string;
+    stargazers_count : int;
+    forks_count : int;
+    subscribers_count : int;
+    watchers_count : int;
+    open_issues_count : int;
+    updated_at : string;
+    created_at : string;
+    topics : Derived.Foreign.t;
+    private_ : bool; [@key "private"]
+    fork : bool;
+    archived : bool;
+    default_branch : string;
+  }
+  [@@deriving to_json]
+
+  type file_content = {
+    text : string;
+    resources : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type file_resource = {
+    uri : string;
+    mime_type : string; [@key "mimeType"]
+    text : string;
+  }
+  [@@deriving to_json]
+
+  type tree = {
+    sha : string;
+    truncated : bool;
+    tree : Derived.Foreign.t;
+    tree_sha : string;
+    owner : string;
+    repo : string;
+    recursive : bool;
+    count : int;
+  }
+  [@@deriving to_json]
+
+  type branch = {
+    name : string;
+    sha : string;
+    protected : bool;
+  }
+  [@@deriving to_json]
+
+  type tag = {
+    name : string;
+    sha : string;
+  }
+  [@@deriving to_json]
+
+  type commit_file = {
+    filename : string;
+    status : string;
+  }
+  [@@deriving to_json]
+
+  type page_endpoints = {
+    has_next_page : bool; [@key "hasNextPage"]
+    has_previous_page : bool; [@key "hasPreviousPage"]
+    start_cursor : string; [@key "startCursor"]
+    end_cursor : string; [@key "endCursor"]
+  }
+  [@@deriving to_json]
+
+  type references = {
+    total_count : int;
+    references : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type issue_reference = {
+    number : int;
+    title : string;
+    state : string;
+    url : string;
+    repository : string;
+  }
+  [@@deriving to_json]
+
+  type labels = {
+    labels : Derived.Foreign.t;
+    total_count : int; [@key "totalCount"]
+  }
+  [@@deriving to_json]
+
+  type label = {
+    name : string;
+    color : string;
+    description : string;
+  }
+  [@@deriving to_json]
+
+  type created_issue = {
+    id : string;
+    url : string;
+    number : int;
+  }
+  [@@deriving to_json]
+
+  type comment_link = {
+    id : string;
+    url : string;
+  }
+  [@@deriving to_json]
+
+  type label_node = {
+    id : string;
+    name : string;
+    color : string;
+    description : string;
+  }
+  [@@deriving to_json]
+
+  type collaborator = {
+    login : string;
+    id : int;
+    role_name : string;
+  }
+  [@@deriving to_json]
+
+  type pull_statuses = {
+    state : string;
+    sha : string;
+    total_count : int;
+    statuses : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type pull_status = {
+    state : string;
+    context : string;
+    description : string;
+    target_url : string;
+    created_at : string;
+    updated_at : string;
+  }
+  [@@deriving to_json]
+
+  type check_runs = {
+    total_count : int;
+    check_runs : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type review_comment_link = {
+    id : int;
+    url : string;
+  }
+  [@@deriving to_json]
+
+  type merged_pull = {
+    sha : string;
+    merged : bool;
+    message : string;
+  }
+  [@@deriving to_json]
+
+  type unmergeable = {
+    pull_number : int; [@key "pullNumber"]
+    mergeable_state : string;
+  }
+  [@@deriving to_json]
+
+  type code_match = {
+    name : string;
+    path : string;
+    sha : string;
+    repository : string;
+    text_matches : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type matched_fragment = {
+    fragment : string;
+    matches : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type matched_term = {
+    text : string;
+  }
+  [@@deriving to_json]
+
+  type workflows = {
+    total_count : int;
+    workflows : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type workflow_details = {
+    id : int;
+    name : string;
+    path : string;
+    state : string;
+    html_url : string;
+    created_at : string;
+    updated_at : string;
+  }
+  [@@deriving to_json]
+
+  type workflow_runs = {
+    total_count : int;
+    workflow_runs : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type jobs = {
+    total_count : int;
+    jobs : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type artifacts = {
+    total_count : int;
+    artifacts : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type artifact_run = {
+    id : int;
+    head_branch : string;
+    head_sha : string;
+  }
+  [@@deriving to_json]
+
+  type workflow = {
+    id : int;
+    name : string;
+    path : string;
+    state : string;
+  }
+  [@@deriving to_json]
+
+  type runner_cost = {
+    total_ms : int;
+    jobs : int;
+  }
+  [@@deriving to_json]
+
+  type artifact_url = {
+    artifact_id : int;
+    download_url : string;
+    message : string;
+    note : string;
+  }
+  [@@deriving to_json]
+
+  type run_logs = {
+    logs_url : string;
+    message : string;
+  }
+  [@@deriving to_json]
+
+  type run_accepted = {
+    message : string;
+    run_id : int;
+    status : string;
+    status_code : int;
+  }
+  [@@deriving to_json]
+
+  type run_queued = {
+    message : string;
+    workflow_id : string;
+    ref_ : string; [@key "ref"]
+    status : string;
+    status_code : int;
+  }
+  [@@deriving to_json]
+
+  type job_log_content = {
+    job_id : int;
+    job_name : string;
+    logs_content : string;
+    message : string;
+    original_length : int;
+  }
+  [@@deriving to_json]
+
+  type job_log_url = {
+    job_id : int;
+    job_name : string;
+    logs_url : string;
+    message : string;
+    note : string;
+  }
+  [@@deriving to_json]
+
+  type log_format = {
+    content : bool;
+    urls : bool;
+  }
+  [@@deriving to_json]
+
+  type discussion_category = {
+    id : string;
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type discussion_row = {
+    number : int;
+    title : string;
+    html_url : string;
+    created_at : string;
+    updated_at : string;
+    author : string;
+    category : string;
+  }
+  [@@deriving to_json]
+
+  type category_name = {
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type discussion_reply = {
+    id : string;
+    body : string;
+    author : string;
+    created_at : string;
+  }
+  [@@deriving to_json]
+
+  type comment_node = {
+    id : string;
+  }
+  [@@deriving to_json]
+
+  type page_cursors = {
+    has_next_page : bool; [@key "hasNextPage"]
+    has_previous_page : bool; [@key "hasPreviousPage"]
+    next_cursor : string; [@key "nextCursor"]
+    prev_cursor : string; [@key "prevCursor"]
+  }
+  [@@deriving to_json]
+
+  type projects = {
+    method_ : string; [@key "method"]
+    projects : Derived.Foreign.t;
+    page_info : Derived.Foreign.t; [@key "pageInfo"]
+  }
+  [@@deriving to_json]
+
+  type project = {
+    id : int;
+    node_id : string;
+    title : string;
+    short_description : string;
+    number : int;
+    public : bool;
+    owner_type : string;
+    owner : Derived.Foreign.t;
+    created_at : string;
+    updated_at : string;
+  }
+  [@@deriving to_json]
+
+  type select_field = {
+    id : int;
+    name : string;
+    data_type : string;
+    options : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type project_fields = {
+    method_ : string; [@key "method"]
+    fields : Derived.Foreign.t;
+    page_info : Derived.Foreign.t; [@key "pageInfo"]
+  }
+  [@@deriving to_json]
+
+  type title_field = {
+    id : int;
+    name : string;
+    data_type : string;
+  }
+  [@@deriving to_json]
+
+  type project_items = {
+    method_ : string; [@key "method"]
+    items : Derived.Foreign.t;
+    page_info : Derived.Foreign.t; [@key "pageInfo"]
+  }
+  [@@deriving to_json]
+
+  type project_views = {
+    method_ : string; [@key "method"]
+    views : Derived.Foreign.t;
+    page_info : Derived.Foreign.t; [@key "pageInfo"]
+  }
+  [@@deriving to_json]
+
+  type project_view = {
+    id : string;
+    number : int;
+    name : string;
+    layout : string;
+    filter : string;
+    visible_fields : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type project_updates = {
+    method_ : string; [@key "method"]
+    status_updates : Derived.Foreign.t;
+    page_info : Derived.Foreign.t; [@key "pageInfo"]
+  }
+  [@@deriving to_json]
+
+  type invalid_option = {
+    field : string;
+    value : string;
+  }
+  [@@deriving to_json]
+
+  type branch_ref = {
+    ref_ : string; [@key "ref"]
+    sha : string;
+    repo : branch_repo;
+  }
+  [@@deriving to_json]
+
+  type commit = {
+    sha : string;
+    html_url : string;
+    commit : commit_detail;
+    author : Derived.Foreign.t;
+    committer : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type run = {
+    id : int;
+    name : Derived.Foreign.t;
+    display_title : string;
+    workflow_id : int;
+    run_number : int;
+    run_attempt : int;
+    event : string;
+    status : Derived.Foreign.t;
+    conclusion : Derived.Foreign.t;
+    head_branch : string;
+    head_sha : string;
+    head_commit : head_commit;
+    path : Derived.Foreign.t;
+    html_url : string;
+    pull_requests : Derived.Foreign.t;
+    actor : Derived.Foreign.t;
+    triggering_actor : Derived.Foreign.t;
+    created_at : string;
+    updated_at : string;
+    run_started_at : string;
+  }
+  [@@deriving to_json]
+
+  type check_run = {
+    id : int;
+    name : string;
+    status : string;
+    conclusion : string;
+    html_url : string;
+    started_at : string;
+    completed_at : string;
+    app : check_app;
+  }
+  [@@deriving to_json]
+
+  type notification = {
+    id : string;
+    repository : Derived.Foreign.t;
+    subject : notification_subject;
+    reason : string;
+    unread : bool;
+    updated_at : string;
+    last_read_at : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type issue_page = {
+    issues : Derived.Foreign.t;
+    total_count : int; [@key "totalCount"]
+    page_info : page_endpoints; [@key "pageInfo"]
+  }
+  [@@deriving to_json]
+
+  type pull_commit = {
+    sha : string;
+    html_url : string;
+    message : string;
+    author : commit_identity;
+  }
+  [@@deriving to_json]
+
+  type review_page = {
+    review_threads : Derived.Foreign.t;
+    total_count : int; [@key "totalCount"]
+    page_info : page_endpoints; [@key "pageInfo"]
+  }
+  [@@deriving to_json]
+
+  type artifact = {
+    id : int;
+    name : string;
+    size_in_bytes : int;
+    expired : bool;
+    created_at : string;
+    expires_at : string;
+    archive_download_url : string;
+    workflow_run : artifact_run;
+  }
+  [@@deriving to_json]
+
+  type runner_costs = {
+    ubuntu : runner_cost; [@key "UBUNTU"]
+  }
+  [@@deriving to_json]
+
+  type failed_jobs = {
+    failed_jobs : int;
+    logs : Derived.Foreign.t;
+    message : string;
+    run_id : int;
+    total_jobs : int;
+    return_format : log_format;
+  }
+  [@@deriving to_json]
+
+  type discussion_categories = {
+    categories : Derived.Foreign.t;
+    page_info : page_endpoints; [@key "pageInfo"]
+    total_count : int; [@key "totalCount"]
+  }
+  [@@deriving to_json]
+
+  type discussions = {
+    discussions : Derived.Foreign.t;
+    page_info : page_endpoints; [@key "pageInfo"]
+    total_count : int; [@key "totalCount"]
+  }
+  [@@deriving to_json]
+
+  type discussion = {
+    number : int;
+    title : string;
+    body : string;
+    html_url : string;
+    closed : bool;
+    is_answered : bool; [@key "isAnswered"]
+    created_at : string; [@key "createdAt"]
+    category : category_name;
+    author : string;
+  }
+  [@@deriving to_json]
+
+  type discussion_comments = {
+    comments : Derived.Foreign.t;
+    page_info : page_endpoints; [@key "pageInfo"]
+    total_count : int; [@key "totalCount"]
+  }
+  [@@deriving to_json]
+
+  type run_cost = {
+    billable : runner_costs;
+    run_duration_ms : int;
+  }
+  [@@deriving to_json]
+end
+
 (** GitHub as the official GitHub MCP server describes it: the same tool names, arguments and answer shapes,
     answered from one demo repository, with the code, history and code search read from the project's own git. *)
 
@@ -66,28 +827,32 @@ let tools ~root (world : World.Github.t) =
   let strings items = `List (List.map (fun item -> `String item) items) in
   let opt f = Option.fold ~none:`Null ~some:f in
   let user login =
-    `Assoc
-      [
-        ("login", `String login);
-        ("type", `String (if String.ends_with ~suffix:"[bot]" login || login = "Copilot" then "Bot" else "User"));
-        ("id", `Int (Hashtbl.hash login mod 9_000_000));
-        ("profile_url", `String ("https://github.com/" ^ login));
-        ("avatar_url", `String ("https://avatars.githubusercontent.com/" ^ login));
-      ]
+    (Wire.user_to_json {
+        login = login;
+        type_ = (if String.ends_with ~suffix:"[bot]" login || login = "Copilot" then "Bot" else "User");
+        id = (Hashtbl.hash login mod 9_000_000);
+        profile_url = ("https://github.com/" ^ login);
+        avatar_url = ("https://avatars.githubusercontent.com/" ^ login);
+      } :> Yojson.Safe.t)
   in
-  let repo_ref = `Assoc [ ("id", `Int 41_000_017); ("name", `String repo_name); ("full_name", `String full_name); ("private", `Bool false); ("html_url", `String site) ] in
+  let repo_ref = (Wire.repo_ref_to_json {
+      id = 41_000_017;
+      name = repo_name;
+      full_name = full_name;
+      private_ = false;
+      html_url = site;
+    } :> Yojson.Safe.t) in
   let association login = if List.mem_assoc login world.collaborators then (if login = owner_name then "OWNER" else "MEMBER") else "NONE" in
   let comment_json kind number (c : comment) =
-    `Assoc
-      [
-        ("id", `Int c.id);
-        ("body", `String c.body);
-        ("html_url", `String (Printf.sprintf "%s/%s/%d#issuecomment-%d" site kind number c.id));
-        ("user", user c.author);
-        ("author_association", `String (association c.author));
-        ("created_at", `String c.at);
-        ("updated_at", `String c.at);
-      ]
+    (Wire.issue_comment_to_json {
+        id = c.id;
+        body = c.body;
+        html_url = (Printf.sprintf "%s/%s/%d#issuecomment-%d" site kind number c.id);
+        user = Derived.Foreign.taken (user c.author);
+        author_association = (association c.author);
+        created_at = c.at;
+        updated_at = c.at;
+      } :> Yojson.Safe.t)
   in
   let job_progress (job : job) =
     if List.exists (fun (s : step) -> s.progress = In_progress) job.steps then In_progress
@@ -160,7 +925,14 @@ let tools ~root (world : World.Github.t) =
   in
   let pull_json (p : pull) =
     let plus, minus = List.fold_left (fun (a, d) (f : file) -> let p, m = counted f.patch in (a + p, d + m)) (0, 0) p.files in
-    let branch name sha = `Assoc [ ("ref", `String name); ("sha", `String sha); ("repo", `Assoc [ ("full_name", `String full_name); ("description", `String world.description) ]) ] in
+    let branch name sha = (Wire.branch_ref_to_json {
+        ref_ = name;
+        sha = sha;
+        repo = {
+          full_name = full_name;
+          description = world.description;
+        };
+      } :> Yojson.Safe.t) in
     let head_sha = Option.fold ~none:(sha p.head) ~some:(fun (c : commit) -> c.sha) (List.nth_opt (List.rev p.commits) 0) in
     `Assoc
       ([
@@ -231,15 +1003,14 @@ let tools ~root (world : World.Github.t) =
   in
   let entry_json kind path sha size =
     let name = Filename.basename path in
-    `Assoc
-      [
-        ("type", `String kind);
-        ("name", `String name);
-        ("path", `String path);
-        ("sha", `String sha);
-        ("size", `Int size);
-        ("html_url", `String (Printf.sprintf "%s/%s/%s/%s" site (if kind = "dir" then "tree" else "blob") world.default_branch path));
-      ]
+    (Wire.tree_entry_to_json {
+        type_ = kind;
+        name = name;
+        path = path;
+        sha = sha;
+        size = size;
+        html_url = (Printf.sprintf "%s/%s/%s/%s" site (if kind = "dir" then "tree" else "blob") world.default_branch path);
+      } :> Yojson.Safe.t)
   in
   let tree_entries reference path recursive =
     Option.map
@@ -262,15 +1033,22 @@ let tools ~root (world : World.Github.t) =
          @ match path with "" -> [] | dir -> [ "--"; (if String.ends_with ~suffix:"/" dir then dir else dir ^ "/") ]))
   in
   let commit_json (c : commit) =
-    let who = `Assoc [ ("name", `String c.author); ("email", `String (c.author ^ "@users.noreply.github.com")); ("date", `String c.date) ] in
-    `Assoc
-      [
-        ("sha", `String c.sha);
-        ("html_url", `String (site ^ "/commit/" ^ c.sha));
-        ("commit", `Assoc [ ("message", `String c.message); ("author", who); ("committer", who) ]);
-        ("author", if List.mem_assoc c.author world.collaborators then user c.author else `Null);
-        ("committer", if List.mem_assoc c.author world.collaborators then user c.author else `Null);
-      ]
+    let who = (Wire.commit_identity_to_json {
+        name = c.author;
+        email = (c.author ^ "@users.noreply.github.com");
+        date = c.date;
+      } :> Yojson.Safe.t) in
+    (Wire.commit_to_json {
+        sha = c.sha;
+        html_url = (site ^ "/commit/" ^ c.sha);
+        commit = {
+          message = c.message;
+          author = Derived.Foreign.taken (who);
+          committer = Derived.Foreign.taken (who);
+        };
+        author = Derived.Foreign.taken (if List.mem_assoc c.author world.collaborators then user c.author else `Null);
+        committer = Derived.Foreign.taken (if List.mem_assoc c.author world.collaborators then user c.author else `Null);
+      } :> Yojson.Safe.t)
   in
   let local_commits path limit =
     Option.fold ~none:[]
@@ -299,61 +1077,60 @@ let tools ~root (world : World.Github.t) =
     let r = run_by job.run in
     let first = Option.fold ~none:0 ~some:(fun (_, at, _) -> at) (List.nth_opt timed 0) in
     let last = List.fold_left (fun _ (_, _, finish) -> finish) first timed in
-    `Assoc
-      [
-        ("id", `Int job.id);
-        ("run_id", `Int job.run);
-        ("name", `String job.name);
-        ("workflow_name", opt (fun (w : workflow) -> `String w.name) (Option.bind r workflow_of));
-        ("status", status);
-        ("conclusion", conclusion);
-        ("head_branch", opt (fun (r : run) -> `String r.branch) r);
-        ("head_sha", opt (fun (r : run) -> `String r.sha) r);
-        ("html_url", `String (Printf.sprintf "%s/actions/runs/%d/job/%d" site job.run job.id));
-        ("run_attempt", `Int (Option.value ~default:1 (Hashtbl.find_opt attempts job.run)));
-        ("runner_name", `String "GitHub Actions 12");
-        ("labels", strings [ "ubuntu-latest" ]);
-        ( "steps",
-          `List
+    (Wire.job_to_json {
+        id = job.id;
+        run_id = job.run;
+        name = job.name;
+        workflow_name = Derived.Foreign.taken (opt (fun (w : workflow) -> `String w.name) (Option.bind r workflow_of));
+        status = Derived.Foreign.taken (status);
+        conclusion = Derived.Foreign.taken (conclusion);
+        head_branch = Derived.Foreign.taken (opt (fun (r : run) -> `String r.branch) r);
+        head_sha = Derived.Foreign.taken (opt (fun (r : run) -> `String r.sha) r);
+        html_url = (Printf.sprintf "%s/actions/runs/%d/job/%d" site job.run job.id);
+        run_attempt = (Option.value ~default:1 (Hashtbl.find_opt attempts job.run));
+        runner_name = "GitHub Actions 12";
+        labels = Derived.Foreign.taken (strings [ "ubuntu-latest" ]);
+        steps = Derived.Foreign.taken (`List
             (List.mapi
                (fun index ((s : step), at, finish) ->
                  let status, conclusion = status_of s.progress in
                  `Assoc
                    ([ ("name", `String s.name); ("status", status); ("conclusion", conclusion); ("number", `Int (index + 1)) ]
                    @ match s.progress with Queued -> [] | In_progress -> [ ("started_at", `String (iso_of at)) ] | Completed _ -> [ ("started_at", `String (iso_of at)); ("completed_at", `String (iso_of finish)) ]))
-               timed) );
-        ("created_at", opt (fun (r : run) -> `String r.started) r);
-        ("started_at", `String (iso_of first));
-        ("completed_at", match job_progress job with Completed _ -> `String (iso_of last) | _ -> `Null);
-      ]
+               timed));
+        created_at = Derived.Foreign.taken (opt (fun (r : run) -> `String r.started) r);
+        started_at = (iso_of first);
+        completed_at = Derived.Foreign.taken (match job_progress job with Completed _ -> `String (iso_of last) | _ -> `Null);
+      } :> Yojson.Safe.t)
   in
   let run_json (r : run) =
     let status, conclusion = status_of r.progress in
     let w = workflow_of r in
     let duration = List.fold_left (fun total (job : job) -> if job.run = r.id then max total (List.fold_left (fun t (s : step) -> t + s.seconds) 0 job.steps) else total) 0 !jobs in
-    `Assoc
-      [
-        ("id", `Int r.id);
-        ("name", opt (fun (w : workflow) -> `String w.name) w);
-        ("display_title", `String r.title);
-        ("workflow_id", `Int r.workflow);
-        ("run_number", `Int r.number);
-        ("run_attempt", `Int (Option.value ~default:1 (Hashtbl.find_opt attempts r.id)));
-        ("event", `String r.event);
-        ("status", status);
-        ("conclusion", conclusion);
-        ("head_branch", `String r.branch);
-        ("head_sha", `String r.sha);
-        ("head_commit", `Assoc [ ("message", `String r.title) ]);
-        ("path", opt (fun (w : workflow) -> `String w.path) w);
-        ("html_url", `String (Printf.sprintf "%s/actions/runs/%d" site r.id));
-        ("pull_requests", `List (List.map (fun n -> `Int n) (Option.to_list r.pull)));
-        ("actor", user r.actor);
-        ("triggering_actor", user r.actor);
-        ("created_at", `String r.started);
-        ("updated_at", `String (iso_of (epoch_of r.started + duration + 8)));
-        ("run_started_at", `String r.started);
-      ]
+    (Wire.run_to_json {
+        id = r.id;
+        name = Derived.Foreign.taken (opt (fun (w : workflow) -> `String w.name) w);
+        display_title = r.title;
+        workflow_id = r.workflow;
+        run_number = r.number;
+        run_attempt = (Option.value ~default:1 (Hashtbl.find_opt attempts r.id));
+        event = r.event;
+        status = Derived.Foreign.taken (status);
+        conclusion = Derived.Foreign.taken (conclusion);
+        head_branch = r.branch;
+        head_sha = r.sha;
+        head_commit = {
+          message = r.title;
+        };
+        path = Derived.Foreign.taken (opt (fun (w : workflow) -> `String w.path) w);
+        html_url = (Printf.sprintf "%s/actions/runs/%d" site r.id);
+        pull_requests = Derived.Foreign.taken (`List (List.map (fun n -> `Int n) (Option.to_list r.pull)));
+        actor = Derived.Foreign.taken (user r.actor);
+        triggering_actor = Derived.Foreign.taken (user r.actor);
+        created_at = r.started;
+        updated_at = (iso_of (epoch_of r.started + duration + 8));
+        run_started_at = r.started;
+      } :> Yojson.Safe.t)
   in
   let log_of (job : job) =
     String.concat "\n"
@@ -440,51 +1217,51 @@ let tools ~root (world : World.Github.t) =
         | None -> contains (p.title ^ " " ^ p.body ^ " #" ^ string_of_int p.number) term)
       (terms query)
   in
-  let search_result items = `Assoc [ ("total_count", `Int (List.length items)); ("incomplete_results", `Bool false); ("items", `List items) ] in
+  let search_result items = (Wire.search_results_to_json {
+      total_count = (List.length items);
+      incomplete_results = false;
+      items = Derived.Foreign.taken (`List items);
+    } :> Yojson.Safe.t) in
   let page arguments items =
     let size = Option.value ~default:30 (number_of arguments "perPage") and at = Option.value ~default:1 (number_of arguments "page") in
     List.filteri (fun index _ -> index >= (at - 1) * size && index < at * size) items
   in
   let thread_id (t : thread) = Option.fold ~none:"PRRT_kwDO0" ~some:(fun (c : comment) -> "PRRT_kwDO" ^ string_of_int c.id) (List.nth_opt t.replies 0) in
   let thread_json (p : pull) (t : thread) =
-    `Assoc
-      [
-        ("id", `String (thread_id t));
-        ("is_resolved", `Bool (t.resolution = Resolved));
-        ("is_outdated", `Bool false);
-        ("is_collapsed", `Bool (t.resolution = Resolved));
-        ( "comments",
-          `List
+    (Wire.review_thread_to_json {
+        id = (thread_id t);
+        is_resolved = (t.resolution = Resolved);
+        is_outdated = false;
+        is_collapsed = (t.resolution = Resolved);
+        comments = Derived.Foreign.taken (`List
             (List.map
                (fun (c : comment) ->
-                 `Assoc
-                   [
-                     ("body", `String c.body);
-                     ("path", `String t.path);
-                     ("line", `Int t.line);
-                     ("original_line", `Int t.line);
-                     ("side", `String (match t.side with Left -> "LEFT" | Right -> "RIGHT"));
-                     ("author", `String c.author);
-                     ("created_at", `String c.at);
-                     ("updated_at", `String c.at);
-                     ("html_url", `String (Printf.sprintf "%s/pull/%d#discussion_r%d" site p.number c.id));
-                   ])
-               t.replies) );
-        ("total_count", `Int (List.length t.replies));
-      ]
+                 (Wire.thread_comment_to_json {
+                     body = c.body;
+                     path = t.path;
+                     line = t.line;
+                     original_line = t.line;
+                     side = (match t.side with Left -> "LEFT" | Right -> "RIGHT");
+                     author = c.author;
+                     created_at = c.at;
+                     updated_at = c.at;
+                     html_url = (Printf.sprintf "%s/pull/%d#discussion_r%d" site p.number c.id);
+                   } :> Yojson.Safe.t))
+               t.replies));
+        total_count = (List.length t.replies);
+      } :> Yojson.Safe.t)
   in
   let review_json (p : pull) index (r : review) =
-    `Assoc
-      [
-        ("id", `Int ((p.number * 1000) + index + 1));
-        ("state", `String (match r.verdict with Approved -> "APPROVED" | Changes_requested -> "CHANGES_REQUESTED" | Commented -> "COMMENTED"));
-        ("body", `String r.body);
-        ("html_url", `String (Printf.sprintf "%s/pull/%d#pullrequestreview-%d" site p.number ((p.number * 1000) + index + 1)));
-        ("user", user r.reviewer);
-        ("commit_id", `String (Option.fold ~none:"" ~some:(fun (c : commit) -> c.sha) (List.nth_opt (List.rev p.commits) 0)));
-        ("submitted_at", `String r.at);
-        ("author_association", `String (association r.reviewer));
-      ]
+    (Wire.pull_review_to_json {
+        id = ((p.number * 1000) + index + 1);
+        state = (match r.verdict with Approved -> "APPROVED" | Changes_requested -> "CHANGES_REQUESTED" | Commented -> "COMMENTED");
+        body = r.body;
+        html_url = (Printf.sprintf "%s/pull/%d#pullrequestreview-%d" site p.number ((p.number * 1000) + index + 1));
+        user = Derived.Foreign.taken (user r.reviewer);
+        commit_id = (Option.fold ~none:"" ~some:(fun (c : commit) -> c.sha) (List.nth_opt (List.rev p.commits) 0));
+        submitted_at = r.at;
+        author_association = (association r.reviewer);
+      } :> Yojson.Safe.t)
   in
   let diff_of (p : pull) =
     String.concat "\n"
@@ -511,7 +1288,10 @@ let tools ~root (world : World.Github.t) =
                       (List.filter (fun (key, _) -> List.mem key [ "id"; "name"; "status"; "conclusion"; "html_url"; "started_at"; "completed_at" ]) fields
                       @ [
                           ("details_url", `String (Printf.sprintf "%s/actions/runs/%d/job/%d" site r.id job.id));
-                          ("app", `Assoc [ ("slug", `String "github-actions"); ("name", `String "GitHub Actions") ]);
+                          ("app", (Wire.check_app_to_json {
+                              slug = "github-actions";
+                              name = "GitHub Actions";
+                            } :> Yojson.Safe.t));
                         ]))
               | _ -> None)
           !jobs)
@@ -521,17 +1301,19 @@ let tools ~root (world : World.Github.t) =
           if check.pull <> p.number then None
           else
             Some
-              (`Assoc
-                [
-                  ("id", `Int (Hashtbl.hash (check.pull, check.name) mod 9_000_000));
-                  ("name", `String check.name);
-                  ("status", `String "completed");
-                  ("conclusion", `String (match check.conclusion with Success -> "success" | Failure -> "failure" | Cancelled -> "cancelled" | Skipped -> "skipped"));
-                  ("html_url", `String (Printf.sprintf "%s/pull/%d/checks" site p.number));
-                  ("started_at", `String p.created);
-                  ("completed_at", `String p.created);
-                  ("app", `Assoc [ ("slug", `String check.app); ("name", `String check.app) ]);
-                ]))
+              (Wire.check_run_to_json {
+                  id = (Hashtbl.hash (check.pull, check.name) mod 9_000_000);
+                  name = check.name;
+                  status = "completed";
+                  conclusion = (match check.conclusion with Success -> "success" | Failure -> "failure" | Cancelled -> "cancelled" | Skipped -> "skipped");
+                  html_url = (Printf.sprintf "%s/pull/%d/checks" site p.number);
+                  started_at = p.created;
+                  completed_at = p.created;
+                  app = {
+                    slug = check.app;
+                    name = check.app;
+                  };
+                } :> Yojson.Safe.t))
         world.checks
   in
   let respond message pairs = `Assoc (("message", `String message) :: pairs) in
@@ -555,16 +1337,19 @@ let tools ~root (world : World.Github.t) =
       | Tagged tag -> ("Release", `String (Printf.sprintf "%s/releases/tags/%s" api tag))
       | Discussion number -> ("Discussion", `String (Printf.sprintf "%s/discussions/%d" api number))
     in
-    `Assoc
-      [
-        ("id", `String n.thread);
-        ("repository", repo_ref);
-        ("subject", `Assoc [ ("title", `String n.title); ("type", `String kind); ("url", url) ]);
-        ("reason", `String n.reason);
-        ("unread", `Bool (n.unread = `Unread));
-        ("updated_at", `String n.updated);
-        ("last_read_at", match n.unread with `Read -> `String n.updated | `Unread -> `Null);
-      ]
+    (Wire.notification_to_json {
+        id = n.thread;
+        repository = Derived.Foreign.taken (repo_ref);
+        subject = {
+          title = n.title;
+          type_ = kind;
+          url = Derived.Foreign.taken (url);
+        };
+        reason = n.reason;
+        unread = (n.unread = `Unread);
+        updated_at = n.updated;
+        last_read_at = Derived.Foreign.taken (match n.unread with `Read -> `String n.updated | `Unread -> `Null);
+      } :> Yojson.Safe.t)
   in
   let release_json (r : release) =
     `Assoc
@@ -604,24 +1389,41 @@ let tools ~root (world : World.Github.t) =
           (find_pull n)
     | Run _ | Tagged _ | Discussion _ -> None
   in
-  let option_json name = `Assoc [ ("id", `String (String.sub (Digest.to_hex (Digest.string name)) 0 8)); ("name", `String name); ("color", `String "GRAY") ] in
+  let option_json name = (Wire.field_option_to_json {
+      id = (String.sub (Digest.to_hex (Digest.string name)) 0 8);
+      name = name;
+      color = "GRAY";
+    } :> Yojson.Safe.t) in
   let card_json (c : card) =
     Option.map
       (fun (kind, content) ->
-        `Assoc
-          [
-            ("id", `Int c.item);
-            ("node_id", `String ("PVTI_lADO" ^ string_of_int c.item));
-            ("content_type", `String kind);
-            ("content", `Assoc content);
-            ( "fields",
-              `List
+        (Wire.project_card_to_json {
+            id = c.item;
+            node_id = ("PVTI_lADO" ^ string_of_int c.item);
+            content_type = kind;
+            content = Derived.Foreign.taken (`Assoc content);
+            fields = Derived.Foreign.taken (`List
                 [
-                  `Assoc [ ("id", `Int 101); ("name", `String "Title"); ("data_type", `String "title"); ("value", `String (match List.assoc_opt "title" content with Some (`String t) -> t | _ -> "")) ];
-                  `Assoc [ ("id", `Int 102); ("name", `String "Status"); ("data_type", `String "single_select"); ("value", option_json c.status) ];
-                  `Assoc [ ("id", `Int 103); ("name", `String "Priority"); ("data_type", `String "single_select"); ("value", option_json c.priority) ];
-                ] );
-          ])
+                  (Wire.card_title_field_to_json {
+                      id = 101;
+                      name = "Title";
+                      data_type = "title";
+                      value = (match List.assoc_opt "title" content with Some (`String t) -> t | _ -> "");
+                    } :> Yojson.Safe.t);
+                  (Wire.card_select_field_to_json {
+                      id = 102;
+                      name = "Status";
+                      data_type = "single_select";
+                      value = Derived.Foreign.taken (option_json c.status);
+                    } :> Yojson.Safe.t);
+                  (Wire.card_select_field_to_json {
+                      id = 103;
+                      name = "Priority";
+                      data_type = "single_select";
+                      value = Derived.Foreign.taken (option_json c.priority);
+                    } :> Yojson.Safe.t);
+                ]);
+          } :> Yojson.Safe.t))
       (subject_content c.content)
   in
   let new_comment author body = { id = next () * 100; author; at = now (); body } in
@@ -632,7 +1434,10 @@ let tools ~root (world : World.Github.t) =
       about = "Get details of the authenticated GitHub user.";
       access = Reads;
       fields = [];
-      run = (fun _ -> Ok (match user world.me with `Assoc fields -> `Assoc (fields @ [ ("details", `Assoc [ ("name", `String (String.capitalize_ascii world.me)); ("company", `String owner_name) ]) ]) | other -> other));
+      run = (fun _ -> Ok (match user world.me with `Assoc fields -> `Assoc (fields @ [ ("details", (Wire.profile_details_to_json {
+          name = (String.capitalize_ascii world.me);
+          company = owner_name;
+        } :> Yojson.Safe.t)) ]) | other -> other));
     };
     {
       name = "search_repositories";
@@ -664,15 +1469,27 @@ let tools ~root (world : World.Github.t) =
             (search_result
                (if matches then
                   [
-                    `Assoc
-                      [
-                        ("id", `Int 41_000_017); ("name", `String repo_name); ("full_name", `String full_name); ("description", `String world.description);
-                        ("html_url", `String site); ("homepage", `String world.homepage); ("language", `String "TypeScript"); ("stargazers_count", `Int world.stars);
-                        ("forks_count", `Int world.forks); ("subscribers_count", `Int world.watchers); ("watchers_count", `Int world.stars);
-                        ("open_issues_count", `Int (List.length (List.filter (fun (i : issue) -> i.state = Open) !issues) + List.length (List.filter (fun p -> pull_state p = "open") !pulls)));
-                        ("updated_at", `String (Option.fold ~none:"" ~some:(fun (c : commit) -> c.date) (List.nth_opt !commits 0))); ("created_at", `String "2023-01-18T10:00:00Z");
-                        ("topics", strings world.topics); ("private", `Bool false); ("fork", `Bool true); ("archived", `Bool false); ("default_branch", `String world.default_branch);
-                      ];
+                    (Wire.repository_to_json {
+                        id = 41_000_017;
+                        name = repo_name;
+                        full_name = full_name;
+                        description = world.description;
+                        html_url = site;
+                        homepage = world.homepage;
+                        language = "TypeScript";
+                        stargazers_count = world.stars;
+                        forks_count = world.forks;
+                        subscribers_count = world.watchers;
+                        watchers_count = world.stars;
+                        open_issues_count = (List.length (List.filter (fun (i : issue) -> i.state = Open) !issues) + List.length (List.filter (fun p -> pull_state p = "open") !pulls));
+                        updated_at = (Option.fold ~none:"" ~some:(fun (c : commit) -> c.date) (List.nth_opt !commits 0));
+                        created_at = "2023-01-18T10:00:00Z";
+                        topics = Derived.Foreign.taken (strings world.topics);
+                        private_ = false;
+                        fork = true;
+                        archived = false;
+                        default_branch = world.default_branch;
+                      } :> Yojson.Safe.t);
                   ]
                 else [])));
     };
@@ -696,20 +1513,17 @@ let tools ~root (world : World.Github.t) =
               let content = Option.value ~default:"" (git [ "show"; commit ^ ":" ^ path ]) in
               let blob = String.trim (Option.value ~default:"" (git [ "rev-parse"; commit ^ ":" ^ path ])) in
               Ok
-                (`Assoc
-                   [
-                     ("text", `String (Printf.sprintf "successfully downloaded text file (SHA: %s)" blob));
-                     ( "resources",
-                       `List
+                (Wire.file_content_to_json {
+                    text = (Printf.sprintf "successfully downloaded text file (SHA: %s)" blob);
+                    resources = Derived.Foreign.taken (`List
                          [
-                           `Assoc
-                             [
-                               ("uri", `String (Printf.sprintf "repo://%s/%s/refs/heads/%s/contents/%s" owner_name repo_name (Option.value ~default:world.default_branch (world_branch reference)) path));
-                               ("mimeType", `String "text/plain; charset=utf-8");
-                               ("text", `String content);
-                             ];
-                         ] );
-                   ])
+                           (Wire.file_resource_to_json {
+                               uri = (Printf.sprintf "repo://%s/%s/refs/heads/%s/contents/%s" owner_name repo_name (Option.value ~default:world.default_branch (world_branch reference)) path);
+                               mime_type = "text/plain; charset=utf-8";
+                               text = content;
+                             } :> Yojson.Safe.t);
+                         ]);
+                  } :> Yojson.Safe.t)
           | _, (Some _ | None) when path = "" || Option.is_some (git [ "cat-file"; "-t"; commit ^ ":" ^ path ]) ->
               Ok
                 (`List
@@ -737,24 +1551,22 @@ let tools ~root (world : World.Github.t) =
           let entries = List.filter (fun (_, _, _, _, file) -> String.starts_with ~prefix:filter file) (Option.value ~default:[] (tree_entries reference "" recursive)) in
           let tree = String.trim (Option.value ~default:"" (git [ "rev-parse"; resolved reference ^ "^{tree}" ])) in
           Ok
-            (`Assoc
-               [
-                 ("sha", `String tree);
-                 ("truncated", `Bool false);
-                 ( "tree",
-                   `List
+            (Wire.tree_to_json {
+                sha = tree;
+                truncated = false;
+                tree = Derived.Foreign.taken (`List
                      (List.map
                         (fun (mode, kind, sha, size, file) ->
                           `Assoc
                             ([ ("path", `String file); ("type", `String kind); ("mode", `String mode); ("sha", `String sha); ("url", `String (api ^ "/git/" ^ kind ^ "s/" ^ sha)) ]
                             @ Option.fold ~none:[] ~some:(fun s -> [ ("size", `Int s) ]) size))
-                        entries) );
-                 ("tree_sha", `String tree);
-                 ("owner", `String owner_name);
-                 ("repo", `String repo_name);
-                 ("recursive", `Bool recursive);
-                 ("count", `Int (List.length entries));
-               ]));
+                        entries));
+                tree_sha = tree;
+                owner = owner_name;
+                repo = repo_name;
+                recursive = recursive;
+                count = (List.length entries);
+              } :> Yojson.Safe.t));
     };
     {
       name = "list_branches";
@@ -764,14 +1576,21 @@ let tools ~root (world : World.Github.t) =
       run =
         (fun arguments ->
           let* () = repository arguments in
-          Ok (`List (page arguments (List.map (fun (name, sha, protection) -> `Assoc [ ("name", `String name); ("sha", `String sha); ("protected", `Bool (protection = `Protected)) ]) !branches))));
+          Ok (`List (page arguments (List.map (fun (name, sha, protection) -> (Wire.branch_to_json {
+              name = name;
+              sha = sha;
+              protected = (protection = `Protected);
+            } :> Yojson.Safe.t)) !branches))));
     };
     {
       name = "list_tags";
       about = "List git tags in a GitHub repository.";
       access = Reads;
       fields = [ required "owner" `String "Repository owner"; required "repo" `String "Repository name"; optional "page" `Integer "Page number"; optional "perPage" `Integer "Results per page" ];
-      run = (fun arguments -> let* () = repository arguments in Ok (`List (List.map (fun (name, sha) -> `Assoc [ ("name", `String name); ("sha", `String sha) ]) world.tags)));
+      run = (fun arguments -> let* () = repository arguments in Ok (`List (List.map (fun (name, sha) -> (Wire.tag_to_json {
+          name = name;
+          sha = sha;
+        } :> Yojson.Safe.t)) world.tags)));
     };
     {
       name = "list_commits";
@@ -811,7 +1630,10 @@ let tools ~root (world : World.Github.t) =
           match List.find_opt (fun (c : commit) -> c.sha = wanted || String.starts_with ~prefix:wanted c.sha) all with
           | Some c -> (
               match commit_json c with
-              | `Assoc fields -> Ok (`Assoc (fields @ [ ("files", `List (List.map (fun f -> `Assoc [ ("filename", `String f); ("status", `String "modified") ]) c.files)) ]))
+              | `Assoc fields -> Ok (`Assoc (fields @ [ ("files", `List (List.map (fun f -> (Wire.commit_file_to_json {
+                  filename = f;
+                  status = "modified";
+                } :> Yojson.Safe.t)) c.files)) ]))
               | other -> Ok other)
           | None ->
               Option.to_result ~none:(missing "commit" (`String wanted))
@@ -874,12 +1696,16 @@ let tools ~root (world : World.Github.t) =
               !issues
           in
           Ok
-            (`Assoc
-               [
-                 ("issues", `List (List.map issue_json kept));
-                 ("totalCount", `Int (List.length kept));
-                 ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
-               ]));
+            (Wire.issue_page_to_json {
+                issues = Derived.Foreign.taken (`List (List.map issue_json kept));
+                total_count = (List.length kept);
+                page_info = {
+                  has_next_page = false;
+                  has_previous_page = false;
+                  start_cursor = "";
+                  end_cursor = "";
+                };
+              } :> Yojson.Safe.t));
     };
     {
       name = "issue_read";
@@ -910,21 +1736,20 @@ let tools ~root (world : World.Github.t) =
                           ("has_parent", `Bool false);
                           ("has_children", `Bool false);
                           ( "closed_by_pull_requests",
-                            `Assoc
-                              [
-                                ("total_count", `Int (List.length references));
-                                ( "references",
-                                  `List
+                            (Wire.references_to_json {
+                                total_count = (List.length references);
+                                references = Derived.Foreign.taken (`List
                                     (List.map
                                        (fun (p : pull) ->
-                                         `Assoc
-                                           [
-                                             ("number", `Int p.number); ("title", `String p.title);
-                                             ("state", `String (match p.state with Merged _ -> "MERGED" | Shut _ -> "CLOSED" | Draft | Ready -> "OPEN"));
-                                             ("url", `String (Printf.sprintf "%s/pull/%d" site p.number)); ("repository", `String full_name);
-                                           ])
-                                       references) );
-                              ] );
+                                         (Wire.issue_reference_to_json {
+                                             number = p.number;
+                                             title = p.title;
+                                             state = (match p.state with Merged _ -> "MERGED" | Shut _ -> "CLOSED" | Draft | Ready -> "OPEN");
+                                             url = (Printf.sprintf "%s/pull/%d" site p.number);
+                                             repository = full_name;
+                                           } :> Yojson.Safe.t))
+                                       references));
+                              } :> Yojson.Safe.t) );
                         ]))
               | other -> Ok other)
           | "get", `Pull p -> Ok (pull_as_issue p)
@@ -932,18 +1757,20 @@ let tools ~root (world : World.Github.t) =
           | "get_comments", `Pull p -> Ok (`List (List.map (comment_json "pull" p.number) p.comments))
           | "get_labels", (`Issue { labels; _ } | `Pull { labels; _ }) ->
               Ok
-                (`Assoc
-                   [
-                     ( "labels",
-                       `List
+                (Wire.labels_to_json {
+                    labels = Derived.Foreign.taken (`List
                          (List.filter_map
                             (fun name ->
                               Option.map
-                                (fun (_, color, about) -> `Assoc [ ("name", `String name); ("color", `String color); ("description", `String about) ])
+                                (fun (_, color, about) -> (Wire.label_to_json {
+                                    name = name;
+                                    color = color;
+                                    description = about;
+                                  } :> Yojson.Safe.t))
                                 (List.find_opt (fun (l, _, _) -> l = name) world.labels))
-                            labels) );
-                     ("totalCount", `Int (List.length labels));
-                   ])
+                            labels));
+                    total_count = (List.length labels);
+                  } :> Yojson.Safe.t)
           | ("get_sub_issues" | "get_parent"), _ -> Ok (`List [])
           | other, _ -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
     };
@@ -963,7 +1790,11 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* () = repository arguments in
           let* meth = given arguments "method" in
-          let answer number = Ok (`Assoc [ ("id", `String (string_of_int (number * 7919))); ("url", `String (Printf.sprintf "%s/issues/%d" site number)); ("number", `Int number) ]) in
+          let answer number = Ok (Wire.created_issue_to_json {
+              id = (string_of_int (number * 7919));
+              url = (Printf.sprintf "%s/issues/%d" site number);
+              number = number;
+            } :> Yojson.Safe.t) in
           match meth with
           | "create" ->
               let* title = given arguments "title" in
@@ -1036,10 +1867,16 @@ let tools ~root (world : World.Github.t) =
           match (find_issue n, find_pull n) with
           | Some i, _ ->
               replace_issue { i with comments = i.comments @ [ c ] };
-              Ok (`Assoc [ ("id", `String (string_of_int c.id)); ("url", `String (Printf.sprintf "%s/issues/%d#issuecomment-%d" site n c.id)) ])
+              Ok (Wire.comment_link_to_json {
+                  id = (string_of_int c.id);
+                  url = (Printf.sprintf "%s/issues/%d#issuecomment-%d" site n c.id);
+                } :> Yojson.Safe.t)
           | None, Some p ->
               replace_pull { p with comments = p.comments @ [ c ] };
-              Ok (`Assoc [ ("id", `String (string_of_int c.id)); ("url", `String (Printf.sprintf "%s/pull/%d#issuecomment-%d" site n c.id)) ])
+              Ok (Wire.comment_link_to_json {
+                  id = (string_of_int c.id);
+                  url = (Printf.sprintf "%s/pull/%d#issuecomment-%d" site n c.id);
+                } :> Yojson.Safe.t)
           | None, None -> Error (missing "issue" (`Int n)));
     };
     {
@@ -1065,15 +1902,18 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* () = repository arguments in
           Ok
-            (`Assoc
-               [
-                 ( "labels",
-                   `List
+            (Wire.labels_to_json {
+                labels = Derived.Foreign.taken (`List
                      (List.map
-                        (fun (name, color, about) -> `Assoc [ ("id", `String ("LA_" ^ String.sub (Digest.to_hex (Digest.string name)) 0 10)); ("name", `String name); ("color", `String color); ("description", `String about) ])
-                        world.labels) );
-                 ("totalCount", `Int (List.length world.labels));
-               ]));
+                        (fun (name, color, about) -> (Wire.label_node_to_json {
+                            id = ("LA_" ^ String.sub (Digest.to_hex (Digest.string name)) 0 10);
+                            name = name;
+                            color = color;
+                            description = about;
+                          } :> Yojson.Safe.t))
+                        world.labels));
+                total_count = (List.length world.labels);
+              } :> Yojson.Safe.t));
     };
     {
       name = "list_repository_collaborators";
@@ -1083,7 +1923,11 @@ let tools ~root (world : World.Github.t) =
       run =
         (fun arguments ->
           let* () = repository arguments in
-          Ok (`List (List.map (fun (login, role) -> `Assoc [ ("login", `String login); ("id", `Int (Hashtbl.hash login mod 9_000_000)); ("role_name", `String role) ]) world.collaborators)));
+          Ok (`List (List.map (fun (login, role) -> (Wire.collaborator_to_json {
+              login = login;
+              id = (Hashtbl.hash login mod 9_000_000);
+              role_name = role;
+            } :> Yojson.Safe.t)) world.collaborators)));
     };
     {
       name = "list_pull_requests";
@@ -1133,18 +1977,23 @@ let tools ~root (world : World.Github.t) =
               let head = Option.fold ~none:"" ~some:(fun (c : commit) -> c.sha) (List.nth_opt (List.rev p.commits) 0) in
               let preview = match p.state with Draft -> [] | _ -> [ ("success", "Vercel", "Deployment has completed", Printf.sprintf "https://vercel.com/taxonomy-team/taxonomy/pr-%d" p.number) ] in
               Ok
-                (`Assoc
-                   [
-                     ("state", `String (match preview with [] -> "pending" | _ -> "success"));
-                     ("sha", `String head);
-                     ("total_count", `Int (List.length preview));
-                     ( "statuses",
-                       `List
+                (Wire.pull_statuses_to_json {
+                    state = (match preview with [] -> "pending" | _ -> "success");
+                    sha = head;
+                    total_count = (List.length preview);
+                    statuses = Derived.Foreign.taken (`List
                          (List.map
                             (fun (state, context, description, target) ->
-                              `Assoc [ ("state", `String state); ("context", `String context); ("description", `String description); ("target_url", `String target); ("created_at", `String p.created); ("updated_at", `String p.created) ])
-                            preview) );
-                   ])
+                              (Wire.pull_status_to_json {
+                                  state = state;
+                                  context = context;
+                                  description = description;
+                                  target_url = target;
+                                  created_at = p.created;
+                                  updated_at = p.created;
+                                } :> Yojson.Safe.t))
+                            preview));
+                  } :> Yojson.Safe.t)
           | "get_files" ->
               Ok
                 (`List
@@ -1167,23 +2016,35 @@ let tools ~root (world : World.Github.t) =
                 (`List
                    (List.map
                       (fun (c : commit) ->
-                        `Assoc
-                          [
-                            ("sha", `String c.sha); ("html_url", `String (Printf.sprintf "%s/pull/%d/commits/%s" site p.number c.sha)); ("message", `String c.message);
-                            ("author", `Assoc [ ("name", `String c.author); ("email", `String (c.author ^ "@users.noreply.github.com")); ("date", `String c.date) ]);
-                          ])
+                        (Wire.pull_commit_to_json {
+                            sha = c.sha;
+                            html_url = (Printf.sprintf "%s/pull/%d/commits/%s" site p.number c.sha);
+                            message = c.message;
+                            author = {
+                              name = c.author;
+                              email = (c.author ^ "@users.noreply.github.com");
+                              date = c.date;
+                            };
+                          } :> Yojson.Safe.t))
                       p.commits))
           | "get_review_comments" ->
               Ok
-                (`Assoc
-                   [
-                     ("review_threads", `List (List.map (thread_json p) p.threads));
-                     ("totalCount", `Int (List.length p.threads));
-                     ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
-                   ])
+                (Wire.review_page_to_json {
+                    review_threads = Derived.Foreign.taken (`List (List.map (thread_json p) p.threads));
+                    total_count = (List.length p.threads);
+                    page_info = {
+                      has_next_page = false;
+                      has_previous_page = false;
+                      start_cursor = "";
+                      end_cursor = "";
+                    };
+                  } :> Yojson.Safe.t)
           | "get_reviews" -> Ok (`List (List.mapi (review_json p) p.reviews))
           | "get_comments" -> Ok (`List (List.map (comment_json "pull" p.number) p.comments))
-          | "get_check_runs" -> let found = check_runs p in Ok (`Assoc [ ("total_count", `Int (List.length found)); ("check_runs", `List found) ])
+          | "get_check_runs" -> let found = check_runs p in Ok (Wire.check_runs_to_json {
+              total_count = (List.length found);
+              check_runs = Derived.Foreign.taken (`List found);
+            } :> Yojson.Safe.t)
           | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
     };
     {
@@ -1305,7 +2166,10 @@ let tools ~root (world : World.Github.t) =
           | Some p ->
               let c = new_comment world.me body in
               replace_pull { p with threads = List.map (fun (t : thread) -> if List.exists (fun (r : comment) -> r.id = id) t.replies then { t with replies = t.replies @ [ c ] } else t) p.threads };
-              Ok (`Assoc [ ("id", `Int c.id); ("url", `String (Printf.sprintf "%s/pull/%d#discussion_r%d" site p.number c.id)) ]));
+              Ok (Wire.review_comment_link_to_json {
+                  id = c.id;
+                  url = (Printf.sprintf "%s/pull/%d#discussion_r%d" site p.number c.id);
+                } :> Yojson.Safe.t));
     };
     {
       name = "merge_pull_request";
@@ -1337,8 +2201,15 @@ let tools ~root (world : World.Github.t) =
               List.iter
                 (fun (i : issue) -> if List.mem p.number i.closing && i.state = Open then replace_issue { i with state = Closed { by = world.me; at; reason = Completed } })
                 !issues;
-              Ok (`Assoc [ ("sha", `String merged.sha); ("merged", `Bool true); ("message", `String "Pull Request successfully merged") ])
-          | state -> Error (failure "not_mergeable" (`Assoc [ ("pullNumber", `Int p.number); ("mergeable_state", `String state) ]) "Pull Request is not mergeable"));
+              Ok (Wire.merged_pull_to_json {
+                  sha = merged.sha;
+                  merged = true;
+                  message = "Pull Request successfully merged";
+                } :> Yojson.Safe.t)
+          | state -> Error (failure "not_mergeable" (Wire.unmergeable_to_json {
+              pull_number = p.number;
+              mergeable_state = state;
+            }) "Pull Request is not mergeable"));
     };
     {
       name = "create_pull_request";
@@ -1408,7 +2279,11 @@ let tools ~root (world : World.Github.t) =
               }
               :: !pulls;
             if not (List.exists (fun (name, _, _) -> name = head) !branches) then branches := !branches @ [ (head, sha head, `Open) ];
-            Ok (`Assoc [ ("id", `String (string_of_int (number * 7919))); ("url", `String (Printf.sprintf "%s/pull/%d" site number)); ("number", `Int number) ]));
+            Ok (Wire.created_issue_to_json {
+                id = (string_of_int (number * 7919));
+                url = (Printf.sprintf "%s/pull/%d" site number);
+                number = number;
+              } :> Yojson.Safe.t));
     };
     {
       name = "update_pull_request";
@@ -1518,22 +2393,21 @@ let tools ~root (world : World.Github.t) =
                          (fun path ->
                            let lines = List.filter_map (fun (p, line) -> if p = path then Some line else None) hits in
                            let fragment = String.concat "\n" (List.filteri (fun i _ -> i < 3) lines) in
-                           `Assoc
-                             [
-                               ("name", `String (Filename.basename path));
-                               ("path", `String path);
-                               ("sha", `String (String.trim (Option.value ~default:"" (git [ "rev-parse"; "HEAD:" ^ path ]))));
-                               ("repository", `String full_name);
-                               ( "text_matches",
-                                 `List
+                           (Wire.code_match_to_json {
+                               name = (Filename.basename path);
+                               path = path;
+                               sha = (String.trim (Option.value ~default:"" (git [ "rev-parse"; "HEAD:" ^ path ])));
+                               repository = full_name;
+                               text_matches = Derived.Foreign.taken (`List
                                    [
-                                     `Assoc
-                                       [
-                                         ("fragment", `String fragment);
-                                         ("matches", `List (List.map (fun word -> `Assoc [ ("text", `String word) ]) words));
-                                       ];
-                                   ] );
-                             ])
+                                     (Wire.matched_fragment_to_json {
+                                         fragment = fragment;
+                                         matches = Derived.Foreign.taken (`List (List.map (fun word -> (Wire.matched_term_to_json {
+                                             text = word;
+                                           } :> Yojson.Safe.t)) words));
+                                       } :> Yojson.Safe.t);
+                                   ]);
+                             } :> Yojson.Safe.t))
                          files))));
     };
     {
@@ -1560,16 +2434,22 @@ let tools ~root (world : World.Github.t) =
           match meth with
           | "list_workflows" ->
               Ok
-                (`Assoc
-                   [
-                     ("total_count", `Int (List.length world.workflows));
-                     ( "workflows",
-                       `List
+                (Wire.workflows_to_json {
+                    total_count = (List.length world.workflows);
+                    workflows = Derived.Foreign.taken (`List
                          (List.map
                             (fun (w : workflow) ->
-                              `Assoc [ ("id", `Int w.id); ("name", `String w.name); ("path", `String w.path); ("state", `String "active"); ("html_url", `String (site ^ "/actions/workflows/" ^ Filename.basename w.path)); ("created_at", `String "2023-02-01T10:00:00Z"); ("updated_at", `String "2026-11-01T10:00:00Z") ])
-                            world.workflows) );
-                   ])
+                              (Wire.workflow_details_to_json {
+                                  id = w.id;
+                                  name = w.name;
+                                  path = w.path;
+                                  state = "active";
+                                  html_url = (site ^ "/actions/workflows/" ^ Filename.basename w.path);
+                                  created_at = "2023-02-01T10:00:00Z";
+                                  updated_at = "2026-11-01T10:00:00Z";
+                                } :> Yojson.Safe.t))
+                            world.workflows));
+                  } :> Yojson.Safe.t)
           | "list_workflow_runs" ->
               let filter key = match Yojson.Safe.Util.member "workflow_runs_filter" arguments with `Assoc _ as f -> text f key | _ -> None in
               let workflow =
@@ -1592,31 +2472,42 @@ let tools ~root (world : World.Github.t) =
                          (filter "status"))
                   !runs
               in
-              Ok (`Assoc [ ("total_count", `Int (List.length kept)); ("workflow_runs", `List (page arguments (List.map run_json kept))) ])
+              Ok (Wire.workflow_runs_to_json {
+                  total_count = (List.length kept);
+                  workflow_runs = Derived.Foreign.taken (`List (page arguments (List.map run_json kept)));
+                } :> Yojson.Safe.t)
           | "list_workflow_jobs" ->
               let* r = run_of_resource () in
               let kept = List.filter (fun (job : job) -> job.run = r.id) !jobs in
-              Ok (`Assoc [ ("total_count", `Int (List.length kept)); ("jobs", `List (List.map job_json kept)) ])
+              Ok (Wire.jobs_to_json {
+                  total_count = (List.length kept);
+                  jobs = Derived.Foreign.taken (`List (List.map job_json kept));
+                } :> Yojson.Safe.t)
           | "list_workflow_run_artifacts" ->
               let* r = run_of_resource () in
               let kept = List.filter (fun (a : artifact) -> a.run = r.id) world.artifacts in
               Ok
-                (`Assoc
-                   [
-                     ("total_count", `Int (List.length kept));
-                     ( "artifacts",
-                       `List
+                (Wire.artifacts_to_json {
+                    total_count = (List.length kept);
+                    artifacts = Derived.Foreign.taken (`List
                          (List.map
                             (fun (a : artifact) ->
-                              `Assoc
-                                [
-                                  ("id", `Int a.id); ("name", `String a.name); ("size_in_bytes", `Int a.bytes); ("expired", `Bool false);
-                                  ("created_at", `String r.started); ("expires_at", `String (iso_of (epoch_of r.started + (90 * 86400))));
-                                  ("archive_download_url", `String (Printf.sprintf "%s/actions/artifacts/%d/zip" api a.id));
-                                  ("workflow_run", `Assoc [ ("id", `Int r.id); ("head_branch", `String r.branch); ("head_sha", `String r.sha) ]);
-                                ])
-                            kept) );
-                   ])
+                              (Wire.artifact_to_json {
+                                  id = a.id;
+                                  name = a.name;
+                                  size_in_bytes = a.bytes;
+                                  expired = false;
+                                  created_at = r.started;
+                                  expires_at = (iso_of (epoch_of r.started + (90 * 86400)));
+                                  archive_download_url = (Printf.sprintf "%s/actions/artifacts/%d/zip" api a.id);
+                                  workflow_run = {
+                                    id = r.id;
+                                    head_branch = r.branch;
+                                    head_sha = r.sha;
+                                  };
+                                } :> Yojson.Safe.t))
+                            kept));
+                  } :> Yojson.Safe.t)
           | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
     };
     {
@@ -1640,29 +2531,44 @@ let tools ~root (world : World.Github.t) =
           | "get_workflow" ->
               Option.to_result ~none:(missing "workflow" (`String resource))
                 (Option.map
-                   (fun (w : workflow) -> `Assoc [ ("id", `Int w.id); ("name", `String w.name); ("path", `String w.path); ("state", `String "active") ])
+                   (fun (w : workflow) -> (Wire.workflow_to_json {
+                       id = w.id;
+                       name = w.name;
+                       path = w.path;
+                       state = "active";
+                     } :> Yojson.Safe.t))
                    (List.find_opt (fun (w : workflow) -> w.id = id || Filename.basename w.path = resource) world.workflows))
           | "get_workflow_run" -> Option.to_result ~none:(missing "workflow run" (`Int id)) (Option.map run_json (run_by id))
           | "get_workflow_job" -> Option.to_result ~none:(missing "job" (`Int id)) (Option.map job_json (List.find_opt (fun (j : job) -> j.id = id) !jobs))
           | "get_workflow_run_usage" ->
               let* r = Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id) in
               let total = List.fold_left (fun t (j : job) -> if j.run = r.id then t + List.fold_left (fun s (st : step) -> s + st.seconds) 0 j.steps else t) 0 !jobs in
-              Ok (`Assoc [ ("billable", `Assoc [ ("UBUNTU", `Assoc [ ("total_ms", `Int (total * 1000)); ("jobs", `Int (List.length (List.filter (fun (j : job) -> j.run = r.id) !jobs))) ]) ]); ("run_duration_ms", `Int (total * 1000)) ])
+              Ok (Wire.run_cost_to_json {
+                  billable = {
+                    ubuntu = {
+                      total_ms = (total * 1000);
+                      jobs = (List.length (List.filter (fun (j : job) -> j.run = r.id) !jobs));
+                    };
+                  };
+                  run_duration_ms = (total * 1000);
+                } :> Yojson.Safe.t)
           | "download_workflow_run_artifact" ->
               Option.to_result ~none:(missing "artifact" (`Int id))
                 (Option.map
                    (fun (a : artifact) ->
-                     `Assoc
-                       [
-                         ("artifact_id", `Int a.id);
-                         ("download_url", `String (Printf.sprintf "https://pipelines.actions.githubusercontent.com/%s/artifacts/%d.zip" repo_name a.id));
-                         ("message", `String "Artifact is available for download");
-                         ("note", `String "The URL expires after a short time");
-                       ])
+                     (Wire.artifact_url_to_json {
+                         artifact_id = a.id;
+                         download_url = (Printf.sprintf "https://pipelines.actions.githubusercontent.com/%s/artifacts/%d.zip" repo_name a.id);
+                         message = "Artifact is available for download";
+                         note = "The URL expires after a short time";
+                       } :> Yojson.Safe.t))
                    (List.find_opt (fun (a : artifact) -> a.id = id) world.artifacts))
           | "get_workflow_run_logs_url" ->
               let* r = Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id) in
-              Ok (`Assoc [ ("logs_url", `String (Printf.sprintf "%s/actions/runs/%d/logs" api r.id)); ("message", `String "Workflow run logs are available for download") ])
+              Ok (Wire.run_logs_to_json {
+                  logs_url = (Printf.sprintf "%s/actions/runs/%d/logs" api r.id);
+                  message = "Workflow run logs are available for download";
+                } :> Yojson.Safe.t)
           | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
     };
     {
@@ -1680,7 +2586,12 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* () = repository arguments in
           let* meth = given arguments "method" in
-          let operated r message = Ok (`Assoc [ ("message", `String message); ("run_id", `Int r); ("status", `String "accepted"); ("status_code", `Int 201) ]) in
+          let operated r message = Ok (Wire.run_accepted_to_json {
+              message = message;
+              run_id = r;
+              status = "accepted";
+              status_code = 201;
+            } :> Yojson.Safe.t) in
           let run_given () =
             let* id = required_number arguments "run_id" in
             Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id)
@@ -1696,7 +2607,13 @@ let tools ~root (world : World.Github.t) =
               let id = 4200 + next () in
               let number = 1 + List.fold_left (fun top (r : run) -> if r.workflow = w.id then max top r.number else top) 0 !runs in
               runs := { id; workflow = w.id; number; title = w.name; branch = reference; sha = sha (reference ^ string_of_int id); event = "workflow_dispatch"; actor = world.me; started = now (); progress = Queued; pull = None } :: !runs;
-              Ok (`Assoc [ ("message", `String "Workflow run has been queued"); ("workflow_id", `String wanted); ("ref", `String reference); ("status", `String "queued"); ("status_code", `Int 204) ])
+              Ok (Wire.run_queued_to_json {
+                  message = "Workflow run has been queued";
+                  workflow_id = wanted;
+                  ref_ = reference;
+                  status = "queued";
+                  status_code = 204;
+                } :> Yojson.Safe.t)
           | "rerun_workflow_run" ->
               let* r = run_given () in
               (match r.progress with
@@ -1754,8 +2671,20 @@ let tools ~root (world : World.Github.t) =
           let one (job : job) =
             let full = log_of job in
             if content then
-              `Assoc [ ("job_id", `Int job.id); ("job_name", `String job.name); ("logs_content", `String (tail full)); ("message", `String "Job logs content retrieved successfully"); ("original_length", `Int (List.length (String.split_on_char '\n' full))) ]
-            else `Assoc [ ("job_id", `Int job.id); ("job_name", `String job.name); ("logs_url", `String (Printf.sprintf "%s/actions/jobs/%d/logs" api job.id)); ("message", `String "Job logs are available for download"); ("note", `String "The URL expires after a short time") ]
+              (Wire.job_log_content_to_json {
+                  job_id = job.id;
+                  job_name = job.name;
+                  logs_content = (tail full);
+                  message = "Job logs content retrieved successfully";
+                  original_length = (List.length (String.split_on_char '\n' full));
+                } :> Yojson.Safe.t)
+            else (Wire.job_log_url_to_json {
+                job_id = job.id;
+                job_name = job.name;
+                logs_url = (Printf.sprintf "%s/actions/jobs/%d/logs" api job.id);
+                message = "Job logs are available for download";
+                note = "The URL expires after a short time";
+              } :> Yojson.Safe.t)
           in
           match (number_of arguments "job_id", flag arguments "failed_only" ~set:true ~unset:false, number_of arguments "run_id") with
           | Some id, _, _ -> Option.to_result ~none:(missing "job" (`Int id)) (Option.map one (List.find_opt (fun (j : job) -> j.id = id) !jobs))
@@ -1763,11 +2692,17 @@ let tools ~root (world : World.Github.t) =
               let all = List.filter (fun (j : job) -> j.run = r) !jobs in
               let failed = List.filter (fun j -> match job_progress j with Completed Failure -> true | _ -> false) all in
               Ok
-                (`Assoc
-                   [
-                     ("failed_jobs", `Int (List.length failed)); ("logs", `List (List.map one failed)); ("message", `String (Printf.sprintf "Retrieved logs for %d failed jobs" (List.length failed)));
-                     ("run_id", `Int r); ("total_jobs", `Int (List.length all)); ("return_format", `Assoc [ ("content", `Bool content); ("urls", `Bool (not content)) ]);
-                   ])
+                (Wire.failed_jobs_to_json {
+                    failed_jobs = (List.length failed);
+                    logs = Derived.Foreign.taken (`List (List.map one failed));
+                    message = (Printf.sprintf "Retrieved logs for %d failed jobs" (List.length failed));
+                    run_id = r;
+                    total_jobs = (List.length all);
+                    return_format = {
+                      content = content;
+                      urls = (not content);
+                    };
+                  } :> Yojson.Safe.t)
           | None, true, None -> Error (failure "missing_argument" (`String "run_id") "run_id is required when failed_only is true")
           | None, false, _ -> Error (failure "missing_argument" (`String "job_id") "job_id is required when failed_only is false"));
     };
@@ -1836,12 +2771,19 @@ let tools ~root (world : World.Github.t) =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ("categories", `List (List.map (fun name -> `Assoc [ ("id", `String ("DIC_" ^ String.sub (Digest.to_hex (Digest.string name)) 0 8)); ("name", `String name) ]) world.categories));
-                 ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
-                 ("totalCount", `Int (List.length world.categories));
-               ]));
+            (Wire.discussion_categories_to_json {
+                categories = Derived.Foreign.taken (`List (List.map (fun name -> (Wire.discussion_category_to_json {
+                     id = ("DIC_" ^ String.sub (Digest.to_hex (Digest.string name)) 0 8);
+                     name = name;
+                   } :> Yojson.Safe.t)) world.categories));
+                page_info = {
+                  has_next_page = false;
+                  has_previous_page = false;
+                  start_cursor = "";
+                  end_cursor = "";
+                };
+                total_count = (List.length world.categories);
+              } :> Yojson.Safe.t));
     };
     {
       name = "list_discussions";
@@ -1861,22 +2803,29 @@ let tools ~root (world : World.Github.t) =
               !discussions
           in
           Ok
-            (`Assoc
-               [
-                 ( "discussions",
-                   `List
+            (Wire.discussions_to_json {
+                discussions = Derived.Foreign.taken (`List
                      (List.map
                         (fun (d : discussion) ->
                           let updated = List.fold_left (fun at (a : answer) -> List.fold_left (fun at (c : comment) -> max at c.at) (max at a.said.at) a.replies) d.created d.answers in
-                          `Assoc
-                            [
-                              ("number", `Int d.number); ("title", `String d.title); ("html_url", `String (Printf.sprintf "%s/discussions/%d" site d.number));
-                              ("created_at", `String d.created); ("updated_at", `String updated); ("author", `String d.author); ("category", `String d.category);
-                            ])
-                        kept) );
-                 ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
-                 ("totalCount", `Int (List.length kept));
-               ]));
+                          (Wire.discussion_row_to_json {
+                              number = d.number;
+                              title = d.title;
+                              html_url = (Printf.sprintf "%s/discussions/%d" site d.number);
+                              created_at = d.created;
+                              updated_at = updated;
+                              author = d.author;
+                              category = d.category;
+                            } :> Yojson.Safe.t))
+                        kept));
+                page_info = {
+                  has_next_page = false;
+                  has_previous_page = false;
+                  start_cursor = "";
+                  end_cursor = "";
+                };
+                total_count = (List.length kept);
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_discussion";
@@ -1890,12 +2839,19 @@ let tools ~root (world : World.Github.t) =
           Option.to_result ~none:(missing "discussion" (`Int n))
             (Option.map
                (fun (d : discussion) ->
-                 `Assoc
-                   [
-                     ("number", `Int d.number); ("title", `String d.title); ("body", `String d.body); ("html_url", `String (Printf.sprintf "%s/discussions/%d" site d.number));
-                     ("closed", `Bool false); ("isAnswered", `Bool (List.exists (fun (a : answer) -> a.chosen = `Answer) d.answers)); ("createdAt", `String d.created);
-                     ("category", `Assoc [ ("name", `String d.category) ]); ("author", `String d.author);
-                   ])
+                 (Wire.discussion_to_json {
+                     number = d.number;
+                     title = d.title;
+                     body = d.body;
+                     html_url = (Printf.sprintf "%s/discussions/%d" site d.number);
+                     closed = false;
+                     is_answered = (List.exists (fun (a : answer) -> a.chosen = `Answer) d.answers);
+                     created_at = d.created;
+                     category = {
+                       name = d.category;
+                     };
+                     author = d.author;
+                   } :> Yojson.Safe.t))
                (List.find_opt (fun (d : discussion) -> d.number = n) !discussions)));
     };
     {
@@ -1916,10 +2872,8 @@ let tools ~root (world : World.Github.t) =
           Option.to_result ~none:(missing "discussion" (`Int n))
             (Option.map
                (fun (d : discussion) ->
-                 `Assoc
-                   [
-                     ( "comments",
-                       `List
+                 (Wire.discussion_comments_to_json {
+                     comments = Derived.Foreign.taken (`List
                          (List.map
                             (fun (a : answer) ->
                               `Assoc
@@ -1929,12 +2883,22 @@ let tools ~root (world : World.Github.t) =
                                  ]
                                 @
                                 if replies then
-                                  [ ("replies", `List (List.map (fun (c : comment) -> `Assoc [ ("id", `String (node c)); ("body", `String c.body); ("author", `String c.author); ("created_at", `String c.at) ]) a.replies)) ]
+                                  [ ("replies", `List (List.map (fun (c : comment) -> (Wire.discussion_reply_to_json {
+                                      id = (node c);
+                                      body = c.body;
+                                      author = c.author;
+                                      created_at = c.at;
+                                    } :> Yojson.Safe.t)) a.replies)) ]
                                 else []))
-                            d.answers) );
-                     ("pageInfo", `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("startCursor", `String ""); ("endCursor", `String "") ]);
-                     ("totalCount", `Int (List.length d.answers));
-                   ])
+                            d.answers));
+                     page_info = {
+                       has_next_page = false;
+                       has_previous_page = false;
+                       start_cursor = "";
+                       end_cursor = "";
+                     };
+                     total_count = (List.length d.answers);
+                   } :> Yojson.Safe.t))
                (List.find_opt (fun (d : discussion) -> d.number = n) !discussions)));
     };
     {
@@ -1959,7 +2923,10 @@ let tools ~root (world : World.Github.t) =
               let* d = Option.to_result ~none:(missing "discussion" (`Int n)) (List.find_opt (fun (d : discussion) -> d.number = n) !discussions) in
               let c = new_comment world.me body in
               discussions := List.map (fun (x : discussion) -> if x.number = d.number then { x with answers = x.answers @ [ { said = c; chosen = `Reply; replies = [] } ] } else x) !discussions;
-              Ok (`Assoc [ ("id", `String (node c)); ("url", `String (Printf.sprintf "%s/discussions/%d#discussioncomment-%d" site n c.id)) ])
+              Ok (Wire.comment_link_to_json {
+                  id = (node c);
+                  url = (Printf.sprintf "%s/discussions/%d#discussioncomment-%d" site n c.id);
+                } :> Yojson.Safe.t)
           | "reply" ->
               let* parent = given arguments "commentNodeID" in
               let* body = given arguments "body" in
@@ -1967,7 +2934,9 @@ let tools ~root (world : World.Github.t) =
               if List.exists (fun (d : discussion) -> List.exists (fun (a : answer) -> node a.said = parent) d.answers) !discussions then begin
                 discussions :=
                   List.map (fun (d : discussion) -> { d with answers = List.map (fun (a : answer) -> if node a.said = parent then { a with replies = a.replies @ [ c ] } else a) d.answers }) !discussions;
-                Ok (`Assoc [ ("id", `String (node c)) ])
+                Ok (Wire.comment_node_to_json {
+                    id = (node c);
+                  } :> Yojson.Safe.t)
               end
               else Error (missing "discussion comment" (`String parent))
           | ("mark_answer" | "unmark_answer") as chosen ->
@@ -1996,37 +2965,78 @@ let tools ~root (world : World.Github.t) =
           let* meth = given arguments "method" in
           let* owner = given arguments "owner" in
           let project = world.project in
-          let page_info = `Assoc [ ("hasNextPage", `Bool false); ("hasPreviousPage", `Bool false); ("nextCursor", `String ""); ("prevCursor", `String "") ] in
+          let page_info = (Wire.page_cursors_to_json {
+              has_next_page = false;
+              has_previous_page = false;
+              next_cursor = "";
+              prev_cursor = "";
+            } :> Yojson.Safe.t) in
           if String.lowercase_ascii owner <> String.lowercase_ascii owner_name then Error (missing "owner" (`String owner))
           else
             match meth with
             | "list_projects" ->
                 Ok
-                  (`Assoc
-                     [
-                       ("method", `String meth);
-                       ( "projects",
-                         `List
+                  (Wire.projects_to_json {
+                      method_ = meth;
+                      projects = Derived.Foreign.taken (`List
                            [
-                             `Assoc
-                               [
-                                 ("id", `Int 7701); ("node_id", `String "PVT_kwDO7701"); ("title", `String project.title); ("short_description", `String project.about);
-                                 ("number", `Int project.number); ("public", `Bool true); ("owner_type", `String "org"); ("owner", user owner_name);
-                                 ("created_at", `String "2026-10-25T09:00:00Z"); ("updated_at", `String "2026-11-18T09:52:00Z");
-                               ];
-                           ] );
-                       ("pageInfo", page_info);
-                     ])
+                             (Wire.project_to_json {
+                                 id = 7701;
+                                 node_id = "PVT_kwDO7701";
+                                 title = project.title;
+                                 short_description = project.about;
+                                 number = project.number;
+                                 public = true;
+                                 owner_type = "org";
+                                 owner = Derived.Foreign.taken (user owner_name);
+                                 created_at = "2026-10-25T09:00:00Z";
+                                 updated_at = "2026-11-18T09:52:00Z";
+                               } :> Yojson.Safe.t);
+                           ]);
+                      page_info = Derived.Foreign.taken (page_info);
+                    } :> Yojson.Safe.t)
             | "list_project_fields" ->
-                let select id name options = `Assoc [ ("id", `Int id); ("name", `String name); ("data_type", `String "single_select"); ("options", `List (List.map option_json options)) ] in
-                Ok (`Assoc [ ("method", `String meth); ("fields", `List [ `Assoc [ ("id", `Int 101); ("name", `String "Title"); ("data_type", `String "title") ]; select 102 "Status" project.statuses; select 103 "Priority" project.priorities ]); ("pageInfo", page_info) ])
+                let select id name options = (Wire.select_field_to_json {
+                    id = id;
+                    name = name;
+                    data_type = "single_select";
+                    options = Derived.Foreign.taken (`List (List.map option_json options));
+                  } :> Yojson.Safe.t) in
+                Ok (Wire.project_fields_to_json {
+                    method_ = meth;
+                    fields = Derived.Foreign.taken (`List [ (Wire.title_field_to_json {
+                    id = 101;
+                    name = "Title";
+                    data_type = "title";
+                  } :> Yojson.Safe.t); select 102 "Status" project.statuses; select 103 "Priority" project.priorities ]);
+                    page_info = Derived.Foreign.taken (page_info);
+                  } :> Yojson.Safe.t)
             | "list_project_items" ->
                 let* n = required_number arguments "project_number" in
                 if n <> project.number then Error (missing "project" (`Int n))
-                else Ok (`Assoc [ ("method", `String meth); ("items", `List (List.filter_map card_json !cards)); ("pageInfo", page_info) ])
+                else Ok (Wire.project_items_to_json {
+                    method_ = meth;
+                    items = Derived.Foreign.taken (`List (List.filter_map card_json !cards));
+                    page_info = Derived.Foreign.taken (page_info);
+                  } :> Yojson.Safe.t)
             | "list_project_views" ->
-                Ok (`Assoc [ ("method", `String meth); ("views", `List [ `Assoc [ ("id", `String "PVTV_board"); ("number", `Int 1); ("name", `String "Board"); ("layout", `String "BOARD_LAYOUT"); ("filter", `String ""); ("visible_fields", `List [ `Int 101; `Int 102; `Int 103 ]) ] ]); ("pageInfo", page_info) ])
-            | "list_project_status_updates" -> Ok (`Assoc [ ("method", `String meth); ("status_updates", `List []); ("pageInfo", page_info) ])
+                Ok (Wire.project_views_to_json {
+                    method_ = meth;
+                    views = Derived.Foreign.taken (`List [ (Wire.project_view_to_json {
+                    id = "PVTV_board";
+                    number = 1;
+                    name = "Board";
+                    layout = "BOARD_LAYOUT";
+                    filter = "";
+                    visible_fields = Derived.Foreign.taken (`List [ `Int 101; `Int 102; `Int 103 ]);
+                  } :> Yojson.Safe.t) ]);
+                    page_info = Derived.Foreign.taken (page_info);
+                  } :> Yojson.Safe.t)
+            | "list_project_status_updates" -> Ok (Wire.project_updates_to_json {
+                method_ = meth;
+                status_updates = Derived.Foreign.taken (`List []);
+                page_info = Derived.Foreign.taken (page_info);
+              } :> Yojson.Safe.t)
             | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
     };
     {
@@ -2056,7 +3066,10 @@ let tools ~root (world : World.Github.t) =
                 match String.lowercase_ascii name with
                 | "status" when List.mem value world.project.statuses -> Ok { card with status = value }
                 | "priority" when List.mem value world.project.priorities -> Ok { card with priority = value }
-                | _ -> Error (failure "invalid_field_value" (`Assoc [ ("field", `String name); ("value", `String value) ]) "No such field option")
+                | _ -> Error (failure "invalid_field_value" (Wire.invalid_option_to_json {
+                    field = name;
+                    value = value;
+                  }) "No such field option")
               in
               let* updated = updated in
               cards := List.map (fun (c : card) -> if c.item = item then updated else c) !cards;
