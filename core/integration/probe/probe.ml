@@ -1,3 +1,11 @@
+open Jsonkit.Primitives
+
+(** Whether a tool only reads. *)
+type access = Reads [@name "reads"] | Changes [@name "changes"] [@@deriving to_json] [@@compact_variants]
+
+(** A tool as the probe lists it. *)
+type tool = { name : string; access : access } [@@deriving to_json]
+
 let () =
   let shown json = print_endline (Yojson.Safe.pretty_to_string json) in
   let failed (error : Integration.Hub.error) =
@@ -5,15 +13,9 @@ let () =
     exit 1
   in
   let tools (tools : Integration.Client.tool list) =
-    `List
-      (List.map
-         (fun (tool : Integration.Client.tool) ->
-           `Assoc
-             [
-               ("name", `String tool.name);
-               ("access", `String (match tool.access with Reads -> "reads" | Changes -> "changes"));
-             ])
-         tools)
+    (list_to_json tool_to_json (List.map (fun (tool : Integration.Client.tool) -> { name = tool.name; access = (match tool.access with Reads -> Reads | Changes -> Changes) }) tools)
+      : Yojson.Basic.t
+      :> Yojson.Safe.t)
   in
   let rec value (json : Yojson.Safe.t) : Value.t =
     match json with
@@ -52,12 +54,7 @@ let () =
         (Lwt.bind (Integration.Client.connect (Integration.Client.Streamable { url; bearer = None })) (function
           | Ok _ -> Lwt.return (print_endline "the server let us in without a login")
           | Error (`Client (Integration.Client.Unauthorized challenge)) ->
-              shown
-                (`Assoc
-                   [
-                     ("resource_metadata", Option.fold ~none:`Null ~some:(fun url -> `String url) challenge.metadata);
-                     ("scope", Option.fold ~none:`Null ~some:(fun scope -> `String scope) challenge.scope);
-                   ]);
+              shown (Integration.Oauth.challenge_to_json challenge :> Yojson.Safe.t);
               Lwt.bind (Integration.Oauth.discover ~resource:url challenge) (function
                 | Error error -> Lwt.return (failed (error :> Integration.Hub.error))
                 | Ok discovery ->

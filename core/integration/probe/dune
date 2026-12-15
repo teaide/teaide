@@ -1,3 +1,4 @@
 (executable
  (name probe)
- (libraries integration teagent.api teagent.device teagent.value yojson lwt lwt.unix))
+ (libraries integration jsonkit teagent.api teagent.device teagent.value yojson lwt lwt.unix)
+ (preprocess (pps jsonkit.ppx)))

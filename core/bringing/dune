@@ -1,3 +1,4 @@
 (library
  (name bringing)
- (libraries derived json_rpc protocol brought rooms agents team log consent model native_session runtimes integration teagent.llm cloud cloud_wire cloud_seal yojson base64 lwt lwt.unix unix))
+ (libraries derived json_rpc jsonkit protocol brought rooms agents team log consent model native_session runtimes integration teagent.llm cloud cloud_wire cloud_seal yojson base64 lwt lwt.unix unix)
+ (preprocess (per_module ((pps jsonkit.ppx) guest))))

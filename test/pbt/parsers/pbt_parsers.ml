@@ -119,6 +119,44 @@ let () =
           match Integration.Config.parse ~lookup:(fun _ -> None) json with
           | Ok _ | Error (`Config _) -> true
           | exception error -> Test.fail_reportf "raised %s" (Printexc.to_string error));
+      Test.make ~name:"an OAuth grant the Keychain keeps reads back and is written byte for byte as it was" ~count ~print:Yojson.Safe.to_string
+        Gen.(
+          map
+            (fun ((access, endpoint, resource, id), (refresh, secret, expires)) ->
+              let optional key value = Option.fold ~none:[] ~some:(fun value -> [ (key, value) ]) value in
+              `Assoc
+                ([ ("access_token", `String access); ("token_endpoint", `String endpoint); ("resource", `String resource); ("client_id", `String id) ]
+                @ optional "refresh_token" (Option.map (fun token -> `String token) refresh)
+                @ optional "client_secret" (Option.map (fun secret -> `String secret) secret)
+                @ optional "expires_at" (Option.map (fun at -> `Float at) expires)))
+            (pair (quad Pbt.utf8 Pbt.utf8 Pbt.utf8 Pbt.utf8) (triple (option Pbt.utf8) (option Pbt.utf8) (option (float_range 0. 4e9)))))
+        (fun json ->
+          Option.fold ~none:false
+            ~some:(fun grant -> Yojson.Safe.to_string (Integration.Oauth.json_of_grant grant) = Yojson.Safe.to_string json)
+            (Integration.Oauth.grant_of_json json)
+          || Test.fail_report "changed");
+      Test.make ~name:"choosing how an integration is used changes its use and nothing else of the file" ~count ~print:Yojson.Safe.to_string
+        Gen.(
+          map
+            (fun (before, entries, after) -> `Assoc ((("x", before) :: [ ("integrations", `List entries) ]) @ [ ("y", after) ]))
+            (triple Pbt.json
+               (list_size (int_range 1 4)
+                  (map
+                     (fun (name, members) -> `Assoc (("name", `String name) :: List.sort_uniq (fun (one, _) (other, _) -> compare one other) members))
+                     (pair (oneof_list [ "a"; "b" ]) (list_size (int_range 0 4) (pair (oneof_list [ "use"; "demo"; "live"; "z" ]) (oneof [ Pbt.json; pure (`Assoc []) ]))))))
+               Pbt.json))
+        (fun json ->
+          match Integration.Config.chosen ~name:"a" `Off json with
+          | Error _ -> not (String.length (Yojson.Safe.to_string json) > 0 && List.exists (function `Assoc fields -> List.assoc_opt "name" fields = Some (`String "a") | _ -> false) (Yojson.Safe.Util.to_list (Yojson.Safe.Util.member "integrations" json)))
+          | Ok written ->
+              let unused = function `Assoc fields -> `Assoc (List.remove_assoc "use" fields) | other -> other in
+              let entries json = List.map unused (Yojson.Safe.Util.to_list (Yojson.Safe.Util.member "integrations" json)) in
+              entries written = entries json
+              && List.remove_assoc "integrations" (Yojson.Safe.Util.to_assoc written) = List.remove_assoc "integrations" (Yojson.Safe.Util.to_assoc json)
+              && List.for_all
+                   (function `Assoc fields when List.assoc_opt "name" fields = Some (`String "a") -> List.assoc_opt "use" fields = Some (`String "off") | _ -> true)
+                   (Yojson.Safe.Util.to_list (Yojson.Safe.Util.member "integrations" written))
+              || Test.fail_reportf "%s" (Yojson.Safe.to_string written));
       Test.make ~name:"a traceparent prints back as it was read" ~count ~print:Fun.id
         Gen.(
           let hex length = map (String.concat "") (list_size (pure length) (map (Printf.sprintf "%x") (int_range 0 15))) in

@@ -39,7 +39,66 @@ module Summary = struct
     | Failed of { error : error } [@name "failed"]
     | Restarting of { error : error; tries : int; retry_in : float } [@name "restarting"]
   [@@deriving to_json] [@@compact_variants]
+
+  (** A tool as the summary lists it. *)
+  type tool = { name : string; about : string; access : string; form : Derived.Foreign.t list } [@@deriving to_json]
+
+  type t = {
+    name : string;
+    title : string;
+    category : string;
+    mode : string;
+    modes : string list;
+    link : link;
+    module_ : string; [@key "module"]
+    notes : string list;
+    needs : string list;
+    reach : string;
+    docs : string;
+    tools : tool list;
+  }
+  [@@deriving to_json]
 end
+
+(** What a core's tools answer when asked for a tool they do not have. *)
+type unknown = Unknown_tool [@name "unknown_tool"] [@@deriving to_json] [@@compact_variants]
+
+type unknown_tool = { code : unknown; tool : string } [@@deriving to_json]
+
+(** What a tool's server said went wrong, where it is one of ours. *)
+module Failure = struct
+  type code = Version_conflict [@name "version_conflict"] [@@deriving of_json] [@@compact_variants]
+  type file = { path : string; version : string } [@@deriving of_json] [@@disallow_extra_fields]
+  type conflict = { code : code; id : file } [@@deriving of_json] [@@disallow_extra_fields]
+  type problem = { problem : Derived.Foreign.t } [@@deriving of_json] [@@disallow_extra_fields]
+end
+
+(** A source's value when it has none: why. *)
+type unread = { error : Derived.Foreign.t } [@@deriving to_json]
+
+(** What other programs write, read for what fits. *)
+module Theirs = struct
+  open Derived.Lenient
+
+  (** What a tool takes, as its JSON Schema says it, read for the tool's own page. *)
+  type taken = { required : string list option; [@option] properties : Derived.Foreign.t Derived.Keyed.t option [@option] } [@@deriving of_json]
+
+  (** One argument of a tool, as its JSON Schema says it. *)
+  type argument = { type_ : string option; [@key "type"] [@option] description : string option [@option] } [@@deriving of_json]
+
+  (** The tokens of a login, which nothing the core reports may contain. *)
+  type tokens = { access_token : string option; [@option] refresh_token : string option; [@option] client_secret : string option [@option] }
+  [@@deriving of_json]
+end
+
+(** The pictures of an answer, which a model is told the size of instead of their bytes. *)
+type pictured = { images : Derived.Foreign.t list } [@@deriving json]
+
+(** A picture's bytes, in base64. *)
+type picture = { data : string } [@@deriving of_json]
+
+(** How large a picture is. *)
+type sized = { bytes : int } [@@deriving to_json]
 
 (** What a connected integration offers. *)
 type service =
@@ -135,15 +194,13 @@ let problem ~integration ~tool (error : error) : Protocol.problem =
   | `Hub (Unavailable integration) -> Integration_unavailable { integration }
   | `Hub (Needs_login { integration; url }) -> Integration_needs_login { integration; url }
   | `Hub (Needs_secrets { integration; variables }) -> Integration_needs_secrets { integration; variables }
-  | `Client
-      (Client.Tool_failed
-         { error = `Assoc [ ("code", `String "version_conflict"); ("id", `Assoc [ ("path", `String path); ("version", `String version) ]) ]; _ })
-    ->
-      Version_conflict { path; version }
-  | `Client (Client.Tool_failed { error = `Assoc [ ("problem", problem) ]; text }) ->
-      Result.value ~default:(Protocol.Tool_failed { integration; tool; report = text }) (Protocol.problem_parsed problem)
   | `Client (Client.Tool_failed { error = `Null; text }) -> Tool_failed { integration; tool; report = text }
-  | `Client (Client.Tool_failed { error; _ }) -> Tool_failed { integration; tool; report = Yojson.Safe.to_string error }
+  | `Client (Client.Tool_failed { error; text }) -> (
+      match (Derived.read Failure.conflict_of_json error, Derived.read Failure.problem_of_json error) with
+      | Ok { code = Version_conflict; id = { path; version } }, _ -> Version_conflict { path; version }
+      | Error _, Ok { problem } ->
+          Result.value ~default:(Protocol.Tool_failed { integration; tool; report = text }) (Protocol.problem_parsed (Derived.Foreign.given problem))
+      | Error _, Error _ -> Tool_failed { integration; tool; report = Yojson.Safe.to_string error })
   | other -> Tool_failed { integration; tool; report = Yojson.Basic.to_string (error_to_json other) }
 
 let near executable =
@@ -199,25 +256,26 @@ let fetch t name (source : source) =
   let access tools = List.find_map (fun (known : Client.tool) -> if known.name = source.tool then Some known.access else None) tools in
   match List.find_opt (fun entry -> entry.config.name = source.integration) t.entries with
   | Some { link = Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ }; _ } when access tools <> Some Client.Reads ->
-      Lwt.return (kept (`Assoc [ ("error", `String "not_readable") ]))
+      Lwt.return (kept (unread_to_json { error = Foreign (string_to_json "not_readable") } :> Yojson.Safe.t))
   | Some { link = Ready { service = Mcp { client; _ }; _ }; _ } ->
       Lwt.map
         (fun result ->
           kept
             (Result.fold ~ok:Fun.id
                ~error:(fun error ->
-                 `Assoc
-                   [
-                     ( "error",
-                       match error with
-                       | `Client (Client.Tool_failed { error = `Null; text }) -> `String text
-                       | `Client (Client.Tool_failed { error; _ }) -> error
-                       | other -> (error_to_json other :> Yojson.Safe.t) );
-                   ])
+                 (unread_to_json
+                    {
+                      error =
+                        (match error with
+                        | `Client (Client.Tool_failed { error = `Null; text }) -> Foreign (string_to_json text)
+                        | `Client (Client.Tool_failed { error; _ }) -> Derived.Foreign.taken error
+                        | other -> Foreign (error_to_json other));
+                    }
+                   :> Yojson.Safe.t))
                result))
         (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
   | Some { link = Ready { service = Core { serve; _ }; _ }; _ } ->
-      Lwt.map (fun result -> kept (Result.fold ~ok:Fun.id ~error:(fun error -> `Assoc [ ("error", error) ]) result)) (serve source.tool source.arguments)
+      Lwt.map (fun result -> kept (Result.fold ~ok:Fun.id ~error:(fun error -> (unread_to_json { error = Derived.Foreign.taken error } :> Yojson.Safe.t)) result)) (serve source.tool source.arguments)
   | Some _ | None -> Lwt.return_unit
 
 let admitted ~project (configs : Config.t list) =
@@ -300,17 +358,16 @@ let clipped text limit =
 
 let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) list) =
   let described ((tool : Client.tool), example) =
-    let open Yojson.Safe.Util in
-    let required = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" tool.schema))) in
+    let taken = Result.value ~default:{ Theirs.required = None; properties = None } (Derived.read Theirs.taken_of_json tool.schema) in
+    let required = Option.value ~default:[] taken.required in
     let fields =
       List.map
         (fun (key, field) ->
-          let field = Schema.bare field in
-          Printf.sprintf "    %s : %s%s%s" key
-            (Option.value ~default:"any" (to_string_option (member "type" field)))
+          let field = Result.value ~default:{ Theirs.type_ = None; description = None } (Derived.read Theirs.argument_of_json (Schema.bare (Derived.Foreign.given field))) in
+          Printf.sprintf "    %s : %s%s%s" key (Option.value ~default:"any" field.type_)
             (if List.mem key required then "" else " (optional)")
-            (Option.fold ~none:"" ~some:(fun about -> " - " ^ about) (to_string_option (member "description" field))))
-        (match tool.schema with `Assoc _ -> Option.value ~default:[] (to_option to_assoc (member "properties" tool.schema)) | _ -> [])
+            (Option.fold ~none:"" ~some:(fun about -> " - " ^ about) field.description))
+        (Option.fold ~none:[] ~some:(fun (Derived.Keyed.Keyed properties) -> properties) taken.properties)
     in
     String.concat "\n"
       ([
@@ -411,10 +468,9 @@ let rec connect t entry =
           | other -> other
         in
         let sampled (tool : Client.tool) =
-          match (tool.access, tool.schema) with
-          | Reads, `Assoc fields when (match List.assoc_opt "required" fields with None | Some (`List []) -> true | Some _ -> false) ->
-              Lwt.map (fun result -> (tool, Option.map shortened (Result.to_option result))) (Client.call client tool.name (`Assoc []))
-          | _ -> Lwt.return (tool, None)
+          match (tool.access, Result.map (fun (taken : Theirs.taken) -> taken.required) (Derived.read Theirs.taken_of_json tool.schema)) with
+          | Reads, Ok (None | Some []) -> Lwt.map (fun result -> (tool, Option.map shortened (Result.to_option result))) (Client.call client tool.name Derived.no_fields)
+          | Reads, (Ok (Some (_ :: _)) | Error _) | Changes, _ -> Lwt.return (tool, None)
         in
         Lwt.bind (Lwt_list.map_p sampled tools) (fun sampled ->
             match generated config sampled with
@@ -748,11 +804,11 @@ let read t names =
           (fun slash ->
             let integration = String.sub rest 0 slash and after = String.sub rest (slash + 1) (String.length rest - slash - 1) in
             let tool, arguments =
-              Option.fold ~none:(after, `Assoc [])
+              Option.fold ~none:(after, Derived.no_fields)
                 ~some:(fun q ->
                   ( String.sub after 0 q,
                     match Yojson.Safe.from_string (String.sub after (q + 1) (String.length after - q - 1)) with
-                    | exception Yojson.Json_error _ -> `Assoc []
+                    | exception Yojson.Json_error _ -> Derived.no_fields
                     | json -> json ))
                 (String.index_opt after '?')
             in
@@ -764,71 +820,55 @@ let read t names =
     `List
       (List.map
          (fun entry ->
-           `Assoc
-             [
-               ("name", `String entry.config.name);
-               ("title", `String entry.config.title);
-               ("category", `String entry.config.category);
-               ( "mode",
-                 `String
-                   (match (entry.link, entry.config.use) with
-                   | Ready { service = Core _; _ }, _ | _, Live _ -> "live"
-                   | _, Demo _ -> "demo"
-                   | _, Off -> "off") );
-               ( "modes",
-                 `List
-                   (List.map
-                      (fun side -> `String (match side with `Demo -> "demo" | `Live -> "live"))
-                      entry.config.sides
-                   @ match entry.link with Ready { service = Core _; _ } -> [] | _ -> [ `String "off" ]) );
-               ( "link",
-                 let link : Summary.link =
-                   match entry.link with
-                   | Off -> Off
-                   | Starting -> Starting
-                   | Needs_secrets variables -> Needs_secrets { variables }
-                   | Needs_auth { login; _ } -> Needs_auth { url = Oauth.url login }
-                   | Authorizing { login; _ } -> Authorizing { url = Oauth.url login }
-                   | Ready _ -> Ready
-                   | Failed error -> Failed { error }
-                   | Restarting { error; tries; retry_in } -> Restarting { error; tries; retry_in }
-                 in
-                 (Summary.link_to_json link :> Yojson.Safe.t) );
-               ("module", `String (module_name entry.config.name));
-               ("notes", `List (List.map (fun note -> `String note) entry.notes));
-               ("needs", `List (List.map (fun need -> `String need) entry.config.live.needs));
-               ("reach", `String entry.config.live.reach);
-               ("docs", `String entry.config.live.docs);
-               ( "tools",
-                 `List
-                   (List.map
-                      (fun (name, about, access, form) ->
-                        `Assoc
-                          [
-                            ("name", `String name);
-                            ("about", `String about);
-                            ("access", `String access);
-                            ("form", `List (List.map Form.json form));
-                          ])
-                      (match entry.link with
-                      | Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
-                          List.map
-                            (fun (tool : Client.tool) ->
-                              ( tool.name,
-                                tool.about,
-                                (match tool.access with Reads -> "reads" | Changes -> "changes"),
-                                Form.of_schema tool.schema ))
-                            tools
-                      | Ready { service = Rest api; _ } ->
-                          List.map
-                            (fun (operation : Api.operation) ->
-                              ( operation.key,
-                                operation.summary,
-                                (match operation.meth with Get | Head -> "reads" | Post | Put | Patch | Delete -> "changes"),
-                                [] ))
-                            (Api.operations (Openapi.api api))
-                      | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> [])) );
-             ])
+           (Summary.to_json
+              {
+                name = entry.config.name;
+                title = entry.config.title;
+                category = entry.config.category;
+                mode = (match (entry.link, entry.config.use) with Ready { service = Core _; _ }, _ | _, Live _ -> "live" | _, Demo _ -> "demo" | _, Off -> "off");
+                modes =
+                  List.map (fun side -> match side with `Demo -> "demo" | `Live -> "live") entry.config.sides
+                  @ (match entry.link with Ready { service = Core _; _ } -> [] | _ -> [ "off" ]);
+                link =
+                  (match entry.link with
+                  | Off -> Off
+                  | Starting -> Starting
+                  | Needs_secrets variables -> Needs_secrets { variables }
+                  | Needs_auth { login; _ } -> Needs_auth { url = Oauth.url login }
+                  | Authorizing { login; _ } -> Authorizing { url = Oauth.url login }
+                  | Ready _ -> Ready
+                  | Failed error -> Failed { error }
+                  | Restarting { error; tries; retry_in } -> Restarting { error; tries; retry_in });
+                module_ = module_name entry.config.name;
+                notes = entry.notes;
+                needs = entry.config.live.needs;
+                reach = entry.config.live.reach;
+                docs = entry.config.live.docs;
+                tools =
+                  (match entry.link with
+                  | Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
+                      List.map
+                        (fun (tool : Client.tool) : Summary.tool ->
+                          {
+                            name = tool.name;
+                            about = tool.about;
+                            access = (match tool.access with Reads -> "reads" | Changes -> "changes");
+                            form = List.map (fun field -> Derived.Foreign.taken (Form.json field)) (Form.of_schema tool.schema);
+                          })
+                        tools
+                  | Ready { service = Rest api; _ } ->
+                      List.map
+                        (fun (operation : Api.operation) : Summary.tool ->
+                          {
+                            name = operation.key;
+                            about = operation.summary;
+                            access = (match operation.meth with Get | Head -> "reads" | Post | Put | Patch | Delete -> "changes");
+                            form = [];
+                          })
+                        (Api.operations (Openapi.api api))
+                  | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> []);
+              }
+             :> Yojson.Safe.t))
          t.entries)
   in
   List.filter_map
@@ -945,7 +985,7 @@ let answer t ~name argument =
           let lower = String.sub name 0 dot and tool = String.sub name (dot + 1) (String.length name - dot - 1) in
           Option.map
             (fun entry ->
-              let arguments = match plain with Value.V_json json -> json | _ -> `Assoc [] in
+              let arguments = match plain with Value.V_json json -> json | _ -> Derived.no_fields in
               Lwt.map
                 (Result.fold ~ok:(fun json -> Ok (Value.V_json json)) ~error:(fun error -> Error (refused error)))
                 (call t ~integration:entry.config.name ~tool arguments))
@@ -1024,16 +1064,17 @@ let bound t ~name argument =
                                 Lwt.map
                                   (function
                                     | Ok json ->
-                                        let sized = function
-                                          | `Assoc image -> `Assoc (List.map (function "data", `String data -> ("bytes", `Int (String.length data * 3 / 4)) | other -> other) image)
-                                          | other -> other
+                                        let sized image =
+                                          Result.fold
+                                            ~ok:(fun { data } -> Derived.Foreign.taken (Derived.merged ~own:[ "data" ] (sized_to_json { bytes = String.length data * 3 / 4 }) (Derived.Foreign.given image)))
+                                            ~error:(fun _ -> image) (Derived.Foreign.read picture_of_json image)
                                         in
                                         Ok
                                           (Value.V_string
                                              (Yojson.Safe.to_string
-                                                (match json with
-                                                | `Assoc fields -> `Assoc (List.map (function "images", `List images -> ("images", `List (List.map sized images)) | other -> other) fields)
-                                                | other -> other)))
+                                                (Result.fold
+                                                   ~ok:(fun { images } -> Derived.merged ~own:[ "images" ] (pictured_to_json { images = List.map sized images }) json)
+                                                   ~error:(fun _ -> json) (Derived.read pictured_of_json json))))
                                     | Error (`Client (Client.Tool_failed { text; _ })) -> Error (failed "Failed" [ V_number 422.; V_string text ])
                                     | Error error -> Error (failed "Unreachable" [ refused error ]))
                                   (call t ~integration:entry.config.name ~tool arguments));
@@ -1065,7 +1106,7 @@ let bound t ~name argument =
           | true, Ready { service = (Mcp { tools; _ } | Core { tools; _ }) as service; _ } ->
               Option.map
                 (fun (found : Client.tool) : bound ->
-                  let arguments = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Assoc [] in
+                  let arguments = match snd (Value.plain argument) with Value.V_json json -> json | _ -> Derived.no_fields in
                   {
                     integration = entry.config.name;
                     tool;
@@ -1090,7 +1131,7 @@ let host t ~name ~title ~category ~changed tools =
   in
   let serve tool arguments =
     Option.fold
-      ~none:(Lwt.return_error (`Assoc [ ("code", `String "unknown_tool"); ("tool", `String tool) ]))
+      ~none:(Lwt.return_error (unknown_tool_to_json { code = Unknown_tool; tool } :> Yojson.Safe.t))
       ~some:(fun (served : served) -> served.serve arguments)
       (List.find_opt (fun (served : served) -> served.tool.name = tool) tools)
   in
@@ -1198,13 +1239,10 @@ let secrets t =
             Lwt.map
               (function
                 | Ok (Some text) -> (
-                    match Yojson.Safe.from_string text with
-                    | exception Yojson.Json_error _ -> found
-                    | grant ->
-                        found
-                        @ List.filter_map
-                            (fun key -> Yojson.Safe.Util.(to_string_option (member key grant)))
-                            [ "access_token"; "refresh_token"; "client_secret" ])
+                    Result.fold
+                      ~error:(fun _ -> found)
+                      ~ok:(fun (tokens : Theirs.tokens) -> found @ List.filter_map Fun.id [ tokens.access_token; tokens.refresh_token; tokens.client_secret ])
+                      (Derived.parsed Theirs.tokens_of_json text))
                 | Ok None | Error (`Keychain _) -> found)
               (Keychain.find account)
           | `Value value -> Lwt.return (found @ [ value ])

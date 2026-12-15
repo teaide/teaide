@@ -9,6 +9,18 @@ type error =
   | Rejected of string [@name "rejected"]
 [@@deriving to_json] [@@compact_variants]
 
+(** Which OpenAPI a document says it is, read for what fits. *)
+module Stated = struct
+  open Derived.Lenient
+
+  (** A version, as a text or as a number. *)
+  type version = Words of string | Number of float
+
+  let version_of_json json = match json with `String words -> Words words | `Float number -> Number number | _ -> Jsonkit.of_json_error ~json "expected a version"
+
+  type t = { openapi : version option; [@option] swagger : version option [@option] } [@@deriving of_json]
+end
+
 let load ~name ~spec ~base ~token =
   let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
   let converted swagger =
@@ -160,12 +172,12 @@ let load ~name ~spec ~base ~token =
   in
   let* document =
     Lwt.return
-      (match (member "openapi" document, member "swagger" document) with
-      | `String version, _ when String.starts_with ~prefix:"3." version -> Ok document
-      | `Float version, _ when Float.to_int version = 3 -> Ok document
-      | _, `String "2.0" -> Ok (converted document)
-      | (`String version, _ | _, `String version) -> Error (`Openapi (Unsupported version))
-      | _ -> Error (`Openapi (Unsupported "")))
+      (match Result.map (fun (stated : Stated.t) -> (stated.openapi, stated.swagger)) (Derived.read Stated.of_json document) with
+      | Ok (Some (Words version), _) when String.starts_with ~prefix:"3." version -> Ok document
+      | Ok (Some (Number version), _) when Float.to_int version = 3 -> Ok document
+      | Ok (_, Some (Words "2.0")) -> Ok (converted document)
+      | Ok ((Some (Words version), _ | _, Some (Words version))) -> Error (`Openapi (Unsupported version))
+      | Ok _ | Error _ -> Error (`Openapi (Unsupported "")))
   in
   Lwt.return
     (Result.map

@@ -51,10 +51,66 @@ type error =
   | Wrong_issuer of string [@name "wrong_issuer"]
 [@@deriving to_json] [@@compact_variants]
 
-let text key json = match json with `Assoc fields -> Option.bind (List.assoc_opt key fields) (function `String text -> Some text | _ -> None) | _ -> None
+(** What the servers of a login answer, read for what fits. *)
+module Theirs = struct
+  open Derived.Lenient
 
-let parsed body =
-  match Yojson.Safe.from_string body with `Assoc _ as json -> Some json | _ -> None | exception Yojson.Json_error _ -> None
+  (** A protected resource's metadata. *)
+  type protected = {
+    authorization_servers : string list option; [@option]
+    scopes_supported : string list option; [@option]
+    resource : string option; [@option]
+  }
+  [@@deriving of_json]
+
+  (** An authorization server's metadata. *)
+  type server = {
+    authorization_endpoint : string option; [@option]
+    token_endpoint : string option; [@option]
+    issuer : string option; [@option]
+    registration_endpoint : string option; [@option]
+    code_challenge_methods_supported : string list option; [@option]
+  }
+  [@@deriving of_json]
+
+  (** A client the server registered. *)
+  type registered = { client_id : string option; [@option] client_secret : string option [@option] } [@@deriving of_json]
+
+  (** A refusal's OAuth error code. *)
+  type refused = { error : string option [@option] } [@@deriving of_json]
+
+  (** Seconds, as a number or as a text. *)
+  type seconds = Number of int | Text of string
+
+  let seconds_of_json json = match json with `Int seconds -> Number seconds | `String seconds -> Text seconds | _ -> Jsonkit.of_json_error ~json "expected seconds"
+
+  (** The tokens a token endpoint gives. *)
+  type tokens = { access_token : string option; [@option] refresh_token : string option; [@option] expires_in : seconds option [@option] } [@@deriving of_json]
+
+  (** A grant as the Keychain keeps it. *)
+  type kept = {
+    access_token : string;
+    token_endpoint : string;
+    resource : string;
+    client_id : string;
+    refresh_token : string option; [@option] [@drop_default]
+    client_secret : string option; [@option] [@drop_default]
+    expires_at : float option; [@option] [@drop_default]
+  }
+  [@@deriving json]
+end
+
+(** What TeaIDE asks a server to register it as. *)
+type registering = {
+  client_name : string;
+  redirect_uris : string list;
+  grant_types : string list;
+  response_types : string list;
+  token_endpoint_auth_method : string;
+  scope : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
 
 let challenge header =
   let params text =
@@ -88,19 +144,18 @@ let discover ~resource (challenge : challenge) =
     let path = String.sub url start (ending start - start) in
     (String.sub url 0 start, if String.ends_with ~suffix:"/" path then String.sub path 0 (String.length path - 1) else path)
   in
-  let fetched url =
+  let fetched of_json url =
     Lwt.map
-      (function Ok { Http.status = 200; body; _ } -> parsed body | Ok _ | Error _ -> None)
+      (function Ok { Http.status = 200; body; _ } -> Result.to_option (Derived.parsed of_json body) | Ok _ | Error _ -> None)
       (Http.request ~headers:[ "Accept: application/json"; "MCP-Protocol-Version: 2025-06-18" ] Api.Get url)
   in
-  let rec first = function
+  let rec first of_json = function
     | [] -> Lwt.return_none
-    | url :: rest ->
-        Lwt.bind (fetched url) (function None -> first rest | Some json -> Lwt.return_some (url, json))
+    | url :: rest -> Lwt.bind (fetched of_json url) (function None -> first of_json rest | Some json -> Lwt.return_some (url, json))
   in
   let origin, path = split resource in
   Lwt.bind
-    (first
+    (first Theirs.protected_of_json
        (Option.to_list challenge.metadata
        @ (match path with "" -> [] | path -> [ origin ^ "/.well-known/oauth-protected-resource" ^ path ])
        @ [ origin ^ "/.well-known/oauth-protected-resource" ]))
@@ -108,38 +163,26 @@ let discover ~resource (challenge : challenge) =
       let described = Option.map snd protected in
       let issuer =
         Option.value ~default:origin
-          (Option.bind described (fun json ->
-               match Yojson.Safe.Util.member "authorization_servers" json with `List (`String first :: _) -> Some first | _ -> None))
+          (Option.bind described (fun (described : Theirs.protected) -> Option.bind described.authorization_servers (fun servers -> List.nth_opt servers 0)))
       in
       let issuer_origin, issuer_path = split issuer in
       let issuer = issuer_origin ^ issuer_path in
       let scope =
         Option.fold
           ~none:
-            (Option.bind described (fun json ->
-                 match Yojson.Safe.Util.member "scopes_supported" json with
-                 | `List (_ :: _ as scopes) ->
-                     Some (String.concat " " (List.filter_map (function `String scope -> Some scope | _ -> None) scopes))
-                 | _ -> None))
+            (Option.bind described (fun (described : Theirs.protected) ->
+                 match described.scopes_supported with Some (_ :: _ as scopes) -> Some (String.concat " " scopes) | Some [] | None -> None))
           ~some:Option.some challenge.scope
       in
-      let resource = Option.value ~default:resource (Option.bind described (text "resource")) in
+      let resource = Option.value ~default:resource (Option.bind described (fun (described : Theirs.protected) -> described.resource)) in
       Lwt.map
         (fun server ->
           match (described, server) with
-          | _, Some (url, meta) -> (
-              match (text "authorization_endpoint" meta, text "token_endpoint" meta, Yojson.Safe.Util.member "code_challenge_methods_supported" meta) with
-              | Some _, Some _, `List methods when not (List.mem (`String "S256") methods) -> Error (`Oauth (No_pkce issuer))
+          | _, Some (url, (meta : Theirs.server)) -> (
+              match (meta.authorization_endpoint, meta.token_endpoint, meta.code_challenge_methods_supported) with
+              | Some _, Some _, Some methods when not (List.mem "S256" methods) -> Error (`Oauth (No_pkce issuer))
               | Some authorization, Some token, _ ->
-                  Ok
-                    {
-                      resource;
-                      issuer = Option.value ~default:issuer (text "issuer" meta);
-                      authorization;
-                      token;
-                      registration = text "registration_endpoint" meta;
-                      scope;
-                    }
+                  Ok { resource; issuer = Option.value ~default:issuer meta.issuer; authorization; token; registration = meta.registration_endpoint; scope }
               | _ -> Error (`Oauth (Malformed url)))
           | None, None ->
               Ok
@@ -152,7 +195,7 @@ let discover ~resource (challenge : challenge) =
                   scope;
                 }
           | Some _, None -> Error (`Oauth (No_server issuer)))
-        (first
+        (first Theirs.server_of_json
            (match issuer_path with
            | "" -> [ issuer_origin ^ "/.well-known/oauth-authorization-server"; issuer_origin ^ "/.well-known/openid-configuration" ]
            | path ->
@@ -163,9 +206,9 @@ let discover ~resource (challenge : challenge) =
                ])))
 
 let refusal endpoint (response : Http.response) =
-  `Oauth (Refused { endpoint; status = response.status; code = Option.bind (parsed response.body) (text "error") })
+  `Oauth (Refused { endpoint; status = response.status; code = Option.bind (Result.to_option (Derived.parsed Theirs.refused_of_json response.body)) (fun refused -> refused.error) })
 
-let authorize discovery client ~redirect =
+let authorize (discovery : discovery) client ~redirect =
   let registered =
     match client with
     | Configured { id; secret } -> Lwt.return_ok { id; secret }
@@ -175,26 +218,24 @@ let authorize discovery client ~redirect =
           ~some:(fun endpoint ->
             Lwt.map
               (Fun.flip Result.bind (fun (response : Http.response) ->
-                   match (response.status, parsed response.body) with
-                   | (200 | 201), Some json ->
-                       Option.fold ~none:(Error (`Oauth (Malformed endpoint)))
-                         ~some:(fun id -> Ok { id; secret = text "client_secret" json })
-                         (text "client_id" json)
-                   | (200 | 201), None -> Error (`Oauth (Malformed endpoint))
+                   match (response.status, Derived.parsed Theirs.registered_of_json response.body) with
+                   | (200 | 201), Ok json ->
+                       Option.fold ~none:(Error (`Oauth (Malformed endpoint))) ~some:(fun id -> Ok { id; secret = json.client_secret }) json.client_id
+                   | (200 | 201), Error _ -> Error (`Oauth (Malformed endpoint))
                    | _ -> Error (refusal endpoint response)))
               (Http.request
                  ~headers:[ "Content-Type: application/json"; "Accept: application/json" ]
                  ~body:
-                   (Yojson.Safe.to_string
-                      (`Assoc
-                         ([
-                            ("client_name", `String "TeaIDE");
-                            ("redirect_uris", `List [ `String redirect ]);
-                            ("grant_types", `List [ `String "authorization_code"; `String "refresh_token" ]);
-                            ("response_types", `List [ `String "code" ]);
-                            ("token_endpoint_auth_method", `String "none");
-                          ]
-                         @ Option.fold ~none:[] ~some:(fun scope -> [ ("scope", `String scope) ]) discovery.scope)))
+                   (Yojson.Basic.to_string
+                      (registering_to_json
+                         {
+                           client_name = "TeaIDE";
+                           redirect_uris = [ redirect ];
+                           grant_types = [ "authorization_code"; "refresh_token" ];
+                           response_types = [ "code" ];
+                           token_endpoint_auth_method = "none";
+                           scope = discovery.scope;
+                         }))
                  Api.Post endpoint))
           discovery.registration
   in
@@ -273,27 +314,24 @@ let answered flow query =
 let exchanged ~endpoint ~resource registration fields kept =
   Lwt.map
     (Fun.flip Result.bind (fun (response : Http.response) ->
-         match (response.status, parsed response.body) with
-         | 200, Some json ->
+         match (response.status, Derived.parsed Theirs.tokens_of_json response.body) with
+         | 200, Ok json ->
              Option.fold ~none:(Error (`Oauth (Malformed endpoint)))
                ~some:(fun access ->
                  Ok
                    {
                      access;
-                     refresh = Option.fold ~none:kept ~some:Option.some (text "refresh_token" json);
+                     refresh = Option.fold ~none:kept ~some:Option.some json.refresh_token;
                      expires =
                        Option.map
                          (fun seconds -> Unix.gettimeofday () +. Float.of_int seconds)
-                         (match Yojson.Safe.Util.member "expires_in" json with
-                         | `Int seconds -> Some seconds
-                         | `String seconds -> int_of_string_opt seconds
-                         | _ -> None);
+                         (Option.bind json.expires_in (function Number seconds -> Some seconds | Text seconds -> int_of_string_opt seconds));
                      registration;
                      endpoint;
                      resource;
                    })
-               (text "access_token" json)
-         | 200, None -> Error (`Oauth (Malformed endpoint))
+               json.access_token
+         | 200, Error _ -> Error (`Oauth (Malformed endpoint))
          | _ -> Error (refusal endpoint response)))
     (Http.request
        ~headers:[ "Content-Type: application/x-www-form-urlencoded"; "Accept: application/json" ]
@@ -332,43 +370,51 @@ let refreshed grant =
     grant.refresh
 
 let json_of_grant grant =
-  let optional key value = Option.fold ~none:[] ~some:(fun value -> [ (key, value) ]) value in
-  `Assoc
-    ([
-       ("access_token", `String grant.access);
-       ("token_endpoint", `String grant.endpoint);
-       ("resource", `String grant.resource);
-       ("client_id", `String grant.registration.id);
-     ]
-    @ optional "refresh_token" (Option.map (fun token -> `String token) grant.refresh)
-    @ optional "client_secret" (Option.map (fun secret -> `String secret) grant.registration.secret)
-    @ optional "expires_at" (Option.map (fun at -> `Float at) grant.expires))
+  (Theirs.kept_to_json
+     {
+       access_token = grant.access;
+       token_endpoint = grant.endpoint;
+       resource = grant.resource;
+       client_id = grant.registration.id;
+       refresh_token = grant.refresh;
+       client_secret = grant.registration.secret;
+       expires_at = grant.expires;
+     }
+    :> Yojson.Safe.t)
 
 let grant_of_json json =
-  match (text "access_token" json, text "token_endpoint" json, text "resource" json, text "client_id" json) with
-  | Some access, Some endpoint, Some resource, Some id ->
-      Some
-        {
-          access;
-          refresh = text "refresh_token" json;
-          expires =
-            (match Yojson.Safe.Util.member "expires_at" json with
-            | `Float at -> Some at
-            | `Int at -> Some (Float.of_int at)
-            | _ -> None);
-          registration = { id; secret = text "client_secret" json };
-          endpoint;
-          resource;
-        }
-  | _ -> None
+  Result.to_option
+    (Result.map
+       (fun (kept : Theirs.kept) ->
+         {
+           access = kept.access_token;
+           refresh = kept.refresh_token;
+           expires = kept.expires_at;
+           registration = { id = kept.client_id; secret = kept.client_secret };
+           endpoint = kept.token_endpoint;
+           resource = kept.resource;
+         })
+       (Derived.read Theirs.kept_of_json json))
+
+(** What a login found, as [teaide probe] shows it. *)
+type found = {
+  resource : string;
+  issuer : string;
+  authorization_endpoint : string;
+  token_endpoint : string;
+  registration_endpoint : string option; [@option]
+  scope : string option; [@option]
+}
+[@@deriving to_json]
 
 let json_of_discovery (discovery : discovery) =
-  `Assoc
-    [
-      ("resource", `String discovery.resource);
-      ("issuer", `String discovery.issuer);
-      ("authorization_endpoint", `String discovery.authorization);
-      ("token_endpoint", `String discovery.token);
-      ("registration_endpoint", Option.fold ~none:`Null ~some:(fun url -> `String url) discovery.registration);
-      ("scope", Option.fold ~none:`Null ~some:(fun scope -> `String scope) discovery.scope);
-    ]
+  (found_to_json
+     {
+       resource = discovery.resource;
+       issuer = discovery.issuer;
+       authorization_endpoint = discovery.authorization;
+       token_endpoint = discovery.token;
+       registration_endpoint = discovery.registration;
+       scope = discovery.scope;
+     }
+    :> Yojson.Safe.t)

@@ -1,4 +1,14 @@
 open Lwt.Syntax
+open Jsonkit.Primitives
+open Derived.Lenient
+
+(** Codex's [auth.json], for how its owner signs in. *)
+type codex_auth = {
+  auth_mode : string option; [@option]
+  tokens : Derived.Foreign.t Derived.Keyed.t option; [@option]
+  openai_api_key : string option; [@key "OPENAI_API_KEY"] [@option]
+}
+[@@deriving of_json]
 
 type author = { name : string; email : string }
 type answers = Brought.Wire.about -> Brought.Wire.answer Lwt.t
@@ -88,14 +98,14 @@ let run ~project ~author ~answers ~say ~relayed link =
               in
               let login = function
                 | Protocol.Runtime_codex -> (
-                    match Yojson.Safe.from_file (Filename.concat codex_home "auth.json") with
-                    | exception (Sys_error _ | Yojson.Json_error _) -> None
-                    | auth -> (
-                        let field key = match auth with `Assoc fields -> List.assoc_opt key fields | _ -> None in
-                        match (field "auth_mode", field "tokens", field "OPENAI_API_KEY") with
-                        | Some (`String "chatgpt"), _, _ | (None | Some `Null), Some (`Assoc _), _ -> Some "your ChatGPT login"
-                        | Some (`String "apikey"), _, _ | _, _, Some (`String _) -> Some "your API key"
-                        | _ -> None))
+                    match Result.to_option (Derived.parsed codex_auth_of_json (In_channel.with_open_bin (Filename.concat codex_home "auth.json") In_channel.input_all)) with
+                    | exception Sys_error _ -> None
+                    | None -> None
+                    | Some auth -> (
+                        match (auth.auth_mode, auth.tokens, auth.openai_api_key) with
+                        | Some "chatgpt", _, _ | None, Some (Keyed _), _ -> Some "your ChatGPT login"
+                        | Some "apikey", _, _ | _, _, Some _ -> Some "your API key"
+                        | Some _, _, None | None, None, None -> None))
                 | Runtime_claude_code -> None
               in
               let instructions =
