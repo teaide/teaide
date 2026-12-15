@@ -18,7 +18,6 @@ core/collab/person.ml 1 0
 core/collab/relay.ml 0 1
 core/collab/room.ml 6 5
 core/consent/consent.ml 0 5
-core/devices/pairing.ml 4 4
 core/devices/wifi.ml 2 3
 core/display/display.ml 1 0
 core/inbox/write.ml 1 2

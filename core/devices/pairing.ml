@@ -12,85 +12,117 @@ type t = {
 
 let random count = In_channel.with_open_bin "/dev/urandom" (fun channel -> Option.get (In_channel.really_input_string channel count))
 
+module Wire = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type device = {
+    device : string option; [@option]
+    name : string option; [@option] [@drop_default]
+    standing : string option; [@option]
+    fingerprint : string option; [@option]
+  }
+  [@@deriving json]
+
+  type offer = {
+    pairing : string option; [@option]
+    code : string option; [@option]
+    expires : float option; [@option]
+    fate : string option; [@option]
+  }
+  [@@deriving json]
+
+  type state = {
+    issued : int option; [@option]
+    minted : int option; [@option]
+    missed : int option; [@option]
+    devices : device list option; [@option]
+    offers : offer list option; [@option]
+  }
+  [@@deriving json]
+end
+
+let stored_device (entry : Wire.device) =
+  let ( let* ) value next = Option.bind value next in
+  let ( let+ ) value next = Option.map next value in
+  let* id = entry.device in
+  let* print = entry.fingerprint in
+  let+ fingerprint = Result.to_option (Credential.fingerprint_of_string print) in
+  (Protocol.Device_id id, fingerprint)
+
 let state_to_json (state : Registry.state) =
   let fate : Registry.fate -> string = function Waiting -> "waiting" | Redeemed -> "redeemed" | Withdrawn -> "withdrawn" in
-  `Assoc
-    [
-      ("issued", `Int state.issued);
-      ("minted", `Int state.minted);
-      ("missed", `Int state.missed);
-      ( "devices",
-        `List
-          (List.map
-             (fun (standing, fingerprint) ->
-               let print = ("fingerprint", `String (Credential.fingerprint_to_string fingerprint)) in
-               match standing with
-               | Registry.Paired { Device.id = Protocol.Device_id id; name } ->
-                   `Assoc [ ("device", `String id); ("name", `String (Collab.Person.Name.to_string name)); ("standing", `String "paired"); print ]
-               | Registry.Revoked (Protocol.Device_id id) -> `Assoc [ ("device", `String id); ("standing", `String "revoked"); print ])
-             state.ledger) );
-      ( "offers",
-        `List
-          (List.map
-             (fun ((offer : Registry.Offer.t), kept) ->
-               `Assoc
-                 [
-                   ("pairing", `String offer.pairing);
-                   ("code", `String (Pairing_code.to_string offer.code));
-                   ("expires", `Float offer.expires);
-                   ("fate", `String (fate kept));
-                 ])
-             state.offers) );
-    ]
-
-let state_of_json json : Registry.state =
-  let open Yojson.Safe.Util in
-  let number key = Option.value ~default:0 (to_int_option (member key json)) in
-  let listed key = match member key json with `List entries -> entries | _ -> [] in
-  let text key entry = to_string_option (member key entry) in
-  {
-    issued = number "issued";
-    minted = number "minted";
-    missed = number "missed";
-    ledger =
-      List.filter_map
-        (fun entry ->
-          Option.bind (text "device" entry) (fun id ->
-              Option.bind (Option.bind (text "fingerprint" entry) (fun print -> Result.to_option (Credential.fingerprint_of_string print))) (fun fingerprint ->
-                  match text "standing" entry with
-                  | Some "revoked" -> Some (Registry.Revoked (Protocol.Device_id id), fingerprint)
-                  | Some _ | None ->
-                      Option.map
-                        (fun name -> (Registry.Paired (Device.make ~id:(Protocol.Device_id id) ~name), fingerprint))
-                        (Option.bind (text "name" entry) (fun name -> Result.to_option (Collab.Person.Name.of_string name))))))
-        (listed "devices");
-    offers =
-      List.filter_map
-        (fun entry ->
-          Option.bind (text "pairing" entry) (fun pairing ->
-              Option.bind (Option.bind (text "code" entry) (fun code -> Result.to_option (Pairing_code.parse code))) (fun code ->
-                  Option.bind (to_number_option (member "expires" entry)) (fun expires ->
-                      Option.map
-                        (fun (kept : Registry.fate) -> (Registry.Offer.make ~pairing ~code ~expires, kept))
-                        (match text "fate" entry with
-                        | Some "waiting" -> Some Registry.Waiting
-                        | Some "redeemed" -> Some Redeemed
-                        | Some "withdrawn" -> Some Withdrawn
-                        | Some _ | None -> None)))))
-        (listed "offers");
-  }
+  let devices =
+    List.map
+      (fun (standing, fingerprint) : Wire.device ->
+        let fingerprint = Some (Credential.fingerprint_to_string fingerprint) in
+        match standing with
+        | Registry.Paired { Device.id = Protocol.Device_id id; name } ->
+            { device = Some id; name = Some (Collab.Person.Name.to_string name); standing = Some "paired"; fingerprint }
+        | Registry.Revoked (Protocol.Device_id id) ->
+            { device = Some id; name = None; standing = Some "revoked"; fingerprint })
+      state.ledger
+  in
+  let offers =
+    List.map
+      (fun ((offer : Registry.Offer.t), kept) : Wire.offer ->
+        { pairing = Some offer.pairing; code = Some (Pairing_code.to_string offer.code); expires = Some offer.expires; fate = Some (fate kept) })
+      state.offers
+  in
+  Wire.state_to_json
+    { issued = Some state.issued; minted = Some state.minted; missed = Some state.missed; devices = Some devices; offers = Some offers }
 
 let read t =
+  let empty : Registry.state = { offers = []; missed = 0; minted = 0; issued = 0; ledger = [] } in
   match Yojson.Safe.from_file t.file with
-  | exception (Sys_error _ | Yojson.Json_error _) -> { Registry.offers = []; missed = 0; minted = 0; issued = 0; ledger = [] }
-  | json -> state_of_json json
+  | exception (Sys_error _ | Yojson.Json_error _) -> empty
+  | json -> (
+      match Derived.read Wire.state_of_json json with
+      | Error _ -> empty
+      | Ok state ->
+          let number value = Option.value ~default:0 value in
+          let items value = Option.value ~default:[] value in
+          let ( let* ) value next = Option.bind value next in
+          let ( let+ ) value next = Option.map next value in
+          {
+            issued = number state.issued;
+            minted = number state.minted;
+            missed = number state.missed;
+            ledger =
+              List.filter_map
+                (fun entry ->
+                  let* id, fingerprint = stored_device entry in
+                  match entry.standing with
+                  | Some "revoked" -> Some (Registry.Revoked id, fingerprint)
+                  | Some _ | None ->
+                      let* name = entry.name in
+                      let+ name = Result.to_option (Collab.Person.Name.of_string name) in
+                      (Registry.Paired (Device.make ~id ~name), fingerprint))
+                (items state.devices);
+            offers =
+              List.filter_map
+                (fun (entry : Wire.offer) ->
+                  let* pairing = entry.pairing in
+                  let* given = entry.code in
+                  let* code = Result.to_option (Pairing_code.parse given) in
+                  let* expires = entry.expires in
+                  let+ (kept : Registry.fate) =
+                    match entry.fate with
+                    | Some "waiting" -> Some Registry.Waiting
+                    | Some "redeemed" -> Some Registry.Redeemed
+                    | Some "withdrawn" -> Some Registry.Withdrawn
+                    | Some _ | None -> None
+                  in
+                  (Registry.Offer.make ~pairing ~code ~expires, kept))
+                (items state.offers);
+          })
 
 let save file (state : Registry.state) =
   let temporary = file ^ ".tmp" in
   match
     (try Unix.mkdir (Filename.dirname file) 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
     Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 temporary (fun channel ->
-        Out_channel.output_string channel (Yojson.Safe.to_string (state_to_json state)));
+        Out_channel.output_string channel (Yojson.Basic.to_string (state_to_json state)));
     Unix.chmod temporary 0o600;
     Unix.rename temporary file
   with
@@ -132,18 +164,10 @@ let create ~log ~session ~dir ~project =
     let stored =
       match Yojson.Safe.from_file (List.fold_left Filename.concat project [ ".teaide"; "devices.json" ]) with
       | exception (Sys_error _ | Yojson.Json_error _) -> []
-      | json ->
-          Yojson.Safe.Util.(
-            match member "devices" json with
-            | `List entries ->
-                List.filter_map
-                  (fun entry ->
-                    match (member "device" entry, member "fingerprint" entry) with
-                    | `String id, `String fingerprint ->
-                        Option.map (fun fingerprint -> (Protocol.Device_id id, fingerprint)) (Result.to_option (Credential.fingerprint_of_string fingerprint))
-                    | _ -> None)
-                  entries
-            | _ -> [])
+      | json -> (
+          match Derived.read Wire.state_of_json json with
+          | Ok { devices = Some entries; _ } -> List.filter_map stored_device entries
+          | Ok _ | Error _ -> [])
     in
     let ledger =
       List.filter_map
