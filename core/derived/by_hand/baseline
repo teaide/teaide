@@ -7,7 +7,6 @@ core/bin/cloud_verbs.ml 1 0
 core/bin/main.ml 4 5
 core/bin/mcp_verb.ml 0 1
 core/bin/seen.ml 1 5
-core/bin/verbs.ml 19 103
 core/bringing/guest.ml 0 1
 core/bringing/host.ml 1 0
 core/bringing/link.ml 1 1
