@@ -2,6 +2,8 @@
  (name agents)
  (public_name teaide.agents)
  (libraries
+  derived
+  jsonkit
   protocol
   json_rpc
   brought
@@ -60,4 +62,7 @@
   teagent.kernel
   teagent.scheme
   teagent.lang
-  str))
+  str)
+ (preprocess
+  (per_module
+   ((pps jsonkit.ppx) agents))))

@@ -145,6 +145,49 @@ type reached =
   | Unreached of Machines.Failure.t
   | Interrupted of Protocol.stop_cause
 
+(** What agents give the tools they call and read from their answers, each answered field read only when it has its type. *)
+module Called = struct
+  open Jsonkit.Primitives
+
+  (** What answers say, read leniently. *)
+  module Said = struct
+    open Derived.Lenient
+
+    type browsed = { step : string option; [@option] url : string option; [@option] output : string option [@option] } [@@deriving of_json]
+    type hit = { title : string option; [@option] url : string option [@option] } [@@deriving of_json]
+    type searched = { results : hit list option [@option] } [@@deriving of_json]
+    type read = { text : string option; [@option] words : int option [@option] } [@@deriving of_json]
+    type given = { command : string option; [@option] url : Derived.Foreign.t option; [@option] name : string option; [@option] port : int option [@option] } [@@deriving of_json]
+    type row = { path : string option; [@option] name : string option; [@option] kind : string option; [@option] branch : string option [@option] } [@@deriving of_json]
+    type found = { searched : string list option; [@option] projects : row list option; [@option] worktrees : row list option [@option] } [@@deriving of_json]
+    type ran = { code : int option; [@option] output : string option [@option] } [@@deriving of_json]
+    type cloned = { project : row option [@option] } [@@deriving of_json]
+    type process = { name : string option; [@option] cwd : string option; [@option] state : string option [@option] } [@@deriving of_json]
+    type processes = { processes : process list option [@option] } [@@deriving of_json]
+    type logs = { lines : string list option [@option] } [@@deriving of_json]
+  end
+
+  type agent = { agent : string } [@@deriving to_json]
+
+  (** What the person is asked before agents reach a machine. *)
+  type connecting = { host : string; path : string; agents_may : string [@key "agents may"] } [@@deriving to_json]
+
+  type named = { name : string } [@@deriving to_json]
+  type project = { project : string } [@@deriving to_json]
+  type reach = { hosts : string list; command : string; lane : string } [@@deriving to_json]
+  type starting = { name : string; command : string; cwd : string; port : int option [@option] [@drop_default] } [@@deriving to_json]
+  type tail = { name : string; tail : int } [@@deriving to_json]
+  type served = { name : string; state : string; output : string; url : string option [@option] [@drop_default] } [@@deriving to_json]
+  type running = { command : string; lane : string } [@@deriving to_json]
+  type turn = { number : int; text : string; agents : string list } [@@deriving to_json]
+
+  (** A goal's session as [session] answers it. *)
+  type session = { goal : string; standing : string; turns : turn list; settings : Derived.Foreign.t; undo : Derived.Foreign.t option [@option] } [@@deriving to_json]
+
+  let said of_json json = Result.to_option (Derived.read of_json json)
+  let safe json = (json : Yojson.Basic.t :> Yojson.Safe.t)
+end
+
 let halted () =
   let cause, stop = Lwt.wait () in
   { cause; stop }
@@ -630,14 +673,18 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
     let agent =
       match (asker : Protocol.capability_asker) with Asked_by_agent { agent = Agent_id agent } -> agent | Asked_by_room { name; _ } -> name | Asked_by_question _ -> "Agent"
     in
-    let arguments = match bound.arguments with `Assoc fields -> `Assoc (("agent", `String agent) :: List.remove_assoc "agent" fields) | _ -> `Assoc [ ("agent", `String agent) ] in
+    let arguments = Derived.merged ~own:[ "agent" ] (Called.agent_to_json { agent }) bound.arguments in
     Lwt.map
       (function
         | Ok json ->
-            let text key = match Yojson.Safe.Util.member key json with `String text -> text | _ -> "" | exception Yojson.Safe.Util.Type_error _ -> "" in
-            (match text "step" with
+            let browsed = Called.said Called.Said.browsed_of_json json in
+            let text field = Option.value ~default:"" (Option.bind browsed field) in
+            (match text (fun browsed -> browsed.step) with
             | "" -> ()
-            | step -> acted (Protocol.Action_browsed { step; url = text "url"; output = (let output = text "output" in String.sub output 0 (min (String.length output) 1_200)) }));
+            | step ->
+                acted
+                  (Protocol.Action_browsed
+                     { step; url = text (fun browsed -> browsed.url); output = (let output = text (fun browsed -> browsed.output) in String.sub output 0 (min (String.length output) 1_200)) }));
             Ok (Value.V_json json)
         | Error error -> Error (Device.refused ~name (Yojson.Basic.to_string (Integration.Hub.error_to_json error))))
       (Integration.Hub.call t.hub ~integration:"browser" ~tool:bound.tool arguments)
@@ -688,24 +735,32 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
                   | Ok (Value.V_string text) -> ( match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
                   | Ok _ | Error _ -> None
                 in
-                let text key json = match Yojson.Safe.Util.member key json with `String text -> text | _ -> "" | exception Yojson.Safe.Util.Type_error _ -> "" in
+                let text = Option.value ~default:"" in
                 Option.iter
                   (fun json ->
                     acted
                       (match Capability.allowed allowed with
                       | Search query ->
-                          let results = match Yojson.Safe.Util.member "results" json with `List results -> results | _ -> [] | exception Yojson.Safe.Util.Type_error _ -> [] in
+                          let results = Option.value ~default:[] (Option.bind (Called.said Called.Said.searched_of_json json) (fun (searched : Called.Said.searched) -> searched.results)) in
                           Protocol.Action_web_searched
-                            { query; results = List.length results; output = String.concat "\n" (List.map (fun hit -> text "title" hit ^ " — " ^ text "url" hit) results) }
+                            {
+                              query;
+                              results = List.length results;
+                              output = String.concat "\n" (List.map (fun (hit : Called.Said.hit) -> text hit.title ^ " — " ^ text hit.url) results);
+                            }
                       | Fetch url ->
-                          let page = text "text" json in
+                          let read = Called.said Called.Said.read_of_json json in
+                          let page = text (Option.bind read (fun (read : Called.Said.read) -> read.text)) in
                           Action_web_read
                             {
                               url = Capability.Url.shown url;
-                              words = (match Yojson.Safe.Util.member "words" json with `Int words -> words | _ -> 0 | exception Yojson.Safe.Util.Type_error _ -> 0);
+                              words = Option.value ~default:0 (Option.bind read (fun (read : Called.Said.read) -> read.words));
                               output = String.sub page 0 (min (String.length page) 1_200);
                             }
-                      | Browse _ -> Action_browsed { step = text "step" json; url = text "url" json; output = text "output" json }))
+                      | Browse _ ->
+                          let browsed = Called.said Called.Said.browsed_of_json json in
+                          let field read = text (Option.bind browsed read) in
+                          Action_browsed { step = field (fun browsed -> browsed.step); url = field (fun browsed -> browsed.url); output = field (fun browsed -> browsed.output) }))
                   json;
                 result)
               (bound.run ())))
@@ -785,12 +840,13 @@ let reached t ~ask ~allow ~step ~host ~path ~access =
     step ("Waiting for your yes to connect to " ^ host);
     let* allowed =
       allow
-        (`Assoc
-          [
-            ("host", `String host);
-            ("path", `String (Option.value ~default:"~ (the home folder there)" path));
-            ("agents may", `String (match (access : Protocol.machine_access) with Machine_reads -> "read" | Machine_writes -> "read, and write through review"));
-          ])
+        (Called.safe
+           (Called.connecting_to_json
+              {
+                host;
+                path = Option.value ~default:"~ (the home folder there)" path;
+                agents_may = (match (access : Protocol.machine_access) with Machine_reads -> "read" | Machine_writes -> "read, and write through review");
+              }))
     in
     match (allowed : Device.consent) with Agrees -> attempt Known_hosts | Declines -> Lwt.return Declined
   in
@@ -1012,7 +1068,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
           let integrated ({ access; integration; tool; arguments; run = call; _ } : Integration.Hub.bound) name =
             let question = steered sources (Integration_call { integration; tool; arguments }) in
             let allowed =
-              match (question, integration, Yojson.Safe.Util.(to_string_option (member "command" arguments))) with
+              match (question, integration, Option.bind (Called.said Called.Said.given_of_json arguments) (fun (given : Called.Said.given) -> given.command)) with
               | Steered _, _, _ -> None
               | Plain _, "terminal", Some command -> Sessions.Settings.frees run.settings.autonomy ~command
               | Plain _, _, _ -> Sessions.Settings.frees_tool run.settings.autonomy ~integration ~tool
@@ -1036,9 +1092,9 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | None -> inner.perform tool sources state
               | Some { integration = "design"; tool; arguments; _ } ->
                   let* consented =
-                    match Yojson.Safe.Util.member "url" arguments with
-                    | `Null -> Lwt.return Device.Agrees
-                    | _ -> consent (steered sources (Integration_call { integration = "design"; tool; arguments }))
+                    Option.fold ~none:(Lwt.return Device.Agrees)
+                      ~some:(fun _ -> consent (steered sources (Integration_call { integration = "design"; tool; arguments })))
+                      (Option.bind (Called.said Called.Said.given_of_json arguments) (fun (given : Called.Said.given) -> given.url))
                   in
                   let+ result =
                     match consented with
@@ -1213,8 +1269,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                         | Ok (Value.V_string text) -> (match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
                         | Ok _ | Error _ -> None
                       in
-                      let rows key json = match Yojson.Safe.Util.member key json with `List rows -> rows | _ -> [] in
-                      let texts rows = List.filter_map (function `String text -> Some text | _ -> None) rows in
+                      let found json = Option.value ~default:{ Called.Said.searched = None; projects = None; worktrees = None } (Called.said Called.Said.found_of_json json) in
                       let acted action = append t (Agent_acted { agent; action }) in
                       let opened folder =
                         append t
@@ -1249,8 +1304,8 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                    (Action_looked
                                       {
                                         name;
-                                        within = texts (rows "searched" json);
-                                        found = List.concat_map (fun row -> texts [ Yojson.Safe.Util.member "path" row ]) (rows "projects" json);
+                                        within = Option.value ~default:[] (found json).searched;
+                                        found = List.filter_map (fun (row : Called.Said.row) -> row.path) (Option.value ~default:[] (found json).projects);
                                       })))
                             (call ())
                       | Listing place ->
@@ -1265,10 +1320,8 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                               Lwt.map
                                 (performed (fun json ->
                                      acted
-                                       (Acted.ran ~command:line
-                                          ~code:(match Yojson.Safe.Util.member "code" json with `Int code -> code | _ -> 0)
-                                          ~seconds:(Unix.gettimeofday () -. began)
-                                          ~output:(match Yojson.Safe.Util.member "output" json with `String output -> output | _ -> ""))))
+                                       (let ran = Option.value ~default:{ Called.Said.code = None; output = None } (Called.said Called.Said.ran_of_json json) in
+                                        Acted.ran ~command:line ~code:(Option.value ~default:0 ran.code) ~seconds:(Unix.gettimeofday () -. began) ~output:(Option.value ~default:"" ran.output))))
                                 (call ()))
                       | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
                       | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
@@ -1316,7 +1369,11 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           | `Allowed ->
                               Lwt.map
                                 (performed (fun json ->
-                                     let folder = match Yojson.Safe.Util.(member "path" (member "project" json)) with `String path -> path | _ -> folder in
+                                     let folder =
+                                       Option.value ~default:folder
+                                         (Option.bind (Called.said Called.Said.cloned_of_json json) (fun (cloned : Called.Said.cloned) ->
+                                              Option.bind cloned.project (fun (row : Called.Said.row) -> row.path)))
+                                     in
                                      acted (Action_cloned { url; folder });
                                      opened folder))
                                 (call ()))))
@@ -1771,11 +1828,10 @@ end
 
 let suggest_workspace t ~goal ~text ~project ~(destination : Plan.navigation) =
   let read tool arguments =
-    Lwt.map Result.to_option (Integration.Hub.call t.hub ~integration:"node" ~tool (`Assoc arguments))
+    Lwt.map
+      (fun answer -> Option.value ~default:{ Called.Said.searched = None; projects = None; worktrees = None } (Option.bind (Result.to_option answer) (Called.said Called.Said.found_of_json)))
+      (Integration.Hub.call t.hub ~integration:"node" ~tool (Called.safe arguments))
   in
-  let member name = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt name fields) | _ -> `Null in
-  let rows name = function Some json -> (match member name json with `List rows -> rows | _ -> []) | None -> [] in
-  let string name json = match member name json with `String value -> Some value | _ -> None in
   let* choices =
     (match Filename.is_relative project with
     | false ->
@@ -1787,14 +1843,14 @@ let suggest_workspace t ~goal ~text ~project ~(destination : Plan.navigation) =
              | _ -> []
            with Unix.Unix_error _ -> [])
     | true ->
-        let+ listed = read "find_project" [ ("name", `String project) ] in
+        let+ listed = read "find_project" (Called.named_to_json { name = project }) in
         List.filter_map
-          (fun row ->
-            match (string "name" row, string "path" row) with
+          (fun (row : Called.Said.row) ->
+            match (row.name, row.path) with
             | Some label, Some path when String.equal (Sessions.Words.lowered label) (Sessions.Words.lowered project) ->
                 Some { Protocol.path; label }
             | _ -> None)
-          (rows "projects" listed))
+          (Option.value ~default:[] listed.projects))
   in
   let+ choices =
     match destination with
@@ -1803,14 +1859,13 @@ let suggest_workspace t ~goal ~text ~project ~(destination : Plan.navigation) =
         let+ lists =
           Lwt_list.map_s
             (fun (choice : Protocol.workspace_choice) ->
-              let+ found = read "worktrees" [ ("project", `String choice.path) ] in
+              let+ found = read "worktrees" (Called.project_to_json { project = choice.path }) in
               List.filter_map
-                (fun row ->
-                  match (string "path" row, string "kind" row) with
-                  | Some path, Some kind when not (String.equal kind "main") ->
-                      Some { Protocol.path; label = Option.value ~default:(Filename.basename path) (string "branch" row) }
+                (fun (row : Called.Said.row) ->
+                  match (row.path, row.kind) with
+                  | Some path, Some kind when not (String.equal kind "main") -> Some { Protocol.path; label = Option.value ~default:(Filename.basename path) row.branch }
                   | _ -> None)
-                (rows "worktrees" found))
+                (Option.value ~default:[] found.worktrees))
             choices
         in
         List.concat lists
@@ -3262,22 +3317,19 @@ let session t goal =
     (Option.map
        (fun (session : Sessions.Standing.t) ->
          let (Protocol.Goal_id key) = goal in
-         `Assoc
-           [
-             ("goal", `String key);
-             ("standing", `String (match session.standing with Starting -> "starting" | Running -> "running" | Needs_you _ -> "needs-you" | Ended _ -> "ended"));
-             ( "turns",
-               `List
-                 (List.map
-                    (fun (turn : Sessions.Standing.turn) ->
-                      `Assoc
-                        [
-                          ("number", `Int turn.number); ("text", `String turn.text); ("agents", `List (List.map (fun (Protocol.Agent_id id) -> `String id) turn.agents));
-                        ])
-                    (Sessions.Standing.turns session)) );
-             ("settings", (Sessions.Settings.File.to_json (Sessions.Settings.file (configured t goal)) :> Yojson.Safe.t));
-             ("undo", Option.fold ~none:`Null ~some:(fun setting -> (Protocol.session_setting_to_json setting :> Yojson.Safe.t)) (Sessions.Settings.newest goal events));
-           ])
+         Called.safe
+           (Called.session_to_json
+              {
+                goal = key;
+                standing = (match session.standing with Starting -> "starting" | Running -> "running" | Needs_you _ -> "needs-you" | Ended _ -> "ended");
+                turns =
+                  List.map
+                    (fun (turn : Sessions.Standing.turn) : Called.turn ->
+                      { number = turn.number; text = turn.text; agents = List.map (fun (Protocol.Agent_id id) -> id) turn.agents })
+                    (Sessions.Standing.turns session);
+                settings = Foreign (Sessions.Settings.File.to_json (Sessions.Settings.file (configured t goal)));
+                undo = Option.map (fun setting -> Derived.Foreign.Foreign (Protocol.session_setting_to_json setting)) (Sessions.Settings.newest goal events);
+              }))
        (Sessions.Standing.of_events goal events))
 
 let mark t session pin = append t (Session_marked { session; pin })
@@ -3539,7 +3591,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                               append t (Question_acted { question; action = Acted.called "Node.removeWorktree" result });
                               Handler.Performed (result, state))
                             (unbranched t { thread = thread.conversation; path }))
-                  | Some { integration = "design"; arguments; tool; _ } when Yojson.Safe.Util.member "url" arguments <> `Null ->
+                  | Some { integration = "design"; arguments; tool; _ }
+                    when Option.is_some (Option.bind (Called.said Called.Said.given_of_json arguments) (fun (given : Called.Said.given) -> given.url)) ->
                       Lwt.return
                         (Handler.Performed
                            (Error (Device.refused ~name (Printf.sprintf "design.%s loads a page whose scripts may change something; a question only reads" tool)), state))
@@ -3884,7 +3937,7 @@ let lane t (lane : lane) =
                    {
                      integration = "lane";
                      tool = "reach";
-                     arguments = `Assoc [ ("hosts", `List (List.map (fun host -> `String host) named)); ("command", `String command); ("lane", `String (Filename.basename lane.folder)) ];
+                     arguments = Called.safe (Called.reach_to_json { hosts = named; command; lane = Filename.basename lane.folder });
                    })
             in
             match grant with
@@ -3898,18 +3951,17 @@ let lane t (lane : lane) =
       ran (Capability.Network.remembered ~place) 3
     in
     let terminal tool json = Integration.Hub.call t.hub ~integration:"terminal" ~tool json in
-    let field key json = match Yojson.Safe.Util.member key json with `String text -> Some text | _ -> None | exception Yojson.Safe.Util.Type_error _ -> None in
+    let given arguments = Option.value ~default:{ Called.Said.command = None; url = None; name = None; port = None } (Called.said Called.Said.given_of_json arguments) in
     let process name =
       Lwt.map
         (fun listed ->
           Option.bind (Result.to_option listed) (fun json ->
-              match Yojson.Safe.Util.member "processes" json with
-              | `List processes -> List.find_opt (fun process -> field "name" process = Some name && field "cwd" process = Some lane.folder) processes
-              | _ -> None))
-        (terminal "list_processes" (`Assoc []))
+              Option.bind (Called.said Called.Said.processes_of_json json) (fun (listed : Called.Said.processes) ->
+                  List.find_opt (fun (process : Called.Said.process) -> process.name = Some name && process.cwd = Some lane.folder) (Option.value ~default:[] listed.processes))))
+        (terminal "list_processes" Derived.no_fields)
     in
     let stopping called arguments run state =
-      let name = Option.value ~default:"" (field "name" arguments) in
+      let name = Option.value ~default:"" (given arguments).name in
       let* own = process name in
       let* result =
         Option.fold
@@ -3921,15 +3973,16 @@ let lane t (lane : lane) =
       Lwt.return (performed result state)
     in
     let serving arguments state =
-      let text field = match Yojson.Safe.Util.member field arguments with `String text -> String.trim text | _ -> "" in
-      let command = text "command" in
-      let name = match text "name" with "" -> who ^ ": " ^ command | named -> named in
+      let given = given arguments in
+      let text field = String.trim (Option.value ~default:"" field) in
+      let command = text given.command in
+      let name = match text given.name with "" -> who ^ ": " ^ command | named -> named in
       let refused why = Lwt.return (performed (Error (Device.refused ~name:"terminal.start_process" why)) state) in
-      let ordered = [ ("name", `String name); ("command", `String command); ("cwd", `String lane.folder) ] in
+      let ordered : Called.starting = { name; command; cwd = lane.folder; port = None } in
       let asked () =
         Consent.ask_worded t.log ~session:t.session For_teaide
           ~said:(who ^ " wants to start a program that can reach the network and keeps running until someone stops it\nIt runs in the lane's folder, outside the sandbox.")
-          (Plain (Integration_call { integration = "terminal"; tool = "start_process"; arguments = `Assoc ordered }))
+          (Plain (Integration_call { integration = "terminal"; tool = "start_process"; arguments = Called.safe (Called.starting_to_json ordered) }))
       in
       let* allowed = match command with "" -> Lwt.return `No_command | _ -> Lwt.map (function Device.Agrees -> `Agreed | Declines -> `Declined) (asked ()) in
       match allowed with
@@ -3942,27 +3995,26 @@ let lane t (lane : lane) =
             | Error (`Tools (Tools.Not_found why | Denied why | Conflict why | Unavailable why)) -> Lwt.return_error (`String why)
             | Ok () ->
                 Lwt.map (Result.map_error (fun error -> (Integration.Hub.error_to_json error :> Yojson.Safe.t)))
-                  (terminal "start_process" (`Assoc (ordered @ match Yojson.Safe.Util.member "port" arguments with `Int port -> [ ("port", `Int port) ] | _ -> [])))
+                  (terminal "start_process" (Called.safe (Called.starting_to_json { ordered with port = given.port })))
           in
           match started with
           | Error why -> refused (Yojson.Safe.to_string why)
           | Ok _ ->
               let rec listened left =
                 let* known = process name in
-                let* logs = terminal "process_logs" (`Assoc [ ("name", `String name); ("tail", `Int 40) ]) in
-                let lines = match logs with Ok json -> (match Yojson.Safe.Util.member "lines" json with `List lines -> List.filter_map (function `String line -> Some line | _ -> None) lines | _ -> []) | Error _ -> [] in
-                let now = Option.value ~default:"running" (Option.bind known (field "state")) in
+                let* logs = terminal "process_logs" (Called.safe (Called.tail_to_json { name; tail = 40 })) in
+                let lines =
+                  Option.value ~default:[]
+                    (Option.bind (Result.to_option logs) (fun json -> Option.bind (Called.said Called.Said.logs_of_json json) (fun (logs : Called.Said.logs) -> logs.lines)))
+                in
+                let now = Option.value ~default:"running" (Option.bind known (fun (process : Called.Said.process) -> process.state)) in
                 match (List.find_map Served.address lines, now, left) with
                 | Some url, _, _ -> Lwt.return (Some url, now, lines)
                 | None, ("exited" | "failed"), _ | None, _, 0 -> Lwt.return (None, now, lines)
                 | None, _, _ -> Lwt.bind (Lwt_unix.sleep 0.5) (fun () -> listened (left - 1))
               in
               let* url, now, lines = listened 360 in
-              let answer =
-                `Assoc
-                  ([ ("name", `String name); ("state", `String now); ("output", `String (String.concat "\n" lines)) ]
-                  @ Option.fold ~none:[] ~some:(fun url -> [ ("url", `String url) ]) url)
-              in
+              let answer = Called.safe (Called.served_to_json { name; state = now; output = String.concat "\n" lines; url }) in
               (match now with
               | "exited" | "failed" -> lane.acted (Acted.called "terminal.start_process" (Error (Value.V_json answer)))
               | _ -> lane.acted (Action_served { name; command; url }));
@@ -3996,7 +4048,7 @@ let lane t (lane : lane) =
                         | Afar afar -> afar.runs command
                         | Here _ ->
                             Consent.ask t.log ~session:t.session For_teaide
-                              (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String command); ("lane", `String (Filename.basename lane.folder)) ] }))
+                              (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = Called.safe (Called.running_to_json { command; lane = Filename.basename lane.folder }) }))
                       in
                       match allowed with
                       | Agrees -> networked command sources state
