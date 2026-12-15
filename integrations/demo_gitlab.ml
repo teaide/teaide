@@ -10,8 +10,8 @@ module Wire = struct
   type note = {
     id : string;
     body : string;
-    author : Derived.Foreign.t;
-    created_at : Derived.Foreign.t; [@key "createdAt"]
+    author : author;
+    created_at : string; [@key "createdAt"]
     system : bool;
   }
   [@@deriving to_json]
@@ -32,10 +32,6 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type merge_requests = {
-    merge_requests : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
 
   type merge_diff = {
     old_path : string;
@@ -50,7 +46,7 @@ module Wire = struct
     approved : bool;
     approvals_required : int; [@key "approvalsRequired"]
     approvals_left : int; [@key "approvalsLeft"]
-    approved_by : Derived.Foreign.t; [@key "approvedBy"]
+    approved_by : author list; [@key "approvedBy"]
   }
   [@@deriving to_json]
 
@@ -60,10 +56,84 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type work_items = {
-    work_items : Derived.Foreign.t;
+  type job = {
+    id : int;
+    name : string;
+    stage : string;
+    status : string;
+    duration : int;
+    pipeline_id : int;
+    branch : string; [@key "ref"]
+    web_url : string;
+    log : string option; [@option] [@drop_default]
   }
   [@@deriving to_json]
+
+  type pipeline_info = {
+    id : int;
+    iid : int;
+    project_id : int;
+    branch : string; [@key "ref"]
+    sha : string;
+    status : string;
+    source : string;
+    duration : int;
+    created_at : string;
+    updated_at : string;
+    user : author;
+    web_url : string;
+    jobs : job list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type merge_request = {
+    id : string;
+    iid : int;
+    title : string;
+    state : string;
+    draft : bool;
+    author : author;
+    source_branch : string; [@key "sourceBranch"]
+    target_branch : string; [@key "targetBranch"]
+    labels : string list;
+    reviewers : author list;
+    detailed_merge_status : string; [@key "detailedMergeStatus"]
+    created_at : string; [@key "createdAt"]
+    updated_at : string; [@key "updatedAt"]
+    web_url : string; [@key "webUrl"]
+    project_path : string; [@key "projectPath"]
+    description : string option; [@option] [@drop_default]
+    diff_head_sha : string option; [@key "diffHeadSha"] [@option] [@drop_default]
+    diffs : merge_diff list option; [@option] [@drop_default]
+    notes : note list option; [@option] [@drop_default]
+    pipelines : pipeline_info list option; [@option] [@drop_default]
+    approvals : approvals option; [@option] [@drop_default]
+    status : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type merge_requests = { merge_requests : merge_request list } [@@deriving to_json]
+
+  type issue = {
+    id : string;
+    iid : int;
+    title : string;
+    state : string;
+    work_item_type : string; [@key "workItemType"]
+    reference : string;
+    author : author;
+    assignees : author list;
+    labels : string list;
+    created_at : string; [@key "createdAt"]
+    updated_at : string; [@key "updatedAt"]
+    web_url : string; [@key "webUrl"]
+    description : string option; [@option] [@drop_default]
+    notes : note list option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type work_items = { work_items : issue list } [@@deriving to_json]
+
 end
 
 let gitlab (world : World.Gitlab.t) =
@@ -74,12 +144,8 @@ let gitlab (world : World.Gitlab.t) =
     let at = Unix.gmtime (Unix.time ()) in
     Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min
   in
-  let stamp time = `String (time ^ ":00Z") in
-  let user name = (Wire.author_to_json {
-      username = (String.lowercase_ascii name);
-      name = name;
-    } :> Yojson.Safe.t) in
-  let strings values = `List (List.map (fun value -> `String value) values) in
+  let stamp time = time ^ ":00Z" in
+  let user name : Wire.author = { username = String.lowercase_ascii name; name } in
   let project arguments key =
     let* given = By_fields.given arguments key in
     if given = world.repository || given = "1" then Ok () else Error (Tool.unknown "project" (`String given))
@@ -98,42 +164,39 @@ let gitlab (world : World.Gitlab.t) =
     let digest = Digest.to_hex (Digest.string (request.source ^ request.title)) in
     digest ^ String.sub digest 0 8
   in
-  let note_json prefix index (note : World.Gitlab.note) =
-    (Wire.note_to_json {
-        id = (Printf.sprintf "%s-%d" prefix (index + 1));
-        body = note.body;
-        author = Derived.Foreign.taken (user note.author);
-        created_at = Derived.Foreign.taken (stamp note.created);
-        system = false;
-      } :> Yojson.Safe.t)
+  let note_info prefix index (note : World.Gitlab.note) : Wire.note =
+    { id = Printf.sprintf "%s-%d" prefix (index + 1); body = note.body; author = user note.author; created_at = stamp note.created; system = false }
   in
-  let pipeline_json (pipeline : World.Gitlab.pipeline) =
-    [
-      ("id", `Int pipeline.id);
-      ("iid", `Int (pipeline.id mod 1000));
-      ("project_id", `Int 1);
-      ("ref", `String pipeline.branch);
-      ("sha", `String (Digest.to_hex (Digest.string (string_of_int pipeline.id))));
-      ("status", `String (run_name pipeline.status));
-      ("source", `String "push");
-      ("duration", `Int pipeline.seconds);
-      ("created_at", stamp pipeline.created);
-      ("updated_at", stamp pipeline.created);
-      ("user", user pipeline.author);
-      ("web_url", `String (Printf.sprintf "%s/-/pipelines/%d" web pipeline.id));
-    ]
+  let note_json prefix index given = (Wire.note_to_json (note_info prefix index given) :> Yojson.Safe.t) in
+  let pipeline_info (pipeline : World.Gitlab.pipeline) : Wire.pipeline_info =
+    {
+      id = pipeline.id;
+      iid = pipeline.id mod 1000;
+      project_id = 1;
+      branch = pipeline.branch;
+      sha = Digest.to_hex (Digest.string (string_of_int pipeline.id));
+      status = run_name pipeline.status;
+      source = "push";
+      duration = pipeline.seconds;
+      created_at = stamp pipeline.created;
+      updated_at = stamp pipeline.created;
+      user = user pipeline.author;
+      web_url = Printf.sprintf "%s/-/pipelines/%d" web pipeline.id;
+      jobs = None;
+    }
   in
-  let job_json (pipeline : World.Gitlab.pipeline) (job : World.Gitlab.job) =
-    [
-      ("id", `Int job.id);
-      ("name", `String job.name);
-      ("stage", `String job.stage);
-      ("status", `String (run_name job.status));
-      ("duration", `Int job.seconds);
-      ("pipeline_id", `Int pipeline.id);
-      ("ref", `String pipeline.branch);
-      ("web_url", `String (Printf.sprintf "%s/-/jobs/%d" web job.id));
-    ]
+  let job_info (pipeline : World.Gitlab.pipeline) (job : World.Gitlab.job) : Wire.job =
+    {
+      id = job.id;
+      name = job.name;
+      stage = job.stage;
+      status = run_name job.status;
+      duration = job.seconds;
+      pipeline_id = pipeline.id;
+      branch = pipeline.branch;
+      web_url = Printf.sprintf "%s/-/jobs/%d" web job.id;
+      log = None;
+    }
   in
   let latest branch = List.find_opt (fun (pipeline : World.Gitlab.pipeline) -> pipeline.branch = branch) !pipelines in
   let merge_status (request : World.Gitlab.merge_request) =
@@ -144,24 +207,31 @@ let gitlab (world : World.Gitlab.t) =
     | Opened, _ :: _, Some (Running | Created) -> "ci_still_running"
     | Opened, _ :: _, (Some (Success | Canceled | Skipped) | None) -> "mergeable"
   in
-  let request_json (request : World.Gitlab.merge_request) =
-    [
-      ("id", `String (Printf.sprintf "gid://gitlab/MergeRequest/%d" (1000 + request.iid)));
-      ("iid", `Int request.iid);
-      ("title", `String request.title);
-      ("state", `String (merge_state_name request.state));
-      ("draft", `Bool false);
-      ("author", user request.author);
-      ("sourceBranch", `String request.source);
-      ("targetBranch", `String request.target);
-      ("labels", strings request.labels);
-      ("reviewers", `List (List.map user request.reviewers));
-      ("detailedMergeStatus", `String (merge_status request));
-      ("createdAt", stamp request.created);
-      ("updatedAt", stamp request.updated);
-      ("webUrl", `String (Printf.sprintf "%s/-/merge_requests/%d" web request.iid));
-      ("projectPath", `String world.repository);
-    ]
+  let request_info (request : World.Gitlab.merge_request) : Wire.merge_request =
+    {
+      id = Printf.sprintf "gid://gitlab/MergeRequest/%d" (1000 + request.iid);
+      iid = request.iid;
+      title = request.title;
+      state = merge_state_name request.state;
+      draft = false;
+      author = user request.author;
+      source_branch = request.source;
+      target_branch = request.target;
+      labels = request.labels;
+      reviewers = List.map user request.reviewers;
+      detailed_merge_status = merge_status request;
+      created_at = stamp request.created;
+      updated_at = stamp request.updated;
+      web_url = Printf.sprintf "%s/-/merge_requests/%d" web request.iid;
+      project_path = world.repository;
+      description = None;
+      diff_head_sha = None;
+      diffs = None;
+      notes = None;
+      pipelines = None;
+      approvals = None;
+      status = None;
+    }
   in
   let request arguments =
     let* () = project arguments "project_id" in
@@ -176,21 +246,23 @@ let gitlab (world : World.Gitlab.t) =
     let* id = By_fields.given_number arguments "pipeline_id" in
     Option.to_result ~none:(Tool.unknown "pipeline" (`Int id)) (List.find_opt (fun (pipeline : World.Gitlab.pipeline) -> pipeline.id = id) !pipelines)
   in
-  let issue_json (issue : World.Gitlab.issue) =
-    [
-      ("id", `String (Printf.sprintf "gid://gitlab/WorkItem/%d" (2000 + issue.iid)));
-      ("iid", `Int issue.iid);
-      ("title", `String issue.title);
-      ("state", `String (issue_state_name issue.state));
-      ("workItemType", `String "Issue");
-      ("reference", `String (Printf.sprintf "%s#%d" world.repository issue.iid));
-      ("author", user issue.author);
-      ("assignees", `List (List.map user (Option.to_list issue.assignee)));
-      ("labels", strings issue.labels);
-      ("createdAt", stamp issue.created);
-      ("updatedAt", stamp issue.created);
-      ("webUrl", `String (Printf.sprintf "%s/-/work_items/%d" web issue.iid));
-    ]
+  let issue_info (issue : World.Gitlab.issue) : Wire.issue =
+    {
+      id = Printf.sprintf "gid://gitlab/WorkItem/%d" (2000 + issue.iid);
+      iid = issue.iid;
+      title = issue.title;
+      state = issue_state_name issue.state;
+      work_item_type = "Issue";
+      reference = Printf.sprintf "%s#%d" world.repository issue.iid;
+      author = user issue.author;
+      assignees = List.map user (Option.to_list issue.assignee);
+      labels = issue.labels;
+      created_at = stamp issue.created;
+      updated_at = stamp issue.created;
+      web_url = Printf.sprintf "%s/-/work_items/%d" web issue.iid;
+      description = None;
+      notes = None;
+    }
   in
   let issue arguments =
     let* () = project arguments "project_id" in
@@ -198,7 +270,7 @@ let gitlab (world : World.Gitlab.t) =
     Option.to_result ~none:(Tool.unknown "work_item" (`Int iid)) (List.find_opt (fun (issue : World.Gitlab.issue) -> issue.iid = iid) !issues)
   in
   let included arguments facet =
-    match Yojson.Safe.Util.member "include" arguments with `List facets -> List.mem (`String facet) facets | `String given -> given = facet | _ -> false
+    match By_fields.field arguments "include" with Some (`List facets) -> List.mem (`String facet) facets | Some (`String given) -> given = facet | _ -> false
   in
   let invalid key value = Error { Tool.code = "invalid_argument"; id = `String key; text = Printf.sprintf "%s cannot be %s" key value } in
   let project_field = By_fields.required "project_id" `String "Project id or full path" in
@@ -249,7 +321,7 @@ let gitlab (world : World.Gitlab.t) =
             && Option.fold ~none:true ~some:(String.equal (String.lowercase_ascii request.author)) (By_fields.text arguments "author_username")
           in
           Ok (Wire.merge_requests_to_json {
-              merge_requests = Derived.Foreign.taken (`List (List.map (fun request -> `Assoc (request_json request)) (List.filter keeps !merge_requests)));
+              merge_requests = List.map request_info (List.filter keeps !merge_requests);
             } :> Yojson.Safe.t));
     };
     {
@@ -260,36 +332,29 @@ let gitlab (world : World.Gitlab.t) =
       run =
         (fun arguments ->
           let* found = request arguments in
-          let facet name value = if included arguments name then [ (name, value ()) ] else [] in
+          let facet name value = if included arguments name then Some (value ()) else None in
           Ok
-            (`Assoc
-               (request_json found
-               @ [ ("description", `String found.description); ("diffHeadSha", `String (sha found)) ]
-               @ facet "diffs" (fun () ->
-                     `List
-                       (List.map
-                          (fun (change : World.Gitlab.change) ->
-                            (Wire.merge_diff_to_json {
-                                old_path = change.path;
-                                new_path = change.path;
-                                additions = change.additions;
-                                deletions = change.deletions;
-                                diff = change.patch;
-                              } :> Yojson.Safe.t))
-                          found.changes))
-               @ facet "notes" (fun () -> `List (List.mapi (note_json (Printf.sprintf "mr-%d" found.iid)) found.notes))
-               @ facet "pipelines" (fun () ->
-                     `List
-                       (List.filter_map
-                          (fun (pipeline : World.Gitlab.pipeline) -> if pipeline.branch = found.source then Some (`Assoc (pipeline_json pipeline)) else None)
-                          !pipelines))
-               @ facet "approvals" (fun () ->
-                     (Wire.approvals_to_json {
-                         approved = (found.approved_by <> []);
-                         approvals_required = 1;
-                         approvals_left = (if found.approved_by = [] then 1 else 0);
-                         approved_by = Derived.Foreign.taken (`List (List.map user found.approved_by));
-                       } :> Yojson.Safe.t)))));
+            (Wire.merge_request_to_json
+               {
+                 (request_info found) with
+                 description = Some found.description;
+                 diff_head_sha = Some (sha found);
+                 diffs =
+                   facet "diffs" (fun () ->
+                       List.map
+                         (fun (change : World.Gitlab.change) : Wire.merge_diff ->
+                           { old_path = change.path; new_path = change.path; additions = change.additions; deletions = change.deletions; diff = change.patch })
+                         found.changes);
+                 notes = facet "notes" (fun () -> List.mapi (note_info (Printf.sprintf "mr-%d" found.iid)) found.notes);
+                 pipelines =
+                   facet "pipelines" (fun () ->
+                       List.filter_map (fun (pipeline : World.Gitlab.pipeline) -> if pipeline.branch = found.source then Some (pipeline_info pipeline) else None) !pipelines);
+                 approvals =
+                   facet "approvals" (fun () ->
+                       { Wire.approved = (found.approved_by <> []); approvals_required = 1; approvals_left = (if found.approved_by = [] then 1 else 0);
+                         approved_by = List.map user found.approved_by });
+               }
+              :> Yojson.Safe.t));
     };
     {
       name = "save_merge_request_review";
@@ -352,8 +417,8 @@ let gitlab (world : World.Gitlab.t) =
           let* given = By_fields.given arguments "sha" in
           let* () = if given = sha found then Ok () else invalid "sha" given in
           match (found.state, merge_status found) with
-          | Merged, _ -> Ok (`Assoc (request_json found @ [ ("status", `String "already_merged") ]))
-          | Opened, "mergeable" -> Ok (`Assoc (request_json (kept { found with state = Merged; updated = now () }) @ [ ("status", `String "merged") ]))
+          | Merged, _ -> Ok (Wire.merge_request_to_json { (request_info found) with status = Some "already_merged" } :> Yojson.Safe.t)
+          | Opened, "mergeable" -> Ok (Wire.merge_request_to_json { (request_info (kept { found with state = Merged; updated = now () })) with status = Some "merged" } :> Yojson.Safe.t)
           | (Opened | Closed), status -> Error { Tool.code = "not_mergeable"; id = `String status; text = "The merge request cannot be merged: " ^ status });
     };
     {
@@ -373,8 +438,8 @@ let gitlab (world : World.Gitlab.t) =
       run =
         (fun arguments ->
           let* () = project arguments "project_id" in
-          match Yojson.Safe.Util.member "merge_request_iid" arguments with
-          | `Null ->
+          match By_fields.field arguments "merge_request_iid" with
+          | None | Some `Null ->
               let* title = By_fields.given arguments "title" in
               let* source = By_fields.given arguments "source_branch" in
               let* target = By_fields.given arguments "target_branch" in
@@ -398,7 +463,7 @@ let gitlab (world : World.Gitlab.t) =
                 }
               in
               merge_requests := created :: !merge_requests;
-              Ok (`Assoc (request_json created))
+              Ok (Wire.merge_request_to_json (request_info created) :> Yojson.Safe.t)
           | _ ->
               let* found = request arguments in
               let* state =
@@ -408,17 +473,12 @@ let gitlab (world : World.Gitlab.t) =
                 | Some "reopen", Closed -> Ok World.Gitlab.Opened
                 | Some event, (Opened | Merged | Closed) -> invalid "state_event" event
               in
-              Ok
-                (`Assoc
-                   (request_json
-                      (kept
-                         {
-                           found with
-                           state;
-                           title = Option.value ~default:found.title (By_fields.text arguments "title");
-                           description = Option.value ~default:found.description (By_fields.text arguments "description");
-                           updated = now ();
-                         }))));
+              let changed =
+                kept
+                  { found with state; title = Option.value ~default:found.title (By_fields.text arguments "title");
+                    description = Option.value ~default:found.description (By_fields.text arguments "description"); updated = now () }
+              in
+              Ok (Wire.merge_request_to_json (request_info changed) :> Yojson.Safe.t));
     };
     {
       name = "list_pipelines";
@@ -439,7 +499,7 @@ let gitlab (world : World.Gitlab.t) =
             && Option.fold ~none:true ~some:(String.equal (run_name pipeline.status)) (By_fields.text arguments "status")
           in
           let size = By_fields.number arguments "per_page" ~default:20 in
-          Ok (`List (List.filteri (fun i _ -> i < size) (List.map (fun pipeline -> `Assoc (pipeline_json pipeline)) (List.filter keeps !pipelines)))));
+          Ok (list_to_json Wire.pipeline_info_to_json (List.map pipeline_info (List.filteri (fun i _ -> i < size) (List.filter keeps !pipelines))) : Yojson.Basic.t :> Yojson.Safe.t));
     };
     {
       name = "get_pipeline";
@@ -450,10 +510,8 @@ let gitlab (world : World.Gitlab.t) =
         (fun arguments ->
           let* () = project arguments "id" in
           let* found = pipeline arguments in
-          Ok
-            (`Assoc
-               (pipeline_json found
-               @ if included arguments "jobs" then [ ("jobs", `List (List.map (fun job -> `Assoc (job_json found job)) found.jobs)) ] else [])));
+          let jobs = if included arguments "jobs" then Some (List.map (job_info found) found.jobs) else None in
+          Ok (Wire.pipeline_info_to_json { (pipeline_info found) with jobs } :> Yojson.Safe.t));
     };
     {
       name = "get_job";
@@ -469,7 +527,8 @@ let gitlab (world : World.Gitlab.t) =
                (fun (pipeline : World.Gitlab.pipeline) ->
                  Option.map
                    (fun (job : World.Gitlab.job) ->
-                     `Assoc (job_json pipeline job @ if included arguments "log" then [ ("log", `String (String.concat "\n" job.log)) ] else []))
+                     let log = if included arguments "log" then Some (String.concat "\n" job.log) else None in
+                     (Wire.job_to_json { (job_info pipeline job) with log } :> Yojson.Safe.t))
                    (List.find_opt (fun (job : World.Gitlab.job) -> job.id = id) pipeline.jobs))
                !pipelines));
     };
@@ -511,7 +570,7 @@ let gitlab (world : World.Gitlab.t) =
             | other, _ -> invalid "action" other
           in
           pipelines := List.map (fun (other : World.Gitlab.pipeline) -> if other.id = changed.id then changed else other) !pipelines;
-          Ok (`Assoc (pipeline_json changed)));
+          Ok (Wire.pipeline_info_to_json (pipeline_info changed) :> Yojson.Safe.t));
     };
     {
       name = "list_work_items";
@@ -525,13 +584,13 @@ let gitlab (world : World.Gitlab.t) =
           let state = Option.value ~default:"all" (By_fields.text arguments "state") in
           Ok
             (Wire.work_items_to_json {
-                work_items = Derived.Foreign.taken (`List
+                work_items =
                      (List.filter_map
                         (fun (issue : World.Gitlab.issue) ->
                           if (state = "all" || state = issue_state_name issue.state) && Demo_work.searched arguments "search" [ issue.title; issue.description ] then
-                            Some (`Assoc (issue_json issue))
+                            Some (issue_info issue)
                           else None)
-                        !issues));
+                        !issues);
               } :> Yojson.Safe.t));
     };
     {
@@ -542,11 +601,8 @@ let gitlab (world : World.Gitlab.t) =
       run =
         (fun arguments ->
           let* found = issue arguments in
-          Ok
-            (`Assoc
-               (issue_json found
-               @ [ ("description", `String found.description) ]
-               @ if included arguments "notes" then [ ("notes", `List (List.mapi (note_json (Printf.sprintf "wi-%d" found.iid)) found.notes)) ] else [])));
+          let notes = if included arguments "notes" then Some (List.mapi (note_info (Printf.sprintf "wi-%d" found.iid)) found.notes) else None in
+          Ok (Wire.issue_to_json { (issue_info found) with description = Some found.description; notes } :> Yojson.Safe.t));
     };
     {
       name = "save_work_item";
@@ -565,8 +621,8 @@ let gitlab (world : World.Gitlab.t) =
       run =
         (fun arguments ->
           let* () = project arguments "project_id" in
-          match Yojson.Safe.Util.member "work_item_iid" arguments with
-          | `Null ->
+          match By_fields.field arguments "work_item_iid" with
+          | None | Some `Null ->
               let* title = By_fields.given arguments "title" in
               let* _ = By_fields.given arguments "type_name" in
               let created : World.Gitlab.issue =
@@ -576,14 +632,17 @@ let gitlab (world : World.Gitlab.t) =
                   state = Issue_opened;
                   author = world.me;
                   assignee = None;
-                  labels = (match Yojson.Safe.Util.member "labels" arguments with `List labels -> List.filter_map Yojson.Safe.Util.to_string_option labels | _ -> []);
+                  labels =
+                    (match By_fields.field arguments "labels" with
+                    | Some (`List labels) -> List.filter_map (function `String label -> Some label | _ -> None) labels
+                    | Some _ | None -> []);
                   created = now ();
                   description = Option.value ~default:"" (By_fields.text arguments "description");
                   notes = [];
                 }
               in
               issues := created :: !issues;
-              Ok (`Assoc (issue_json created))
+              Ok (Wire.issue_to_json (issue_info created) :> Yojson.Safe.t)
           | _ ->
               let* found = issue arguments in
               let* state =
@@ -602,7 +661,7 @@ let gitlab (world : World.Gitlab.t) =
                 }
               in
               issues := List.map (fun (other : World.Gitlab.issue) -> if other.iid = changed.iid then changed else other) !issues;
-              Ok (`Assoc (issue_json changed)));
+              Ok (Wire.issue_to_json (issue_info changed) :> Yojson.Safe.t));
     };
     {
       name = "save_note";
@@ -619,8 +678,8 @@ let gitlab (world : World.Gitlab.t) =
         (fun arguments ->
           let* body = By_fields.given arguments "body" in
           let note = { World.Gitlab.author = world.me; created = now (); body } in
-          match Yojson.Safe.Util.member "merge_request_iid" arguments with
-          | `Null ->
+          match By_fields.field arguments "merge_request_iid" with
+          | None | Some `Null ->
               let* found = issue arguments in
               issues := List.map (fun (other : World.Gitlab.issue) -> if other.iid = found.iid then { found with notes = found.notes @ [ note ] } else other) !issues;
               Ok (note_json (Printf.sprintf "wi-%d" found.iid) (List.length found.notes) note)
