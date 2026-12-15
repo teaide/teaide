@@ -17,15 +17,7 @@ type t = {
 
 val of_json : Yojson.Basic.t -> t
 val to_json : t -> Yojson.Basic.t
-val to_string : t -> string
 
 val request : id:int -> ?params:Yojson.Basic.t -> string -> t
 val notification : ?params:Yojson.Basic.t -> string -> t
-val answer : id:Derived.Foreign.t -> Yojson.Basic.t -> t
 val refusal : id:Derived.Foreign.t -> code:int -> string -> t
-
-(** The refusal of a text that is no JSON. *)
-val unparsed : string -> t
-
-(** The number of a message that has one. *)
-val number : t -> int option
