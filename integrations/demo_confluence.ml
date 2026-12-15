@@ -1,3 +1,41 @@
+open Jsonkit.Primitives
+
+type version = { number : int; created_at : string [@key "createdAt"]; author_id : string [@key "authorId"] } [@@deriving to_json]
+
+type page = {
+  id : string;
+  kind : string; [@key "type"]
+  status : string;
+  title : string;
+  space_id : string; [@key "spaceId"]
+  space_key : string; [@key "spaceKey"]
+  parent_id : string option; [@key "parentId"]
+  author : Derived.Foreign.t;
+  version : version;
+  web_url : string; [@key "webUrl"]
+  body : string option; [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type comment = { id : string; kind : string [@key "type"]; body : string; author : Derived.Foreign.t; created_at : string [@key "createdAt"] }
+[@@deriving to_json]
+
+type space = {
+  id : string;
+  key : string;
+  name : string;
+  kind : string; [@key "type"]
+  description : string;
+  homepage_id : string option; [@key "homepageId"]
+}
+[@@deriving to_json]
+
+type 'a results = { results : 'a list } [@@deriving to_json]
+type space_ref = { key : string } [@@deriving to_json]
+type content = { id : string; kind : string [@key "type"]; title : string; space : space_ref } [@@deriving to_json]
+type hit = { content : content; title : string; excerpt : string; last_modified : string [@key "lastModified"] } [@@deriving to_json]
+type matches = { results : hit list; total_size : int [@key "totalSize"] } [@@deriving to_json]
+
 let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
   let pages = ref world.pages in
   let ( let* ) = Result.bind in
@@ -14,34 +52,34 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
     Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min
   in
   let stamp time = if String.length time = 10 then time ^ "T12:00:00.000Z" else time ^ ":00.000Z" in
-  let summary (page : World.Confluence.page) =
-    [
-      ("id", `String page.id);
-      ("type", `String "page");
-      ("status", `String "current");
-      ("title", `String page.title);
-      ("spaceId", `String (Result.fold ~ok:space_id ~error:(fun _ -> "") (space_of page.space)));
-      ("spaceKey", `String page.space);
-      ("parentId", Option.fold ~none:`Null ~some:(fun parent -> `String parent) page.parent);
-      ("author", Demo_jira.person page.author);
-      ( "version",
-        `Assoc [ ("number", `Int 1); ("createdAt", `String (stamp page.updated)); ("authorId", `String (Demo_jira.account page.author)) ] );
-      ("webUrl", `String (Printf.sprintf "%s/wiki/spaces/%s/pages/%s" atlassian.url page.space page.id));
-    ]
+  let summary ?body (page : World.Confluence.page) =
+    {
+      id = page.id;
+      kind = "page";
+      status = "current";
+      title = page.title;
+      space_id = Result.fold ~ok:space_id ~error:(fun _ -> "") (space_of page.space);
+      space_key = page.space;
+      parent_id = page.parent;
+      author = Derived.Foreign.taken (Demo_jira.person page.author);
+      version = { number = 1; created_at = stamp page.updated; author_id = Demo_jira.account page.author };
+      web_url = Printf.sprintf "%s/wiki/spaces/%s/pages/%s" atlassian.url page.space page.id;
+      body;
+    }
   in
+  let with_body (page : World.Confluence.page) = (page_to_json (summary ~body:page.body page) :> Yojson.Safe.t) in
   let found arguments =
     let* id = By_fields.given arguments "contentId" in
     Option.to_result ~none:(Tool.unknown "page" (`String id)) (List.find_opt (fun (page : World.Confluence.page) -> page.id = id) !pages)
   in
-  let comment_json (page : World.Confluence.page) index (comment : World.Confluence.comment) =
-    `Assoc
-      [
-        ("id", `String (Printf.sprintf "%s%02d" page.id (index + 1)));
-        ("type", `String "footer");
-        ("body", `String comment.body);
-        ("author", Demo_jira.person comment.author);
-        ("createdAt", `String (stamp comment.created));
-      ]
+  let described_comment (page : World.Confluence.page) index (comment : World.Confluence.comment) =
+    {
+      id = Printf.sprintf "%s%02d" page.id (index + 1);
+      kind = "footer";
+      body = comment.body;
+      author = Derived.Foreign.taken (Demo_jira.person comment.author);
+      created_at = stamp comment.created;
+    }
   in
   let replaced (changed : World.Confluence.page) =
     pages := List.map (fun (page : World.Confluence.page) -> if page.id = changed.id then changed else page) !pages;
@@ -57,27 +95,20 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
-          Ok
-            (`Assoc
-               [
-                 ( "results",
-                   `List
-                     (List.map
-                        (fun (space : World.Confluence.space) ->
-                          `Assoc
-                            [
-                              ("id", `String (space_id space));
-                              ("key", `String space.key);
-                              ("name", `String space.name);
-                              ("type", `String "global");
-                              ("description", `String space.about);
-                              ( "homepageId",
-                                Option.fold ~none:`Null
-                                  ~some:(fun (page : World.Confluence.page) -> `String page.id)
-                                  (List.find_opt (fun (page : World.Confluence.page) -> page.space = space.key && page.parent = None) !pages) );
-                            ])
-                        world.spaces) );
-               ]));
+          let results =
+            List.map
+              (fun (space : World.Confluence.space) ->
+                {
+                  id = space_id space;
+                  key = space.key;
+                  name = space.name;
+                  kind = "global";
+                  description = space.about;
+                  homepage_id = List.find_map (fun (page : World.Confluence.page) -> if page.space = space.key && page.parent = None then Some page.id else None) !pages;
+                })
+              world.spaces
+          in
+          Ok (results_to_json space_to_json { results } :> Yojson.Safe.t));
     };
     {
       name = "listConfluenceContent";
@@ -88,15 +119,8 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
           let* space = Result.bind (By_fields.given arguments "spaceId") space_of in
-          Ok
-            (`Assoc
-               [
-                 ( "results",
-                   `List
-                     (List.filter_map
-                        (fun (page : World.Confluence.page) -> if page.space = space.key then Some (`Assoc (summary page)) else None)
-                        !pages) );
-               ]));
+          let results = List.filter_map (fun (page : World.Confluence.page) -> if page.space = space.key then Some (summary page) else None) !pages in
+          Ok (results_to_json page_to_json { results } :> Yojson.Safe.t));
     };
     {
       name = "getConfluenceContent";
@@ -106,7 +130,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
-          Result.map (fun (page : World.Confluence.page) -> `Assoc (summary page @ [ ("body", `String page.body) ])) (found arguments));
+          Result.map with_body (found arguments));
     };
     {
       name = "searchConfluence";
@@ -134,23 +158,17 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
           in
           let matching = List.filter keeps !pages in
           let size = By_fields.number arguments "limit" ~default:25 in
-          Ok
-            (`Assoc
-               [
-                 ( "results",
-                   `List
-                     (List.map
-                        (fun (page : World.Confluence.page) ->
-                          `Assoc
-                            [
-                              ("content", `Assoc [ ("id", `String page.id); ("type", `String "page"); ("title", `String page.title); ("space", `Assoc [ ("key", `String page.space) ]) ]);
-                              ("title", `String page.title);
-                              ("excerpt", `String (if String.length page.body > 160 then String.sub page.body 0 160 ^ "…" else page.body));
-                              ("lastModified", `String (stamp page.updated));
-                            ])
-                        (List.filteri (fun i _ -> i < size) matching)) );
-                 ("totalSize", `Int (List.length matching));
-               ]));
+          let results =
+            List.filteri (fun i _ -> i < size) matching
+            |> List.map (fun (page : World.Confluence.page) ->
+                   {
+                     content = { id = page.id; kind = "page"; title = page.title; space = { key = page.space } };
+                     title = page.title;
+                     excerpt = (if String.length page.body > 160 then String.sub page.body 0 160 ^ "…" else page.body);
+                     last_modified = stamp page.updated;
+                   })
+          in
+          Ok (matches_to_json { results; total_size = List.length matching } :> Yojson.Safe.t));
     };
     {
       name = "createConfluenceContent";
@@ -183,7 +201,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
             { World.Confluence.id = string_of_int next; space = space.key; parent; title; author = world.me; updated = now (); body; comments = [] }
           in
           pages := !pages @ [ created ];
-          Ok (`Assoc (summary created @ [ ("body", `String body) ])));
+          Ok (with_body created));
     };
     {
       name = "updateConfluenceContent";
@@ -203,7 +221,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
                 updated = now ();
               }
           in
-          Ok (`Assoc (summary changed @ [ ("body", `String changed.body) ])));
+          Ok (with_body changed));
     };
     {
       name = "listConfluenceComments";
@@ -213,7 +231,10 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
       run =
         (fun arguments ->
           let* _ = Demo_jira.site atlassian arguments in
-          Result.map (fun (page : World.Confluence.page) -> `Assoc [ ("results", `List (List.mapi (comment_json page) page.comments)) ]) (found arguments));
+          Result.map
+            (fun (page : World.Confluence.page) ->
+              (results_to_json comment_to_json { results = List.mapi (described_comment page) page.comments } :> Yojson.Safe.t))
+            (found arguments));
     };
     {
       name = "createConfluenceComment";
@@ -227,7 +248,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
           let* body = By_fields.given arguments "body" in
           let comment = { World.Confluence.author = world.me; created = now (); body } in
           let changed = replaced { page with comments = page.comments @ [ comment ] } in
-          Ok (comment_json changed (List.length page.comments) comment));
+          Ok (comment_to_json (described_comment changed (List.length page.comments) comment) :> Yojson.Safe.t));
     };
   ]
 

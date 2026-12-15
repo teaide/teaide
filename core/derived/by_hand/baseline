@@ -105,7 +105,6 @@ integrations/answer.ml 11 0
 integrations/debug.ml 0 2
 integrations/demo.ml 4 0
 integrations/demo_comms.ml 63 6
-integrations/demo_confluence.ml 14 0
 integrations/demo_datadog.ml 18 4
 integrations/demo_github.ml 118 18
 integrations/demo_gitlab.ml 28 6
