@@ -1,3 +1,217 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type dashboard_row = {
+    uid : string;
+    title : string;
+    url : string;
+    type_ : string; [@key "type"]
+    folder_uid : string; [@key "folderUid"]
+    folder_title : string; [@key "folderTitle"]
+    folder_path : string; [@key "folderPath"]
+    tags : Derived.Foreign.t;
+    description : string;
+  }
+  [@@deriving to_json]
+
+  type dashboard_meta = {
+    folder_uid : string; [@key "folderUid"]
+    folder_title : string; [@key "folderTitle"]
+    slug : string;
+    url : string;
+    type_ : string; [@key "type"]
+    version : int;
+  }
+  [@@deriving to_json]
+
+  type silence_state = {
+    state : string;
+  }
+  [@@deriving to_json]
+
+  type matcher = {
+    name : string;
+    value : string;
+    is_regex : bool; [@key "isRegex"]
+    is_equal : bool; [@key "isEqual"]
+  }
+  [@@deriving to_json]
+
+  type datasources = {
+    datasources : Derived.Foreign.t;
+    total : int;
+    has_more : bool; [@key "hasMore"]
+  }
+  [@@deriving to_json]
+
+  type datasource = {
+    id : int;
+    uid : string;
+    name : string;
+    type_ : string; [@key "type"]
+    is_default : bool; [@key "isDefault"]
+  }
+  [@@deriving to_json]
+
+  type dashboards = {
+    dashboards : Derived.Foreign.t;
+    total : int;
+    has_more : bool; [@key "hasMore"]
+  }
+  [@@deriving to_json]
+
+  type dashboard_link = {
+    uid : string;
+    title : string;
+    url : string;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type time_range = {
+    from_ : string; [@key "from"]
+    to_ : string; [@key "to"]
+  }
+  [@@deriving to_json]
+
+  type field_defaults = {
+    unit : string;
+  }
+  [@@deriving to_json]
+
+  type panel_target = {
+    ref_id : string; [@key "refId"]
+    expr : string;
+    datasource : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type panel_summary = {
+    id : int;
+    title : string;
+    type_ : string; [@key "type"]
+    query_count : int; [@key "queryCount"]
+  }
+  [@@deriving to_json]
+
+  type panel_query = {
+    title : string;
+    query : string;
+    datasource : Derived.Foreign.t;
+    ref_id : string; [@key "refId"]
+  }
+  [@@deriving to_json]
+
+  type instant_response = {
+    data : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type instant_series = {
+    metric : Derived.Foreign.t;
+    value : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type range_response = {
+    data : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type range_series = {
+    metric : Derived.Foreign.t;
+    values : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type rules = {
+    rules : Derived.Foreign.t;
+    truncated : bool;
+  }
+  [@@deriving to_json]
+
+  type expression = {
+    expr : string;
+  }
+  [@@deriving to_json]
+
+  type silence_created = {
+    silence_id : string; [@key "silenceID"]
+  }
+  [@@deriving to_json]
+
+  type silence_removed = {
+    status : string;
+    silence_id : string;
+  }
+  [@@deriving to_json]
+
+  type silence = {
+    id : string;
+    status : silence_state;
+    updated_at : string; [@key "updatedAt"]
+    comment : string;
+    created_by : string; [@key "createdBy"]
+    starts_at : string; [@key "startsAt"]
+    ends_at : string; [@key "endsAt"]
+    matchers : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type dashboard = {
+    uid : string;
+    title : string;
+    description : string;
+    tags : Derived.Foreign.t;
+    time : time_range;
+    refresh : string;
+    panels : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type field_config = {
+    defaults : field_defaults;
+  }
+  [@@deriving to_json]
+
+  type dashboard_summary = {
+    uid : string;
+    title : string;
+    description : string;
+    tags : Derived.Foreign.t;
+    panel_count : int; [@key "panelCount"]
+    panels : Derived.Foreign.t;
+    time_range : time_range; [@key "timeRange"]
+    refresh : string;
+    meta : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type rule_query = {
+    ref_id : string; [@key "refId"]
+    datasource_uid : string; [@key "datasourceUid"]
+    model : expression;
+  }
+  [@@deriving to_json]
+
+  type dashboard_full = {
+    dashboard : dashboard;
+    meta : Derived.Foreign.t;
+    is_v2 : bool; [@key "isV2"]
+  }
+  [@@deriving to_json]
+
+  type panel = {
+    id : int;
+    title : string;
+    type_ : string; [@key "type"]
+    datasource : Derived.Foreign.t;
+    field_config : field_config; [@key "fieldConfig"]
+    targets : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+end
+
 (** Grafana's MCP server (grafana/mcp-grafana) over a demo world: its tool names, arguments and answers. *)
 
 (** A silence the person put on alerts. *)
@@ -32,18 +246,17 @@ let tools (world : World.Grafana.t) =
     (List.filteri (fun i _ -> i >= (page - 1) * limit && i < page * limit) items, List.length items > page * limit)
   in
   let hit (dashboard : dashboard) =
-    `Assoc
-      [
-        ("uid", `String dashboard.uid);
-        ("title", `String dashboard.title);
-        ("url", `String ("/d/" ^ dashboard.uid));
-        ("type", `String "dash-db");
-        ("folderUid", `String dashboard.folder);
-        ("folderTitle", `String (folder_title dashboard.folder));
-        ("folderPath", `String (folder_title dashboard.folder));
-        ("tags", `List (List.map (fun tag -> `String tag) dashboard.tags));
-        ("description", `String dashboard.about);
-      ]
+    (Wire.dashboard_row_to_json {
+        uid = dashboard.uid;
+        title = dashboard.title;
+        url = ("/d/" ^ dashboard.uid);
+        type_ = "dash-db";
+        folder_uid = dashboard.folder;
+        folder_title = (folder_title dashboard.folder);
+        folder_path = (folder_title dashboard.folder);
+        tags = Derived.Foreign.taken (`List (List.map (fun tag -> `String tag) dashboard.tags));
+        description = dashboard.about;
+      } :> Yojson.Safe.t)
   in
   let found arguments k =
     Result.bind (By_fields.given arguments "uid") (fun uid ->
@@ -53,33 +266,37 @@ let tools (world : World.Grafana.t) =
   let source_json = `Assoc (Option.fold ~none:[] ~some:(fun (source : datasource) -> [ ("uid", `String source.uid); ("type", `String source.kind) ]) default_source) in
   let drawing_name = function Timeseries -> "timeseries" | Stat -> "stat" in
   let meta (dashboard : dashboard) =
-    `Assoc
-      [
-        ("folderUid", `String dashboard.folder);
-        ("folderTitle", `String (folder_title dashboard.folder));
-        ("slug", `String dashboard.uid);
-        ("url", `String ("/d/" ^ dashboard.uid));
-        ("type", `String "db");
-        ("version", `Int 1);
-      ]
+    (Wire.dashboard_meta_to_json {
+        folder_uid = dashboard.folder;
+        folder_title = (folder_title dashboard.folder);
+        slug = dashboard.uid;
+        url = ("/d/" ^ dashboard.uid);
+        type_ = "db";
+        version = 1;
+      } :> Yojson.Safe.t)
   in
   let silences : (string, silence) Hashtbl.t = Hashtbl.create 4 in
   let silence_json (silence : silence) =
-    `Assoc
-      [
-        ("id", `String silence.id);
-        ("status", `Assoc [ ("state", `String (match silence.standing with `Active -> "active" | `Expired -> "expired")) ]);
-        ("updatedAt", `String silence.starts);
-        ("comment", `String silence.comment);
-        ("createdBy", `String silence.author);
-        ("startsAt", `String silence.starts);
-        ("endsAt", `String silence.ends);
-        ( "matchers",
-          `List
+    (Wire.silence_to_json {
+        id = silence.id;
+        status = {
+          state = (match silence.standing with `Active -> "active" | `Expired -> "expired");
+        };
+        updated_at = silence.starts;
+        comment = silence.comment;
+        created_by = silence.author;
+        starts_at = silence.starts;
+        ends_at = silence.ends;
+        matchers = Derived.Foreign.taken (`List
             (List.map
-               (fun (name, value) -> `Assoc [ ("name", `String name); ("value", `String value); ("isRegex", `Bool false); ("isEqual", `Bool true) ])
-               silence.matchers) );
-      ]
+               (fun (name, value) -> (Wire.matcher_to_json {
+                   name = name;
+                   value = value;
+                   is_regex = false;
+                   is_equal = true;
+                 } :> Yojson.Safe.t))
+               silence.matchers));
+      } :> Yojson.Safe.t)
   in
   let state_name = function Firing -> "firing" | Pending -> "pending" | Normal -> "normal" in
   let pairs items = `Assoc (List.map (fun (key, value) -> (key, `String value)) items) in
@@ -123,24 +340,21 @@ let tools (world : World.Grafana.t) =
               world.datasources
           in
           Ok
-            (`Assoc
-               [
-                 ( "datasources",
-                   `List
+            (Wire.datasources_to_json {
+                datasources = Derived.Foreign.taken (`List
                      (List.map
                         (fun (source : datasource) ->
-                          `Assoc
-                            [
-                              ("id", `Int (1 + Option.value ~default:0 (List.find_index (fun known -> known = source) world.datasources)));
-                              ("uid", `String source.uid);
-                              ("name", `String source.name);
-                              ("type", `String source.kind);
-                              ("isDefault", `Bool (Some source = default_source));
-                            ])
-                        kept) );
-                 ("total", `Int (List.length kept));
-                 ("hasMore", `Bool false);
-               ]));
+                          (Wire.datasource_to_json {
+                              id = (1 + Option.value ~default:0 (List.find_index (fun known -> known = source) world.datasources));
+                              uid = source.uid;
+                              name = source.name;
+                              type_ = source.kind;
+                              is_default = (Some source = default_source);
+                            } :> Yojson.Safe.t))
+                        kept));
+                total = (List.length kept);
+                has_more = false;
+              } :> Yojson.Safe.t));
     };
     {
       name = "search_dashboards";
@@ -170,7 +384,11 @@ let tools (world : World.Grafana.t) =
               world.dashboards
           in
           let shown, more = page arguments ~default:50 kept in
-          Ok (`Assoc [ ("dashboards", `List (List.map hit shown)); ("total", `Int (List.length shown)); ("hasMore", `Bool more) ]));
+          Ok (Wire.dashboards_to_json {
+              dashboards = Derived.Foreign.taken (`List (List.map hit shown));
+              total = (List.length shown);
+              has_more = more;
+            } :> Yojson.Safe.t));
     };
     {
       name = "search_folders";
@@ -181,16 +399,19 @@ let tools (world : World.Grafana.t) =
         (fun arguments ->
           let kept = List.filter (fun (_, title) -> mentions title (Option.value ~default:"" (By_fields.text arguments "query"))) world.folders in
           Ok
-            (`Assoc
-               [
-                 ( "dashboards",
-                   `List
+            (Wire.dashboards_to_json {
+                dashboards = Derived.Foreign.taken (`List
                      (List.map
-                        (fun (uid, title) -> `Assoc [ ("uid", `String uid); ("title", `String title); ("url", `String ("/dashboards/f/" ^ uid)); ("type", `String "dash-folder") ])
-                        kept) );
-                 ("total", `Int (List.length kept));
-                 ("hasMore", `Bool false);
-               ]));
+                        (fun (uid, title) -> (Wire.dashboard_link_to_json {
+                            uid = uid;
+                            title = title;
+                            url = ("/dashboards/f/" ^ uid);
+                            type_ = "dash-folder";
+                          } :> Yojson.Safe.t))
+                        kept));
+                total = (List.length kept);
+                has_more = false;
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_dashboard_by_uid";
@@ -201,35 +422,41 @@ let tools (world : World.Grafana.t) =
         (fun arguments ->
           found arguments (fun dashboard ->
               Ok
-                (`Assoc
-                   [
-                     ( "dashboard",
-                       `Assoc
-                         [
-                           ("uid", `String dashboard.uid);
-                           ("title", `String dashboard.title);
-                           ("description", `String dashboard.about);
-                           ("tags", `List (List.map (fun tag -> `String tag) dashboard.tags));
-                           ("time", `Assoc [ ("from", `String "now-2h"); ("to", `String "now") ]);
-                           ("refresh", `String "30s");
-                           ( "panels",
-                             `List
+                (Wire.dashboard_full_to_json {
+                    dashboard = {
+                      uid = dashboard.uid;
+                      title = dashboard.title;
+                      description = dashboard.about;
+                      tags = Derived.Foreign.taken (`List (List.map (fun tag -> `String tag) dashboard.tags));
+                      time = {
+                        from_ = "now-2h";
+                        to_ = "now";
+                      };
+                      refresh = "30s";
+                      panels = Derived.Foreign.taken (`List
                                (List.mapi
                                   (fun i (panel : panel) ->
-                                    `Assoc
-                                      [
-                                        ("id", `Int (i + 1));
-                                        ("title", `String panel.title);
-                                        ("type", `String (drawing_name panel.drawing));
-                                        ("datasource", source_json);
-                                        ("fieldConfig", `Assoc [ ("defaults", `Assoc [ ("unit", `String panel.unit) ]) ]);
-                                        ("targets", `List [ `Assoc [ ("refId", `String "A"); ("expr", `String panel.expr); ("datasource", source_json) ] ]);
-                                      ])
-                                  dashboard.panels) );
-                         ] );
-                     ("meta", meta dashboard);
-                     ("isV2", `Bool false);
-                   ])));
+                                    (Wire.panel_to_json {
+                                        id = (i + 1);
+                                        title = panel.title;
+                                        type_ = (drawing_name panel.drawing);
+                                        datasource = Derived.Foreign.taken (source_json);
+                                        field_config = {
+                                          defaults = {
+                                            unit = panel.unit;
+                                          };
+                                        };
+                                        targets = Derived.Foreign.taken (`List [ (Wire.panel_target_to_json {
+                                            ref_id = "A";
+                                            expr = panel.expr;
+                                            datasource = Derived.Foreign.taken (source_json);
+                                          } :> Yojson.Safe.t) ]);
+                                      } :> Yojson.Safe.t))
+                                  dashboard.panels));
+                    };
+                    meta = Derived.Foreign.taken (meta dashboard);
+                    is_v2 = false;
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "get_dashboard_summary";
@@ -240,23 +467,29 @@ let tools (world : World.Grafana.t) =
         (fun arguments ->
           found arguments (fun dashboard ->
               Ok
-                (`Assoc
-                   [
-                     ("uid", `String dashboard.uid);
-                     ("title", `String dashboard.title);
-                     ("description", `String dashboard.about);
-                     ("tags", `List (List.map (fun tag -> `String tag) dashboard.tags));
-                     ("panelCount", `Int (List.length dashboard.panels));
-                     ( "panels",
-                       `List
+                (Wire.dashboard_summary_to_json {
+                    uid = dashboard.uid;
+                    title = dashboard.title;
+                    description = dashboard.about;
+                    tags = Derived.Foreign.taken (`List (List.map (fun tag -> `String tag) dashboard.tags));
+                    panel_count = (List.length dashboard.panels);
+                    panels = Derived.Foreign.taken (`List
                          (List.mapi
                             (fun i (panel : panel) ->
-                              `Assoc [ ("id", `Int (i + 1)); ("title", `String panel.title); ("type", `String (drawing_name panel.drawing)); ("queryCount", `Int 1) ])
-                            dashboard.panels) );
-                     ("timeRange", `Assoc [ ("from", `String "now-2h"); ("to", `String "now") ]);
-                     ("refresh", `String "30s");
-                     ("meta", meta dashboard);
-                   ])));
+                              (Wire.panel_summary_to_json {
+                                  id = (i + 1);
+                                  title = panel.title;
+                                  type_ = (drawing_name panel.drawing);
+                                  query_count = 1;
+                                } :> Yojson.Safe.t))
+                            dashboard.panels));
+                    time_range = {
+                      from_ = "now-2h";
+                      to_ = "now";
+                    };
+                    refresh = "30s";
+                    meta = Derived.Foreign.taken (meta dashboard);
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "get_dashboard_panel_queries";
@@ -280,7 +513,12 @@ let tools (world : World.Grafana.t) =
                       (List.mapi
                          (fun i (panel : panel) ->
                            if Option.fold ~none:true ~some:(fun id -> id = i + 1) only then
-                             [ `Assoc [ ("title", `String panel.title); ("query", `String panel.expr); ("datasource", source_json); ("refId", `String "A") ] ]
+                             [ (Wire.panel_query_to_json {
+                                 title = panel.title;
+                                 query = panel.expr;
+                                 datasource = Derived.Foreign.taken (source_json);
+                                 ref_id = "A";
+                               } :> Yojson.Safe.t) ]
                            else [])
                          dashboard.panels)))));
     };
@@ -310,10 +548,20 @@ let tools (world : World.Grafana.t) =
                         match Option.value ~default:"range" (By_fields.text arguments "queryType") with
                         | "instant" ->
                             let last = List.length series.values - 1 in
-                            Ok (`Assoc [ ("data", `List [ `Assoc [ ("metric", metric); ("value", point last (List.nth series.values last)) ] ]) ])
+                            Ok (Wire.instant_response_to_json {
+                                data = Derived.Foreign.taken (`List [ (Wire.instant_series_to_json {
+                                metric = Derived.Foreign.taken (metric);
+                                value = Derived.Foreign.taken (point last (List.nth series.values last));
+                              } :> Yojson.Safe.t) ]);
+                              } :> Yojson.Safe.t)
                         | "range" ->
                             Result.map
-                              (fun _ -> `Assoc [ ("data", `List [ `Assoc [ ("metric", metric); ("values", `List (List.mapi point series.values)) ] ]) ])
+                              (fun _ -> (Wire.range_response_to_json {
+                                  data = Derived.Foreign.taken (`List [ (Wire.range_series_to_json {
+                                  metric = Derived.Foreign.taken (metric);
+                                  values = Derived.Foreign.taken (`List (List.mapi point series.values));
+                                } :> Yojson.Safe.t) ]);
+                                } :> Yojson.Safe.t))
                               (By_fields.given arguments "startTime")
                         | other -> Error { Tool.code = "invalid_query_type"; id = `String other; text = "invalid query type: " ^ other }))));
     };
@@ -361,10 +609,8 @@ let tools (world : World.Grafana.t) =
             | "list" ->
                 let states = strings arguments "states" in
                 Ok
-                  (`Assoc
-                     [
-                       ( "rules",
-                         `List
+                  (Wire.rules_to_json {
+                      rules = Derived.Foreign.taken (`List
                            (List.filter_map
                               (fun (rule : rule) ->
                                 if
@@ -374,9 +620,9 @@ let tools (world : World.Grafana.t) =
                                   && Option.fold ~none:true ~some:(fun group -> group = rule.group) (By_fields.text arguments "rule_group")
                                 then Some (`Assoc (rule_fields rule))
                                 else None)
-                              world.rules) );
-                       ("truncated", `Bool false);
-                     ])
+                              world.rules));
+                      truncated = false;
+                    } :> Yojson.Safe.t)
             | "get" ->
                 Result.bind (By_fields.given arguments "rule_uid") (fun uid ->
                     Option.fold
@@ -391,12 +637,13 @@ let tools (world : World.Grafana.t) =
                                  ( "data",
                                    `List
                                      [
-                                       `Assoc
-                                         [
-                                           ("refId", `String "A");
-                                           ("datasourceUid", `String (Option.fold ~none:"" ~some:(fun (source : datasource) -> source.uid) default_source));
-                                           ("model", `Assoc [ ("expr", `String rule.expr) ]);
-                                         ];
+                                       (Wire.rule_query_to_json {
+                                           ref_id = "A";
+                                           datasource_uid = (Option.fold ~none:"" ~some:(fun (source : datasource) -> source.uid) default_source);
+                                           model = {
+                                             expr = rule.expr;
+                                           };
+                                         } :> Yojson.Safe.t);
                                      ] );
                                ])))
                       (List.find_opt (fun (rule : rule) -> rule.uid = uid) world.rules))
@@ -469,7 +716,9 @@ let tools (world : World.Grafana.t) =
                                 else begin
                                   Hashtbl.replace silences id
                                     { id; matchers; starts; ends; comment; author = Option.value ~default:"grafana-assistant" (By_fields.text arguments "created_by"); standing = `Active };
-                                  Ok (`Assoc [ ("silenceID", `String id) ])
+                                  Ok (Wire.silence_created_to_json {
+                                      silence_id = id;
+                                    } :> Yojson.Safe.t)
                                 end))))
             | "delete" ->
                 Result.bind (By_fields.given arguments "silence_id") (fun id ->
@@ -477,7 +726,10 @@ let tools (world : World.Grafana.t) =
                       ~none:(Error (Tool.unknown "silence" (`String id)))
                       ~some:(fun silence ->
                         Hashtbl.replace silences id { silence with standing = `Expired };
-                        Ok (`Assoc [ ("status", `String "deleted"); ("silence_id", `String id) ]))
+                        Ok (Wire.silence_removed_to_json {
+                            status = "deleted";
+                            silence_id = id;
+                          } :> Yojson.Safe.t))
                       (Hashtbl.find_opt silences id))
             | other -> Error { Tool.code = "unsupported_operation"; id = `String other; text = "unsupported operation " ^ other }));
     };

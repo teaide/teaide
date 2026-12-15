@@ -1,3 +1,228 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type resource_ref = {
+    id : string;
+    summary : string;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type answer = {
+    response : Derived.Foreign.t;
+    response_summary : string;
+  }
+  [@@deriving to_json]
+
+  type incident = {
+    id : string;
+    summary : string;
+    incident_number : int;
+    status : string;
+    title : string;
+    created_at : string;
+    updated_at : string;
+    resolved_at : Derived.Foreign.t;
+    service : Derived.Foreign.t;
+    assignments : Derived.Foreign.t;
+    priority : Derived.Foreign.t;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type assignment = {
+    at : string;
+    assignee : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type note = {
+    id : string;
+    content : string;
+    created_at : string;
+    user : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type user = {
+    id : string;
+    summary : string;
+    name : string;
+    email : string;
+    role : string;
+    teams : Derived.Foreign.t;
+    time_zone : string;
+    job_title : string;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type resource_id = {
+    id : string;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type service = {
+    id : string;
+    name : string;
+    description : string;
+    escalation_policy : Derived.Foreign.t;
+    teams : Derived.Foreign.t;
+    status : string;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type policy = {
+    id : string;
+    summary : string;
+    name : string;
+    description : string;
+    escalation_rules : Derived.Foreign.t;
+    num_loops : int;
+    on_call_handoff_notifications : string;
+    self_url : unit;
+    html_url : string;
+    services : Derived.Foreign.t;
+    teams : Derived.Foreign.t;
+    created_at : unit;
+    updated_at : unit;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type escalation_rule = {
+    id : string;
+    escalation_delay_in_minutes : int;
+    targets : Derived.Foreign.t;
+    escalation_rule_assignment_strategy : unit;
+  }
+  [@@deriving to_json]
+
+  type escalation_target = {
+    id : string;
+    type_ : string; [@key "type"]
+    summary : string;
+  }
+  [@@deriving to_json]
+
+  type agent = {
+    id : string;
+    type_ : string; [@key "type"]
+    summary : string;
+  }
+  [@@deriving to_json]
+
+  type log_channel = {
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type incident_ref = {
+    id : string;
+    type_ : string; [@key "type"]
+    summary : string;
+  }
+  [@@deriving to_json]
+
+  type on_call = {
+    escalation_policy : Derived.Foreign.t;
+    escalation_level : int;
+    schedule : Derived.Foreign.t;
+    user : Derived.Foreign.t;
+    start : Derived.Foreign.t;
+    end_ : Derived.Foreign.t; [@key "end"]
+  }
+  [@@deriving to_json]
+
+  type override_answer = {
+    response : Derived.Foreign.t;
+    sources : Derived.Foreign.t;
+    degraded : bool;
+    response_summary : string;
+  }
+  [@@deriving to_json]
+
+  type override_source = {
+    id : string;
+    name : string;
+    kind : string;
+    time_zone : string;
+    html_url : string;
+    summary : string;
+  }
+  [@@deriving to_json]
+
+  type degradation = {
+    api : string;
+    status : string;
+    count : int;
+    more : bool;
+    message : unit;
+  }
+  [@@deriving to_json]
+
+  type schedule = {
+    kind : string;
+    id : string;
+    summary : string;
+    name : string;
+    description : string;
+    time_zone : string;
+    self_url : unit;
+    html_url : string;
+    created_at : unit;
+    updated_at : unit;
+    users : Derived.Foreign.t;
+    teams : Derived.Foreign.t;
+    schedule_layers : Derived.Foreign.t;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type schedule_layer = {
+    id : string;
+    start : string;
+    end_ : unit; [@key "end"]
+    name : string;
+    rotation_virtual_start : string;
+    rotation_turn_length_seconds : int;
+    users : Derived.Foreign.t;
+    restrictions : unit;
+  }
+  [@@deriving to_json]
+
+  type layer_user = {
+    user : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type team = {
+    id : string;
+    summary : string;
+    name : string;
+    description : string;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type log_entry = {
+    id : string;
+    type_ : string; [@key "type"]
+    summary : string;
+    self : string;
+    html_url : unit;
+    created_at : string;
+    agent : Derived.Foreign.t;
+    channel : log_channel;
+    service : Derived.Foreign.t;
+    incident : incident_ref;
+    teams : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+end
+
 (** PagerDuty's MCP server (mcp.pagerduty.com, PagerDuty/pagerduty-mcp-server) over a demo world: its tool names, arguments and answers. *)
 
 (** One line of an incident's timeline. *)
@@ -22,7 +247,11 @@ let tools (world : World.Pagerduty.t) =
     Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
   in
   let nullable f = Option.fold ~none:`Null ~some:f in
-  let reference kind id summary = `Assoc [ ("id", `String id); ("summary", `String summary); ("type", `String (kind ^ "_reference")) ] in
+  let reference kind id summary = (Wire.resource_ref_to_json {
+      id = id;
+      summary = summary;
+      type_ = (kind ^ "_reference");
+    } :> Yojson.Safe.t) in
   let user_name id = Option.fold ~none:id ~some:(fun (user : user) -> user.name) (List.find_opt (fun (user : user) -> user.id = id) world.users) in
   let user_ref id = reference "user" id (user_name id) in
   let team_ref id =
@@ -32,11 +261,10 @@ let tools (world : World.Pagerduty.t) =
     reference "service" id (Option.fold ~none:id ~some:(fun (service : service) -> service.name) (List.find_opt (fun (service : service) -> service.id = id) world.services))
   in
   let listed kind items =
-    `Assoc
-      [
-        ("response", `List items);
-        ("response_summary", `String (Printf.sprintf "ListResponseModel<%s>:\n- Returned %d record(s) of type '%s'." kind (List.length items) kind));
-      ]
+    (Wire.answer_to_json {
+        response = Derived.Foreign.taken (`List items);
+        response_summary = (Printf.sprintf "ListResponseModel<%s>:\n- Returned %d record(s) of type '%s'." kind (List.length items) kind);
+      } :> Yojson.Safe.t)
   in
   let strings arguments key =
     match Yojson.Safe.Util.member key arguments with `List items -> Some (List.filter_map Yojson.Safe.Util.to_string_option items) | _ -> None
@@ -87,25 +315,26 @@ let tools (world : World.Pagerduty.t) =
   let urgency_name = function High -> "high" | Low -> "low" in
   let incident_json (incident : incident) =
     let now = live incident in
-    `Assoc
-      [
-        ("id", `String incident.id);
-        ("summary", `String (Printf.sprintf "[#%d] %s" incident.number incident.title));
-        ("incident_number", `Int incident.number);
-        ("status", `String (status_name now.status));
-        ("title", `String incident.title);
-        ("created_at", `String incident.created);
-        ("updated_at", `String now.updated);
-        ("resolved_at", match now.status with Resolved time -> `String time | Triggered | Acknowledged _ -> `Null);
-        ("service", service_ref incident.service);
-        ( "assignments",
-          `List
+    (Wire.incident_to_json {
+        id = incident.id;
+        summary = (Printf.sprintf "[#%d] %s" incident.number incident.title);
+        incident_number = incident.number;
+        status = (status_name now.status);
+        title = incident.title;
+        created_at = incident.created;
+        updated_at = now.updated;
+        resolved_at = Derived.Foreign.taken (match now.status with Resolved time -> `String time | Triggered | Acknowledged _ -> `Null);
+        service = Derived.Foreign.taken (service_ref incident.service);
+        assignments = Derived.Foreign.taken (`List
             (match now.status with
             | Resolved _ -> []
-            | Triggered | Acknowledged _ -> [ `Assoc [ ("at", `String incident.created); ("assignee", user_ref now.assignee) ] ]) );
-        ("priority", nullable (fun name -> reference "priority" ("PRIO" ^ name) name) incident.priority);
-        ("type", `String "incident");
-      ]
+            | Triggered | Acknowledged _ -> [ (Wire.assignment_to_json {
+                at = incident.created;
+                assignee = Derived.Foreign.taken (user_ref now.assignee);
+              } :> Yojson.Safe.t) ]));
+        priority = Derived.Foreign.taken (nullable (fun name -> reference "priority" ("PRIO" ^ name) name) incident.priority);
+        type_ = "incident";
+      } :> Yojson.Safe.t)
   in
   let found id k =
     Option.fold ~none:(Error (Tool.unknown "incident" (`String id))) ~some:k (List.find_opt (fun (incident : incident) -> incident.id = id) world.incidents)
@@ -114,80 +343,87 @@ let tools (world : World.Pagerduty.t) =
     let current = live incident and time = now () in
     Hashtbl.replace state incident.id (change { current with updated = time; log = { kind; time; agent = world.you; text } :: current.log } time)
   in
-  let note_json (id, author, time, text) = `Assoc [ ("id", `String id); ("content", `String text); ("created_at", `String time); ("user", user_ref author) ] in
+  let note_json (id, author, time, text) = (Wire.note_to_json {
+      id = id;
+      content = text;
+      created_at = time;
+      user = Derived.Foreign.taken (user_ref author);
+    } :> Yojson.Safe.t) in
   let user_json (user : user) =
-    `Assoc
-      [
-        ("id", `String user.id);
-        ("summary", `String user.name);
-        ("name", `String user.name);
-        ("email", `String user.email);
-        ("role", `String user.role);
-        ("teams", `List [ team_ref user.team ]);
-        ("time_zone", `String "Europe/Berlin");
-        ("job_title", `String user.title);
-        ("type", `String "user");
-      ]
+    (Wire.user_to_json {
+        id = user.id;
+        summary = user.name;
+        name = user.name;
+        email = user.email;
+        role = user.role;
+        teams = Derived.Foreign.taken (`List [ team_ref user.team ]);
+        time_zone = "Europe/Berlin";
+        job_title = user.title;
+        type_ = "user";
+      } :> Yojson.Safe.t)
   in
-  let policy_ref id = `Assoc [ ("id", `String id); ("type", `String "escalation_policy_reference") ] in
+  let policy_ref id = (Wire.resource_id_to_json {
+      id = id;
+      type_ = "escalation_policy_reference";
+    } :> Yojson.Safe.t) in
   let service_json (service : service) =
-    `Assoc
-      [
-        ("id", `String service.id);
-        ("name", `String service.name);
-        ("description", `String service.about);
-        ("escalation_policy", policy_ref service.policy);
-        ("teams", `List [ team_ref service.team ]);
-        ( "status",
-          `String
-            (let open_ =
+    (Wire.service_to_json {
+        id = service.id;
+        name = service.name;
+        description = service.about;
+        escalation_policy = Derived.Foreign.taken (policy_ref service.policy);
+        teams = Derived.Foreign.taken (`List [ team_ref service.team ]);
+        status = (let open_ =
                List.filter_map
                  (fun (incident : incident) -> if incident.service = service.id then Some (live incident).status else None)
                  world.incidents
              in
              if List.exists (fun status -> status = Triggered) open_ then "critical"
              else if List.exists (function Acknowledged _ -> true | Triggered | Resolved _ -> false) open_ then "warning"
-             else "active") );
-        ("type", `String "service");
-      ]
+             else "active");
+        type_ = "service";
+      } :> Yojson.Safe.t)
   in
   let schedule_name id = Option.fold ~none:id ~some:(fun (schedule : schedule) -> schedule.name) (List.find_opt (fun (schedule : schedule) -> schedule.id = id) world.schedules) in
   let policy_json (policy : policy) =
-    `Assoc
-      [
-        ("id", `String policy.id);
-        ("summary", `String policy.name);
-        ("name", `String policy.name);
-        ("description", `String policy.about);
-        ( "escalation_rules",
-          `List
+    (Wire.policy_to_json {
+        id = policy.id;
+        summary = policy.name;
+        name = policy.name;
+        description = policy.about;
+        escalation_rules = Derived.Foreign.taken (`List
             (List.mapi
                (fun i (rule : rule) ->
-                 `Assoc
-                   [
-                     ("id", `String (Printf.sprintf "%sR%d" policy.id (i + 1)));
-                     ("escalation_delay_in_minutes", `Int rule.minutes);
-                     ( "targets",
-                       `List
+                 (Wire.escalation_rule_to_json {
+                     id = (Printf.sprintf "%sR%d" policy.id (i + 1));
+                     escalation_delay_in_minutes = rule.minutes;
+                     targets = Derived.Foreign.taken (`List
                          (List.map
                             (function
-                              | Person id -> `Assoc [ ("id", `String id); ("type", `String "user_reference"); ("summary", `String (user_name id)) ]
-                              | Rota id -> `Assoc [ ("id", `String id); ("type", `String "schedule_reference"); ("summary", `String (schedule_name id)) ])
-                            rule.targets) );
-                     ("escalation_rule_assignment_strategy", `Null);
-                   ])
-               policy.rules) );
-        ("num_loops", `Int 2);
-        ("on_call_handoff_notifications", `String "if_has_services");
-        ("self_url", `Null);
-        ("html_url", `String (site ^ "/escalation_policies/" ^ policy.id));
-        ( "services",
-          `List (List.filter_map (fun (service : service) -> if service.policy = policy.id then Some (service_ref service.id) else None) world.services) );
-        ("teams", `List []);
-        ("created_at", `Null);
-        ("updated_at", `Null);
-        ("type", `String "escalation_policy");
-      ]
+                              | Person id -> (Wire.escalation_target_to_json {
+                                  id = id;
+                                  type_ = "user_reference";
+                                  summary = (user_name id);
+                                } :> Yojson.Safe.t)
+                              | Rota id -> (Wire.escalation_target_to_json {
+                                  id = id;
+                                  type_ = "schedule_reference";
+                                  summary = (schedule_name id);
+                                } :> Yojson.Safe.t))
+                            rule.targets));
+                     escalation_rule_assignment_strategy = ();
+                   } :> Yojson.Safe.t))
+               policy.rules));
+        num_loops = 2;
+        on_call_handoff_notifications = "if_has_services";
+        self_url = ();
+        html_url = (site ^ "/escalation_policies/" ^ policy.id);
+        services = Derived.Foreign.taken (`List (List.filter_map (fun (service : service) -> if service.policy = policy.id then Some (service_ref service.id) else None) world.services));
+        teams = Derived.Foreign.taken (`List []);
+        created_at = ();
+        updated_at = ();
+        type_ = "escalation_policy";
+      } :> Yojson.Safe.t)
   in
   let oncalls =
     List.concat_map
@@ -371,24 +607,30 @@ let tools (world : World.Pagerduty.t) =
                (List.map
                   (fun ((incident : incident), number, entry) ->
                     let id = Printf.sprintf "L%s%02d" incident.id number in
-                    `Assoc
-                      [
-                        ("id", `String id);
-                        ("type", `String (entry.kind ^ "_log_entry"));
-                        ("summary", `String entry.text);
-                        ("self", `String ("https://api.pagerduty.com/log_entries/" ^ id));
-                        ("html_url", `Null);
-                        ("created_at", `String entry.time);
-                        ( "agent",
-                          if entry.agent = "" then `Null
-                          else `Assoc [ ("id", `String entry.agent); ("type", `String "user_reference"); ("summary", `String (user_name entry.agent)) ] );
-                        ("channel", `Assoc [ ("type", `String (if entry.agent = "" then "auto" else "website")) ]);
-                        ("service", service_ref incident.service);
-                        ( "incident",
-                          `Assoc [ ("id", `String incident.id); ("type", `String "incident_reference"); ("summary", `String (Printf.sprintf "[#%d] %s" incident.number incident.title)) ]
-                        );
-                        ("teams", `List []);
-                      ])
+                    (Wire.log_entry_to_json {
+                        id = id;
+                        type_ = (entry.kind ^ "_log_entry");
+                        summary = entry.text;
+                        self = ("https://api.pagerduty.com/log_entries/" ^ id);
+                        html_url = ();
+                        created_at = entry.time;
+                        agent = Derived.Foreign.taken (if entry.agent = "" then `Null
+                          else (Wire.agent_to_json {
+                              id = entry.agent;
+                              type_ = "user_reference";
+                              summary = (user_name entry.agent);
+                            } :> Yojson.Safe.t));
+                        channel = {
+                          type_ = (if entry.agent = "" then "auto" else "website");
+                        };
+                        service = Derived.Foreign.taken (service_ref incident.service);
+                        incident = {
+                          id = incident.id;
+                          type_ = "incident_reference";
+                          summary = (Printf.sprintf "[#%d] %s" incident.number incident.title);
+                        };
+                        teams = Derived.Foreign.taken (`List []);
+                      } :> Yojson.Safe.t))
                   (capped model kept))));
     };
     {
@@ -426,15 +668,14 @@ let tools (world : World.Pagerduty.t) =
                       && Option.fold ~none:true ~some:(fun wanted -> Option.fold ~none:false ~some:(fun (schedule : schedule) -> List.mem schedule.id wanted) schedule) (strings arguments "schedule_ids")
                     then
                       Some
-                        (`Assoc
-                          [
-                            ("escalation_policy", policy_ref policy.id);
-                            ("escalation_level", `Int level);
-                            ("schedule", nullable (fun (schedule : schedule) -> reference "schedule" schedule.id schedule.name) schedule);
-                            ("user", user_ref user);
-                            ("start", nullable (fun time -> `String time) start);
-                            ("end", nullable (fun time -> `String time) finish);
-                          ])
+                        (Wire.on_call_to_json {
+                            escalation_policy = Derived.Foreign.taken (policy_ref policy.id);
+                            escalation_level = level;
+                            schedule = Derived.Foreign.taken (nullable (fun (schedule : schedule) -> reference "schedule" schedule.id schedule.name) schedule);
+                            user = Derived.Foreign.taken (user_ref user);
+                            start = Derived.Foreign.taken (nullable (fun time -> `String time) start);
+                            end_ = Derived.Foreign.taken (nullable (fun time -> `String time) finish);
+                          } :> Yojson.Safe.t)
                     else None)
                   (capped arguments oncalls))));
     };
@@ -448,26 +689,29 @@ let tools (world : World.Pagerduty.t) =
           let model = query arguments in
           let kept = capped model (List.filter (fun (schedule : schedule) -> mentions schedule.name (Option.value ~default:"" (By_fields.text model "query"))) world.schedules) in
           Ok
-            (`Assoc
-               [
-                 ( "response",
-                   `List
+            (Wire.override_answer_to_json {
+                response = Derived.Foreign.taken (`List
                      (List.map
                         (fun (schedule : schedule) ->
-                          `Assoc
-                            [
-                              ("id", `String schedule.id);
-                              ("name", `String schedule.name);
-                              ("kind", `String "layer_based");
-                              ("time_zone", `String schedule.zone);
-                              ("html_url", `String (site ^ "/schedules/" ^ schedule.id));
-                              ("summary", `String schedule.name);
-                            ])
-                        kept) );
-                 ("sources", `List [ `Assoc [ ("api", `String "v2"); ("status", `String "ok"); ("count", `Int (List.length kept)); ("more", `Bool false); ("message", `Null) ] ]);
-                 ("degraded", `Bool false);
-                 ("response_summary", `String (Printf.sprintf "- Returned %d schedule(s): %d layer-based (v2), 0 shift-based (v3)." (List.length kept) (List.length kept)));
-               ]));
+                          (Wire.override_source_to_json {
+                              id = schedule.id;
+                              name = schedule.name;
+                              kind = "layer_based";
+                              time_zone = schedule.zone;
+                              html_url = (site ^ "/schedules/" ^ schedule.id);
+                              summary = schedule.name;
+                            } :> Yojson.Safe.t))
+                        kept));
+                sources = Derived.Foreign.taken (`List [ (Wire.degradation_to_json {
+                     api = "v2";
+                     status = "ok";
+                     count = (List.length kept);
+                     more = false;
+                     message = ();
+                   } :> Yojson.Safe.t) ]);
+                degraded = false;
+                response_summary = (Printf.sprintf "- Returned %d schedule(s): %d layer-based (v2), 0 shift-based (v3)." (List.length kept) (List.length kept));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_schedule";
@@ -481,37 +725,36 @@ let tools (world : World.Pagerduty.t) =
                 ~none:(Error (Tool.unknown "schedule" (`String id)))
                 ~some:(fun (schedule : schedule) ->
                   Ok
-                    (`Assoc
-                       [
-                         ("kind", `String "layer_based");
-                         ("id", `String schedule.id);
-                         ("summary", `String schedule.name);
-                         ("name", `String schedule.name);
-                         ("description", `String schedule.about);
-                         ("time_zone", `String schedule.zone);
-                         ("self_url", `Null);
-                         ("html_url", `String (site ^ "/schedules/" ^ schedule.id));
-                         ("created_at", `Null);
-                         ("updated_at", `Null);
-                         ("users", `List (List.map user_ref schedule.rota));
-                         ("teams", `List []);
-                         ( "schedule_layers",
-                           `List
+                    (Wire.schedule_to_json {
+                        kind = "layer_based";
+                        id = schedule.id;
+                        summary = schedule.name;
+                        name = schedule.name;
+                        description = schedule.about;
+                        time_zone = schedule.zone;
+                        self_url = ();
+                        html_url = (site ^ "/schedules/" ^ schedule.id);
+                        created_at = ();
+                        updated_at = ();
+                        users = Derived.Foreign.taken (`List (List.map user_ref schedule.rota));
+                        teams = Derived.Foreign.taken (`List []);
+                        schedule_layers = Derived.Foreign.taken (`List
                              [
-                               `Assoc
-                                 [
-                                   ("id", `String (schedule.id ^ "L1"));
-                                   ("start", `String schedule.since);
-                                   ("end", `Null);
-                                   ("name", `String "Layer 1");
-                                   ("rotation_virtual_start", `String schedule.since);
-                                   ("rotation_turn_length_seconds", `Int (schedule.turn * 86400));
-                                   ("users", `List (List.map (fun id -> `Assoc [ ("user", user_ref id) ]) schedule.rota));
-                                   ("restrictions", `Null);
-                                 ];
-                             ] );
-                         ("type", `String "schedule");
-                       ]))
+                               (Wire.schedule_layer_to_json {
+                                   id = (schedule.id ^ "L1");
+                                   start = schedule.since;
+                                   end_ = ();
+                                   name = "Layer 1";
+                                   rotation_virtual_start = schedule.since;
+                                   rotation_turn_length_seconds = (schedule.turn * 86400);
+                                   users = Derived.Foreign.taken (`List (List.map (fun id -> (Wire.layer_user_to_json {
+                                       user = Derived.Foreign.taken (user_ref id);
+                                     } :> Yojson.Safe.t)) schedule.rota));
+                                   restrictions = ();
+                                 } :> Yojson.Safe.t);
+                             ]);
+                        type_ = "schedule";
+                      } :> Yojson.Safe.t))
                 (List.find_opt (fun (schedule : schedule) -> schedule.id = id) world.schedules)));
     };
     {
@@ -570,7 +813,13 @@ let tools (world : World.Pagerduty.t) =
             (listed "Team"
                (List.map
                   (fun (team : team) ->
-                    `Assoc [ ("id", `String team.id); ("summary", `String team.name); ("name", `String team.name); ("description", `String team.about); ("type", `String "team") ])
+                    (Wire.team_to_json {
+                        id = team.id;
+                        summary = team.name;
+                        name = team.name;
+                        description = team.about;
+                        type_ = "team";
+                      } :> Yojson.Safe.t))
                   (capped arguments (List.filter (fun (team : team) -> mentions team.name (Option.value ~default:"" (By_fields.text arguments "query"))) world.teams)))));
     };
     {

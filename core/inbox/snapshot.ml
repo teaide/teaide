@@ -1,3 +1,59 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  open Derived.Lenient
+
+  type person = { login : string option; [@option] name : string option; [@option] kind : string option; [@key "type"] [@option] } [@@deriving of_json]
+  type branch = { sha : string option; [@option] name : string option; [@key "ref"] [@option] } [@@deriving of_json]
+
+  type pull = {
+    number : int option; [@option]
+    title : string option; [@option]
+    user : Derived.Foreign.t option; [@option]
+    head : Derived.Foreign.t option; [@option]
+    base : Derived.Foreign.t option; [@option]
+    body : string option; [@option]
+    labels : Derived.Foreign.t list option; [@option]
+    assignees : Derived.Foreign.t list option; [@option]
+    updated_at : string option; [@option]
+    html_url : string option; [@option]
+  }
+  [@@deriving of_json]
+
+  type envelopes = {
+    check_runs : Derived.Foreign.t list option; [@option]
+    statuses : Derived.Foreign.t list option; [@option]
+    review_threads : Derived.Foreign.t list option; [@option]
+  }
+  [@@deriving of_json]
+
+  type commit_detail = { message : string option; [@option] author : person option; [@option] } [@@deriving of_json]
+  type commit = {
+    sha : string option; [@option]
+    message : string option; [@option]
+    author : Derived.Foreign.t option; [@option]
+    commit : commit_detail option; [@option]
+  }
+  [@@deriving of_json]
+
+  type app = { slug : string option; [@option] name : string option [@option] } [@@deriving of_json]
+  type run = { name : string option; [@option] app : app option; [@option] status : string option; [@option] conclusion : string option [@option] }
+  [@@deriving of_json]
+  type status = { context : string option; [@option] state : string option [@option] } [@@deriving of_json]
+  type file = {
+    filename : string option; [@option]
+    status : string option; [@option]
+    previous_filename : string option; [@option]
+    additions : int option; [@option]
+    deletions : int option; [@option]
+    patch : string option; [@option]
+  }
+  [@@deriving of_json]
+  type comment = { path : string option; [@option] line : int option; [@option] author : Derived.Foreign.t option; [@option] body : string option [@option] }
+  [@@deriving of_json]
+  type thread = { is_resolved : bool option; [@option] comments : Derived.Foreign.t list option [@option] } [@@deriving of_json]
+end
+
 type answers = {
   pull : Yojson.Safe.t;
   files : Yojson.Safe.t;
@@ -32,46 +88,72 @@ let linked body =
   scan [] (words body)
 
 let parse ~repository answers =
-  let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
-  let text key json = match member key json with `String value -> Some value | _ -> None in
   let misshaped part json = Error (`Snapshot (Misshaped { part; found = Yojson.Safe.to_string json })) in
-  let login json = match json with `String value -> Some value | `Assoc _ -> text "login" json | _ -> None in
-  let names key json =
-    match member key json with
-    | `List items -> List.filter_map (fun item -> match item with `String name -> Some name | `Assoc _ -> Option.fold ~none:(text "login" item) ~some:Option.some (text "name" item) | _ -> None) items
-    | _ -> []
+  let read decoder value = Result.to_option (Derived.Foreign.read decoder value) in
+  let login value =
+    match Derived.Foreign.given value with
+    | `String value -> Some value
+    | _ -> Option.bind (read Wire.person_of_json value) (fun person -> person.login)
   in
-  let listed part key json = match (json, key) with `List items, _ -> Ok items | `Assoc _, Some key -> (match member key json with `List items -> Ok items | _ -> Ok []) | _ -> misshaped part json in
+  let names values =
+    List.filter_map
+      (fun value ->
+        match Derived.Foreign.given value with
+        | `String name -> Some name
+        | _ -> Option.bind (read Wire.person_of_json value) (fun person -> Option.fold ~none:person.login ~some:Option.some person.name))
+      (Option.value ~default:[] values)
+  in
+  let listed part keyed json =
+    match json with
+    | `List items -> Ok (List.map Derived.Foreign.taken items)
+    | _ -> (
+        match keyed with
+        | Some field -> (
+            match Derived.read Wire.envelopes_of_json json with Ok known -> Ok (Option.value ~default:[] (field known)) | Error _ -> misshaped part json)
+        | None -> misshaped part json)
+  in
   let ( let* ) = Result.bind in
-  let pull = answers.pull in
-  let required part key json = Option.to_result ~none:(`Snapshot (Misshaped { part; found = Yojson.Safe.to_string json })) (text key json) in
-  let* number = match member "number" pull with `Int number -> Ok number | _ -> misshaped "number" pull in
-  let* title = required "title" "title" pull in
-  let* author = Option.to_result ~none:(`Snapshot (Misshaped { part = "user"; found = Yojson.Safe.to_string pull })) (login (member "user" pull)) in
-  let* revision = required "head.sha" "sha" (member "head" pull) in
-  let* head = required "head.ref" "ref" (member "head" pull) in
-  let* base = required "base.ref" "ref" (member "base" pull) in
-  let body = Option.value ~default:"" (text "body" pull) in
+  let required part json = Option.to_result ~none:(`Snapshot (Misshaped { part; found = Yojson.Safe.to_string json })) in
+  let* pull = Result.map_error (fun _ -> `Snapshot (Misshaped { part = "number"; found = Yojson.Safe.to_string answers.pull })) (Derived.read Wire.pull_of_json answers.pull) in
+  let* number = required "number" answers.pull pull.number in
+  let* title = required "title" answers.pull pull.title in
+  let* author = required "user" answers.pull (Option.bind pull.user login) in
+  let head = Option.bind pull.head (read Wire.branch_of_json) and base = Option.bind pull.base (read Wire.branch_of_json) in
+  let given value = Option.fold ~none:`Null ~some:Derived.Foreign.given value in
+  let* revision = required "head.sha" (given pull.head) (Option.bind head (fun branch -> branch.sha)) in
+  let* head = required "head.ref" (given pull.head) (Option.bind head (fun branch -> branch.name)) in
+  let* base = required "base.ref" (given pull.base) (Option.bind base (fun branch -> branch.name)) in
+  let body = Option.value ~default:"" pull.body in
+  let account_kind = Option.bind (Option.bind pull.user (read Wire.person_of_json)) (fun person -> person.kind) in
   let* files = listed "files" None answers.files in
   let* commits = listed "commits" None answers.commits in
-  let* runs = listed "check_runs" (Some "check_runs") answers.checks in
-  let* statuses = listed "statuses" (Some "statuses") answers.statuses in
-  let* threads = listed "review_threads" (Some "review_threads") answers.threads in
-  let message commit = Option.fold ~none:(text "message" (member "commit" commit)) ~some:Option.some (text "message" commit) in
-  let commit_author commit =
+  let* runs = listed "check_runs" (Some (fun items -> items.Wire.check_runs)) answers.checks in
+  let* statuses = listed "statuses" (Some (fun items -> items.Wire.statuses)) answers.statuses in
+  let* threads = listed "review_threads" (Some (fun items -> items.Wire.review_threads)) answers.threads in
+  let commits =
+    List.map
+      (fun value -> Option.value ~default:{ Wire.sha = None; message = None; author = None; commit = None } (read Wire.commit_of_json value))
+      commits
+  in
+  let message (commit : Wire.commit) =
+    Option.fold ~none:(Option.bind commit.commit (fun commit -> commit.message)) ~some:Option.some commit.message
+  in
+  let commit_author (commit : Wire.commit) =
+    let name person = Option.bind person (fun (person : Wire.person) -> person.name) in
     Option.value ~default:""
-      (List.find_map
-         (fun found -> found)
-         [ login (member "author" commit); text "name" (member "author" commit); text "name" (member "author" (member "commit" commit)) ])
+      (List.find_map Fun.id
+         [ Option.bind commit.author login; name (Option.bind commit.author (read Wire.person_of_json));
+           name (Option.bind commit.commit (fun detail -> detail.author)) ])
   in
   let checks : Protocol.pull_check list =
     List.map
       (fun run : Protocol.pull_check ->
+        let run = Option.value ~default:{ Wire.name = None; app = None; status = None; conclusion = None } (read Wire.run_of_json run) in
         {
-          name = Option.value ~default:"check" (text "name" run);
-          app = Option.value ~default:"" (List.find_map (fun found -> found) [ text "slug" (member "app" run); text "name" (member "app" run) ]);
+          name = Option.value ~default:"check" run.name;
+          app = Option.value ~default:"" (Option.bind run.app (fun app -> Option.fold ~none:app.name ~some:Option.some app.slug));
           state =
-            (match (text "status" run, text "conclusion" run) with
+            (match (run.status, run.conclusion) with
             | Some "completed", Some "success" -> Check_passed
             | Some "completed", Some ("neutral" | "skipped") -> Check_neutral
             | Some "completed", Some _ -> Check_failed
@@ -80,10 +162,11 @@ let parse ~repository answers =
       runs
     @ List.map
         (fun status : Protocol.pull_check ->
+          let status = Option.value ~default:{ Wire.context = None; state = None } (read Wire.status_of_json status) in
           {
-            name = Option.value ~default:"status" (text "context" status);
+            name = Option.value ~default:"status" status.context;
             app = "";
-            state = (match text "state" status with Some "success" -> Check_passed | Some ("failure" | "error") -> Check_failed | _ -> Check_pending);
+            state = (match status.state with Some "success" -> Check_passed | Some ("failure" | "error") -> Check_failed | _ -> Check_pending);
           })
         statuses
   in
@@ -91,10 +174,10 @@ let parse ~repository answers =
     Attribution.detect
       {
         author;
-        account = (match text "type" (member "user" pull) with Some "Bot" -> App | _ -> Person);
+        account = (match account_kind with Some "Bot" -> App | _ -> Person);
         branch = head;
         body;
-        labels = names "labels" pull;
+        labels = names pull.labels;
         messages = List.filter_map message commits;
         apps = List.filter_map (fun (check : Protocol.pull_check) -> if check.app = "" then None else Some check.app) checks;
       }
@@ -141,8 +224,8 @@ let parse ~repository answers =
     | Human, None -> Some author
     | Other_bot, None -> None
     | (Claude_code | Codex | Cursor | Copilot | Devin), None -> (
-        match text "type" (member "user" pull) with
-        | Some "Bot" -> List.find_opt (fun assignee -> assignee <> author && not (String.ends_with ~suffix:"[bot]" assignee) && assignee <> "Copilot") (names "assignees" pull)
+        match account_kind with
+        | Some "Bot" -> List.find_opt (fun assignee -> assignee <> author && not (String.ends_with ~suffix:"[bot]" assignee) && assignee <> "Copilot") (names pull.assignees)
         | _ when String.ends_with ~suffix:"[bot]" author -> None
         | _ -> Some author)
   in
@@ -152,14 +235,14 @@ let parse ~repository answers =
        repository;
        number;
        revision;
-       updated = Option.value ~default:"" (text "updated_at" pull);
+       updated = Option.value ~default:"" pull.updated_at;
        title;
-       url = Option.value ~default:"" (text "html_url" pull);
+       url = Option.value ~default:"" pull.html_url;
        author;
        base;
        head;
        body;
-       labels = names "labels" pull;
+       labels = names pull.labels;
        attribution;
        asked_by;
        task;
@@ -168,9 +251,9 @@ let parse ~repository answers =
        issues = answers.issues;
        commits =
          List.map
-           (fun commit : Protocol.pull_commit ->
+           (fun (commit : Wire.commit) : Protocol.pull_commit ->
              {
-               sha = Option.value ~default:"" (text "sha" commit);
+               sha = Option.value ~default:"" commit.sha;
                headline = List.hd (String.split_on_char '\n' (Option.value ~default:"" (message commit)));
                author = commit_author commit;
              })
@@ -178,37 +261,41 @@ let parse ~repository answers =
        files =
          List.map
            (fun file : Protocol.pull_file ->
-             let count key = match member key file with `Int count -> count | _ -> 0 in
+             let file =
+               Option.value ~default:{ Wire.filename = None; status = None; previous_filename = None; additions = None; deletions = None; patch = None }
+                 (read Wire.file_of_json file)
+             in
              {
-               path = Option.value ~default:"" (text "filename" file);
+               path = Option.value ~default:"" file.filename;
                change =
-                 (match (text "status" file, text "previous_filename" file) with
+                 (match (file.status, file.previous_filename) with
                  | Some "added", _ -> File_added
                  | Some "removed", _ -> File_removed
                  | Some "renamed", Some from -> File_renamed { from }
                  | _ -> File_modified);
-               additions = count "additions";
-               deletions = count "deletions";
-               patch = Option.value ~default:"" (text "patch" file);
+               additions = Option.value ~default:0 file.additions;
+               deletions = Option.value ~default:0 file.deletions;
+               patch = Option.value ~default:"" file.patch;
              })
            files;
        notes =
          List.concat_map
            (fun thread ->
-             let state : Protocol.note_state = match member "is_resolved" thread with `Bool true -> Note_resolved | _ -> Note_open in
-             match member "comments" thread with
-             | `List comments ->
+             match read Wire.thread_of_json thread with
+             | None | Some { comments = None; _ } -> []
+             | Some { is_resolved; comments = Some comments } ->
+                 let state : Protocol.note_state = match is_resolved with Some true -> Note_resolved | _ -> Note_open in
                  List.map
                    (fun comment : Protocol.pull_note ->
+                     let comment = Option.value ~default:{ Wire.path = None; line = None; author = None; body = None } (read Wire.comment_of_json comment) in
                      {
-                       path = Option.value ~default:"" (text "path" comment);
-                       line = (match member "line" comment with `Int line -> Some line | _ -> None);
-                       author = Option.value ~default:"" (login (member "author" comment));
-                       text = Option.value ~default:"" (text "body" comment);
+                       path = Option.value ~default:"" comment.path;
+                       line = comment.line;
+                       author = Option.value ~default:"" (Option.bind comment.author login);
+                       text = Option.value ~default:"" comment.body;
                        state;
                      })
-                   comments
-             | _ -> [])
+                   comments)
            threads;
      }
       : Protocol.pull_snapshot)

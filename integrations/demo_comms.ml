@@ -1,3 +1,383 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type slack_reaction = {
+    name : string;
+    count : int;
+    users : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type slack_channel = {
+    id : string;
+    name : string;
+    topic : string;
+    purpose : string;
+    is_private : bool;
+    unread_count : int;
+  }
+  [@@deriving to_json]
+
+  type slack_profile = {
+    title : string;
+    email : string;
+    display_name : string;
+    status_text : string;
+  }
+  [@@deriving to_json]
+
+  type slack_identity = {
+    id : string;
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type slack_search = {
+    messages : Derived.Foreign.t;
+    total : int;
+  }
+  [@@deriving to_json]
+
+  type slack_channels = {
+    channels : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type slack_history = {
+    channel : Derived.Foreign.t;
+    messages : Derived.Foreign.t;
+    has_more : bool;
+  }
+  [@@deriving to_json]
+
+  type slack_thread = {
+    channel : Derived.Foreign.t;
+    messages : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type slack_users = {
+    users : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type slack_user_info = {
+    user : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type slack_posted = {
+    ok : bool;
+    channel : string;
+    ts : string;
+    message : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type slack_draft = {
+    ok : bool;
+    draft_id : string;
+    channel : string;
+  }
+  [@@deriving to_json]
+
+  type slack_scheduled = {
+    ok : bool;
+    scheduled_message_id : string;
+    channel : string;
+    post_at : int;
+  }
+  [@@deriving to_json]
+
+  type drive_item = {
+    id : string;
+    title : string;
+    parent_id : string; [@key "parentId"]
+    mime_type : string; [@key "mimeType"]
+    file_size : string; [@key "fileSize"]
+    description : string;
+    content_snippet : string; [@key "contentSnippet"]
+    view_url : string; [@key "viewUrl"]
+    created_time : string; [@key "createdTime"]
+    modified_time : string; [@key "modifiedTime"]
+    owner : string;
+    can_add_children : bool; [@key "canAddChildren"]
+  }
+  [@@deriving to_json]
+
+  type drive_items = {
+    files : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type drive_content = {
+    file_content : string; [@key "fileContent"]
+    content_anchored_comments : Derived.Foreign.t; [@key "contentAnchoredComments"]
+    unanchored_comments : Derived.Foreign.t; [@key "unanchoredComments"]
+  }
+  [@@deriving to_json]
+
+  type drive_permissions = {
+    permissions : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type drive_permission = {
+    role : string;
+    type_ : string; [@key "type"]
+    display_name : string; [@key "displayName"]
+    email_address : string; [@key "emailAddress"]
+  }
+  [@@deriving to_json]
+
+  type gmail_message = {
+    id : string;
+    snippet : string;
+    subject : string;
+    sender : string;
+    to_recipients : Derived.Foreign.t; [@key "toRecipients"]
+    cc_recipients : Derived.Foreign.t; [@key "ccRecipients"]
+    date : string;
+    plaintext_body : string; [@key "plaintextBody"]
+    label_ids : Derived.Foreign.t; [@key "labelIds"]
+  }
+  [@@deriving to_json]
+
+  type gmail_thread = {
+    id : string;
+    messages : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type gmail_outgoing = {
+    id : string;
+    thread_id : string; [@key "threadId"]
+    subject : string;
+    to_recipients : Derived.Foreign.t; [@key "toRecipients"]
+    cc_recipients : Derived.Foreign.t; [@key "ccRecipients"]
+    bcc_recipients : Derived.Foreign.t; [@key "bccRecipients"]
+    date : string;
+    plaintext_body : string; [@key "plaintextBody"]
+  }
+  [@@deriving to_json]
+
+  type gmail_threads = {
+    threads : Derived.Foreign.t;
+    result_count_estimate : string; [@key "resultCountEstimate"]
+  }
+  [@@deriving to_json]
+
+  type gmail_labels = {
+    labels : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type gmail_label = {
+    label_id : string; [@key "labelId"]
+    name : string;
+    threads_total : int; [@key "threadsTotal"]
+    threads_unread : int; [@key "threadsUnread"]
+  }
+  [@@deriving to_json]
+
+  type gmail_drafts = {
+    drafts : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type calendar_time = {
+    date_time : string; [@key "dateTime"]
+    time_zone : string; [@key "timeZone"]
+  }
+  [@@deriving to_json]
+
+  type calendar_organizer = {
+    email : string;
+    display_name : string; [@key "displayName"]
+    self : bool;
+  }
+  [@@deriving to_json]
+
+  type calendar_attendee = {
+    email : string;
+    display_name : string; [@key "displayName"]
+    organizer : bool;
+    self : bool;
+    response_status : string; [@key "responseStatus"]
+  }
+  [@@deriving to_json]
+
+  type calendar_list = {
+    calendars : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type calendar = {
+    id : string;
+    summary : string;
+    description : string;
+    time_zone : string; [@key "timeZone"]
+  }
+  [@@deriving to_json]
+
+  type calendar_events = {
+    summary : string;
+    time_zone : string; [@key "timeZone"]
+    access_role : string; [@key "accessRole"]
+    events : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type zoom_summary = {
+    overview : string;
+    next_steps : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type zoom_meetings = {
+    meetings : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type zoom_recording_link = {
+    recording_type : string;
+    play_url : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type zoom_recordings = {
+    meetings : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type zoom_transcript_row = {
+    ts : string;
+    speaker : string;
+    text : string;
+  }
+  [@@deriving to_json]
+
+  type discord_author = {
+    id : string;
+    username : string;
+    bot : bool;
+  }
+  [@@deriving to_json]
+
+  type discord_reaction = {
+    emoji : string;
+    count : int;
+  }
+  [@@deriving to_json]
+
+  type discord_sent = {
+    success : bool;
+    message_id : string; [@key "messageId"]
+  }
+  [@@deriving to_json]
+
+  type discord_login = {
+    logged_in : bool; [@key "loggedIn"]
+    username : string;
+  }
+  [@@deriving to_json]
+
+  type discord_servers = {
+    servers : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type discord_server = {
+    id : string;
+    name : string;
+    member_count : int; [@key "memberCount"]
+  }
+  [@@deriving to_json]
+
+  type discord_server_info = {
+    id : string;
+    name : string;
+    member_count : int; [@key "memberCount"]
+    channels : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type discord_channel = {
+    id : string;
+    name : string;
+    type_ : string; [@key "type"]
+    topic : string;
+  }
+  [@@deriving to_json]
+
+  type discord_members = {
+    members : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type discord_member = {
+    id : string;
+    username : string;
+    roles : Derived.Foreign.t;
+    bot : bool;
+  }
+  [@@deriving to_json]
+
+  type discord_history = {
+    channel_id : string; [@key "channelId"]
+    message_count : int; [@key "messageCount"]
+    messages : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type discord_search = {
+    messages : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type discord_posted = {
+    success : bool;
+    message_id : string; [@key "messageId"]
+    channel_id : string; [@key "channelId"]
+  }
+  [@@deriving to_json]
+
+  type slack_user = {
+    id : string;
+    name : string;
+    real_name : string;
+    tz : string;
+    is_bot : bool;
+    profile : slack_profile;
+  }
+  [@@deriving to_json]
+
+  type calendar_event = {
+    id : string;
+    status : string;
+    html_link : string; [@key "htmlLink"]
+    summary : string;
+    description : string;
+    location : string;
+    organizer : calendar_organizer;
+    start : Derived.Foreign.t;
+    end_ : Derived.Foreign.t; [@key "end"]
+    attendees : Derived.Foreign.t;
+    conference_url : string; [@key "conferenceUrl"]
+    event_type : string; [@key "eventType"]
+  }
+  [@@deriving to_json]
+
+  type discord_message = {
+    id : string;
+    content : string;
+    author : discord_author;
+    timestamp : string;
+    reactions : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+end
+
 let contains ~within query =
   let within = String.lowercase_ascii within and query = String.lowercase_ascii query in
   let n = String.length query in
@@ -23,7 +403,11 @@ let slack { World.Slack.me; users; channels } =
         `List
           (List.map
              (fun (reaction : World.Slack.reaction) ->
-               `Assoc [ ("name", `String reaction.emoji); ("count", `Int (List.length reaction.users)); ("users", strings reaction.users) ])
+               (Wire.slack_reaction_to_json {
+                   name = reaction.emoji;
+                   count = (List.length reaction.users);
+                   users = Derived.Foreign.taken (strings reaction.users);
+                 } :> Yojson.Safe.t))
              post.reactions) );
     ]
   in
@@ -43,37 +427,33 @@ let slack { World.Slack.me; users; channels } =
   in
   let reply parent (post : World.Slack.post) = `Assoc (post_fields post @ [ ("thread_ts", `String parent); ("reply_count", `Int 0) ]) in
   let summary (channel : World.Slack.channel) =
-    `Assoc
-      [
-        ("id", `String channel.id);
-        ("name", `String channel.name);
-        ("topic", `String channel.topic);
-        ("purpose", `String channel.purpose);
-        ("is_private", `Bool (channel.visibility = World.Slack.Private));
-        ("unread_count", `Int channel.unread);
-      ]
+    (Wire.slack_channel_to_json {
+        id = channel.id;
+        name = channel.name;
+        topic = channel.topic;
+        purpose = channel.purpose;
+        is_private = (channel.visibility = World.Slack.Private);
+        unread_count = channel.unread;
+      } :> Yojson.Safe.t)
   in
   let channel arguments =
     Result.bind (By_fields.given arguments "channel_id") (fun id ->
         Option.to_result ~none:(Tool.unknown "channel" (`String id)) (List.find_opt (fun (channel : World.Slack.channel) -> channel.id = id) !channels))
   in
   let profile (user : World.Slack.user) =
-    `Assoc
-      [
-        ("id", `String user.id);
-        ("name", `String user.handle);
-        ("real_name", `String user.real_name);
-        ("tz", `String user.tz);
-        ("is_bot", `Bool (user.member = World.Slack.Bot));
-        ( "profile",
-          `Assoc
-            [
-              ("title", `String user.title);
-              ("email", `String user.email);
-              ("display_name", `String user.handle);
-              ("status_text", `String user.status);
-            ] );
-      ]
+    (Wire.slack_user_to_json {
+        id = user.id;
+        name = user.handle;
+        real_name = user.real_name;
+        tz = user.tz;
+        is_bot = (user.member = World.Slack.Bot);
+        profile = {
+          title = user.title;
+          email = user.email;
+          display_name = user.handle;
+          status_text = user.status;
+        };
+      } :> Yojson.Safe.t)
   in
   let posted (channel : World.Slack.channel) post thread =
     let changed =
@@ -133,7 +513,10 @@ let slack { World.Slack.me; users; channels } =
                           Some
                             ( post.ts,
                               `Assoc
-                                ([ ("channel", `Assoc [ ("id", `String channel.id); ("name", `String channel.name) ]) ]
+                                ([ ("channel", (Wire.slack_identity_to_json {
+                                    id = channel.id;
+                                    name = channel.name;
+                                  } :> Yojson.Safe.t)) ]
                                 @ post_fields post
                                 @ Option.fold ~none:[] ~some:(fun ts -> [ ("thread_ts", `String ts) ]) parent
                                 @ [
@@ -148,7 +531,10 @@ let slack { World.Slack.me; users; channels } =
             !channels
         in
         let newest = List.map snd (List.sort (fun (a, _) (b, _) -> compare b a) found) in
-        `Assoc [ ("messages", `List (List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:20) newest)); ("total", `Int (List.length newest)) ])
+        (Wire.slack_search_to_json {
+            messages = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:20) newest));
+            total = (List.length newest);
+          } :> Yojson.Safe.t))
       (By_fields.given arguments "query")
   in
   let search_fields =
@@ -184,15 +570,13 @@ let slack { World.Slack.me; users; channels } =
         (fun arguments ->
           Result.map
             (fun query ->
-              `Assoc
-                [
-                  ( "channels",
-                    `List
+              (Wire.slack_channels_to_json {
+                  channels = Derived.Foreign.taken (`List
                       (List.map summary
                          (List.filter
                             (fun (channel : World.Slack.channel) -> contains ~within:(String.concat " " [ channel.name; channel.topic; channel.purpose ]) query)
-                            !channels)) );
-                ])
+                            !channels)));
+                } :> Yojson.Safe.t))
             (By_fields.given arguments "query"));
     };
     {
@@ -214,12 +598,11 @@ let slack { World.Slack.me; users; channels } =
             (fun (channel : World.Slack.channel) ->
               let newest = List.rev channel.messages in
               let limit = By_fields.number arguments "limit" ~default:50 in
-              `Assoc
-                [
-                  ("channel", summary channel);
-                  ("messages", `List (List.map message (List.filteri (fun i _ -> i < limit) newest)));
-                  ("has_more", `Bool (List.length newest > limit));
-                ])
+              (Wire.slack_history_to_json {
+                  channel = Derived.Foreign.taken (summary channel);
+                  messages = Derived.Foreign.taken (`List (List.map message (List.filteri (fun i _ -> i < limit) newest)));
+                  has_more = (List.length newest > limit);
+                } :> Yojson.Safe.t))
             (channel arguments));
     };
     {
@@ -241,7 +624,10 @@ let slack { World.Slack.me; users; channels } =
                   Option.to_result ~none:(Tool.unknown "message" (`String ts))
                     (Option.map
                        (fun (parent : World.Slack.message) ->
-                         `Assoc [ ("channel", summary channel); ("messages", `List (message parent :: List.map (reply ts) parent.replies)) ])
+                         (Wire.slack_thread_to_json {
+                             channel = Derived.Foreign.taken (summary channel);
+                             messages = Derived.Foreign.taken (`List (message parent :: List.map (reply ts) parent.replies));
+                           } :> Yojson.Safe.t))
                        (List.find_opt (fun (message : World.Slack.message) -> message.post.ts = ts) channel.messages)))));
     };
     {
@@ -273,15 +659,13 @@ let slack { World.Slack.me; users; channels } =
         (fun arguments ->
           Result.map
             (fun query ->
-              `Assoc
-                [
-                  ( "users",
-                    `List
+              (Wire.slack_users_to_json {
+                  users = Derived.Foreign.taken (`List
                       (List.map profile
                          (List.filter
                             (fun (user : World.Slack.user) -> contains ~within:(String.concat " " [ user.handle; user.real_name; user.title; user.email ]) query)
-                            users)) );
-                ])
+                            users)));
+                } :> Yojson.Safe.t))
             (By_fields.given arguments "query"));
     };
     {
@@ -298,7 +682,9 @@ let slack { World.Slack.me; users; channels } =
         (fun arguments ->
           let id = Option.value ~default:me (By_fields.text arguments "user_id") in
           Option.to_result ~none:(Tool.unknown "user" (`String id))
-            (Option.map (fun user -> `Assoc [ ("user", profile user) ]) (List.find_opt (fun (user : World.Slack.user) -> user.id = id) users)));
+            (Option.map (fun user -> (Wire.slack_user_info_to_json {
+                user = Derived.Foreign.taken (profile user);
+              } :> Yojson.Safe.t)) (List.find_opt (fun (user : World.Slack.user) -> user.id = id) users)));
     };
     {
       name = "slack_send_message";
@@ -319,13 +705,12 @@ let slack { World.Slack.me; users; channels } =
               posted channel post thread;
               drafts := List.filter (fun (id, _, _) -> Some id <> By_fields.text arguments "draft_id") !drafts;
               Ok
-                (`Assoc
-                   [
-                     ("ok", `Bool true);
-                     ("channel", `String channel.id);
-                     ("ts", `String post.ts);
-                     ("message", match thread with `Channel -> message { post; replies = [] } | `Thread (parent, _) -> reply parent post);
-                   ])));
+                (Wire.slack_posted_to_json {
+                    ok = true;
+                    channel = channel.id;
+                    ts = post.ts;
+                    message = Derived.Foreign.taken (match thread with `Channel -> message { post; replies = [] } | `Thread (parent, _) -> reply parent post);
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "slack_send_message_draft";
@@ -342,7 +727,11 @@ let slack { World.Slack.me; users; channels } =
           outgoing arguments (fun channel text _ ->
               let id = Printf.sprintf "Dr%02d" (List.length !drafts + 1) in
               drafts := !drafts @ [ (id, channel.id, text) ];
-              Ok (`Assoc [ ("ok", `Bool true); ("draft_id", `String id); ("channel", `String channel.id) ])));
+              Ok (Wire.slack_draft_to_json {
+                  ok = true;
+                  draft_id = id;
+                  channel = channel.id;
+                } :> Yojson.Safe.t)));
     };
     {
       name = "slack_schedule_message";
@@ -364,7 +753,12 @@ let slack { World.Slack.me; users; channels } =
                 (fun at ->
                   let id = Printf.sprintf "Q%02d" (List.length !scheduled + 1) in
                   scheduled := !scheduled @ [ (id, channel.id, text, at) ];
-                  `Assoc [ ("ok", `Bool true); ("scheduled_message_id", `String id); ("channel", `String channel.id); ("post_at", `Int at) ])
+                  (Wire.slack_scheduled_to_json {
+                      ok = true;
+                      scheduled_message_id = id;
+                      channel = channel.id;
+                      post_at = at;
+                    } :> Yojson.Safe.t))
                 (By_fields.given_number arguments "post_at")));
     };
   ]
@@ -380,21 +774,20 @@ let paged arguments ~default values = List.filteri (fun i _ -> i < By_fields.num
 let gdrive { World.Gdrive.me; files } =
   let files = ref files in
   let file (file : World.Gdrive.file) =
-    `Assoc
-      [
-        ("id", `String file.id);
-        ("title", `String file.title);
-        ("parentId", `String file.parent);
-        ("mimeType", `String file.mime);
-        ("fileSize", `String (string_of_int (String.length file.content)));
-        ("description", `String file.description);
-        ("contentSnippet", `String (if String.length file.content > 120 then String.sub file.content 0 120 else file.content));
-        ("viewUrl", `String ("https://drive.google.com/file/d/" ^ file.id ^ "/view"));
-        ("createdTime", `String file.created);
-        ("modifiedTime", `String file.modified);
-        ("owner", `String file.owner);
-        ("canAddChildren", `Bool (file.mime = "application/vnd.google-apps.folder"));
-      ]
+    (Wire.drive_item_to_json {
+        id = file.id;
+        title = file.title;
+        parent_id = file.parent;
+        mime_type = file.mime;
+        file_size = (string_of_int (String.length file.content));
+        description = file.description;
+        content_snippet = (if String.length file.content > 120 then String.sub file.content 0 120 else file.content);
+        view_url = ("https://drive.google.com/file/d/" ^ file.id ^ "/view");
+        created_time = file.created;
+        modified_time = file.modified;
+        owner = file.owner;
+        can_add_children = (file.mime = "application/vnd.google-apps.folder");
+      } :> Yojson.Safe.t)
   in
   let found arguments =
     Result.bind (By_fields.given arguments "fileId") (fun id ->
@@ -439,7 +832,9 @@ let gdrive { World.Gdrive.me; files } =
                   (Ok (fun _ -> true))
                   (Str.split (Str.regexp_case_fold " +and +") query)
               in
-              Result.map (fun keeps -> `Assoc [ ("files", `List (List.map file (paged arguments ~default:50 (List.filter keeps !files)))) ]) keeps));
+              Result.map (fun keeps -> (Wire.drive_items_to_json {
+                  files = Derived.Foreign.taken (`List (List.map file (paged arguments ~default:50 (List.filter keeps !files))));
+                } :> Yojson.Safe.t)) keeps));
     };
     {
       name = "list_recent_files";
@@ -455,16 +850,14 @@ let gdrive { World.Gdrive.me; files } =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ( "files",
-                   `List
+            (Wire.drive_items_to_json {
+                files = Derived.Foreign.taken (`List
                      (List.map file
                         (paged arguments ~default:10
                            (List.sort
                               (fun (a : World.Gdrive.file) (b : World.Gdrive.file) -> compare b.modified a.modified)
-                              (List.filter (fun (file : World.Gdrive.file) -> file.mime <> "application/vnd.google-apps.folder") !files)))) );
-               ]));
+                              (List.filter (fun (file : World.Gdrive.file) -> file.mime <> "application/vnd.google-apps.folder") !files)))));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_file_metadata";
@@ -482,7 +875,11 @@ let gdrive { World.Gdrive.me; files } =
         (fun arguments ->
           Result.map
             (fun (file : World.Gdrive.file) ->
-              `Assoc [ ("fileContent", `String file.content); ("contentAnchoredComments", `List []); ("unanchoredComments", `List []) ])
+              (Wire.drive_content_to_json {
+                  file_content = file.content;
+                  content_anchored_comments = Derived.Foreign.taken (`List []);
+                  unanchored_comments = Derived.Foreign.taken (`List []);
+                } :> Yojson.Safe.t))
             (found arguments));
     };
     {
@@ -494,21 +891,18 @@ let gdrive { World.Gdrive.me; files } =
         (fun arguments ->
           Result.map
             (fun (file : World.Gdrive.file) ->
-              `Assoc
-                [
-                  ( "permissions",
-                    `List
+              (Wire.drive_permissions_to_json {
+                  permissions = Derived.Foreign.taken (`List
                       (List.map
                          (fun (permission : World.Gdrive.permission) ->
-                           `Assoc
-                             [
-                               ("role", `String permission.role);
-                               ("type", `String permission.kind);
-                               ("displayName", `String permission.name);
-                               ("emailAddress", `String permission.email);
-                             ])
-                         file.shared) );
-                ])
+                           (Wire.drive_permission_to_json {
+                               role = permission.role;
+                               type_ = permission.kind;
+                               display_name = permission.name;
+                               email_address = permission.email;
+                             } :> Yojson.Safe.t))
+                         file.shared));
+                } :> Yojson.Safe.t))
             (found arguments));
     };
     {
@@ -553,33 +947,34 @@ let gdrive { World.Gdrive.me; files } =
 let gmail { World.Gmail.labels; threads; _ } =
   let threads = ref threads and drafts = ref [] in
   let message (message : World.Gmail.message) =
-    `Assoc
-      [
-        ("id", `String message.id);
-        ("snippet", `String message.body);
-        ("subject", `String message.subject);
-        ("sender", `String message.sender);
-        ("toRecipients", strings message.recipients);
-        ("ccRecipients", strings message.cc);
-        ("date", `String (String.map (fun c -> if c = ' ' then 'T' else c) message.date));
-        ("plaintextBody", `String message.body);
-        ("labelIds", strings message.labels);
-      ]
+    (Wire.gmail_message_to_json {
+        id = message.id;
+        snippet = message.body;
+        subject = message.subject;
+        sender = message.sender;
+        to_recipients = Derived.Foreign.taken (strings message.recipients);
+        cc_recipients = Derived.Foreign.taken (strings message.cc);
+        date = (String.map (fun c -> if c = ' ' then 'T' else c) message.date);
+        plaintext_body = message.body;
+        label_ids = Derived.Foreign.taken (strings message.labels);
+      } :> Yojson.Safe.t)
   in
-  let thread (thread : World.Gmail.thread) = `Assoc [ ("id", `String thread.id); ("messages", `List (List.map message thread.messages)) ] in
+  let thread (thread : World.Gmail.thread) = (Wire.gmail_thread_to_json {
+      id = thread.id;
+      messages = Derived.Foreign.taken (`List (List.map message thread.messages));
+    } :> Yojson.Safe.t) in
   let latest (thread : World.Gmail.thread) = List.fold_left (fun top (message : World.Gmail.message) -> max top message.date) "" thread.messages in
   let draft (id, thread, recipients, cc, subject, body) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("threadId", `String thread);
-        ("subject", `String subject);
-        ("toRecipients", strings recipients);
-        ("ccRecipients", strings cc);
-        ("bccRecipients", `List []);
-        ("date", `String "2026-11-18");
-        ("plaintextBody", `String body);
-      ]
+    (Wire.gmail_outgoing_to_json {
+        id = id;
+        thread_id = thread;
+        subject = subject;
+        to_recipients = Derived.Foreign.taken (strings recipients);
+        cc_recipients = Derived.Foreign.taken (strings cc);
+        bcc_recipients = Derived.Foreign.taken (`List []);
+        date = "2026-11-18";
+        plaintext_body = body;
+      } :> Yojson.Safe.t)
   in
   let relabelled name ~about change =
     {
@@ -641,7 +1036,10 @@ let gmail { World.Gmail.labels; threads; _ } =
             List.filter (fun (thread : World.Gmail.thread) -> List.for_all (fun word -> List.exists (fun message -> matches message word) thread.messages) words) !threads
             |> List.sort (fun a b -> compare (latest b) (latest a))
           in
-          Ok (`Assoc [ ("threads", `List (List.map thread (paged arguments ~default:20 found))); ("resultCountEstimate", `String (string_of_int (List.length found))) ]));
+          Ok (Wire.gmail_threads_to_json {
+              threads = Derived.Foreign.taken (`List (List.map thread (paged arguments ~default:20 found)));
+              result_count_estimate = (string_of_int (List.length found));
+            } :> Yojson.Safe.t));
     };
     {
       name = "get_thread";
@@ -669,21 +1067,18 @@ let gmail { World.Gmail.labels; threads; _ } =
               (List.filter (fun (thread : World.Gmail.thread) -> List.exists (fun (message : World.Gmail.message) -> List.for_all (fun id -> List.mem id message.labels) wanted) thread.messages) !threads)
           in
           Ok
-            (`Assoc
-               [
-                 ( "labels",
-                   `List
+            (Wire.gmail_labels_to_json {
+                labels = Derived.Foreign.taken (`List
                      (List.map
                         (fun (label : World.Gmail.label) ->
-                          `Assoc
-                            [
-                              ("labelId", `String label.id);
-                              ("name", `String label.name);
-                              ("threadsTotal", `Int (if label.id = "DRAFT" then List.length !drafts else count [ label.id ]));
-                              ("threadsUnread", `Int (count [ label.id; "UNREAD" ]));
-                            ])
-                        labels) );
-               ]));
+                          (Wire.gmail_label_to_json {
+                              label_id = label.id;
+                              name = label.name;
+                              threads_total = (if label.id = "DRAFT" then List.length !drafts else count [ label.id ]);
+                              threads_unread = (count [ label.id; "UNREAD" ]);
+                            } :> Yojson.Safe.t))
+                        labels));
+              } :> Yojson.Safe.t));
     };
     {
       name = "list_drafts";
@@ -696,7 +1091,9 @@ let gmail { World.Gmail.labels; threads; _ } =
           By_fields.optional "query" `String "Gmail search syntax";
           By_fields.optional "view" (`Choice [ "DRAFT_VIEW_METADATA_ONLY"; "DRAFT_VIEW_FULL" ]) "Which fields come back";
         ];
-      run = (fun arguments -> Ok (`Assoc [ ("drafts", `List (List.map draft (paged arguments ~default:20 (List.rev !drafts)))) ]));
+      run = (fun arguments -> Ok (Wire.gmail_drafts_to_json {
+          drafts = Derived.Foreign.taken (`List (List.map draft (paged arguments ~default:20 (List.rev !drafts))));
+        } :> Yojson.Safe.t));
     };
     {
       name = "create_draft";
@@ -761,37 +1158,41 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
     | Declined -> "declined"
   in
   let event (event : World.Calendar.event) =
-    let moment at = `Assoc [ ("dateTime", `String at); ("timeZone", `String time_zone) ] in
+    let moment at = (Wire.calendar_time_to_json {
+        date_time = at;
+        time_zone = time_zone;
+      } :> Yojson.Safe.t) in
     let named email =
       Option.fold ~none:email ~some:(fun (attendee : World.Calendar.attendee) -> attendee.name) (List.find_opt (fun (attendee : World.Calendar.attendee) -> attendee.email = email) event.attendees)
     in
-    `Assoc
-      [
-        ("id", `String event.id);
-        ("status", `String "confirmed");
-        ("htmlLink", `String ("https://calendar.google.com/calendar/event?eid=" ^ event.id));
-        ("summary", `String event.summary);
-        ("description", `String event.description);
-        ("location", `String event.location);
-        ("organizer", `Assoc [ ("email", `String event.organizer); ("displayName", `String (named event.organizer)); ("self", `Bool (event.organizer = me)) ]);
-        ("start", moment event.start);
-        ("end", moment event.finish);
-        ( "attendees",
-          `List
+    (Wire.calendar_event_to_json {
+        id = event.id;
+        status = "confirmed";
+        html_link = ("https://calendar.google.com/calendar/event?eid=" ^ event.id);
+        summary = event.summary;
+        description = event.description;
+        location = event.location;
+        organizer = {
+          email = event.organizer;
+          display_name = (named event.organizer);
+          self = (event.organizer = me);
+        };
+        start = Derived.Foreign.taken (moment event.start);
+        end_ = Derived.Foreign.taken (moment event.finish);
+        attendees = Derived.Foreign.taken (`List
             (List.map
                (fun (attendee : World.Calendar.attendee) ->
-                 `Assoc
-                   [
-                     ("email", `String attendee.email);
-                     ("displayName", `String attendee.name);
-                     ("organizer", `Bool (attendee.email = event.organizer));
-                     ("self", `Bool (attendee.email = me));
-                     ("responseStatus", `String (response attendee.response));
-                   ])
-               event.attendees) );
-        ("conferenceUrl", `String event.conference);
-        ("eventType", `String "DEFAULT");
-      ]
+                 (Wire.calendar_attendee_to_json {
+                     email = attendee.email;
+                     display_name = attendee.name;
+                     organizer = (attendee.email = event.organizer);
+                     self = (attendee.email = me);
+                     response_status = (response attendee.response);
+                   } :> Yojson.Safe.t))
+               event.attendees));
+        conference_url = event.conference;
+        event_type = "DEFAULT";
+      } :> Yojson.Safe.t)
   in
   let found arguments =
     Result.bind (By_fields.given arguments "eventId") (fun id ->
@@ -813,16 +1214,18 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ( "calendars",
-                   `List
+            (Wire.calendar_list_to_json {
+                calendars = Derived.Foreign.taken (`List
                      (List.map
                         (fun (calendar : World.Calendar.calendar) ->
-                          `Assoc
-                            [ ("id", `String calendar.id); ("summary", `String calendar.summary); ("description", `String calendar.description); ("timeZone", `String time_zone) ])
-                        (primary :: others)) );
-               ]));
+                          (Wire.calendar_to_json {
+                              id = calendar.id;
+                              summary = calendar.summary;
+                              description = calendar.description;
+                              time_zone = time_zone;
+                            } :> Yojson.Safe.t))
+                        (primary :: others)));
+              } :> Yojson.Safe.t));
     };
     {
       name = "list_events";
@@ -855,13 +1258,12 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
           in
           let ordered = List.sort (fun (a : World.Calendar.event) (b : World.Calendar.event) -> compare a.start b.start) (List.filter within !events) in
           Ok
-            (`Assoc
-               [
-                 ("summary", `String (Option.fold ~none:calendar ~some:(fun (found : World.Calendar.calendar) -> found.summary) (List.find_opt (fun (one : World.Calendar.calendar) -> one.id = calendar) (primary :: others))));
-                 ("timeZone", `String time_zone);
-                 ("accessRole", `String "owner");
-                 ("events", `List (List.map event (paged arguments ~default:100 (match By_fields.text arguments "orderBy" with Some "startTimeDesc" -> List.rev ordered | _ -> ordered))));
-               ]));
+            (Wire.calendar_events_to_json {
+                summary = (Option.fold ~none:calendar ~some:(fun (found : World.Calendar.calendar) -> found.summary) (List.find_opt (fun (one : World.Calendar.calendar) -> one.id = calendar) (primary :: others)));
+                time_zone = time_zone;
+                access_role = "owner";
+                events = Derived.Foreign.taken (`List (List.map event (paged arguments ~default:100 (match By_fields.text arguments "orderBy" with Some "startTimeDesc" -> List.rev ordered | _ -> ordered))));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_event";
@@ -1021,7 +1423,10 @@ let zoom { World.Zoom.meetings } =
       ("join_url", `String ("https://zoom.us/j/" ^ string_of_int meeting.id));
     ]
   in
-  let summary (recap : World.Zoom.recap) = `Assoc [ ("overview", `String recap.summary); ("next_steps", strings recap.next_steps) ] in
+  let summary (recap : World.Zoom.recap) = (Wire.zoom_summary_to_json {
+      overview = recap.summary;
+      next_steps = Derived.Foreign.taken (strings recap.next_steps);
+    } :> Yojson.Safe.t) in
   let play (meeting : World.Zoom.meeting) = `String (Printf.sprintf "https://zoom.us/rec/play/%d" meeting.id) in
   let found arguments =
     let id =
@@ -1052,18 +1457,16 @@ let zoom { World.Zoom.meetings } =
         (fun arguments ->
           let words = Option.value ~default:"" (By_fields.text arguments "q") in
           Ok
-            (`Assoc
-               [
-                 ( "meetings",
-                   `List
+            (Wire.zoom_meetings_to_json {
+                meetings = Derived.Foreign.taken (`List
                      (List.filter_map
                         (fun (meeting : World.Zoom.meeting) ->
                           let recap = Option.fold ~none:"" ~some:(fun (recap : World.Zoom.recap) -> recap.summary) meeting.recap in
                           if between arguments meeting && contains ~within:(String.concat " " [ meeting.topic; meeting.agenda; recap ]) words then
                             Some (`Assoc (fields meeting @ [ ("summary", `String recap); ("has_recording", `Bool (Option.is_some meeting.recap)) ]))
                           else None)
-                        meetings) );
-               ]));
+                        meetings));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_meeting_assets";
@@ -1081,7 +1484,10 @@ let zoom { World.Zoom.meetings } =
                     ~some:(fun recap ->
                       [
                         ("summary", summary recap);
-                        ("recordings", `List [ `Assoc [ ("recording_type", `String "shared_screen_with_speaker_view"); ("play_url", play meeting) ] ]);
+                        ("recordings", `List [ (Wire.zoom_recording_link_to_json {
+                            recording_type = "shared_screen_with_speaker_view";
+                            play_url = Derived.Foreign.taken (play meeting);
+                          } :> Yojson.Safe.t) ]);
                         ("documents", `List []);
                       ])
                     meeting.recap))
@@ -1102,17 +1508,15 @@ let zoom { World.Zoom.meetings } =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ( "meetings",
-                   `List
+            (Wire.zoom_recordings_to_json {
+                meetings = Derived.Foreign.taken (`List
                      (List.rev
                         (List.filter_map
                            (fun (meeting : World.Zoom.meeting) ->
                              Option.bind meeting.recap (fun _ ->
                                  if between arguments meeting then Some (`Assoc (fields meeting @ [ ("recording_count", `Int 1); ("share_url", play meeting) ])) else None))
-                           meetings)) );
-               ]));
+                           meetings)));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_recording_resource";
@@ -1139,7 +1543,11 @@ let zoom { World.Zoom.meetings } =
                            ( "transcript",
                              `List
                                (List.map
-                                  (fun (line : World.Zoom.line) -> `Assoc [ ("ts", `String line.at); ("speaker", `String line.speaker); ("text", `String line.text) ])
+                                  (fun (line : World.Zoom.line) -> (Wire.zoom_transcript_row_to_json {
+                                      ts = line.at;
+                                      speaker = line.speaker;
+                                      text = line.text;
+                                    } :> Yojson.Safe.t))
                                   recap.transcript) );
                          ]))
                    meeting.recap)));
@@ -1150,14 +1558,20 @@ let discord { World.Discord.guild; server; me; members; channels } =
   let channels = ref channels and sent = ref 0 in
   let named id = Option.fold ~none:id ~some:(fun (member : World.Discord.member) -> member.name) (List.find_opt (fun (member : World.Discord.member) -> member.id = id) members) in
   let message (message : World.Discord.message) =
-    `Assoc
-      [
-        ("id", `String message.id);
-        ("content", `String message.content);
-        ("author", `Assoc [ ("id", `String message.author); ("username", `String (named message.author)); ("bot", `Bool (message.author = me)) ]);
-        ("timestamp", `String message.timestamp);
-        ("reactions", `List (List.map (fun (emoji, count) -> `Assoc [ ("emoji", `String emoji); ("count", `Int count) ]) message.reactions));
-      ]
+    (Wire.discord_message_to_json {
+        id = message.id;
+        content = message.content;
+        author = {
+          id = message.author;
+          username = (named message.author);
+          bot = (message.author = me);
+        };
+        timestamp = message.timestamp;
+        reactions = Derived.Foreign.taken (`List (List.map (fun (emoji, count) -> (Wire.discord_reaction_to_json {
+            emoji = emoji;
+            count = count;
+          } :> Yojson.Safe.t)) message.reactions));
+      } :> Yojson.Safe.t)
   in
   let channel arguments =
     Result.bind (By_fields.given arguments "channelId") (fun id ->
@@ -1172,7 +1586,10 @@ let discord { World.Discord.guild; server; me; members; channels } =
                  (fun found ->
                    let changed = change found in
                    kept { channel with messages = List.concat_map (fun (other : World.Discord.message) -> if other.id = id then Option.to_list changed else [ other ]) channel.messages };
-                   `Assoc [ ("success", `Bool true); ("messageId", `String id) ])
+                   (Wire.discord_sent_to_json {
+                       success = true;
+                       message_id = id;
+                     } :> Yojson.Safe.t))
                  (List.find_opt (fun (message : World.Discord.message) -> message.id = id) channel.messages))))
   in
   let guilded arguments k =
@@ -1192,14 +1609,23 @@ let discord { World.Discord.guild; server; me; members; channels } =
       about = "Log in to Discord with the configured token.";
       access = Tool.Reads;
       fields = [ By_fields.optional "token" `String "Bot token; the configured one by default" ];
-      run = (fun _ -> Ok (`Assoc [ ("loggedIn", `Bool true); ("username", `String (named me)) ]));
+      run = (fun _ -> Ok (Wire.discord_login_to_json {
+          logged_in = true;
+          username = (named me);
+        } :> Yojson.Safe.t));
     };
     {
       name = "discord_list_servers";
       about = "The servers the bot is in.";
       access = Tool.Reads;
       fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("servers", `List [ `Assoc [ ("id", `String guild); ("name", `String server); ("memberCount", `Int (List.length members)) ] ]) ]));
+      run = (fun _ -> Ok (Wire.discord_servers_to_json {
+          servers = Derived.Foreign.taken (`List [ (Wire.discord_server_to_json {
+          id = guild;
+          name = server;
+          member_count = (List.length members);
+        } :> Yojson.Safe.t) ]);
+        } :> Yojson.Safe.t));
     };
     {
       name = "discord_get_server_info";
@@ -1209,18 +1635,21 @@ let discord { World.Discord.guild; server; me; members; channels } =
       run =
         (fun arguments ->
           guilded arguments (fun () ->
-              `Assoc
-                [
-                  ("id", `String guild);
-                  ("name", `String server);
-                  ("memberCount", `Int (List.length members));
-                  ( "channels",
-                    `List
+              (Wire.discord_server_info_to_json {
+                  id = guild;
+                  name = server;
+                  member_count = (List.length members);
+                  channels = Derived.Foreign.taken (`List
                       (List.map
                          (fun (channel : World.Discord.channel) ->
-                           `Assoc [ ("id", `String channel.id); ("name", `String channel.name); ("type", `String "text"); ("topic", `String channel.topic) ])
-                         !channels) );
-                ]));
+                           (Wire.discord_channel_to_json {
+                               id = channel.id;
+                               name = channel.name;
+                               type_ = "text";
+                               topic = channel.topic;
+                             } :> Yojson.Safe.t))
+                         !channels));
+                } :> Yojson.Safe.t)));
     };
     {
       name = "discord_list_members";
@@ -1230,15 +1659,18 @@ let discord { World.Discord.guild; server; me; members; channels } =
       run =
         (fun arguments ->
           guilded arguments (fun () ->
-              `Assoc
-                [
-                  ( "members",
-                    `List
+              (Wire.discord_members_to_json {
+                  members = Derived.Foreign.taken (`List
                       (List.map
                          (fun (member : World.Discord.member) ->
-                           `Assoc [ ("id", `String member.id); ("username", `String member.name); ("roles", strings member.roles); ("bot", `Bool (member.id = me)) ])
-                         members) );
-                ]));
+                           (Wire.discord_member_to_json {
+                               id = member.id;
+                               username = member.name;
+                               roles = Derived.Foreign.taken (strings member.roles);
+                               bot = (member.id = me);
+                             } :> Yojson.Safe.t))
+                         members));
+                } :> Yojson.Safe.t)));
     };
     {
       name = "discord_read_messages";
@@ -1257,7 +1689,11 @@ let discord { World.Discord.guild; server; me; members; channels } =
           Result.map
             (fun (channel : World.Discord.channel) ->
               let newest = List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:50) (List.rev channel.messages) in
-              `Assoc [ ("channelId", `String channel.id); ("messageCount", `Int (List.length newest)); ("messages", `List (List.map message newest)) ])
+              (Wire.discord_history_to_json {
+                  channel_id = channel.id;
+                  message_count = (List.length newest);
+                  messages = Derived.Foreign.taken (`List (List.map message newest));
+                } :> Yojson.Safe.t))
             (channel arguments));
     };
     {
@@ -1276,10 +1712,8 @@ let discord { World.Discord.guild; server; me; members; channels } =
         (fun arguments ->
           guilded arguments (fun () ->
               let words = Option.value ~default:"" (By_fields.text arguments "content") in
-              `Assoc
-                [
-                  ( "messages",
-                    `List
+              (Wire.discord_search_to_json {
+                  messages = Derived.Foreign.taken (`List
                       (List.concat_map
                          (fun (channel : World.Discord.channel) ->
                            if Option.fold ~none:true ~some:(String.equal channel.id) (By_fields.text arguments "channelId") then
@@ -1290,8 +1724,8 @@ let discord { World.Discord.guild; server; me; members; channels } =
                                  else None)
                                channel.messages
                            else [])
-                         !channels) );
-                ]));
+                         !channels));
+                } :> Yojson.Safe.t)));
     };
     {
       name = "discord_send";
@@ -1315,7 +1749,11 @@ let discord { World.Discord.guild; server; me; members; channels } =
                     }
                   in
                   kept { channel with messages = channel.messages @ [ posted ] };
-                  `Assoc [ ("success", `Bool true); ("messageId", `String posted.id); ("channelId", `String channel.id) ])
+                  (Wire.discord_posted_to_json {
+                      success = true;
+                      message_id = posted.id;
+                      channel_id = channel.id;
+                    } :> Yojson.Safe.t))
                 (By_fields.given arguments "message")));
     };
     {

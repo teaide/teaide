@@ -1,3 +1,197 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type asana_projects = {
+    projects : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type asana_project = {
+    gid : string;
+    name : string;
+    tasks : int;
+  }
+  [@@deriving to_json]
+
+  type asana_tasks = {
+    tasks : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type trello_card = {
+    id : string;
+    name : string;
+    list_id : string;
+    members : Derived.Foreign.t;
+    due : string;
+    labels : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type trello_lists = {
+    lists : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type trello_list = {
+    id : string;
+    name : string;
+    cards : int;
+  }
+  [@@deriving to_json]
+
+  type trello_cards = {
+    cards : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type figma_comment = {
+    id : string;
+    author : string;
+    message : string;
+    frame : string;
+    created_at : string;
+    resolved : bool;
+  }
+  [@@deriving to_json]
+
+  type figma_files = {
+    files : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type figma_file = {
+    id : string;
+    name : string;
+    frames : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type figma_comments = {
+    comments : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type telegram_message = {
+    id : int;
+    from_ : string; [@key "from"]
+    text : string;
+    date : string;
+  }
+  [@@deriving to_json]
+
+  type telegram_chats = {
+    chats : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type telegram_chat = {
+    id : int;
+    title : string;
+    type_ : string; [@key "type"]
+    unread : int;
+  }
+  [@@deriving to_json]
+
+  type telegram_messages = {
+    messages : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type hubspot_deal = {
+    id : string;
+    name : string;
+    stage : string;
+    amount : int;
+    company : string;
+    owner : string;
+    close_date : string;
+  }
+  [@@deriving to_json]
+
+  type hubspot_companies = {
+    companies : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type hubspot_company = {
+    id : string;
+    name : string;
+    city : string;
+    contact : string;
+    lifecycle_stage : string;
+    deals : int;
+  }
+  [@@deriving to_json]
+
+  type hubspot_deals = {
+    deals : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type zendesk_comment = {
+    author : string;
+    body : string;
+  }
+  [@@deriving to_json]
+
+  type zendesk_tickets = {
+    tickets : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type intercom_reply = {
+    author : string;
+    body : string;
+    created_at : string;
+  }
+  [@@deriving to_json]
+
+  type intercom_conversations = {
+    conversations : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type intercom_contacts = {
+    contacts : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type intercom_contact = {
+    id : string;
+    name : string;
+    email : string;
+    city : string;
+    sessions : int;
+  }
+  [@@deriving to_json]
+
+  type airtable_record = {
+    id : string;
+    created_time : string; [@key "createdTime"]
+    fields : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type airtable_tables = {
+    tables : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type airtable_table = {
+    id : string;
+    name : string;
+    fields : Derived.Foreign.t;
+    records : int;
+  }
+  [@@deriving to_json]
+
+  type airtable_records = {
+    records : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+end
+
 let strings values = `List (List.map (fun value -> `String value) values)
 
 let clock () =
@@ -39,20 +233,17 @@ let asana { World.Asana.projects; tasks } =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ( "projects",
-                   `List
+            (Wire.asana_projects_to_json {
+                projects = Derived.Foreign.taken (`List
                      (List.map
                         (fun (gid, name) ->
-                          `Assoc
-                            [
-                              ("gid", `String gid);
-                              ("name", `String name);
-                              ("tasks", `Int (List.length (List.filter (fun (_, _, _, _, _, project, _) -> project = gid) !tasks)));
-                            ])
-                        projects) );
-               ]));
+                          (Wire.asana_project_to_json {
+                              gid = gid;
+                              name = name;
+                              tasks = (List.length (List.filter (fun (_, _, _, _, _, project, _) -> project = gid) !tasks));
+                            } :> Yojson.Safe.t))
+                        projects));
+              } :> Yojson.Safe.t));
     };
     {
       name = "asana_search_tasks";
@@ -67,17 +258,15 @@ let asana { World.Asana.projects; tasks } =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ( "tasks",
-                   `List
+            (Wire.asana_tasks_to_json {
+                tasks = Derived.Foreign.taken (`List
                      (List.filter_map
                         (fun ((_, _, section, assignee, _, project, _) as task) ->
                           if matches arguments "project_gid" project && matches arguments "assignee" assignee && matches arguments "section" section then
                             Some (`Assoc (fields task))
                           else None)
-                        !tasks) );
-               ]));
+                        !tasks));
+              } :> Yojson.Safe.t));
     };
     {
       name = "asana_get_task";
@@ -115,15 +304,14 @@ let asana { World.Asana.projects; tasks } =
 let trello { World.Trello.board; lists; cards } =
   let cards = ref cards in
   let card (id, list, name, member, due, labels) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("name", `String name);
-        ("list_id", `String list);
-        ("members", strings [ member ]);
-        ("due", `String due);
-        ("labels", strings labels);
-      ]
+    (Wire.trello_card_to_json {
+        id = id;
+        name = name;
+        list_id = list;
+        members = Derived.Foreign.taken (strings [ member ]);
+        due = due;
+        labels = Derived.Foreign.taken (strings labels);
+      } :> Yojson.Safe.t)
   in
   let list arguments =
     Result.bind (By_fields.given arguments "listId") (fun id ->
@@ -138,20 +326,17 @@ let trello { World.Trello.board; lists; cards } =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ( "lists",
-                   `List
+            (Wire.trello_lists_to_json {
+                lists = Derived.Foreign.taken (`List
                      (List.map
                         (fun (id, name) ->
-                          `Assoc
-                            [
-                              ("id", `String id);
-                              ("name", `String name);
-                              ("cards", `Int (List.length (List.filter (fun (_, l, _, _, _, _) -> l = id) !cards)));
-                            ])
-                        lists) );
-               ]));
+                          (Wire.trello_list_to_json {
+                              id = id;
+                              name = name;
+                              cards = (List.length (List.filter (fun (_, l, _, _, _, _) -> l = id) !cards));
+                            } :> Yojson.Safe.t))
+                        lists));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_cards_by_list_id";
@@ -161,7 +346,9 @@ let trello { World.Trello.board; lists; cards } =
       run =
         (fun arguments ->
           Result.map
-            (fun id -> `Assoc [ ("cards", `List (List.filter_map (fun ((_, l, _, _, _, _) as c) -> if l = id then Some (card c) else None) !cards)) ])
+            (fun id -> (Wire.trello_cards_to_json {
+                cards = Derived.Foreign.taken (`List (List.filter_map (fun ((_, l, _, _, _, _) as c) -> if l = id then Some (card c) else None) !cards));
+              } :> Yojson.Safe.t))
             (list arguments));
     };
     {
@@ -204,15 +391,14 @@ let figma { World.Figma.files; comments } =
     [ ("key", `String key); ("name", `String name); ("last_modified", `String modified); ("editor", `String editor) ]
   in
   let comment (id, _, author, message, frame, created, status) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("author", `String author);
-        ("message", `String message);
-        ("frame", `String frame);
-        ("created_at", `String created);
-        ("resolved", `Bool (match status with `Resolved -> true | `Open -> false));
-      ]
+    (Wire.figma_comment_to_json {
+        id = id;
+        author = author;
+        message = message;
+        frame = frame;
+        created_at = created;
+        resolved = (match status with `Resolved -> true | `Open -> false);
+      } :> Yojson.Safe.t)
   in
   let file arguments =
     Result.bind (By_fields.given arguments "file_key") (fun key ->
@@ -224,7 +410,9 @@ let figma { World.Figma.files; comments } =
       about = "Files in the team project.";
       access = Tool.Reads;
       fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("files", `List (List.map (fun f -> `Assoc (summary f)) files)) ]));
+      run = (fun _ -> Ok (Wire.figma_files_to_json {
+          files = Derived.Foreign.taken (`List (List.map (fun f -> `Assoc (summary f)) files));
+        } :> Yojson.Safe.t));
     };
     {
       name = "get_file";
@@ -239,7 +427,11 @@ let figma { World.Figma.files; comments } =
                 (summary f
                 @ [
                     ( "pages",
-                      `List (List.map (fun (id, name, frames) -> `Assoc [ ("id", `String id); ("name", `String name); ("frames", strings frames) ]) pages) );
+                      `List (List.map (fun (id, name, frames) -> (Wire.figma_file_to_json {
+                          id = id;
+                          name = name;
+                          frames = Derived.Foreign.taken (strings frames);
+                        } :> Yojson.Safe.t)) pages) );
                   ]))
             (file arguments));
     };
@@ -252,7 +444,9 @@ let figma { World.Figma.files; comments } =
         (fun arguments ->
           Result.map
             (fun (key, _, _, _, _) ->
-              `Assoc [ ("comments", `List (List.filter_map (fun ((_, k, _, _, _, _, _) as c) -> if k = key then Some (comment c) else None) !comments)) ])
+              (Wire.figma_comments_to_json {
+                  comments = Derived.Foreign.taken (`List (List.filter_map (fun ((_, k, _, _, _, _, _) as c) -> if k = key then Some (comment c) else None) !comments));
+                } :> Yojson.Safe.t))
             (file arguments));
     };
     {
@@ -274,7 +468,12 @@ let figma { World.Figma.files; comments } =
 
 let telegram { World.Telegram.chats; messages } =
   let messages = Hashtbl.of_seq (List.to_seq messages) in
-  let message (id, from, text, date) = `Assoc [ ("id", `Int id); ("from", `String from); ("text", `String text); ("date", `String date) ] in
+  let message (id, from, text, date) = (Wire.telegram_message_to_json {
+      id = id;
+      from_ = from;
+      text = text;
+      date = date;
+    } :> Yojson.Safe.t) in
   let chat arguments =
     Result.bind (By_fields.given_number arguments "chat_id") (fun id ->
         if Hashtbl.mem messages id then Ok id else Error (Tool.unknown "chat" (`Int id)))
@@ -288,14 +487,17 @@ let telegram { World.Telegram.chats; messages } =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ( "chats",
-                   `List
+            (Wire.telegram_chats_to_json {
+                chats = Derived.Foreign.taken (`List
                      (List.map
-                        (fun (id, title, kind, unread) -> `Assoc [ ("id", `Int id); ("title", `String title); ("type", `String kind); ("unread", `Int unread) ])
-                        chats) );
-               ]));
+                        (fun (id, title, kind, unread) -> (Wire.telegram_chat_to_json {
+                            id = id;
+                            title = title;
+                            type_ = kind;
+                            unread = unread;
+                          } :> Yojson.Safe.t))
+                        chats));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_messages";
@@ -308,7 +510,9 @@ let telegram { World.Telegram.chats; messages } =
             (fun id ->
               let all = Hashtbl.find messages id in
               let skip = max 0 (List.length all - By_fields.number arguments "limit" ~default:50) in
-              `Assoc [ ("messages", `List (List.map message (List.filteri (fun i _ -> i >= skip) all))) ])
+              (Wire.telegram_messages_to_json {
+                  messages = Derived.Foreign.taken (`List (List.map message (List.filteri (fun i _ -> i >= skip) all)));
+                } :> Yojson.Safe.t))
             (chat arguments));
     };
     {
@@ -333,16 +537,15 @@ let hubspot { World.Hubspot.companies; deals } =
   let deals = ref deals in
   let company id = Option.fold ~none:"" ~some:(fun (_, name, _, _, _) -> name) (List.find_opt (fun (i, _, _, _, _) -> i = id) companies) in
   let deal (id, name, stage, amount, owner_company, owner, close) =
-    `Assoc
-      [
-        ("id", `String id);
-        ("name", `String name);
-        ("stage", `String stage);
-        ("amount", `Int amount);
-        ("company", `String (company owner_company));
-        ("owner", `String owner);
-        ("close_date", `String close);
-      ]
+    (Wire.hubspot_deal_to_json {
+        id = id;
+        name = name;
+        stage = stage;
+        amount = amount;
+        company = (company owner_company);
+        owner = owner;
+        close_date = close;
+      } :> Yojson.Safe.t)
   in
   [
     {
@@ -353,26 +556,23 @@ let hubspot { World.Hubspot.companies; deals } =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ( "companies",
-                   `List
+            (Wire.hubspot_companies_to_json {
+                companies = Derived.Foreign.taken (`List
                      (List.filter_map
                         (fun (id, name, city, contact, stage) ->
                           if searched arguments "query" [ name; city ] then
                             Some
-                              (`Assoc
-                                 [
-                                   ("id", `String id);
-                                   ("name", `String name);
-                                   ("city", `String city);
-                                   ("contact", `String contact);
-                                   ("lifecycle_stage", `String stage);
-                                   ("deals", `Int (List.length (List.filter (fun (_, _, _, _, c, _, _) -> c = id) !deals)));
-                                 ])
+                              (Wire.hubspot_company_to_json {
+                                  id = id;
+                                  name = name;
+                                  city = city;
+                                  contact = contact;
+                                  lifecycle_stage = stage;
+                                  deals = (List.length (List.filter (fun (_, _, _, _, c, _, _) -> c = id) !deals));
+                                } :> Yojson.Safe.t)
                           else None)
-                        companies) );
-               ]));
+                        companies));
+              } :> Yojson.Safe.t));
     };
     {
       name = "search_deals";
@@ -382,8 +582,9 @@ let hubspot { World.Hubspot.companies; deals } =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [ ("deals", `List (List.filter_map (fun ((_, _, stage, _, _, _, _) as d) -> if matches arguments "stage" stage then Some (deal d) else None) !deals)) ]));
+            (Wire.hubspot_deals_to_json {
+                deals = Derived.Foreign.taken (`List (List.filter_map (fun ((_, _, stage, _, _, _, _) as d) -> if matches arguments "stage" stage then Some (deal d) else None) !deals));
+              } :> Yojson.Safe.t));
     };
     {
       name = "update_deal";
@@ -426,7 +627,10 @@ let zendesk { World.Zendesk.tickets; comments } =
           ( "comments",
             `List
               (List.map
-                 (fun (author, body) -> `Assoc [ ("author", `String author); ("body", `String body) ])
+                 (fun (author, body) -> (Wire.zendesk_comment_to_json {
+                     author = author;
+                     body = body;
+                   } :> Yojson.Safe.t))
                  (Option.value ~default:[] (Hashtbl.find_opt comments id))) );
         ])
   in
@@ -443,14 +647,12 @@ let zendesk { World.Zendesk.tickets; comments } =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ( "tickets",
-                   `List
+            (Wire.zendesk_tickets_to_json {
+                tickets = Derived.Foreign.taken (`List
                      (List.filter_map
                         (fun ((_, _, status, _, _, _, _, _, _) as t) -> if matches arguments "status" status then Some (`Assoc (fields t)) else None)
-                        !tickets) );
-               ]));
+                        !tickets));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_ticket";
@@ -516,7 +718,11 @@ let intercom { World.Intercom.contacts; conversations } =
       (header conversation
       @ [
           ( "parts",
-            `List (List.map (fun (author, body, time) -> `Assoc [ ("author", `String author); ("body", `String body); ("created_at", `String time) ]) parts) );
+            `List (List.map (fun (author, body, time) -> (Wire.intercom_reply_to_json {
+                author = author;
+                body = body;
+                created_at = time;
+              } :> Yojson.Safe.t)) parts) );
         ])
   in
   let found arguments =
@@ -532,10 +738,8 @@ let intercom { World.Intercom.contacts; conversations } =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ( "conversations",
-                   `List
+            (Wire.intercom_conversations_to_json {
+                conversations = Derived.Foreign.taken (`List
                      (List.filter_map
                         (fun ((_, _, _, state, _, parts) as c) ->
                           if matches arguments "state" state then
@@ -543,8 +747,8 @@ let intercom { World.Intercom.contacts; conversations } =
                               (`Assoc
                                  (header c @ [ ("last_message", `String (List.fold_left (fun _ (_, body, _) -> body) "" parts)) ]))
                           else None)
-                        !conversations) );
-               ]));
+                        !conversations));
+              } :> Yojson.Safe.t));
     };
     {
       name = "get_conversation";
@@ -561,17 +765,21 @@ let intercom { World.Intercom.contacts; conversations } =
       run =
         (fun arguments ->
           Ok
-            (`Assoc
-               [
-                 ( "contacts",
-                   `List
+            (Wire.intercom_contacts_to_json {
+                contacts = Derived.Foreign.taken (`List
                      (List.filter_map
                         (fun (id, name, email, city, sessions) ->
                           if searched arguments "query" [ name; email; city ] then
-                            Some (`Assoc [ ("id", `String id); ("name", `String name); ("email", `String email); ("city", `String city); ("sessions", `Int sessions) ])
+                            Some (Wire.intercom_contact_to_json {
+                                id = id;
+                                name = name;
+                                email = email;
+                                city = city;
+                                sessions = sessions;
+                              } :> Yojson.Safe.t)
                           else None)
-                        contacts) );
-               ]));
+                        contacts));
+              } :> Yojson.Safe.t));
     };
     {
       name = "reply_to_conversation";
@@ -600,7 +808,11 @@ let airtable { World.Airtable.base; tables; records } =
          records)
   in
   let record (_, id, created, values) =
-    `Assoc [ ("id", `String id); ("createdTime", `String created); ("fields", `Assoc (List.map (fun (name, value) -> (name, `String value)) values)) ]
+    (Wire.airtable_record_to_json {
+        id = id;
+        created_time = created;
+        fields = Derived.Foreign.taken (`Assoc (List.map (fun (name, value) -> (name, `String value)) values));
+      } :> Yojson.Safe.t)
   in
   let table arguments =
     Result.bind (By_fields.given arguments "tableId") (fun id ->
@@ -615,21 +827,18 @@ let airtable { World.Airtable.base; tables; records } =
       run =
         (fun _ ->
           Ok
-            (`Assoc
-               [
-                 ( "tables",
-                   `List
+            (Wire.airtable_tables_to_json {
+                tables = Derived.Foreign.taken (`List
                      (List.map
                         (fun (id, name, names) ->
-                          `Assoc
-                            [
-                              ("id", `String id);
-                              ("name", `String name);
-                              ("fields", strings names);
-                              ("records", `Int (List.length (List.filter (fun (t, _, _, _) -> t = id) !records)));
-                            ])
-                        tables) );
-               ]));
+                          (Wire.airtable_table_to_json {
+                              id = id;
+                              name = name;
+                              fields = Derived.Foreign.taken (strings names);
+                              records = (List.length (List.filter (fun (t, _, _, _) -> t = id) !records));
+                            } :> Yojson.Safe.t))
+                        tables));
+              } :> Yojson.Safe.t));
     };
     {
       name = "list_records";
@@ -640,15 +849,13 @@ let airtable { World.Airtable.base; tables; records } =
         (fun arguments ->
           Result.map
             (fun (id, _, _) ->
-              `Assoc
-                [
-                  ( "records",
-                    `List
+              (Wire.airtable_records_to_json {
+                  records = Derived.Foreign.taken (`List
                       (List.filter_map
                          (fun ((t, _, _, values) as r) ->
                            if t = id && matches arguments "status" (Option.value ~default:"" (List.assoc_opt "Status" values)) then Some (record r) else None)
-                         !records) );
-                ])
+                         !records));
+                } :> Yojson.Safe.t))
             (table arguments));
     };
     {

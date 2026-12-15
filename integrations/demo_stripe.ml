@@ -1,3 +1,187 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type listing = {
+    object_ : string; [@key "object"]
+    data : Derived.Foreign.t;
+    has_more : bool;
+    url : string;
+  }
+  [@@deriving to_json]
+
+  type recurring = {
+    interval : string;
+    interval_count : int;
+  }
+  [@@deriving to_json]
+
+  type customer = {
+    id : string;
+    object_ : string; [@key "object"]
+    balance : int;
+    created : int;
+    currency : string;
+    delinquent : bool;
+    description : string;
+    email : string;
+    livemode : bool;
+    metadata : Derived.Foreign.t;
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type subscription = {
+    id : string;
+    object_ : string; [@key "object"]
+    cancel_at_period_end : bool;
+    cancel_at : Derived.Foreign.t;
+    canceled_at : Derived.Foreign.t;
+    created : int;
+    currency : string;
+    customer : string;
+    items : Derived.Foreign.t;
+    livemode : bool;
+    metadata : Derived.Foreign.t;
+    start_date : int;
+    status : string;
+  }
+  [@@deriving to_json]
+
+  type subscription_item = {
+    id : string;
+    object_ : string; [@key "object"]
+    current_period_end : int;
+    current_period_start : int;
+    price : Derived.Foreign.t;
+    quantity : int;
+  }
+  [@@deriving to_json]
+
+  type payment = {
+    id : string;
+    object_ : string; [@key "object"]
+    amount : int;
+    amount_received : int;
+    canceled_at : Derived.Foreign.t;
+    created : int;
+    currency : string;
+    customer : string;
+    description : string;
+    last_payment_error : Derived.Foreign.t;
+    latest_charge : Derived.Foreign.t;
+    livemode : bool;
+    metadata : Derived.Foreign.t;
+    payment_method_types : Derived.Foreign.t;
+    status : string;
+  }
+  [@@deriving to_json]
+
+  type refund = {
+    id : string;
+    object_ : string; [@key "object"]
+    amount : int;
+    charge : string;
+    created : int;
+    currency : string;
+    payment_intent : string;
+    reason : Derived.Foreign.t;
+    status : string;
+  }
+  [@@deriving to_json]
+
+  type balance_sources = {
+    card : int;
+  }
+  [@@deriving to_json]
+
+  type balance = {
+    object_ : string; [@key "object"]
+    available : Derived.Foreign.t;
+    livemode : bool;
+    pending : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type accounts = {
+    accounts : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type account = {
+    stripe_context : string;
+    livemode : bool;
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type api_search = {
+    openapi_spec_version : string;
+    data : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type endpoint = {
+    id : string;
+    method_ : string; [@key "method"]
+    path : string;
+    summary : string;
+  }
+  [@@deriving to_json]
+
+  type api_parameter = {
+    type_ : string; [@key "type"]
+    required : bool;
+  }
+  [@@deriving to_json]
+
+  type parameters = {
+    path : Derived.Foreign.t;
+    query : Derived.Foreign.t;
+    body : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type path_id = {
+    type_ : string; [@key "type"]
+    required : bool;
+  }
+  [@@deriving to_json]
+
+  type price = {
+    id : string;
+    object_ : string; [@key "object"]
+    active : bool;
+    currency : string;
+    nickname : string;
+    product : string;
+    recurring : recurring;
+    type_ : string; [@key "type"]
+    unit_amount : int;
+  }
+  [@@deriving to_json]
+
+  type balance_amount = {
+    amount : int;
+    currency : string;
+    source_types : balance_sources;
+  }
+  [@@deriving to_json]
+
+  type endpoint_details = {
+    id : string;
+    method_ : string; [@key "method"]
+    path : string;
+    summary : string;
+    parameters : parameters;
+  }
+  [@@deriving to_json]
+
+  type path_parameters = {
+    id : path_id;
+  }
+  [@@deriving to_json]
+end
+
 (** A refund made in this session. *)
 type refund = { id : string; intent : string; amount : int; reason : string; created : int }
 
@@ -14,37 +198,43 @@ let tools (world : World.Stripe.t) =
     at 0
   in
   let failure code id text = { Tool.code; id = `String id; text } in
-  let list url data = `Assoc [ ("object", `String "list"); ("data", `List data); ("has_more", `Bool false); ("url", `String url) ] in
+  let list url data = (Wire.listing_to_json {
+      object_ = "list";
+      data = Derived.Foreign.taken (`List data);
+      has_more = false;
+      url = url;
+    } :> Yojson.Safe.t) in
   let price_of id = List.find_opt (fun (price : World.Stripe.price) -> price.id = id) world.prices in
   let price_json (price : World.Stripe.price) =
-    `Assoc
-      [
-        ("id", `String price.id);
-        ("object", `String "price");
-        ("active", `Bool true);
-        ("currency", `String world.currency);
-        ("nickname", `String price.nickname);
-        ("product", `String price.product);
-        ("recurring", `Assoc [ ("interval", `String (match price.interval with `Month -> "month" | `Year -> "year")); ("interval_count", `Int 1) ]);
-        ("type", `String "recurring");
-        ("unit_amount", `Int price.amount);
-      ]
+    (Wire.price_to_json {
+        id = price.id;
+        object_ = "price";
+        active = true;
+        currency = world.currency;
+        nickname = price.nickname;
+        product = price.product;
+        recurring = {
+          interval = (match price.interval with `Month -> "month" | `Year -> "year");
+          interval_count = 1;
+        };
+        type_ = "recurring";
+        unit_amount = price.amount;
+      } :> Yojson.Safe.t)
   in
   let customer_json (customer : World.Stripe.customer) =
-    `Assoc
-      [
-        ("id", `String customer.id);
-        ("object", `String "customer");
-        ("balance", `Int 0);
-        ("created", `Int customer.created);
-        ("currency", `String world.currency);
-        ("delinquent", `Bool (List.exists (fun (s : World.Stripe.subscription) -> s.customer = customer.id && s.standing = World.Stripe.Past_due) !subscriptions));
-        ("description", `String customer.description);
-        ("email", `String customer.email);
-        ("livemode", `Bool false);
-        ("metadata", `Assoc []);
-        ("name", `String customer.name);
-      ]
+    (Wire.customer_to_json {
+        id = customer.id;
+        object_ = "customer";
+        balance = 0;
+        created = customer.created;
+        currency = world.currency;
+        delinquent = (List.exists (fun (s : World.Stripe.subscription) -> s.customer = customer.id && s.standing = World.Stripe.Past_due) !subscriptions);
+        description = customer.description;
+        email = customer.email;
+        livemode = false;
+        metadata = Derived.Foreign.taken (`Assoc []);
+        name = customer.name;
+      } :> Yojson.Safe.t)
   in
   let subscription_json (subscription : World.Stripe.subscription) =
     let status, ending, canceled =
@@ -54,36 +244,32 @@ let tools (world : World.Stripe.t) =
       | Past_due -> ("past_due", false, `Null)
       | Canceled at -> ("canceled", false, `Int at)
     in
-    `Assoc
-      [
-        ("id", `String subscription.id);
-        ("object", `String "subscription");
-        ("cancel_at_period_end", `Bool ending);
-        ("cancel_at", if ending then `Int subscription.period_end else `Null);
-        ("canceled_at", canceled);
-        ("created", `Int subscription.created);
-        ("currency", `String world.currency);
-        ("customer", `String subscription.customer);
-        ( "items",
-          list
+    (Wire.subscription_to_json {
+        id = subscription.id;
+        object_ = "subscription";
+        cancel_at_period_end = ending;
+        cancel_at = Derived.Foreign.taken (if ending then `Int subscription.period_end else `Null);
+        canceled_at = Derived.Foreign.taken (canceled);
+        created = subscription.created;
+        currency = world.currency;
+        customer = subscription.customer;
+        items = Derived.Foreign.taken (list
             ("/v1/subscription_items?subscription=" ^ subscription.id)
             [
-              `Assoc
-                [
-                  ("id", `String subscription.item);
-                  ("object", `String "subscription_item");
-                  ("current_period_end", `Int subscription.period_end);
-                  ( "current_period_start",
-                    `Int (subscription.period_end - match Option.map (fun (p : World.Stripe.price) -> p.interval) (price_of subscription.price) with Some `Year -> 31_536_000 | Some `Month | None -> 2_592_000) );
-                  ("price", Option.fold ~none:(`String subscription.price) ~some:price_json (price_of subscription.price));
-                  ("quantity", `Int 1);
-                ];
-            ] );
-        ("livemode", `Bool false);
-        ("metadata", `Assoc []);
-        ("start_date", `Int subscription.created);
-        ("status", `String status);
-      ]
+              (Wire.subscription_item_to_json {
+                  id = subscription.item;
+                  object_ = "subscription_item";
+                  current_period_end = subscription.period_end;
+                  current_period_start = (subscription.period_end - match Option.map (fun (p : World.Stripe.price) -> p.interval) (price_of subscription.price) with Some `Year -> 31_536_000 | Some `Month | None -> 2_592_000);
+                  price = Derived.Foreign.taken (Option.fold ~none:(`String subscription.price) ~some:price_json (price_of subscription.price));
+                  quantity = 1;
+                } :> Yojson.Safe.t);
+            ]);
+        livemode = false;
+        metadata = Derived.Foreign.taken (`Assoc []);
+        start_date = subscription.created;
+        status = status;
+      } :> Yojson.Safe.t)
   in
   let refunded id = List.fold_left (fun sum (refund : refund) -> if refund.intent = id then sum + refund.amount else sum) 0 !refunds in
   let intent_json (intent : World.Stripe.intent) =
@@ -98,38 +284,36 @@ let tools (world : World.Stripe.t) =
               ([ ("code", `String code); ("message", `String message); ("type", `String (if decline_code = "" then "invalid_request_error" else "card_error")) ]
               @ if decline_code = "" then [] else [ ("decline_code", `String decline_code) ]) )
     in
-    `Assoc
-      [
-        ("id", `String intent.id);
-        ("object", `String "payment_intent");
-        ("amount", `Int intent.amount);
-        ("amount_received", `Int (if intent.outcome = World.Stripe.Succeeded then intent.amount else 0));
-        ("canceled_at", if intent.outcome = World.Stripe.Canceled then `Int (intent.created + 3_600) else `Null);
-        ("created", `Int intent.created);
-        ("currency", `String world.currency);
-        ("customer", `String intent.customer);
-        ("description", `String intent.description);
-        ("last_payment_error", error);
-        ("latest_charge", if intent.outcome = World.Stripe.Succeeded then `String ("ch_" ^ String.sub intent.id 3 (String.length intent.id - 3)) else `Null);
-        ("livemode", `Bool false);
-        ("metadata", `Assoc (if intent.subscription = "" then [] else [ ("subscription", `String intent.subscription) ]));
-        ("payment_method_types", `List [ `String "card" ]);
-        ("status", `String status);
-      ]
+    (Wire.payment_to_json {
+        id = intent.id;
+        object_ = "payment_intent";
+        amount = intent.amount;
+        amount_received = (if intent.outcome = World.Stripe.Succeeded then intent.amount else 0);
+        canceled_at = Derived.Foreign.taken (if intent.outcome = World.Stripe.Canceled then `Int (intent.created + 3_600) else `Null);
+        created = intent.created;
+        currency = world.currency;
+        customer = intent.customer;
+        description = intent.description;
+        last_payment_error = Derived.Foreign.taken (error);
+        latest_charge = Derived.Foreign.taken (if intent.outcome = World.Stripe.Succeeded then `String ("ch_" ^ String.sub intent.id 3 (String.length intent.id - 3)) else `Null);
+        livemode = false;
+        metadata = Derived.Foreign.taken (`Assoc (if intent.subscription = "" then [] else [ ("subscription", `String intent.subscription) ]));
+        payment_method_types = Derived.Foreign.taken (`List [ `String "card" ]);
+        status = status;
+      } :> Yojson.Safe.t)
   in
   let refund_json (refund : refund) =
-    `Assoc
-      [
-        ("id", `String refund.id);
-        ("object", `String "refund");
-        ("amount", `Int refund.amount);
-        ("charge", `String ("ch_" ^ String.sub refund.intent 3 (String.length refund.intent - 3)));
-        ("created", `Int refund.created);
-        ("currency", `String world.currency);
-        ("payment_intent", `String refund.intent);
-        ("reason", if refund.reason = "" then `Null else `String refund.reason);
-        ("status", `String "succeeded");
-      ]
+    (Wire.refund_to_json {
+        id = refund.id;
+        object_ = "refund";
+        amount = refund.amount;
+        charge = ("ch_" ^ String.sub refund.intent 3 (String.length refund.intent - 3));
+        created = refund.created;
+        currency = world.currency;
+        payment_intent = refund.intent;
+        reason = Derived.Foreign.taken (if refund.reason = "" then `Null else `String refund.reason);
+        status = "succeeded";
+      } :> Yojson.Safe.t)
   in
   let operations =
     [
@@ -168,8 +352,19 @@ let tools (world : World.Stripe.t) =
     match operation with
     | "GetBalance" ->
         let back = List.fold_left (fun sum (refund : refund) -> sum + refund.amount) 0 !refunds in
-        let money amount = `List [ `Assoc [ ("amount", `Int amount); ("currency", `String world.currency); ("source_types", `Assoc [ ("card", `Int amount) ]) ] ] in
-        Ok (`Assoc [ ("object", `String "balance"); ("available", money (world.available - back)); ("livemode", `Bool false); ("pending", money world.pending) ])
+        let money amount = `List [ (Wire.balance_amount_to_json {
+            amount = amount;
+            currency = world.currency;
+            source_types = {
+              card = amount;
+            };
+          } :> Yojson.Safe.t) ] in
+        Ok (Wire.balance_to_json {
+            object_ = "balance";
+            available = Derived.Foreign.taken (money (world.available - back));
+            livemode = false;
+            pending = Derived.Foreign.taken (money world.pending);
+          } :> Yojson.Safe.t)
     | "GetCustomers" ->
         let email = parameter parameters [ "email" ] in
         Ok
@@ -292,7 +487,13 @@ let tools (world : World.Stripe.t) =
       about = "Lists all Stripe accounts in this session with their stripe_context and livemode values. Call this first.";
       access = Tool.Reads;
       fields = [];
-      run = (fun _ -> Ok (`Assoc [ ("accounts", `List [ `Assoc [ ("stripe_context", `String world.account); ("livemode", `Bool false); ("name", `String world.name) ] ]) ]));
+      run = (fun _ -> Ok (Wire.accounts_to_json {
+          accounts = Derived.Foreign.taken (`List [ (Wire.account_to_json {
+          stripe_context = world.account;
+          livemode = false;
+          name = world.name;
+        } :> Yojson.Safe.t) ]);
+        } :> Yojson.Safe.t));
     };
     {
       name = "stripe_api_search";
@@ -312,15 +513,18 @@ let tools (world : World.Stripe.t) =
               let intended (known : operation) = List.exists (fun word -> contains (about known) word) (words "intent") in
               let hits = List.filter (fun known -> matching known && intended known) operations @ List.filter (fun known -> matching known && not (intended known)) operations in
               Ok
-                (`Assoc
-                   [
-                     ("openapi_spec_version", `String "2026-08-26.preview");
-                     ( "data",
-                       `List
+                (Wire.api_search_to_json {
+                    openapi_spec_version = "2026-08-26.preview";
+                    data = Derived.Foreign.taken (`List
                          (List.filteri
                             (fun i _ -> i < By_fields.number arguments "limit" ~default:5)
-                            (List.map (fun (known : operation) -> `Assoc [ ("id", `String known.id); ("method", `String known.meth); ("path", `String known.path); ("summary", `String known.summary) ]) hits)) );
-                   ])));
+                            (List.map (fun (known : operation) -> (Wire.endpoint_to_json {
+                                id = known.id;
+                                method_ = known.meth;
+                                path = known.path;
+                                summary = known.summary;
+                              } :> Yojson.Safe.t)) hits)));
+                  } :> Yojson.Safe.t)));
     };
     {
       name = "stripe_api_details";
@@ -334,21 +538,26 @@ let tools (world : World.Stripe.t) =
                   Option.to_result ~none:(failure "unknown_operation" wanted ("Operation '" ^ wanted ^ "' is not available."))
                     (Option.map
                        (fun { id; meth; path; summary; query; body } ->
-                         let described params = `Assoc (List.map (fun (name, kind) -> (name, `Assoc [ ("type", `String kind); ("required", `Bool false) ])) params) in
-                         `Assoc
-                           [
-                             ("id", `String id);
-                             ("method", `String meth);
-                             ("path", `String path);
-                             ("summary", `String summary);
-                             ( "parameters",
-                               `Assoc
-                                 [
-                                   ("path", if String.ends_with ~suffix:"{id}" path then `Assoc [ ("id", `Assoc [ ("type", `String "string"); ("required", `Bool true) ]) ] else `Assoc []);
-                                   ("query", described query);
-                                   ("body", described body);
-                                 ] );
-                           ])
+                         let described params = `Assoc (List.map (fun (name, kind) -> (name, (Wire.api_parameter_to_json {
+                             type_ = kind;
+                             required = false;
+                           } :> Yojson.Safe.t))) params) in
+                         (Wire.endpoint_details_to_json {
+                             id = id;
+                             method_ = meth;
+                             path = path;
+                             summary = summary;
+                             parameters = {
+                               path = Derived.Foreign.taken (if String.ends_with ~suffix:"{id}" path then (Wire.path_parameters_to_json {
+                                       id = {
+                                         type_ = "string";
+                                         required = true;
+                                       };
+                                     } :> Yojson.Safe.t) else `Assoc []);
+                               query = Derived.Foreign.taken (described query);
+                               body = Derived.Foreign.taken (described body);
+                             };
+                           } :> Yojson.Safe.t))
                        (List.find_opt (fun (known : operation) -> known.id = wanted) operations)))));
     };
     {

@@ -21,14 +21,46 @@ type refreshed = { repository : string; landed : Protocol.pull_id list; ended : 
 
 let create log ~session hub = { log; session; hub; lock = Lwt_mutex.create (); repository = None; me = None; passed = [] }
 
+module Wire = struct
+  type pull_list = { owner : string; repo : string; state : string; per_page : int [@key "perPage"] } [@@deriving to_json]
+  type inquire = { owner : string; repo : string; method_ : string [@key "method"]; pull_number : int [@key "pullNumber"] } [@@deriving to_json]
+  type issue = { owner : string; repo : string; method_ : string [@key "method"]; issue_number : int } [@@deriving to_json]
+
+  module Read = struct
+    open Derived.Lenient
+
+    type remote = { url : string option [@option] } [@@deriving of_json]
+    type remotes = { remotes : remote list option [@option] } [@@deriving of_json]
+    type person = { login : string option [@option] } [@@deriving of_json]
+    type branch = { sha : string option [@option] } [@@deriving of_json]
+    type pull = {
+      number : int option; [@option]
+      draft : bool option; [@option]
+      updated_at : string option; [@option]
+      head : branch option; [@option]
+      body : string option; [@option]
+      requested_reviewers : Derived.Foreign.t list option; [@option]
+      merged : bool option; [@option]
+      state : string option; [@option]
+    }
+    [@@deriving of_json]
+    type issue = { title : string option [@option] } [@@deriving of_json]
+    type review = { id : Derived.Foreign.t option; [@option] state : string option; [@option] user : person option [@option] } [@@deriving of_json]
+  end
+end
+
 let read (t : t) ~tool arguments =
   Lwt.map
     (Result.map_error (fun error -> `Pulls (Unreachable { tool = "github." ^ tool; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })))
-    (Integration.Hub.call t.hub ~integration:"github" ~tool (`Assoc arguments))
+    (Integration.Hub.call t.hub ~integration:"github" ~tool arguments)
 
 let ( let** ) = Lwt_result.bind
-let member key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null
-let to_string_option = function `String value -> Some value | _ -> None
+let empty_arguments = (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)
+
+let pull_fields json =
+  Option.value
+    ~default:{ Wire.Read.number = None; draft = None; updated_at = None; head = None; body = None; requested_reviewers = None; merged = None; state = None }
+    (Result.to_option (Derived.read Wire.Read.pull_of_json json))
 
 let refresh (t : t) =
   let remembered fetch keep known =
@@ -65,56 +97,67 @@ let refresh (t : t) =
                     remotes)
                  (fun answer ->
                    Option.to_result ~none:(`Pulls No_repository)
-                     (match member "remotes" answer with
-                     | `List remotes -> List.find_map (fun remote -> Option.bind (to_string_option (member "url" remote)) from_remote) remotes
-                     | _ -> None)))
-             (Integration.Hub.call t.hub ~integration:"git" ~tool:"git_remotes" (`Assoc [])))
+                     (match Derived.read Wire.Read.remotes_of_json answer with
+                     | Ok { remotes = Some remotes } -> List.find_map (fun (remote : Wire.Read.remote) -> Option.bind remote.url from_remote) remotes
+                     | Ok _ | Error _ -> None)))
+             (Integration.Hub.call t.hub ~integration:"git" ~tool:"git_remotes" empty_arguments))
           (fun found -> t.repository <- Some found)
           t.repository
       in
       let** me =
         remembered
-          (fun () -> Lwt_result.map (fun answer -> Option.value ~default:"" (to_string_option (member "login" answer))) (read t ~tool:"get_me" []))
+          (fun () -> Lwt_result.map (fun answer -> (match Derived.read Wire.Read.person_of_json answer with Ok { login } -> Option.value ~default:"" login | Error _ -> "")) (read t ~tool:"get_me" empty_arguments))
           (fun found -> t.me <- Some found)
           t.me
       in
       let owner, repo = match String.index_opt repository '/' with Some slash -> (String.sub repository 0 slash, String.sub repository (slash + 1) (String.length repository - slash - 1)) | None -> (repository, repository) in
-      let place = [ ("owner", `String owner); ("repo", `String repo) ] in
-      let** listed = read t ~tool:"list_pull_requests" (place @ [ ("state", `String "open"); ("perPage", `Int 100) ]) in
-      let opened = match listed with `List pulls -> List.filter (fun pull -> member "draft" pull <> `Bool true) pulls | _ -> [] in
+      let inquire number method_ = read t ~tool:"pull_request_read" (Wire.inquire_to_json { owner; repo; method_; pull_number = number } :> Yojson.Safe.t) in
+      let** listed = read t ~tool:"list_pull_requests" (Wire.pull_list_to_json { owner; repo; state = "open"; per_page = 100 } :> Yojson.Safe.t) in
+      let opened =
+        match listed with
+        | `List pulls -> List.filter (fun (pull : Wire.Read.pull) -> pull.draft <> Some true) (List.map pull_fields pulls)
+        | _ -> []
+      in
       let queue = Queue.of_events (Log.since t.log 0) in
-      let number pull = match member "number" pull with `Int number -> number | _ -> 0 in
-      let updated pull = Option.value ~default:"" (to_string_option (member "updated_at" pull)) in
-      let pulled pull =
+      let number (pull : Wire.Read.pull) = Option.value ~default:0 pull.number in
+      let updated (pull : Wire.Read.pull) = Option.value ~default:"" pull.updated_at in
+      let pulled (pull : Wire.Read.pull) =
         let known = Queue.find queue (Snapshot.key ~repository (number pull)) in
         let unchanged =
-          match (known, member "head" pull |> member "sha") with
-          | Some item, `String revision when revision = item.snapshot.revision && updated pull = item.snapshot.updated -> `Unchanged
+          match (known, Option.bind pull.head (fun head -> head.sha)) with
+          | Some item, Some revision when revision = item.snapshot.revision && updated pull = item.snapshot.updated -> `Unchanged
           | None, _ when List.mem (number pull, updated pull) t.passed -> `Unchanged
           | (Some _ | None), _ -> `Changed
         in
         match unchanged with
         | `Unchanged -> Lwt.return_ok None
         | `Changed ->
-            let method_ name = read t ~tool:"pull_request_read" (place @ [ ("method", `String name); ("pullNumber", `Int (number pull)) ]) in
+            let method_ name = inquire (number pull) name in
             let** got = method_ "get" in
             let** files = method_ "get_files" in
             let** commits = method_ "get_commits" in
             let** checks = method_ "get_check_runs" in
             let** statuses = method_ "get_status" in
             let** threads = method_ "get_review_comments" in
+            let details = pull_fields got in
             let* issues =
               Lwt_list.filter_map_s
                 (fun issue ->
                   Lwt.map
-                    (Result.fold ~error:(fun _ -> None) ~ok:(fun answer -> Option.map (fun title : Protocol.linked_issue -> { number = issue; title }) (to_string_option (member "title" answer))))
-                    (read t ~tool:"issue_read" (place @ [ ("method", `String "get"); ("issue_number", `Int issue) ])))
-                (Snapshot.linked (Option.value ~default:"" (to_string_option (member "body" got))))
+                    (Result.fold ~error:(fun _ -> None) ~ok:(fun answer ->
+                         match Derived.read Wire.Read.issue_of_json answer with
+                         | Ok { title = Some title } -> Some ({ number = issue; title } : Protocol.linked_issue)
+                         | Ok _ | Error _ -> None))
+                    (read t ~tool:"issue_read" (Wire.issue_to_json { owner; repo; method_ = "get"; issue_number = issue } :> Yojson.Safe.t)))
+                (Snapshot.linked (Option.value ~default:"" details.body))
             in
             let asked =
-              match member "requested_reviewers" got with
-              | `List reviewers when List.exists (fun reviewer -> reviewer = `String me || member "login" reviewer = `String me) reviewers -> `Asks_me
-              | _ -> `Asks_others
+              let own reviewer =
+                match Derived.Foreign.given reviewer with
+                | `String name -> String.equal name me
+                | _ -> (match Derived.Foreign.read Wire.Read.person_of_json reviewer with Ok { login } -> login = Some me | Error _ -> false)
+              in
+              match details.requested_reviewers with Some reviewers when List.exists own reviewers -> `Asks_me | _ -> `Asks_others
             in
             Lwt.return
               (Result.fold
@@ -157,11 +200,11 @@ let refresh (t : t) =
                      (fun ending ->
                        ignore (Log.append t.log ~session:t.session (Pull_ended { pull = item.snapshot.pull; ending }));
                        item.snapshot.pull)
-                     (match (member "merged" answer, member "state" answer) with
-                     | `Bool true, _ -> Some Protocol.Ended_merged
-                     | _, `String "closed" -> Some Protocol.Ended_closed
+                     (match pull_fields answer with
+                     | { merged = Some true; _ } -> Some Protocol.Ended_merged
+                     | { state = Some "closed"; _ } -> Some Protocol.Ended_closed
                      | _ -> None)))
-              (read t ~tool:"pull_request_read" (place @ [ ("method", `String "get"); ("pullNumber", `Int item.snapshot.number) ])))
+              (inquire item.snapshot.number "get"))
           gone
       in
       Lwt.return_ok { repository; landed; ended })
@@ -202,8 +245,16 @@ let rule (t : t) ~by ~name ~identity pull ruling =
               | Error error -> Lwt.return_error (Protocol.Pull_unwritten { pull; report = Yojson.Basic.to_string (Integration.Hub.error_to_json error) })
               | Ok answer ->
                   let review =
-                    (match member "id" answer with `Int id -> string_of_int id | `String id -> id | _ -> Option.value ~default:"" (to_string_option (member "state" answer)))
-                    ^ Option.fold ~none:"" ~some:(fun login -> " by " ^ login) (to_string_option (member "login" (member "user" answer)))
+                    match Derived.read Wire.Read.review_of_json answer with
+                    | Error _ -> ""
+                    | Ok { id; state; user } ->
+                        let label =
+                          match id with
+                          | Some (Derived.Foreign.Foreign (`Int id)) -> string_of_int id
+                          | Some (Derived.Foreign.Foreign (`String id)) -> id
+                          | _ -> Option.value ~default:"" state
+                        in
+                        label ^ Option.fold ~none:"" ~some:(fun login -> " by " ^ login) (Option.bind user (fun user -> user.login))
                   in
                   ignore (Log.append t.log ~session:t.session (Pull_ruled { pull; revision = item.snapshot.revision; ruling = Write.ruling write; by; name; review }));
                   Lwt.return_ok ())))

@@ -1,3 +1,141 @@
+open Jsonkit.Primitives
+
+module Wire = struct
+  type option = {
+    name : string;
+    color : string;
+  }
+  [@@deriving to_json]
+
+  type status_groups = {
+    to_do : Derived.Foreign.t;
+    in_progress : Derived.Foreign.t;
+    complete : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type data_source_link = {
+    data_source_url : string; [@key "dataSourceUrl"]
+    display_properties : Derived.Foreign.t; [@key "displayProperties"]
+    name : string;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type data_source = {
+    name : string;
+    schema : Derived.Foreign.t;
+    url : string;
+  }
+  [@@deriving to_json]
+
+  type source_meta = {
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type page_title = {
+    title : string;
+  }
+  [@@deriving to_json]
+
+  type page_meta = {
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type page = {
+    id : string;
+    url : string;
+    properties : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type page_hit = {
+    id : string;
+    title : string;
+    url : string;
+    type_ : string; [@key "type"]
+    highlight : string;
+    timestamp : string;
+  }
+  [@@deriving to_json]
+
+  type source_hit = {
+    id : string;
+    title : string;
+    url : string;
+    type_ : string; [@key "type"]
+    highlight : string;
+    timestamp : string;
+  }
+  [@@deriving to_json]
+
+  type search_reply = {
+    results : Derived.Foreign.t;
+    type_ : string; [@key "type"]
+  }
+  [@@deriving to_json]
+
+  type link_preview = {
+    type_ : string; [@key "type"]
+    url : string;
+    title : string;
+    icon : string;
+  }
+  [@@deriving to_json]
+
+  type previews = {
+    results : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type query_response = {
+    results : Derived.Foreign.t;
+    has_more : bool;
+  }
+  [@@deriving to_json]
+
+  type created_pages = {
+    pages : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type discussions = {
+    discussions : string;
+  }
+  [@@deriving to_json]
+
+  type comment_ref = {
+    id : string;
+    discussion_id : string;
+  }
+  [@@deriving to_json]
+
+  type discussion_state = {
+    discussion_id : string;
+    resolved : bool;
+  }
+  [@@deriving to_json]
+
+  type fetched_source = {
+    metadata : source_meta;
+    title : string;
+    url : string;
+    text : string;
+  }
+  [@@deriving to_json]
+
+  type fetched_page = {
+    metadata : page_meta;
+    title : string;
+    url : string;
+    text : string;
+    page_last_edited_at : string;
+  }
+  [@@deriving to_json]
+end
+
 let tools { World.Notion.pages; databases; discussions } =
   let url id = "https://app.notion.com/p/" ^ id in
   let now () =
@@ -70,7 +208,10 @@ let tools { World.Notion.pages; databases; discussions } =
     pages := List.map (fun (((other : World.Notion.page), _) as kept) -> if other.id = page.id then (page, body) else kept) !pages
   in
   let schema (database : World.Notion.database) =
-    let option color name = `Assoc [ ("name", `String name); ("color", `String color) ] in
+    let option color name = (Wire.option_to_json {
+        name = name;
+        color = color;
+      } :> Yojson.Safe.t) in
     `Assoc
       (List.map
          (fun (name, kind) ->
@@ -84,12 +225,11 @@ let tools { World.Notion.pages; databases; discussions } =
                    [
                      ("type", `String "status");
                      ( "groups",
-                       `Assoc
-                         [
-                           ("to_do", `List (List.map (option "default") to_do));
-                           ("in_progress", `List (List.map (option "blue") in_progress));
-                           ("complete", `List (List.map (option "green") complete));
-                         ] );
+                       (Wire.status_groups_to_json {
+                           to_do = Derived.Foreign.taken (`List (List.map (option "default") to_do));
+                           in_progress = Derived.Foreign.taken (`List (List.map (option "blue") in_progress));
+                           complete = Derived.Foreign.taken (`List (List.map (option "green") complete));
+                         } :> Yojson.Safe.t) );
                    ]
                | Select names -> [ ("type", `String "select"); ("options", `List (List.map (option "gray") names)) ]
                | Date -> [ ("type", `String "date") ]
@@ -135,13 +275,12 @@ let tools { World.Notion.pages; databases; discussions } =
     let names = List.map fst database.columns in
     let view kind name =
       Yojson.Safe.to_string
-        (`Assoc
-           [
-             ("dataSourceUrl", `String ("{{collection://" ^ database.source ^ "}}"));
-             ("displayProperties", `List (List.map (fun name -> `String name) names));
-             ("name", `String name);
-             ("type", `String kind);
-           ])
+        (Wire.data_source_link_to_json {
+            data_source_url = ("{{collection://" ^ database.source ^ "}}");
+            display_properties = Derived.Foreign.taken (`List (List.map (fun name -> `String name) names));
+            name = name;
+            type_ = kind;
+          } :> Yojson.Safe.t)
     in
     String.concat "\n"
       [
@@ -151,7 +290,11 @@ let tools { World.Notion.pages; databases; discussions } =
         "Here is the database's configurable state:";
         "<data-source-state>";
         Yojson.Safe.to_string
-          (`Assoc [ ("name", `String database.title); ("schema", schema database); ("url", `String ("collection://" ^ database.source)) ]);
+          (Wire.data_source_to_json {
+              name = database.title;
+              schema = Derived.Foreign.taken (schema database);
+              url = ("collection://" ^ database.source);
+            } :> Yojson.Safe.t);
         "</data-source-state>";
         "</data-source>";
         "</data-sources>";
@@ -167,14 +310,13 @@ let tools { World.Notion.pages; databases; discussions } =
       ]
   in
   let fetched_database (database : World.Notion.database) =
-    `Assoc
-      [
-        ("metadata", `Assoc [ ("type", `String "database") ]);
-        ("title", `String database.title);
-        ("url", `String (url database.id));
-        ( "text",
-          `String
-            (String.concat "\n"
+    (Wire.fetched_source_to_json {
+        metadata = {
+          type_ = "database";
+        };
+        title = database.title;
+        url = (url database.id);
+        text = (String.concat "\n"
                [
                  Printf.sprintf "<database url=\"{{%s}}\" inline=\"true\">" (url database.id);
                  "The title of this Database is: " ^ database.title;
@@ -183,26 +325,29 @@ let tools { World.Notion.pages; databases; discussions } =
                  "<data-sources>";
                  data_source database;
                  "</database>";
-               ]) );
-      ]
+               ]);
+      } :> Yojson.Safe.t)
   in
   let fetched_page ((page : World.Notion.page), body) =
     let properties =
       match page.parent with
       | World.Notion.Row id ->
-          Option.fold ~none:(`Assoc [ ("title", `String page.title) ])
+          Option.fold ~none:(Wire.page_title_to_json {
+              title = page.title;
+            } :> Yojson.Safe.t)
             ~some:(fun database -> match row (page, body) database with `Assoc fields -> `Assoc (List.remove_assoc "url" (List.remove_assoc "createdTime" fields)) | other -> other)
             (database_by id)
-      | Workspace | Under _ -> `Assoc [ ("title", `String page.title) ]
+      | Workspace | Under _ -> (Wire.page_title_to_json {
+          title = page.title;
+        } :> Yojson.Safe.t)
     in
-    `Assoc
-      [
-        ("metadata", `Assoc [ ("type", `String "page") ]);
-        ("title", `String page.title);
-        ("url", `String (url page.id));
-        ( "text",
-          `String
-            (String.concat "\n"
+    (Wire.fetched_page_to_json {
+        metadata = {
+          type_ = "page";
+        };
+        title = page.title;
+        url = (url page.id);
+        text = (String.concat "\n"
                [
                  Printf.sprintf "Here is the result of \"fetch\" for the Page with URL %s as of %s:" (url page.id) page.edited;
                  Printf.sprintf "<page url=\"%s\" icon=\"%s\">" (url page.id) page.icon;
@@ -214,9 +359,9 @@ let tools { World.Notion.pages; databases; discussions } =
                  body;
                  "</content>";
                  "</page>";
-               ]) );
-        ("page_last_edited_at", `String page.edited);
-      ]
+               ]);
+        page_last_edited_at = page.edited;
+      } :> Yojson.Safe.t)
   in
   let created ~parent (spec : Yojson.Safe.t) =
     let open Yojson.Safe.Util in
@@ -245,7 +390,11 @@ let tools { World.Notion.pages; databases; discussions } =
           (fun ((holder : World.Notion.page), body) -> changed holder (body ^ Printf.sprintf "\n<page url=\"%s\">%s</page>" (url id) (escaped title)))
           (found above)
     | Workspace | Row _ -> ());
-    `Assoc [ ("id", `String (dashed id)); ("url", `String (url id)); ("properties", `Assoc properties) ]
+    (Wire.page_to_json {
+        id = (dashed id);
+        url = (url id);
+        properties = Derived.Foreign.taken (`Assoc properties);
+      } :> Yojson.Safe.t)
   in
   let discussion_url (discussion : World.Notion.discussion) = Printf.sprintf "discussion://%s/%s/%s" discussion.page discussion.page discussion.id in
   let discussion_by raw =
@@ -294,15 +443,14 @@ let tools { World.Notion.pages; databases; discussions } =
                 if (contains page.title query || contains body query) && Option.fold ~none:true ~some:(fun inside -> inside page) within then
                   Some
                     ( page.edited,
-                      `Assoc
-                        [
-                          ("id", `String (dashed page.id));
-                          ("title", `String page.title);
-                          ("url", `String (url page.id));
-                          ("type", `String "page");
-                          ("highlight", `String (highlight (snd entry)));
-                          ("timestamp", `String page.edited);
-                        ] )
+                      (Wire.page_hit_to_json {
+                          id = (dashed page.id);
+                          title = page.title;
+                          url = (url page.id);
+                          type_ = "page";
+                          highlight = (highlight (snd entry));
+                          timestamp = page.edited;
+                        } :> Yojson.Safe.t) )
                 else None)
               !pages
             @ List.filter_map
@@ -310,24 +458,22 @@ let tools { World.Notion.pages; databases; discussions } =
                   if contains database.title query && within = None then
                     Some
                       ( "",
-                        `Assoc
-                          [
-                            ("id", `String (dashed database.id));
-                            ("title", `String database.title);
-                            ("url", `String (url database.id));
-                            ("type", `String "database");
-                            ("highlight", `String "");
-                            ("timestamp", `String "");
-                          ] )
+                        (Wire.source_hit_to_json {
+                            id = (dashed database.id);
+                            title = database.title;
+                            url = (url database.id);
+                            type_ = "database";
+                            highlight = "";
+                            timestamp = "";
+                          } :> Yojson.Safe.t) )
                   else None)
                 databases
           in
           Ok
-            (`Assoc
-               [
-                 ("results", `List (List.filteri (fun i _ -> i < size) (List.map snd (List.stable_sort (fun (a, _) (b, _) -> compare b a) hits))));
-                 ("type", `String "workspace_search");
-               ]));
+            (Wire.search_reply_to_json {
+                results = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i < size) (List.map snd (List.stable_sort (fun (a, _) (b, _) -> compare b a) hits))));
+                type_ = "workspace_search";
+              } :> Yojson.Safe.t));
     };
     {
       name = "notion-list-recent-pages";
@@ -336,7 +482,12 @@ let tools { World.Notion.pages; databases; discussions } =
       fields = [ By_fields.optional "limit" `Integer "Maximum results to return (1-200)" ];
       run =
         (fun arguments ->
-          let entry kind id title icon = `Assoc [ ("type", `String kind); ("url", `String (url id ^ "?pvs=204")); ("title", `String title); ("icon", `String icon) ] in
+          let entry kind id title icon = (Wire.link_preview_to_json {
+              type_ = kind;
+              url = (url id ^ "?pvs=204");
+              title = title;
+              icon = icon;
+            } :> Yojson.Safe.t) in
           let recent =
             List.filter_map
               (fun ((page : World.Notion.page), _) ->
@@ -345,7 +496,9 @@ let tools { World.Notion.pages; databases; discussions } =
             @ List.map (fun (database : World.Notion.database) -> ("", entry "database" database.id database.title "")) databases
           in
           let limit = By_fields.number arguments "limit" ~default:50 in
-          Ok (`Assoc [ ("results", `List (List.filteri (fun i _ -> i < limit) (List.map snd (List.stable_sort (fun (a, _) (b, _) -> compare b a) recent)))) ]));
+          Ok (Wire.previews_to_json {
+              results = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i < limit) (List.map snd (List.stable_sort (fun (a, _) (b, _) -> compare b a) recent))));
+            } :> Yojson.Safe.t));
     };
     {
       name = "notion-fetch";
@@ -397,7 +550,10 @@ let tools { World.Notion.pages; databases; discussions } =
                   in
                   let limit = Option.value ~default:100 (to_int_option (member "limit" data)) in
                   Result.map
-                    (fun kept -> `Assoc [ ("results", `List (List.filteri (fun i _ -> i < limit) (List.map (fun entry -> row entry database) kept))); ("has_more", `Bool false) ])
+                    (fun kept -> (Wire.query_response_to_json {
+                        results = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i < limit) (List.map (fun entry -> row entry database) kept)));
+                        has_more = false;
+                      } :> Yojson.Safe.t))
                     kept)));
     };
     {
@@ -424,7 +580,9 @@ let tools { World.Notion.pages; databases; discussions } =
           in
           Result.bind parent (fun parent ->
               match member "pages" arguments with
-              | `List (_ :: _ as specs) -> Ok (`Assoc [ ("pages", `List (List.map (created ~parent) specs)) ])
+              | `List (_ :: _ as specs) -> Ok (Wire.created_pages_to_json {
+                  pages = Derived.Foreign.taken (`List (List.map (created ~parent) specs));
+                } :> Yojson.Safe.t)
               | _ -> Error { Tool.code = "missing_argument"; id = `String "pages"; text = "Missing argument pages" }));
     };
     {
@@ -538,7 +696,9 @@ let tools { World.Notion.pages; databases; discussions } =
                             shown)
                       @ [ "</discussions>" ])
                   in
-                  `Assoc [ ("discussions", `String xml) ])
+                  (Wire.discussions_to_json {
+                      discussions = xml;
+                    } :> Yojson.Safe.t))
                 (found raw)));
     };
     {
@@ -564,7 +724,10 @@ let tools { World.Notion.pages; databases; discussions } =
                             (fun (discussion : World.Notion.discussion) ->
                               let grown = { discussion with comments = discussion.comments @ [ comment ] } in
                               discussions := List.map (fun (other : World.Notion.discussion) -> if other.id = discussion.id then grown else other) !discussions;
-                              `Assoc [ ("id", `String (Printf.sprintf "%s-%d" grown.id (List.length grown.comments))); ("discussion_id", `String (discussion_url grown)) ])
+                              (Wire.comment_ref_to_json {
+                                  id = (Printf.sprintf "%s-%d" grown.id (List.length grown.comments));
+                                  discussion_id = (discussion_url grown);
+                                } :> Yojson.Safe.t))
                             (discussion_by wanted)
                       | None ->
                           let anchor =
@@ -581,7 +744,10 @@ let tools { World.Notion.pages; databases; discussions } =
                             (fun anchor ->
                               let started = { World.Notion.id = Printf.sprintf "d%d" (List.length !discussions + 1); page = page.id; anchor; state = `Open; comments = [ comment ] } in
                               discussions := !discussions @ [ started ];
-                              `Assoc [ ("id", `String (started.id ^ "-1")); ("discussion_id", `String (discussion_url started)) ])
+                              (Wire.comment_ref_to_json {
+                                  id = (started.id ^ "-1");
+                                  discussion_id = (discussion_url started);
+                                } :> Yojson.Safe.t))
                             anchor))));
     };
     {
@@ -596,7 +762,10 @@ let tools { World.Notion.pages; databases; discussions } =
                 (fun (discussion : World.Notion.discussion) ->
                   let state = By_fields.flag arguments "resolved" ~set:`Resolved ~unset:`Open in
                   discussions := List.map (fun (other : World.Notion.discussion) -> if other.id = discussion.id then { other with state } else other) !discussions;
-                  `Assoc [ ("discussion_id", `String (discussion_url discussion)); ("resolved", `Bool (state = `Resolved)) ])
+                  (Wire.discussion_state_to_json {
+                      discussion_id = (discussion_url discussion);
+                      resolved = (state = `Resolved);
+                    } :> Yojson.Safe.t))
                 (discussion_by raw)));
     };
   ]
