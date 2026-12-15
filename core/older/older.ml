@@ -159,6 +159,7 @@ let rec earlier cases (json : Yojson.Safe.t) : Yojson.Safe.t =
   | _ -> json
 
 let value format json = walked today format json
+let each format = function `Assoc members -> `Assoc (List.map (fun (key, member) -> (key, value format member)) members) | json -> json
 let before format json = walked earlier format json
 
 let told variant (json : Yojson.Safe.t) : Yojson.Safe.t =

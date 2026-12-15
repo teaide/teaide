@@ -4,7 +4,7 @@
 type t
 
 (** A line of a tape: one TeaIDE sends (the fields it must carry), or one the runtime sends. *)
-type line = To of Yojson.Safe.t | From of Yojson.Safe.t
+type line = To of Derived.Foreign.t | From of Derived.Foreign.t
 
 (** A runtime started as [program] with [args], in [cwd], with [environment] when given (else the core's). *)
 val spawned : ?cwd:string -> ?environment:string array -> name:string -> string -> string list -> t
@@ -16,13 +16,13 @@ val taped : line list -> t
 (** A tape as a file writes it: one JSON object per line, [{"to": …}] or [{"from": …}]; other lines are notes. *)
 val tape_of_file : string -> line list
 
-val send : t -> Yojson.Safe.t -> unit Lwt.t
+val send : t -> Yojson.Basic.t -> unit Lwt.t
 
 (** The runtime's next line; [None] once it closed. *)
-val receive : t -> Yojson.Safe.t option Lwt.t
+val receive : t -> Derived.Foreign.t option Lwt.t
 
 (** Closes stdin, ends the process and waits for it. *)
 val close : t -> unit Lwt.t
 
 (** Every line sent so far, oldest first. *)
-val sent : t -> Yojson.Safe.t list
+val sent : t -> Yojson.Basic.t list

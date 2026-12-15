@@ -1,3 +1,16 @@
+open Jsonkit.Primitives
+open Derived.Lenient
+
+(** A finished item of a Codex turn that ran a command. *)
+type item = {
+  type_ : string option; [@key "type"] [@option]
+  command : string option; [@option]
+  exit_code : int option; [@key "exitCode"] [@option]
+  duration_ms : int option; [@key "durationMs"] [@option]
+  aggregated_output : string option; [@key "aggregatedOutput"] [@option]
+}
+[@@deriving of_json]
+
 let kept = 8_000
 
 let ran ~command ~code ~seconds ~output : Protocol.chat_action =
@@ -35,10 +48,10 @@ let of_tool (tool : Value.tool) result ~seconds =
   | (Read _ | Grep _ | Shell _ | Run _ | Write _ | Edit _ | Call _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _), _ -> None
 
 let of_codex item =
-  let field key = match item with `Assoc fields -> List.assoc_opt key fields | _ -> None in
-  match (field "type", field "command", field "exitCode") with
-  | Some (`String "commandExecution"), Some (`String command), Some (`Int code) ->
-      let seconds = match field "durationMs" with Some (`Int ms) -> float_of_int ms /. 1000. | Some _ | None -> 0. in
-      let output = match field "aggregatedOutput" with Some (`String text) -> text | Some _ | None -> "" in
-      Some (ran ~command ~code ~seconds ~output)
-  | _ -> None
+  match Derived.Foreign.read item_of_json item with
+  | Ok { type_ = Some "commandExecution"; command = Some command; exit_code = Some code; duration_ms; aggregated_output } ->
+      Some
+        (ran ~command ~code
+           ~seconds:(Option.fold ~none:0. ~some:(fun ms -> float_of_int ms /. 1000.) duration_ms)
+           ~output:(Option.value ~default:"" aggregated_output))
+  | Ok _ | Error _ -> None

@@ -1,13 +1,57 @@
 type fault = Misshapen | Unknown_case
+
+let taken of_json json =
+  match of_json json with
+  | value -> Ok value
+  | exception Jsonkit.Of_json_error (Json_error _) -> Error (`Derived Misshapen)
+  | exception Jsonkit.Of_json_error (Unexpected_variant _) -> Error (`Derived Unknown_case)
+
+let read of_json json = taken of_json (Yojson.Safe.to_basic json)
+
+let parsed of_json text =
+  match Yojson.Safe.from_string text with
+  | json -> read of_json json
+  | exception Yojson.Json_error _ -> Error (`Derived Misshapen)
+
 module Foreign = struct
   type t = Foreign of Yojson.Basic.t
 
+  let read of_json (Foreign json) = taken of_json json
   let taken (json : Yojson.Safe.t) = Foreign (Yojson.Safe.to_basic json)
   let given (Foreign json) = (json :> Yojson.Safe.t)
   let of_json json = Foreign json
   let to_json (Foreign json) = json
   let t_jsonschema : Yojson.Basic.t = `Assoc []
 end
+
+module Keyed = struct
+  type 'a t = Keyed of (string * 'a) list
+
+  let of_json value_of_json json =
+    match json with `Assoc fields -> Keyed (List.map (fun (key, value) -> (key, value_of_json value)) fields) | _ -> Jsonkit.of_json_error ~json "expected a JSON object"
+
+  let to_json value_to_json (Keyed fields) = `Assoc (List.map (fun (key, value) -> (key, value_to_json value)) fields)
+  let t_jsonschema schema : Yojson.Basic.t = `Assoc [ ("type", `String "object"); ("additionalProperties", schema) ]
+end
+
+module Lenient = struct
+  let option_of_json value_of_json json = match json with `Null -> None | _ -> Result.to_option (taken value_of_json json)
+
+  let list_of_json item_of_json json =
+    match json with `List items -> List.filter_map (fun item -> Result.to_option (taken item_of_json item)) items | _ -> Jsonkit.of_json_error ~json "expected a JSON array"
+end
+
+let merged ~own (ours : Yojson.Basic.t) (theirs : Yojson.Safe.t) =
+  match ((ours :> Yojson.Safe.t), theirs) with
+  | `Assoc ours, `Assoc theirs ->
+      let placed =
+        List.filter_map
+          (fun (key, value) ->
+            match (List.assoc_opt key ours, List.mem key own) with Some fresh, _ -> Some (key, fresh) | None, true -> None | None, false -> Some (key, value))
+          theirs
+      in
+      `Assoc (placed @ List.filter (fun (key, _) -> not (List.mem_assoc key theirs)) ours)
+  | ours, _ -> ours
 
 type 'a arguments = { schema : Yojson.Basic.t; of_json : Yojson.Basic.t -> 'a }
 
@@ -46,17 +90,6 @@ struct
 end
 
 let nothing = { schema = `Assoc [ ("type", `String "object"); ("properties", `Assoc []) ]; of_json = ignore }
-
-let read of_json json =
-  match of_json (Yojson.Safe.to_basic json) with
-  | value -> Ok value
-  | exception Jsonkit.Of_json_error (Json_error _) -> Error (`Derived Misshapen)
-  | exception Jsonkit.Of_json_error (Unexpected_variant _) -> Error (`Derived Unknown_case)
-
-let parsed of_json text =
-  match Yojson.Safe.from_string text with
-  | json -> read of_json json
-  | exception Yojson.Json_error _ -> Error (`Derived Misshapen)
 
 let given arguments json =
   match arguments.of_json (Yojson.Safe.to_basic json) with

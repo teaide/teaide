@@ -1,0 +1,5 @@
+(library
+ (name json_rpc)
+ (public_name teaide.json_rpc)
+ (libraries derived jsonkit yojson)
+ (preprocess (pps jsonkit.ppx)))

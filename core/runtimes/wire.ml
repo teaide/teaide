@@ -1,27 +1,34 @@
 open Lwt.Syntax
+open Jsonkit.Primitives
 
-type line = To of Yojson.Safe.t | From of Yojson.Safe.t
+type line = To of Derived.Foreign.t | From of Derived.Foreign.t
+
+(** The lines of a tape's file, each an object of one field: how the process was started, and what went each way. *)
+
+type started = { argv : string list } [@@deriving to_json]
+type given = { to_ : Derived.Foreign.t [@key "to"] } [@@deriving json] [@@disallow_extra_fields]
+type said = { from : Derived.Foreign.t } [@@deriving json] [@@disallow_extra_fields]
 
 (** A tape being played: what is left of it, each JSON-RPC id the tape used mapped to the one TeaIDE sent, and the
     lines released so far. *)
 type tape = {
   mutable rest : line list;
-  mutable ids : (Yojson.Safe.t * Yojson.Safe.t) list;
-  released : Yojson.Safe.t Lwt_stream.t;
-  push : Yojson.Safe.t option -> unit;
+  mutable ids : (Yojson.Basic.t * Yojson.Basic.t) list;
+  released : Derived.Foreign.t Lwt_stream.t;
+  push : Derived.Foreign.t option -> unit;
 }
 
 type source =
   | Process of { process : Lwt_process.process; recording : Out_channel.t option }
   | Played of tape
 
-type t = { source : source; mutable sent : Yojson.Safe.t list }
+type t = { source : source; mutable sent : Yojson.Basic.t list }
 
-let recorded recording key json =
+let recorded recording line =
   Option.iter
     (fun channel ->
       try
-        Out_channel.output_string channel (Yojson.Safe.to_string (`Assoc [ (key, json) ]) ^ "\n");
+        Out_channel.output_string channel (Yojson.Basic.to_string line ^ "\n");
         Out_channel.flush channel
       with Sys_error _ -> ())
     recording
@@ -38,7 +45,7 @@ let spawned =
             let path = Filename.concat folder (Printf.sprintf "%s-%d-%d.jsonl" name (Unix.getpid ()) !opened) in
             try
               let channel = Out_channel.open_gen [ Open_wronly; Open_creat; Open_trunc; Open_text ] 0o600 path in
-              Out_channel.output_string channel (Yojson.Safe.to_string (`Assoc [ ("argv", `List (List.map (fun arg -> `String arg) (program :: args))) ]) ^ "\n");
+              Out_channel.output_string channel (Yojson.Basic.to_string (started_to_json { argv = program :: args }) ^ "\n");
               Some channel
             with Sys_error _ -> None))
     in
@@ -47,15 +54,17 @@ let spawned =
 let release tape =
   let rec next () =
     match tape.rest with
-    | From json :: rest ->
+    | From said :: rest ->
         tape.rest <- rest;
-        let mapped =
-          match json with
-          | `Assoc fields when List.mem_assoc "id" fields && not (List.mem_assoc "method" fields) ->
-              `Assoc (List.map (fun (key, value) -> (key, if key = "id" then Option.value ~default:value (List.assoc_opt value tape.ids) else value)) fields)
-          | other -> other
-        in
-        tape.push (Some mapped);
+        tape.push
+          (Some
+             (Result.fold ~error:(fun _ -> said)
+                ~ok:(fun (message : Json_rpc.t) ->
+                  match message with
+                  | { id = Some (Foreign id); method_ = None; _ } ->
+                      Derived.Foreign.Foreign (Json_rpc.to_json { message with id = Some (Foreign (Option.value ~default:id (List.assoc_opt id tape.ids))) })
+                  | _ -> said)
+                (Derived.Foreign.read Json_rpc.of_json said)));
         next ()
     | [] -> tape.push None
     | To _ :: _ -> ()
@@ -71,18 +80,17 @@ let taped lines =
 let tape_of_file path =
   List.filter_map
     (fun line ->
-      match Yojson.Safe.from_string line with
-      | `Assoc [ ("to", json) ] -> Some (To json)
-      | `Assoc [ ("from", json) ] -> Some (From json)
-      | _ | (exception Yojson.Json_error _) -> None)
+      Option.bind (Result.to_option (Derived.parsed Derived.Foreign.of_json line)) (fun line ->
+          let read of_json = Result.to_option (Derived.Foreign.read of_json line) in
+          Option.fold ~none:(Option.map (fun { from } -> From from) (read said_of_json)) ~some:(fun { to_ } -> Some (To to_)) (read given_of_json)))
     (List.filter (fun line -> String.trim line <> "") (In_channel.with_open_text path In_channel.input_lines))
 
 let send t json =
   t.sent <- t.sent @ [ json ];
   match t.source with
   | Process { process; recording } ->
-      recorded recording "to" json;
-      Lwt_io.write_line process#stdin (Yojson.Safe.to_string json)
+      recorded recording (given_to_json { to_ = Foreign json });
+      Lwt_io.write_line process#stdin (Yojson.Basic.to_string json)
   | Played tape -> (
       let rec fits expected actual =
         match (expected, actual) with
@@ -91,19 +99,17 @@ let send t json =
         | wanted, given -> wanted = given
       in
       let unnumbered = function `Assoc fields -> `Assoc (List.remove_assoc "id" fields) | other -> other in
+      let message json = Result.to_option (Derived.Foreign.read Json_rpc.of_json (Foreign json)) in
       match tape.rest with
-      | To expected :: rest when fits (unnumbered expected) json ->
+      | To (Foreign expected) :: rest when fits (unnumbered expected) json ->
           tape.rest <- rest;
-          (match (expected, json) with
-          | `Assoc wanted, `Assoc given -> (
-              match (List.assoc_opt "id" wanted, List.assoc_opt "id" given) with
-              | Some taped, Some sent -> tape.ids <- (taped, sent) :: tape.ids
-              | _ -> ())
+          (match (Option.bind (message expected) (fun message -> message.id), Option.bind (message json) (fun message -> message.id)) with
+          | Some (Foreign taped), Some (Foreign sent) -> tape.ids <- (taped, sent) :: tape.ids
           | _ -> ());
           release tape;
           Lwt.return_unit
-      | To expected :: _ -> Lwt.fail_with ("the tape expected " ^ Yojson.Safe.to_string expected ^ " but TeaIDE sent " ^ Yojson.Safe.to_string json)
-      | From _ :: _ | [] -> Lwt.fail_with ("the tape expected nothing more but TeaIDE sent " ^ Yojson.Safe.to_string json))
+      | To (Foreign expected) :: _ -> Lwt.fail_with ("the tape expected " ^ Yojson.Basic.to_string expected ^ " but TeaIDE sent " ^ Yojson.Basic.to_string json)
+      | From _ :: _ | [] -> Lwt.fail_with ("the tape expected nothing more but TeaIDE sent " ^ Yojson.Basic.to_string json))
 
 let receive t =
   match t.source with
@@ -114,11 +120,11 @@ let receive t =
         match line with
         | None -> Lwt.return_none
         | Some line -> (
-            match Yojson.Safe.from_string line with
-            | json ->
-                recorded recording "from" json;
+            match Derived.parsed Derived.Foreign.of_json line with
+            | Ok json ->
+                recorded recording (said_to_json { from = json });
                 Lwt.return_some json
-            | exception Yojson.Json_error _ -> next ())
+            | Error _ -> next ())
       in
       next ()
 

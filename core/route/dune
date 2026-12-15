@@ -1,4 +1,5 @@
 (library
  (name route)
  (public_name teaide.route)
- (libraries protocol yojson))
+ (libraries derived jsonkit protocol yojson)
+ (preprocess (pps jsonkit.ppx)))

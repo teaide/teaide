@@ -159,23 +159,24 @@ let () =
               ([], []) exchanges
             |> snd
           in
-          let messages (conversation : Model.conversation) = match conversation.messages with `List messages -> messages | _ -> [] in
+          let messages (conversation : Model.conversation) = List.map Streaming.Block.message_to_json conversation.messages in
+          let system (conversation : Model.conversation) = `List (List.map Streaming.Block.to_json conversation.system) in
           let rec marks = function
             | `Assoc fields -> List.fold_left (fun sum (key, value) -> sum + (match key with "cache_control" -> 1 | _ -> 0) + marks value) 0 fields
             | `List items -> List.fold_left (fun sum item -> sum + marks item) 0 items
             | _ -> 0
           in
-          let text = Yojson.Safe.to_string in
+          let text = Yojson.Basic.to_string in
           let contains whole part =
             let rec from at = at + String.length part <= String.length whole && (String.sub whole at (String.length part) = part || from (at + 1)) in
             from 0
           in
           List.for_all
             (fun (varying, (history : Llm.message list), (conversation : Model.conversation)) ->
-              (marks conversation.system + marks conversation.messages <= 3 || Test.fail_report "more than three breakpoints beside the automatic one")
+              (marks (system conversation) + marks (`List (messages conversation)) <= 3 || Test.fail_report "more than three breakpoints beside the automatic one")
               && Option.fold ~none:true
                    ~some:(fun stable ->
-                     (stable = "" || conversation.system = `List [ `Assoc [ ("type", `String "text"); ("text", `String stable); ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) ] ]
+                     (stable = "" || system conversation = `List [ `Assoc [ ("type", `String "text"); ("text", `String stable); ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) ] ]
                      || Test.fail_report "the system is not the stable part alone")
                      && (varying = "" || contains (text (List.nth (messages conversation) (List.length history - 1))) (text (`String varying))
                         || Test.fail_report "the varying part does not lead the last message"))

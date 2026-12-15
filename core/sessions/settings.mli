@@ -23,7 +23,15 @@ type t = { model : model; budget : int; autonomy : autonomy; place : Protocol.wo
 type widening = Same_or_narrower | Wider of autonomy
 
 val defaults : project:string -> person:string -> t
-val overlaid : t -> Yojson.Safe.t -> t
+(** [agents.json], a person's or a project's: each setting where the file has one. *)
+module File : sig
+  type t
+
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+end
+
+val overlaid : t -> File.t -> t
 val applied : t -> Protocol.session_setting -> t
 val of_events : t -> Protocol.goal_id -> Protocol.event list -> t
 val newest : Protocol.goal_id -> Protocol.event list -> Protocol.session_setting option
@@ -31,4 +39,4 @@ val widening : t -> Protocol.session_setting -> widening
 val frees : autonomy -> command:string -> string option
 val frees_tool : autonomy -> integration:string -> tool:string -> string option
 val cheaper : t -> current:string -> string option
-val json : t -> Yojson.Safe.t
+val file : t -> File.t

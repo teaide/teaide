@@ -1,0 +1,5 @@
+(library
+ (name model_file)
+ (public_name teaide.model_file)
+ (libraries derived jsonkit protocol older yojson)
+ (preprocess (pps jsonkit.ppx)))

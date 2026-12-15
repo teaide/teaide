@@ -538,18 +538,18 @@ let () =
           let text = printed pieces in
           let shown = List.filter (function Design.Shot.Shown _ -> true | Words _ -> false) (Design.Shot.pieces text) in
           let blocks kind = function
-            | `List items -> List.filter (fun item -> Yojson.Safe.Util.(member "type" item) = `String kind) items
-            | _ -> []
+            | Streaming.Block.Blocks items -> List.filter (fun item -> Yojson.Basic.Util.(member "type" item) = `String kind) (List.map Streaming.Block.to_json items)
+            | Words _ -> []
           in
           let sent = Model.content ~project { Llm.role = User; parts = [ Text text ] } in
           ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; project ]));
-          Model.content ~project { Llm.role = Assistant; parts = [ Text text ] } = `String text
+          Model.content ~project { Llm.role = Assistant; parts = [ Text text ] } = Words text
           &&
           match shown with
-          | [] -> sent = `String text
+          | [] -> sent = Words text
           | _ :: _ ->
               List.length (blocks "image" sent) = List.length (List.filter (fun piece -> match piece with Design.Shot.Shown id -> List.mem id kept | Words _ -> false) shown)
-              && List.length (blocks "image" sent) + List.length (List.filter (fun block -> String.starts_with ~prefix:"(the shot " (Yojson.Safe.Util.(to_string (member "text" block)))) (blocks "text" sent))
+              && List.length (blocks "image" sent) + List.length (List.filter (fun block -> String.starts_with ~prefix:"(the shot " (Yojson.Basic.Util.(to_string (member "text" block)))) (blocks "text" sent))
                  = List.length shown);
       Test.make ~name:"CSV records round-trip through print and parse" ~count:(Pbt.count 500) ~print:Print.(list (list string)) records (fun records ->
           match Design.Csv.parse (Design.Csv.print records) with

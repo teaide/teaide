@@ -16,27 +16,20 @@ let local_file ~project name =
 let nonempty value =
   match String.trim value with "" -> None | trimmed -> Some trimmed
 
-let read path =
-  match Yojson.Safe.from_file path with
-  | `Assoc _ as json -> Some json
-  | _ -> None
-  | exception (Sys_error _ | Yojson.Json_error _) -> None
+let read path = match Yojson.Safe.from_file path with json -> Some json | exception (Sys_error _ | Yojson.Json_error _) -> None
 
 let today path ~convert rewriting =
   match In_channel.with_open_bin path In_channel.input_all with
   | exception Sys_error _ -> None
   | was -> (
       match Yojson.Safe.from_string was with
-      | `Assoc _ as json ->
+      | exception Yojson.Json_error _ -> None
+      | json ->
           let seen = Older.seen ~convert json in
           Some
             (match rewriting with
             | `Rewritten -> Older.document ~printed:`Indented ~path ~was seen
-            | `Left -> Older.found seen)
-      | _ | (exception Yojson.Json_error _) -> None)
-
-let text key json =
-  match Yojson.Safe.Util.member key json with `String value -> nonempty value | _ -> None
+            | `Left -> Older.found seen))
 
 let stored_key ~project ~file ~variable =
   let stored =
@@ -48,61 +41,37 @@ let stored_key ~project ~file ~variable =
 let anthropic_key ~project = stored_key ~project ~file:"anthropic-key" ~variable:"ANTHROPIC_API_KEY"
 let openai_key ~project = stored_key ~project ~file:"openai-key" ~variable:"OPENAI_API_KEY"
 
-let provider = function
-  | Codex_model _ -> "codex"
-  | Claude_model _ -> "claude"
-  | Anthropic_model _ -> "anthropic"
-  | Openai_model _ -> "openai"
-  | Replay_model _ -> "replay"
-
-let fields = function
-  | Codex_model { model; effort } ->
-      [ ("provider", `String "codex"); ("model", `String model); ("effort", `String effort) ]
-  | Claude_model { model } ->
-      [ ("provider", `String "claude"); ("model", `String model) ]
-  | Anthropic_model { model } ->
-      [ ("provider", `String "anthropic"); ("model", `String model) ]
-  | Openai_model { base_url; model } ->
-      [ ("provider", `String "openai"); ("base_url", `String base_url); ("model", `String model) ]
-  | Replay_model { script } ->
-      [ ("provider", `String "replay"); ("script", `String script) ]
-
 let settings ~project =
   let label = function
     | Codex_model { model; _ } | Claude_model { model } | Anthropic_model { model } | Openai_model { model; _ } -> model
     | Replay_model _ -> "Replay"
   in
-  let json =
-    Option.value ~default:(`Assoc [])
-      (today (project_file project) ~convert:(Older.value Older.model_settings) (match Trust.standing ~project with Trusted -> `Rewritten | Untrusted _ -> `Left))
+  let file =
+    Option.value ~default:Model_file.empty
+      (Option.bind
+         (today (project_file project) ~convert:(Older.value Older.model_settings) (match Trust.standing ~project with Trusted -> `Rewritten | Untrusted _ -> `Left))
+         Model_file.read)
   in
-  let model = text "model" json in
+  let said text = Option.bind text nonempty in
+  let model = said file.model in
   let default_choice =
-    match text "provider" json with
-    | Some "codex" ->
-        Option.map (fun model -> Codex_model { model; effort = Option.value ~default:"xhigh" (text "effort" json) }) model
+    match said file.provider with
+    | Some "codex" -> Option.map (fun model -> Codex_model { model; effort = Option.value ~default:"xhigh" (said file.effort) }) model
     | Some "claude" -> Option.map (fun model -> Claude_model { model }) model
     | Some "anthropic" -> Some (Anthropic_model { model = Option.value ~default:"claude-opus-5-5" model })
-    | Some "openai" -> Option.bind (text "base_url" json) (fun base_url -> Option.map (fun model -> Openai_model { base_url; model }) model)
-    | Some "replay" -> Some (Replay_model { script = Option.value ~default:".teaide/model.json" (text "script" json) })
+    | Some "openai" -> Option.bind (said file.base_url) (fun base_url -> Option.map (fun model -> Openai_model { base_url; model }) model)
+    | Some "replay" -> Some (Replay_model { script = Option.value ~default:".teaide/model.json" (said file.script) })
     | Some _ | None -> None
   in
-  let profiles =
-    match Yojson.Safe.Util.member "profiles" json with
-    | `List rows -> List.filter_map (fun row -> Result.to_option (configured_model_parsed row)) rows
-    | _ -> Option.to_list default_choice
-  in
   {
-    default_label = (match default_choice with Some choice -> Some (label choice) | None -> text "command" json);
+    default_label = (match default_choice with Some choice -> Some (label choice) | None -> said file.command);
     default_choice;
-    profiles;
+    profiles = Option.value ~default:(Option.to_list default_choice) file.profiles;
     anthropic_key = (match anthropic_key ~project with None -> Key_required | Some _ -> Key_available);
     dictation = Dictation.settings ();
   }
 
-let managed ~project =
-  Option.bind (read (project_file project)) (fun json ->
-      match Yojson.Safe.Util.member "profiles" json with `List profiles -> Some profiles | _ -> None)
+let managed ~project = Option.bind (Option.bind (read (project_file project)) Model_file.read) (fun file -> file.profiles)
 
 let write path content =
   let rec make dir =
@@ -144,7 +113,7 @@ let configure ~project choice key =
         Result.bind (missing (nonempty script)) (fun script ->
             let path = if Filename.is_relative script then Filename.concat project script else script in
             Option.to_result ~none:"Choose a readable Replay file containing recorded replies."
-              (Option.map (fun _ -> Replay_model { script }) (read path)))
+              (Option.map (fun _ -> Replay_model { script }) (Option.bind (read path) Model_file.read)))
   in
   Result.bind parsed (fun choice ->
       let key =
@@ -159,39 +128,33 @@ let configure ~project choice key =
       in
       Result.bind kept_key (fun () ->
           let path = project_file project in
-          let existing = match read path with Some (`Assoc fields) -> fields | _ -> [] in
-          let profiles = choice :: List.filter (fun old -> provider old <> provider choice) (settings ~project).profiles in
-          let managed = ("profiles", `List (List.map (fun profile -> (configured_model_to_json profile :> Yojson.Safe.t)) profiles)) :: fields choice in
-          let retained =
-            List.filter (fun (key, _) -> not (List.mem key [ "profiles"; "provider"; "model"; "base_url"; "command"; "args"; "output"; "effort"; "script" ])) existing
-          in
+          let profiles = choice :: List.filter (fun old -> Model_file.provider old <> Model_file.provider choice) (settings ~project).profiles in
+          let ours = Model_file.to_json { (Model_file.of_choice choice) with profiles = Some profiles } in
+          let file = Option.fold ~none:(ours :> Yojson.Safe.t) ~some:(Derived.merged ~own:Model_file.own ours) (read path) in
           Result.map (fun () -> settings ~project)
-            (Trust.rewrite ~project (fun () -> write path (Yojson.Safe.pretty_to_string (`Assoc (managed @ retained)) ^ "\n")))))
+            (Trust.rewrite ~project (fun () -> write path (Yojson.Safe.pretty_to_string file ^ "\n")))))
 
 let session_key = function
   | Goal_session { goal = Goal_id goal } -> "goal:" ^ goal
   | Thread_session { conversation = Conversation_id thread } -> "thread:" ^ thread
 
-let chosen ~project =
-  let convert = function
-    | `Assoc rows -> `Assoc (List.map (fun (session, choice) -> (session, Older.value (Variant "configured_model") choice)) rows)
-    | other -> other
-  in
-  match today (local_file ~project "chats.json") ~convert `Rewritten with Some (`Assoc rows) -> rows | Some _ | None -> []
+let chosen ~project : Derived.Foreign.t Derived.Keyed.t =
+  Option.value ~default:(Derived.Keyed.Keyed [])
+    (Option.bind
+       (today (local_file ~project "chats.json") ~convert:(Older.each (Variant "configured_model")) `Rewritten)
+       (fun json -> Result.to_option (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)))
 
 let choice ~project session =
-  Option.bind (List.assoc_opt (session_key session) (chosen ~project)) (fun choice -> Result.to_option (configured_model_parsed choice))
+  let (Keyed rows) = chosen ~project in
+  Option.bind (List.assoc_opt (session_key session) rows) (fun choice -> Result.to_option (Derived.Foreign.read configured_model_of_json choice))
 
 let record ~project session selected =
-  let others = List.remove_assoc (session_key session) (chosen ~project) in
+  let (Keyed rows) = chosen ~project in
+  let others = List.remove_assoc (session_key session) rows in
+  let rows = Option.fold ~none:others ~some:(fun selected -> (session_key session, Derived.Foreign.Foreign (configured_model_to_json selected)) :: others) selected in
   write
     (local_file ~project "chats.json")
-    (Yojson.Safe.pretty_to_string
-       (`Assoc
-         (Option.fold ~none:others
-            ~some:(fun selected -> (session_key session, (configured_model_to_json selected :> Yojson.Safe.t)) :: others)
-            selected))
-    ^ "\n")
+    (Yojson.Basic.pretty_to_string (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed rows)) ^ "\n")
 
 let choose ~project session selection =
   match selection with
@@ -205,4 +168,4 @@ let choose ~project session selection =
                | Codex_model { effort; _ }, Codex_model { model; _ } -> Codex_model { model; effort }
                | Replay_model _, Replay_model _ -> configured
                | _ -> profile)))
-        (List.find_opt (fun configured -> provider configured = provider profile) (settings ~project).profiles)
+        (List.find_opt (fun configured -> Model_file.provider configured = Model_file.provider profile) (settings ~project).profiles)

@@ -10,4 +10,4 @@ val ran : command:string -> code:int -> seconds:float -> output:string -> Protoc
 
 val called : string -> (Value.t, Value.t) result -> Protocol.chat_action
 val of_tool : Value.tool -> (Value.t, Value.t) result -> seconds:float -> Protocol.chat_action option
-val of_codex : Yojson.Safe.t -> Protocol.chat_action option
+val of_codex : Derived.Foreign.t -> Protocol.chat_action option

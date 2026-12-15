@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 (** How long a recorded turn takes: at once, some seconds as a slow model would, or forever as a lost call does. *)
 type pace = At_once | After of float | Never
 
@@ -57,8 +59,20 @@ type provider =
 (** A provider, and the replay script every reply is also written into when [TEAIDE_RECORD] names one. *)
 type t = { provider : provider; tape : string option; cwd : string option }
 
-(** A step from a replay script's top down to the list a recorded turn goes in. *)
-type step = Entry of { collection : string; field : string; name : string } | Turns of { list : string; index : int }
+(** A prompt the replay got, as [received] keeps it. *)
+
+type pictured = { media : string; bytes : int } [@@deriving to_json]
+
+type received = {
+  cue : string;
+  model : string option;
+  system : string;
+  prompt : string;
+  last : string;
+  images : pictured list;
+  estimated : Recording.estimate;
+}
+[@@deriving to_json]
 
 type tools = { command : string; args : string list }
 
@@ -81,123 +95,90 @@ type cue =
 
 let chosen_model ~project chosen =
   let file = Model_profile.project_file project in
-  let source = Option.fold ~none:(fun () -> Yojson.Safe.from_file file) ~some:(fun choice () -> `Assoc (Model_profile.fields choice)) chosen in
+  let source = Option.fold ~none:(fun () -> Model_file.read (Yojson.Safe.from_file file)) ~some:(fun choice () -> Some (Model_file.of_choice choice)) chosen in
   let standing = Option.fold ~none:(Trust.standing ~project) ~some:(fun _ -> Trust.Trusted) chosen in
   Result.map (fun provider -> { provider; tape = Option.bind (Sys.getenv_opt "TEAIDE_RECORD") (function "" -> None | path -> Some path); cwd = Some project })
   @@
   match source () with
   | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = file }))
   | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
-  | (`Assoc _ as json) -> (
-      let open Yojson.Safe.Util in
-      let text key = to_string_option (member key json) in
-      match (text "provider", standing) with
+  | None -> Error (`Model (Protocol.Setup_unreadable { report = "Expected an object in .teaide/model.json." }))
+  | Some said -> (
+      match (said.provider, standing) with
       | Some ("command" | "codex" | "claude" | "openai"), Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
       | Some "codex", Trusted ->
-          let model = Option.value ~default:"gpt-6.2-astra" (text "model") in
-          let effort = Option.value ~default:"xhigh" (text "effort") in
+          let model = Option.value ~default:"gpt-6.2-astra" said.model in
+          let effort = Option.value ~default:"xhigh" said.effort in
           Ok (Codex { model; effort; off = [] })
       | Some "claude", Trusted ->
-          let model = Option.value ~default:"claude-opus-5-5" (text "model") in
+          let model = Option.value ~default:"claude-opus-5-5" said.model in
           Ok (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ]))
       | Some "command", Trusted ->
           Option.to_result ~none:(`Model Protocol.Command_missing)
             (Option.map
                (fun command ->
-                 let args = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "args" json))) in
-                 match (Filename.basename command, text "output") with
+                 let args = Option.value ~default:[] said.args in
+                 match (Filename.basename command, said.output) with
                  | "claude", _ -> Claude (Claude.of_args ~program:command args)
                  | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
                  | _, (Some _ | None) -> Command { command; args; speaks = Plain })
-               (text "command"))
+               said.command)
       | Some "openai", Trusted ->
           Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "An OpenAI-compatible model needs base_url and model in .teaide/model.json." }))
-            (Option.bind (text "base_url") (fun base_url ->
-                 Option.map (fun model -> Openai { base_url; model; key = Model_profile.openai_key ~project }) (text "model")))
+            (Option.bind said.base_url (fun base_url ->
+                 Option.map (fun model -> Openai { base_url; model; key = Model_profile.openai_key ~project }) said.model))
       | Some "anthropic", (Trusted | Untrusted _) ->
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
-               (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key; project })
+               (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" said.model; key; project })
                (Model_profile.anthropic_key ~project))
       | Some "replay", (Trusted | Untrusted _) -> (
           let script =
             Option.fold ~none:file
               ~some:(fun path -> if Filename.is_relative path then Filename.concat project path else path)
-              (text "script")
+              said.script
           in
-          let turns json =
-            List.map
-              (fun turn ->
-                let count key = Option.value ~default:0 (to_int_option (member key turn)) in
-                let lines key =
-                  match member key turn with
-                  | `List lines -> String.concat "\n" (List.filter_map to_string_option lines)
-                  | other -> Option.value ~default:"" (to_string_option other)
-                in
+          let each from listed = List.map from (Option.value ~default:[] listed) in
+          let worded = Option.value ~default:"" in
+          let turns =
+            each (fun (turn : Recording.turn) ->
+                let count = Option.value ~default:0 in
                 {
-                  reply = lines "reply";
-                  thinking = lines "thinking";
-                  usage = { Llm.input = count "input"; output = count "output"; cached = count "cached"; written = count "written" };
-                  counted = (match member "counted" turn with `String "estimated" -> Estimated | _ -> Reported);
-                  pace =
-                    (match member "wait" turn with
-                    | `String "never" -> Never
-                    | wait -> Option.fold ~none:At_once ~some:(fun seconds -> if seconds > 0. then After seconds else At_once) (to_number_option wait));
+                  reply = worded turn.reply;
+                  thinking = worded turn.thinking;
+                  usage = { Llm.input = count turn.input; output = count turn.output; cached = count turn.cached; written = count turn.written };
+                  counted = Option.fold ~none:Reported ~some:(fun Recording.Estimated -> Estimated) turn.counted;
+                  pace = (match turn.wait with Some Never -> Never | Some (Seconds seconds) when seconds > 0. -> After seconds | Some (Seconds _) | None -> At_once);
                 })
-              (Option.value ~default:[] (to_option to_list json))
           in
           match Yojson.Safe.from_file script with
           | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = script }))
           | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
           | recorded ->
+              let recorded = Result.value ~default:Recording.empty (Derived.read Recording.of_json recorded) in
               Ok
                 (Replay
                    {
                      script;
                      goals =
-                       List.map
-                         (fun goal ->
+                       each
+                         (fun (goal : Recording.goal) ->
                            {
-                             goal = Option.value ~default:"" (to_string_option (member "goal" goal));
-                             planner = turns (member "planner" goal);
-                             parts =
-                               List.map
-                                 (fun part ->
-                                   {
-                                     part = Option.value ~default:"" (to_string_option (member "part" part));
-                                     turns = turns (member "turns" part);
-                                     again = turns (member "again" part);
-                                   })
-                                 (Option.value ~default:[] (to_option to_list (member "parts" goal)));
+                             goal = worded goal.goal;
+                             planner = turns goal.planner;
+                             parts = each (fun (part : Recording.part) -> { part = worded part.part; turns = turns part.turns; again = turns part.again }) goal.parts;
                            })
-                         (Option.value ~default:[] (to_option to_list (member "goals" recorded)));
-                     questions =
-                       List.map
-                         (fun question ->
-                           { question = Option.value ~default:"" (to_string_option (member "question" question)); replies = turns (member "turns" question) })
-                         (Option.value ~default:[] (to_option to_list (member "questions" recorded)));
-                     widgets =
-                       List.map
-                         (fun made -> { wish = Option.value ~default:"" (to_string_option (member "widget" made)); attempts = turns (member "turns" made) })
-                         (Option.value ~default:[] (to_option to_list (member "widgets" recorded)));
-                     arrangements =
-                       List.map
-                         (fun arranged -> { words = Option.value ~default:"" (to_string_option (member "words" arranged)); replies = turns (member "turns" arranged) })
-                         (Option.value ~default:[] (to_option to_list (member "arrangements" recorded)));
-                     resolutions =
-                       List.map
-                         (fun arranged -> { words = Option.value ~default:"" (to_string_option (member "words" arranged)); replies = turns (member "turns" arranged) })
-                         (Option.value ~default:[] (to_option to_list (member "resolutions" recorded)));
-                     critiques =
-                       List.map
-                         (fun critiqued -> { subject = Option.value ~default:"" (to_string_option (member "subject" critiqued)); answers = turns (member "turns" critiqued) })
-                         (Option.value ~default:[] (to_option to_list (member "critiques" recorded)));
+                         recorded.goals;
+                     questions = each (fun (asked : Recording.question) -> { question = worded asked.question; replies = turns asked.turns }) recorded.questions;
+                     widgets = each (fun (made : Recording.made) -> { wish = worded made.widget; attempts = turns made.turns }) recorded.widgets;
+                     arrangements = each (fun (said : Recording.arranged) -> { words = worded said.words; replies = turns said.turns }) recorded.arrangements;
+                     resolutions = each (fun (said : Recording.arranged) -> { words = worded said.words; replies = turns said.turns }) recorded.resolutions;
+                     critiques = each (fun (judged : Recording.critiqued) -> { subject = worded judged.subject; answers = turns judged.turns }) recorded.critiques;
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                      stepped = None;
                    }))
       | Some provider, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
       | None, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
-  | _ -> Error (`Model (Protocol.Setup_unreadable { report = "Expected an object in .teaide/model.json." }))
 
 let read_for ~project session = chosen_model ~project (Option.bind session (Model_profile.choice ~project))
 let read ~project = read_for ~project None
@@ -212,9 +193,12 @@ let agent_of ~project (choice : Protocol.configured_model) =
       | Openai_model { model; _ } -> named model "openai" model
       | Replay_model { script } ->
           let path = if Filename.is_relative script then Filename.concat project script else script in
-          let said = Option.bind (Model_profile.read path) (function `Assoc _ as script -> (match Yojson.Safe.Util.member "agent" script with `Assoc _ as agent -> Some agent | _ -> None) | _ -> None) in
-          let text key = Option.bind said (fun said -> Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member key said)) in
-          named (Option.value ~default:"Replay" (text "name")) (Option.value ~default:"replay" (text "brand")) (Option.value ~default:"Replay" (text "model"))
+          let said = Option.bind (Option.bind (Model_profile.read path) (fun script -> Result.to_option (Derived.read Recording.of_json script))) (fun script -> script.agent) in
+          let text field = Option.bind said field in
+          named
+            (Option.value ~default:"Replay" (text (fun agent -> agent.name)))
+            (Option.value ~default:"replay" (text (fun agent -> agent.brand)))
+            (Option.value ~default:"Replay" (text (fun agent -> agent.model)))
 
 let agents ~project = List.filter_map (agent_of ~project) (Model_profile.settings ~project).profiles
 
@@ -330,13 +314,10 @@ let named t chosen =
 let words (message : Llm.message) = String.concat "" (List.map (function Llm.Text text -> text | Image _ -> "") message.parts)
 
 let content ~project (message : Llm.message) =
-  let image ~media data =
-    `Assoc [ ("type", `String "image"); ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String media); ("data", `String data) ]) ]
-  in
   let blocks =
     List.concat_map
       (function
-        | Llm.Image { media; data } -> [ `Image (image ~media data) ]
+        | Llm.Image { media; data } -> [ `Image (Streaming.Block.image ~media data) ]
         | Text text ->
             List.map
               (function
@@ -344,53 +325,40 @@ let content ~project (message : Llm.message) =
                 | Shown id -> (
                     match In_channel.with_open_bin (Design.Shot.path ~project id) In_channel.input_all with
                     | exception Sys_error _ -> `Gone ("(the shot " ^ Design.Shot.Id.to_string id ^ " is no longer kept)")
-                    | png -> `Image (image ~media:"image/png" (Base64.encode_string png))))
+                    | png -> `Image (Streaming.Block.image ~media:"image/png" (Base64.encode_string png))))
               (Design.Shot.pieces text))
       message.parts
   in
   match (message.role, List.exists (function `Image _ | `Gone _ -> true | `Words _ -> false) blocks) with
-  | Assistant, _ | User, false -> `String (words message)
+  | Assistant, _ | User, false -> Streaming.Block.Words (words message)
   | User, true ->
-      `List
-        (List.filter_map
-           (function
-             | `Words "" -> None
-             | `Words text | `Gone text -> Some (`Assoc [ ("type", `String "text"); ("text", `String text) ])
-             | `Image block -> Some block)
-           blocks)
+      Blocks (List.filter_map (function `Words "" -> None | `Words text | `Gone text -> Some (Streaming.Block.text text) | `Image block -> Some block) blocks)
 
-type conversation = { system : Yojson.Safe.t; messages : Yojson.Safe.t }
+type conversation = { system : Streaming.Block.t list; messages : Streaming.Block.message list }
 
 let conversation ~project ?stable ~varying history =
-  let block ~kept text =
-    `Assoc ([ ("type", `String "text"); ("text", `String text) ] @ match kept with `Cached -> [ ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) ] | `Passing -> [])
-  in
+  let cached text = Streaming.Block.text ~cached:Streaming.Block.ephemeral text in
+  let spoken text = match text with "" -> None | text -> Some text in
   let last = List.length history - 1 in
-  let blocks = function `List blocks -> blocks | `String "" -> [] | text -> [ `Assoc [ ("type", `String "text"); ("text", text) ] ] in
+  let blocks = function Streaming.Block.Blocks blocks -> blocks | Words "" -> [] | Words text -> [ Streaming.Block.text text ] in
   {
-    system =
-      `List
-        (List.filter_map
-           (fun (text, kept) -> match text with "" -> None | text -> Some (block ~kept text))
-           (Option.fold ~none:[ (varying, `Cached) ] ~some:(fun stable -> [ (stable, `Cached) ]) stable));
+    system = List.map cached (Option.to_list (spoken (Option.value ~default:varying stable)));
     messages =
-      `List
-        (List.mapi
-           (fun index (message : Llm.message) ->
-             `Assoc
-               [
-                 ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
-                 ( "content",
-                   match ((match (index = last, index) with true, _ -> `Last | false, 0 -> `First | false, _ when index = last - 1 -> `Stable | false, _ -> `Between), words message) with
-                   | `Last, _ ->
-                       Option.fold ~none:(content ~project message)
-                         ~some:(fun _ -> `List (List.filter_map (fun text -> match text with "" -> None | text -> Some (block ~kept:`Passing text)) [ varying ] @ blocks (content ~project message)))
-                         stable
-                   | _, "" -> `String ""
-                   | (`First | `Stable), text -> `List [ block ~kept:`Cached text ]
-                   | `Between, text -> `List [ block ~kept:`Passing text ] );
-               ])
-           history);
+      List.mapi
+        (fun index (message : Llm.message) ->
+          {
+            Streaming.Block.role = Streaming.Block.role message.role;
+            content =
+              (match ((match (index = last, index) with true, _ -> `Last | false, 0 -> `First | false, _ when index = last - 1 -> `Stable | false, _ -> `Between), words message) with
+              | `Last, _ ->
+                  Option.fold ~none:(content ~project message)
+                    ~some:(fun _ -> Streaming.Block.Blocks (Option.to_list (Option.map Streaming.Block.text (spoken varying)) @ blocks (content ~project message)))
+                    stable
+              | _, "" -> Words ""
+              | (`First | `Stable), text -> Blocks [ cached text ]
+              | `Between, text -> Blocks [ Streaming.Block.text text ]);
+          })
+        history;
   }
 
 let longest = 16000
@@ -413,73 +381,79 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
     | Resolving { words } -> "resolution: " ^ words
     | Critiquing { subject } -> "critic: " ^ subject
   in
-  let lined text = `List (List.map (fun line -> `String line) (String.split_on_char '\n' text)) in
   let taped tape (answer : answer) =
-    let steps =
-      match cue with
-      | Planning { goal } -> [ Entry { collection = "goals"; field = "goal"; name = goal }; Turns { list = "planner"; index = told } ]
-      | Doing { goal; part; round } ->
-          [
-            Entry { collection = "goals"; field = "goal"; name = goal };
-            Entry { collection = "parts"; field = "part"; name = part };
-            Turns { list = (match round with 0 -> "turns" | _ -> "again"); index = told };
-          ]
-      | Widget { wish } ->
-          [
-            Entry { collection = "widgets"; field = "widget"; name = wish };
-            Turns { list = "turns"; index = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) - 1 };
-          ]
-      | Asking { question } -> [ Entry { collection = "questions"; field = "question"; name = question }; Turns { list = "turns"; index = told } ]
-      | Arranging { words } -> [ Entry { collection = "arrangements"; field = "words"; name = words }; Turns { list = "turns"; index = told } ]
-      | Resolving { words } -> [ Entry { collection = "resolutions"; field = "words"; name = words }; Turns { list = "turns"; index = told } ]
-      | Critiquing { subject } -> [ Entry { collection = "critiques"; field = "subject"; name = subject }; Turns { list = "turns"; index = told } ]
-    in
     let recorded =
-      `Assoc
-        ([ ("reply", lined answer.reply.text) ]
-        @ (match answer.thinking with "" -> [] | thinking -> [ ("thinking", lined thinking) ])
-        @ [
-            ("input", `Int answer.reply.usage.input);
-            ("output", `Int answer.reply.usage.output);
-            ("cached", `Int answer.reply.usage.cached);
-            ("written", `Int answer.reply.usage.written);
-          ]
-        @ (match answer.counted with Reported -> [] | Estimated -> [ ("counted", `String "estimated") ])
-        @ [ ("estimated", `Assoc [ ("input", `Int prompted); ("output", `Int (estimated answer.reply.text)) ]); ("model", `String (name t)) ])
+      {
+        Recording.reply = Some answer.reply.text;
+        thinking = (match answer.thinking with "" -> None | thinking -> Some thinking);
+        input = Some answer.reply.usage.input;
+        output = Some answer.reply.usage.output;
+        cached = Some answer.reply.usage.cached;
+        written = Some answer.reply.usage.written;
+        counted = (match answer.counted with Reported -> None | Estimated -> Some Estimated);
+        wait = None;
+        estimated = Some { input = prompted; output = estimated answer.reply.text };
+        model = Some (name t);
+      }
     in
-    let field key json = match json with `Assoc fields -> List.assoc_opt key fields | _ -> None in
-    let assigned key value json =
-      match json with
-      | `Assoc fields when List.mem_assoc key fields -> `Assoc (List.map (fun (known, old) -> (known, if known = key then value else old)) fields)
-      | `Assoc fields -> `Assoc (fields @ [ (key, value) ])
-      | _ -> `Assoc [ (key, value) ]
+    let put index turns =
+      let turns = Option.value ~default:[] turns in
+      Some (match index < List.length turns with true -> List.mapi (fun at turn -> if at = index then recorded else turn) turns | false -> turns @ [ recorded ])
     in
-    let items key json = match field key json with Some (`List items) -> items | Some _ | None -> [] in
-    let rec placed steps json =
-      match steps with
-      | [] -> json
-      | Turns { list; index } :: _ ->
-          let turns = items list json in
-          assigned list
-            (`List
-               (match index < List.length turns with
-               | true -> List.mapi (fun at turn -> if at = index then recorded else turn) turns
-               | false -> turns @ [ recorded ]))
-            json
-      | Entry { collection; field = key; name } :: rest ->
-          let entries = items collection json in
-          let mine entry = field key entry = Some (`String name) in
-          assigned collection
-            (`List
-               (match List.exists mine entries with
-               | true -> List.map (fun entry -> if mine entry then placed rest entry else entry) entries
-               | false -> entries @ [ placed rest (`Assoc [ (key, `String name) ]) ]))
-            json
+    let entered named ~fresh update entries =
+      let entries = Option.value ~default:[] entries in
+      Some
+        (match List.exists named entries with
+        | true -> List.map (fun entry -> if named entry then update entry else entry) entries
+        | false -> entries @ [ update fresh ])
     in
-    let script = match Yojson.Safe.from_file tape with json -> json | exception (Sys_error _ | Yojson.Json_error _) -> `Assoc [] in
+    let arranged words = entered (fun (entry : Recording.arranged) -> entry.words = Some words) ~fresh:{ words = Some words; turns = None } (fun entry -> { entry with turns = put told entry.turns }) in
+    let goal_entered goal = entered (fun (entry : Recording.goal) -> entry.goal = Some goal) ~fresh:{ goal = Some goal; planner = None; parts = None } in
+    let placed (script : Recording.t) =
+      match cue with
+      | Planning { goal } -> { script with goals = goal_entered goal (fun entry -> { entry with planner = put told entry.planner }) script.goals }
+      | Doing { goal; part; round } ->
+          let done_ (entry : Recording.part) = match round with 0 -> { entry with turns = put told entry.turns } | _ -> { entry with again = put told entry.again } in
+          let parted = entered (fun (entry : Recording.part) -> entry.part = Some part) ~fresh:{ part = Some part; turns = None; again = None } done_ in
+          { script with goals = goal_entered goal (fun entry -> { entry with parts = parted entry.parts }) script.goals }
+      | Widget { wish } ->
+          let asked = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) - 1 in
+          {
+            script with
+            widgets =
+              entered (fun (entry : Recording.made) -> entry.widget = Some wish) ~fresh:{ widget = Some wish; turns = None } (fun entry -> { entry with turns = put asked entry.turns }) script.widgets;
+          }
+      | Asking { question } ->
+          {
+            script with
+            questions =
+              entered
+                (fun (entry : Recording.question) -> entry.question = Some question)
+                ~fresh:{ question = Some question; turns = None }
+                (fun entry -> { entry with turns = put told entry.turns })
+                script.questions;
+          }
+      | Arranging { words } -> { script with arrangements = arranged words script.arrangements }
+      | Resolving { words } -> { script with resolutions = arranged words script.resolutions }
+      | Critiquing { subject } ->
+          {
+            script with
+            critiques =
+              entered
+                (fun (entry : Recording.critiqued) -> entry.subject = Some subject)
+                ~fresh:{ subject = Some subject; turns = None }
+                (fun entry -> { entry with turns = put told entry.turns })
+                script.critiques;
+          }
+    in
+    let script = match Yojson.Safe.from_file tape with json -> Some json | exception (Sys_error _ | Yojson.Json_error _) -> None in
+    let heard = Option.bind script (fun script -> Result.to_option (Derived.read Recording.of_json script)) in
+    let ours = Recording.to_json (placed (Option.value ~default:Recording.empty heard)) in
     let fresh = tape ^ ".part" in
     try
-      Out_channel.with_open_bin fresh (fun channel -> Out_channel.output_string channel (Yojson.Safe.pretty_to_string (placed steps script) ^ "\n"));
+      Out_channel.with_open_bin fresh (fun channel ->
+          Out_channel.output_string channel
+            (Yojson.Safe.pretty_to_string (Option.fold ~none:(ours :> Yojson.Safe.t) ~some:(Derived.merged ~own:Recording.own ours) script) ^ "\n"));
       Sys.rename fresh tape
     with Sys_error problem -> prerr_endline ("teaide: the turn is not recorded, " ^ problem)
   in
@@ -557,7 +531,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
   in
   let posted ~url ~headers ~parsed body =
     let stopped = Atomic.make false in
-    let request = Yojson.Safe.to_string body in
+    let request = Yojson.Basic.to_string body in
     let worked =
       Lwt_preemptive.detach
         (fun () ->
@@ -712,34 +686,24 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
       (try
          Out_channel.with_open_gen [ Open_append; Open_creat; Open_text ] 0o644 received (fun channel ->
              Out_channel.output_string channel
-               (Yojson.Safe.to_string
-                  (`Assoc
-                     [
-                       ("cue", `String label);
-                       ("model", Option.fold ~none:`Null ~some:(fun model -> `String model) stepped);
-                       ("system", `String system);
-                       ( "prompt",
-                         `String
-                           (Option.fold ~none:"" ~some:words
-                              (List.find_opt (fun (message : Llm.message) -> message.role = User) history)) );
-                       ( "last",
-                         `String
-                           (Option.fold ~none:"" ~some:words
-                              (List.find_opt (fun (message : Llm.message) -> message.role = User) (List.rev history))) );
-                       ( "images",
-                         `List
-                           (List.concat_map
-                              (fun (message : Llm.message) ->
-                                List.filter_map
-                                  (function
-                                    | Llm.Image { media; data } -> Some (`Assoc [ ("media", `String media); ("bytes", `Int (String.length data * 3 / 4)) ])
-                                    | Text _ -> None)
-                                  message.parts)
-                              history) );
-                       ( "estimated",
-                         `Assoc [ ("input", `Int prompted); ("output", `Int (Result.fold ~ok:(fun (turn : turn) -> estimated turn.reply) ~error:(fun _ -> 0) answered)) ] );
-                     ])
-               ^ "\n"))
+               (let said = List.filter (fun (message : Llm.message) -> message.role = User) history in
+                let first messages = Option.fold ~none:"" ~some:words (List.nth_opt messages 0) in
+                Yojson.Basic.to_string
+                  (received_to_json
+                     {
+                       cue = label;
+                       model = stepped;
+                       system;
+                       prompt = first said;
+                       last = first (List.rev said);
+                       images =
+                         List.concat_map
+                           (fun (message : Llm.message) ->
+                             List.filter_map (function Llm.Image { media; data } -> Some { media; bytes = String.length data * 3 / 4 } | Text _ -> None) message.parts)
+                           history;
+                       estimated = { input = prompted; output = Result.fold ~ok:(fun (turn : turn) -> estimated turn.reply) ~error:(fun _ -> 0) answered };
+                     })
+                ^ "\n"))
        with Sys_error _ -> ());
       match answered with
       | Error fault -> Lwt.return_error fault
@@ -955,62 +919,58 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
               | Lwt.Canceled -> Lwt.fail Lwt.Canceled
               | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ Printexc.to_string problem }))))
   | Anthropic { model; key; project } ->
-      let cached = ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) in
-      let conversation = conversation ~project ?stable ~varying history in
+      let { system; messages } = conversation ~project ?stable ~varying history in
       posted ~url:"https://api.anthropic.com/v1/messages"
         ~headers:[ "content-type: application/json"; "anthropic-version: 2023-06-01"; "anthropic-beta: server-side-fallback-2026-07-01"; "x-api-key: " ^ key ]
         ~parsed:Streaming.Messages.parsed
-        (`Assoc
-          ([
-             ("model", `String model);
-             ("max_tokens", `Int (max 1 (min longest limit)));
-             ("stream", `Bool true);
-             ("thinking", `Assoc [ ("type", `String "adaptive"); ("display", `String "summarized") ]);
-             ( "output_config",
-               `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ | Resolving _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );
-           ]
-          @ (match String.starts_with ~prefix:"claude-haiku" model with true -> [] | false -> [ ("fallbacks", `String "default") ])
-          @ [ cached; ("system", conversation.system); ("messages", conversation.messages) ]))
+        (Request.Messages.to_json
+           {
+             model;
+             max_tokens = max 1 (min longest limit);
+             stream = true;
+             thinking = { type_ = Adaptive; display = Summarized };
+             output_config = { effort = (match cue with Widget _ -> Medium | Critiquing _ | Resolving _ -> Low | Planning _ | Doing _ | Asking _ | Arranging _ -> High) };
+             fallbacks = (match String.starts_with ~prefix:"claude-haiku" model with true -> None | false -> Some Default);
+             cache_control = Streaming.Block.ephemeral;
+             system;
+             messages;
+           })
   | Openai { base_url; model; key } ->
       let message (message : Llm.message) =
         let images = List.filter_map (function Llm.Image { media; data } -> Some ("data:" ^ media ^ ";base64," ^ data) | Text _ -> None) message.parts in
-        `Assoc
-          [
-            ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
-            ( "content",
-              match images with
-              | [] -> `String (words message)
-              | _ :: _ ->
-                  `List
-                    (`Assoc [ ("type", `String "text"); ("text", `String (words message)) ]
-                    :: List.map (fun url -> `Assoc [ ("type", `String "image_url"); ("image_url", `Assoc [ ("url", `String url) ]) ]) images) );
-          ]
+        {
+          Request.Completions.role = (match message.role with User -> User | Assistant -> Assistant);
+          content =
+            (match images with
+            | [] -> Words (words message)
+            | _ :: _ ->
+                Parts
+                  (Said { type_ = Text; text = words message }
+                  :: List.map (fun url -> Request.Completions.Shown { type_ = Image_url; image_url = { url } }) images));
+        }
       in
       posted
         ~url:((match String.ends_with ~suffix:"/" base_url with true -> String.sub base_url 0 (String.length base_url - 1) | false -> base_url) ^ "/chat/completions")
         ~headers:("content-type: application/json" :: Option.fold ~none:[] ~some:(fun key -> [ "authorization: Bearer " ^ key ]) key)
         ~parsed:Streaming.Chat_completions.parsed
-        (`Assoc
-          [
-            ("model", `String model);
-            ("max_tokens", `Int (max 1 (min longest limit)));
-            ("stream", `Bool true);
-            ("stream_options", `Assoc [ ("include_usage", `Bool true) ]);
-            ("messages", `List (`Assoc [ ("role", `String "system"); ("content", `String system) ] :: List.map message history));
-          ])
+        (Request.Completions.to_json
+           {
+             model;
+             max_tokens = max 1 (min longest limit);
+             stream = true;
+             stream_options = { include_usage = true };
+             messages = { role = System; content = Words system } :: List.map message history;
+           })
 
 let adopted ~from ~into =
   let target = Model_profile.project_file into in
-  match (Sys.file_exists target, Model_profile.read (Model_profile.project_file from)) with
+  match (Sys.file_exists target, Option.bind (Model_profile.read (Model_profile.project_file from)) (fun json -> Option.map (fun file -> (file, json)) (Model_file.read json))) with
   | true, _ | false, None -> Ok ()
-  | false, Some json ->
-      let fields = match json with `Assoc fields -> fields | _ -> [] in
+  | false, Some ((file : Model_file.t), json) ->
       let anchored =
-        List.map
-          (function
-            | "script", `String script when Filename.is_relative script -> ("script", `String (Filename.concat from script))
-            | field -> field)
-          fields
+        Option.fold ~none:json
+          ~some:(fun script -> Derived.merged ~own:[] (Model_file.to_json { Model_file.empty with script = Some (Filename.concat from script) }) json)
+          (Option.bind file.script (fun script -> if Filename.is_relative script then Some script else None))
       in
       let key = Model_profile.local_file ~project:from "anthropic-key" in
       let carried_key =
@@ -1018,4 +978,4 @@ let adopted ~from ~into =
         | true, false -> Model_profile.write (Model_profile.local_file ~project:into "anthropic-key") (In_channel.with_open_bin key In_channel.input_all)
         | true, true | false, (true | false) -> Ok ()
       in
-      Result.bind carried_key (fun () -> Model_profile.write target (Yojson.Safe.pretty_to_string (`Assoc anchored) ^ "\n"))
+      Result.bind carried_key (fun () -> Model_profile.write target (Yojson.Safe.pretty_to_string anchored ^ "\n"))

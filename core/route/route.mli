@@ -14,6 +14,6 @@ type hints =
       (** The stock words and these, each the start of a word: more that name the person's TeaIDE, more that name the
           project's code. *)
 
-val hints_of_json : Yojson.Safe.t -> hints option
-val json_of_hints : hints -> Yojson.Safe.t
+val hints_of_json : Yojson.Basic.t -> hints
+val hints_to_json : hints -> Yojson.Basic.t
 val hinted : hints -> string -> t

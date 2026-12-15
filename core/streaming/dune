@@ -1,4 +1,5 @@
 (library
  (name streaming)
  (public_name teaide.streaming)
- (libraries yojson teagent.llm))
+ (libraries derived jsonkit yojson teagent.llm)
+ (preprocess (pps jsonkit.ppx)))

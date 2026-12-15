@@ -1,4 +1,12 @@
 open Protocol
+open Jsonkit.Primitives
+open Derived.Lenient
+
+(** [dictation.json]: where the person's dictation goes. *)
+type file = { provider : string option; [@option] base_url : string option; [@option] [@drop_default] model : string option [@option] [@drop_default] } [@@deriving json]
+
+(** What a recogniser answers. *)
+type heard = { text : string option [@option] } [@@deriving of_json]
 
 (** An endpoint that answers OpenAI's [audio/transcriptions]. *)
 type cloud = { base_url : string; model : string; key : string option }
@@ -38,13 +46,14 @@ let chosen () =
           [ ("GROQ_API_KEY", "https://api.groq.com/openai/v1"); ("OPENAI_API_KEY", "https://api.openai.com/v1") ]
   in
   match Yojson.Safe.from_file (file "dictation.json") with
-  | `Assoc fields -> (
-      let text name = match List.assoc_opt name fields with Some (`String value) -> nonempty value | _ -> None in
-      match (text "provider", text "base_url", text "model") with
-      | Some "cloud", Some base_url, Some model -> Cloud { base_url; model; key = keyed base_url }
-      | _ -> On_device)
-  | _ -> On_device
   | exception (Sys_error _ | Yojson.Json_error _) -> On_device
+  | json -> (
+      match Derived.read file_of_json json with
+      | Ok { provider = Some "cloud"; base_url = Some base_url; model = Some model } -> (
+          match (nonempty base_url, nonempty model) with
+          | Some base_url, Some model -> Cloud { base_url; model; key = keyed base_url }
+          | _ -> On_device)
+      | Ok _ | Error _ -> On_device)
 
 let settings () =
   match chosen () with
@@ -69,16 +78,16 @@ let configure ~base_url ~model ~key =
       Ok ()
     with Sys_error reason | Unix.Unix_error (_, _, reason) -> Error reason
   in
-  let stored json = write "dictation.json" (Yojson.Safe.pretty_to_string json ^ "\n") in
+  let stored file = write "dictation.json" (Yojson.Basic.pretty_to_string (file_to_json file) ^ "\n") in
   match (nonempty base_url, nonempty model) with
-  | None, _ -> stored (`Assoc [ ("provider", `String "device") ])
+  | None, _ -> stored { provider = Some "device"; base_url = None; model = None }
   | Some _, None -> Error "Name the transcription model, such as whisper-large-v3-turbo."
   | Some base_url, Some _ when not (List.exists (fun scheme -> String.starts_with ~prefix:scheme base_url) [ "http://"; "https://" ]) ->
       Error "Enter the endpoint's base URL, starting with http:// or https://."
   | Some base_url, Some model ->
       Result.bind
         (Option.fold ~none:(Ok ()) ~some:(write "dictation-key") (Option.bind key nonempty))
-        (fun () -> stored (`Assoc [ ("provider", `String "cloud"); ("base_url", `String base_url); ("model", `String model) ]))
+        (fun () -> stored { provider = Some "cloud"; base_url = Some base_url; model = Some model })
 
 let engine () =
   let executable path = match Unix.access path [ X_OK ] with () -> Some path | exception Unix.Unix_error _ -> None in
@@ -164,6 +173,7 @@ let transcribe pcm =
          (fun line -> line <> "" && not (String.starts_with ~prefix:"[" line && String.ends_with ~suffix:"]" line))
          (List.map String.trim (String.split_on_char '\n' text)))
   in
+  let said answer = Option.bind (Result.to_option (Derived.parsed heard_of_json answer)) (fun heard -> heard.text) in
   let asked ~url ~headers ~fields wav =
     Lwt_preemptive.detach
       (fun () ->
@@ -185,12 +195,7 @@ let transcribe pcm =
             | exception Curl.CurlException (_, _, report) -> Error (Dictation_failed { report })
             | () -> (
                 let answer = Buffer.contents body in
-                let text =
-                  match Yojson.Safe.from_string answer with
-                  | `Assoc fields -> ( match List.assoc_opt "text" fields with Some (`String text) -> Some text | _ -> None)
-                  | _ -> None
-                  | exception Yojson.Json_error _ -> None
-                in
+                let text = said answer in
                 match (Curl.get_responsecode curl, text) with
                 | 200, Some text -> Ok (spoken text)
                 | code, _ -> Error (Dictation_failed { report = Printf.sprintf "HTTP %d: %s" code (String.sub answer 0 (min 300 (String.length answer))) }))))
@@ -285,11 +290,7 @@ let transcribe pcm =
                     Option.to_result
                       ~none:(Dictation_failed { report = Option.value ~default:"sherpa-onnx-offline printed no text." (List.find_opt (( <> ) "") lines) })
                       (List.find_map
-                         (fun line ->
-                           match Yojson.Safe.from_string line with
-                           | `Assoc fields -> ( match List.assoc_opt "text" fields with Some (`String text) -> Some (spoken text) | _ -> None)
-                           | _ -> None
-                           | exception Yojson.Json_error _ -> None)
+                         (fun line -> Option.map spoken (said line))
                          lines))
                   process#status)))
       (fun () ->

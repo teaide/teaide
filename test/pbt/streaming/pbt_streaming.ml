@@ -107,7 +107,7 @@ let unknown_kept reply events =
   List.for_all
     (fun (_, json) ->
       List.exists
-        (function Streaming.Event.Other (`Assoc (("type", `String "unknown_event") :: ("value", kept) :: _)) -> Yojson.Safe.equal kept json | _ -> false)
+        (function Streaming.Event.Other (Foreign (`Assoc (("type", `String "unknown_event") :: ("value", kept) :: _))) -> Yojson.Safe.equal (kept :> Yojson.Safe.t) json | _ -> false)
         events)
     reply.unknown
 

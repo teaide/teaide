@@ -179,7 +179,7 @@ let () =
         Gen.(list_size (int_range 0 6) setting)
         (fun changes ->
           let t = List.fold_left Sessions.Settings.applied defaults changes in
-          same (Sessions.Settings.overlaid defaults (Sessions.Settings.json t)) t);
+          same (Sessions.Settings.overlaid defaults (Sessions.Settings.file t)) t);
       Test.make ~name:"settings: a command runs freely only by a whole-word prefix" ~count
         Gen.(pair (oneof_list [ "ls"; "dune build"; "npm test" ]) (oneof_list [ ""; " -la"; " @runtest"; "of"; "x"; " -- --watch" ]))
         (fun (prefix, rest) ->

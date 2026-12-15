@@ -1,37 +1,43 @@
-let events_of json =
-  let open Yojson.Safe.Util in
-  let text key json = to_string_option (member key json) in
-  try
-    match text "type" json with
-    | Some "content_block_delta" -> (
-        let delta = member "delta" json in
-        match (text "type" delta, text "thinking" delta, text "text" delta) with
-        | Some "thinking_delta", Some piece, _ -> [ Event.Thinking piece ]
-        | Some "text_delta", _, Some piece -> [ Text piece ]
-        | _ -> [ Other json ])
-    | Some "content_block_start" -> (
-        let block = member "content_block" json in
-        match (text "type" block, text "thinking" block, text "text" block) with
-        | Some "thinking", Some piece, _ when piece <> "" -> [ Event.Thinking piece ]
-        | Some "text", _, Some piece when piece <> "" -> [ Text piece ]
-        | _ -> [ Other json ])
-    | Some "message_start" -> [ Usage (Event.usage_of_json (member "usage" (member "message" json))) ]
-    | Some "message_delta" ->
-        let stopped =
-          match text "stop_reason" (member "delta" json) with
-          | Some "refusal" -> [ Event.Refused (Option.value ~default:"" (text "category" (member "stop_details" (member "delta" json)))) ]
-          | Some reason -> [ Stopped reason ]
-          | None -> []
-        in
-        (match member "usage" json with `Null -> [] | usage -> [ Event.Usage (Event.usage_of_json usage) ]) @ stopped
-    | Some "error" ->
-        let error = member "error" json in
-        [ Failed { code = Option.value ~default:"error" (text "type" error); message = Option.value ~default:"" (text "message" error) } ]
-    | Some _ | None -> [ Other json ]
-  with Type_error _ -> [ Other json ]
+open Jsonkit.Primitives
+
+type event = { type_ : string option [@option] [@key "type"] } [@@deriving of_json]
+type piece = { type_ : string option; [@option] [@key "type"] thinking : string option; [@option] text : string option [@option] } [@@deriving of_json]
+type block_delta = { delta : piece } [@@deriving of_json]
+type block_start = { content_block : piece } [@@deriving of_json]
+type message = { usage : Event.counts } [@@deriving of_json]
+type message_start = { message : message } [@@deriving of_json]
+type stop_details = { category : string option [@option] } [@@deriving of_json]
+type stop = { stop_reason : string option; [@option] stop_details : stop_details option [@option] } [@@deriving of_json]
+type message_delta = { delta : stop; usage : Event.counts option [@option] } [@@deriving of_json]
+type failed = { error : Event.fault } [@@deriving of_json]
+
+let events_of event =
+  let other = [ Event.Other event ] in
+  let carried of_json events = Result.fold ~ok:events ~error:(fun _ -> other) (Derived.Foreign.read of_json event) in
+  carried event_of_json (function
+    | { type_ = Some "content_block_delta" } -> carried block_delta_of_json (function
+          | { delta = { type_ = Some "thinking_delta"; thinking = Some piece; _ } } -> [ Thinking piece ]
+          | { delta = { type_ = Some "text_delta"; text = Some piece; _ } } -> [ Text piece ]
+          | _ -> other)
+    | { type_ = Some "content_block_start" } ->
+        carried block_start_of_json (function
+          | { content_block = { type_ = Some "thinking"; thinking = Some piece; _ } } when piece <> "" -> [ Thinking piece ]
+          | { content_block = { type_ = Some "text"; text = Some piece; _ } } when piece <> "" -> [ Text piece ]
+          | _ -> other)
+    | { type_ = Some "message_start" } -> carried message_start_of_json (fun { message = { usage } } -> [ Usage (Event.usage usage) ])
+    | { type_ = Some "message_delta" } ->
+        carried message_delta_of_json (fun { delta = { stop_reason; stop_details }; usage } ->
+            let stopped = function
+              | "refusal" -> Event.Refused (Option.value ~default:"" (Option.bind stop_details (fun details -> details.category)))
+              | reason -> Stopped reason
+            in
+            Option.to_list (Option.map (fun counts -> Event.Usage (Event.usage counts)) usage) @ Option.to_list (Option.map stopped stop_reason))
+    | { type_ = Some "error" } ->
+        carried failed_of_json (fun { error } -> [ Failed { code = Option.value ~default:"error" error.type_; message = Option.value ~default:"" error.message } ])
+    | { type_ = Some _ | None } -> other)
 
 let parsed line =
-  let json body = match Yojson.Safe.from_string body with json -> events_of json | exception Yojson.Json_error _ -> [ Event.Unreadable line ] in
+  let json body = Result.fold ~ok:events_of ~error:(fun _ -> [ Event.Unreadable line ]) (Derived.parsed Derived.Foreign.of_json body) in
   match String.starts_with ~prefix:"data:" line with
   | true -> json (String.trim (String.sub line 5 (String.length line - 5)))
   | false -> ( match String.starts_with ~prefix:"{" (String.trim line) with true -> json line | false -> [])

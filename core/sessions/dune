@@ -1,4 +1,5 @@
 (library
  (name sessions)
  (public_name teaide.sessions)
- (libraries protocol trust watch tuning yojson))
+ (libraries derived jsonkit protocol trust watch tuning yojson)
+ (preprocess (pps jsonkit.ppx)))

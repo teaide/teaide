@@ -52,4 +52,4 @@ type live = { argv : string list; environment : string array; prefix : prefix }
 val live : t -> folder:string -> environment:string array -> system:string -> tools:string * string list -> session -> live
 
 (** One stream-json user message carrying these messages' text and images. *)
-val said : Llm.message list -> Yojson.Safe.t
+val said : Llm.message list -> Yojson.Basic.t

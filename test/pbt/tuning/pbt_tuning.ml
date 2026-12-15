@@ -43,29 +43,32 @@ let tuning =
         })
       (quad (pair guidance hints) (pair (int_range 1 4) (int_range 0 2)) (pair (triple (int_range 0 65536) (int_range 0 65536) (int_range 0 9000)) (triple (int_range 1024 (1 lsl 30)) (int_range 1024 (1 lsl 30)) (int_range (1 lsl 20) (1 lsl 32)))) (pair (quad model model model model) critic)))
 
+let said json = Result.get_ok (Derived.Foreign.read Tuning.Knobs.of_json (Foreign json))
+let written tuning = Tuning.Knobs.to_json (Tuning.knobs tuning)
+
 let sentence = Gen.(map (String.concat " ") (list_size (int_range 0 6) (oneof_list [ "please"; "a"; "for"; "me"; "quickly"; "the"; "сделай"; "нужен"; "make"; "widget"; "test"; "fix"; "layout"; "src/a.ml" ])))
 
 let () =
   Pbt.run
     [
       Test.make ~name:"tuning: what [json] writes, [overlaid] reads back" ~count:(Pbt.count 200) tuning (fun tuning ->
-          Tuning.overlaid Tuning.stock (Tuning.json tuning) = tuning);
+          Tuning.overlaid Tuning.stock (Tuning.knobs tuning) = tuning && Tuning.overlaid Tuning.stock (said (written tuning)) = tuning);
       Test.make ~name:"tuning: a knob it cannot read keeps the value below it" ~count:(Pbt.count 200)
         Gen.(pair tuning (oneof_list [ `Assoc []; `Assoc [ ("maker_attempts", `Int 0) ]; `Assoc [ ("maker_fixes", `Int (-1)) ]; `Assoc [ ("rules_cap", `Int (-5)) ]; `Assoc [ ("map_tokens", `Int (-1)) ]; `Assoc [ ("widget_space", `Int 0) ]; `Assoc [ ("layer_space", `Int 100) ]; `Assoc [ ("agent_space", `Int 1023) ]; `Assoc [ ("agent_space", `Int (1024 * 1024 - 1)) ]; `Assoc [ ("hints", `String "loud") ]; `Assoc [ ("planner", `String "relative.md") ]; `Assoc [ ("planner", `String "/no/such/file.md") ] ]))
-        (fun (tuning, unreadable) -> Tuning.overlaid tuning unreadable = tuning);
+        (fun (tuning, unreadable) -> Tuning.overlaid tuning (said unreadable) = tuning);
       Test.make ~name:"tuning: a step a variant leaves out keeps its model; stock, the planner and maker run on Sonnet, the arranger and critic on Haiku, parts on the goal's model" ~count:(Pbt.count 200)
         Gen.(pair tuning (oneof_list [ "planner"; "part"; "maker"; "arranger"; "critic" ]))
         (fun (tuning, left) ->
-          let json = match Tuning.json tuning with `Assoc fields -> fields | _ -> [] in
+          let json = match written tuning with `Assoc fields -> fields | _ -> [] in
           let steps = match List.assoc_opt "steps" json with Some (`Assoc steps) -> steps | _ -> [] in
           let without = `Assoc [ ("steps", `Assoc (List.filter (fun (key, _) -> key <> left) steps)) ] in
-          Tuning.overlaid tuning without = tuning
+          Tuning.overlaid tuning (said without) = tuning
           && Tuning.stock.steps.maker = Some "claude-sonnet-5-5"
           && Tuning.stock.steps.planner = Some "claude-sonnet-5-5"
           && Tuning.stock.steps.arranger = Some "claude-haiku-5-5"
           && Tuning.stock.steps.part = None
           && Tuning.stock.steps.critic = Critic_named "claude-haiku-5-5"
-          && (Tuning.overlaid Tuning.stock (`Assoc [ ("steps", `Assoc [ ("critic", `String "none") ]) ])).steps.critic = No_critic);
+          && (Tuning.overlaid Tuning.stock (said (`Assoc [ ("steps", `Assoc [ ("critic", `String "none") ]) ]))).steps.critic = No_critic);
       Test.make
         ~name:"tuning: the maker's effort takes at least one attempt and no negative fixes, with no cap on programs"
         ~count:(Pbt.count 300)
@@ -86,5 +89,5 @@ let () =
           && Route.hinted (Widened { workspace = []; project = [ added ] }) text = Project
           && Route.hinted Stock text = Unclear);
       Test.make ~name:"routing: the hint set reads back from its JSON" ~count:(Pbt.count 200) hints (fun hints ->
-          Route.hints_of_json (Route.json_of_hints hints) = Some hints);
+          Route.hints_of_json (Route.hints_to_json hints) = hints);
     ]

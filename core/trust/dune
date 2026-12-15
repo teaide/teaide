@@ -1,4 +1,5 @@
 (library
  (name trust)
  (public_name teaide.trust)
- (libraries protocol older unix yojson digestif claude tuning shell_reach))
+ (libraries derived jsonkit protocol model_file unix yojson digestif claude tuning shell_reach)
+ (preprocess (pps jsonkit.ppx)))

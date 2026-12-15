@@ -1,26 +1,58 @@
+open Jsonkit.Primitives
+open Derived.Lenient
+
 type model = Project_model | Named of string
 type autonomy = { commands : string list; tools : string list }
 type edits = Autonomous | Ask_before_changes
 type t = { model : model; budget : int; autonomy : autonomy; place : Protocol.workspace_place; skipped : string list; models : string list; patience : Watch.Patience.t; tuning : Tuning.t; edits : edits }
 type widening = Same_or_narrower | Wider of autonomy
 
-let overlaid t json =
-  let open Yojson.Safe.Util in
-  let texts key = Option.map (List.filter_map to_string_option) (to_option to_list (member key json)) in
+(** [agents.json], a person's or a project's: each setting where the file has one. *)
+module File = struct
+  type place = Shared [@name "shared"] | Personal [@name "personal"] [@@deriving json] [@@compact_variants]
+  type editing = Ask [@name "ask_before_changes"] | Free [@name "autonomous"] [@@deriving json] [@@compact_variants]
+
+  type t = {
+    model : string option; [@option]
+    budget : int option; [@option]
+    allow : string list option; [@option]
+    tools : string list option; [@option]
+    place : place option; [@option]
+    skip : string list option; [@option] [@drop_default]
+    models : string list option; [@option]
+    unresponsive_minutes : float option; [@option]
+    tuning : Tuning.Knobs.t option; [@option]
+    edits : editing option; [@option]
+  }
+  [@@deriving json]
+
+  let empty =
+    { model = None; budget = None; allow = None; tools = None; place = None; skip = None; models = None; unresponsive_minutes = None; tuning = None; edits = None }
+end
+
+(** The models of the steps, as [model.json] may name them. *)
+type steps = { steps : Tuning.Knobs.models option [@option] } [@@deriving of_json]
+
+let overlaid t (file : File.t) =
   {
-    model = Option.fold ~none:t.model ~some:(fun name -> Named name) (to_string_option (member "model" json));
-    budget = Option.value ~default:t.budget (Option.bind (to_int_option (member "budget" json)) (fun budget -> if budget > 0 then Some budget else None));
-    autonomy = { commands = Option.value ~default:t.autonomy.commands (texts "allow"); tools = Option.value ~default:t.autonomy.tools (texts "tools") };
-    place = (match to_string_option (member "place" json) with Some "shared" -> Shared | Some "personal" -> Personal | Some _ | None -> t.place);
-    skipped = Option.value ~default:t.skipped (texts "skip");
-    models = Option.value ~default:t.models (texts "models");
-    patience = Option.value ~default:t.patience (Option.bind (to_number_option (member "unresponsive_minutes" json)) Watch.Patience.of_minutes);
-    tuning = (match member "tuning" json with `Assoc _ as tuning -> Tuning.overlaid t.tuning tuning | _ -> t.tuning);
-    edits = (match to_string_option (member "edits" json) with Some "ask_before_changes" -> Ask_before_changes | Some "autonomous" -> Autonomous | Some _ | None -> t.edits);
+    model = Option.fold ~none:t.model ~some:(fun name -> Named name) file.model;
+    budget = Option.value ~default:t.budget (Option.bind file.budget (fun budget -> if budget > 0 then Some budget else None));
+    autonomy = { commands = Option.value ~default:t.autonomy.commands file.allow; tools = Option.value ~default:t.autonomy.tools file.tools };
+    place = Option.fold ~none:t.place ~some:(fun (place : File.place) : Protocol.workspace_place -> match place with Shared -> Shared | Personal -> Personal) file.place;
+    skipped = Option.value ~default:t.skipped file.skip;
+    models = Option.value ~default:t.models file.models;
+    patience = Option.value ~default:t.patience (Option.bind file.unresponsive_minutes Watch.Patience.of_minutes);
+    tuning = Option.fold ~none:t.tuning ~some:(Tuning.overlaid t.tuning) file.tuning;
+    edits = Option.fold ~none:t.edits ~some:(fun (edits : File.editing) -> match edits with Ask -> Ask_before_changes | Free -> Autonomous) file.edits;
   }
 
 let defaults ~project ~person =
-  let read file = match Yojson.Safe.from_file file with json -> json | exception (Sys_error _ | Yojson.Json_error _) -> `Assoc [] in
+  let read of_json file =
+    Option.bind
+      (match Yojson.Safe.from_file file with json -> Some json | exception (Sys_error _ | Yojson.Json_error _) -> None)
+      (fun json -> Result.to_option (Derived.read of_json json))
+  in
+  let file path = Option.value ~default:File.empty (read File.of_json path) in
   List.fold_left overlaid
     {
       model = Project_model;
@@ -38,12 +70,9 @@ let defaults ~project ~person =
       edits = Autonomous;
     }
     [
-      (match read (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) with
-      | `Assoc fields -> (
-          match List.assoc_opt "steps" fields with Some (`Assoc _ as steps) -> `Assoc [ ("tuning", `Assoc [ ("steps", steps) ]) ] | _ -> `Assoc [])
-      | _ -> `Assoc []);
-      (match Trust.standing ~project with Trusted -> read (List.fold_left Filename.concat project [ ".teaide"; "agents.json" ]) | Untrusted _ -> `Assoc []);
-      read (Filename.concat person "agents.json");
+      { File.empty with tuning = Option.map Tuning.Knobs.of_models (Option.bind (read steps_of_json (List.fold_left Filename.concat project [ ".teaide"; "model.json" ])) (fun file -> file.steps)) };
+      (match Trust.standing ~project with Trusted -> file (List.fold_left Filename.concat project [ ".teaide"; "agents.json" ]) | Untrusted _ -> File.empty);
+      file (Filename.concat person "agents.json");
     ]
 
 let applied t (setting : Protocol.session_setting) =
@@ -86,17 +115,16 @@ let cheaper t ~current =
   let rec after = function first :: next :: _ when first = current -> Some next | _ :: rest -> after rest | [] -> None in
   after t.models
 
-let json t =
-  let strings items = `List (List.map (fun item -> `String item) items) in
-  `Assoc
-    [
-      ("model", match t.model with Project_model -> `Null | Named name -> `String name);
-      ("budget", `Int t.budget);
-      ("allow", strings t.autonomy.commands);
-      ("tools", strings t.autonomy.tools);
-      ("place", `String (match t.place with Personal -> "personal" | Shared -> "shared"));
-      ("models", strings t.models);
-      ("unresponsive_minutes", `Float (Watch.Patience.seconds t.patience /. 60.));
-      ("tuning", Tuning.json t.tuning);
-      ("edits", `String (match t.edits with Autonomous -> "autonomous" | Ask_before_changes -> "ask_before_changes"));
-    ]
+let file t =
+  {
+    File.model = (match t.model with Project_model -> None | Named name -> Some name);
+    budget = Some t.budget;
+    allow = Some t.autonomy.commands;
+    tools = Some t.autonomy.tools;
+    place = Some (match t.place with Personal -> Personal | Shared -> Shared);
+    skip = None;
+    models = Some t.models;
+    unresponsive_minutes = Some (Watch.Patience.seconds t.patience /. 60.);
+    tuning = Some (Tuning.knobs t.tuning);
+    edits = Some (match t.edits with Autonomous -> Free | Ask_before_changes -> Ask);
+  }

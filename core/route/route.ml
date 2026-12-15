@@ -1,3 +1,6 @@
+open Jsonkit.Primitives
+open Derived.Lenient
+
 type t =
   | Workspace of { place : Protocol.workspace_place; surface : Protocol.workspace_surface }
   | Project
@@ -10,23 +13,21 @@ type fit = Prefix | Whole | Exact | Near
 
 type hints = Stock | Planner_only | Widened of { workspace : string list; project : string list }
 
-let hints_of_json json =
-  let words key =
-    Option.map
-      (List.filter_map (fun word -> Option.bind (Yojson.Safe.Util.to_string_option word) (fun word -> match String.trim word with "" -> None | word -> Some (String.lowercase_ascii word))))
-      (Yojson.Safe.Util.to_option Yojson.Safe.Util.to_list (Yojson.Safe.Util.member key json))
-  in
-  match json with
-  | `String "stock" -> Some Stock
-  | `String "planner_only" -> Some Planner_only
-  | `Assoc _ -> Some (Widened { workspace = Option.value ~default:[] (words "workspace"); project = Option.value ~default:[] (words "project") })
-  | _ -> None
+(** The words added to the hints, as a file writes them. *)
+type widened = { workspace : string list option; [@option] project : string list option [@option] } [@@deriving json]
 
-let json_of_hints = function
+let hints_of_json = function
+  | `String "stock" -> Stock
+  | `String "planner_only" -> Planner_only
+  | json ->
+      let words said = List.filter_map (fun word -> Option.map (fun word -> String.lowercase_ascii (Derived.Words.said word)) (Derived.Words.of_string word)) (Option.value ~default:[] said) in
+      let { workspace; project } = widened_of_json json in
+      Widened { workspace = words workspace; project = words project }
+
+let hints_to_json = function
   | Stock -> `String "stock"
   | Planner_only -> `String "planner_only"
-  | Widened { workspace; project } ->
-      `Assoc [ ("workspace", `List (List.map (fun word -> `String word) workspace)); ("project", `List (List.map (fun word -> `String word) project)) ]
+  | Widened { workspace; project } -> widened_to_json { workspace = Some workspace; project = Some project }
 
 let hinted hints text =
   let routed ~workspace_words ~project_words =

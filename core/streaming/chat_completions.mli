@@ -2,7 +2,7 @@
     time: OpenAI, OpenRouter, vLLM, Ollama and the rest that serve [/chat/completions]. *)
 
 (** What one chunk carries: the reply's text and reasoning, why it stopped, the tokens, or an error. *)
-val events_of : Yojson.Safe.t -> Event.t list
+val events_of : Derived.Foreign.t -> Event.t list
 
 (** One line of the stream: a [data:] line, or an error body the endpoint sent instead of a stream. [data: [DONE]],
     comments and blank lines carry nothing. *)

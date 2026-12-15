@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 type t = { program : string; model : string option; fallback : string option; effort : string option; off : string list }
 type prefix = { file : string; text : string }
 type run = { argv : string list; environment : string array; prefix : prefix; input : string }
@@ -87,16 +89,22 @@ let filtered ~switched environment =
        (Array.to_list environment)
     @ List.map (fun name -> name ^ "=1") switched)
 
+(** A message on the stdin of a process that reads stream-json. *)
+type user = User [@name "user"] [@@deriving to_json] [@@compact_variants]
+
+type line = { type_ : user; [@key "type"] message : Streaming.Block.message } [@@deriving to_json]
+
 let content (message : Llm.message) =
-  List.map
-    (function
-      | Llm.Text text -> `Assoc [ ("type", `String "text"); ("text", `String text) ]
-      | Image { media; data } ->
-          `Assoc [ ("type", `String "image"); ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String media); ("data", `String data) ]) ])
-    message.parts
+  List.map (function Llm.Text text -> Streaming.Block.text text | Image { media; data } -> Streaming.Block.image ~media data) message.parts
+
+let line blocks = line_to_json { type_ = User; message = { role = User; content = Blocks blocks } }
 
 let run t ~folder ~environment ?stable ~system history =
-  let images = List.concat_map (fun (message : Llm.message) -> List.filter (function `Assoc (("type", `String "image") :: _) -> true | _ -> false) (content message)) history in
+  let images =
+    List.concat_map
+      (fun (message : Llm.message) -> content { message with parts = List.filter (function Llm.Image _ -> true | Text _ -> false) message.parts })
+      history
+  in
   let prefix = prefix_of ~folder (Option.value stable ~default:system) in
   {
     argv = (argv t prefix.file @ match images with [] -> [] | _ :: _ -> [ "--input-format"; "stream-json" ]);
@@ -106,14 +114,7 @@ let run t ~folder ~environment ?stable ~system history =
       (let text = String.concat "\n\n" (List.filter (fun part -> part <> "") [ Option.fold ~none:"" ~some:(fun _ -> system) stable; transcript history ]) in
        match images with
        | [] -> text
-       | _ :: _ ->
-           Yojson.Safe.to_string
-             (`Assoc
-               [
-                 ("type", `String "user");
-                 ("message", `Assoc [ ("role", `String "user"); ("content", `List (`Assoc [ ("type", `String "text"); ("text", `String text) ] :: images)) ]);
-               ])
-           ^ "\n");
+       | _ :: _ -> Yojson.Basic.to_string (line (Streaming.Block.text text :: images)) ^ "\n");
   }
 
 type session =
@@ -121,6 +122,19 @@ type session =
   | Resuming of Native_session.Id.t
   | Forking of { parent : Native_session.Id.t; at : string; session : Native_session.Id.t }
 
+type off = Off [@name "off"] [@@deriving to_json] [@@compact_variants]
+
+type settings = {
+  hooks_off : bool; [@key "disableAllHooks"]
+  skill_shells_off : bool; [@key "disableSkillShellExecution"]
+  skills : off Derived.Keyed.t option; [@key "skillOverrides"] [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type stdio = Stdio [@name "stdio"] [@@deriving to_json] [@@compact_variants]
+type server = { type_ : stdio; [@key "type"] command : string; args : string list } [@@deriving to_json]
+type servers = { teaide : server } [@@deriving to_json]
+type mcp = { servers : servers [@key "mcpServers"] } [@@deriving to_json]
 type live = { argv : string list; environment : string array; prefix : prefix }
 
 let live t ~folder ~environment ~system ~tools:(command, args) session =
@@ -134,20 +148,18 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
           "--setting-sources";
           "user,project,local";
           "--settings";
-          Yojson.Safe.to_string
-            (`Assoc
-              ([ ("disableAllHooks", `Bool true); ("disableSkillShellExecution", `Bool true) ]
-              @ match t.off with [] -> [] | names -> [ ("skillOverrides", `Assoc (List.map (fun name -> (name, `String "off")) names)) ]));
+          Yojson.Basic.to_string
+            (settings_to_json
+               {
+                 hooks_off = true;
+                 skill_shells_off = true;
+                 skills = (match t.off with [] -> None | names -> Some (Keyed (List.map (fun name -> (name, Off)) names)));
+               });
           "--strict-mcp-config";
           "--tools";
           "Skill";
           "--mcp-config";
-          Yojson.Safe.to_string
-            (`Assoc
-              [
-                ( "mcpServers",
-                  `Assoc [ ("teaide", `Assoc [ ("type", `String "stdio"); ("command", `String command); ("args", `List (List.map (fun arg -> `String arg) args)) ]) ] );
-              ]);
+          Yojson.Basic.to_string (mcp_to_json { servers = { teaide = { type_ = Stdio; command; args } } });
           "--allowedTools";
           "mcp__teaide";
           "--permission-prompts";
@@ -164,4 +176,4 @@ let live t ~folder ~environment ~system ~tools:(command, args) session =
     prefix;
   }
 
-let said history = `Assoc [ ("type", `String "user"); ("message", `Assoc [ ("role", `String "user"); ("content", `List (List.concat_map content history)) ]) ]
+let said history = line (List.concat_map content history)

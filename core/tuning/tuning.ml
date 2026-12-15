@@ -1,3 +1,6 @@
+open Jsonkit.Primitives
+open Derived.Lenient
+
 type guidance = Stock_guidance | Guidance_from of { file : string; text : string }
 
 module Effort = struct
@@ -44,68 +47,125 @@ let stock =
       };
   }
 
-let overlaid t json =
-  let open Yojson.Safe.Util in
-  let named json key = Option.bind (to_string_option (member key json)) (fun text -> match String.trim text with "" -> None | text -> Some text) in
-  let whole value key = Option.value ~default:value (to_int_option (member key json)) in
+module Knobs = struct
+  (** A model a step names: null names none, anything unreadable leaves the one below. *)
+  type model = Kept | Cleared | Named of string
+
+  let model_of_json = function `Null -> Cleared | `String name -> Option.fold ~none:Cleared ~some:(fun name -> Named (Derived.Words.said name)) (Derived.Words.of_string name) | _ -> Kept
+  let model_to_json = function Kept | Cleared -> `Null | Named name -> `String name
+
+  type judge = As_below | Judge of critic
+
+  let judge_of_json = function
+    | `Null -> Judge Maker_model
+    | `String "none" -> Judge No_critic
+    | `String name -> Option.fold ~none:As_below ~some:(fun name -> Judge (Critic_named (Derived.Words.said name))) (Derived.Words.of_string name)
+    | _ -> As_below
+
+  let judge_to_json = function As_below | Judge Maker_model -> `Null | Judge No_critic -> `String "none" | Judge (Critic_named name) -> `String name
+
+  type models = {
+    planner : model; [@default Kept]
+    part : model; [@default Kept]
+    maker : model; [@default Kept]
+    arranger : model; [@default Kept]
+    critic : judge; [@default As_below]
+  }
+  [@@deriving json]
+
+  type t = {
+    planner : string option; [@option]
+    hints : Route.hints option; [@option]
+    maker_attempts : int option; [@option]
+    maker_fixes : int option; [@option]
+    rules_cap : int option; [@option]
+    skills_cap : int option; [@option]
+    map_tokens : int option; [@option]
+    widget_space : int option; [@option]
+    layer_space : int option; [@option]
+    agent_space : int option; [@option]
+    steps : models option; [@option]
+  }
+  [@@deriving json]
+
+  let of_models models =
+    {
+      planner = None;
+      hints = None;
+      maker_attempts = None;
+      maker_fixes = None;
+      rules_cap = None;
+      skills_cap = None;
+      map_tokens = None;
+      widget_space = None;
+      layer_space = None;
+      agent_space = None;
+      steps = Some models;
+    }
+end
+
+let overlaid t (knobs : Knobs.t) =
   {
     guidance =
       Option.value ~default:t.guidance
-        (Option.bind (named json "planner") (fun file ->
+        (Option.bind (Option.bind knobs.planner Derived.Words.of_string) (fun words ->
+             let file = Derived.Words.said words in
              match Filename.is_relative file with
              | true -> None
              | false -> (
                  match In_channel.with_open_bin file In_channel.input_all with
                  | text -> Some (Guidance_from { file; text })
                  | exception Sys_error _ -> None)));
-    hints = Option.value ~default:t.hints (Route.hints_of_json (member "hints" json));
+    hints = Option.value ~default:t.hints knobs.hints;
     effort =
       Option.value ~default:t.effort
-        (Effort.make ~attempts:(whole t.effort.attempts "maker_attempts") ~fixes:(whole t.effort.fixes "maker_fixes"));
-    caps = Option.value ~default:t.caps (Caps.make ~rules:(whole t.caps.rules "rules_cap") ~skills:(whole t.caps.skills "skills_cap") ~map:(whole t.caps.map "map_tokens"));
-    space = Option.value ~default:t.space (Space.make ~widget:(whole t.space.widget "widget_space") ~layer:(whole t.space.layer "layer_space") ~agent:(whole t.space.agent "agent_space"));
+        (Effort.make ~attempts:(Option.value ~default:t.effort.attempts knobs.maker_attempts) ~fixes:(Option.value ~default:t.effort.fixes knobs.maker_fixes));
+    caps =
+      Option.value ~default:t.caps
+        (Caps.make
+           ~rules:(Option.value ~default:t.caps.rules knobs.rules_cap)
+           ~skills:(Option.value ~default:t.caps.skills knobs.skills_cap)
+           ~map:(Option.value ~default:t.caps.map knobs.map_tokens));
+    space =
+      Option.value ~default:t.space
+        (Space.make
+           ~widget:(Option.value ~default:t.space.widget knobs.widget_space)
+           ~layer:(Option.value ~default:t.space.layer knobs.layer_space)
+           ~agent:(Option.value ~default:t.space.agent knobs.agent_space));
     steps =
-      (match member "steps" json with
-      | `Assoc _ as models ->
-          let step key kept =
-            match List.assoc_opt key (to_assoc models) with None -> kept | Some `Null -> None | Some (`String _) -> named models key | Some _ -> kept
-          in
+      Option.fold ~none:t.steps
+        ~some:(fun (models : Knobs.models) ->
+          let step (model : Knobs.model) kept = match model with Kept -> kept | Cleared -> None | Named name -> Some name in
           {
-            planner = step "planner" t.steps.planner;
-            part = step "part" t.steps.part;
-            maker = step "maker" t.steps.maker;
-            arranger = step "arranger" t.steps.arranger;
-            critic =
-              (match List.assoc_opt "critic" (to_assoc models) with
-              | Some `Null -> Maker_model
-              | Some (`String "none") -> No_critic
-              | Some (`String _) -> Option.fold ~none:t.steps.critic ~some:(fun name -> Critic_named name) (named models "critic")
-              | Some _ | None -> t.steps.critic);
-          }
-      | _ -> t.steps);
+            planner = step models.planner t.steps.planner;
+            part = step models.part t.steps.part;
+            maker = step models.maker t.steps.maker;
+            arranger = step models.arranger t.steps.arranger;
+            critic = (match models.critic with As_below -> t.steps.critic | Judge critic -> critic);
+          })
+        knobs.steps;
   }
 
-let json t =
-  let named model = Option.fold ~none:`Null ~some:(fun name -> `String name) model in
-  `Assoc
-    [
-      ("planner", match t.guidance with Stock_guidance -> `Null | Guidance_from { file; _ } -> `String file);
-      ("hints", Route.json_of_hints t.hints);
-      ("maker_attempts", `Int t.effort.attempts);
-      ("maker_fixes", `Int t.effort.fixes);
-      ("rules_cap", `Int t.caps.rules);
-      ("skills_cap", `Int t.caps.skills);
-      ("map_tokens", `Int t.caps.map);
-      ("widget_space", `Int t.space.widget);
-      ("layer_space", `Int t.space.layer);
-      ("agent_space", `Int t.space.agent);
-      ( "steps",
-        `Assoc
-          [
-            ("planner", named t.steps.planner);
-            ("part", named t.steps.part);
-            ("maker", named t.steps.maker);
-            ("arranger", named t.steps.arranger);
-            ("critic", match t.steps.critic with Maker_model -> `Null | Critic_named name -> `String name | No_critic -> `String "none");
-          ] );
-    ]
+let knobs t =
+  let step = Option.fold ~none:Knobs.Cleared ~some:(fun name -> Knobs.Named name) in
+  {
+    Knobs.planner = (match t.guidance with Stock_guidance -> None | Guidance_from { file; _ } -> Some file);
+    hints = Some t.hints;
+    maker_attempts = Some t.effort.attempts;
+    maker_fixes = Some t.effort.fixes;
+    rules_cap = Some t.caps.rules;
+    skills_cap = Some t.caps.skills;
+    map_tokens = Some t.caps.map;
+    widget_space = Some t.space.widget;
+    layer_space = Some t.space.layer;
+    agent_space = Some t.space.agent;
+    steps =
+      Some
+        {
+          planner = step t.steps.planner;
+          part = step t.steps.part;
+          maker = step t.steps.maker;
+          arranger = step t.steps.arranger;
+          critic = Judge t.steps.critic;
+        };
+  }

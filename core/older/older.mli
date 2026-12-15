@@ -17,6 +17,9 @@ val value : Schema.ty -> Yojson.Safe.t -> Yojson.Safe.t
 
 val event : Yojson.Safe.t -> Yojson.Safe.t
 
+(** An object whose keys are data, each of its values in today's form. *)
+val each : Schema.ty -> Yojson.Safe.t -> Yojson.Safe.t
+
 (** A value of today as it was written before, for ids that were made from that text. *)
 val before : Schema.ty -> Yojson.Safe.t -> Yojson.Safe.t
 

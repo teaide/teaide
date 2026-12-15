@@ -47,5 +47,19 @@ type steps = { planner : string option; part : string option; maker : string opt
 type t = { guidance : guidance; hints : Route.hints; effort : Effort.t; caps : Caps.t; space : Space.t; steps : steps }
 
 val stock : t
-val overlaid : t -> Yojson.Safe.t -> t
-val json : t -> Yojson.Safe.t
+(** What a file says of the knobs, each where it says it. *)
+module Knobs : sig
+  type models
+  type t
+
+  val models_of_json : Yojson.Basic.t -> models
+  val models_to_json : models -> Yojson.Basic.t
+  val of_json : Yojson.Basic.t -> t
+  val to_json : t -> Yojson.Basic.t
+
+  (** Only which model each kind of step runs on. *)
+  val of_models : models -> t
+end
+
+val overlaid : t -> Knobs.t -> t
+val knobs : t -> Knobs.t

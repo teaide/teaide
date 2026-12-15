@@ -129,7 +129,12 @@ val event_to_json : event -> Yojson.Safe.t
 val event_parsed : Yojson.Safe.t -> (event, [> `Protocol of fault ]) result
 val command_to_json : command -> Yojson.Safe.t
 val command_parsed : Yojson.Safe.t -> (command, [> `Protocol of fault ]) result
+
+(** The word a command is sent under, such as ["browser.look"]. *)
+val command_kind : command -> string
+
 val inbound_to_json : inbound -> Yojson.Safe.t
+val reply_to_json : reply -> Yojson.Safe.t
 val reply_parsed : Yojson.Safe.t -> (reply, [> `Protocol of fault ]) result
 
 (** The JSON Schema of every command's payload, by the command's kind. *)
@@ -243,6 +248,7 @@ let event_parsed json =
   Result.bind (read ~about:"event: " logged_of_json (Json.to_json json)) (fun ({ seq; ts; session; kind; payload } : logged) ->
       Result.map (fun body -> { seq; ts; session; body }) (routed body_of_json body_shape { kind; payload }))
 
+let command_kind command = (message_of (command_to_json command)).kind
 let command_to_json command = Json.of_json (message_to_json (message_of (command_to_json command)))
 let command_parsed json = Result.bind (read ~about:"command: " message_of_json (Json.to_json json)) (routed command_of_json command_shape)
 let reply_parsed json = Result.bind (read ~about:"reply: " message_of_json (Json.to_json json)) (routed reply_of_json reply_shape)
@@ -253,6 +259,8 @@ let inbound_to_json inbound =
        (match inbound with
        | Logged event -> { event = Some (logged event); reply = None }
        | Replied reply -> { event = None; reply = Some (message_of (reply_to_json reply)) }))
+
+let reply_to_json reply = Json.of_json (message_to_json (message_of (reply_to_json reply)))
 |};
       String.concat ""
         (List.map

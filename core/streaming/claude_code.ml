@@ -1,31 +1,53 @@
+open Jsonkit.Primitives
+
+type line = { type_ : string option [@option] [@key "type"] } [@@deriving of_json]
+type stream_event = { event : Derived.Foreign.t } [@@deriving of_json]
+
+type block = {
+  type_ : string option; [@option] [@key "type"]
+  name : string option; [@option]
+  input : Derived.Foreign.t; [@default Derived.Foreign.Foreign `Null]
+}
+[@@deriving of_json]
+
+type message = { content : block list option [@option] } [@@deriving of_json]
+type assistant = { message : message } [@@deriving of_json]
+
+type result = {
+  is_error : bool option; [@option]
+  subtype : string option; [@option]
+  result : string option; [@option]
+  usage : Event.counts option; [@option]
+}
+[@@deriving of_json]
+
 let flags = [ "--output-format"; "stream-json"; "--include-partial-messages"; "--verbose" ]
 
+let events_of line =
+  let other = [ Event.Other line ] in
+  let carried of_json events = Result.fold ~ok:events ~error:(fun _ -> other) (Derived.Foreign.read of_json line) in
+  carried line_of_json (function
+    | { type_ = Some "stream_event" } -> carried stream_event_of_json (fun { event } -> Messages.events_of event)
+    | { type_ = Some "assistant" } ->
+        carried assistant_of_json (fun { message = { content } } ->
+            match
+              List.filter_map
+                (function
+                  | { type_ = Some "tool_use"; name; input } -> Some (Event.Tool { name = Option.value ~default:"" name; input })
+                  | { type_ = Some _ | None; _ } -> None)
+                (Option.value ~default:[] content)
+            with
+            | [] -> other
+            | tools -> tools)
+    | { type_ = Some "result" } ->
+        carried result_of_json (fun { is_error; subtype; result; usage } ->
+            match (is_error, usage) with
+            | Some true, _ -> [ Event.Failed { code = Option.value ~default:"error" subtype; message = Option.value ~default:"" result } ]
+            | _, None -> other
+            | _, Some counts -> [ Result { text = Option.value ~default:"" result; usage = Event.usage counts } ])
+    | { type_ = Some _ | None } -> other)
+
 let parsed line =
-  let open Yojson.Safe.Util in
   match String.trim line with
   | "" -> []
-  | trimmed -> (
-      match Yojson.Safe.from_string trimmed with
-      | exception Yojson.Json_error _ -> [ Event.Unreadable line ]
-      | json -> (
-          let text key json = to_string_option (member key json) in
-          try
-            match text "type" json with
-            | Some "stream_event" -> Messages.events_of (member "event" json)
-            | Some "assistant" -> (
-                match
-                  List.filter_map
-                    (fun block ->
-                      match text "type" block with
-                      | Some "tool_use" -> Some (Event.Tool { name = Option.value ~default:"" (text "name" block); input = member "input" block })
-                      | Some _ | None -> None)
-                    (Option.value ~default:[] (to_option to_list (member "content" (member "message" json))))
-                with
-                | [] -> [ Event.Other json ]
-                | tools -> tools)
-            | Some "result" -> (
-                match (member "is_error" json, text "result" json) with
-                | `Bool true, said -> [ Event.Failed { code = Option.value ~default:"error" (text "subtype" json); message = Option.value ~default:"" said } ]
-                | _, said -> [ Event.Result { text = Option.value ~default:"" said; usage = Event.usage_of_json (member "usage" json) } ])
-            | Some _ | None -> [ Event.Other json ]
-          with Type_error _ -> [ Event.Other json ]))
+  | trimmed -> Result.fold ~ok:events_of ~error:(fun _ -> [ Event.Unreadable line ]) (Derived.parsed Derived.Foreign.of_json trimmed)

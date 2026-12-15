@@ -1,4 +1,6 @@
 open Lwt.Syntax
+open Jsonkit.Primitives
+open Derived.Lenient
 
 type steer = string -> (unit, string) result Lwt.t
 type operation = Prompt of { text : string; images : string list } | Review_working_tree
@@ -7,23 +9,109 @@ type thread = Fresh of kept | Resumed of string | Forked of { parent : string; t
 type settings = { cwd : string; model : string; effort : string; tools : (string * string list) option }
 type turned = { reply : Streaming.Reply.t; thread : string; turn : string }
 
+(** What TeaIDE asks, as the app server's protocol names it. *)
+
+type about = { name : string; title : string; version : string } [@@deriving to_json]
+type initialize = { about : about [@key "clientInfo"] } [@@deriving to_json]
+type located = { cwd : string } [@@deriving to_json]
+type approval = Never [@name "never"] | Approve [@name "approve"] [@@deriving to_json] [@@compact_variants]
+type sandbox = Read_only [@name "read-only"] [@@deriving to_json] [@@compact_variants]
+type search = Disabled [@name "disabled"] [@@deriving to_json] [@@compact_variants]
+
+type ours = { command : string; args : string list; startup_timeout_sec : int; tool_timeout_sec : int; default_tools_approval_mode : approval }
+[@@deriving to_json]
+
+type theirs = { enabled : bool } [@@deriving to_json]
+
+(** An MCP server in the thread's configuration: TeaIDE's own, or one of the person's, kept off. *)
+module Server = struct
+  type t = Ours of ours | Theirs of theirs
+
+  let to_json = function Ours ours -> ours_to_json ours | Theirs theirs -> theirs_to_json theirs
+end
+
+type config = { web_search : search; features : bool Derived.Keyed.t; mcp_servers : Server.t Derived.Keyed.t } [@@deriving to_json]
+
+type on_thread = {
+  parent : string option; [@key "threadId"] [@option] [@drop_default]
+  through : string option; [@key "lastTurnId"] [@option] [@drop_default]
+  cwd : string;
+  model : string;
+  approval : approval; [@key "approvalPolicy"]
+  sandbox : sandbox;
+  config : config;
+  ephemeral : bool option; [@option] [@drop_default]
+  no_turns : bool option; [@key "excludeTurns"] [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type words = Text [@name "text"] [@@deriving to_json] [@@compact_variants]
+type picture = Local_image [@name "localImage"] [@@deriving to_json] [@@compact_variants]
+type text = { type_ : words; [@key "type"] text : string } [@@deriving to_json]
+type image = { type_ : picture; [@key "type"] path : string } [@@deriving to_json]
+
+module Input = struct
+  type t = Words of text | Image of image
+
+  let to_json = function Words text -> text_to_json text | Image image -> image_to_json image
+end
+
+type prompt = { thread : string; [@key "threadId"] input : Input.t list; effort : string } [@@deriving to_json]
+type steered = { thread : string; [@key "threadId"] expected : string; [@key "expectedTurnId"] input : Input.t list } [@@deriving to_json]
+type interrupt = { thread : string; [@key "threadId"] turn : string [@key "turnId"] } [@@deriving to_json]
+type delivery = Inline [@name "inline"] [@@deriving to_json] [@@compact_variants]
+type changes = Uncommitted [@name "uncommittedChanges"] [@@deriving to_json] [@@compact_variants]
+type target = { type_ : changes [@key "type"] } [@@deriving to_json]
+type review = { thread : string; [@key "threadId"] delivery : delivery; target : target } [@@deriving to_json]
+
+(** What it answers and tells. *)
+
+type configured = { mcp_servers : Derived.Foreign.t Derived.Keyed.t option [@option] } [@@deriving of_json]
+type shown = { config : configured option [@option] } [@@deriving of_json]
+type identified = { id : string option [@option] } [@@deriving of_json]
+type threaded = { thread : identified option [@option] } [@@deriving of_json]
+type problem = { message : string option [@option] } [@@deriving of_json]
+type progress = { id : string option; [@option] status : string option; [@option] error : problem option [@option] } [@@deriving of_json]
+type begun = { turn : progress option [@option] } [@@deriving of_json]
+type accepted = { turn : string option [@key "turnId"] [@option] } [@@deriving of_json]
+type item = { type_ : string option; [@key "type"] [@option] text : string option; [@option] review : string option [@option] } [@@deriving of_json]
+
+type counts = {
+  input : int option; [@key "inputTokens"] [@option]
+  cached : int option; [@key "cachedInputTokens"] [@option]
+  output : int option; [@key "outputTokens"] [@option]
+  written : int option; [@key "cacheWriteInputTokens"] [@option]
+}
+[@@deriving of_json]
+
+type usage = { last : counts option [@option] } [@@deriving of_json]
+
+(** What a notification says; each names only some of it. *)
+type notice = {
+  thread : string option; [@key "threadId"] [@option]
+  turn_id : string option; [@key "turnId"] [@option]
+  turn : progress option; [@option]
+  item_id : string option; [@key "itemId"] [@option]
+  delta : string option; [@option]
+  item : Derived.Foreign.t option; [@option]
+  usage : usage option; [@key "tokenUsage"] [@option]
+}
+[@@deriving of_json]
+
 (** Whether the wire is open, or why it closed. *)
 type standing = Open | Gone of string
 
 type t = {
   wire : Wire.t;
-  requests : (int, string * (Yojson.Safe.t, string) result Lwt.u) Hashtbl.t;
+  requests : (int, string * (Derived.Foreign.t, string) result Lwt.u) Hashtbl.t;
   mutable next : int;
   loaded : (string, unit) Hashtbl.t;
-  mutable listener : string -> Yojson.Safe.t -> unit;  (** The running turn's ear for notifications. *)
+  mutable listener : string -> notice -> unit;  (** The running turn's ear for notifications. *)
   mutable closing : string -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
 }
 
-let field key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null
-let string key json = Yojson.Safe.Util.to_string_option (field key json)
-let obj fields = `Assoc fields
-let str value = `String value
+let told of_json answer = Result.to_option (Derived.Foreign.read of_json answer)
 
 let request t method_ params =
   match t.standing with
@@ -35,7 +123,7 @@ let request t method_ params =
       Hashtbl.replace t.requests id (method_, resolve);
       Lwt.catch
         (fun () ->
-          let* () = Wire.send t.wire (obj [ ("method", str method_); ("id", `Int id); ("params", params) ]) in
+          let* () = Wire.send t.wire (Json_rpc.to_json { (Json_rpc.request ~id ~params method_) with jsonrpc = None }) in
           result)
         (fun problem ->
           Hashtbl.remove t.requests id;
@@ -57,100 +145,99 @@ let opened wire =
         Lwt.return_unit
     | Some json ->
         let* () =
-          match (field "id" json, string "method" json) with
-          | `Int id, None ->
+          match told Json_rpc.of_json json with
+          | Some { id = Some (Foreign (`Int id)); method_ = None; error; result; _ } ->
               Option.iter
                 (fun (_, resolve) ->
                   Hashtbl.remove t.requests id;
                   Lwt.wakeup_later resolve
-                    (match field "error" json with
-                    | `Null -> Ok (field "result" json)
-                    | error -> Error (Option.value ~default:"Codex rejected the request." (string "message" error))))
+                    (Option.fold
+                       ~none:(Ok (Option.value ~default:(Derived.Foreign.Foreign `Null) result))
+                       ~some:(fun (fault : Json_rpc.fault) -> Error (Option.value ~default:"Codex rejected the request." fault.message))
+                       error))
                 (Hashtbl.find_opt t.requests id);
               Lwt.return_unit
-          | `Null, Some method_ ->
-              t.listener method_ (field "params" json);
+          | Some { id = None; method_ = Some method_; params; _ } ->
+              Option.iter (t.listener method_) (Option.bind params (told notice_of_json));
               Lwt.return_unit
-          | id, Some _ ->
+          | Some { id = Some id; method_ = Some _; _ } ->
               Lwt.catch
                 (fun () ->
                   Wire.send wire
-                    (obj [ ("id", id); ("error", obj [ ("code", `Int (-32601)); ("message", str "Codex's own tools are not TeaIDE's; nothing native may change the project.") ]) ]))
+                    (Json_rpc.to_json
+                       { (Json_rpc.refusal ~id ~code:(-32601) "Codex's own tools are not TeaIDE's; nothing native may change the project.") with jsonrpc = None }))
                 (fun _ -> Lwt.return_unit)
           | _ -> Lwt.return_unit
         in
         read ()
   in
   Lwt.async read;
-  let* initialized = request t "initialize" (obj [ ("clientInfo", obj [ ("name", str "teaide"); ("title", str "TeaIDE"); ("version", str "1") ]) ]) in
+  let* initialized = request t "initialize" (initialize_to_json { about = { name = "teaide"; title = "TeaIDE"; version = "1" } }) in
   match initialized with
   | Error _ as error -> Lwt.return error
   | Ok _ ->
       Lwt.catch
-        (fun () -> Lwt.map (fun () -> Ok t) (Wire.send wire (obj [ ("method", str "initialized") ])))
+        (fun () -> Lwt.map (fun () -> Ok t) (Wire.send wire (Json_rpc.to_json { (Json_rpc.notification "initialized") with jsonrpc = None })))
         (fun problem -> Lwt.return_error (Printexc.to_string problem))
 
-let turn t settings ~thread ~operation ~heard ~control =
+let turn t (settings : settings) ~thread ~operation ~heard ~control =
   let ( let*? ) promise run = Lwt.bind promise (function Ok value -> run value | Error _ as error -> Lwt.return error) in
-  let input ?(images = []) text = `List (obj [ ("type", str "text"); ("text", str text) ] :: List.map (fun path -> obj [ ("type", str "localImage"); ("path", str path) ]) images) in
-  let common theirs =
-    [
-      ("cwd", str settings.cwd);
-      ("model", str settings.model);
-      ("approvalPolicy", str "never");
-      ("sandbox", str "read-only");
-      ( "config",
-        obj
-          [
-            ("web_search", str "disabled");
-            ( "features",
-              obj
-                (List.map
-                   (fun feature -> (feature, `Bool false))
-                   [ "shell_tool"; "unified_exec"; "view_image"; "image_generation"; "apps"; "plugins"; "browser_use"; "computer_use"; "in_app_browser"; "tool_suggest"; "sleep_tool"; "goals"; "hooks" ]) );
-            ( "mcp_servers",
-              obj
-                (Option.fold ~none:[]
-                   ~some:(fun (command, args) ->
-                     [
-                       ( "teaide",
-                         obj
-                           [
-                             ("command", str command);
-                             ("args", `List (List.map str args));
-                             ("startup_timeout_sec", `Int 30);
-                             ("tool_timeout_sec", `Int 3600);
-                             ("default_tools_approval_mode", str "approve");
-                           ] );
-                     ])
-                   settings.tools
-                @ List.map (fun name -> (name, obj [ ("enabled", `Bool false) ])) theirs) );
-          ] );
-    ]
+  let input ?(images = []) text =
+    Input.Words { type_ = Text; text } :: List.map (fun path -> Input.Image { type_ = Local_image; path }) images
+  in
+  let on_thread theirs =
+    {
+      parent = None;
+      through = None;
+      cwd = settings.cwd;
+      model = settings.model;
+      approval = Never;
+      sandbox = Read_only;
+      config =
+        {
+          web_search = Disabled;
+          features =
+            Keyed
+              (List.map
+                 (fun feature -> (feature, false))
+                 [ "shell_tool"; "unified_exec"; "view_image"; "image_generation"; "apps"; "plugins"; "browser_use"; "computer_use"; "in_app_browser"; "tool_suggest"; "sleep_tool"; "goals"; "hooks" ]);
+          mcp_servers =
+            Keyed
+              (Option.fold ~none:[]
+                 ~some:(fun (command, args) ->
+                   [ ("teaide", Server.Ours { command; args; startup_timeout_sec = 30; tool_timeout_sec = 3600; default_tools_approval_mode = Approve }) ])
+                 settings.tools
+              @ List.map (fun name -> (name, Server.Theirs { enabled = false })) theirs);
+        };
+      ephemeral = None;
+      no_turns = None;
+    }
   in
   let theirs () =
     Lwt.map
       (function
-        | Ok result -> (
-            match field "mcp_servers" (field "config" result) with
-            | `Assoc servers -> Ok (List.filter (fun name -> name <> "teaide") (List.map fst servers))
-            | _ -> Ok [])
+        | Ok result ->
+            let servers = Option.bind (Option.bind (told shown_of_json result) (fun shown -> shown.config)) (fun config -> config.mcp_servers) in
+            Ok (Option.fold ~none:[] ~some:(fun (Derived.Keyed.Keyed servers) -> List.filter (fun name -> name <> "teaide") (List.map fst servers)) servers)
         | Error report -> Error ("Codex did not show its configuration, so its own MCP servers could not be kept off: " ^ report))
-      (request t "config/read" (obj [ ("cwd", str settings.cwd) ]))
+      (request t "config/read" (located_to_json { cwd = settings.cwd }))
   in
-  let identified result = Option.to_result ~none:"Codex did not identify its thread." (string "id" (field "thread" result)) in
+  let identified result =
+    Option.to_result ~none:"Codex did not identify its thread."
+      (Option.bind (Option.bind (told threaded_of_json result) (fun answer -> answer.thread)) (fun (thread : identified) -> thread.id))
+  in
   let*? thread_id =
     match thread with
     | Resumed id when Hashtbl.mem t.loaded id -> Lwt.return_ok id
     | Resumed id ->
         let*? theirs = theirs () in
-        Lwt.map (Result.map (fun _ -> id)) (request t "thread/resume" (obj ((("threadId", str id) :: common theirs) @ [ ("excludeTurns", `Bool true) ])))
+        Lwt.map (Result.map (fun _ -> id)) (request t "thread/resume" (on_thread_to_json { (on_thread theirs) with parent = Some id; no_turns = Some true }))
     | Fresh Kept ->
         let*? theirs = theirs () in
-        Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (obj (common theirs)))
+        Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (on_thread_to_json (on_thread theirs)))
     | Fresh Ephemeral ->
         let*? theirs = theirs () in
-        Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (obj (common theirs @ [ ("ephemeral", `Bool true) ])))
+        Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (on_thread_to_json { (on_thread theirs) with ephemeral = Some true }))
     | Forked { parent; through } ->
         let*? theirs = theirs () in
         Lwt.map
@@ -158,7 +245,7 @@ let turn t settings ~thread ~operation ~heard ~control =
             Result.bind (Result.bind result identified) (fun id ->
                 match String.equal id parent with true -> Error "Codex gave the fork its parent's thread." | false -> Ok id))
           (request t "thread/fork"
-             (obj (([ ("threadId", str parent); ("lastTurnId", str through); ("ephemeral", `Bool false) ] @ common theirs) @ [ ("excludeTurns", `Bool true) ])))
+             (on_thread_to_json { (on_thread theirs) with parent = Some parent; through = Some through; ephemeral = Some false; no_turns = Some true }))
   in
   Hashtbl.replace t.loaded thread_id ();
   let native_turn = ref None and answer = ref Streaming.Reply.empty and messages = Hashtbl.create 4 and spent = ref Llm.unused in
@@ -176,56 +263,59 @@ let turn t settings ~thread ~operation ~heard ~control =
         Lwt.wakeup_later finish outcome
     | Return _ | Fail _ -> ()
   in
-  let in_turn params =
-    match !native_turn with
-    | Some turn -> string "threadId" params = Some thread_id && Option.value ~default:turn (string "turnId" params) = turn
-    | None -> false
+  let in_turn (notice : notice) =
+    match !native_turn with Some turn -> notice.thread = Some thread_id && Option.value ~default:turn notice.turn_id = turn | None -> false
   in
+  let itemed (notice : notice) hear = Option.iter (fun item -> Option.iter (hear item) (told item_of_json item)) notice.item in
   t.closing <- (fun reason -> settle (Error reason));
   t.listener <-
-    (fun method_ params ->
+    (fun method_ notice ->
       match method_ with
-      | "turn/started" when string "threadId" params = Some thread_id && Option.is_none !native_turn -> native_turn := string "id" (field "turn" params)
-      | "item/agentMessage/delta" when in_turn params -> (
-          match (string "itemId" params, string "delta" params) with
+      | "turn/started" when notice.thread = Some thread_id && Option.is_none !native_turn ->
+          native_turn := Option.bind notice.turn (fun (turn : progress) -> turn.id)
+      | "item/agentMessage/delta" when in_turn notice -> (
+          match (notice.item_id, notice.delta) with
           | Some id, Some delta ->
               let buffer = Option.value ~default:(Buffer.create 128) (Hashtbl.find_opt messages id) in
               Hashtbl.replace messages id buffer;
               Buffer.add_string buffer delta;
               emit (Message (Buffer.contents buffer))
           | _ -> ())
-      | "item/completed" when in_turn params -> (
-          let item = field "item" params in
-          match string "type" item with
-          | Some "agentMessage" -> Option.iter (fun text -> emit (Message text)) (string "text" item)
-          | Some "exitedReviewMode" -> Option.iter (fun text -> emit (Message text)) (string "review" item)
-          | Some "commandExecution" -> emit (Other item)
-          | _ -> ())
-      | "item/started" when in_turn params -> (
-          match string "type" (field "item" params) with
-          | Some "commandExecution" -> emit (Tool { name = "command_execution"; input = `Null })
-          | Some "mcpToolCall" -> emit (Tool { name = "mcp_tool_call"; input = `Null })
-          | Some "webSearch" -> emit (Tool { name = "web_search"; input = `Null })
-          | _ -> ())
-      | "thread/tokenUsage/updated" when in_turn params ->
-          let last = field "last" (field "tokenUsage" params) in
-          let count key = Option.value ~default:0 (Yojson.Safe.Util.to_int_option (field key last)) in
-          let cached = count "cachedInputTokens" in
+      | "item/completed" when in_turn notice ->
+          itemed notice (fun whole item ->
+              match item.type_ with
+              | Some "agentMessage" -> Option.iter (fun text -> emit (Message text)) item.text
+              | Some "exitedReviewMode" -> Option.iter (fun text -> emit (Message text)) item.review
+              | Some "commandExecution" -> emit (Other whole)
+              | _ -> ())
+      | "item/started" when in_turn notice ->
+          itemed notice (fun _ item ->
+              let began name = emit (Tool { name; input = Foreign `Null }) in
+              match item.type_ with
+              | Some "commandExecution" -> began "command_execution"
+              | Some "mcpToolCall" -> began "mcp_tool_call"
+              | Some "webSearch" -> began "web_search"
+              | _ -> ())
+      | "thread/tokenUsage/updated" when in_turn notice ->
+          let last = Option.bind notice.usage (fun usage -> usage.last) in
+          let count field = Option.value ~default:0 (Option.bind last field) in
+          let cached = count (fun last -> last.cached) in
           spent :=
             {
-              Llm.input = !spent.input + max 0 (count "inputTokens" - cached);
+              Llm.input = !spent.input + max 0 (count (fun last -> last.input) - cached);
               cached = !spent.cached + cached;
-              output = !spent.output + count "outputTokens";
-              written = !spent.written + count "cacheWriteInputTokens";
+              output = !spent.output + count (fun last -> last.output);
+              written = !spent.written + count (fun last -> last.written);
             };
           emit (Usage !spent)
-      | "turn/completed" when in_turn params -> (
-          let turn = field "turn" params in
-          match (string "id" turn = !native_turn, string "status" turn) with
+      | "turn/completed" when in_turn notice -> (
+          let turn = Option.value ~default:{ id = None; status = None; error = None } notice.turn in
+          match (turn.id = !native_turn, turn.status) with
           | true, Some "completed" ->
               emit (Stopped "end_turn");
-              settle (Ok { reply = !answer; thread = thread_id; turn = Option.value ~default:"" !native_turn })
-          | true, (Some _ | None) -> settle (Error (Option.value ~default:"Codex did not complete its turn." (string "message" (field "error" turn))))
+              settle (Ok ({ reply = !answer; thread = thread_id; turn = Option.value ~default:"" !native_turn } : turned))
+          | true, (Some _ | None) ->
+              settle (Error (Option.value ~default:"Codex did not complete its turn." (Option.bind turn.error (fun (problem : problem) -> problem.message))))
           | false, _ -> ())
       | _ -> ());
   Lwt.on_cancel finished (fun () ->
@@ -233,19 +323,19 @@ let turn t settings ~thread ~operation ~heard ~control =
       t.listener <- (fun _ _ -> ());
       t.closing <- ignore;
       Option.iter
-        (fun turn -> Lwt.async (fun () -> Lwt.map ignore (request t "turn/interrupt" (obj [ ("threadId", str thread_id); ("turnId", str turn) ]))))
+        (fun turn -> Lwt.async (fun () -> Lwt.map ignore (request t "turn/interrupt" (interrupt_to_json { thread = thread_id; turn }))))
         !native_turn);
   let started =
     match operation with
-    | Prompt { text; images } -> request t "turn/start" (obj [ ("threadId", str thread_id); ("input", input ~images text); ("effort", str settings.effort) ])
-    | Review_working_tree -> request t "review/start" (obj [ ("threadId", str thread_id); ("delivery", str "inline"); ("target", obj [ ("type", str "uncommittedChanges") ]) ])
+    | Prompt { text; images } -> request t "turn/start" (prompt_to_json { thread = thread_id; input = input ~images text; effort = settings.effort })
+    | Review_working_tree -> request t "review/start" (review_to_json { thread = thread_id; delivery = Inline; target = { type_ = Uncommitted } })
   in
   Lwt.async (fun () ->
       Lwt.map
         (function
           | Error report -> settle (Error report)
           | Ok started -> (
-              match string "id" (field "turn" started) with
+              match Option.bind (Option.bind (told begun_of_json started) (fun begun -> begun.turn)) (fun (turn : progress) -> turn.id) with
               | None -> settle (Error "Codex did not identify its turn.")
               | Some turn_id -> (
                   native_turn := Some turn_id;
@@ -258,10 +348,10 @@ let turn t settings ~thread ~operation ~heard ~control =
                              Lwt.map
                                (fun response ->
                                  Result.bind response (fun response ->
-                                     match string "turnId" response with
-                                     | Some accepted when accepted = turn_id -> Ok ()
+                                     match told accepted_of_json response with
+                                     | Some { turn = Some accepted } when accepted = turn_id -> Ok ()
                                      | _ -> Error "Codex did not confirm the correction for the active turn."))
-                               (request t "turn/steer" (obj [ ("threadId", str thread_id); ("expectedTurnId", str turn_id); ("input", input text) ])))))))
+                               (request t "turn/steer" (steered_to_json { thread = thread_id; expected = turn_id; input = input text })))))))
         started);
   finished
 

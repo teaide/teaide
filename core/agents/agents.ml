@@ -3275,7 +3275,7 @@ let session t goal =
                           ("number", `Int turn.number); ("text", `String turn.text); ("agents", `List (List.map (fun (Protocol.Agent_id id) -> `String id) turn.agents));
                         ])
                     (Sessions.Standing.turns session)) );
-             ("settings", Sessions.Settings.json (configured t goal));
+             ("settings", (Sessions.Settings.File.to_json (Sessions.Settings.file (configured t goal)) :> Yojson.Safe.t));
              ("undo", Option.fold ~none:`Null ~some:(fun setting -> (Protocol.session_setting_to_json setting :> Yojson.Safe.t)) (Sessions.Settings.newest goal events));
            ])
        (Sessions.Standing.of_events goal events))

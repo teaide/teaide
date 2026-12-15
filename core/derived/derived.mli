@@ -31,10 +31,34 @@ module Foreign : sig
 
   val taken : Yojson.Safe.t -> t
   val given : t -> Yojson.Safe.t
+
+  (** What it is, where its type is known after all. *)
+  val read : (Yojson.Basic.t -> 'a) -> t -> ('a, [> `Derived of fault ]) result
+
   val of_json : Yojson.Basic.t -> t
   val to_json : t -> Yojson.Basic.t
   val t_jsonschema : Yojson.Basic.t
 end
+
+(** An object whose keys are data, such as names, in the order they were written. *)
+module Keyed : sig
+  type 'a t = Keyed of (string * 'a) list
+
+  val of_json : (Yojson.Basic.t -> 'a) -> Yojson.Basic.t -> 'a t
+  val to_json : ('a -> Yojson.Basic.t) -> 'a t -> Yojson.Basic.t
+  val t_jsonschema : Yojson.Basic.t -> Yojson.Basic.t
+end
+
+(** Opened after [Jsonkit.Primitives], it makes the derived readers of a file a person edits, or of another program's
+    output, take what fits: an optional field that does not fit reads as none, an element of a list is left out. *)
+module Lenient : sig
+  val option_of_json : (Yojson.Basic.t -> 'a) -> Yojson.Basic.t -> 'a option
+  val list_of_json : (Yojson.Basic.t -> 'a) -> Yojson.Basic.t -> 'a list
+end
+
+(** Our fields put into an object of the person's: each in its place, or last where it was not; a field of [own] that ours
+    leaves out is taken away, and every other one of theirs stays as it was. *)
+val merged : own:string list -> Yojson.Basic.t -> Yojson.Safe.t -> Yojson.Safe.t
 
 (** A word of a closed set that a program lists itself, such as the kinds of a protocol's variant: the schema lists the words,
     and any other is refused as it is read. *)

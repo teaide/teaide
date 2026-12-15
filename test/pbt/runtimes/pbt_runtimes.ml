@@ -181,14 +181,14 @@ let claude_own_setup () =
   let heard = function Streaming.Event.Tool { name; _ } -> tools := name :: !tools | _ -> () in
   let init =
     List.find_map
-      (function Runtimes.Wire.From json when field "subtype" json = `String "init" -> Some json | From _ | To _ -> None)
+      (function Runtimes.Wire.From (Foreign json) when field "subtype" json = `String "init" -> Some json | From _ | To _ -> None)
       (Runtimes.Wire.tape_of_file (Filename.concat "tapes" "claude-own-setup.jsonl"))
   in
-  let names key = Option.fold ~none:[] ~some:(fun init -> List.filter_map Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.to_list (field key init))) init in
-  let servers = Option.fold ~none:[] ~some:(fun init -> List.map (fun server -> field "name" server) (Yojson.Safe.Util.to_list (field "mcp_servers" init))) init in
+  let names key = Option.fold ~none:[] ~some:(fun init -> List.filter_map Yojson.Basic.Util.to_string_option (Yojson.Basic.Util.to_list (field key init))) init in
+  let servers = Option.fold ~none:[] ~some:(fun init -> List.map (fun server -> field "name" server) (Yojson.Basic.Util.to_list (field "mcp_servers" init))) init in
   let ours = live opening in
-  let settings = Option.fold ~none:`Null ~some:Yojson.Safe.from_string (List.assoc_opt "--settings" (pairs ours.argv)) in
-  let off = Option.fold ~none:`Null ~some:Yojson.Safe.from_string (List.assoc_opt "--settings" (pairs (live ~claude:(Claude.without_skills claude [ "sql-review"; "probe" ]) opening).argv)) in
+  let settings = Option.fold ~none:`Null ~some:Yojson.Basic.from_string (List.assoc_opt "--settings" (pairs ours.argv)) in
+  let off = Option.fold ~none:`Null ~some:Yojson.Basic.from_string (List.assoc_opt "--settings" (pairs (live ~claude:(Claude.without_skills claude [ "sql-review"; "probe" ]) opening).argv)) in
   let switched = Array.to_list ours.environment in
   (match Lwt_main.run (Runtimes.Claude_live.turn (Runtimes.Claude_live.opened (tape "claude-own-setup.jsonl")) (said "use your skill") ~heard ~control:ignore) with
   | Ok turned -> Streaming.Reply.text turned.reply = "done" && List.mem "Skill" !tools || Test.fail_reportf "the turn %S, tools %s" (Streaming.Reply.text turned.reply) (String.concat ", " !tools)

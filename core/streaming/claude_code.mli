@@ -6,3 +6,6 @@
 val flags : string list
 
 val parsed : string -> Event.t list
+
+(** The same of a line already read. *)
+val events_of : Derived.Foreign.t -> Event.t list
