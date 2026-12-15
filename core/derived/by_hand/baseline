@@ -33,7 +33,6 @@ core/layout/arranging.ml 0 1
 core/layout/store.ml 0 2
 core/listener/listener.ml 0 11
 core/log/log.ml 1 2
-core/maker/maker.ml 0 19
 core/mcp/api/listen.ml 0 1
 core/native_session/native_session.ml 1 0
 core/onboarding/host.ml 2 2
@@ -64,7 +63,6 @@ integrations/demo_comms.ml 10 6
 integrations/demo_github.ml 15 18
 integrations/demo_gitlab.ml 16 6
 integrations/demo_grafana.ml 5 4
-integrations/demo_jira.ml 21 18
 integrations/demo_notion.ml 6 31
 integrations/demo_ops.ml 18 10
 integrations/demo_pagerduty.ml 2 11

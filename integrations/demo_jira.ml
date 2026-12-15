@@ -1,5 +1,184 @@
 open Jsonkit.Primitives
 
+module Wire = struct
+  type document = {
+    type_ : string; [@key "type"]
+    version : int;
+    content : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type paragraph = {
+    type_ : string; [@key "type"]
+    content : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type text_node = {
+    type_ : string; [@key "type"]
+    text : string;
+  }
+  [@@deriving to_json]
+
+  type status_category = {
+    key : string;
+    name : string;
+    color_name : string; [@key "colorName"]
+  }
+  [@@deriving to_json]
+
+  type sprint = {
+    id : int;
+    name : string;
+    state : string;
+    board_id : int; [@key "boardId"]
+    goal : string;
+    start_date : string; [@key "startDate"]
+    end_date : string; [@key "endDate"]
+  }
+  [@@deriving to_json]
+
+  type comment = {
+    id : string;
+    author : Derived.Foreign.t;
+    body : Derived.Foreign.t;
+    created : string;
+    updated : string;
+  }
+  [@@deriving to_json]
+
+  type issue_type = {
+    name : string;
+    subtask : bool;
+  }
+  [@@deriving to_json]
+
+  type priority = {
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type project = {
+    id : string;
+    key : string;
+    name : string;
+  }
+  [@@deriving to_json]
+
+  type issue_comments = {
+    comments : Derived.Foreign.t;
+    total : int;
+    max_results : int; [@key "maxResults"]
+    start_at : int; [@key "startAt"]
+  }
+  [@@deriving to_json]
+
+  type issue = {
+    id : string;
+    key : string;
+    self : string;
+    fields : Derived.Foreign.t Derived.Keyed.t;
+  }
+  [@@deriving to_json]
+
+  type projects = {
+    values : Derived.Foreign.t;
+    total : int;
+    is_last : bool; [@key "isLast"]
+  }
+  [@@deriving to_json]
+
+  type project_listing = {
+    id : string;
+    key : string;
+    name : string;
+    project_type_key : string; [@key "projectTypeKey"]
+    style : string;
+  }
+  [@@deriving to_json]
+
+  type comment_page = {
+    comments : Derived.Foreign.t;
+    start_at : int; [@key "startAt"]
+    max_results : int; [@key "maxResults"]
+    total : int;
+  }
+  [@@deriving to_json]
+
+  type transitions = {
+    transitions : Derived.Foreign.t;
+  }
+  [@@deriving to_json]
+
+  type transition = {
+    id : string;
+    name : string;
+    to_ : Derived.Foreign.t; [@key "to"]
+    has_screen : bool; [@key "hasScreen"]
+    is_available : bool; [@key "isAvailable"]
+  }
+  [@@deriving to_json]
+
+  type identity = {
+    account_id : string; [@key "accountId"]
+  }
+  [@@deriving to_json]
+
+  type created = {
+    id : string;
+    key : string;
+    self : string;
+  }
+  [@@deriving to_json]
+
+  type status = {
+    id : string;
+    name : string;
+    status_category : status_category; [@key "statusCategory"]
+  }
+  [@@deriving to_json]
+  type search_page = {
+    issues : Derived.Foreign.t list;
+    is_last : bool; [@key "isLast"]
+    next_page_token : string option; [@key "nextPageToken"] [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  module Read = struct
+    open Derived.Lenient
+
+    type arguments = {
+      fields : Derived.Foreign.t option; [@option]
+      additional_fields : Derived.Foreign.t option; [@option]
+      transition : Derived.Foreign.t option; [@option]
+    }
+    [@@deriving of_json]
+
+    module Node_text = struct
+      type t = Missing | Present of Derived.Foreign.t
+
+      let of_json json = Present (Derived.Foreign.of_json json)
+    end
+
+    type node = {
+      kind : string option; [@key "type"] [@option]
+      text : Node_text.t; [@default Node_text.Missing]
+      content : Derived.Foreign.t list option; [@option]
+    }
+    [@@deriving of_json]
+
+    type selection = {
+      name : string option; [@option]
+      account_id : string option; [@key "accountId"] [@option]
+      id : Derived.Foreign.t option; [@option]
+    }
+    [@@deriving of_json]
+  end
+
+end
+
+open Jsonkit.Primitives
+
 let account name = "557058:" ^ String.lowercase_ascii name
 let stamp time = time ^ ":00.000+0000"
 
@@ -8,16 +187,20 @@ let now () =
   Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min
 
 let document text =
-  `Assoc
-    [
-      ("type", `String "doc");
-      ("version", `Int 1);
-      ( "content",
-        `List
+  (Wire.document_to_json {
+      type_ = "doc";
+      version = 1;
+      content = Derived.Foreign.taken (`List
           (List.map
-             (fun paragraph -> `Assoc [ ("type", `String "paragraph"); ("content", `List [ `Assoc [ ("type", `String "text"); ("text", `String paragraph) ] ]) ])
-             (List.filter (fun paragraph -> paragraph <> "") (String.split_on_char '\n' text))) );
-    ]
+             (fun paragraph -> (Wire.paragraph_to_json {
+                 type_ = "paragraph";
+                 content = Derived.Foreign.taken (`List [ (Wire.text_node_to_json {
+                 type_ = "text";
+                 text = paragraph;
+               } :> Yojson.Safe.t) ]);
+               } :> Yojson.Safe.t))
+             (List.filter (fun paragraph -> paragraph <> "") (String.split_on_char '\n' text))));
+    } :> Yojson.Safe.t)
 
 type author = {
   account_id : string; [@key "accountId"]
@@ -82,60 +265,69 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
   in
   let status_json (status : World.Jira.status) =
     let key, name, color = category status in
-    `Assoc
-      [
-        ("id", `String status.id);
-        ("name", `String status.name);
-        ("statusCategory", `Assoc [ ("key", `String key); ("name", `String name); ("colorName", `String color) ]);
-      ]
+    (Wire.status_to_json {
+        id = status.id;
+        name = status.name;
+        status_category = {
+          key = key;
+          name = name;
+          color_name = color;
+        };
+      } :> Yojson.Safe.t)
   in
   let sprint_json (sprint : World.Jira.sprint) =
-    `Assoc
-      [
-        ("id", `Int sprint.id);
-        ("name", `String sprint.name);
-        ("state", `String (match sprint.state with World.Jira.Active -> "active" | Future -> "future" | Closed -> "closed"));
-        ("boardId", `Int 1);
-        ("goal", `String sprint.goal);
-        ("startDate", `String (stamp sprint.starts));
-        ("endDate", `String (stamp sprint.ends));
-      ]
+    (Wire.sprint_to_json {
+        id = sprint.id;
+        name = sprint.name;
+        state = (match sprint.state with World.Jira.Active -> "active" | Future -> "future" | Closed -> "closed");
+        board_id = 1;
+        goal = sprint.goal;
+        start_date = (stamp sprint.starts);
+        end_date = (stamp sprint.ends);
+      } :> Yojson.Safe.t)
   in
   let sprint_of id = List.find_opt (fun (sprint : World.Jira.sprint) -> sprint.id = id) world.sprints in
   let comment_json (issue : World.Jira.issue) index (comment : World.Jira.comment) =
-    `Assoc
-      [
-        ("id", `String (Printf.sprintf "%d%02d" (number issue) index));
-        ("author", person comment.author);
-        ("body", document comment.body);
-        ("created", `String (stamp comment.created));
-        ("updated", `String (stamp comment.created));
-      ]
+    (Wire.comment_to_json {
+        id = (Printf.sprintf "%d%02d" (number issue) index);
+        author = Derived.Foreign.taken (person comment.author);
+        body = Derived.Foreign.taken (document comment.body);
+        created = (stamp comment.created);
+        updated = (stamp comment.created);
+      } :> Yojson.Safe.t)
   in
   let comments_json issue = `List (List.mapi (comment_json issue) issue.World.Jira.comments) in
   let fields_json (issue : World.Jira.issue) =
     [
       ("summary", `String issue.summary);
-      ("issuetype", `Assoc [ ("name", `String issue.kind); ("subtask", `Bool false) ]);
+      ("issuetype", (Wire.issue_type_to_json {
+          name = issue.kind;
+          subtask = false;
+        } :> Yojson.Safe.t));
       ("status", status_json (status_of issue));
-      ("priority", `Assoc [ ("name", `String issue.priority) ]);
+      ("priority", (Wire.priority_to_json {
+          name = issue.priority;
+        } :> Yojson.Safe.t));
       ("assignee", Option.fold ~none:`Null ~some:person issue.assignee);
       ("reporter", person issue.reporter);
       ("created", `String (stamp issue.created));
       ("updated", `String (stamp issue.updated));
       ("labels", `List (List.map (fun label -> `String label) issue.labels));
       ("description", document issue.description);
-      ("project", `Assoc [ ("id", `String "10000"); ("key", `String project_key); ("name", `String project_name) ]);
+      ("project", (Wire.project_to_json {
+          id = "10000";
+          key = project_key;
+          name = project_name;
+        } :> Yojson.Safe.t));
       ("customfield_10020", Option.fold ~none:`Null ~some:(fun sprint -> `List [ sprint_json sprint ]) (Option.bind issue.sprint sprint_of));
       ("customfield_10016", Option.fold ~none:`Null ~some:(fun points -> `Float (float_of_int points)) issue.points);
       ( "comment",
-        `Assoc
-          [
-            ("comments", comments_json issue);
-            ("total", `Int (List.length issue.comments));
-            ("maxResults", `Int (List.length issue.comments));
-            ("startAt", `Int 0);
-          ] );
+        (Wire.issue_comments_to_json {
+            comments = Derived.Foreign.taken (comments_json issue);
+            total = (List.length issue.comments);
+            max_results = (List.length issue.comments);
+            start_at = 0;
+          } :> Yojson.Safe.t) );
     ]
   in
   let issue_json ~wanted (issue : World.Jira.issue) =
@@ -146,19 +338,29 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
           else List.filter (fun (name, _) -> List.mem name names) (fields_json issue))
         wanted
     in
-    `Assoc
-      [
-        ("id", `String (id issue));
-        ("key", `String issue.key);
-        ("self", `String (atlassian.url ^ "/rest/api/3/issue/" ^ id issue));
-        ("fields", `Assoc fields);
-      ]
+    (Wire.issue_to_json {
+        id = (id issue);
+        key = issue.key;
+        self = (atlassian.url ^ "/rest/api/3/issue/" ^ id issue);
+        fields = Derived.Keyed.Keyed (List.map (fun (key, value) -> (key, Derived.Foreign.taken value)) fields);
+      } :> Yojson.Safe.t)
+  in
+  let argument field json =
+    Option.bind (Result.to_option (Derived.read Wire.Read.arguments_of_json json)) field
   in
   let wanted arguments =
-    match Yojson.Safe.Util.member "fields" arguments with
-    | `List names -> Some (List.filter_map Yojson.Safe.Util.to_string_option names)
-    | `String names -> Some (List.map String.trim (String.split_on_char ',' names))
-    | _ -> None
+    Option.bind (argument (fun given -> given.fields) arguments) (fun given ->
+        match Derived.Foreign.given given with
+        | `String names -> Some (List.map String.trim (String.split_on_char ',' names))
+        | _ -> Result.to_option (Derived.Foreign.read Derived.Lenient.(list_of_json string_of_json) given))
+  in
+  let fields given =
+    Option.bind given (fun value ->
+        Result.to_option (Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) value))
+  in
+  let selection decoder field json =
+    Option.bind (Result.to_option (Derived.read Wire.Read.selection_of_json json)) (fun selected ->
+        Option.bind (field selected) (fun value -> Result.to_option (Derived.Foreign.read decoder value)))
   in
   let found arguments =
     Result.bind (By_fields.given arguments "issueIdOrKey") (fun wanted ->
@@ -171,16 +373,16 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
   in
   let ( let* ) = Result.bind in
   let edited (issue : World.Jira.issue) fields =
-    let rec plain = function
+    let rec plain value =
+      match Derived.Foreign.given value with
       | `String text -> text
-      | `Assoc fields ->
-          Option.fold ~none:""
-            ~some:(fun content ->
-              String.concat
-                (if List.assoc_opt "type" fields = Some (`String "doc") then "\n" else "")
-                (List.map plain (match content with `List parts -> parts | _ -> [])))
-            (match List.assoc_opt "text" fields with Some text -> Some (`List [ text ]) | None -> List.assoc_opt "content" fields)
-      | _ -> ""
+      | _ -> (
+          match Derived.Foreign.read Wire.Read.node_of_json value with
+          | Ok { kind; text; content } ->
+              let separator = if kind = Some "doc" then "\n" else "" in
+              let parts = match text with Missing -> Option.value ~default:[] content | Present value -> [ value ] in
+              String.concat separator (List.map plain parts)
+          | Error _ -> "")
     in
     let failure code id text = Error { Tool.code; id; text } in
     List.fold_left
@@ -188,33 +390,35 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
         let* issue = so_far in
         match (name, value) with
         | "summary", `String summary -> Ok { issue with summary }
-        | "description", description -> Ok { issue with description = plain description }
+        | "description", description -> Ok { issue with description = plain (Derived.Foreign.taken description) }
         | "assignee", `Null -> Ok { issue with assignee = None }
         | "assignee", chosen -> (
-            let wanted = Yojson.Safe.Util.(to_string_option (member "accountId" chosen)) in
+            let wanted = Option.bind (Result.to_option (Derived.read Wire.Read.selection_of_json chosen)) (fun selected -> selected.account_id) in
             match List.find_opt (fun name -> Some (account name) = wanted || Some name = wanted) world.people with
             | Some name -> Ok { issue with assignee = Some name }
             | None -> Error (Tool.unknown "user" (`String (Option.value ~default:"" wanted))))
         | "priority", chosen ->
             Option.fold ~none:(failure "missing_argument" (`String "priority.name") "Missing priority name")
               ~some:(fun priority -> Ok { issue with priority })
-              Yojson.Safe.Util.(to_string_option (member "name" chosen))
-        | "labels", `List labels -> Ok { issue with labels = List.filter_map Yojson.Safe.Util.to_string_option labels }
+              (Option.bind (Result.to_option (Derived.read Wire.Read.selection_of_json chosen)) (fun selected -> selected.name))
+        | "labels", (`List _ as labels) ->
+            let labels = Result.value ~default:[] (Derived.read Derived.Lenient.(list_of_json string_of_json) labels) in
+            Ok { issue with labels }
         | "customfield_10020", `Null -> Ok { issue with sprint = None }
         | "customfield_10020", chosen -> (
             let wanted =
               match chosen with
               | `Int sprint -> Some sprint
               | `String sprint -> int_of_string_opt sprint
-              | `Assoc _ -> Yojson.Safe.Util.(to_int_option (member "id" chosen))
-              | _ -> None
+              | _ -> selection int_of_json (fun selected -> selected.id) chosen
             in
             match Option.bind wanted sprint_of with
             | Some { state = World.Jira.Active | Future; id; _ } -> Ok { issue with sprint = Some id }
             | Some { state = Closed; id; _ } -> failure "sprint_closed" (`Int id) "The sprint is closed"
             | None -> Error (Tool.unknown "sprint" (`String (Yojson.Safe.to_string chosen))))
         | "customfield_10016", `Null -> Ok { issue with points = None }
-        | "customfield_10016", (`Int _ | `Float _) -> Ok { issue with points = Some (int_of_float (Yojson.Safe.Util.to_number value)) }
+        | "customfield_10016", `Int points -> Ok { issue with points = Some (int_of_float (float_of_int points)) }
+        | "customfield_10016", `Float points -> Ok { issue with points = Some (int_of_float points) }
         | field, _ -> failure "field_not_editable" (`String field) ("Field " ^ field ^ " cannot be set"))
       (Ok issue) fields
   in
@@ -230,23 +434,20 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
         (fun arguments ->
           Result.map
             (fun _ ->
-              `Assoc
-                [
-                  ( "values",
-                    `List
+              (Wire.projects_to_json {
+                  values = Derived.Foreign.taken (`List
                       [
-                        `Assoc
-                          [
-                            ("id", `String "10000");
-                            ("key", `String project_key);
-                            ("name", `String project_name);
-                            ("projectTypeKey", `String "software");
-                            ("style", `String "classic");
-                          ];
-                      ] );
-                  ("total", `Int 1);
-                  ("isLast", `Bool true);
-                ])
+                        (Wire.project_listing_to_json {
+                            id = "10000";
+                            key = project_key;
+                            name = project_name;
+                            project_type_key = "software";
+                            style = "classic";
+                          } :> Yojson.Safe.t);
+                      ]);
+                  total = 1;
+                  is_last = true;
+                } :> Yojson.Safe.t))
             (site atlassian arguments));
     };
     {
@@ -333,10 +534,15 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
           let start = Option.value ~default:0 (Option.bind (By_fields.text arguments "nextPageToken") int_of_string_opt) in
           let page = List.filteri (fun i _ -> i >= start && i < start + size) matching in
           let fields = Option.value ~default:[ "summary"; "description"; "status"; "issuetype"; "priority"; "created" ] (wanted arguments) in
+          let last = start + size >= List.length matching in
           Ok
-            (`Assoc
-               ([ ("issues", `List (List.map (issue_json ~wanted:(Some fields)) page)); ("isLast", `Bool (start + size >= List.length matching)) ]
-               @ if start + size >= List.length matching then [] else [ ("nextPageToken", `String (string_of_int (start + size))) ])));
+            (Wire.search_page_to_json
+               {
+                 issues = List.map (fun issue -> Derived.Foreign.taken (issue_json ~wanted:(Some fields) issue)) page;
+                 is_last = last;
+                 next_page_token = (if last then None else Some (string_of_int (start + size)));
+               }
+              :> Yojson.Safe.t));
     };
     {
       name = "getJiraIssue";
@@ -363,13 +569,12 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
           let* _ = site atlassian arguments in
           Result.map
             (fun (issue : World.Jira.issue) ->
-              `Assoc
-                [
-                  ("comments", comments_json issue);
-                  ("startAt", `Int 0);
-                  ("maxResults", `Int 100);
-                  ("total", `Int (List.length issue.comments));
-                ])
+              (Wire.comment_page_to_json {
+                  comments = Derived.Foreign.taken (comments_json issue);
+                  start_at = 0;
+                  max_results = 100;
+                  total = (List.length issue.comments);
+                } :> Yojson.Safe.t))
             (found arguments));
     };
     {
@@ -382,25 +587,22 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
           let* _ = site atlassian arguments in
           Result.map
             (fun (issue : World.Jira.issue) ->
-              `Assoc
-                [
-                  ( "transitions",
-                    `List
+              (Wire.transitions_to_json {
+                  transitions = Derived.Foreign.taken (`List
                       (List.filter_map
                          (fun (status : World.Jira.status) ->
                            if status.name = issue.status then None
                            else
                              Some
-                               (`Assoc
-                                  [
-                                    ("id", `String status.id);
-                                    ("name", `String status.name);
-                                    ("to", status_json status);
-                                    ("hasScreen", `Bool false);
-                                    ("isAvailable", `Bool true);
-                                  ]))
-                         world.statuses) );
-                ])
+                               (Wire.transition_to_json {
+                                   id = status.id;
+                                   name = status.name;
+                                   to_ = Derived.Foreign.taken (status_json status);
+                                   has_screen = false;
+                                   is_available = true;
+                                 } :> Yojson.Safe.t))
+                         world.statuses));
+                } :> Yojson.Safe.t))
             (found arguments));
     };
     {
@@ -418,10 +620,15 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
           let* _ = site atlassian arguments in
           let* issue = found arguments in
           let chosen =
-            match Yojson.Safe.Util.(member "id" (member "transition" arguments)) with
-            | `String id -> Some id
-            | `Int id -> Some (string_of_int id)
-            | _ -> None
+            Option.bind (argument (fun given -> given.transition) arguments) (fun given ->
+                Option.bind
+                  (Result.to_option (Derived.Foreign.read Wire.Read.selection_of_json given))
+                  (fun selected ->
+                    Option.bind selected.id (fun value ->
+                        match Derived.Foreign.given value with
+                        | `String id -> Some id
+                        | `Int id -> Some (string_of_int id)
+                        | _ -> None)))
           in
           let* transition = Option.to_result ~none:{ Tool.code = "missing_argument"; id = `String "transition.id"; text = "Missing transition id" } chosen in
           Option.fold
@@ -445,9 +652,9 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
           let* _ = site atlassian arguments in
           let* issue = found arguments in
           let* changed =
-            match Yojson.Safe.Util.member "fields" arguments with
-            | `Assoc fields -> edited issue fields
-            | _ -> Error { Tool.code = "missing_argument"; id = `String "fields"; text = "Missing argument fields" }
+            match fields (argument (fun given -> given.fields) arguments) with
+            | Some (Derived.Keyed.Keyed fields) -> edited issue (List.map (fun (name, value) -> (name, Derived.Foreign.given value)) fields)
+            | None -> Error { Tool.code = "missing_argument"; id = `String "fields"; text = "Missing argument fields" }
           in
           Ok (issue_json ~wanted:None (replaced (touched changed))));
     };
@@ -526,14 +733,22 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
           in
           let* assigned =
             Option.fold ~none:(Ok created)
-              ~some:(fun chosen -> edited created [ ("assignee", `Assoc [ ("accountId", `String chosen) ]) ])
+              ~some:(fun chosen -> edited created [ ("assignee", (Wire.identity_to_json {
+                  account_id = chosen;
+                } :> Yojson.Safe.t)) ])
               (By_fields.text arguments "assignee_account_id")
           in
           let* complete =
-            match Yojson.Safe.Util.member "additional_fields" arguments with `Assoc fields -> edited assigned fields | _ -> Ok assigned
+            match fields (argument (fun given -> given.additional_fields) arguments) with
+            | Some (Derived.Keyed.Keyed fields) -> edited assigned (List.map (fun (name, value) -> (name, Derived.Foreign.given value)) fields)
+            | None -> Ok assigned
           in
           issues := !issues @ [ complete ];
-          Ok (`Assoc [ ("id", `String (id complete)); ("key", `String complete.key); ("self", `String (atlassian.url ^ "/rest/api/3/issue/" ^ id complete)) ]));
+          Ok (Wire.created_to_json {
+              id = (id complete);
+              key = complete.key;
+              self = (atlassian.url ^ "/rest/api/3/issue/" ^ id complete);
+            } :> Yojson.Safe.t));
     };
     {
       name = "lookupJiraAccountId";

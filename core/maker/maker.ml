@@ -1,21 +1,49 @@
 open Lwt.Syntax
 
+module Tree = struct
+  open Jsonkit.Primitives
+  open Derived.Lenient
+
+  type card = {
+    kind : string option; [@option]
+    title : string option; [@option]
+    subtitle : string option; [@option]
+    label : string option; [@option]
+    text : string option; [@option]
+    body : Derived.Foreign.t option; [@option]
+  }
+  [@@deriving of_json]
+
+  type binding = { key : string option [@option] } [@@deriving of_json]
+
+  type control = {
+    body : Derived.Foreign.t option; [@option]
+    keys : Derived.Foreign.t list option; [@option]
+  }
+  [@@deriving of_json]
+
+  let members json =
+    match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json with
+    | Ok (Derived.Keyed.Keyed children) -> children
+    | Error _ -> []
+end
+
 module Trial = struct
   type t = Fine | Rendered | Garbled of string | Failing of string | Empty of string | Silent of string list
 
   let judged ~fed ~silent tree =
-    let text (json : Yojson.Safe.t) = match json with `String text -> text | _ -> "" in
     let rec seen (json : Yojson.Safe.t) =
+      let joined values = String.concat ": " (List.filter_map (fun value -> Option.bind value (function "" -> None | text -> Some text)) values) in
       match json with
-      | `List [ `String "Notification"; `Assoc fields ] when List.assoc_opt "kind" fields = Some (`String "Error") ->
-          [ `Error (String.concat ": " (List.filter (( <> ) "") [ text (Option.value ~default:`Null (List.assoc_opt "title" fields)); text (Option.value ~default:`Null (List.assoc_opt "subtitle" fields)) ])) ]
-      | `List [ `String "Callout"; `Assoc fields ] when List.assoc_opt "kind" fields = Some (`String "Error") ->
-          `Error (text (Option.value ~default:`Null (List.assoc_opt "label" fields))) :: seen (Option.value ~default:`Null (List.assoc_opt "body" fields))
-      | `List [ `String "EmptyState"; `Assoc fields ] ->
-          [ `Empty (String.concat ": " (List.filter (( <> ) "") [ text (Option.value ~default:`Null (List.assoc_opt "title" fields)); text (Option.value ~default:`Null (List.assoc_opt "text" fields)) ])) ]
+      | `List [ `String ("Notification" | "Callout" | "EmptyState" as tag); node ] -> (
+          match (tag, Derived.read Tree.card_of_json node) with
+          | "Notification", Ok { kind = Some "Error"; title; subtitle; _ } -> [ `Error (joined [ title; subtitle ]) ]
+          | "Callout", Ok { kind = Some "Error"; label; body; _ } ->
+              `Error (Option.value ~default:"" label) :: Option.fold ~none:[] ~some:(fun value -> seen (Derived.Foreign.given value)) body
+          | "EmptyState", Ok { title; text; _ } -> [ `Empty (joined [ title; text ]) ]
+          | _ -> seen node)
       | `List items -> List.concat_map seen items
-      | `Assoc members -> List.concat_map (fun (_, value) -> seen value) members
-      | _ -> []
+      | value -> List.concat_map (fun (_, child) -> seen (Derived.Foreign.given child)) (Tree.members value)
     in
     let found = seen tree in
     let errors = List.filter_map (function `Error text -> Some text | `Empty _ -> None) found in
@@ -426,24 +454,27 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
     in
     let arrows = [ "ArrowLeft"; "ArrowRight"; "ArrowUp"; "ArrowDown" ] in
     let rec controls path (json : Yojson.Safe.t) =
-      let body fields = Option.fold ~none:[] ~some:(controls (path @ [ `Int 1; `String "body" ])) (List.assoc_opt "body" fields) in
+      let inside body =
+        Option.fold ~none:[] ~some:(fun value -> controls (path @ [ `Int 1; `String "body" ]) (Derived.Foreign.given value)) body
+      in
       match json with
-      | `List [ `String "Keys"; `Assoc fields ] ->
-          List.concat
-            (List.mapi
-               (fun index (binding : Yojson.Safe.t) ->
-                 match binding with
-                 | `Assoc members -> (
-                     match List.assoc_opt "key" members with
-                     | Some (`String key) -> [ (`Key key, `List (path @ [ `Int 1; `String "keys"; `Int index; `String "onKey" ])) ]
-                     | Some _ | None -> [])
-                 | _ -> [])
-               (match List.assoc_opt "keys" fields with Some (`List bindings) -> bindings | Some _ | None -> []))
-          @ body fields
-      | `List [ `String ("Button" | "ClickableTile"); `Assoc fields ] -> (`Button, `List (path @ [ `Int 1; `String "onPress" ])) :: body fields
+      | `List [ `String ("Keys" | "Button" | "ClickableTile" as tag); node ] -> (
+          match (tag, Derived.read Tree.control_of_json node) with
+          | "Keys", Ok { keys; body } ->
+              List.concat
+                (List.mapi
+                   (fun index binding ->
+                     match Derived.Foreign.read Tree.binding_of_json binding with
+                     | Ok { key = Some key } -> [ (`Key key, `List (path @ [ `Int 1; `String "keys"; `Int index; `String "onKey" ])) ]
+                     | Ok _ | Error _ -> [])
+                   (Option.value ~default:[] keys))
+              @ inside body
+          | ("Button" | "ClickableTile"), Ok { body; _ } ->
+              (`Button, `List (path @ [ `Int 1; `String "onPress" ])) :: inside body
+          | _ -> controls (path @ [ `Int 1 ]) node)
       | `List items -> List.concat (List.mapi (fun index item -> controls (path @ [ `Int index ]) item) items)
-      | `Assoc members -> List.concat_map (fun (name, value) -> controls (path @ [ `String name ]) value) members
-      | _ -> []
+      | value ->
+          List.concat_map (fun (name, child) -> controls (path @ [ `String name ]) (Derived.Foreign.given child)) (Tree.members value)
     in
     let responds presses missing =
       let rec pressing (now : Widgets.Host.sighting) = function
