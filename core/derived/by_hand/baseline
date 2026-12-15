@@ -172,10 +172,7 @@ core/work/doc.ml 0 3
 core/work/jira.ml 0 18
 integrations/answer.ml 11 0
 integrations/by_fields.ml 5 4
-integrations/debug.ml 32 21
-integrations/debug_adapter.ml 2 0
-integrations/debug_session.ml 12 23
-integrations/debug_wire.ml 1 13
+integrations/debug.ml 0 2
 integrations/demo.ml 4 0
 integrations/demo_comms.ml 63 6
 integrations/demo_confluence.ml 14 0
@@ -193,6 +190,6 @@ integrations/demo_posthog.ml 13 2
 integrations/demo_sentry.ml 63 5
 integrations/demo_stripe.ml 27 9
 integrations/demo_work.ml 39 4
-integrations/lsp_json.ml 0 5
+integrations/lsp_json.ml 0 4
 integrations/slack_web.ml 16 2
 integrations/telemetry_server.ml 15 7

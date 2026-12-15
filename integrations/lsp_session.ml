@@ -372,7 +372,7 @@ let start ~root ~name ~options ~settings (invocation : Lsp_language.invocation) 
           Result.map
             (fun () -> t)
             (Mutex.protect t.writing (fun () ->
-                 Result.bind (notify t "initialized" (Some (Lsp_json.nothing_to_json { meta = None }))) (fun () ->
+                 Result.bind (notify t "initialized" (Some (Derived.Empty.to_json Derived.Empty.Empty))) (fun () ->
                      Option.fold ~none:(Ok ())
                        ~some:(fun given -> notify t "workspace/didChangeConfiguration" (Some (Lsp_json.configured_to_json { settings = Derived.Foreign.of_json given })))
                        settings)))

@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 (** A breakpoint a person asked for: its line, and the condition or log message it carries. *)
 type breakpoint = { line : int; condition : string option; message : string option }
 
@@ -52,7 +54,7 @@ type error =
   | No_threads
 
 (** What a session was started with: its id and name, the adapter and the request with its DAP arguments. *)
-type order = { id : int; name : string; ready : Debug_adapter.ready; plan : Debug_adapter.plan; configuration : Yojson.Safe.t }
+type order = { id : int; name : string; ready : Debug_adapter.ready; plan : Debug_adapter.plan; configuration : Yojson.Basic.t }
 
 (** A debug session: its adapter process, its connections and what the debuggee printed. *)
 type t = {
@@ -68,6 +70,79 @@ type t = {
   lines : line Queue.t;
   partial : (string, Buffer.t) Hashtbl.t;
 }
+
+(** A file a request names. *)
+type source = { path : string; name : string } [@@deriving to_json]
+
+(** A breakpoint as setBreakpoints sends it. *)
+type wanted = {
+  line : int;
+  condition : string option; [@option] [@drop_default]
+  log_message : string option; [@key "logMessage"] [@option] [@drop_default]
+}
+[@@deriving to_json]
+
+type setting = { source : source; breakpoints : wanted list; source_modified : bool [@key "sourceModified"] } [@@deriving to_json]
+
+(** What an adapter says of one breakpoint, in setBreakpoints' answer or a breakpoint event. *)
+type answered = { id : int option; [@option] verified : bool option; [@option] line : int option; [@option] message : string option [@option] }
+[@@deriving of_json]
+
+type placed = { breakpoints : Derived.Foreign.t list [@default []] } [@@deriving of_json]
+
+(** What the client tells an adapter about itself. *)
+type client = {
+  client_id : string; [@key "clientID"]
+  client_name : string; [@key "clientName"]
+  adapter_id : string; [@key "adapterID"]
+  locale : string;
+  lines_start_at1 : bool; [@key "linesStartAt1"]
+  columns_start_at1 : bool; [@key "columnsStartAt1"]
+  path_format : string; [@key "pathFormat"]
+  supports_variable_type : bool; [@key "supportsVariableType"]
+  supports_run_in_terminal_request : bool; [@key "supportsRunInTerminalRequest"]
+  supports_start_debugging_request : bool; [@key "supportsStartDebuggingRequest"]
+  supports_progress_reporting : bool; [@key "supportsProgressReporting"]
+}
+[@@deriving to_json]
+
+type disconnect = { restart : bool; terminate_debuggee : bool [@key "terminateDebuggee"] } [@@deriving to_json]
+
+(** Why the debuggee stopped, as the stopped event says. *)
+type stopped = { reason : string option; [@option] thread_id : int option; [@key "threadId"] [@option] description : string option [@option] }
+[@@deriving of_json]
+
+type exited = { exit_code : int option [@key "exitCode"] [@option] } [@@deriving of_json]
+type output = { category : string option; [@option] output : string option [@option] } [@@deriving of_json]
+type changed = { breakpoint : answered option [@option] } [@@deriving of_json]
+type process = { system_process_id : int option [@key "systemProcessId"] [@option] } [@@deriving of_json]
+
+(** What js-debug's startDebugging asks for: another connection, with its request and configuration. *)
+type child = { request : string option; [@option] configuration : Derived.Foreign.t option [@option] } [@@deriving of_json]
+
+(** A thread of the debuggee. *)
+type thread = { id : int option [@option] } [@@deriving of_json]
+
+type threads = { threads : thread Derived.Sifted.t [@default Derived.Sifted.Sifted []] } [@@deriving of_json]
+type threaded = { thread_id : int [@key "threadId"] } [@@deriving to_json]
+type tracing = { thread_id : int; [@key "threadId"] start_frame : int; [@key "startFrame"] levels : int } [@@deriving to_json]
+
+(** Where a frame's code comes from, and whether to show it. *)
+type origin = { path : string option; [@option] name : string option; [@option] presentation_hint : string option [@key "presentationHint"] [@option] }
+[@@deriving of_json]
+
+(** A frame as stackTrace answers it. *)
+type traced = {
+  id : int option; [@option]
+  name : string option; [@option]
+  source : origin option; [@option]
+  line : int option; [@option]
+  column : int option; [@option]
+  presentation_hint : string option; [@key "presentationHint"] [@option]
+}
+[@@deriving of_json]
+
+type trace = { stack_frames : traced Derived.Sifted.t [@key "stackFrames"] [@default Derived.Sifted.Sifted []] } [@@deriving of_json]
 
 let phase t target = Mutex.protect t.lock (fun () -> target.phase)
 
@@ -95,60 +170,52 @@ let output t count =
 let place t target path breakpoints =
   Result.map
     (fun reply ->
+      let { breakpoints = answers } = Result.value ~default:{ breakpoints = [] } (Derived.Foreign.read placed_of_json reply) in
       let marks =
         List.map
           (fun answer ->
-            {
-              id = Lsp_json.number (Lsp_json.member "id" answer);
-              verdict = (match Lsp_json.member "verified" answer with `Bool true -> Bound | _ -> Unbound);
-              placed = Lsp_json.number (Lsp_json.member "line" answer);
-              reason = Option.map Lsp_json.text (Lsp_json.present (Lsp_json.member "message" answer));
-            })
-          (Lsp_json.items (Lsp_json.member "breakpoints" reply))
+            let ({ id; verified; line; message } : answered) =
+              Result.value ~default:{ id = None; verified = None; line = None; message = None } (Derived.Foreign.read answered_of_json answer)
+            in
+            { id; verdict = (match verified with Some true -> Bound | Some false | None -> Unbound); placed = line; reason = message })
+          answers
       in
       Mutex.protect t.lock (fun () -> Hashtbl.replace target.marks path marks))
     (Debug_wire.request target.wire "setBreakpoints"
-       (`Assoc
-          [
-            ("source", `Assoc [ ("path", `String path); ("name", `String (Filename.basename path)) ]);
-            ( "breakpoints",
-              `List
-                (List.map
-                   (fun (breakpoint : breakpoint) ->
-                     `Assoc
-                       ([ ("line", `Int breakpoint.line) ]
-                       @ Option.fold ~none:[] ~some:(fun condition -> [ ("condition", `String condition) ]) breakpoint.condition
-                       @ Option.fold ~none:[] ~some:(fun message -> [ ("logMessage", `String message) ]) breakpoint.message))
-                   breakpoints) );
-            ("sourceModified", `Bool false);
-          ])
+       (setting_to_json
+          {
+            source = { path; name = Filename.basename path };
+            breakpoints =
+              List.map (fun ({ line; condition; message } : breakpoint) -> { line; condition; log_message = message }) breakpoints;
+            source_modified = false;
+          })
        ~seconds:5.)
 
 let handshake t target ~request ~configuration =
   let ( let* ) = Result.bind in
   let* _ =
     Debug_wire.request target.wire "initialize"
-      (`Assoc
-         [
-           ("clientID", `String "teaide");
-           ("clientName", `String "TeaIDE");
-           ("adapterID", `String (Debug_adapter.identifier t.order.ready));
-           ("locale", `String "en");
-           ("linesStartAt1", `Bool true);
-           ("columnsStartAt1", `Bool true);
-           ("pathFormat", `String "path");
-           ("supportsVariableType", `Bool true);
-           ("supportsRunInTerminalRequest", `Bool false);
-           ("supportsStartDebuggingRequest", `Bool true);
-           ("supportsProgressReporting", `Bool false);
-         ])
+      (client_to_json
+         {
+           client_id = "teaide";
+           client_name = "TeaIDE";
+           adapter_id = Debug_adapter.identifier t.order.ready;
+           locale = "en";
+           lines_start_at1 = true;
+           columns_start_at1 = true;
+           path_format = "path";
+           supports_variable_type = true;
+           supports_run_in_terminal_request = false;
+           supports_start_debugging_request = true;
+           supports_progress_reporting = false;
+         })
       ~seconds:10.
   in
   let pending = Debug_wire.send target.wire request configuration in
   let deadline = Unix.gettimeofday () +. 20. in
   let configured () =
     List.iter (fun (path, breakpoints) -> ignore (place t target path breakpoints)) (t.wanted ());
-    let* _ = Debug_wire.request target.wire "configurationDone" (`Assoc []) ~seconds:10. in
+    let* _ = Debug_wire.request target.wire "configurationDone" (Derived.Empty.to_json Derived.Empty.Empty) ~seconds:10. in
     Mutex.protect t.lock (fun () -> target.phase <- (match target.phase with Configurable | Handshaking -> Running | other -> other));
     Ok ()
   in
@@ -170,8 +237,7 @@ let handshake t target ~request ~configuration =
   settle None
 
 let rec heard t target incoming =
-  let body = match incoming with Debug_wire.Event { body; _ } -> body | Reverse _ | Hangup -> `Null in
-  let field key = Lsp_json.member key body in
+  let body reader empty = match incoming with Debug_wire.Event { body; _ } -> Result.value ~default:empty (Derived.Foreign.read reader body) | Reverse _ | Hangup -> empty in
   let printed category text =
     Mutex.protect t.lock (fun () ->
         let buffer =
@@ -208,7 +274,7 @@ let rec heard t target incoming =
         ignore
           (Thread.create
              (fun () ->
-               ignore (Debug_wire.request target.wire "disconnect" (`Assoc [ ("restart", `Bool false); ("terminateDebuggee", `Bool true) ]) ~seconds:2.);
+               ignore (Debug_wire.request target.wire "disconnect" (disconnect_to_json { restart = false; terminate_debuggee = true }) ~seconds:2.);
                Debug_process.stop t.process)
              ())
     | `Child -> ()
@@ -217,28 +283,24 @@ let rec heard t target incoming =
   | Event { event = "initialized"; _ } ->
       Mutex.protect t.lock (fun () -> target.phase <- (match target.phase with Handshaking -> Configurable | other -> other))
   | Event { event = "stopped"; _ } ->
+      let ({ reason; thread_id; description } : stopped) = body stopped_of_json { reason = None; thread_id = None; description = None } in
       Mutex.protect t.lock (fun () ->
           t.stops <- t.stops + 1;
-          target.phase <-
-            Paused
-              {
-                reason = Lsp_json.text (field "reason");
-                thread = Option.value ~default:0 (Lsp_json.number (field "threadId"));
-                text = Option.map Lsp_json.text (Lsp_json.present (field "description"));
-              })
+          target.phase <- Paused { reason = Option.value ~default:"" reason; thread = Option.value ~default:0 thread_id; text = description })
   | Event { event = "continued"; _ } ->
       Mutex.protect t.lock (fun () -> target.phase <- (match target.phase with Paused _ -> Running | other -> other))
-  | Event { event = "exited"; _ } -> Mutex.protect t.lock (fun () -> target.exit <- Lsp_json.number (field "exitCode"))
+  | Event { event = "exited"; _ } ->
+      let { exit_code } = body exited_of_json { exit_code = None } in
+      Mutex.protect t.lock (fun () -> target.exit <- exit_code)
   | Event { event = "terminated"; _ } -> finished ()
   | Event { event = "output"; _ } -> (
-      match Lsp_json.text (field "category") with
-      | "telemetry" -> ()
-      | "" -> printed "console" (Lsp_json.text (field "output"))
-      | category -> printed category (Lsp_json.text (field "output")))
+      let { category; output } = body output_of_json { category = None; output = None } in
+      let output = Option.value ~default:"" output in
+      match Option.value ~default:"" category with "telemetry" -> () | "" -> printed "console" output | category -> printed category output)
   | Event { event = "breakpoint"; _ } ->
-      let changed = field "breakpoint" in
+      let { breakpoint } = body changed_of_json { breakpoint = None } in
       Option.iter
-        (fun id ->
+        (fun ((answer : answered), id) ->
           Mutex.protect t.lock (fun () ->
               Hashtbl.filter_map_inplace
                 (fun _ marks ->
@@ -248,18 +310,27 @@ let rec heard t target incoming =
                          if mark.id = Some id then
                            {
                              mark with
-                             verdict = (match Lsp_json.member "verified" changed with `Bool true -> Bound | _ -> Unbound);
-                             placed = Option.fold ~none:mark.placed ~some:Option.some (Lsp_json.number (Lsp_json.member "line" changed));
+                             verdict = (match answer.verified with Some true -> Bound | Some false | None -> Unbound);
+                             placed = Option.fold ~none:mark.placed ~some:Option.some answer.line;
                            }
                          else mark)
                        marks))
                 target.marks))
-        (Lsp_json.number (Lsp_json.member "id" changed))
-  | Event { event = "process"; _ } -> Option.iter (Debug_process.note t.process) (Lsp_json.number (field "systemProcessId"))
+        (Option.bind breakpoint (fun (answer : answered) -> Option.map (fun id -> (answer, id)) answer.id))
+  | Event { event = "process"; _ } ->
+      let { system_process_id } = body process_of_json { system_process_id = None } in
+      Option.iter (Debug_process.note t.process) system_process_id
   | Event _ -> ()
   | Reverse { seq; command = "startDebugging"; arguments } ->
-      Debug_wire.respond target.wire ~seq ~command:"startDebugging" (Ok (`Assoc []));
-      ignore (Thread.create (fun () -> ignore (joined t ~request:(Lsp_json.text (Lsp_json.member "request" arguments)) (Lsp_json.member "configuration" arguments))) ())
+      Debug_wire.respond target.wire ~seq ~command:"startDebugging" (Ok (Derived.Empty.to_json Derived.Empty.Empty));
+      let { request; configuration } = Result.value ~default:{ request = None; configuration = None } (Derived.Foreign.read child_of_json arguments) in
+      ignore
+        (Thread.create
+           (fun () ->
+             ignore
+               (joined t ~request:(Option.value ~default:"" request)
+                  (Derived.Foreign.to_json (Option.value ~default:(Derived.Foreign.Foreign `Null) configuration))))
+           ())
   | Reverse { seq; command; _ } -> Debug_wire.respond target.wire ~seq ~command (Error ("TeaIDE does not support " ^ command))
   | Hangup -> finished ()
 
@@ -341,11 +412,8 @@ let stop t =
                  Some
                    ( target,
                      Debug_wire.send target.wire "disconnect"
-                       (`Assoc
-                          [
-                            ("restart", `Bool false);
-                            ("terminateDebuggee", `Bool (match t.order.plan with Debug_adapter.Launch _ -> true | Attach _ -> false));
-                          ]) ))
+                       (disconnect_to_json
+                          { restart = false; terminate_debuggee = (match t.order.plan with Debug_adapter.Launch _ -> true | Attach _ -> false) }) ))
            targets)
   | Over, _ -> ());
   Mutex.protect t.lock (fun () ->
@@ -373,33 +441,33 @@ let frames t =
       | stops, _ ->
           Result.map
             (fun reply ->
+              let { stack_frames = Sifted all } = Result.value ~default:{ stack_frames = Sifted [] } (Derived.Foreign.read trace_of_json reply) in
+              let hint given = Option.value ~default:"" given in
               let frames =
                 List.map
-                  (fun frame ->
-                    let source = Lsp_json.member "source" frame in
-                    let path = Lsp_json.text (Lsp_json.member "path" source) in
+                  (fun ({ id; name; source; line; column; _ } : traced) ->
+                    let path = hint (Option.bind source (fun (source : origin) -> source.path)) in
                     {
-                      id = Option.value ~default:0 (Lsp_json.number (Lsp_json.member "id" frame));
-                      name = Lsp_json.text (Lsp_json.member "name" frame);
+                      id = Option.value ~default:0 id;
+                      name = Option.value ~default:"" name;
                       path = (if Filename.is_relative path then None else Some path);
-                      source = (match Lsp_json.text (Lsp_json.member "name" source) with "" -> path | named -> named);
-                      line = Option.value ~default:0 (Lsp_json.number (Lsp_json.member "line" frame));
-                      column = Option.value ~default:0 (Lsp_json.number (Lsp_json.member "column" frame));
+                      source = (match hint (Option.bind source (fun (source : origin) -> source.name)) with "" -> path | named -> named);
+                      line = Option.value ~default:0 line;
+                      column = Option.value ~default:0 column;
                     })
-                  (let all = Lsp_json.items (Lsp_json.member "stackFrames" reply) in
-                   match
+                  (match
                      List.filter
-                       (fun frame ->
-                         Lsp_json.text (Lsp_json.member "presentationHint" frame) <> "label"
-                         && Lsp_json.text (Lsp_json.member "presentationHint" (Lsp_json.member "source" frame)) <> "deemphasize")
+                       (fun (frame : traced) ->
+                         hint frame.presentation_hint <> "label"
+                         && hint (Option.bind frame.source (fun (source : origin) -> source.presentation_hint)) <> "deemphasize")
                        all
                    with
-                   | [] -> all
-                   | shown -> shown)
+                  | [] -> all
+                  | shown -> shown)
               in
               Mutex.protect t.lock (fun () -> t.frames <- Some (stops, frames));
               (target, frames))
-            (Debug_wire.request target.wire "stackTrace" (`Assoc [ ("threadId", `Int pause.thread); ("startFrame", `Int 0); ("levels", `Int 50) ]) ~seconds:5.))
+            (Debug_wire.request target.wire "stackTrace" (tracing_to_json { thread_id = pause.thread; start_frame = 0; levels = 50 }) ~seconds:5.))
   | Starting | Running | Ended _ -> Error (`Session Not_stopped)
 
 let resume t command =
@@ -410,16 +478,17 @@ let resume t command =
         (fun error ->
           Mutex.protect t.lock (fun () -> target.phase <- (match target.phase with Running -> Paused pause | other -> other));
           error)
-        (Result.map ignore (Debug_wire.request target.wire command (`Assoc [ ("threadId", `Int pause.thread) ]) ~seconds:10.))
+        (Result.map ignore (Debug_wire.request target.wire command (threaded_to_json { thread_id = pause.thread }) ~seconds:10.))
   | Starting | Running | Ended _ -> Error (`Session Not_stopped)
 
 let pause t =
   match (state t, Mutex.protect t.lock (fun () -> List.find_opt (fun target -> target.phase = Running) (List.rev t.targets))) with
   | Running, Some target ->
-      Result.bind (Debug_wire.request target.wire "threads" (`Assoc []) ~seconds:5.) (fun reply ->
+      Result.bind (Debug_wire.request target.wire "threads" (Derived.Empty.to_json Derived.Empty.Empty) ~seconds:5.) (fun reply ->
           Option.fold ~none:(Error (`Session No_threads))
-            ~some:(fun thread -> Result.map ignore (Debug_wire.request target.wire "pause" (`Assoc [ ("threadId", `Int thread) ]) ~seconds:5.))
-            (List.find_map (fun thread -> Lsp_json.number (Lsp_json.member "id" thread)) (Lsp_json.items (Lsp_json.member "threads" reply))))
+            ~some:(fun thread -> Result.map ignore (Debug_wire.request target.wire "pause" (threaded_to_json { thread_id = thread }) ~seconds:5.))
+            (let { threads = Sifted threads } = Result.value ~default:{ threads = Sifted [] } (Derived.Foreign.read threads_of_json reply) in
+             List.find_map (fun ({ id } : thread) -> id) threads))
   | (Starting | Running | Stopped _ | Ended _), _ -> Error (`Session Not_running)
 
 let ask t ~stopped command arguments =

@@ -344,9 +344,6 @@ type changed = { text_document : versioned; [@key "textDocument"] content_change
 type opened = { text_document : item [@key "textDocument"] } [@@deriving to_json]
 type configured = { settings : Derived.Foreign.t } [@@deriving to_json]
 
-(** Params that say nothing, written as an empty object. *)
-type nothing = { meta : Derived.Foreign.t option [@key "_meta"] [@option] [@drop_default] } [@@deriving to_json]
-
 (** A client and a workspace folder, as initialize names them. *)
 type client = { name : string; version : string } [@@deriving to_json]
 
@@ -362,9 +359,3 @@ type initialize = {
   initialization_options : Derived.Foreign.t option; [@key "initializationOptions"] [@option] [@drop_default]
 }
 [@@deriving to_json]
-
-let member key json = match json with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null
-let items json = match json with `List items -> items | _ -> []
-let text json = match json with `String text -> text | _ -> ""
-let number json = match json with `Int number -> Some number | _ -> None
-let present json = match json with `Null -> None | given -> Some given

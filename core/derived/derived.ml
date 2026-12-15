@@ -76,6 +76,12 @@ module Keys = struct
   let of_json json = match json with `Assoc fields -> Keys (List.map fst fields) | _ -> Jsonkit.of_json_error ~json "expected an object"
 end
 
+module Empty = struct
+  type t = Empty
+
+  let to_json Empty = `Assoc []
+end
+
 module Sifted = struct
   type 'a t = Sifted of 'a list
 

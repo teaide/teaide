@@ -1,3 +1,5 @@
+open Jsonkit.Primitives
+
 (** A language family and the debug adapter that serves it. *)
 type t = Node | Python | Ocaml | Native
 
@@ -248,10 +250,89 @@ let described = function
   | Debugpy { adapter; python } -> "debugpy (" ^ adapter ^ "), program on " ^ python
   | Earlybird program | Lldb program -> program
 
+(** How js-debug launches a program. *)
+type js_launch = {
+  kind : string; [@key "type"]
+  request : string;
+  name : string;
+  program : string option; [@option] [@drop_default]
+  args : string list option; [@option] [@drop_default]
+  runtime_executable : string option; [@key "runtimeExecutable"] [@option] [@drop_default]
+  runtime_args : string list option; [@key "runtimeArgs"] [@option] [@drop_default]
+  cwd : string;
+  console : string;
+  output_capture : string; [@key "outputCapture"]
+  stop_on_entry : bool; [@key "stopOnEntry"]
+  skip_files : string list; [@key "skipFiles"]
+  workspace_folder : string; [@key "__workspaceFolder"]
+}
+[@@deriving to_json]
+
+(** How js-debug attaches to a process. *)
+type js_attach = {
+  kind : string; [@key "type"]
+  request : string;
+  name : string;
+  port : int option; [@option] [@drop_default]
+  address : string option; [@option] [@drop_default]
+  process_id : string option; [@key "processId"] [@option] [@drop_default]
+  cwd : string;
+  continue_on_attach : bool; [@key "continueOnAttach"]
+  skip_files : string list; [@key "skipFiles"]
+  workspace_folder : string; [@key "__workspaceFolder"]
+}
+[@@deriving to_json]
+
+(** How debugpy launches a program or a module. *)
+type py_launch = {
+  kind : string; [@key "type"]
+  request : string;
+  name : string;
+  program : string option; [@option] [@drop_default]
+  modname : string option; [@key "module"] [@option] [@drop_default]
+  args : string list;
+  cwd : string;
+  python : string;
+  console : string;
+  redirect_output : bool; [@key "redirectOutput"]
+  just_my_code : bool; [@key "justMyCode"]
+  stop_on_entry : bool; [@key "stopOnEntry"]
+}
+[@@deriving to_json]
+
+(** Where debugpy finds a process that listens. *)
+type endpoint = { host : string; port : int } [@@deriving to_json]
+
+(** How debugpy attaches to a process. *)
+type py_attach = {
+  kind : string; [@key "type"]
+  request : string;
+  name : string;
+  connect : endpoint option; [@option] [@drop_default]
+  process_id : int option; [@key "processId"] [@option] [@drop_default]
+  just_my_code : bool; [@key "justMyCode"]
+}
+[@@deriving to_json]
+
+(** How earlybird and lldb-dap launch a program; they name its arguments differently. *)
+type native_launch = {
+  kind : string; [@key "type"]
+  request : string;
+  name : string;
+  program : string;
+  arguments : string list option; [@option] [@drop_default]
+  args : string list option; [@option] [@drop_default]
+  cwd : string;
+  stop_on_entry : bool; [@key "stopOnEntry"]
+}
+[@@deriving to_json]
+
+(** How lldb-dap attaches to a process. *)
+type native_attach = { kind : string; [@key "type"] request : string; name : string; pid : int } [@@deriving to_json]
+
 let configuration ~root ~name ready plan =
-  let strings items = `List (List.map (fun item -> `String item) items) in
-  let paused entry = `Bool (match entry with Pause_at_entry -> true | Run_from_entry -> false) in
-  let typed request name fields = Ok (`Assoc ([ ("type", `String (identifier ready)); ("request", `String request); ("name", `String name) ] @ fields)) in
+  let paused entry = match entry with Pause_at_entry -> true | Run_from_entry -> false in
+  let kind = identifier ready in
   let split cwd command =
     match words command with
     | [] -> Error (`Adapter Empty_command)
@@ -259,61 +340,72 @@ let configuration ~root ~name ready plan =
   in
   let unsupported command = Error (`Adapter (Command_unsupported { language = language ready; command })) in
   let unattachable process = Error (`Adapter (Attach_unsupported { language = language ready; process })) in
-  let scripts = [ ("skipFiles", strings [ "<node_internals>/**" ]); ("__workspaceFolder", `String root) ] in
+  let skip_files = [ "<node_internals>/**" ] in
   match (ready, plan) with
   | Js_debug _, Launch { target; cwd; entry } ->
-      Result.bind
+      Result.map
+        (fun (program, args, runtime_executable, runtime_args) ->
+          js_launch_to_json
+            {
+              kind;
+              request = "launch";
+              name;
+              program;
+              args;
+              runtime_executable;
+              runtime_args;
+              cwd;
+              console = "internalConsole";
+              output_capture = "std";
+              stop_on_entry = paused entry;
+              skip_files;
+              workspace_folder = root;
+            })
         (match target with
-        | Program { path; arguments } -> Ok [ ("program", `String path); ("args", strings arguments) ]
-        | Command command -> Result.map (fun (first, rest) -> [ ("runtimeExecutable", `String first); ("runtimeArgs", strings rest) ]) (split cwd command))
-        (fun run ->
-          typed "launch" name
-            (run
-            @ [ ("cwd", `String cwd); ("console", `String "internalConsole"); ("outputCapture", `String "std"); ("stopOnEntry", paused entry) ]
-            @ scripts))
+        | Program { path; arguments } -> Ok (Some path, Some arguments, None, None)
+        | Command command -> Result.map (fun (first, rest) -> (None, None, Some first, Some rest)) (split cwd command))
   | Js_debug _, Attach process ->
-      typed "attach" name
-        ((match process with
-         | Port port -> [ ("port", `Int port); ("address", `String "127.0.0.1") ]
-         | Pid pid -> [ ("processId", `String (string_of_int pid)) ])
-        @ [ ("cwd", `String root); ("continueOnAttach", `Bool true) ]
-        @ scripts)
+      let port, address, process_id =
+        match process with Port port -> (Some port, Some "127.0.0.1", None) | Pid pid -> (None, None, Some (string_of_int pid))
+      in
+      Ok
+        (js_attach_to_json
+           { kind; request = "attach"; name; port; address; process_id; cwd = root; continue_on_attach = true; skip_files; workspace_folder = root })
   | Debugpy { python; _ }, Launch { target; cwd; entry } ->
-      Result.bind
+      Result.map
+        (fun (program, modname, args) ->
+          py_launch_to_json
+            {
+              kind;
+              request = "launch";
+              name;
+              program;
+              modname;
+              args;
+              cwd;
+              python;
+              console = "internalConsole";
+              redirect_output = true;
+              just_my_code = true;
+              stop_on_entry = paused entry;
+            })
         (match target with
-        | Program { path; arguments } -> Ok [ ("program", `String path); ("args", strings arguments) ]
+        | Program { path; arguments } -> Ok (Some path, None, arguments)
         | Command command -> (
             Result.bind (split cwd command) (fun (first, rest) ->
                 match rest with
-                | "-m" :: modname :: arguments when String.starts_with ~prefix:"python" (Filename.basename first) ->
-                    Ok [ ("module", `String modname); ("args", strings arguments) ]
+                | "-m" :: modname :: arguments when String.starts_with ~prefix:"python" (Filename.basename first) -> Ok (None, Some modname, arguments)
                 | file :: arguments when String.starts_with ~prefix:"python" (Filename.basename first) ->
-                    Ok [ ("program", `String (if Filename.is_relative file then Filename.concat cwd file else file)); ("args", strings arguments) ]
+                    Ok (Some (if Filename.is_relative file then Filename.concat cwd file else file), None, arguments)
                 | _ -> unsupported command)))
-        (fun run ->
-          typed "launch" name
-            (run
-            @ [
-                ("cwd", `String cwd);
-                ("python", `String python);
-                ("console", `String "internalConsole");
-                ("redirectOutput", `Bool true);
-                ("justMyCode", `Bool true);
-                ("stopOnEntry", paused entry);
-              ]))
   | Debugpy _, Attach process ->
-      typed "attach" name
-        ((match process with
-         | Port port -> [ ("connect", `Assoc [ ("host", `String "127.0.0.1"); ("port", `Int port) ]) ]
-         | Pid pid -> [ ("processId", `Int pid) ])
-        @ [ ("justMyCode", `Bool true) ])
+      let connect, process_id = match process with Port port -> (Some { host = "127.0.0.1"; port }, None) | Pid pid -> (None, Some pid) in
+      Ok (py_attach_to_json { kind; request = "attach"; name; connect; process_id; just_my_code = true })
   | (Earlybird _ | Lldb _), Launch { target; cwd; entry } ->
-      let arguments_key = match ready with Earlybird _ -> "arguments" | Js_debug _ | Debugpy _ | Lldb _ -> "args" in
-      Result.bind
-        (match target with
-        | Program { path; arguments } -> Ok (path, arguments)
-        | Command command -> split cwd command)
-        (fun (program, arguments) ->
-          typed "launch" name [ ("program", `String program); (arguments_key, strings arguments); ("cwd", `String cwd); ("stopOnEntry", paused entry) ])
-  | Lldb _, Attach (Pid pid) -> typed "attach" name [ ("pid", `Int pid) ]
+      Result.map
+        (fun (program, given) ->
+          let arguments, args = match ready with Earlybird _ -> (Some given, None) | Js_debug _ | Debugpy _ | Lldb _ -> (None, Some given) in
+          native_launch_to_json { kind; request = "launch"; name; program; arguments; args; cwd; stop_on_entry = paused entry })
+        (match target with Program { path; arguments } -> Ok (path, arguments) | Command command -> split cwd command)
+  | Lldb _, Attach (Pid pid) -> Ok (native_attach_to_json { kind; request = "attach"; name; pid })
   | (Earlybird _ | Lldb _), Attach process -> unattachable process

@@ -78,6 +78,13 @@ module Keys : sig
   val of_json : Yojson.Basic.t -> t
 end
 
+(** An object with no keys, which some protocols want where there is nothing to say. *)
+module Empty : sig
+  type t = Empty
+
+  val to_json : t -> Yojson.Basic.t
+end
+
 (** A list another program sends, of which an element the reader refuses is left out and the others kept. *)
 module Sifted : sig
   type 'a t = Sifted of 'a list
