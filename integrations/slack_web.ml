@@ -4,6 +4,67 @@ type token = Token of string
 (** One Slack Web API method called with form arguments, answered with its reply or a tool failure. *)
 type call = string -> (string * string) list -> (Yojson.Safe.t, Tool.failure) result
 
+open Jsonkit.Primitives
+
+module Wire = struct
+  type reaction = { name : string; count : int; users : string list } [@@deriving to_json, jsonschema]
+
+  type message = {
+    ts : string;
+    user : string;
+    user_name : string;
+    text : string;
+    reactions : reaction list;
+    thread_ts : string option; [@option] [@drop_default]
+    reply_count : int;
+    reply_users : string list option; [@option] [@drop_default]
+    latest_reply : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json, jsonschema]
+
+  type channel = { id : string; name : string; topic : string; purpose : string; is_private : bool; unread_count : int }
+  [@@deriving to_json, jsonschema]
+
+  type profile = { title : string; email : string; display_name : string; status_text : string } [@@deriving to_json, jsonschema]
+
+  type person = { id : string; name : string; real_name : string; tz : string; is_bot : bool; profile : profile }
+  [@@deriving to_json, jsonschema]
+
+  type channel_search = { channels : channel list } [@@deriving to_json, jsonschema]
+  type history = { channel : channel; messages : message list; has_more : bool } [@@deriving to_json, jsonschema]
+  type thread = { channel : channel; messages : message list } [@@deriving to_json, jsonschema]
+  type people = { users : person list } [@@deriving to_json, jsonschema]
+  type user = { user : person } [@@deriving to_json, jsonschema]
+  type sent = { ok : bool; channel : string; ts : string; message : message } [@@deriving to_json, jsonschema]
+  type scheduled = { ok : bool; scheduled_message_id : string; channel : string; post_at : int } [@@deriving to_json, jsonschema]
+  type accepted = { ok : bool } [@@deriving to_json, jsonschema]
+  type team = { id : string; name : string; domain : string } [@@deriving to_json, jsonschema]
+  type workspace = { team : team } [@@deriving to_json, jsonschema]
+
+  type channel_ref = { id : string; name : string } [@@deriving jsonschema]
+  type match_ = {
+    channel : channel_ref;
+    ts : string;
+    user : string;
+    user_name : string;
+    text : string;
+    reactions : reaction list;
+    thread_ts : string option; [@option]
+    permalink : string;
+  }
+  [@@deriving jsonschema]
+
+  type search = { messages : match_ list; total : int } [@@deriving jsonschema]
+  type draft = { ok : bool; draft_id : string; channel : string } [@@deriving jsonschema]
+
+  module Read = struct
+    open Derived.Lenient
+
+    type answer = { ok : bool option; [@option] error : string option; [@option] needed : string option [@option] }
+    [@@deriving of_json]
+  end
+end
+
 let token = function
   | Some text
     when String.starts_with ~prefix:"xox" text
@@ -13,7 +74,7 @@ let token = function
   | None -> Error "SLACK_BOT_TOKEN is not set; paste the bot token in Integrations → Slack"
 
 let answer meth json =
-  let at key = match json with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+  let given = Result.to_option (Derived.read Wire.Read.answer_of_json json) in
   let refused error =
     let text =
       match error with
@@ -23,7 +84,7 @@ let answer meth json =
           "The Slack bot token is missing, invalid or revoked; paste a fresh xoxb token in Integrations → Slack"
       | "missing_scope" ->
           Printf.sprintf "The Slack app lacks the scope %s; add it to the app's manifest and reinstall the app"
-            (match at "needed" with Some (`String scope) -> scope | _ -> "it needs")
+            (Option.value ~default:"it needs" (Option.bind given (fun answer -> answer.needed)))
       | "not_allowed_token_type" -> meth ^ " needs a user token; a bot token cannot call it"
       | "ratelimited" -> "Slack is rate limiting TeaIDE; try again in a minute"
       | "user_not_found" | "users_not_found" -> "No such Slack user"
@@ -33,10 +94,10 @@ let answer meth json =
     in
     Error { Tool.code = "slack_" ^ error; id = `String meth; text }
   in
-  match (at "ok", at "error") with
-  | Some (`Bool true), _ -> Ok json
-  | _, Some (`String error) -> refused error
-  | _, _ -> refused "unreadable_reply"
+  match given with
+  | Some { ok = Some true; _ } -> Ok json
+  | Some { error = Some error; _ } -> refused error
+  | Some _ | None -> refused "unreadable_reply"
 
 let curl (Token token) : call =
  fun meth arguments ->
@@ -58,7 +119,11 @@ let curl (Token token) : call =
   | Unix.WEXITED _ | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> unreachable (String.trim report)
 
 let tools (call : call) =
-  let at key json = match json with `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
+  let at key json =
+    match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json with
+    | Ok (Derived.Keyed.Keyed fields) -> Option.fold ~none:`Null ~some:Derived.Foreign.given (List.assoc_opt key fields)
+    | Error _ -> `Null
+  in
   let field key json = match at key json with `String text -> text | _ -> "" in
   let number key json = match at key json with `Int count -> count | _ -> 0 in
   let listed key json = match at key json with `List items -> items | _ -> [] in
@@ -79,64 +144,57 @@ let tools (call : call) =
         Hashtbl.replace rooms id known;
         known
   in
-  let post json =
+  let strings = List.filter_map (function `String text -> Some text | _ -> None) in
+  let post json : Wire.message =
     let user = match field "user" json with "" -> field "bot_id" json | id -> id in
-    [
-      ("ts", `String (field "ts" json));
-      ("user", `String user);
-      ("user_name", `String (match field "username" json with "" -> Option.value ~default:user (person user) | name -> name));
-      ("text", `String (Slack_mention.rendered ~user:person ~room (Slack_mention.parse (field "text" json))));
-      ( "reactions",
-        `List
-          (List.map
-             (fun reaction -> `Assoc [ ("name", `String (field "name" reaction)); ("count", `Int (number "count" reaction)); ("users", `List (listed "users" reaction)) ])
-             (listed "reactions" json)) );
-    ]
+    {
+      ts = field "ts" json;
+      user;
+      user_name = (match field "username" json with "" -> Option.value ~default:user (person user) | name -> name);
+      text = Slack_mention.rendered ~user:person ~room (Slack_mention.parse (field "text" json));
+      reactions =
+        List.map
+          (fun reaction : Wire.reaction ->
+            { name = field "name" reaction; count = number "count" reaction; users = strings (listed "users" reaction) })
+          (listed "reactions" json);
+      thread_ts = None;
+      reply_count = 0;
+      reply_users = None;
+      latest_reply = None;
+    }
   in
-  let message json =
-    `Assoc
-      (post json
-      @
-      match number "reply_count" json with
-      | count when count > 0 ->
-          [
-            ("thread_ts", `String (field "thread_ts" json));
-            ("reply_count", `Int count);
-            ("reply_users", `List (listed "reply_users" json));
-            ("latest_reply", `String (field "latest_reply" json));
-          ]
-      | _ -> [ ("reply_count", `Int 0) ])
+  let message json : Wire.message =
+    let given = post json in
+    match number "reply_count" json with
+    | count when count > 0 ->
+        { given with thread_ts = Some (field "thread_ts" json); reply_count = count;
+          reply_users = Some (strings (listed "reply_users" json)); latest_reply = Some (field "latest_reply" json) }
+    | _ -> given
   in
-  let threaded parent json = `Assoc (post json @ [ ("thread_ts", `String parent); ("reply_count", `Int 0) ]) in
-  let summary json =
-    `Assoc
-      [
-        ("id", `String (field "id" json));
-        ("name", `String (field "name" json));
-        ("topic", `String (field "value" (at "topic" json)));
-        ("purpose", `String (field "value" (at "purpose" json)));
-        ("is_private", `Bool (at "is_private" json = `Bool true));
-        ("unread_count", `Int (number "unread_count" json));
-      ]
+  let threaded parent json : Wire.message = { (post json) with thread_ts = Some parent } in
+  let summary json : Wire.channel =
+    {
+      id = field "id" json;
+      name = field "name" json;
+      topic = field "value" (at "topic" json);
+      purpose = field "value" (at "purpose" json);
+      is_private = (at "is_private" json = `Bool true);
+      unread_count = number "unread_count" json;
+    }
   in
-  let profile json =
+  let profile json : Wire.person =
     let about = at "profile" json in
-    `Assoc
-      [
-        ("id", `String (field "id" json));
-        ("name", `String (field "name" json));
-        ("real_name", `String (real json));
-        ("tz", `String (field "tz" json));
-        ("is_bot", `Bool (at "is_bot" json = `Bool true));
-        ( "profile",
-          `Assoc
-            [
-              ("title", `String (field "title" about));
-              ("email", `String (field "email" about));
-              ("display_name", `String (match field "display_name" about with "" -> field "name" json | name -> name));
-              ("status_text", `String (field "status_text" about));
-            ] );
-      ]
+    {
+      id = field "id" json;
+      name = field "name" json;
+      real_name = real json;
+      tz = field "tz" json;
+      is_bot = (at "is_bot" json = `Bool true);
+      profile =
+        { title = field "title" about; email = field "email" about;
+          display_name = (match field "display_name" about with "" -> field "name" json | name -> name);
+          status_text = field "status_text" about };
+    }
   in
   let channel arguments =
     Result.bind (By_fields.given arguments "channel_id") (fun id ->
@@ -187,17 +245,12 @@ let tools (call : call) =
           Result.bind (By_fields.given arguments "query") (fun query ->
               Result.map
                 (fun reply ->
-                  `Assoc
-                    [
-                      ( "channels",
-                        `List
-                          (limited arguments ~default:100
-                             (List.map summary
-                                (List.filter
-                                   (fun room ->
-                                     mentions ~within:(String.concat " " [ field "name" room; field "value" (at "topic" room); field "value" (at "purpose" room) ]) query)
-                                   (listed "channels" reply)))) );
-                    ])
+                  let matches room =
+                    mentions ~within:(String.concat " " [ field "name" room; field "value" (at "topic" room); field "value" (at "purpose" room) ]) query
+                  in
+                  (Wire.channel_search_to_json
+                     { channels = limited arguments ~default:100 (List.map summary (List.filter matches (listed "channels" reply))) }
+                    :> Yojson.Safe.t))
                 (call "conversations.list"
                    [
                      ("types", "public_channel,private_channel");
@@ -223,12 +276,9 @@ let tools (call : call) =
           Result.bind (channel arguments) (fun room ->
               Result.map
                 (fun reply ->
-                  `Assoc
-                    [
-                      ("channel", summary room);
-                      ("messages", `List (List.map message (listed "messages" reply)));
-                      ("has_more", `Bool (at "has_more" reply = `Bool true));
-                    ])
+                  (Wire.history_to_json
+                     { channel = summary room; messages = List.map message (listed "messages" reply); has_more = (at "has_more" reply = `Bool true) }
+                    :> Yojson.Safe.t))
                 (call "conversations.history"
                    ([ ("channel", field "id" room); ("limit", string_of_int (By_fields.number arguments "limit" ~default:50)) ]
                    @ passed arguments [ "cursor"; "latest"; "oldest" ]))));
@@ -254,7 +304,7 @@ let tools (call : call) =
                        ([ ("channel", field "id" room); ("ts", ts); ("limit", string_of_int (By_fields.number arguments "limit" ~default:100)) ] @ passed arguments [ "cursor" ]))
                     (fun reply ->
                       match listed "messages" reply with
-                      | parent :: replies -> Ok (`Assoc [ ("channel", summary room); ("messages", `List (message parent :: List.map (threaded ts) replies)) ])
+                      | parent :: replies -> Ok (Wire.thread_to_json { channel = summary room; messages = message parent :: List.map (threaded ts) replies } :> Yojson.Safe.t)
                       | [] -> Error (Tool.unknown "message" (`String ts))))));
     };
     {
@@ -287,19 +337,12 @@ let tools (call : call) =
           Result.bind (By_fields.given arguments "query") (fun query ->
               Result.map
                 (fun users ->
-                  `Assoc
-                    [
-                      ( "users",
-                        `List
-                          (limited arguments ~default:100
-                             (List.map profile
-                                (List.filter
-                                   (fun user ->
-                                     mentions
-                                       ~within:(String.concat " " [ field "name" user; real user; field "title" (at "profile" user); field "email" (at "profile" user) ])
-                                       query)
-                                   users))) );
-                    ])
+                  let matches user =
+                    mentions
+                      ~within:(String.concat " " [ field "name" user; real user; field "title" (at "profile" user); field "email" (at "profile" user) ])
+                      query
+                  in
+                  (Wire.people_to_json { users = limited arguments ~default:100 (List.map profile (List.filter matches users)) } :> Yojson.Safe.t))
                 (Lazy.force directory)));
     };
     {
@@ -316,7 +359,7 @@ let tools (call : call) =
         (fun arguments ->
           Result.bind
             (Option.fold ~none:(Result.map (field "user_id") (call "auth.test" [])) ~some:Result.ok (By_fields.text arguments "user_id"))
-            (fun id -> Result.map (fun reply -> `Assoc [ ("user", profile (at "user" reply)) ]) (call "users.info" [ ("user", id) ])));
+            (fun id -> Result.map (fun reply -> (Wire.user_to_json { user = profile (at "user" reply) } :> Yojson.Safe.t)) (call "users.info" [ ("user", id) ])));
     };
     {
       name = "slack_send_message";
@@ -335,13 +378,10 @@ let tools (call : call) =
           outgoing arguments (fun id text ->
               Result.map
                 (fun reply ->
-                  `Assoc
-                    [
-                      ("ok", `Bool true);
-                      ("channel", `String (field "channel" reply));
-                      ("ts", `String (field "ts" reply));
-                      ("message", Option.fold ~none:(message (at "message" reply)) ~some:(fun parent -> threaded parent (at "message" reply)) (By_fields.text arguments "thread_ts"));
-                    ])
+                  let message =
+                    Option.fold ~none:(message (at "message" reply)) ~some:(fun parent -> threaded parent (at "message" reply)) (By_fields.text arguments "thread_ts")
+                  in
+                  (Wire.sent_to_json { ok = true; channel = field "channel" reply; ts = field "ts" reply; message } :> Yojson.Safe.t))
                 (call "chat.postMessage" ([ ("channel", id); ("text", text) ] @ passed arguments [ "thread_ts" ] @ broadcast arguments))));
     };
     {
@@ -377,13 +417,9 @@ let tools (call : call) =
               Result.bind (By_fields.given_number arguments "post_at") (fun at_time ->
                   Result.map
                     (fun reply ->
-                      `Assoc
-                        [
-                          ("ok", `Bool true);
-                          ("scheduled_message_id", `String (field "scheduled_message_id" reply));
-                          ("channel", `String (field "channel" reply));
-                          ("post_at", `Int (number "post_at" reply));
-                        ])
+                      (Wire.scheduled_to_json
+                         { ok = true; scheduled_message_id = field "scheduled_message_id" reply; channel = field "channel" reply; post_at = number "post_at" reply }
+                        :> Yojson.Safe.t))
                     (call "chat.scheduleMessage"
                        ([ ("channel", id); ("text", text); ("post_at", string_of_int at_time) ] @ passed arguments [ "thread_ts" ] @ broadcast arguments)))));
     };
@@ -402,7 +438,7 @@ let tools (call : call) =
           Result.bind (By_fields.given arguments "channel_id") (fun id ->
               Result.bind (By_fields.given arguments "message_ts") (fun ts ->
                   Result.bind (By_fields.given arguments "emoji") (fun emoji ->
-                      Result.map (fun _ -> `Assoc [ ("ok", `Bool true) ]) (call "reactions.add" [ ("channel", id); ("timestamp", ts); ("name", emoji) ])))));
+                      Result.map (fun _ -> (Wire.accepted_to_json { ok = true } :> Yojson.Safe.t)) (call "reactions.add" [ ("channel", id); ("timestamp", ts); ("name", emoji) ])))));
     };
     {
       name = "slack_read_workspace";
@@ -414,69 +450,24 @@ let tools (call : call) =
           Result.map
             (fun reply ->
               let team = at "team" reply in
-              `Assoc [ ("team", `Assoc [ ("id", `String (field "id" team)); ("name", `String (field "name" team)); ("domain", `String (field "domain" team)) ]) ])
+              (Wire.workspace_to_json { team = { id = field "id" team; name = field "name" team; domain = field "domain" team } } :> Yojson.Safe.t))
             (call "team.info" []));
     };
   ]
 
 let answers =
-  let reactions = Answer.(Many (Fields [ required "name" Text; required "count" Whole; required "users" (Many Text) ])) in
-  let post = Answer.[ required "ts" Text; required "user" Text; required "user_name" Text; required "text" Text; required "reactions" reactions ] in
-  let message =
-    Answer.(
-      Fields
-        (post
-        @ [ required "reply_count" Whole; optional "thread_ts" Text; optional "reply_users" (Many Text); optional "latest_reply" Text ]))
-  in
-  let room =
-    Answer.(
-      Fields
-        [
-          required "id" Text;
-          required "name" Text;
-          required "topic" Text;
-          required "purpose" Text;
-          required "is_private" Truth;
-          required "unread_count" Whole;
-        ])
-  in
-  let person =
-    Answer.(
-      Fields
-        [
-          required "id" Text;
-          required "name" Text;
-          required "real_name" Text;
-          required "tz" Text;
-          required "is_bot" Truth;
-          required "profile"
-            (Fields [ required "title" Text; required "email" Text; required "display_name" Text; required "status_text" Text ]);
-        ])
-  in
-  let found =
-    Answer.(
-      Fields
-        [
-          required "messages"
-            (Many
-               (Fields
-                  ((required "channel" (Fields [ required "id" Text; required "name" Text ]) :: post)
-                  @ [ optional "thread_ts" Text; required "permalink" Text ])));
-          required "total" Whole;
-        ])
-  in
-  Answer.
+  Wire.
     [
-      ("slack_search_channels", Fields [ required "channels" (Many room) ]);
-      ("slack_read_channel", Fields [ required "channel" room; required "messages" (Many message); required "has_more" Truth ]);
-      ("slack_read_thread", Fields [ required "channel" room; required "messages" (Many message) ]);
-      ("slack_search_public", found);
-      ("slack_search_public_and_private", found);
-      ("slack_search_users", Fields [ required "users" (Many person) ]);
-      ("slack_read_user_profile", Fields [ required "user" person ]);
-      ("slack_send_message", Fields [ required "ok" Truth; required "channel" Text; required "ts" Text; required "message" message ]);
-      ("slack_send_message_draft", Fields [ required "ok" Truth; required "draft_id" Text; required "channel" Text ]);
-      ("slack_schedule_message", Fields [ required "ok" Truth; required "scheduled_message_id" Text; required "channel" Text; required "post_at" Whole ]);
-      ("slack_add_reaction", Fields [ required "ok" Truth ]);
-      ("slack_read_workspace", Fields [ required "team" (Fields [ required "id" Text; required "name" Text; required "domain" Text ]) ]);
+      ("slack_search_channels", channel_search_jsonschema);
+      ("slack_read_channel", history_jsonschema);
+      ("slack_read_thread", thread_jsonschema);
+      ("slack_search_public", search_jsonschema);
+      ("slack_search_public_and_private", search_jsonschema);
+      ("slack_search_users", people_jsonschema);
+      ("slack_read_user_profile", user_jsonschema);
+      ("slack_send_message", sent_jsonschema);
+      ("slack_send_message_draft", draft_jsonschema);
+      ("slack_schedule_message", scheduled_jsonschema);
+      ("slack_add_reaction", accepted_jsonschema);
+      ("slack_read_workspace", workspace_jsonschema);
     ]

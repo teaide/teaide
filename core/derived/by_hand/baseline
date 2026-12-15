@@ -54,7 +54,6 @@ core/web/web.ml 0 7
 core/widgets/host.ml 0 7
 core/widgets/replay.ml 0 9
 core/work/doc.ml 0 3
-integrations/answer.ml 11 0
 integrations/debug.ml 0 2
 integrations/demo.ml 4 0
 integrations/demo_comms.ml 10 6
@@ -67,5 +66,4 @@ integrations/demo_pagerduty.ml 2 11
 integrations/demo_sentry.ml 0 1
 integrations/demo_stripe.ml 7 9
 integrations/demo_work.ml 10 4
-integrations/slack_web.ml 16 2
 integrations/telemetry_server.ml 0 4

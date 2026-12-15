@@ -177,22 +177,19 @@ let mentions_in_channels =
           | other -> Test.fail_reportf "got %s" (Yojson.Safe.to_string (`List other)))
       | Error failure -> Test.fail_reportf "%s" failure.text)
 
-let rec fits (shape : Answer.t) (json : Yojson.Safe.t) =
-  match (shape, json) with
-  | Text, `String _ | Whole, `Int _ | Fraction, (`Int _ | `Float _) | Truth, `Bool _ | Any, _ -> true
-  | Choice names, `String name -> List.mem name names
-  | Many shape, `List items -> List.for_all (fits shape) items
-  | Maybe _, `Null -> true
-  | Maybe shape, json -> fits shape json
-  | Fields fields, `Assoc members ->
-      List.for_all
-        (fun (field : Answer.field) ->
-          match (List.assoc_opt field.key members, field.need) with
-          | Some value, (`Required | `Optional) -> fits field.shape value
-          | None, `Optional -> true
-          | None, `Required -> false)
-        fields
-  | (Text | Whole | Fraction | Truth | Choice _ | Many _ | Fields _), _ -> false
+let rec fits (shape : Yojson.Basic.t) (json : Yojson.Safe.t) =
+  let open Yojson.Basic.Util in
+  match (member "anyOf" shape, member "type" shape, json) with
+  | `List alternatives, _, value -> List.exists (fun alternative -> fits alternative value) alternatives
+  | _, `String "string", `String _ | _, `String "integer", `Int _ | _, `String "boolean", `Bool _ | _, `String "null", `Null -> true
+  | _, `List types, value -> List.exists (fun kind -> fits (`Assoc [ ("type", kind) ]) value) types
+  | _, `String "array", `List items -> List.for_all (fits (member "items" shape)) items
+  | _, `String "object", `Assoc members ->
+      let required = member "required" shape |> to_option to_list |> Option.value ~default:[] |> List.map to_string in
+      let properties = member "properties" shape |> to_assoc in
+      List.for_all (fun key -> List.mem_assoc key members) required
+      && List.for_all (fun (name, property) -> Option.fold ~none:true ~some:(fits property) (List.assoc_opt name members)) properties
+  | _ -> false
 
 let answers_are_typed =
   Test.make ~name:"every live Slack tool declares a typed answer, and its recorded answers fit it" ~count:1 Gen.unit (fun () ->

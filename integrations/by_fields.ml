@@ -71,6 +71,6 @@ let tool ?answer (tool : t) : Tool.t =
           properties = Derived.Keyed.Keyed (List.rev_map described tool.fields);
           required = List.filter_map (fun field -> match field.need with `Required -> Some field.key | `Optional -> None) tool.fields;
         };
-    answer = Option.map (fun answer -> Yojson.Safe.to_basic (Answer.json answer)) answer;
+    answer;
     run = (fun given -> Result.map Yojson.Safe.to_basic (tool.run given));
   }
