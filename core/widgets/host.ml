@@ -214,6 +214,7 @@ type t = {
   session : Protocol.session_id;
   entries : (string, entry) Hashtbl.t;
   lock : Lwt_mutex.t;
+  mutable refresh_rights : unit -> unit Lwt.t;  (** Apply newly granted app rights before delivering input. *)
   watchers : (int, string list) Hashtbl.t;  (** The sources each open [source.watch] follows, by a number of its own. *)
   watcher : int ref;
   viewer : (Interp.t, Protocol.widget_failure) result Lazy.t;  (** The program that draws any value with [Auto.view]. *)
@@ -444,6 +445,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     thoughts = Thoughts.create ();
     entries = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
+    refresh_rights = (fun () -> Lwt.return_unit);
     watchers = Hashtbl.create 4;
     watcher = ref 0;
     display;
@@ -1452,6 +1454,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
           | Unbuilt _ -> Lwt.return_unit)
 
 let run (t : t) =
+  let rights_seen = ref 0 in
   let listed folder = match Sys.readdir folder with exception Sys_error _ -> [] | names -> Array.to_list names in
   let elm folder =
     List.filter_map
@@ -1476,6 +1479,8 @@ let run (t : t) =
         @ List.concat_map (fun inner -> Option.value ~default:[] (app (Filename.concat folder inner) origin)) (listed folder))
   in
   let scan () =
+    let through = Log.last t.log in
+    Lwt.map (fun () -> rights_seen := through) @@
     let events = lazy (Log.since t.log 0) in
     let standings = Hashtbl.create 4 in
     let standing name (app : Apps.App.t) =
@@ -1847,6 +1852,28 @@ let run (t : t) =
                          ~config:(match origin with Personal | Installed -> Some (Config_folder.id t.own) | Project | Pack _ -> None)))))
       found
   in
+  t.refresh_rights <-
+    (fun () ->
+      let through = Log.last t.log in
+      let granted =
+        List.filter_map
+          (fun (event : Protocol.event) ->
+            match event.body with
+            | Consent_answered { consent; grant = Once | Always; _ } -> Some consent
+            | _ -> None)
+          (Log.since t.log !rights_seen)
+      in
+      if granted <> []
+         && List.exists
+              (fun (event : Protocol.event) ->
+                match event.body with
+                | Consent_asked { consent; call = App_rights _; _ } -> List.mem consent granted
+                | _ -> false)
+              (Log.since t.log 0)
+      then scan ()
+      else (
+        rights_seen := through;
+        Lwt.return_unit));
   let draw () =
     Hashtbl.fold (fun name entry acc -> (name, entry) :: acc) t.entries []
     |> Lwt_list.iter_s (fun (name, entry) ->
@@ -2027,6 +2054,7 @@ let delivered t ~audience ~widget ~path ~arguments ~reply =
   @@ fun _ ->
   Lwt.bind
     (Lwt_mutex.with_lock t.lock (fun () ->
+         Lwt.bind (t.refresh_rights ()) @@ fun () ->
          match (Hashtbl.find_opt t.entries name, steps) with
          | Some ({ built = Running running; _ } as entry), Some steps -> (
              let (Current drawn | Behind drawn) = running.view in
