@@ -41,7 +41,12 @@ const repository = (name) => {
 const source = repository("source");
 const target = repository("destination");
 const unregistered = repository("unregistered");
+const protectedProject = repository("protected-project");
+env.TEAIDE_PROJECT_SEARCH_ROOTS = [source, target, unregistered].join(":");
+env.TEAIDE_PROJECT_APPROVABLE_ROOTS = protectedProject;
 const request = "Open the destination project in this window";
+const protectedRequest = "Open the protected project in this window";
+const declinedRequest = "Find the protected project";
 const draft = "Keep the source chat draft";
 const editRequest = "Add a greeting helper to lib/greet.ml";
 const replay = join(source, ".teaide", "replay.json");
@@ -78,6 +83,8 @@ writeFileSync(replay, JSON.stringify({
   },
   { goal: openDirect, planner: [{ reply: find("Looking for destination.", "destination") }, { reply: open(target) }, { reply: done("destination is open.") }] },
   { goal: openUnregistered, planner: [{ reply: find("Looking for unregistered.", "unregistered") }, { reply: open(unregistered) }, { reply: done("unregistered is open.") }] },
+  { goal: protectedRequest, planner: [{ reply: find("Looking for protected-project.", "protected-project") }, { reply: open(protectedProject) }, { reply: done("The protected project is open.") }] },
+  { goal: declinedRequest, planner: [{ reply: find("Looking for protected-project.", "protected-project") }, { reply: done("Search stopped.") }] },
   {
     goal: openMissing,
     planner: [
@@ -148,6 +155,38 @@ try {
   assert.equal(events.some(event => event.kind === "widget.made"), false);
   assert.equal(logged(source).filter(event => event.kind === "goal.created").length, 0);
   console.log("New chat starts in General; once the registered project opens, the fresh chat moves into it with its lines and keeps its draft.");
+
+  await page.locator("[data-chat-new]").click();
+  await message.fill(declinedRequest);
+  await message.press("Enter");
+  const folderPermission = thread.locator(".ch-decision").filter({ hasText: protectedProject });
+  await folderPermission.getByRole("button", { name: "Not now", exact: true }).click();
+  await thread.getByText("Search stopped.", { exact: true }).waitFor();
+  const declinedSearch = logged(general).filter(event => event.kind === "agent.acted" && event.payload.action[0] === "looked").at(-1).payload.action[1];
+  assert.deepEqual(declinedSearch.found, []);
+  assert.ok(!declinedSearch.within.includes(protectedProject));
+
+  await page.locator("[data-chat-new]").click();
+  await message.fill(protectedRequest);
+  await message.press("Enter");
+  await folderPermission.waitFor();
+  assert.equal(await page.locator(".ch-list h2 strong").filter({ hasText: /^protected-project$/ }).count(), 0);
+  if (screenshots) {
+    await page.screenshot({ path: join(screenshots, "project-search-permission-1440.png"), animations: "disabled" });
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await phone.goto(sourceUrl.href);
+    await phone.locator('[data-dock="view:threads"]:visible').click();
+    await phone.locator("[data-chat]").filter({ hasText: protectedRequest }).first().click();
+    const phonePermission = phone.locator(".ch-decision").filter({ hasText: protectedProject });
+    await phonePermission.scrollIntoViewIfNeeded();
+    assert.equal(await phonePermission.getByRole("button", { name: "Allow search", exact: true }).isVisible(), true);
+    await phone.screenshot({ path: join(screenshots, "project-search-permission-390.png"), animations: "disabled" });
+    await phone.close();
+  }
+  await folderPermission.getByRole("button", { name: "Allow search", exact: true }).click();
+  await thread.getByText("The protected project is open.", { exact: true }).waitFor();
+  await page.locator(".ch-title .ch-workspace").filter({ hasText: /^protected-project/ }).waitFor();
+  console.log("TeaIDE asks inside General before searching the protected folder and opens the project after the answer.");
 
   await page.getByRole("button", { name: "New chat in source", exact: true }).click();
   await message.fill(editRequest);

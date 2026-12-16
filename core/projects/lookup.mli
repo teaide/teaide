@@ -43,6 +43,8 @@ type error =
 
 (** The arguments of one of these tools as they came, before the scope says what they reach. *)
 type asked
+type reach = Discovery | Scoped
+val reach : asked -> reach
 
 (** The tools of the node integration that ask for a lookup. *)
 val offers : asked Integration.Offer.t list

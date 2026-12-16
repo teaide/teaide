@@ -78,6 +78,10 @@ type asked =
   | Removing of removing
   | Cloning of cloning
 
+type reach = Discovery | Scoped
+
+let reach = function Finding _ | Entering _ | Opening _ -> Discovery | _ -> Scoped
+
 let offers : asked Integration.Offer.t list =
   [
     Offer

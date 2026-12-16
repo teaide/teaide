@@ -5,4 +5,8 @@
 (** Where a core runs: the launcher, with no project open, started in some folder; or a project. *)
 type room = Launcher of { started_in : string } | Project
 
-val host : Integration.Hub.t -> project:string -> room:room -> (unit, [> `Hub of Integration.Hub.problem ]) result
+val with_project_permission : (string -> Protocol.grant Lwt.t) -> (unit -> 'a Lwt.t) -> 'a Lwt.t
+
+val host :
+  ?allow_projects:(string -> Protocol.grant Lwt.t) ->
+  Integration.Hub.t -> project:string -> room:room -> (unit, [> `Hub of Integration.Hub.problem ]) result

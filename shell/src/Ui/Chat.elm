@@ -1049,6 +1049,16 @@ thread shown =
 
                 Capability asked ->
                     case asked.capability of
+                        Protocol.CapabilityProjects projects ->
+                            Html.section [ class "ch-trust", placed, attribute "aria-label" "Find projects in a folder" ]
+                                [ Html.h3 [] [ Html.text "Let TeaIDE find projects in this folder?" ]
+                                , Html.p [] [ Html.text "TeaIDE can look for and open projects under ", Html.code [] [ Html.text projects.folder ], Html.text " for this session." ]
+                                , Html.div [ class "ch-decision-actions" ]
+                                    [ button "hs-primary" { label = "Allow search", onPress = asked.answer Protocol.CapabilityOnce }
+                                    , button "hs-secondary" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                    ]
+                                ]
+
                         Protocol.CapabilityWeb ->
                             Html.section [ class "ch-trust", placed, attribute "aria-label" "Search the web" ]
                                 [ Html.h3 [] [ Html.text "Let the agent search the web?" ]

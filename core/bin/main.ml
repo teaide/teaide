@@ -448,7 +448,11 @@ let () =
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
-            (Node.Served.host hub ~project:root_dir ~room);
+            (Node.Served.host hub ~project:root_dir ~room
+               ~allow_projects:(fun folder ->
+                 Consent.granted log ~session For_teaide
+                   ~said:("Allow TeaIDE to find and open projects under " ^ folder ^ " for this session?")
+                   (Teagent_question { question = "Find and open projects under " ^ folder })));
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the web integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))

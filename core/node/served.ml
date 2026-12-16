@@ -161,7 +161,11 @@ type threads_of = { worktree : string; state : string } [@@deriving to_json]
 type run_of = { run : string } [@@deriving to_json]
 type thread_of = { thread : string } [@@deriving to_json]
 
-let host hub ~project ~room =
+let project_permission = Lwt.new_key ()
+
+let with_project_permission ask run = Lwt.with_value project_permission (Some ask) run
+
+let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~room =
   let refusal code =
     { code; name = None; path = None; url = None; line = None; step = None; argument = None; remote_home = None; report = None; fix = None }
   in
@@ -331,11 +335,54 @@ let host hub ~project ~room =
           ~ok:(fun () -> daemon (Open { folder }))
           cloned
   in
-  let looked asked ~given:_ =
-    let scope = Projects.Scope.of_environment () in
+  let project_approvals = Hashtbl.create 4 in
+  let rec looked tried asked ~given =
+    let scope =
+      match Projects.Lookup.reach asked with
+      | Discovery -> Projects.Scope.discovery ()
+      | Scoped -> Projects.Scope.of_environment ()
+    in
+    let offered paths =
+      List.filter
+        (fun folder -> not (List.mem folder !tried) && Option.is_none (Projects.Scope.place scope (Projects.Scope.path folder)))
+        (List.filter paths (Projects.Scope.approvable ()))
+    in
+    let allowed folder =
+      let path = Projects.Scope.path folder in
+      tried := folder :: !tried;
+      match Hashtbl.find_opt project_approvals path with
+      | Some pending -> Lwt.protected pending
+      | None ->
+          let pending = Lwt.map
+              (function
+                | Protocol.Once | Always -> Projects.Scope.approve folder; `Allowed
+                | Deny | Grant_revoked -> `Declined)
+              ((Option.value ~default:allow_projects (Lwt.get project_permission)) path)
+          in
+          Hashtbl.replace project_approvals path pending;
+          Lwt.on_any pending (fun _ -> Hashtbl.remove project_approvals path) (fun _ -> Hashtbl.remove project_approvals path);
+          Lwt.protected pending
+    in
     let only_agents code fix = refused { (refusal code) with fix = Some fix } in
     match Projects.Lookup.resolved scope ~projects:(Projects.Lookup.projects ()) asked with
-    | Error (Outside path) -> refused { (refusal "outside_search_roots") with path = Some path }
+    | Error (Outside path) -> (
+        let candidates =
+          match Projects.Lookup.reach asked with
+          | Discovery ->
+              offered (fun folder ->
+                  let eligible = Projects.Scope.Scratch { roots = [ Projects.Scope.path folder ] } in
+                  not (String.starts_with ~prefix:"~" path) && Option.is_some (Projects.Scope.place eligible path))
+          | Scoped -> []
+        in
+        match candidates with
+        | folder :: _ ->
+            let* answer = allowed folder in
+            (match answer with
+            | `Allowed -> looked tried asked ~given
+            | `Declined -> refused { (refusal "project_access_declined") with path = Some path })
+        | [] ->
+            refused { (refusal "outside_search_roots") with path = Some path;
+                       fix = Some "Ask the person in this chat for a folder TeaIDE can access." })
     | Error (Not_a_folder path) -> refused { (refusal "not_a_folder") with path = Some path }
     | Error (Not_a_name name) -> refused { (refusal "not_a_name") with name = Some name }
     | Error (Not_a_branch name) -> refused { (refusal "not_a_branch") with name = Some name }
@@ -345,7 +392,7 @@ let host hub ~project ~room =
         let known = reached (current @ List.map (fun (entry : Registry.entry) -> entry.folder.real) (registry ())) in
         let matched = Discovery.named ~roots:(List.map (fun path -> (path, 0)) known) name in
         let searched = match under with Some place -> [ place ] | None -> Projects.Scope.starts scope in
-        let+ paths, within =
+        let* paths, within =
           match (matched, under) with
           | _ :: _, None -> Lwt.return (matched, [])
           | [], _ | _ :: _, Some _ ->
@@ -353,7 +400,21 @@ let host hub ~project ~room =
                 (fun found -> (reached found, List.map Projects.Scope.path searched))
                 (Lwt_preemptive.detach (Discovery.named ~roots:(List.map (fun place -> (Projects.Scope.path place, 4)) searched)) name)
         in
-        Ok
+        let extra =
+          match (paths, under) with
+          | [], None -> offered (fun _ -> true)
+          | _ -> []
+        in
+        let rec asked_in = function
+          | [] -> Lwt.return `Declined
+          | folder :: rest ->
+              let* answer = allowed folder in
+              (match answer with `Allowed -> Lwt.return `Allowed | `Declined -> asked_in rest)
+        in
+        let* approval = asked_in extra in
+        (match approval with
+        | `Allowed -> looked tried asked ~given
+        | `Declined -> Lwt.return_ok
           (searched_to_json
              {
                searched = within;
@@ -363,7 +424,7 @@ let host hub ~project ~room =
                      { path; name = Filename.basename path; branch = (Recent.read path).branch; remote = Discovery.remote path })
                    paths;
              }
-            :> Yojson.Safe.t)
+            :> Yojson.Safe.t))
     | Ok (Listing place) -> (
         let path = Projects.Scope.path place in
         match Sys.readdir path with
@@ -621,7 +682,7 @@ let host hub ~project ~room =
            whether its core runs, its agents at work, what waits for the person, and the model it names."
         Reads Derived.nothing recently;
     ]
-    @ List.map (Integration.Offer.served looked) Projects.Lookup.offers
+    @ List.map (Integration.Offer.served (fun asked ~given -> looked (ref []) asked ~given)) Projects.Lookup.offers
     @ [
         Integration.Hub.typed ~name:"clone"
           ~about:

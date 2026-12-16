@@ -17,16 +17,18 @@ module Origin = struct
   let to_string t = t
 end
 
-type t = Web | Browser of Origin.t
+type t = Web | Browser of Origin.t | Projects of string
 
-let name = function Web -> "web" | Browser _ -> "browser"
-let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin
+let name = function Web -> "web" | Browser _ -> "browser" | Projects _ -> "projects"
+let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin | Projects folder -> "projects under " ^ folder
 
 let of_protocol : Protocol.turn_capability -> t = function
   | Capability_web -> Web
   | Capability_browser { origin } -> Option.fold ~none:(Browser origin) ~some:(fun origin -> Browser origin) (Origin.of_string origin)
+  | Capability_projects { folder } -> Projects folder
 
-let to_protocol : t -> Protocol.turn_capability = function Web -> Capability_web | Browser origin -> Capability_browser { origin }
+let to_protocol : t -> Protocol.turn_capability = function
+  | Web -> Capability_web | Browser origin -> Capability_browser { origin } | Projects folder -> Capability_projects { folder }
 
 module Url = struct
   type t = { text : string; rest : string }
@@ -148,7 +150,7 @@ let reach standing tool =
   | Browse { origin = None; _ } ->
       Option.fold ~none:(Error (Not_any_page)) ~some:(fun _ -> Ok (Allowed tool))
         (List.find_opt
-           (function Browser _, (Once | Always_here) -> true | Browser _, Refused | Web, _ -> false)
+           (function Browser _, (Once | Always_here) -> true | Browser _, Refused | (Web | Projects _), _ -> false)
            (List.map (fun capability -> (capability, Once)) standing.remembered @ standing.answers))
 
 let allowed (Allowed tool) = tool
@@ -162,6 +164,8 @@ let explained = function
       "this turn cannot use the browser on " ^ origin ^ " yet: call Capabilities.request with the capability browser and why = \"" ^ origin
       ^ "\", and the person will answer; once they allow it, BrowserTools.open and the other browser tools work in this same turn"
   | Put_off (Browser origin) -> "the person did not allow the browser on " ^ origin ^ " now: answer without it, and say plainly that you did not look"
+  | Not_requested (Projects folder) -> "TeaIDE needs permission to find projects under " ^ folder
+  | Put_off (Projects folder) -> "the person did not allow project search under " ^ folder
   | Not_any_page ->
       "this turn has no page to act on: call Capabilities.request with the capability browser and why = <the page's origin, such as \"127.0.0.1:3000\">, then BrowserTools.open { url = ... }"
 
@@ -228,7 +232,7 @@ module Remembered = struct
     let stored =
       List.map
         (fun (place, kept) : Wire.place ->
-          { place = Some place; capabilities = Some (List.map (function Web -> "web" | Browser origin -> "browser:" ^ origin) kept) })
+          { place = Some place; capabilities = Some (List.filter_map (function Web -> Some "web" | Browser origin -> Some ("browser:" ^ origin) | Projects _ -> None) kept) })
         places
     in
     written (file ()) (Wire.to_json { places = Some stored })

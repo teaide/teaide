@@ -1261,9 +1261,40 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           | Interrupted _ -> Error (Value.V_string "stopped while the person was asked")),
                           state ))
                     (Machines.Registry.approached arguments)
-              | Some ({ integration = "node"; tool; arguments; run = call; _ } as bound) -> (
-                  match Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool arguments with
+              | Some ({ integration = "node"; tool; arguments; run = perform; _ } as bound) -> (
+                  let call () =
+                    Node.Served.with_project_permission
+                      (fun folder ->
+                        let decision = Protocol.Decision_id (fresh t "q") in
+                        let question = "Allow TeaIDE to find and open projects under " ^ folder ^ " for this session?" in
+                        Lwt.map
+                          (function "Allow search" -> Protocol.Once | _ -> Protocol.Deny)
+                          (awaited
+                             (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                             (Decision_asked { decision; agent; question; options = [ "Allow search"; "Not now" ]; elsewhere = None })))
+                      perform
+                  in
+                  let lookup () =
+                    let scope =
+                      match tool with
+                      | "find_project" | "folders" | "open_project" -> Projects.Scope.discovery ()
+                      | _ -> Projects.Scope.of_environment ()
+                    in
+                    Projects.Lookup.read scope ~projects:(Projects.Lookup.projects ()) ~tool arguments
+                  in
+                  let opened folder =
+                    append t
+                      (Workspace_suggested
+                         { goal = run.goal; project = Filename.basename folder; choices = [ { path = folder; label = Filename.basename folder } ]; direct = Some folder })
+                  in
+                  match lookup () with
                   | Error (Not_a_lookup _) -> integrated bound name
+                  | Error (Unfit (Outside _)) when tool = "open_project" ->
+                      Lwt.map
+                        (fun result ->
+                          (match (result, lookup ()) with Ok _, Ok (Open place) -> opened (Projects.Scope.path place) | _ -> ());
+                          Handler.Performed (result, state))
+                        (call ())
                   | Error (Malformed _ | Unfit _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
                   | Ok lookup -> (
                       let answer = function
@@ -1272,11 +1303,6 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                       in
                       let found json = Option.value ~default:{ Called.Said.searched = None; projects = None; worktrees = None } (Called.said Called.Said.found_of_json json) in
                       let acted action = append t (Agent_acted { agent; action }) in
-                      let opened folder =
-                        append t
-                          (Workspace_suggested
-                             { goal = run.goal; project = Filename.basename folder; choices = [ { path = folder; label = Filename.basename folder } ]; direct = Some folder })
-                      in
                       let shown path =
                         match Sys.getenv_opt "HOME" with
                         | Some home when String.starts_with ~prefix:(home ^ "/") path -> "~" ^ String.sub path (String.length home) (String.length path - String.length home)
@@ -3611,11 +3637,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | None -> (
                           match bound with
                           | { access = Reads; run = call; _ } ->
+                              let permission folder =
+                                let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
+                                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder });
+                                Lwt.map
+                                  (function Protocol.Capability_once | Capability_always -> Protocol.Once | Capability_not_now -> Protocol.Deny)
+                                  (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))
+                              in
                               Lwt.map
                                 (fun result ->
                                   append t (Question_acted { question; action = Acted.called name result });
                                   Handler.Performed (result, state))
-                                (call ())
+                                (Node.Served.with_project_permission permission call)
                           | { access = Changes; integration; tool; _ } ->
                               Lwt.return
                                 (Handler.Performed

@@ -38,3 +38,17 @@ let place t words =
 
 let path place = place
 let starts t = match t with Person { home } -> Option.to_list (place t home) | Scratch { roots } -> List.filter_map (place t) roots
+
+let approved = ref []
+
+let approvable () =
+  match of_environment () with
+  | Person _ -> []
+  | Scratch _ -> starts (read ~home:None ~roots:(Some (Option.value ~default:"" (Sys.getenv_opt "TEAIDE_PROJECT_APPROVABLE_ROOTS"))))
+
+let discovery () =
+  match of_environment () with
+  | Person _ as scope -> scope
+  | Scratch { roots } -> Scratch { roots = roots @ List.filter (fun folder -> List.mem folder (approvable ())) !approved }
+
+let approve folder = approved := folder :: List.filter (( <> ) folder) !approved

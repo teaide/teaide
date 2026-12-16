@@ -3536,6 +3536,7 @@ runReplyDecoder =
 type TurnCapability
     = CapabilityWeb
     | CapabilityBrowser { origin : String }
+    | CapabilityProjects { folder : String }
 
 turnCapabilityDecoder : Decode.Decoder TurnCapability
 turnCapabilityDecoder =
@@ -3551,6 +3552,13 @@ turnCapabilityDecoder =
                             (Decode.map
                                 (\origin -> CapabilityBrowser { origin = origin })
                                 (Decode.field "origin" Decode.string)
+                            )
+
+                    "projects" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\folder -> CapabilityProjects { folder = folder })
+                                (Decode.field "folder" Decode.string)
                             )
 
                     _ ->

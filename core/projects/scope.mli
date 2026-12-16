@@ -18,3 +18,11 @@ val path : place -> string
 
 (** Where a search starts when it names no folder: the home folder, or a scratch run's roots. *)
 val starts : t -> place list
+
+(** Roots the launcher has made eligible for an in-app approval. *)
+val approvable : unit -> place list
+
+(** The base scope plus roots approved during this core's session. *)
+val discovery : unit -> t
+
+val approve : place -> unit
