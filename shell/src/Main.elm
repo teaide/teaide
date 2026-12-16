@@ -449,6 +449,8 @@ type alias Model =
     , thread : Maybe Conversation.Thread
     , threads : Threads.Panel
     , chats : Chats.Model
+    , shareArrival : Maybe String
+    , shareOpening : Maybe { call : String, chat : String, project : String }
     , chatOpening : Maybe { call : String, session : Protocol.SessionRef }
     , models : Ui.ModelSettings.Model
     , modelLink : Maybe { app : String, chat : Ui.ModelSettings.LinkedChat }
@@ -719,6 +721,33 @@ main =
                                 (Maybe.map (\item -> land (Chats.lookup item moved.chats))
                                     (Maybe.andThen .item (List.head (List.filter (\present -> present.seat == Ui.Os.Owner) moved.start.here.others)))
                                 )
+
+                Seated ->
+                    case ( moved.shareArrival, moved.chats.projects ) of
+                        ( Just key, Just projects ) ->
+                            case Chats.lookup key moved.chats of
+                                Chats.Listed chat ->
+                                    let
+                                        start = moved.start
+                                        next = { moved | shareArrival = Nothing }
+                                    in
+                                    if chat.project == projects.this then
+                                        let
+                                            ( selected, loading ) = update (FromChats (Chats.Picked chat)) next
+                                        in
+                                        ( { selected | start = { start | share = Start.Sharing Start.PeopleTab } }, Cmd.batch [ issued, loading ] )
+
+                                    else
+                                        ( notice Caution "The chat moved. Open it in its project to share it." next, issued )
+
+                                Chats.Unread ->
+                                    ( moved, issued )
+
+                                Chats.NotListed ->
+                                    ( notice Caution "The chat is no longer available in this project." { moved | shareArrival = Nothing }, issued )
+
+                        _ ->
+                            ( moved, issued )
 
                 _ ->
                     ( moved, issued )
@@ -996,6 +1025,8 @@ main =
                   , threads = Threads.empty
                   , chats = Chats.empty
                   , browsing = Browsing.empty
+                  , shareArrival = if String.isEmpty (flag "shareChat" "") then Nothing else Just (flag "shareChat" "")
+                  , shareOpening = Nothing
                   , chatOpening = Nothing
                   , models = Ui.ModelSettings.empty
                   , modelLink = Nothing
@@ -1576,7 +1607,13 @@ update msg model =
                 let
                     ( chats, workspace ) =
                         Chats.takeWorkspace (Maybe.withDefault model.chats (Chats.changed changed model.chats))
-                    next = { model | chats = chats }
+                    start = model.start
+                    next =
+                        if start.showing == Start.Showing "view:threads" && Chats.route chats /= Chats.route model.chats then
+                            { model | chats = chats, start = { start | share = Start.Unshared } }
+
+                        else
+                            { model | chats = chats }
                 in
                 Maybe.withDefault ( next, Cmd.none ) (Maybe.map (\folder -> update (FromChats (Chats.OpenWorkspace folder)) next) workspace)
 
@@ -2088,6 +2125,33 @@ update msg model =
                     _ ->
                         ( model, Cmd.none )
 
+            else if String.startsWith "chats:share:" answered.call then
+                case model.shareOpening of
+                    Just pending ->
+                        let
+                            next = { model | shareOpening = Nothing }
+                        in
+                        if answered.call /= pending.call then
+                            ( model, Cmd.none )
+
+                        else if
+                            model.start.showing /= Start.Showing "view:threads"
+                                || Chats.shownKey model.chats /= Just pending.chat
+                                || Chats.route model.chats /= Chats.InProject pending.project
+                        then
+                            ( next, Cmd.none )
+
+                        else
+                            case Decode.decodeValue (Decode.at [ "project", "url" ] Decode.string) answered.result of
+                                Ok url ->
+                                    ( next, browser (Encode.object [ ( "action", Encode.string "go" ), ( "url", Encode.string url ), ( "shareChat", Encode.string pending.chat ) ]) )
+
+                                Err _ ->
+                                    ( notice Caution "TeaIDE could not open the chat’s project for sharing." next, Cmd.none )
+
+                    Nothing ->
+                        ( model, Cmd.none )
+
             else if String.startsWith "chats:workspace:" answered.call then
                 case model.chatOpening of
                     Just pending ->
@@ -2410,6 +2474,18 @@ update msg model =
         FromSocket (Received (Replied (ToolRefused refused))) ->
             if String.startsWith "surface:" refused.call then
                 ( { model | chats = Chats.surfaceAnswered refused.call (Err (toolText (ownerName model) refused.problem)) model.chats }, Cmd.none )
+
+            else if String.startsWith "chats:share:" refused.call then
+                case model.shareOpening of
+                    Just pending ->
+                        if pending.call == refused.call then
+                            ( notice Caution (toolText (ownerName model) refused.problem) { model | shareOpening = Nothing }, Cmd.none )
+
+                        else
+                            ( model, Cmd.none )
+
+                    Nothing ->
+                        ( model, Cmd.none )
 
             else if String.startsWith "chats:workspace:" refused.call then
                 case model.chatOpening of
@@ -4306,13 +4382,38 @@ startEvent event model =
                     Start.Accounted fold ->
                         ( with { session | account = fold }, Cmd.none )
 
+                    Start.Shared (Start.Sharing Start.PeopleTab) ->
+                        case ( session.showing, model.admission, Chats.route model.chats ) of
+                            ( Start.Showing "view:threads", Seated, Chats.InProject project ) ->
+                                case ( model.session, Chats.shownKey model.chats, Chats.remoteFolder model.chats project ) of
+                                    ( Phone.Linked, Just chat, Just folder ) ->
+                                        let
+                                            call = "chats:share:" ++ Encode.encode 0 (Encode.list Encode.string [ project, chat ])
+                                        in
+                                        ( { model | shareOpening = Just { call = call, chat = chat, project = project } }
+                                        , send (Protocol.ToolCall { call = call, integration = "node", tool = "open", arguments = Encode.object [ ( "folder", Encode.string folder ) ] })
+                                        )
+
+                                    ( Phone.Linked, _, _ ) ->
+                                        ( notice Caution "TeaIDE could not find the chat’s project for sharing." model, Cmd.none )
+
+                                    _ ->
+                                        ( notice Caution "Open this chat on the host computer to share it." model, Cmd.none )
+
+                            _ ->
+                                ( with { session | share = Start.Sharing Start.PeopleTab }
+                                , case model.admission of
+                                    Invited _ _ ->
+                                        Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) (Chats.offersAsked model.chats))
+
+                                    _ ->
+                                        Cmd.none
+                                )
+
                     Start.Shared sharing ->
                         ( with { session | share = sharing }
                         , case ( sharing, model.admission ) of
                             ( Start.Sharing (Start.AgentsTab _), _ ) ->
-                                Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) (Chats.offersAsked model.chats))
-
-                            ( Start.Sharing Start.PeopleTab, Invited _ _ ) ->
                                 Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) (Chats.offersAsked model.chats))
 
                             _ ->

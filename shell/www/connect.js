@@ -33,6 +33,8 @@ const offered = () => {
   return code;
 };
 const pairing = offered();
+const shareChat = new URLSearchParams(location.hash.slice(1)).get("share-chat") ?? "";
+if (shareChat) history.replaceState(null, "", location.pathname + location.search);
 let paired = false;
 let socket = null;
 const channel = TeaideDisplay.create({
@@ -43,7 +45,7 @@ TeaideDisplay.channel = channel;
 const launcher = params.get("launcher") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), alone: params.get("alone") ?? "", pages: pocketed.matches ? "pocketed" : "whole", session, offset: String(-new Date().getTimezoneOffset()) },
+  flags: { homeApp: params.get("home-app") ?? "", shareChat, viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), alone: params.get("alone") ?? "", pages: pocketed.matches ? "pocketed" : "whole", session, offset: String(-new Date().getTimezoneOffset()) },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell(["attention", attention()]);
@@ -216,7 +218,12 @@ app.ports.browser.subscribe(async (order) => {
     };
     apply(0);
   } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
-    location.assign(new URL(order.url));
+    const url = new URL(order.url);
+    if (typeof order.shareChat === "string") {
+      url.searchParams.set("home-app", "Chats");
+      url.hash = new URLSearchParams({ "share-chat": order.shareChat });
+    }
+    location.assign(url);
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {

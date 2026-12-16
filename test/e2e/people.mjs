@@ -143,7 +143,7 @@ try {
   await owner.goto(url.href);
   await owner.locator('.hs-dock [data-dock="view:threads"]').click();
   await owner.locator(".hs-appbar [data-share]").click();
-  check("Share opens the People sheet before the owner has a chat", await settled(owner, () => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "People"));
+  check("Share opens the People sheet before the owner has a chat", await settled(owner, () => document.querySelector('.hs-sheet-blocks [role="tab"][aria-selected="true"]')?.textContent === "People"));
   check(
     "with no chat open it invites to sqlgg, and This chat waits for a chat",
     await settled(owner, () => {

@@ -108,7 +108,7 @@ writeFileSync(join(unregistered, ".teaide", "model.json"), JSON.stringify({ prov
 
 let browser;
 try {
-  invoke(["open", target, "--json"]);
+  const targetUrl = new URL(JSON.parse(invoke(["open", target, "--json"])).project.url);
   const openedSource = JSON.parse(invoke(["open", source, "--json"])).project.url;
   const sourceUrl = new URL(openedSource);
   sourceUrl.searchParams.set("workspace", "home");
@@ -156,6 +156,36 @@ try {
   await page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: /^destination$/ }) }).locator("[data-chat]").filter({ hasText: request }).waitFor();
   if (screenshots) await page.screenshot({ path: join(screenshots, "workspace-opened-1440.png") });
   const logged = (folder) => readFileSync(join(folder, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  for (const width of [390, 1440]) {
+    const sharing = await browser.newPage({ viewport: { width, height: 900 } });
+    const sharingUrl = new URL(sourceUrl);
+    sharingUrl.searchParams.set("home-app", "Chats");
+    await sharing.goto(sharingUrl.href);
+    await sharing.locator("[data-chat]").filter({ hasText: request }).click();
+    await sharing.locator(".ch-title .ch-workspace").filter({ hasText: /^destination/ }).waitFor();
+    await sharing.locator("[data-share]:visible").click();
+    await sharing.waitForURL(url => url.origin === targetUrl.origin);
+    const sheet = sharing.locator(".hs-sheet-blocks");
+    const scope = sheet.locator('[role="radio"][data-pick="All of destination"]');
+    await scope.waitFor({ timeout: 30000 });
+    await sheet.locator('[role="radio"][data-pick="This chat"][aria-checked="true"]').waitFor();
+    assert.equal(await sheet.getByText("All of source", { exact: true }).count(), 0);
+    assert.match(await sharing.locator(".ch-title").innerText(), /Open the destination project in this window/);
+    if (screenshots) await sharing.screenshot({ path: join(screenshots, `share-moved-chat-${width}.png`) });
+    if (width === 1440) {
+      await scope.click();
+      await sheet.locator(".hs-entry-input").fill("Share routing fixture");
+      await sheet.locator('[data-press="Create link"]').click();
+      const link = sharing.locator(".hs-link-text");
+      await link.waitFor();
+      assert.equal(new URL(await link.inputValue()).origin, targetUrl.origin);
+      const invitesFile = folder => join(folder, ".teaide/team/invites.json");
+      assert.match(readFileSync(invitesFile(target), "utf8"), /Share routing fixture/);
+      assert.throws(() => readFileSync(invitesFile(source), "utf8"), { code: "ENOENT" });
+    }
+    await sharing.close();
+  }
+  console.log("Share for the moved chat opens its own project at desktop and phone widths and creates the link there.");
   const general = join(env.TEAIDE_HOME, "launcher");
   const events = logged(general);
   assert.equal(events.filter(event => event.kind === "workspace.suggested").length, 1);
