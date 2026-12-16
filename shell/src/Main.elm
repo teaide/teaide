@@ -564,6 +564,7 @@ type Msg
     | Attended Notices.Attention
     | Permitted Notices.Permission
     | Clicked Notices.Target
+    | ProjectShareUnavailable
     | Stepped Way
     | ChatOpened String
     | Completed String
@@ -1608,14 +1609,22 @@ update msg model =
                     ( chats, workspace ) =
                         Chats.takeWorkspace (Maybe.withDefault model.chats (Chats.changed changed model.chats))
                     start = model.start
+                    moved =
+                        start.showing == Start.Showing "view:threads"
+                            && Chats.shownKey model.chats /= Nothing
+                            && Chats.route chats /= Chats.route model.chats
+
                     next =
-                        if start.showing == Start.Showing "view:threads" && Chats.route chats /= Chats.route model.chats then
+                        if moved then
                             { model | chats = chats, start = { start | share = Start.Unshared } }
 
                         else
                             { model | chats = chats }
+
+                    ( opened, opening ) =
+                        Maybe.withDefault ( next, Cmd.none ) (Maybe.map (\folder -> update (FromChats (Chats.OpenWorkspace folder)) next) workspace)
                 in
-                Maybe.withDefault ( next, Cmd.none ) (Maybe.map (\folder -> update (FromChats (Chats.OpenWorkspace folder)) next) workspace)
+                ( opened, if moved then Cmd.batch [ opening, browser (Encode.object [ ( "action", Encode.string "close-project-share" ) ]) ] else opening )
 
             else if changed.source == Changes.source then
                 ( { model | changes = Changes.received changed.value }, Cmd.none )
@@ -2144,7 +2153,7 @@ update msg model =
                         else
                             case Decode.decodeValue (Decode.at [ "project", "url" ] Decode.string) answered.result of
                                 Ok url ->
-                                    ( next, browser (Encode.object [ ( "action", Encode.string "go" ), ( "url", Encode.string url ), ( "shareChat", Encode.string pending.chat ) ]) )
+                                    ( next, browser (Encode.object [ ( "action", Encode.string "share-project" ), ( "url", Encode.string url ), ( "chat", Encode.string pending.chat ) ]) )
 
                                 Err _ ->
                                     ( notice Caution "TeaIDE could not open the chat’s project for sharing." next, Cmd.none )
@@ -2923,6 +2932,9 @@ update msg model =
 
         Clicked target ->
             reached target model
+
+        ProjectShareUnavailable ->
+            ( notice Caution "TeaIDE could not open Share for the chat’s project." model, Cmd.none )
 
         Heard (Phone.Standing session) ->
             let
@@ -4409,6 +4421,9 @@ startEvent event model =
                                     _ ->
                                         Cmd.none
                                 )
+
+                    Start.Shared Start.Unshared ->
+                        ( with { session | share = Start.Unshared }, browser (Encode.object [ ( "action", Encode.string "close-project-share" ) ]) )
 
                     Start.Shared sharing ->
                         ( with { session | share = sharing }
@@ -8065,6 +8080,9 @@ subscriptions model =
 
                             "notified" ->
                                 Decode.index 1 (Decode.map Clicked Notices.decodeTarget)
+
+                            "project-share-unavailable" ->
+                                Decode.succeed ProjectShareUnavailable
 
                             "code-span" ->
                                 Decode.index 1 (Decode.map SpanPicked Decode.string)

@@ -163,29 +163,42 @@ try {
     await sharing.goto(sharingUrl.href);
     await sharing.locator("[data-chat]").filter({ hasText: request }).click();
     await sharing.locator(".ch-title .ch-workspace").filter({ hasText: /^destination/ }).waitFor();
+    const unsent = sharing.locator("#ch-say:visible, #ch-say-phone:visible");
+    await unsent.fill(draft);
+    if (width === 1440) {
+      await sharing.locator("x-chat-attach [data-attach-files]").setInputFiles({
+        name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("Keep this attachment with the draft."),
+      });
+      await sharing.getByText("draft.txt", { exact: true }).waitFor();
+    }
     await sharing.locator("[data-share]:visible").click();
-    await sharing.waitForURL(url => url.origin === targetUrl.origin);
-    const sheet = sharing.locator(".hs-sheet-blocks");
+    const shareFrame = sharing.frameLocator('iframe[title="Project sharing"]');
+    const sheet = shareFrame.locator(".hs-sheet-blocks");
     const scope = sheet.locator('[role="radio"][data-pick="All of destination"]');
     await scope.waitFor({ timeout: 30000 });
     await sheet.locator('[role="radio"][data-pick="This chat"][aria-checked="true"]').waitFor();
     assert.equal(await sheet.getByText("All of source", { exact: true }).count(), 0);
     assert.match(await sharing.locator(".ch-title").innerText(), /Open the destination project in this window/);
-    if (screenshots) await sharing.screenshot({ path: join(screenshots, `share-moved-chat-${width}.png`) });
+    if (screenshots) await sharing.screenshot({ path: join(screenshots, `share-moved-chat-${width}.png`), animations: "disabled" });
     if (width === 1440) {
       await scope.click();
       await sheet.locator(".hs-entry-input").fill("Share routing fixture");
       await sheet.locator('[data-press="Create link"]').click();
-      const link = sharing.locator(".hs-link-text");
+      const link = sheet.locator(".hs-link-text");
       await link.waitFor();
       assert.equal(new URL(await link.inputValue()).origin, targetUrl.origin);
       const invitesFile = folder => join(folder, ".teaide/team/invites.json");
       assert.match(readFileSync(invitesFile(target), "utf8"), /Share routing fixture/);
       assert.throws(() => readFileSync(invitesFile(source), "utf8"), { code: "ENOENT" });
     }
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await sharing.locator('iframe[title="Project sharing"]').waitFor({ state: "detached" });
+    assert.equal(sharing.url(), sharingUrl.href);
+    assert.equal(await unsent.inputValue(), draft);
+    if (width === 1440) await sharing.getByText("draft.txt", { exact: true }).waitFor();
     await sharing.close();
   }
-  console.log("Share for the moved chat opens its own project at desktop and phone widths and creates the link there.");
+  console.log("Share creates links in the moved chat’s project and keeps the source window, draft and attachments.");
   const general = join(env.TEAIDE_HOME, "launcher");
   const events = logged(general);
   assert.equal(events.filter(event => event.kind === "workspace.suggested").length, 1);
