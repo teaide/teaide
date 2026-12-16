@@ -1179,6 +1179,14 @@ update msg model =
 
                 next =
                     { model | models = models }
+
+                routeModel =
+                    case Ui.ModelSettings.closed models of
+                        Just Ui.ModelSettings.FromChats ->
+                            Chats.routedModel model.chats
+
+                        _ ->
+                            Chats.routed model.chats
             in
             case ( event, Ui.ModelSettings.closed models ) of
                 ( Ui.ModelSettings.QuickBack, Nothing ) ->
@@ -1187,7 +1195,7 @@ update msg model =
                 _ ->
                     ( next
                     , Cmd.batch
-                        [ Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) command)
+                        [ Maybe.withDefault Cmd.none (Maybe.map (send << routeModel) command)
                         , case event of
                             Ui.ModelSettings.Open _ ->
                                 focus "ms-title"
@@ -1330,10 +1338,18 @@ update msg model =
                     ( { model | chats = Chats.back model.chats }, Cmd.none )
 
                 Chats.Started ->
-                    ( { model | chats = Chats.started model.chats }, focus "ch-say" )
+                    let
+                        chats =
+                            Chats.started model.chats
+                    in
+                    ( { model | chats = chats }, Cmd.batch [ focus "ch-say", ownersOnly model (send (Chats.routedModel chats (Protocol.ModelSettings { session = Nothing }))) ] )
 
                 Chats.StartedIn folder ->
-                    ( { model | chats = Chats.startedIn folder model.chats }, focus "ch-say" )
+                    let
+                        chats =
+                            Chats.startedIn folder model.chats
+                    in
+                    ( { model | chats = chats }, Cmd.batch [ focus "ch-say", ownersOnly model (send (Chats.routedModel chats (Protocol.ModelSettings { session = Nothing }))) ] )
 
                 Chats.RunAnswered ask answer ->
                     ( model, send (Chats.routed model.chats (Protocol.RunAnswer { ask = ask, answer = answer })) )
@@ -2011,7 +2027,7 @@ update msg model =
                         { model
                             | chats = chats
                         }
-                    , Cmd.batch [ continuing, send (Chats.routed chats (Protocol.ModelSettings { session = Maybe.map .session (Chats.selectedChat chats) })) ]
+                    , Cmd.batch [ continuing, send (Chats.routedModel chats (Protocol.ModelSettings { session = Maybe.map .session (Chats.selectedChat chats) })) ]
                     )
 
                 Protocol.GithubSaved saved ->
@@ -4228,7 +4244,7 @@ startEvent event model =
                             home =
                                 with { calm | showing = Start.Home }
                         in
-                        ( { home | chats = Chats.shut home.chats }, Cmd.none )
+                        ( { home | chats = Chats.shut home.chats }, ownersOnly model (send (Protocol.ModelSettings { session = Nothing })) )
 
                     Start.Switched by ->
                         let

@@ -268,6 +268,16 @@ try {
   await page.locator('.ch-row.ch-on[data-standing="failed"]').waitFor();
   assert.equal(await page.getByRole("region", { name: /Run code from/ }).count(), 0);
   console.log("A new General chat reviews and grants only General's permission, then resumes the same message once.");
+
+  await page.locator("[data-chat-new]").click();
+  await page.locator("#ms-chat").click();
+  const modelSettings = page.getByRole("dialog", { name: "Model", exact: true });
+  await modelSettings.getByRole("radio", { name: /Codex CLI/ }).check();
+  await modelSettings.getByRole("button", { name: "Save project default" }).click();
+  await modelSettings.waitFor({ state: "hidden" });
+  assert.equal(JSON.parse(readFileSync(join(general, ".teaide", "model.json"), "utf8")).provider, "codex");
+  assert.equal(JSON.parse(readFileSync(join(source, ".teaide", "model.json"), "utf8")).provider, "replay");
+  console.log("Saving the model from General changes General's provider and leaves the window project's default intact.");
 } finally {
   if (browser) await browser.close();
   try { invoke(["daemon", "stop"]); } catch {}
