@@ -47,6 +47,8 @@ env.TEAIDE_PROJECT_APPROVABLE_ROOTS = protectedProject;
 const request = "Open the destination project in this window";
 const protectedRequest = "Open the protected project in this window";
 const declinedRequest = "Find the protected project";
+const conversationSeed = "What is our next step?";
+const moveRequest = "Assign this chat to the protected project";
 const draft = "Keep the source chat draft";
 const editRequest = "Add a greeting helper to lib/greet.ml";
 const replay = join(source, ".teaide", "replay.json");
@@ -64,6 +66,12 @@ const openUnregistered = "открой проект unregistered";
 const openMissing = "открой проект puppetx";
 const missing = "I didn't find puppetx on this computer. Where is it? A folder or a link works.";
 writeFileSync(replay, JSON.stringify({
+  questions: [
+    { question: conversationSeed, turns: Array.from({ length: 3 }, () => ({ reply: "We can keep the discussion in this chat." })) },
+    { question: moveRequest, turns: Array.from({ length: 3 }, () => ({
+      reply: program("", [`    Node.moveChat { project = "${protectedProject}" }`, '        |> mapErr (\\_ -> "it did not move")']).join("\n"),
+    })) },
+  ],
 
   goals: [{
     goal: request,
@@ -253,6 +261,17 @@ try {
     assert.deepEqual(suggested, opened ? [opened] : []);
   }
   console.log("Words that open a project start the model's search in this window: found ones open, a missing one is asked about in words.");
+
+  await page.locator("[data-chat-new]").click();
+  await message.fill(conversationSeed);
+  await message.press("Enter");
+  await thread.getByText("We can keep the discussion in this chat.", { exact: true }).waitFor();
+  await message.fill(moveRequest);
+  await message.press("Enter");
+  await page.locator(".ch-title .ch-workspace").filter({ hasText: /^protected-project/ }).waitFor();
+  await thread.getByText(conversationSeed, { exact: true }).waitFor();
+  assert.ok(logged(general).some(event => event.kind === "chat.moved" && event.payload.into === protectedProject && event.payload.by === "model"));
+  console.log("An existing General chat and its history move to the folder approved for project discovery.");
 
   writeFileSync(join(general, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: "/usr/bin/false" }));
   await page.locator("[data-chat-new]").click();

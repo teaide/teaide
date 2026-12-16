@@ -1277,7 +1277,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   let lookup () =
                     let scope =
                       match tool with
-                      | "find_project" | "folders" | "open_project" -> Projects.Scope.discovery ()
+                      | "find_project" | "folders" | "open_project" | "move_chat" -> Projects.Scope.discovery ()
                       | _ -> Projects.Scope.of_environment ()
                     in
                     Projects.Lookup.read scope ~projects:(Projects.Lookup.projects ()) ~tool arguments
@@ -3579,7 +3579,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                             (work { thread = thread.conversation; kind; asked = { text; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) } }))
                   | Some { integration = "node"; tool = "move_chat"; arguments; _ } -> (
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
-                      match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
+                      match (thread, Projects.Lookup.read (Projects.Scope.discovery ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
                       | Some _, Error (Malformed _ | Unfit _ | Not_a_lookup _)
                       | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _ | Unworktree _) ->
