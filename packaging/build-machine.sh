@@ -1,0 +1,26 @@
+#!/bin/sh
+# Sets up a machine to build TeaIDE: the system's C libraries and tools, opam, and an OCaml 5.4 switch named
+# $TEAIDE_OPAM_SWITCH (teaide by default) with the packages in packaging/opam-packages, the maintainer's test54 versions.
+# Ubuntu 24.04 (an OrbStack build machine, a CI runner; apt through sudo) or macOS (a CI runner; Homebrew). It runs as
+# the person who builds and may run again: what is there already is kept.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+switch=${TEAIDE_OPAM_SWITCH:-teaide}
+case "$(uname -s)" in
+  Linux)
+    export DEBIAN_FRONTEND=noninteractive
+    sudo apt-get update -q
+    sudo apt-get install -y -q build-essential git curl unzip rsync bubblewrap m4 pkg-config opam dpkg-dev file \
+      shellcheck libcurl4-openssl-dev libsqlite3-dev libgmp-dev libev-dev libssl-dev zlib1g-dev
+    ;;
+  Darwin)
+    command -v brew >/dev/null || { echo "build-machine: Homebrew is missing" >&2; exit 1; }
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --quiet opam pkgconf gmp libev openssl@3
+    ;;
+  *) echo "build-machine: no setup for $(uname -s); Ubuntu 24.04 and macOS only" >&2; exit 1 ;;
+esac
+[ -d "${OPAMROOT:-$HOME/.opam}" ] || opam init -y --bare --disable-sandboxing --no-setup
+opam switch list -s | grep -qx "$switch" || opam switch create "$switch" ocaml-base-compiler.5.4.0 -y
+# shellcheck disable=SC2046
+opam install -y --switch="$switch" --assume-depexts $(grep -v '^#' "$here/opam-packages")
+echo "build-machine: ready (opam switch $switch)"
