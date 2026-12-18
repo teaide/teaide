@@ -4023,7 +4023,11 @@ update msg model =
                     ( model, Cmd.none )
 
         Interacted widget path text ->
-            ( model, send (Protocol.WidgetEvent { widget = widget, path = Encode.list identity path, text = text }) )
+            let
+                ( typing, sent ) =
+                    Typing.pressed (Protocol.widgetIdToString widget) model.typing
+            in
+            ( { model | typing = typing }, Cmd.batch (List.map typedOut sent ++ [ send (Protocol.WidgetEvent { widget = widget, path = Encode.list identity path, text = text }) ]) )
 
         PointedAt widget path pointer ->
             ( model, send (Protocol.WidgetPointer { widget = widget, path = Encode.list identity path, pointer = pointer }) )

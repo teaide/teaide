@@ -2,7 +2,8 @@
 // runs of keystrokes into a few fields, interleaved with ticks of its clock. Whatever the order, a field always draws
 // the text typed into it last, never an older one; the first change after a quiet tick goes to the core at once; at
 // most one text per field goes out between two ticks; what goes out is always a text that was typed, in the order it
-// was typed; and once the clock ticks twice with no keystroke, the core has every field's last text.
+// was typed; a press in a field's widget finds the core with the field's last text; and once the clock ticks twice
+// with no keystroke, the core has every field's last text.
 // Usage: node typing.mjs. Needs $DARTEA.
 import "./lifetime.mjs";
 import fc from "fast-check";
@@ -43,7 +44,9 @@ const fields = ["find", "replace", "include"];
 const step = fc.oneof(
   { weight: 5, arbitrary: fc.record({ tick: fc.constant(false), field: fc.constantFrom(...fields), text: fc.string({ maxLength: 6 }) }) },
   { weight: 2, arbitrary: fc.record({ tick: fc.constant(true) }) },
+  { weight: 1, arbitrary: fc.record({ press: fc.constantFrom(...fields) }) },
 );
+const keyed = (each) => !each.tick && each.press === undefined;
 const run = fc.array(step, { maxLength: 40 }).map((steps) => [...steps, { tick: true }, { tick: true }]);
 const field = (key) => key.replace(/ \[\]$/, "");
 
@@ -64,12 +67,12 @@ const holds = async (name, property) => {
 await holds("a field always draws the text typed into it last, never an older one", (steps, said) => {
   const last = {};
   return steps.every((each, at) => {
-    if (!each.tick) last[each.field] = each.text;
+    if (keyed(each)) last[each.field] = each.text;
     const drawn = Object.fromEntries(said[at].texts.map(([key, text]) => [field(key), text]));
     return Object.keys(last).every((name) => drawn[name] === last[name]) && Object.keys(drawn).every((name) => name in last);
   });
 });
-await holds("a keystroke into a field quiet since a tick goes out at once, and later ones on the next tick: as a plain model says", (steps, said) => {
+await holds("a keystroke into a field quiet since a tick goes out at once, later ones on the next tick or at a press in its widget: as a plain model says", (steps, said) => {
   const standing = {};
   const text = {};
   return steps.every((each, at) => {
@@ -81,7 +84,12 @@ await holds("a keystroke into a field quiet since a tick goes out at once, and l
           expected.push([name, text[name]]);
         } else if (standing[name] === "holding") standing[name] = "told";
       }
-    else {
+    else if (each.press !== undefined) {
+      if (standing[each.press] === "owed") {
+        standing[each.press] = "holding";
+        expected.push([each.press, text[each.press]]);
+      }
+    } else {
       text[each.field] = each.text;
       if (standing[each.field] === "holding" || standing[each.field] === "owed") standing[each.field] = "owed";
       else {
@@ -93,10 +101,11 @@ await holds("a keystroke into a field quiet since a tick goes out at once, and l
     return JSON.stringify(got) === JSON.stringify(expected.map(([name, sent]) => `${name}=${sent}`).sort());
   });
 });
-await holds("at most one text per field goes out between two ticks", (steps, said) => {
+await holds("at most one text per field goes out between two ticks, or two presses in its widget", (steps, said) => {
   let window = {};
   return steps.every((each, at) => {
     if (each.tick) window = {};
+    if (each.press !== undefined) window[each.press] = 0;
     for (const [name] of said[at].sent) {
       window[name] = (window[name] ?? 0) + 1;
       if (window[name] > 1) return false;
@@ -108,7 +117,7 @@ await holds("what goes out is a text that was typed, in the order it was typed",
   const typed = Object.fromEntries(fields.map((name) => [name, []]));
   const at = Object.fromEntries(fields.map((name) => [name, -1]));
   return steps.every((each, index) => {
-    if (!each.tick) typed[each.field].push(each.text);
+    if (keyed(each)) typed[each.field].push(each.text);
     return said[index].sent.every(([name, text]) => {
       const found = typed[name].lastIndexOf(text);
       if (found < 0 || found < at[name]) return false;
@@ -117,11 +126,20 @@ await holds("what goes out is a text that was typed, in the order it was typed",
     });
   });
 });
+await holds("a press in a field's widget finds the core with the field's last text", (steps, said) => {
+  const last = {};
+  const core = {};
+  return steps.every((each, at) => {
+    if (keyed(each)) last[each.field] = each.text;
+    for (const [name, text] of said[at].sent) core[name] = text;
+    return each.press === undefined || core[each.press] === last[each.press];
+  });
+});
 await holds("after two quiet ticks the core has every field's last text: no keystroke is lost", (steps, said) => {
   const last = {};
   const core = {};
   steps.forEach((each, at) => {
-    if (!each.tick) last[each.field] = each.text;
+    if (keyed(each)) last[each.field] = each.text;
     for (const [name, text] of said[at].sent) core[name] = text;
   });
   return Object.keys(last).every((name) => core[name] === last[name]);

@@ -1,6 +1,6 @@
-module Typing exposing (Sent, Typing, cleared, empty, key, texts, ticked, ticking, typed)
+module Typing exposing (Sent, Typing, cleared, empty, key, pressed, texts, ticked, ticking, typed)
 
-{-| What the person types into the widgets' text fields, kept in the shell so a field never waits on the core: each field's newest text, drawn back into the field whatever the core echoes, and whether the core has it yet. A field's first change goes out at once; while the person keeps typing, at most one goes out per tick, always the newest text, so fast typing neither floods the core nor loses a keystroke.
+{-| What the person types into the widgets' text fields, kept in the shell so a field never waits on the core: each field's newest text, drawn back into the field whatever the core echoes, and whether the core has it yet. A field's first change goes out at once; while the person keeps typing, at most one goes out per tick, always the newest text, so fast typing neither floods the core nor loses a keystroke; a press in the widget sends what its fields still owe first, so the core never acts on an older text.
 -}
 
 import Dict exposing (Dict)
@@ -144,6 +144,17 @@ cleared keys (Typing typing) =
                 (Dict.get named typing.fields)
         )
         keys
+    )
+
+
+pressed : String -> Typing -> ( Typing, List Sent )
+pressed widget (Typing typing) =
+    let
+        owing =
+            Dict.filter (\_ field -> field.widget == widget && field.standing == Owed) typing.fields
+    in
+    ( Typing { typing | fields = Dict.union (Dict.map (\_ field -> { field | standing = Holding }) owing) typing.fields }
+    , List.map (\( named, field ) -> { widget = field.widget, path = field.path, text = Maybe.withDefault "" (Dict.get named typing.texts) }) (Dict.toList owing)
     )
 
 
