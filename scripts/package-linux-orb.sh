@@ -7,7 +7,7 @@
 #
 #   --no-build     take the shell as _build/default holds it now
 #   MACHINE:ARCH   the OrbStack machines to build in; teaide-build-arm64:arm64 and teaide-build-amd64:amd64 by default.
-#                  A machine that does not exist is created and set up with packaging/linux/build-machine.sh (about
+#                  A machine that does not exist is created and set up with packaging/build-machine.sh (about
 #                  half an hour; amd64 runs under Rosetta).
 set -eu
 
@@ -31,10 +31,7 @@ if [ "$build" = yes ]; then
   export DARTEA
   command -v opam >/dev/null || fail "opam is missing"
   eval "$(opam env --switch="${TEAIDE_OPAM_SWITCH:-test54}" --set-switch)"
-  dune build --root "$root" @elements/elements
-  [ -d "$root/shell/node_modules" ] || (cd "$root/shell" && IBM_TELEMETRY_DISABLED=true npm ci)
-  said=$(cd "$root/shell" && npm run --silent kit 2>&1) || { echo "$said" >&2; fail "the shell's kit did not build"; }
-  dune build --root "$root" @default
+  "$root/scripts/build.sh"
 fi
 mkdir -p "$root/dist"
 
@@ -47,7 +44,7 @@ for spec in $machines; do
       amd64) orb create --arch amd64 ubuntu:noble "$machine" ;;
       arm64) orb create --arch arm64 ubuntu:noble "$machine" ;;
     esac
-    orb -m "$machine" sh "$root/packaging/linux/build-machine.sh"
+    orb -m "$machine" sh "$root/packaging/build-machine.sh"
   fi
   echo "package-linux-orb: building in $machine"
   # shellcheck disable=SC2016

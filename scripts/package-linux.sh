@@ -6,22 +6,24 @@
 #   scripts/package-linux.sh [--assets DIR] [--no-build] [--no-deb]
 #
 #   --assets DIR  take the shell, the packs and the skills from DIR, a _build/default built on another machine (the
-#                 Mac: they do not depend on the platform); the default is this checkout's _build/default
-#   --no-build    package what _build holds now, without building the programs again
+#                 Mac: they do not depend on the platform), and build only the two programs here; without it the
+#                 shell is built here too (scripts/build.sh), as on a CI runner
+#   --no-build    package what _build holds now, without building again
 #   --no-deb      stop at the folder and the tarball
 #
-# It needs opam with the switch $TEAIDE_OPAM_SWITCH (test54 by default) and, for the .deb, dpkg-deb. Only the two
-# programs are built here; the shell needs the pinned Dartea and Node.js, and is built where they are.
+# It needs opam with the switch $TEAIDE_OPAM_SWITCH (test54 by default) and, for the .deb, dpkg-deb. Building the shell
+# here also needs Node.js and $DARTEA, the pinned Dartea compiler (docs/dev.md; scripts/build-dartea.sh builds it).
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
 version=$(tr -d ' \n' < "$root/VERSION")
 assets="$root/_build/default"
+shell=here
 build=yes
 deb=yes
 while [ $# -gt 0 ]; do
   case "$1" in
-    --assets) [ $# -ge 2 ] || { echo "package-linux: --assets needs a folder" >&2; exit 2; }; assets=$2; shift ;;
+    --assets) [ $# -ge 2 ] || { echo "package-linux: --assets needs a folder" >&2; exit 2; }; assets=$2; shell=elsewhere; shift ;;
     --no-build) build=no ;;
     --no-deb) deb=no ;;
     *) echo "package-linux: unknown option $1 (expected --assets DIR, --no-build or --no-deb)" >&2; exit 2 ;;
@@ -47,6 +49,10 @@ if [ "$build" = yes ]; then
     eval "$(opam env --switch="${TEAIDE_OPAM_SWITCH:-test54}" --set-switch)"
   fi
   echo "package-linux: building TeaIDE $version for linux-$arch (opam switch ${OPAM_SWITCH_PREFIX:-?})"
+  case "$shell" in
+    here) "$root/scripts/build.sh" ;;
+    elsewhere) ;;
+  esac
   dune build --root "$root" core/bin/main.exe integrations/teaide_mcp.exe
 fi
 for part in core/bin/main.exe integrations/teaide_mcp.exe; do

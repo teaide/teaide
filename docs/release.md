@@ -189,15 +189,18 @@ make linux
 On a Mac, `make linux` runs `scripts/package-linux-orb.sh`: it builds the shell here (the pinned Dartea and Node.js are
 here), then the two programs in one OrbStack machine per processor, `teaide-build-arm64` and `teaide-build-amd64`
 (Ubuntu 24.04; amd64 runs under Rosetta). A machine that does not exist is created and set up with
-`packaging/linux/build-machine.sh` (apt's C libraries, opam, an OCaml 5.4 switch named `teaide` with the packages
-`teaide.opam` and `vendor/teagent` need, at the Mac switch's versions where a newer one changed its API); that takes
+`packaging/build-machine.sh` (apt's C libraries, opam, an OCaml 5.4 switch named `teaide` with the packages of
+`packaging/opam-packages`, the maintainer's `test54` versions); that takes
 about half an hour the first time. Each machine copies the checkout (without `_build`, `dist` and `.git`) to
 `~/teaide-src` and runs `scripts/package-linux.sh --assets <the Mac's _build/default>`. `--no-build` skips the shell's
 build; `MACHINE:ARCH` arguments name other machines.
 
-On Linux, `make linux` runs `scripts/package-linux.sh` for this machine's processor; `--assets DIR` takes the shell,
-packs and skills from another machine's `_build/default` (they do not depend on the platform), `--no-build` packages
-what `_build` holds, `--no-deb` stops at the tarball. It is plain POSIX sh with no OrbStack in it, for CI later.
+On Linux, `make linux` runs `scripts/package-linux.sh` for this machine's processor. Without options it builds
+everything here (`scripts/build.sh`: the elements, the kit, the shell with the pinned Dartea in `$DARTEA`, then the
+programs), as CI does on a runner of each processor; `--assets DIR` takes the shell, packs and skills from another
+machine's `_build/default` instead (they do not depend on the platform) and builds only the programs, as the OrbStack
+path does; `--no-build` packages what `_build` holds, `--no-deb` stops at the tarball. It is plain POSIX sh with no
+OrbStack in it. `scripts/build-dartea.sh DIR` clones and builds the pinned Dartea where there is none.
 
 What it makes, in `dist/`:
 
@@ -284,6 +287,69 @@ Releases' `…/releases/latest/download` fits, since the script finds the versio
 works for tests); `TEAIDE_INSTALL=deb|tarball` to choose on Linux; `TEAIDE_PREFIX` for the tarball's folder, or on macOS the folder that
 gets `TeaIDE.app`.
 
-To publish a release: `make app` on the Mac, `make linux`, then upload `dist/SHA256SUMS`, the `.zip`, the `.dmg`,
+A release is published by CI from a tag ("CI and releases", below). By hand: `make app` on the Mac, `make linux`, then upload `dist/SHA256SUMS`, the `.zip`, the `.dmg`,
 both tarballs, both `.deb`s and `scripts/install.sh` to one place. Build the Mac app and the Linux packages into the
 same `dist/` (each run rewrites `SHA256SUMS` over all of them) and remove older versions' files first.
+
+## CI and releases
+
+GitHub Actions run three workflows in `.github/workflows/`. Every job sets itself up through
+`.github/actions/setup`: `packaging/build-machine.sh` (apt or Homebrew; on Linux opam 2.6.1's release binary from
+`packaging/install-opam.sh`, since Ubuntu's opam 2.1 takes most of an hour to solve and build the switch; the switch
+`test54` with `packaging/opam-packages`), and for the shell Node.js 24 and the pinned Dartea built by `scripts/build-dartea.sh`. The
+opam switch, the Dartea checkout and dune's cache are kept with `actions/cache`, keyed on `packaging/opam-packages` and
+`shell/dartea.pin`, so a new pin or package version rebuilds them once. Steps run in the switch through `opam exec --`.
+Third-party actions are pinned by commit, and every job has only `contents: read` but the release's publishing job.
+
+- **CI** (`ci.yml`), on every push and pull request: Linux amd64 (`ubuntu-24.04`), Linux arm64 (`ubuntu-24.04-arm`) and
+  macOS on Apple silicon (`macos-15`) each run `scripts/build.sh` (`dune build @default` with the shell) and
+  `dune build @runtest`. Linux amd64 also runs `test/e2e/workspace-home.mjs` in headless Chrome on replay agents, and
+  keeps its screenshots when it fails. No live model and no other e2e suite runs in CI. `@runtest` runs with 65536 open
+  files (a macOS runner starts with launchd's 256, which `test/pbt/layout/pbt_arrangement.ml` outgrows) and with git's
+  auto-maintenance off (git 2.5x runs it detached after a commit, and its lock file lands in a test's project while
+  `test/pbt/maker` compares it). On Linux the job lifts Ubuntu 24.04's AppArmor limit on unprivileged user namespaces
+  (`kernel.apparmor_restrict_unprivileged_userns=0`), without which bubblewrap, and so teagent's contained shell,
+  cannot start a command.
+- **Release** (`release.yml`), on a tag `v<VERSION>` or by hand: the tag must match `VERSION`, and `CHANGELOG.md` must
+  have an entry for it (`scripts/release-notes.sh`), which becomes the release's notes. It builds the macOS app
+  (`scripts/package-mac.sh`: the disk image and the zip), the `.deb` and the tarball natively on amd64 and arm64
+  (`scripts/package-linux.sh`), the cloud server for both (`scripts/package-cloud.sh`: `teaide-cloud-linux-amd64` and
+  `-arm64`) and `install.sh`, writes `SHA256SUMS` over all of them, and creates the GitHub Release. Run by hand from a
+  branch, or on a tag with the mode `dry-run`, it builds everything and keeps it as the run's artifact
+  `release-<VERSION>-dry-run` without publishing: `gh workflow run release.yml --ref BRANCH`. A push to any branch that
+  changes how releases are built (the workflow, the setup, `scripts/build*.sh`, `scripts/package-*.sh`, `packaging/`,
+  `VERSION`) runs the same dry run, so a broken package shows before a tag does.
+- **Cloud deploy** (`cloud.yml`), by hand (with `certificates`: `acme`, or `internal` for a host without a public name)
+  and after a release published from a tag: the arm64 server, the puppetx site rendered with puppetx at
+  `infra/cloud/puppetx.pin` (`infra/cloud/build-puppetx.sh`, Rocq included, cached), then over SSH the steps of
+  `docs/dev.md`: Puppet on the host, the binary in `/usr/local/bin/teaide-cloud`, `puppet apply`, a check that the host
+  has every library the server links, a restart, and `/sign-in/providers` asked on loopback, through Caddy on the host,
+  and for `acme` at `Release.cloud_origin` from outside. The sign-in `config.json` never passes through CI; it stays
+  placed by hand (step 4), and `puppet apply` stops while it is missing. Without `CLOUD_HOST` and `CLOUD_SSH_KEY` the
+  workflow skips with a notice. A push that changes `infra/cloud/`, `release/`, `scripts/package-cloud.sh` or the
+  workflow only checks: it builds the server and renders the site with a throwaway key, and deploys nothing.
+
+Secrets and variables (Settings, Secrets and variables, Actions); none is needed for CI or an ad hoc signed release:
+
+| Name | Kind | What for |
+| --- | --- | --- |
+| `CLOUD_HOST` | secret | the cloud host to deploy to, `ubuntu@<address>` (or an address; the user is `ubuntu`) |
+| `CLOUD_SSH_KEY` | secret | a private SSH key without a passphrase, only for deploying; the site adds its public half to the `ubuntu` account |
+| `CLOUD_OPERATOR_KEYS` | variable | the operator's own SSH public keys, one per line. The site makes `ubuntu`'s `authorized_keys` exactly these and CI's key, so the deploy refuses to run without it |
+| `CLOUD_KNOWN_HOSTS` | variable | the host's `known_hosts` lines (`ssh-keyscan`, checked by hand); without it the host key is taken on first sight, with a warning |
+| `APPLE_DEVELOPER_ID_P12_BASE64`, `APPLE_DEVELOPER_ID_P12_PASSWORD`, `APPLE_SIGN_IDENTITY` | secrets | a Developer ID Application certificate (base64 of the `.p12`), its password and its name (`Developer ID Application: … (TEAMID)`): the app is signed with it and the hardened runtime instead of ad hoc (`TEAIDE_SIGN_IDENTITY` in `scripts/package-mac.sh`) |
+| `APPLE_NOTARY_KEY_P8_BASE64`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID` | secrets | an App Store Connect API key for `notarytool`: the disk image is notarised and stapled, and the zip remade from the stapled app |
+
+The Apple steps are in place but have never run: there is no Apple Developer account yet. The submodules
+(`jongleb/teagent`, its `jongleb/dartea`) and `jongleb/puppetx` are public, so CI needs no token for them; should one
+turn private, a read-only fine-grained token as the secret `SUBMODULES_TOKEN` is the slot for it.
+
+To cut a release:
+
+1. Change `VERSION`, move `CHANGELOG.md`'s Unreleased entries under `## <VERSION> · <date>`, merge to `main` with
+   CI green.
+2. Optionally `gh workflow run release.yml --ref main` and look at the dry run's artifact (GitHub offers a workflow
+   to run by hand only once it is on the default branch).
+3. `git tag v<VERSION> && git push origin v<VERSION>`. The release workflow publishes the GitHub Release; the cloud
+   deploy follows when its secrets are set.
+
