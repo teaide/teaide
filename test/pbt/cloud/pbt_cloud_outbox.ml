@@ -19,14 +19,16 @@ let stream_of : Link.Up.t -> string option = function
 
 let steps =
   Gen.(
-    list_size (int_range 1 120)
-      (oneof_weighted
-         [
-           (8, map2 (fun stream size -> Frame (stream, size)) (int_range 0 3) (oneof [ int_range 0 64; int_range 1000 16384 ]));
-           (1, map (fun stream -> Close stream) (int_range 0 3));
-           (1, pure Own);
-           (3, map (fun bytes -> Take bytes) (oneof [ int_range 1 4096; int_range 16384 262144 ]));
-         ]))
+    map List.concat
+      (list_size (int_range 1 120)
+         (oneof_weighted
+            [
+              (8, map2 (fun stream size -> [ Frame (stream, size) ]) (int_range 0 3) (oneof [ int_range 0 64; int_range 1000 16384 ]));
+              (1, map2 (fun stream frames -> List.init frames (fun _ -> Frame (stream, 16))) (int_range 0 3) (int_range 1 (Cloud.Outbox.per_stream + 16)));
+              (1, map (fun stream -> [ Close stream ]) (int_range 0 3));
+              (1, pure [ Own ]);
+              (3, map (fun bytes -> [ Take bytes ]) (oneof [ int_range 1 4096; int_range 16384 262144 ]));
+            ])))
 
 let print = function
   | Frame (stream, size) -> Printf.sprintf "frame %d %d" stream size
@@ -120,11 +122,11 @@ let tests =
             let before_last = List.fold_left ( + ) 0 sizes - Option.value (List.nth_opt (List.rev sizes) 0) ~default:0 in
             before_last < bytes || List.length sizes <= 1 || List.for_all (fun message -> Option.is_none (stream_of message)) batch)
           (play steps).batches);
-    Test.make ~name:"a stream with eight frames waiting refuses a ninth, and nothing else" ~count:(Pbt.count 500) ~print:(Print.list print) steps
+    Test.make ~name:"a stream with its most frames waiting refuses one more, and nothing else" ~count:(Pbt.count 500) ~print:(Print.list print) steps
       (fun steps ->
         let run = play steps in
-        List.for_all (fun (label, waiting) -> label.[0] = 'f' && waiting >= 8) run.refused
-        && List.for_all (fun (label, waiting) -> label.[0] <> 'f' || waiting < 8) run.pushed);
+        List.for_all (fun (label, waiting) -> label.[0] = 'f' && waiting >= Cloud.Outbox.per_stream) run.refused
+        && List.for_all (fun (label, waiting) -> label.[0] <> 'f' || waiting < Cloud.Outbox.per_stream) run.pushed);
   ]
 
 let () = Pbt.run tests

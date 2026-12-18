@@ -109,7 +109,7 @@ let start credentials role ~say =
     match t.connection = connection with
     | false -> Lwt.return_unit
     | true -> (
-        match Outbox.take t.outbox ~bytes:262_144 with
+        match Outbox.take t.outbox ~bytes:1_048_576 with
         | [] -> (
             let* woken = Lwt.pick [ Lwt.map (fun () -> `Queued) (Lwt_condition.wait t.queued); Lwt.map (fun () -> `Quiet) (Lwt_unix.sleep 20.) ] in
             match (woken, t.connection = connection) with `Queued, _ | `Quiet, false -> write socket connection | `Quiet, true -> batch [])

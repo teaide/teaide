@@ -113,7 +113,7 @@ A link never outlives its peer:
 - **Same path either way.** Direct connections and relayed ones use the same handshake. Only the carrier differs:
   - direct: frames with a 4-octet length prefix over TCP;
   - relayed: base64url `frame` messages on `/link`.
-- **Many streams on one link.** A link sends batches of at most 256 KiB of frame data: its own messages (serve, open) first, then one frame from each stream with something waiting, in turn. A stream may have 8 frames waiting; its 9th waits for room. So a 2 MB answer on one stream never keeps another stream's handshake past its 15 s, which is what broke a browser opening a core through the relay over the internet (`core/cloud/outbox.ml`, `test/pbt/cloud/pbt_cloud_outbox.ml`).
+- **Many streams on one link.** A link sends batches of at most 1 MiB of frame data: its own messages (serve, open) first, then one frame from each stream with something waiting, in turn. A stream may have 64 frames waiting; the next waits for room. So a 2 MB answer on one stream never keeps another stream's handshake past its 15 s, which is what broke a browser opening a core through the relay over the internet (`core/cloud/outbox.ml`, `test/pbt/cloud/pbt_cloud_outbox.ml`).
 - **Who may connect.** The answering core accepts a peer only if the peer is a live device of the same account, according to a `GET /devices` no older than 10 s. A relayed stream must also come from the device that the server says opened it.
 
 ## Transport

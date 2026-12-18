@@ -76,7 +76,7 @@ strip "$tree/bin/teaide" "$tree/bin/teaide-mcp"
 cp -RL "$assets/shell/www" "$tree/www"
 cp -RL "$assets/packs" "$tree/packs"
 cp -RL "$assets/skills" "$tree/skills"
-rm -f "$tree/www/dune" "$tree/packs/dune" "$tree/skills/dune"
+find "$tree" -name dune -type f -delete
 cp "$root/packaging/macos/AppIcon.svg" "$tree/share/icons/hicolor/scalable/apps/teaide.svg"
 sed 's|__EXEC__|teaide|' "$root/packaging/linux/teaide.desktop" > "$tree/share/applications/teaide.desktop"
 cp "$root/VERSION" "$root/THIRD_PARTY_NOTICES.md" "$tree/"

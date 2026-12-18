@@ -6,6 +6,9 @@ type t
 (** Whether a message was queued, or its stream already has as many frames waiting as one stream may. *)
 type push = Queued | Full
 
+(** How many frames one stream may have waiting. *)
+val per_stream : int
+
 val create : unit -> t
 val push : t -> Cloud_wire.Link.Up.t -> push
 
