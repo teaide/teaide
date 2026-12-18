@@ -10,22 +10,9 @@ type error = Unreadable of { path : string; report : string } | Unwritable of { 
 let absolute dir = match Unix.realpath dir with path -> path | exception Unix.Unix_error _ -> dir
 
 let git dir arguments =
-  let read, write = Unix.pipe ~cloexec:true () in
-  let quiet = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
-  let answer =
-    match Unix.create_process "git" (Array.of_list ("git" :: "-C" :: dir :: arguments)) Unix.stdin write quiet with
-    | exception Unix.Unix_error _ ->
-        Unix.close write;
-        None
-    | child ->
-        Unix.close write;
-        let output = In_channel.input_all (Unix.in_channel_of_descr read) in
-        let rec reaped () = match Unix.waitpid [] child with _, status -> status | exception Unix.Unix_error (Unix.EINTR, _, _) -> reaped () in
-        (match reaped () with Unix.WEXITED 0 -> Some (String.trim output) | WEXITED _ | WSIGNALED _ | WSTOPPED _ -> None)
-  in
-  Unix.close quiet;
-  (try Unix.close read with Unix.Unix_error _ -> ());
-  answer
+  match Child_output.read ~input:Inherit ~errors:Quiet "git" ("-C" :: dir :: arguments) In_channel.input_all with
+  | Unix.WEXITED 0, output -> Some (String.trim output)
+  | (WEXITED _ | WSIGNALED _ | WSTOPPED _), _ | exception Unix.Unix_error _ -> None
 
 let resolve dir =
   let folder = absolute dir in

@@ -1,0 +1,4 @@
+(library
+ (name child_output)
+ (public_name teaide.child_output)
+ (libraries unix))

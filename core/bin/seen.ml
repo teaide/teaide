@@ -87,11 +87,9 @@ let read t ~host ~hub ~machines ~store ~sheets =
     | true -> snd !(t.changed)
     | false ->
         let read =
-          match Unix.open_process_args_in "git" [| "git"; "-C"; t.project; "status"; "--porcelain"; "--untracked-files=normal" |] with
+          match Child_output.read ~input:Inherit ~errors:Visible "git" [ "-C"; t.project; "status"; "--porcelain"; "--untracked-files=normal" ] In_channel.input_lines with
           | exception Unix.Unix_error _ -> []
-          | channel ->
-              let lines = In_channel.input_lines channel in
-              ignore (Unix.close_process_in channel);
+          | _, lines ->
               List.filter_map
                 (fun line ->
                   match String.length line > 3 with

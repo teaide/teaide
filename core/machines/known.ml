@@ -42,21 +42,9 @@ let gathered ~home ~project ~connected =
           | true, false -> Some host
           | _, _ -> None)
     in
-    match
-      let reading, writing = Unix.pipe ~cloexec:true () in
-      let quiet = Unix.openfile "/dev/null" [ O_WRONLY; O_CLOEXEC ] 0 in
-      let started = Unix.create_process "git" [| "git"; "-C"; project; "remote"; "-v" |] Unix.stdin writing quiet in
-      Unix.close writing;
-      Unix.close quiet;
-      let channel = Unix.in_channel_of_descr reading in
-      let lines = In_channel.input_lines channel in
-      In_channel.close channel;
-      let rec reaped () = match Unix.waitpid [] started with _ -> () | exception Unix.Unix_error (EINTR, _, _) -> reaped () in
-      reaped ();
-      lines
-    with
+    match Child_output.read ~input:Inherit ~errors:Quiet "git" [ "-C"; project; "remote"; "-v" ] In_channel.input_lines with
     | exception Unix.Unix_error _ -> []
-    | lines ->
+    | _, lines ->
         List.filter_map
           (fun line ->
             match List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.map (function '\t' -> ' ' | c -> c) line)) with
