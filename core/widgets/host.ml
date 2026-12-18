@@ -238,6 +238,7 @@ type t = {
   brief : string;
   session : Protocol.session_id;
   entries : (string, entry) Hashtbl.t;
+  titles : (string, string) Hashtbl.t;  (** The title of each app's entry widget, as its app.json gives it. *)
   lock : Lwt_mutex.t;
   mutable refresh_rights : unit -> unit Lwt.t;  (** Apply newly granted app rights before delivering input. *)
   watchers : (int, string list) Hashtbl.t;  (** The sources each open [source.watch] follows, by a number of its own. *)
@@ -471,6 +472,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     people = ref (`List []);
     thoughts = Thoughts.create ();
     entries = Hashtbl.create 8;
+    titles = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
     refresh_rights = (fun () -> Lwt.return_unit);
     watchers = Hashtbl.create 4;
@@ -853,13 +855,19 @@ let data bus source =
   | Some rows -> Some rows
   | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
-let called log ~session widget ~asked (bound : Integration.Hub.bound) =
+let tool_wording hub (widget : Consent.widget) (bound : Integration.Hub.bound) =
+  Result.fold ~error:(fun _ -> Consent.From_call)
+    ~ok:(fun (reach : Integration.Hub.reach) ->
+      Consent.Worded (Consent.tool_said ~who:widget.title ~app:reach.title ~tool:bound.tool ~about:reach.tool.about))
+    (Integration.Hub.tool hub ~integration:bound.integration ~tool:bound.tool)
+
+let called log ~session widget ~wording ~asked (bound : Integration.Hub.bound) =
   match bound.access with
   | Reads -> bound.run ()
   | Changes ->
       Lwt.map
         (function Ok result -> result | Error `Declined -> Error (Device.refused ~name:(bound.integration ^ "." ^ bound.tool) "declined"))
-        (Consent.widget_gated log ~session widget (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
+        (Consent.widget_gated log ~session widget ~wording (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
 
 let ran bus program task =
   let devices = devices bus.host and untrusted = List.map (fun call -> Handler.Answers call) (Integration.Hub.untrusted bus.host.hub) in
@@ -879,7 +887,7 @@ let ran bus program task =
     {
       widget = bus.widget;
       title =
-        Option.value ~default:("Widget " ^ name)
+        Option.value ~default:(Option.value ~default:("Widget " ^ name) (Hashtbl.find_opt bus.host.titles name))
           (match Hashtbl.find_opt bus.host.entries name with
           | Some { built = Running { view = Current drawn | Behind drawn; _ }; _ } -> (
               match (drawn.looks.shape, drawn.value) with
@@ -1004,18 +1012,18 @@ let ran bus program task =
               order
           in
           match Terminal_call.of_bound ~project:bus.host.project bound with
-          | Passed -> called bus.host.log ~session:bus.host.session asking ~asked bound
+          | Passed -> called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked bound
           | Typed call ->
               let command = Project_command.command call in
               Lwt.map
                 (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
-                (Consent.widget_gated bus.host.log ~session:bus.host.session asking (asked (Project_command.consent call)) (fun () ->
+                (Consent.widget_gated bus.host.log ~session:bus.host.session asking ~wording:From_call (asked (Project_command.consent call)) (fun () ->
                      Terminal_call.run bus.host.log ~session:bus.host.session ~widget:bus.widget ~project:bus.host.project (Project_command.reach command)
                        { command = Project_command.script call; seconds = Project_command.seconds command; answer = Typed call }))
           | Refused why -> Lwt.return_error (Device.refused ~name why)
-          | Contained order -> called bus.host.log ~session:bus.host.session asking ~asked { bound with run = contained order }
+          | Contained order -> called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked { bound with run = contained order }
           | Task { name = task; seconds } ->
-              called bus.host.log ~session:bus.host.session asking ~asked
+              called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked
                 {
                   bound with
                   run =
@@ -1031,7 +1039,7 @@ let ran bus program task =
       | None, [ "integration"; ("set" | "connect") as tool ] ->
           Lwt.map
             (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
-            (Consent.widget_gated bus.host.log ~session:bus.host.session asking
+            (Consent.widget_gated bus.host.log ~session:bus.host.session asking ~wording:From_call
                (asked (Integration_call { integration = "integration"; tool; arguments = Wire.json (snd (Value.plain argument)) }))
                (fun () -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
       | None, _ -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)
@@ -1116,7 +1124,7 @@ let ran bus program task =
            | Plain _ | Steered _ -> (
                match Consent.answerer asking.provenance asking.cause (Consent.teagent question) with
                | Person _ -> Lwt.return Device.Agrees
-               | Card -> Consent.widget_ask bus.host.log ~session:bus.host.session asking (Consent.teagent question)))
+               | Card -> Consent.widget_ask bus.host.log ~session:bus.host.session asking ~wording:From_call (Consent.teagent question)))
          ~journal:Fun.id
          {
            perform =
@@ -1795,6 +1803,7 @@ let run (t : t) =
                 Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_failed { module_name; integration = title; report }); doc; accepts };
                 Lwt.return_unit
             | (Some _ | None), None ->
+                (match making with Entry { app; _ } when name = fst app.entries -> Hashtbl.replace t.titles name app.title | Entry _ | Alone _ | Unreadable _ -> ());
                 let ceiling sources =
                   match making with
                   | Entry { app; _ } ->

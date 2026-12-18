@@ -47,9 +47,15 @@ val answerer : provenance -> cause -> question -> answerer
 (** A widget's call: the widget, its title as the person sees it, where its program comes from, and what set it going. *)
 type widget = { widget : Protocol.widget_id; title : string; provenance : provenance; cause : cause }
 
-val widget_gated : Log.t -> session:Protocol.session_id -> widget -> question -> (unit -> 'a Lwt.t) -> ('a, [> `Declined ]) result Lwt.t
+(** How a question is put: from the call itself, or in words already written for it. *)
+type wording = From_call | Worded of string
 
-val widget_ask : Log.t -> session:Protocol.session_id -> widget -> question -> Device.consent Lwt.t
+(** A tool's call in plain words: who asks, the app's title, the tool's MCP name and what MCP says of it. *)
+val tool_said : who:string -> app:string -> tool:string -> about:string -> string
+
+val widget_gated : Log.t -> session:Protocol.session_id -> widget -> wording:wording -> question -> (unit -> 'a Lwt.t) -> ('a, [> `Declined ]) result Lwt.t
+
+val widget_ask : Log.t -> session:Protocol.session_id -> widget -> wording:wording -> question -> Device.consent Lwt.t
 
 val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> unit
 
