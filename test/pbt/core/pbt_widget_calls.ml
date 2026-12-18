@@ -66,7 +66,7 @@ let () =
                    }
                  in
                  let sources = match call.steering with Inside -> [ Value.File "shop.db" ] | Outside -> [ Value.Driver "github.get_issue"; Value.File "shop.db" ] in
-                 let pending = Widgets.Host.called log ~session { widget; title = "Shop tables"; provenance = Foreign; cause = Unattended } ~asked:(Consent.steering ~untrusted:[ Handler.Answers "github"; Answers "api.Github" ] sources) bound in
+                 let pending = Widgets.Host.called log ~session { widget; title = "Shop tables"; provenance = Foreign; cause = Unattended } ~wording:From_call ~asked:(Consent.steering ~untrusted:[ Handler.Answers "github"; Answers "api.Github" ] sources) bound in
                  let asked =
                    List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; steered; _ } -> Some (consent, steered) | _ -> None) (Log.since log from)
                  in
@@ -149,7 +149,7 @@ let () =
                 match step with
                 | `Press nth ->
                     let call =
-                      Consent.widget_gated log ~session { widget; title = "Your devices"; provenance = Foreign; cause = Unattended }
+                      Consent.widget_gated log ~session { widget; title = "Your devices"; provenance = Foreign; cause = Unattended } ~wording:From_call
                         (Plain (Teagent_question { question = questions.(nth) }))
                         (fun () -> Lwt.return_unit)
                     in
@@ -177,7 +177,7 @@ let () =
                      { command; title = command; choices = [ shape ]; input = Some "your query"; reach = Call_reads; shape; arguments = `Assoc [ ("sql", `String (string_of_int from)) ] }
                  in
                  let pending =
-                   Consent.widget_gated log ~session { widget; title = "QueryLab"; provenance = Foreign; cause = Unattended } (Plain call) (fun () -> Lwt.return_ok Value.V_unit)
+                   Consent.widget_gated log ~session { widget; title = "QueryLab"; provenance = Foreign; cause = Unattended } ~wording:From_call (Plain call) (fun () -> Lwt.return_ok Value.V_unit)
                  in
                  let asked = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> Some consent | _ -> None) (Log.since log from) in
                  List.iter (fun consent -> ignore (Log.append log ~session (Consent_answered { consent; grant = Always; by = None }))) asked;
@@ -256,7 +256,7 @@ let () =
                          | `Looks -> Input { by = person; control; hand = Looks }
                          | `Unattended -> Unattended);
                      }
-                     ~asked bound)
+                     ~wording:From_call ~asked bound)
           in
           let events () = List.map (fun (event : Protocol.event) -> event.body) (Log.since log 0) in
           let cards = List.filter_map (function Protocol.Consent_asked { consent; said; control; _ } -> Some (consent, said, control) | _ -> None) (events ()) in

@@ -103,6 +103,7 @@ val called :
   Log.t ->
   session:Protocol.session_id ->
   Consent.widget ->
+  wording:Consent.wording ->
   asked:(Protocol.consent_call -> Consent.question) ->
   Integration.Hub.bound ->
   (Value.t, Value.t) result Lwt.t
