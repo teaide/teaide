@@ -43,7 +43,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .wait{grid-column:span 2;grid-row:span 2;cursor:pointer;border-top:2px solid var(--magenta)}
 .wait-head{display:flex;justify-content:space-between;align-items:baseline}
 .wait-head strong{font-size:16px}
-.count{color:var(--magenta);font-weight:600}
+.count{min-width:24px;height:24px;padding:0 8px;border-radius:12px;background:var(--magenta);color:#161616;font:600 13px/24px 'IBM Plex Sans';text-align:center;box-sizing:border-box}
+.wait-head{align-items:center!important}
 .wrow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .wrow:last-child{border-bottom:0}
 .wrow .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -51,8 +52,9 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .srcs{display:flex;gap:6px;align-items:center;color:var(--help);font-size:12px}
 .changed{color:var(--sec);font-size:12px}
 .changed a{color:#78a9ff;text-decoration:none;margin-left:8px}
-.mark{width:24px;height:24px;display:grid;place-items:center;font:600 12px/1 'IBM Plex Sans',sans-serif;color:#fff;flex:none}
-.mark.lg{width:32px;height:32px;font-size:14px}
+.mark{width:24px;height:24px;border-radius:6px;flex:none;display:block;box-shadow:0 0 0 1px rgba(255,255,255,.12)}
+.mark.lg{width:32px;height:32px;border-radius:8px}
+.chip .mark{width:16px;height:16px;border-radius:4px}
 .k-sentry{background:#6929c4}.k-github{background:#393939;outline:1px solid #6f6f6f}.k-linear{background:#4589ff}.k-datadog{background:#8a3ffc}.k-stripe{background:#635bff}.k-grafana{background:#ff832b}
 .dock{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:12px;padding:12px 16px;background:#1e1e1e;border:1px solid var(--line);border-radius:20px}
 .ic{display:flex;flex-direction:column;align-items:center;gap:6px;width:72px;font-size:12px;color:var(--sec)}
@@ -72,12 +74,21 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .day{color:var(--help);font-size:12px;margin:16px 0 8px}
 .card{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px;background:var(--l1);border-bottom:1px solid var(--line1)}
 .card.new{box-shadow:inset 3px 0 0 var(--magenta)}
+.card:hover{background:#2e2e2e}
+.card .when{color:var(--help)}
+.dayrow{display:flex;justify-content:space-between;align-items:center;margin:20px 0 8px}
+.dayrow .day{margin:0}
+.seen{all:unset;cursor:pointer;color:#78a9ff;font-size:13px;padding:4px 8px}
+.seen:hover{background:#262626}
+.wrow{cursor:pointer;margin:0 -8px;padding-inline:8px!important;border-radius:6px}
+.wrow:hover{background:#2e2e2e}
+.srcs img{width:16px;height:16px;border-radius:4px}
 .card .src{color:var(--sec);font-size:12px}
 .card .title{font-size:14px;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .meta{color:var(--help);font-size:12px}
 .acts{display:flex;gap:8px;align-items:center}
 .pri{all:unset;box-sizing:border-box;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;background:var(--primary);color:#fff;font-size:14px;white-space:nowrap}
-.ter{all:unset;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;border:1px solid #78a9ff;color:#78a9ff;font-size:14px;white-space:nowrap}
+.ter{all:unset;box-sizing:border-box;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;border:1px solid #78a9ff;color:#78a9ff;font-size:14px;white-space:nowrap}
 .ter:hover{background:#78a9ff;color:#161616}
 .pri.lg{height:48px;padding:0 16px}
 .gho{all:unset;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;color:#78a9ff;font-size:14px;white-space:nowrap}
@@ -91,7 +102,8 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .thead small{color:#be95ff;font-size:12px}
 .thread{width:min(720px,calc(100% - 32px));margin:0 auto;padding:24px 0;display:flex;flex-direction:column;gap:16px}
 .you{align-self:flex-end;max-width:80%;background:var(--l2);border-radius:12px;padding:12px 16px}
-.att{margin-top:8px;display:grid;grid-template-columns:24px 1fr;gap:12px;padding:12px;background:var(--l1);border-left:3px solid #6929c4}
+.att{margin-top:8px;display:grid;grid-template-columns:24px 1fr;gap:12px;padding:12px;background:var(--l1);border-radius:8px}
+.srclink{display:inline-block;margin-top:6px;color:#78a9ff;font-size:12px;cursor:pointer}
 .att .meta{color:var(--help);font-size:12px}
 .att code{display:block;white-space:pre-wrap;font:12px/18px 'IBM Plex Mono',monospace;color:var(--sec)}
 .agent{color:var(--text)}
@@ -164,9 +176,11 @@ const STEPS = [
 ];
 let device = q.get('device') === 'phone' ? 'phone' : 'desktop';
 let step = q.get('s') || 'home';
-const mark = (it, lg) => `<span class="mark ${lg ? 'lg ' : ''}k-${it.k}" aria-hidden="true">${it.m}</span>`;
+const STORE_ICON = { sentry: ['#6929c4', 'Se'], github: ['#161616', 'GH'], linear: ['#4589ff', 'Li'], datadog: ['#8a3ffc', 'Dd'], stripe: ['#6929c4', 'St'], grafana: ['#ff832b', 'Gr'] };
+const iconSrc = (k) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${STORE_ICON[k][0]}"/><text x="32" y="41" text-anchor="middle" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="24" font-weight="600" fill="#fff">${STORE_ICON[k][1]}</text></svg>`);
+const mark = (it, lg) => `<img class="mark ${lg ? 'lg' : ''}" src="${iconSrc(it.k)}" alt="">`;
 const icon = (n) => `<span class="chat-icon chat-icon--${n}" aria-hidden="true"></span>`;
-const items = () => step === 'words-done' ? [ITEMS[0], ITEMS[1], GRAFANA, ITEMS[2], ITEMS[3], ITEMS[4]] : ITEMS;
+const items = () => step === 'words-done' ? [ITEMS[0], ITEMS[1], ITEMS[2], GRAFANA, ITEMS[3], ITEMS[4]] : ITEMS;
 const srcNames = () => step === 'words-done' ? 'Sentry, GitHub, Grafana, Linear, Datadog' : 'Sentry, GitHub, Linear, Datadog, Stripe';
 const go = (s) => { step = s; if (s.startsWith('p-')) device = 'phone'; render(); };
 const dock = (badge) => `<nav class="dock" aria-label="Dock">${[['chat', 'Chats'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['store', 'Store']].map(([g, l]) => `<div class="ic"><span class="sq">${icon(g)}${badge && g === 'chat' ? '<span class="badge">1</span>' : ''}</span>${l}</div>`).join('')}</nav>`;
@@ -178,7 +192,7 @@ const home = () => {
   <div class="grid">
     <button class="w wait" data-go="feed" aria-label="Waiting for you, ${items().length} items"><div class="wait-head"><strong>Waiting for you</strong><span class="count">${items().length}</span></div>
       <div>${rows}</div>
-      <div class="srcs">${step === 'words-done' ? '<span class="changed">Changed by your words: added Grafana, dropped Stripe<a href="?s=home">Undo</a></span>' : `From ${srcNames()} · <span>+${items().length - 4} more</span>`}</div></button>
+      <div class="srcs">${step === 'words-done' ? '<span class="changed">Changed by your words: added Grafana, dropped Stripe<a href="?s=home">Undo</a></span>' : `${[...new Set(items().map((it) => it.k))].map((k) => `<img src="${iconSrc(k)}" alt="">`).join('')}<span>${srcNames()}</span><span>· +${items().length - 4} more</span>`}</div></button>
     <div class="w"><small>Agents</small><strong>Claude · Fix CTE with UNION</strong><small>Running tests · turn 4</small></div>
     <div class="w"><small>Changes</small><strong>3 files to review</strong><small>sqlgg · fix-cte</small></div>
     <div class="w"><small>Deploys</small><strong>web · 14:20 · passed</strong><small>Netlify</small></div>
@@ -189,15 +203,16 @@ const appbar = (title, right = '') => `<div class="appbar"><div class="l"><span 
 const feed = () => {
   const counts = {}; ITEMS.forEach((it) => { counts[it.k] = (counts[it.k] || 0) + 1; });
   const names = { sentry: 'Sentry', github: 'GitHub', linear: 'Linear', datadog: 'Datadog', stripe: 'Stripe' };
-  const chips = `<div class="chips" role="group" aria-label="Sources"><button class="chip" aria-pressed="true">All ${ITEMS.length}</button>${Object.keys(counts).map((k) => `<button class="chip" aria-pressed="false">${names[k]} ${counts[k]}</button>`).join('')}</div>`;
+  const chips = `<div class="chips" role="group" aria-label="Sources"><button class="chip" aria-pressed="true">All ${ITEMS.length}</button>${Object.keys(counts).map((k) => `<button class="chip" aria-pressed="false"><img class="mark" src="${iconSrc(k)}" alt="">${names[k]} ${counts[k]}</button>`).join('')}</div>`;
   const card = (it, i) => `<article class="card ${it.fresh ? 'new' : ''}">${mark(it, true)}<div style="min-width:0"><div class="src">${it.src} · ${it.when}</div><div class="title">${it.title}</div><div class="meta">${it.meta}</div></div>
     <div class="acts"><button class="${i === 0 ? 'pri' : 'ter'}" ${i === 0 ? 'data-go="ask"' : ''}>Ask an agent</button><button class="gho">Open</button><button class="more" aria-label="Later or mute">⋯</button></div></article>`;
   return `${appbar('Waiting for you', 'Commands ⌘K')}<section class="feed"><h2>Waiting for you</h2><p class="lede">What needs you from the services you connected, newest first.</p>${chips}
-    <div class="day">Today</div>${ITEMS.map(card).join('')}
+    <div class="dayrow"><div class="day">New · 2</div><button class="seen">Mark all seen</button></div>${ITEMS.slice(0, 2).map(card).join('')}
+    <div class="dayrow"><div class="day">Earlier today</div></div>${ITEMS.slice(2).map((it, i) => card(it, i + 2)).join('')}
     <p class="foot">From your own sign-ins: Sentry, GitHub, Linear, Datadog and Stripe (test mode). Connect more in Store. ⋯ on an item: Later, or Mute this kind.</p></section>`;
 };
 const ask = () => `${appbar('Chats', 'Share')}<div class="chat"><div class="thead"><strong>Fix TypeError in parse_cte</strong><small>${icon('worktree')} sqlgg · fix-parse-cte</small></div>
-  <div class="thread"><div class="you">Fix this.<div class="att"><span class="mark k-sentry">S</span><div><div>Sentry · TypeError: cannot read “columns” of undefined in parse_cte</div><div class="meta">12 events · release 0.9.3 · from Waiting for you</div><code>lib/syntax.ml:418 parse_cte\nlib/syntax.ml:233 parse_select</code></div></div></div>
+  <div class="thread"><div class="you">Fix this.<div class="att"><img class="mark" src="${iconSrc('sentry')}" alt=""><div><div>Sentry · TypeError: cannot read “columns” of undefined in parse_cte</div><div class="meta">12 events · release 0.9.3 · from Waiting for you</div><code>lib/syntax.ml:418 parse_cte\nlib/syntax.ml:233 parse_select</code><a class="srclink">Open in Sentry ↗</a></div></div></div>
   <div class="agent">The CTE’s columns are read before its UNION branches are parsed, so a CTE over a UNION has none yet. I’ll reproduce it with a test from the event’s query, then fix the order.</div>
   <div class="live"><span class="dot"></span>Claude · Writing test/cte_union.sql · turn 1 · 9 s</div></div>
   <div class="composer">Message sqlgg…</div></div>`;
