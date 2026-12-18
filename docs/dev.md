@@ -6,8 +6,9 @@ You need: an opam switch with OCaml 5.4 (currently `test54`), the pinned Dartea 
 eval $(opam env --switch=test54 --set-switch)
 export DARTEA=~/Home/dartea/_build/default/bin/main.exe
 
+dune build @elements/elements
+(cd shell && IBM_TELEMETRY_DISABLED=true npm install && npm run kit)   # host.js and kit.js
 dune build @default          # core, protocol, shell, elements
-(cd shell && IBM_TELEMETRY_DISABLED=true npm install && npm run kit)   # Web Awesome kit and x-diff; after changing elements/ or versions
 dune test                    # core tests
 dune exec teaide -- ~/some/project
 ```
@@ -261,8 +262,8 @@ for the push service.
 ## Build order
 `shell/kit/kit.js` bundles the Melange elements from `_build/default/elements`, so build in this order:
 ```
-dune build @default                 # compiles the elements
-(cd shell && npm run kit)           # bundles them with Carbon
+dune build @elements/elements       # compiles the elements and browser policies
+(cd shell && npm run kit)           # builds host.js and the Carbon kit
 dune build @default                 # copies the fresh kit into _build/default/shell/www
 ```
 Running `npm run kit` before the first `dune build` bundles stale or missing elements (e.g. header icons render empty).

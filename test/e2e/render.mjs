@@ -37,7 +37,8 @@ const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
 await page.setContent('<!doctype html><div id="main"></div>');
 await page.addScriptTag({ content: readFileSync(out, "utf8") });
-await page.addScriptTag({ content: readFileSync(join(root, "shell/www/display.js"), "utf8") });
+await page.addScriptTag({ path: join(build, "shell/www/host.js") });
+await page.addScriptTag({ path: join(build, "shell/www/display.js") });
 await page.evaluate(() => {
   window.app = Dartea.Render.init({ node: document.getElementById("main"), flags: { density: "roomy" } });
   window.painted = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -281,7 +282,7 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
 {
   const dock = await browser.newPage();
   dock.on("pageerror", (error) => errors.push(String(error)));
-  await dock.setContent('<!doctype html><html><body style="margin:0"><div class="wb" style="position:static;display:block"><div class="wb-view" id="dock" style="block-size:900px"><div id="main"></div></div></div></body></html>');
+  await dock.setContent('<!doctype html><html><body style="margin:0"><div class="wb" style="position:static;display:block"><div id="dock" style="block-size:900px"><div id="main"></div></div></div></body></html>');
   for (const sheet of ["kit.css", "shell.css", "workbench.css"]) await dock.addStyleTag({ content: readFileSync(join(build, "shell/www", sheet), "utf8") });
   await dock.addScriptTag({ content: readFileSync(join(build, "shell/www/kit.js"), "utf8"), type: "module" });
   await dock.addScriptTag({ content: readFileSync(out, "utf8") });
@@ -326,7 +327,8 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
         app.ports.trees.send({ step: from, patched: tree, fresh: null });
         await window.painted();
         const { left: start, right: edge } = view.getBoundingClientRect();
-        const patched = document.getElementById("patched").firstElementChild.firstElementChild;
+        const surface = document.getElementById("patched").firstElementChild;
+        const patched = surface.firstElementChild;
         const past = [];
         for (const element of patched.querySelectorAll("*")) {
           const box = element.getBoundingClientRect();
@@ -339,7 +341,7 @@ await check("an overflow menu draws its entries in order; a copy entry carries i
           range.selectNodeContents(node);
           for (const rect of range.getClientRects()) if (rect.width > 0 && rect.right > edge + 1) past.push(`text "${node.textContent.trim().slice(0, 30)}" ends at ${Math.round(rect.right)}`);
         }
-        return { past: past.slice(0, 4), sideways: view.scrollWidth > view.clientWidth + 1, rows: patched.querySelectorAll("cds-table-row").length };
+        return { past: past.slice(0, 4), sideways: view.scrollWidth > view.clientWidth + 1 || surface.scrollWidth > surface.clientWidth + 1, rows: patched.querySelectorAll("cds-table-row").length };
       },
       { tree, width, from: step },
     );

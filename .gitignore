@@ -1,8 +1,9 @@
 _build/
-node_modules/
+node_modules
 dist/
 .DS_Store
 shell/www/kit.js
+shell/www/host.js
 shell/www/kit.css
 shell/kit/theme.css
 shell/www/fonts/

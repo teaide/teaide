@@ -183,6 +183,33 @@ for (const [width, height] of [
 }
 const inThread = await painted();
 check("in a chat the page and the status bar stay dark", inThread.theme === "g100" && inThread.bar === "#161616" && dark(inThread.html) < 40, JSON.stringify(inThread));
+const indicator = phone.locator(".hs-indicator");
+const box = await indicator.boundingBox();
+const x = Math.round(box.x + box.width / 2);
+const y = Math.round(box.y + 4);
+const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+const switcher = phone.locator(".hs-switcher");
+await touch("touchStart", [{ x, y }]);
+await touch("touchMove", [{ x, y: y - 20 }]);
+await touch("touchCancel", []);
+await phone.waitForTimeout(550);
+check("cancelling a short swipe leaves the chat open", !(await switcher.isVisible()) && await phone.locator(".ch-main .ch-thread-back").first().isVisible());
+await touch("touchStart", [{ x, y }]);
+for (const distance of [12, 28, 50, 80]) await touch("touchMove", [{ x, y: y - distance }]);
+await touch("touchEnd", []);
+await switcher.waitFor();
+const chatsCard = switcher.locator(".hs-card", { hasText: "Chats" }).first();
+check("swiping up from the indicator opens the switcher with Chats", await chatsCard.isVisible());
+await chatsCard.tap();
+await phone.locator(".ch-main .ch-thread-back").first().waitFor();
+await indicator.tap();
+await phone.locator(".hs-tray").waitFor();
+check("a tap on the indicator still returns home", !(await switcher.isVisible()));
+await touch("touchStart", [{ x, y }]);
+await switcher.waitFor({ timeout: 3000 });
+await touch("touchEnd", []);
+await phone.waitForTimeout(250);
+check("holding the indicator on Home keeps the switcher open after release", await chatsCard.isVisible());
 check("no page errors", errors.length === 0, errors.join("; "));
 
 await browser.close();

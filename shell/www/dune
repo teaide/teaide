@@ -12,6 +12,7 @@
   main.Devices.view.js
   main.Hosts.view.js
   main.Store.view.js
+  main.Store.appView.js
   main.Notices.view.js
   main.Palette.view.js
   main.Portal.view.js
@@ -55,6 +56,7 @@
   sw.js
   manifest.webmanifest
   (source_tree icons)
+  host.js
   kit.js
   kit.css
   (source_tree fonts)
@@ -63,6 +65,7 @@
   main.Devices.view.js
   main.Hosts.view.js
   main.Store.view.js
+  main.Store.appView.js
   main.Notices.view.js
   main.Palette.view.js
   main.Portal.view.js

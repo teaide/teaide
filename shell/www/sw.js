@@ -6,15 +6,14 @@
 // shell/www/dune) are kept at install too. A page load the core does not answer within a few seconds gets
 // offline.html, which says the computer cannot be reached and reloads by itself once the core answers again.
 // It shows Web Push notifications and opens the item a notification is about.
-const shell = "teaide-shell-6";
-const kept = /\.(?:html|m?js|css|woff2?|png|svg|webmanifest)$/;
-const patience = 4000;
+importScripts("host.js");
+const shell = "teaide-shell-7";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(shell)
-      .then((cache) => cache.addAll(["offline.html", "main.js", "main.Conversation.view.js", "main.Devices.view.js", "main.Hosts.view.js", "main.Store.view.js", "main.Notices.view.js", "main.Palette.view.js", "main.Portal.view.js", "main.Queue.view.js", "main.Threads.view.js", "display.js", "layer.js", "drawing.js", "swipe.js", "ticker.js", "clock.js", "start.js", "home.js", "shot.js", "chat-attach.js", "page-hand.js", "chat-dictation.mjs", "connect.js", "kit.js", "kit.css", "shell.css", "workbench.css", "start.css", "home.css", "first-run.css", "canvas.css", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png", "icons/badge-96.png"]))
+      .then((cache) => cache.addAll(["offline.html", "host.js", "main.js", "main.Conversation.view.js", "main.Devices.view.js", "main.Hosts.view.js", "main.Store.view.js", "main.Store.appView.js", "main.Notices.view.js", "main.Palette.view.js", "main.Portal.view.js", "main.Queue.view.js", "main.Threads.view.js", "display.js", "layer.js", "drawing.js", "swipe.js", "ticker.js", "clock.js", "start.js", "home.js", "shot.js", "chat-attach.js", "page-hand.js", "chat-dictation.mjs", "connect.js", "kit.js", "kit.css", "shell.css", "workbench.css", "start.css", "home.css", "first-run.css", "canvas.css", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png", "icons/badge-96.png"]))
       .catch(() => null)
       .then(() => self.skipWaiting()),
   );
@@ -31,35 +30,27 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
-  if (event.request.mode === "navigate") {
-    event.respondWith(
-      Promise.race([fetch(event.request), new Promise((_, late) => setTimeout(() => late(new Error("late")), patience))]).catch(() =>
-        caches.open(shell).then((cache) => cache.match("offline.html")).then((hit) => hit ?? Response.error()),
-      ),
-    );
-    return;
-  }
-  if (!kept.test(url.pathname) || url.pathname.startsWith("/shots/")) return;
+  const action = TeaideHost.resource(event.request.method, url.origin, self.location.origin, event.request.mode, url.pathname);
+  if (action === "pass") return;
   const key = url.pathname.slice(1);
-  const cached = () => caches.open(shell).then((cache) => cache.match(key));
-  const answered = fetch(event.request).then((answer) => {
-    if (answer.ok) {
-      const copy = answer.clone();
-      caches.open(shell).then((cache) => cache.put(key, copy));
-    }
-    return answer;
-  });
-  const late = new Promise((later) => setTimeout(later, patience)).then(cached).then((hit) => hit ?? answered);
-  event.respondWith(Promise.race([answered, late]).catch(() => cached().then((hit) => hit ?? Response.error())));
+  const network = {
+    request: (mode) => {
+      const response = fetch(event.request);
+      if (mode === "asset") {
+        event.waitUntil(response.then((answer) => {
+          if (!answer.ok) return;
+          const copy = answer.clone();
+          return caches.open(shell).then((cache) => cache.put(key, copy));
+        }).catch(() => null));
+      }
+      return response;
+    },
+    timeout: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    cached: (name, fallback) => caches.open(shell).then((cache) => cache.match(name)).then((hit) => hit ?? fallback),
+    failed: () => Promise.resolve(Response.error()),
+  };
+  event.respondWith(TeaideHost.respond(network, action, key));
 });
-
-const screenOf = (target) => {
-  if (!target) return "#/inbox";
-  if (["decision", "consent", "diff", "conflict"].includes(target.kind)) return `#/item/${target.kind}:${target.id}`;
-  if (target.kind === "question") return "#/threads";
-  return "#/goals";
-};
 
 self.addEventListener("push", (event) => {
   const message = (() => {
@@ -90,7 +81,7 @@ self.addEventListener("notificationclick", (event) => {
         open.postMessage({ type: "open", target });
         return open.focus();
       }
-      return self.clients.openWindow("./" + screenOf(target));
+      return self.clients.openWindow("./" + TeaideHost.destination(target?.kind ?? "", target?.id ?? ""));
     }),
   );
 });

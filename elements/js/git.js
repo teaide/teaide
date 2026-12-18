@@ -193,7 +193,7 @@ export const assist = (editor, host) => {
         if (hunk === undefined) return;
         const close = () => view.dispatch({ effects: peeked.of(null) });
         const act = {
-          standing: editor.dirty,
+          standing: editor.revisions.current(),
           close,
           stage: () =>
             call("git", "git_stage_hunk", { path: editor.path, index: hunk.index, header: hunk.header }).then(() => {
@@ -246,7 +246,7 @@ export const assist = (editor, host) => {
       }
       drawn(view) {
         const { shown, lines } = view.state.field(blame);
-        if (shown !== "on" || editor.dirty === "dirty" || lines.length === 0) return Decoration.none;
+        if (shown !== "on" || editor.revisions.current() === "dirty" || lines.length === 0) return Decoration.none;
         const line = view.state.doc.lineAt(view.state.selection.main.head);
         const found = lines.find((row) => row.line === line.number);
         if (found === undefined) return Decoration.none;

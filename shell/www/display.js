@@ -5,98 +5,28 @@
 // an <x-surface surface="Name"> marker sits next to every drawn widget, so a surface is shown exactly while some marker
 // of it is in the document.
 globalThis.TeaideDisplay = (() => {
-  const patched = (tree, edits) => {
-    const root = { tree };
-    for (const edit of edits) {
-      const path = ["tree", ...edit.path];
-      let parent = root;
-      for (let i = 0; i < path.length - 1; i++) {
-        const child = parent[path[i]];
-        parent[path[i]] = Array.isArray(child) ? child.slice() : { ...child };
-        parent = parent[path[i]];
-      }
-      const last = path[path.length - 1];
-      if ("set" in edit) parent[last] = edit.set;
-      else {
-        const items = parent[last].slice();
-        items.splice(edit.at, edit.removed, ...edit.inserted);
-        parent[last] = items;
-      }
-    }
-    return root.tree;
+  const copies = {
+    replace(parent, key, value) {
+      if (!Array.isArray(parent)) return { ...parent, [key]: value };
+      const copy = parent.slice();
+      copy[key] = value;
+      return copy;
+    },
+    splice(items, edit) {
+      const copy = items.slice();
+      copy.splice(edit.at, edit.removed, ...edit.inserted);
+      return copy;
+    },
   };
+  const patched = (tree, edits) => TeaideHost.patched(copies, tree, edits);
 
   const create = ({ send, deliver, frame = (callback) => requestAnimationFrame(callback), soon = (callback) => queueMicrotask(callback) }) => {
-    const held = new Map();
-    const fresh = new Map();
-    const painted = new Map();
-    const mounted = new Map();
-    const reported = new Map();
-    let delivering = false;
-    let acking = false;
-    let reporting = false;
-
-    const acknowledge = () => {
-      acking = false;
-      if (painted.size === 0) return;
-      const acks = [...painted].map(([surface, version]) => ({ surface, version }));
-      painted.clear();
-      send({ kind: "display.acks", payload: { acks } });
-    };
-    const flush = () => {
-      delivering = false;
-      if (fresh.size === 0) return;
-      const frames = [...fresh].map(([surface, tree]) => ({ surface, tree }));
-      for (const [surface] of fresh) painted.set(surface, held.get(surface).version);
-      fresh.clear();
-      deliver(frames);
-      if (!acking) {
-        acking = true;
-        frame(acknowledge);
-      }
-    };
-    const report = () => {
-      reporting = false;
-      for (const [surface, count] of mounted) {
-        const sight = count > 0 ? "shown" : "hidden";
-        if ((reported.get(surface) ?? "hidden") !== sight) send({ kind: "surface.visibility", payload: { surface, visibility: sight } });
-        reported.set(surface, sight);
-        if (count <= 0) mounted.delete(surface);
-      }
-    };
-    const counted = (surface, step) => {
-      mounted.set(surface, (mounted.get(surface) ?? 0) + step);
-      if (!reporting) {
-        reporting = true;
-        soon(report);
-      }
-    };
-
-    return {
-      received: ({ surface, version, base, edits }) => {
-        const known = held.get(surface);
-        if (base !== 0 && known?.version !== base) {
-          send({ kind: "display.attach", payload: { surfaces: [{ surface, have: known?.version ?? 0 }] } });
-          return;
-        }
-        const tree = patched(base === 0 ? null : known.tree, edits);
-        held.set(surface, { version, tree });
-        fresh.set(surface, tree);
-        if (!delivering) {
-          delivering = true;
-          frame(flush);
-        }
-      },
-      opened: () => {
-        reported.clear();
-        painted.clear();
-        send({ kind: "display.attach", payload: { surfaces: [...held].map(([surface, known]) => ({ surface, have: known.version })) } });
-        report();
-      },
-      mount: (surface) => counted(surface, 1),
-      unmount: (surface) => counted(surface, -1),
-      held,
-    };
+    return TeaideHost.display({
+      copies, frame, soon, deliver,
+      attach: (surfaces) => send({ kind: "display.attach", payload: { surfaces } }),
+      acknowledge: (acks) => send({ kind: "display.acks", payload: { acks } }),
+      visibility: (surface, visibility) => send({ kind: "surface.visibility", payload: { surface, visibility } }),
+    });
   };
 
   return { patched, create };

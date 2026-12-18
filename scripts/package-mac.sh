@@ -46,7 +46,7 @@ if [ "$build" = yes ]; then
   said=$(cd "$root/shell" && npm run --silent kit 2>&1) || { echo "$said" >&2; fail "the shell's kit did not build"; }
   dune build --root "$root" @default
 fi
-for part in core/bin/main.exe integrations/teaide_mcp.exe shell/www/index.html shell/www/main.js shell/www/kit.js packs/home skills; do
+for part in core/bin/main.exe integrations/teaide_mcp.exe shell/www/index.html shell/www/main.js shell/www/host.js shell/www/kit.js packs/home skills; do
   [ -e "$built/$part" ] || fail "_build/default/$part is missing; build without --no-build"
 done
 

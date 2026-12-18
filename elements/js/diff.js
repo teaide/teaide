@@ -78,7 +78,7 @@ const bars = (editor, act) => {
     const hunks = editor.diff?.hunks ?? [];
     if (found === null || hunks.length === 0) return { chunks: found?.chunks ?? null, decorations: Decoration.none };
     const doc = state.doc;
-    const standing = editor.baseline !== null && !doc.eq(editor.baseline) ? "dirty" : "clean";
+    const standing = editor.revisions.standing(doc);
     const ranges = [];
     for (const chunk of found.chunks) {
       const first = doc.lineAt(Math.min(chunk.fromB, doc.length)).number;
