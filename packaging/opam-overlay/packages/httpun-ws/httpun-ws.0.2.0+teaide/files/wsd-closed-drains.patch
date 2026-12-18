@@ -1,0 +1,12 @@
+--- a/lib/wsd.ml
++++ b/lib/wsd.ml
+@@ -130,5 +130,8 @@
+ 
+ let report_result t result =
+   match result with
+-  | `Closed -> close t
++  | `Closed ->
++    Faraday.close t.faraday;
++    ignore (Faraday.drain t.faraday : int);
++    wakeup t
+   | `Ok len -> Faraday.shift t.faraday len
