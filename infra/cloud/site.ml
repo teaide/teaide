@@ -4,7 +4,7 @@ module Profile = struct
   let cloud ~certificates ~operator =
     let%klass cloud =
       let name = "teaide-cloud" in
-      let loopback = "127.0.0.1" in
+      let loopback = {%host|127.0.0.1|} in
       let data = {%path|/var/lib/teaide-cloud|} in
       let database = Path.(data / "cloud.sqlite") in
       let backups = {%path|/var/backups/teaide-cloud|} in
@@ -36,7 +36,7 @@ module Profile = struct
             [
               "/usr/local/bin/teaide-cloud";
               "--interface";
-              loopback;
+              Host.to_string loopback;
               "--port";
               string_of_int Release.cloud_port;
               "--db";
@@ -51,7 +51,7 @@ module Profile = struct
           [
             Caddy.site ~certificates
               ~headers:[ `No_sniff; `No_framing; `Strict_referrer; `Strict_transport 31536000 ]
-              [ Release.cloud_host ]
+              (Host.v Release.cloud_host)
               (`Proxy (loopback, Release.cloud_port));
           ];
         file backup_path ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root"
@@ -65,7 +65,7 @@ module Profile = struct
                   (Path.to_string database) (Path.to_string partial) (Path.to_string partial)
                   (Path.to_string backups)));
         Systemd.timer (name ^ "-backup") ~description:"TeaIDE cloud: a copy of the database for each day of the week"
-          ~user:account ~command:[ Path.to_string backup_path ] ~writable:[ data; backups ]
+          ~user:account ~command:[ Path.to_string backup_path ] ~calendar:{%calendar|daily|} ~writable:[ data; backups ]
           ~randomized_delay_seconds:1800;
       ]
     in
