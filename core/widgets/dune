@@ -3,6 +3,7 @@
  (public_name teaide.widgets)
  (libraries
   protocol
+  dartea.diagnostic
   toolchain
   log
   derived
