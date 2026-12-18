@@ -251,12 +251,14 @@ const switchKey = await page.evaluate(() => document.querySelector("[data-start-
 check("the switcher shows the key it uses (⌥Tab)", switchKey === "⌥Tab", switchKey);
 check("Chats opens on its full-width directory", await page.evaluate(() => document.querySelector(".ch-list").clientWidth === innerWidth && !document.querySelector("textarea.ch-wide").getBoundingClientRect().width));
 check("the threads list with a word for each", await settled(() => document.querySelectorAll(".ch-row[data-chat] .ch-row-word").length > 0, null, 15000));
+await shoot("chats-directory-1440");
 await page.locator(".ch-row[data-chat]").first().dispatchEvent("click");
 check("a thread opens in the middle column with its turns, and no modal over it", await settled(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0 && !document.querySelector("cds-modal[open]"), null, 15000));
-check("the 52 px app bar, and the chat's title at the start of its header when its panel is open", await page.evaluate(() => {
-  const left = selector => document.querySelector(selector).getBoundingClientRect().left;
+check("the 52 px app bar, and the chat's title centred over the conversation when its panel is open", await page.evaluate(() => {
+  const middle = selector => { const box = document.querySelector(selector).getBoundingClientRect(); return (box.left + box.right) / 2; };
   return document.querySelector(".hs-appbar").getBoundingClientRect().height === 52 &&
-    Math.abs(left(".ch-title") - left(".ch-main") - 24) < 1;
+    !!document.querySelector(".ch-with-panel .ch-list-back") &&
+    Math.abs(middle(".ch-title") - middle(".ch-main")) < 1;
 }));
 await shoot("chats-1440");
 const overApp = await page.evaluate(() => {

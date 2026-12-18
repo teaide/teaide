@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, inkOf, list, reminder, thread, tone, unopened, view)
+module Ui.Chat exposing (Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Listing(..), Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, inkOf, list, reminder, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -128,6 +128,13 @@ type Place
 -}
 type alias Folder msg =
     { workspace : Workspace, rows : List (Row msg), onNew : Maybe msg }
+
+
+{-| The head of the chats list: the whole directory under its title, or the sidebar beside a thread, whose All chats goes back to the directory.
+-}
+type Listing msg
+    = Directory
+    | Sidebar msg
 
 
 {-| What running code from a folder lets run: the agent's own commands, or the programs the folder brings.
@@ -392,34 +399,28 @@ picture kind attached =
         []
 
 
-list : { picked : Maybe String, folders : List (Folder msg), onNew : Maybe msg } -> Html msg
+list : { picked : Maybe String, folders : List (Folder msg), onNew : Maybe msg, listing : Listing msg } -> Html msg
 list shown =
     let
-        checkoutWords checkout =
+        keyOf checkout =
             case checkout of
-                MainFolder (Just branch) ->
-                    "Main folder · " ++ branch
-
-                MainFolder Nothing ->
-                    "Main folder"
+                MainFolder _ ->
+                    "main"
 
                 Worktree worktree ->
-                    if worktree.name == worktree.branch then
-                        "worktree " ++ worktree.name
-
-                    else
-                        "worktree " ++ worktree.name ++ " · " ++ worktree.branch
+                    "worktree " ++ worktree.name
 
                 Scratch ->
-                    "No project"
+                    "scratch"
 
-        chat row =
+        chat found row =
             let
                 mark =
                     case row.mark of
                         Brand brand ->
                             Html.img
-                                [ attribute "src" ("/icons/models/" ++ brand.brand ++ ".svg")
+                                [ class "ch-row-mark"
+                                , attribute "src" ("/icons/models/" ++ brand.brand ++ ".svg")
                                 , attribute "alt" brand.model
                                 , attribute "width" "16"
                                 , attribute "height" "16"
@@ -429,109 +430,184 @@ list shown =
                         Plain ->
                             Ui.Os.glyph "chat"
 
-                status =
+                ( standing, said ) =
                     case row.standing of
                         NeedsYou ->
-                            [ Html.text " · ", Ui.Os.word Ui.Os.Asking "needs you" ]
+                            ( "needs you", Ui.Os.word Ui.Os.Asking "Needs you" )
 
                         Working ->
-                            [ Html.text " · ", Ui.Os.word Ui.Os.Busy "working" ]
+                            ( "working", Ui.Os.word Ui.Os.Busy "Working" )
 
                         Failed ->
-                            [ Html.text " · ", Ui.Os.word Ui.Os.Bad "failed" ]
+                            ( "failed", Ui.Os.word Ui.Os.Bad "Failed" )
 
                         Idle ->
-                            []
+                            ( ""
+                            , Html.text
+                                (case row.place of
+                                    Unfiled ->
+                                        "Not in a project yet"
 
-                standing =
-                    case row.standing of
-                        NeedsYou ->
-                            "needs you"
+                                    Placed workspace ->
+                                        case workspace.checkout of
+                                            MainFolder (Just branch) ->
+                                                "Main folder · " ++ branch
 
-                        Working ->
-                            "working"
+                                            MainFolder Nothing ->
+                                                "Main folder"
 
-                        Failed ->
-                            "failed"
+                                            Worktree worktree ->
+                                                "Worktree " ++ worktree.name ++ " · " ++ worktree.branch
 
-                        Idle ->
-                            ""
-            in
-            Html.button
-                [ class
-                    (if Just row.key == shown.picked then
-                        "ch-row ch-on"
+                                            Scratch ->
+                                                "Without a workspace"
 
-                     else
-                        "ch-row"
-                    )
-                , attribute "type" "button"
-                , attribute "data-chat" row.key
-                , attribute "data-standing" standing
-                , Html.Events.onClick row.onPick
-                ]
-                ([ Html.span [ class "ch-row-title" ] [ mark, Html.span [] [ Html.text row.title ] ]
-                 , Html.span [ class "ch-row-word" ]
-                    (Html.text
-                        (case row.place of
-                            Unfiled ->
-                                "Not in a project yet"
-
-                            Placed workspace ->
-                                checkoutWords workspace.checkout
-
-                            Away ->
-                                ""
-                        )
-                        :: status
-                    )
-                 ]
-                    ++ (case row.viewers of
-                            [] ->
-                                []
-
-                            viewers ->
-                                [ Html.span [ class "ch-row-people", attribute "aria-label" (String.join ", " (List.map .name viewers) ++ " looking") ] (List.map (Ui.Os.person Ui.Os.Face20) viewers) ]
-                       )
-                )
-
-        folder found =
-            Html.section [ attribute "data-project" found.workspace.project ]
-                (Html.h2 [ class "ch-workspace" ]
-                    ([ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone found.workspace) ] []
-                     , Html.strong [] [ Html.text found.workspace.name ]
-                     , Html.code [] [ Html.text found.workspace.path ]
-                     ]
-                        ++ Maybe.withDefault []
-                        (Maybe.map
-                            (\onNew ->
-                                [ Html.button
-                                    [ attribute "type" "button"
-                                    , attribute "data-chat-new-in" found.workspace.project
-                                    , attribute "aria-label" ("New chat in " ++ found.workspace.name)
-                                    , Html.Events.onClick onNew
-                                    ]
-                                    [ Ui.Os.glyph "add" ]
-                                ]
+                                    Away ->
+                                        found.workspace.name
+                                )
                             )
-                            found.onNew
-                        )
-                    )
-                    :: (case found.rows of
-                            [] ->
-                                [ Html.p [ class "ch-list-empty" ] [ Html.text "No chats yet" ] ]
+                picked =
+                    if Just row.key == shown.picked then
+                        [ class "ch-row ch-on", attribute "aria-current" "page" ]
 
-                            rows ->
-                                List.map chat rows
-                       )
-                )
+                    else
+                        [ class "ch-row" ]
+            in
+            Html.li []
+                [ Html.button
+                    (picked
+                        ++ [ attribute "type" "button"
+                           , attribute "data-chat" row.key
+                           , attribute "data-standing" standing
+                           , Html.Events.onClick row.onPick
+                           ]
+                    )
+                    ([ mark
+                     , Html.span [ class "ch-row-text" ]
+                        [ Html.strong [ class "ch-row-title" ] [ Html.text row.title ]
+                        , Html.span [ class "ch-row-word" ] [ said ]
+                        ]
+                     ]
+                        ++ (case row.viewers of
+                                [] ->
+                                    []
+
+                                viewers ->
+                                    [ Html.span [ class "ch-row-people", attribute "aria-label" (String.join ", " (List.map .name viewers) ++ " looking") ] (List.map (Ui.Os.person Ui.Os.Face20) viewers) ]
+                           )
+                        ++ [ Ui.Os.glyph "chevron--right" ]
+                    )
+                ]
+
+        groups found =
+            let
+                checkoutOf row =
+                    case row.place of
+                        Placed workspace ->
+                            workspace.checkout
+
+                        Unfiled ->
+                            found.workspace.checkout
+
+                        Away ->
+                            found.workspace.checkout
+
+                seen =
+                    List.foldl
+                        (\row kept ->
+                            if List.member (keyOf (checkoutOf row)) (List.map keyOf kept) then
+                                kept
+
+                            else
+                                kept ++ [ checkoutOf row ]
+                        )
+                        []
+                        found.rows
+
+                checkouts =
+                    if List.member (keyOf found.workspace.checkout) (List.map keyOf seen) then
+                        seen
+
+                    else
+                        seen ++ [ found.workspace.checkout ]
+
+                group checkout =
+                    let
+                        ( glyph, name, branch ) =
+                            case checkout of
+                                MainFolder head ->
+                                    ( "folder", found.workspace.name, head )
+
+                                Worktree worktree ->
+                                    ( "branch", found.workspace.name, Just worktree.branch )
+
+                                Scratch ->
+                                    ( "chat", "Without a workspace", Nothing )
+
+                        rows =
+                            List.filter (\row -> keyOf (checkoutOf row) == keyOf checkout) found.rows
+                    in
+                    Html.section [ class "ch-group", attribute "data-project" found.workspace.project, attribute "data-workspace-tone" (tone found.workspace) ]
+                        (Html.div [ class "ch-group-head" ]
+                            ([ Ui.Os.glyph glyph
+                             , Html.h2 [] (Html.strong [] [ Html.text name ] :: Maybe.withDefault [] (Maybe.map (\each -> [ Html.span [ class "ch-checkout" ] [ Html.text each ] ]) branch))
+                             ]
+                                ++ (if keyOf checkout == keyOf found.workspace.checkout then
+                                        Maybe.withDefault []
+                                            (Maybe.map
+                                                (\onNew ->
+                                                    [ Html.button
+                                                        [ class "ch-group-new"
+                                                        , attribute "type" "button"
+                                                        , attribute "data-chat-new-in" found.workspace.project
+                                                        , attribute "aria-label" ("New chat in " ++ found.workspace.name)
+                                                        , Html.Events.onClick onNew
+                                                        ]
+                                                        [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "+" ], Html.text " New chat" ]
+                                                    ]
+                                                )
+                                                found.onNew
+                                            )
+
+                                    else
+                                        []
+                                   )
+                            )
+                            :: (case rows of
+                                    [] ->
+                                        []
+
+                                    _ ->
+                                        [ Html.ul [] (List.map (chat found) rows) ]
+                               )
+                        )
+            in
+            List.map group checkouts
+
+        ( scratch, projects ) =
+            List.partition (\found -> keyOf found.workspace.checkout == "scratch") shown.folders
     in
-    Html.nav [ class "ch-list", attribute "aria-label" "Projects and chats" ]
+    Html.nav [ class "ch-list", attribute "aria-label" "All chats" ]
         (Html.header [ class "ch-list-head" ]
-            (Html.h1 [ class "ch-large" ] [ Html.text "Chats" ]
-                :: Maybe.withDefault [] (Maybe.map (\onNew -> [ Html.button [ class "hs-ghost ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick onNew ] [ Html.text "New chat" ] ]) shown.onNew)
+            ((case shown.listing of
+                Directory ->
+                    Html.h1 [ class "ch-large" ] [ Html.text "All chats" ]
+
+                Sidebar onBack ->
+                    Html.button [ class "ch-back ch-list-back", attribute "type" "button", Html.Events.onClick onBack ]
+                        [ Ui.Os.glyph "chat", Html.text "All chats", Ui.Os.glyph "chevron--right" ]
+             )
+                :: Maybe.withDefault []
+                    (Maybe.map
+                        (\onNew ->
+                            [ Html.button [ class "ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick onNew ]
+                                [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "+" ], Html.text " New chat" ]
+                            ]
+                        )
+                        shown.onNew
+                    )
             )
-            :: List.map folder shown.folders
+            :: List.concatMap groups (projects ++ scratch)
         )
 
 
@@ -1270,41 +1346,50 @@ thread shown =
         )
         [ Html.div [ class "ch-head" ]
             ([ Html.div [ class "ch-head-lead" ]
-                (Maybe.withDefault [] (Maybe.map (\onBack -> [ Html.button [ class "ch-back ch-thread-back", attribute "type" "button", attribute "aria-label" "All chats", Html.Events.onClick onBack ] [ Ui.Os.glyph "arrow--left", Html.span [ class "ch-back-word" ] [ Html.text "All chats" ] ] ]) shown.onBack))
+                (Maybe.withDefault [] (Maybe.map (\onBack -> [ Html.button [ class "ch-back ch-thread-back", attribute "type" "button", attribute "aria-label" "All chats", Html.Events.onClick onBack ] [ Ui.Os.glyph "chevron--left", Html.span [ class "ch-back-word" ] [ Html.text "All chats" ] ] ]) shown.onBack))
             , Html.div [ class "ch-title" ]
                 [ Html.h1 [] [ Html.text shown.title ]
-                , Html.span [ class "ch-workspace" ]
-                    ((case shown.workspace of
-                        Placed workspace ->
-                            [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone workspace) ] []
-                            , Html.text
-                                (workspace.name
-                                    ++ (case ( shown.room, workspace.checkout ) of
-                                            ( Just _, _ ) ->
-                                                ""
+                , Html.p
+                    (class "ch-workspace"
+                        :: (case shown.workspace of
+                                Placed workspace ->
+                                    [ attribute "data-workspace-tone" (tone workspace) ]
 
-                                            ( Nothing, MainFolder (Just branch) ) ->
-                                                " · Main folder · branch " ++ branch
+                                Unfiled ->
+                                    [ attribute "data-workspace-tone" "neutral" ]
 
-                                            ( Nothing, MainFolder Nothing ) ->
-                                                " · Main folder"
+                                Away ->
+                                    []
+                           )
+                    )
+                    (let
+                        ( glyph, words ) =
+                            case shown.workspace of
+                                Placed workspace ->
+                                    let
+                                        named branch =
+                                            workspace.name ++ Maybe.withDefault (Maybe.withDefault "" (Maybe.map (\each -> " · " ++ each) branch)) (Maybe.map (\_ -> "") shown.room)
+                                    in
+                                    case workspace.checkout of
+                                        MainFolder head ->
+                                            ( [ Ui.Os.glyph "folder" ], named head )
 
-                                            ( Nothing, Worktree worktree ) ->
-                                                " · Worktree " ++ worktree.name ++ " · branch " ++ worktree.branch
+                                        Worktree worktree ->
+                                            ( [ Ui.Os.glyph "branch" ], named (Just worktree.branch) )
 
-                                            ( Nothing, Scratch ) ->
-                                                " · No project"
-                                       )
-                                )
-                            ]
+                                        Scratch ->
+                                            ( [ Ui.Os.glyph "chat" ], "Without a workspace" )
 
-                        Unfiled ->
-                            [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" "neutral" ] [], Html.text "Not in a project yet" ]
+                                Unfiled ->
+                                    ( [ Ui.Os.glyph "chat" ], "Not in a project yet" )
 
-                        Away ->
-                            []
-                     )
-                        ++ (case shown.room of
+                                Away ->
+                                    ( [], "" )
+                     in
+                     glyph
+                        ++ [ Html.span [ class "ch-place" ]
+                                (Html.text words
+                                    :: (case shown.room of
                                 Just room ->
                                     [ Html.text
                                         (" · "
@@ -1342,11 +1427,13 @@ thread shown =
 
                                     else
                                         []
-                           )
+                                       )
+                                )
+                           ]
                     )
                 ]
-            ]
-                ++ (case ( shown.viewing, shown.room ) of
+             , Html.div [ class "ch-head-trail" ]
+                ((case ( shown.viewing, shown.room ) of
                         ( [], Nothing ) ->
                             []
 
@@ -1417,6 +1504,8 @@ thread shown =
                         )
                         shown.onToggle
                     )
+                )
+             ]
             )
         , case ( together, shown.room ) of
             ( _, Just room ) ->

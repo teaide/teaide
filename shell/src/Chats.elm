@@ -3691,15 +3691,7 @@ view event drawn =
                         (\project ->
                             Maybe.map
                                 (\workspace ->
-                                    { workspace =
-                                        { workspace
-                                            | path =
-                                                if project.kind == Protocol.GeneralProject then
-                                                    "no project"
-
-                                                else
-                                                    tilde project.folder
-                                        }
+                                    { workspace = workspace
                                     , rows = List.map rowOf (List.filter (\row -> home row == project.key) model.rows)
                                     , onNew = starting (event (StartedIn project.folder))
                                     }
@@ -3708,6 +3700,13 @@ view event drawn =
                         )
                         (general ++ here ++ others)
                 , onNew = starting (event Started)
+                , listing =
+                    case ( model.pane, waiting ) of
+                        ( Unpicked, Nothing ) ->
+                            Ui.Chat.Directory
+
+                        _ ->
+                            Maybe.withDefault Ui.Chat.Directory (Maybe.map Ui.Chat.Sidebar (whole (event Back)))
                 }
         , surface =
             case Maybe.andThen (\widget -> Maybe.map (Tuple.pair widget) (drawn.inChats.draw widget)) model.beside of
