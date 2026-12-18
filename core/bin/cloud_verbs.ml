@@ -153,8 +153,8 @@ let run ~config = function
 let serve account ~config ~origin =
   Result.iter_error (fun (`Credentials failure) -> said ("cloud: " ^ Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure))) (Cloud.Credentials.read ~config);
   match Cloud_wire.Origin.of_string origin with
-  | Some core -> Cloud.Account.serve account ~core ~say:said
-  | None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http; the cloud link stays off")
+  | Some (Plain _ as core) -> Cloud.Account.serve account ~core ~say:said
+  | Some (Secure _) | None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http on this machine or its network; the cloud link stays off")
 
 let served account =
   let clouded = function
