@@ -1,12 +1,14 @@
 # The opam packages TeaIDE, vendor/teagent and the pinned Dartea build with, at the versions of the maintainer's test54
 # switch (OCaml 5.4.0, opam.ocaml.org). packaging/build-machine.sh installs them on build machines and in CI; the CI
-# caches key on this file, so a change here rebuilds the switch there. One name.version per line.
+# caches key on this file, so a change here rebuilds the switch there. One name.version per line. A +teaide version
+# comes from packaging/opam-overlay: the upstream release with a fix of ours (its opam file names the patch).
 ocaml-base-compiler.5.4.0
 dune.3.24.1
 ppxlib.0.39.0
 jsonkit.1.1.0
 melange.7.0.1-54
 dream.1.0.0
+httpun-ws.0.2.0+teaide
 sqlgg.20260721
 sqlite3.5.4.2
 lwt.6.1.2

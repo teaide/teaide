@@ -16,6 +16,7 @@ on:
       - release/**
       - scripts/package-cloud.sh
       - packaging/opam-packages
+      - packaging/opam-overlay/**
   workflow_dispatch:
     inputs:
       certificates:

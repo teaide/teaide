@@ -296,9 +296,9 @@ same `dist/` (each run rewrites `SHA256SUMS` over all of them) and remove older 
 GitHub Actions run three workflows in `.github/workflows/`. Every job sets itself up through
 `.github/actions/setup`: `packaging/build-machine.sh` (apt or Homebrew; on Linux opam 2.6.1's release binary from
 `packaging/install-opam.sh`, since Ubuntu's opam 2.1 takes most of an hour to solve and build the switch; the switch
-`test54` with `packaging/opam-packages`), and for the shell Node.js 24 and the pinned Dartea built by `scripts/build-dartea.sh`. The
-opam switch, the Dartea checkout and dune's cache are kept with `actions/cache`, keyed on `packaging/opam-packages` and
-`shell/dartea.pin`, so a new pin or package version rebuilds them once. Steps run in the switch through `opam exec --`.
+`test54` with `packaging/opam-packages`, our patched releases coming from the opam repository `packaging/opam-overlay`), and for the shell Node.js 24 and the pinned Dartea built by `scripts/build-dartea.sh`. The
+opam switch, the Dartea checkout and dune's cache are kept with `actions/cache`, keyed on `packaging/opam-packages` (the switch also on
+`packaging/opam-overlay`) and `shell/dartea.pin`, so a new pin or package version rebuilds them once. Steps run in the switch through `opam exec --`.
 Third-party actions are pinned by commit, and every job has only `contents: read` but the release's publishing job.
 
 - **CI** (`ci.yml`), on every push and pull request: Linux amd64 (`ubuntu-24.04`), Linux arm64 (`ubuntu-24.04-arm`) and
