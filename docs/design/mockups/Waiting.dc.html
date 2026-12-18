@@ -36,7 +36,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .caret{display:inline-block;width:1px;height:20px;background:var(--text);margin-left:1px;animation:blink 1s steps(1) infinite}
 @keyframes blink{50%{opacity:0}}
 .grid{position:absolute;top:176px;left:50%;transform:translateX(-50%);width:min(1104px,calc(100% - 48px));display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:132px;gap:16px}
-.w{all:unset;cursor:pointer;background:var(--l1);border-radius:16px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.w{all:unset;box-sizing:border-box;cursor:pointer;background:var(--l1);border-radius:16px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
 .w:hover{background:#2e2e2e}
 .w small{color:var(--help);font-size:12px}
 .w strong{font-size:14px;font-weight:600}
@@ -76,7 +76,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .card .title{font-size:14px;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card .meta{color:var(--help);font-size:12px}
 .acts{display:flex;gap:8px;align-items:center}
-.pri{all:unset;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;background:var(--primary);color:#fff;font-size:14px;white-space:nowrap}
+.pri{all:unset;box-sizing:border-box;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;background:var(--primary);color:#fff;font-size:14px;white-space:nowrap}
 .ter{all:unset;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;border:1px solid #78a9ff;color:#78a9ff;font-size:14px;white-space:nowrap}
 .ter:hover{background:#78a9ff;color:#161616}
 .pri.lg{height:48px;padding:0 16px}
@@ -93,7 +93,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .you{align-self:flex-end;max-width:80%;background:var(--l2);border-radius:12px;padding:12px 16px}
 .att{margin-top:8px;display:grid;grid-template-columns:24px 1fr;gap:12px;padding:12px;background:var(--l1);border-left:3px solid #6929c4}
 .att .meta{color:var(--help);font-size:12px}
-.att code{font:12px/18px 'IBM Plex Mono',monospace;color:var(--sec)}
+.att code{display:block;white-space:pre-wrap;font:12px/18px 'IBM Plex Mono',monospace;color:var(--sec)}
 .agent{color:var(--text)}
 .live{color:var(--help);font-size:12px;display:flex;gap:8px;align-items:center}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
@@ -115,8 +115,28 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sheet .meta{color:var(--help);font-size:12px;margin-bottom:12px}
 .stack{display:grid;gap:8px;margin-top:16px}
 .stack .pri,.stack .sec2{height:48px;justify-content:flex-start;padding:0 16px}
-.sec2{all:unset;cursor:pointer;display:flex;align-items:center;background:#6f6f6f;color:#fff;font-size:14px}
+.sec2{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;background:#6f6f6f;color:#fff;font-size:14px}
 .pcode{font:12px/18px 'IBM Plex Mono',monospace;color:var(--sec);background:var(--bg);padding:12px;white-space:pre-wrap}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:4px 16px}
+.pgrid .w{height:120px;padding:14px}
+.pgrid .w strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pdock{position:absolute;left:16px;right:16px;bottom:24px;display:flex;justify-content:space-around;padding:12px;background:#1e1e1e;border:1px solid var(--line);border-radius:28px}
+.phone .feed .card{grid-template-columns:32px minmax(0,1fr);}
+.phone .feed .card .acts{grid-column:1/-1;flex-wrap:wrap}
+.phone .feed .card .title{white-space:normal}
+.phone .feed{margin-top:8px}
+.phone .feed h2{font-size:20px}
+.phone .chips{flex-wrap:nowrap;overflow-x:auto}
+.phone .you{max-width:92%}
+.phone .att code{white-space:pre-wrap;word-break:break-word}
+.chip{white-space:nowrap;flex:none}
+.phone .frame{overflow-y:auto;scrollbar-width:none}
+.phone .card{align-items:start}
+.phone .card .acts .pri,.phone .card .acts .ter,.phone .card .acts .gho,.phone .card .acts .more{height:44px}
+.phone .card .acts .more{width:44px}
+.phone .chat{height:calc(100% - 88px)}
+.phone .composer{margin-bottom:24px}
+.pback{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;color:#78a9ff;font-size:14px;border-bottom:1px solid var(--line)}
 @media (prefers-reduced-motion:reduce){.caret{animation:none}}
 </style>
 </head>
@@ -204,13 +224,15 @@ const render = () => {
   else f.innerHTML = desktopPhoneOf[step]();
 };
 const phoneOf = () => {
-  if (step === 'feed') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div>${feed().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
-  if (step === 'ask') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div>${ask().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
+  if (step === 'feed') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="pback">‹ Home</div>${feed().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
+  if (step === 'ask') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="pback">‹ Chats</div>${ask().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
   const rows = items().slice(0, 3).map((it) => `<div class="wrow">${mark(it)}<span class="t">${it.title}</span><span class="m">${it.when}</span></div>`).join('');
   return `<div class="status"><span>9:41</span><span>●●● ▮</span></div>
   <div style="padding:8px 16px"><div class="field ${step === 'words' ? 'typed' : ''}" style="font-size:14px">${step === 'words' ? 'add Grafana alerts, drop Stripe<span class="caret"></span>' : 'Tell an agent what to do…'}</div></div>
   <div style="padding:8px 16px"><button class="w wait" data-go="feed" style="width:100%"><div class="wait-head"><strong>Waiting for you</strong><span class="count">${items().length}</span></div><div>${rows}</div>
-  <div class="srcs">${step === 'words-done' ? '<span class="changed">Added Grafana, dropped Stripe<a href="?s=home&device=phone">Undo</a></span>' : `+${items().length - 3} more`}</div></button></div>`;
+  <div class="srcs">${step === 'words-done' ? '<span class="changed">Added Grafana, dropped Stripe<a href="?s=home&device=phone">Undo</a></span>' : `+${items().length - 3} more`}</div></button></div>
+  <div class="pgrid"><div class="w"><small>Agents</small><strong>Claude · Fix CTE</strong><small>Running tests · turn 4</small></div><div class="w"><small>Changes</small><strong>3 files to review</strong><small>fix-cte</small></div><div class="w"><small>Deploys</small><strong>web · passed</strong><small>Netlify</small></div><div class="w"><small>Focus</small><strong>42 min</strong><small>Eye Break in 8 min</small></div></div>
+  <nav class="pdock" aria-label="Dock">${[['chat', 'Chats'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['store', 'Store']].map(([g, l]) => `<span class="sq" aria-label="${l}">${icon(g)}</span>`).join('')}</nav>`;
 };
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-go]'); if (t) { e.preventDefault(); go(t.dataset.go); return; }
