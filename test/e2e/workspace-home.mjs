@@ -838,10 +838,10 @@ for (const [width, height] of [
   await tab.locator('.hs-appbar [data-step="forward"]').click();
   const forward = await at("package.json:3");
   await tab.locator(".hs-appbar-title").click();
-  await tab.keyboard.press("Meta+BracketLeft");
+  await tab.keyboard.press("ControlOrMeta+BracketLeft");
   const keyedBack = await at("app/api/posts/route.ts:14");
   await tab.locator(".hs-appbar-title").click();
-  await tab.keyboard.press("Meta+BracketRight");
+  await tab.keyboard.press("ControlOrMeta+BracketRight");
   const keyedForward = await at("package.json:3");
   check(
     "the app bar's ‹ › walk the editor's history: Back returns to the first file at its line, Forward to the second, ⌘[ and ⌘] step too; › is off with nowhere to go",

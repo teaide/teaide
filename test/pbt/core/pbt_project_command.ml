@@ -1,6 +1,7 @@
 open QCheck2
 
 let () =
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let declaration =
     {|{"commands": {"gen.generate": {"title": "gen generate", "program": "tools/gen.sh",
        "arguments": ["-gen", "{gen}", "-dialect", "{dialect}", "-name", "{name}", "-"],
