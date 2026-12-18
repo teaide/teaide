@@ -34,6 +34,7 @@ build: [
   ]
 ]
 patches: ["wsd-closed-drains.patch"]
+extra-files: [["wsd-closed-drains.patch" "sha256=4a29d2462f5eab53fd778a6a76eac4ccbfd4f98486153bb6d577a72386e0cde2"]]
 dev-repo: "git+https://github.com/anmonteiro/httpun-ws.git"
 url {
   src:
