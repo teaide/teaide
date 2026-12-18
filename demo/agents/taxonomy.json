@@ -479,6 +479,79 @@
           ]
         }
       ]
+    },
+    {
+      "goal": "add Grafana alerts",
+      "planner": [
+        {
+          "reply": [
+            "Reading what Waiting for you follows now.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "import Waiting",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    Waiting.items",
+            "        |> map (\\_ -> \"read\")",
+            "        |> mapErr (\\_ -> \"Waiting for you did not answer\")",
+            "```"
+          ]
+        },
+        {
+          "reply": [
+            "One change to the person’s Waiting for you, through its own integration.",
+            "",
+            "```json",
+            "{\"target\": \"project\", \"tasks\": [{\"title\": \"Waiting for you sources\", \"brief\": \"Follow Grafana in Waiting for you and stop following Stripe, through waiting.follow\"}]}",
+            "```"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "part": "Follow Grafana in Waiting for you",
+          "turns": [
+            {
+              "reply": [
+                "Changing what Waiting for you follows.",
+                "",
+                "```elm",
+                "module Main exposing (main)",
+                "",
+                "import Agent exposing (..)",
+                "import Waiting",
+                "",
+                "",
+                "main : Task String String",
+                "main =",
+                "    let",
+                "        options =",
+                "            Waiting.followOptions",
+                "    in",
+                "    Waiting.follow { options | add = Just [ Waiting.Grafana ], drop = Just [ Waiting.Stripe ] }",
+                "        |> map (\\_ -> \"Waiting for you follows Grafana now, and Stripe no more\")",
+                "        |> mapErr (\\_ -> \"Waiting for you did not change\")",
+                "```"
+              ]
+            },
+            {
+              "reply": [
+                "Waiting for you now shows Grafana’s firing alerts and no longer Stripe’s failed payments; I changed no file, and Undo on the tile takes it back."
+              ]
+            },
+            {
+              "reply": [
+                "Waiting for you now shows Grafana’s firing alerts and no longer Stripe’s failed payments; I changed no file, and Undo on the tile takes it back."
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "questions": [
@@ -614,6 +687,35 @@
           ],
           "input": 9100,
           "output": 170
+        }
+      ]
+    },
+    {
+      "question": "Fix this.",
+      "turns": [
+        {
+          "reply": [
+            "Reading the Stripe webhook first.",
+            "",
+            "```elm",
+            "module Main exposing (main)",
+            "",
+            "import Agent exposing (..)",
+            "",
+            "",
+            "main : Task String String",
+            "main =",
+            "    read \"app/api/webhooks/stripe/route.ts\"",
+            "        |> mapErr (\\_ -> \"the webhook route is missing\")",
+            "```"
+          ]
+        },
+        {
+          "reply": [
+            "The renewal for cus_Tax05Sam failed on insufficient funds, and the webhook only handles `checkout.session.completed` and `invoice.payment_succeeded` (app/api/webhooks/stripe/route.ts), so the account stays on PRO with nothing telling Sam.",
+            "",
+            "I’ll handle `invoice.payment_failed`: mark the plan past due and show “Update your card” on the billing page, with a test from this event."
+          ]
         }
       ]
     }

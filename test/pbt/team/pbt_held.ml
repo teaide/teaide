@@ -209,7 +209,7 @@ let refused =
   let never =
     [
       Protocol.Input_submit { text = "new" };
-      Chat_new { text = "new"; place = New_in_general; attachments = None };
+      Chat_new { text = "new"; place = New_in_general; attachments = None; waiting = None };
       Chat_say { text = "hi"; session = None; delivery = None; attachments = None; addressed = None };
       Chat_say { text = "hi"; session = Some (Goal_session { goal = Goal_id "g3" }); delivery = None; attachments = None; addressed = None };
       File_list { query = "" };

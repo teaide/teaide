@@ -89,6 +89,10 @@ case "$project" in
     # The demo world's repository, so the review queue reads its pull requests (Claude Code, Codex, Cursor, Copilot, Devin)
     git -C "$work" remote add github https://github.com/taxonomy-team/taxonomy.git
     export TEAIDE_DEMO_WORLD="${TEAIDE_DEMO_WORLD:-taxonomy}"
+    # Waiting for you stands at the demo world's morning, with what came overnight still new
+    export TEAIDE_WAITING_NOW="${TEAIDE_WAITING_NOW:-2026-11-19T06:00:00Z}"
+    mkdir -p "$work/.teaide"
+    printf '{"following":["sentry","github","linear","datadog","stripe"],"muted":[],"later":[],"seen":"2026-11-19T00:00:00Z"}\n' > "$work/.teaide/waiting.json"
     ;;
   dream|onboarding|team)
     source="$here/projects/dream"

@@ -46,7 +46,13 @@ type elsewhere = {
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** The Chats composer's words: a question to Ask, anything else as the command line routes it, in the chat shown. *)
   chat_new :
-    by:Protocol.steerer -> text:string -> place:Protocol.new_chat_place -> attachments:Protocol.chat_upload list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+    by:Protocol.steerer ->
+    text:string ->
+    place:Protocol.new_chat_place ->
+    attachments:Protocol.chat_upload list ->
+    waiting:string option ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
       (** A new chat: unfiled, which the model files by its first message, or in a project's main folder. *)
   chat_place : session:Protocol.session_ref -> change:Protocol.place_change -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Another checkout, a new worktree, another project, or back to General, for the chat's next turns. *)

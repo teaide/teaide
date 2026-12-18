@@ -1,4 +1,4 @@
-module Home exposing (main)
+module WorkMap exposing (main)
 
 import Live
 import Widget
@@ -20,7 +20,7 @@ view _ =
         place name x y width height =
             { id = name, x = x, y = y, width = width, height = height, body = Widget.embed name }
     in
-    Widget.screen "Home"
+    Widget.screen "Work map"
         (Widget.canvas
             [ place "Explorer" 0 0 320 600
             , place "Editor" 360 0 760 600

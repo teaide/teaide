@@ -1,4 +1,4 @@
-type kind = Image | Text | Pin | Sound | Document
+type kind = Image | Text | Pin | Item | Sound | Document
 
 type error =
   | Unsupported of string
@@ -9,6 +9,8 @@ type error =
   | Missing of string
 
 type found = { media : string; kind : kind; path : string }
+
+let item_media = "application/vnd.teaide.item+json"
 
 let known =
   [
@@ -21,6 +23,7 @@ let known =
     ("text/csv", ("csv", Text));
     ("application/json", ("json", Text));
     ("application/vnd.teaide.pin+json", ("pin", Pin));
+    (item_media, ("item", Item));
     ("audio/webm", ("webm", Sound));
     ("audio/ogg", ("ogg", Sound));
     ("audio/mp4", ("m4a", Sound));
@@ -78,7 +81,8 @@ let kept ~folder (upload : Protocol.chat_upload) =
   let* bytes = Result.map_error (fun (`Msg _) -> `Attachment Undecodable) (Base64.decode data) in
   let* () = match String.length bytes with 0 -> refuse Empty | size when size > most -> refuse (Too_large size) | _ -> Ok () in
   let file = Digestif.SHA256.(to_hex (digest_string bytes)) ^ "." ^ extension in
-  Result.map (fun () -> { Protocol.file; name; media }) (stored ~folder ~file bytes)
+  let item = match List.assoc_opt media known with Some (_, Item) -> Result.to_option (Derived.parsed Protocol.waiting_item_of_json bytes) | Some _ | None -> None in
+  Result.map (fun () -> { Protocol.file; name; media; item }) (stored ~folder ~file bytes)
 
 let found ~folder file =
   match String.split_on_char '.' file with
@@ -113,6 +117,15 @@ module Wire = struct
 
   type pin = { by : string option; [@option] element : string option; [@option] page : string option [@option] } [@@deriving of_json]
 end
+
+let item ~name text =
+  match Derived.parsed Protocol.waiting_item_of_json text with
+  | Ok (item : Protocol.waiting_item) ->
+      String.concat "\n"
+        ([ ""; ""; Printf.sprintf "The person attached what was waiting for them (%s), from their own %s:" name item.scope; item.title ]
+        @ List.filter (fun line -> line <> "") [ item.meta; item.link ]
+        @ match item.detail with [] -> [] | lines -> "" :: lines)
+  | Error _ -> Printf.sprintf "\n\nThe person attached %s:\n%s" name text
 
 let told ~name text =
   match Derived.parsed Wire.pin_of_json text with

@@ -230,10 +230,10 @@ type Picture
     | Drafted String
 
 
-{-| A file that goes with the person's words: its name, media type and bytes.
+{-| A file that goes with the person's words: its name, media type and bytes, and what was waiting for the person when it is one (board M).
 -}
 type alias Attached =
-    { name : String, media : String, picture : Picture }
+    { name : String, media : String, picture : Picture, item : Maybe Protocol.WaitingItem }
 
 
 {-| One action as a line: its kind, what it acted on, how it came out, and the output it opens to.
@@ -382,6 +382,52 @@ tone workspace =
 
         _ ->
             hue
+
+
+waited : Protocol.WaitingItem -> Html msg
+waited item =
+    let
+        ( name, title ) =
+            case item.source of
+                Protocol.FromSentry ->
+                    ( "sentry", "Sentry" )
+
+                Protocol.FromGithub ->
+                    ( "github", "GitHub" )
+
+                Protocol.FromLinear ->
+                    ( "linear", "Linear" )
+
+                Protocol.FromDatadog ->
+                    ( "datadog", "Datadog" )
+
+                Protocol.FromStripe ->
+                    ( "stripe", "Stripe" )
+
+                Protocol.FromGrafana ->
+                    ( "grafana", "Grafana" )
+    in
+    Html.div [ class "ch-waited", attribute "data-waited" item.key ]
+        [ Html.img [ class "ch-waited-mark", attribute "src" ("/icons/apps/" ++ name ++ ".svg"), attribute "alt" "" ] []
+        , Html.div [ class "ch-waited-body" ]
+            ([ Html.div [] [ Html.text (title ++ " · " ++ item.title) ]
+             , Html.div [ class "ch-waited-meta" ] [ Html.text (String.join " · " (List.filter (not << String.isEmpty) [ item.meta, "from Waiting for you" ])) ]
+             ]
+                ++ (case item.detail of
+                        [] ->
+                            []
+
+                        lines ->
+                            [ Html.code [ class "ch-waited-code" ] [ Html.text (String.join "\n" (List.take 6 lines)) ] ]
+                   )
+                ++ (if String.isEmpty item.link then
+                        []
+
+                    else
+                        [ Html.a [ class "ch-waited-link", attribute "href" item.link, attribute "target" "_blank", attribute "rel" "noopener" ] [ Html.text ("Open in " ++ title ++ " ↗") ] ]
+                   )
+            )
+        ]
 
 
 picture : String -> Attached -> Html msg
@@ -872,12 +918,16 @@ thread shown =
                           else
                             [ Html.div [ class "ch-pics" ] (List.map (picture "ch-pic") pictures) ]
                          )
-                            ++ List.map (\file -> Html.span [ class "ch-file" ] [ Ui.Os.glyph "document", Html.text file.name ]) files
-                            ++ (if String.isEmpty said.text then
-                                    []
+                            ++ List.map (\file -> Html.span [ class "ch-file" ] [ Ui.Os.glyph "document", Html.text file.name ]) (List.filter (\file -> file.item == Nothing) files)
+                            ++ (case ( String.isEmpty said.text, List.filterMap .item files ) of
+                                    ( True, [] ) ->
+                                        []
 
-                                else
-                                    [ Html.p [ class "ch-you" ] [ Html.text said.text ] ]
+                                    ( _, [] ) ->
+                                        [ Html.p [ class "ch-you" ] [ Html.text said.text ] ]
+
+                                    ( _, items ) ->
+                                        [ Html.div [ class "ch-you" ] (Html.text said.text :: List.map waited items) ]
                                )
                         )
 

@@ -28,6 +28,7 @@ Mock-ups: the canvas "TeaIDE OS: minimal shell concepts". Boards A–E are the d
 - **An agent is a live activity,** like a pizza order on the iPhone's lock screen: name, the current step, a progress bar, tokens. A click opens the agent's steps.
 - **An agent that needs you turns into its decision card in place.** You answer, and it is a live activity again.
 - **Edit home** shows ✕ on each widget and an "Add a widget" row. Nothing shakes.
+- **Waiting for you** ([board M](design/mockups/Waiting.dc.html), built 2026-12-18) is the first widget on Home: what every connected integration needs from the person, newest first, with Ask an agent on each item, which starts a chat in Chats with the item attached. Words change it ("add Grafana alerts to Waiting for you, drop Stripe"), and Undo on the tile takes it back. A new item is pushed to paired phones. See [apps.md](apps.md), "Waiting for you".
 
 ## 2. Apps
 

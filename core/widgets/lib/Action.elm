@@ -1,6 +1,6 @@
 module Action exposing (Action(..), Arrangement(..), Ref(..), Tiler(..), Toward(..))
 
-{-| What the shell does at once when the person presses something a program placed, with no round trip to the core: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, choose an item under a key (the person's own choice, which `Widget.choice` shows; a program never sees it), wait for the next key of a leader sequence (`Lead`: the bindings whose chord holds `Desktop.Leader`), arrange the tiles of a tiled centre, or several of these in order; or tell the program that placed it a message.
+{-| What the shell does at once when the person presses something a program placed, with no round trip to the core: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, ask an agent about something waiting for the person, switch to a named layout, choose an item under a key (the person's own choice, which `Widget.choice` shows; a program never sees it), wait for the next key of a leader sequence (`Lead`: the bindings whose chord holds `Desktop.Leader`), arrange the tiles of a tiled centre, or several of these in order; or tell the program that placed it a message.
 -}
 
 
@@ -10,6 +10,7 @@ type Action msg
     | Toggle String
     | Open Ref
     | Palette String
+    | AskAgent String  -- start a chat in Chats about what waits for the person under this key (Waiting for you), with it attached
     | Switch String
     | Choose String String
     | Lead

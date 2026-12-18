@@ -314,12 +314,15 @@ desktop context model =
             List.filterMap (\names -> Maybe.map (\name -> widget (DocumentPin (Hosted name)) Small) (List.head (List.filter has names)))
                 [ [ "QueryLab" ], [ "SentryIssues", "SentryApp" ], [ "PullRequestTriage", "AgentPullRequests", "GitHubWorkspace" ], [ "ActionsRuns" ], [ "Overview" ] ]
 
+        waitingForYou =
+            [ widget (DocumentPin (Hosted "WaitingForYou")) Large ]
+
         agents =
             List.map (\goal -> widget (AgentPin goal.id) Wide) (List.filter (\goal -> String.isEmpty goal.ended) model.goals)
 
         home =
             { dock = [ ViewPin "threads", ViewPin "explorer", ViewPin "terminal", DocumentPin Store ]
-            , pages = Desktop.paged (agents ++ widget (ViewPin "tests") Small :: widget (ViewPin "git") Small :: hosted)
+            , pages = Desktop.paged (waitingForYou ++ agents ++ widget (ViewPin "tests") Small :: widget (ViewPin "git") Small :: hosted)
             }
 
         commands =

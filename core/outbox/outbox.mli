@@ -14,4 +14,5 @@ val key : t -> (string * Push.Keys.kept, [ `Keys of Push.Keys.error | `Keychain 
 val subscribe : t -> device:Protocol.device_id -> Yojson.Safe.t -> (unit, [> `Subscription of Push.Subscription.refusal ]) result
 val unsubscribe : t -> device:Protocol.device_id -> endpoint:string -> unit
 val test : t -> device:Protocol.device_id -> (unit, [> `Outbox of failure ]) result Lwt.t
+val announce : t -> title:string -> body:string -> tag:string -> unit Lwt.t
 val run : t -> unit Lwt.t

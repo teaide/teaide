@@ -2,7 +2,15 @@
     project's main checkout (out of git, never among the person's files), each named by the digest of its bytes. *)
 
 (** What a kept file is, by its media type. *)
-type kind = Image | Text | Pin  (** A pin on the shared browser's page, as JSON. *) | Sound | Document
+type kind =
+  | Image
+  | Text
+  | Pin  (** A pin on the shared browser's page, as JSON. *)
+  | Item  (** Something waiting for the person, from an integration they connected, as JSON. *)
+  | Sound
+  | Document
+
+val item_media : string
 
 type error =
   | Unsupported of string  (** A media type TeaIDE does not keep. *)
@@ -28,3 +36,5 @@ val explained : error -> string
 (** What a model reads for a kept pin, by its name and its JSON: a lead line saying who pinned what on which page,
     then the JSON. *)
 val told : name:string -> string -> string
+
+val item : name:string -> string -> string

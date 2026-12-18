@@ -1,5 +1,10 @@
 module Ui.Os exposing
     ( Action
+    , Arrival(..)
+    , Menu(..)
+    , Waited
+    , waitingTile
+    , waitingFeed
     , Brand(..)
     , Titled(..)
     , ways
@@ -2683,3 +2688,217 @@ nudge card =
             , Html.button [ class "hs-secondary", attribute "type" "button", tapped card.secondary.onPress ] [ Html.text card.secondary.label ]
             ]
         ]
+
+
+{-| Whether something waiting came after what the person last saw.
+-}
+type Arrival
+    = Arrived
+    | Earlier
+
+
+{-| Whether a card's ⋯ menu is open.
+-}
+type Menu
+    = MenuShut
+    | MenuOpen
+
+
+{-| One card of Waiting for you (board M), with its presses.
+-}
+type alias Waited msg =
+    { source : String
+    , sourceTitle : String
+    , scope : String
+    , age : String
+    , title : String
+    , meta : String
+    , detail : List String
+    , link : String
+    , arrival : Arrival
+    , menu : Menu
+    , onAsk : msg
+    , onPick : msg
+    , onLater : msg
+    , onMute : msg
+    , onMenu : msg
+    }
+
+
+appMark : String -> String -> Html msg
+appMark size source =
+    Html.img [ class ("hs-wait-mark " ++ size), attribute "src" ("/icons/apps/" ++ source ++ ".svg"), attribute "alt" "" ] []
+
+
+waitingTile : { count : Int, rows : List { source : String, title : String, age : String }, sources : List { source : String, title : String }, change : Maybe { words : String, onUndo : msg } } -> Html msg
+waitingTile tile =
+    let
+        more shown =
+            String.fromInt (max 0 (tile.count - shown))
+    in
+    Html.div [ class "hs-wait", attribute "aria-label" ("Waiting for you, " ++ String.fromInt tile.count ++ " items") ]
+        [ Html.div [ class "hs-wait-head" ] [ Html.strong [] [ Html.text "Waiting for you" ], Html.span [ class "hs-wait-count" ] [ Html.text (String.fromInt tile.count) ] ]
+        , Html.div [ class "hs-wait-rows" ]
+            (List.map
+                (\row -> Html.div [ class "hs-wait-row" ] [ appMark "" row.source, Html.span [ class "hs-wait-t" ] [ Html.text row.title ], Html.span [ class "hs-wait-m" ] [ Html.text row.age ] ])
+                (List.take 4 tile.rows)
+            )
+        , Html.div [ class "hs-wait-srcs" ]
+            (Maybe.withDefault
+                (List.map (\source -> appMark "hs-wait-sm" source.source) tile.sources
+                    ++ [ Html.span [ class "hs-wait-names" ] [ Html.text (String.join ", " (List.map .title tile.sources)) ]
+                       , Html.span [ class "hs-wait-wide" ] [ Html.text ("· +" ++ more 4 ++ " more") ]
+                       , Html.span [ class "hs-wait-narrow" ] [ Html.text ("+" ++ more 3 ++ " more") ]
+                       ]
+                )
+                (Maybe.map
+                    (\change ->
+                        [ Html.span [ class "hs-wait-changed" ]
+                            [ Html.span [ class "hs-wait-wide" ] [ Html.text "Changed by your words: " ]
+                            , Html.text change.words
+                            , Html.span [ class "hs-wait-undo", attribute "role" "button", attribute "tabindex" "0", attribute "data-undo" "", tapped change.onUndo ] [ Html.text "Undo" ]
+                            ]
+                        ]
+                    )
+                    tile.change
+                )
+            )
+        ]
+
+
+waitingFeed : { chips : List { source : Maybe String, label : String, count : Int, lit : Here, onPick : msg }, fresh : List (Waited msg), earlier : List (Waited msg), onSeen : msg, foot : String, picked : Maybe (Waited msg), onClose : msg } -> Html msg
+waitingFeed feed =
+    let
+        button kind label message =
+            Html.button [ class kind, attribute "type" "button", tapped message ] [ Html.text label ]
+
+        card emphasis item =
+            Html.article
+                [ class
+                    (case item.arrival of
+                        Arrived ->
+                            "hs-wait-card hs-wait-new"
+
+                        Earlier ->
+                            "hs-wait-card"
+                    )
+                , attribute "data-waiting" item.title
+                ]
+                [ appMark "hs-wait-lg" item.source
+                , Html.div [ class "hs-wait-body", attribute "role" "button", attribute "tabindex" "0", tapped item.onPick ]
+                    [ Html.div [ class "hs-wait-src" ] [ Html.text (String.join " · " (List.filter (not << String.isEmpty) [ item.sourceTitle, item.scope, item.age ])) ]
+                    , Html.div [ class "hs-wait-title" ] [ Html.text item.title ]
+                    , Html.div [ class "hs-wait-meta" ] [ Html.text item.meta ]
+                    ]
+                , Html.div [ class "hs-wait-acts" ]
+                    (button emphasis
+                        "Ask an agent"
+                        item.onAsk
+                        :: Html.a [ class "hs-wait-gho", attribute "href" item.link, attribute "target" "_blank", attribute "rel" "noopener" ] [ Html.text "Open" ]
+                        :: Html.button [ class "hs-wait-more", attribute "type" "button", attribute "aria-label" "Later or mute", attribute "aria-expanded" (menuOpen item.menu), tapped item.onMenu ] [ Html.text "⋯" ]
+                        :: (case item.menu of
+                                MenuOpen ->
+                                    [ Html.div [ class "hs-wait-menu", attribute "role" "menu" ] [ button "hs-wait-item" "Later" item.onLater, button "hs-wait-item" "Mute this kind" item.onMute ] ]
+
+                                MenuShut ->
+                                    []
+                           )
+                    )
+                ]
+
+        menuOpen menu =
+            case menu of
+                MenuOpen ->
+                    "true"
+
+                MenuShut ->
+                    "false"
+
+        cards first items =
+            List.indexedMap
+                (\index item ->
+                    card
+                        (case index of
+                            0 ->
+                                first
+
+                            _ ->
+                                "hs-wait-ter"
+                        )
+                        item
+                )
+                items
+    in
+    Html.section [ class "hs-wait-feed" ]
+        ([ Html.h2 [] [ Html.text "Waiting for you" ]
+         , Html.p [ class "hs-wait-lede" ] [ Html.text "What needs you from the services you connected, newest first." ]
+         , Html.div [ class "hs-wait-chips", attribute "role" "group", attribute "aria-label" "Sources" ]
+            (List.map
+                (\chip ->
+                    Html.button
+                        [ class "hs-wait-chip"
+                        , attribute "type" "button"
+                        , attribute "aria-pressed"
+                            (case chip.lit of
+                                HereNow ->
+                                    "true"
+
+                                Elsewhere ->
+                                    "false"
+                            )
+                        , tapped chip.onPick
+                        ]
+                        (Maybe.withDefault [] (Maybe.map (\source -> [ appMark "" source ]) chip.source) ++ [ Html.text (chip.label ++ " " ++ String.fromInt chip.count) ])
+                )
+                feed.chips
+            )
+         ]
+            ++ (case feed.fresh of
+                    [] ->
+                        []
+
+                    _ ->
+                        Html.div [ class "hs-wait-day" ] [ Html.span [] [ Html.text ("New · " ++ String.fromInt (List.length feed.fresh)) ], button "hs-wait-seen" "Mark all seen" feed.onSeen ] :: cards "hs-wait-pri" feed.fresh
+               )
+            ++ (case feed.earlier of
+                    [] ->
+                        []
+
+                    _ ->
+                        Html.div [ class "hs-wait-day" ] [ Html.span [] [ Html.text "Earlier today" ] ] :: cards
+                            (case feed.fresh of
+                                [] ->
+                                    "hs-wait-pri"
+
+                                _ ->
+                                    "hs-wait-ter"
+                            )
+                            feed.earlier
+               )
+            ++ [ Html.p [ class "hs-wait-foot" ] [ Html.text feed.foot ] ]
+            ++ Maybe.withDefault []
+                (Maybe.map
+                    (\item ->
+                        [ Html.div [ class "hs-wait-scrim", tapped feed.onClose ] []
+                        , Html.section [ class "hs-wait-sheet", attribute "role" "dialog", attribute "aria-label" item.title ]
+                            [ Html.div [ class "hs-wait-handle" ] []
+                            , Html.div [ class "hs-wait-src" ] [ Html.text (String.join " · " (List.filter (not << String.isEmpty) [ item.sourceTitle, item.scope, item.age ])) ]
+                            , Html.h3 [] [ Html.text item.title ]
+                            , Html.div [ class "hs-wait-meta" ] [ Html.text item.meta ]
+                            , case item.detail of
+                                [] ->
+                                    Html.text ""
+
+                                lines ->
+                                    Html.pre [ class "hs-wait-code" ] [ Html.text (String.join "\n" (List.take 6 lines)) ]
+                            , Html.div [ class "hs-wait-stack" ]
+                                [ button "hs-wait-pri" "Ask an agent" item.onAsk
+                                , Html.a [ class "hs-wait-sec", attribute "href" item.link, attribute "target" "_blank", attribute "rel" "noopener" ] [ Html.text "Open" ]
+                                , button "hs-wait-sec" "Later" item.onLater
+                                ]
+                            ]
+                        ]
+                    )
+                    feed.picked
+                )
+        )

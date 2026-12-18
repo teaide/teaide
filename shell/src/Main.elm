@@ -5154,6 +5154,16 @@ acted act model =
         Widget.OpenPalette prefix ->
             summoned prefix model
 
+        Widget.AskAgent waiting ->
+            let
+                ( next, openChats ) =
+                    startEvent (Start.Opened "view:threads") { model | overlay = Bare }
+
+                ( chats, command ) =
+                    Chats.waitingAsked waiting next.chats
+            in
+            ( { next | chats = chats }, Cmd.batch [ openChats, send command ] )
+
         Widget.InOrder acts ->
             List.foldl
                 (\each ( done, commands ) ->
