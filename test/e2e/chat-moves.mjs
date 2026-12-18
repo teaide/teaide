@@ -137,8 +137,8 @@ try {
   await ask(eggs);
   await thread.getByText(eggsAnswer, { exact: true }).waitFor({ timeout: 30000 });
   check("a general question from New chat is answered at once, with no filing step", !/Finding where|This is about|Moved to/.test(await thread.innerText()));
-  check("it stays in General", /^General/.test(await header.innerText()), await header.innerText());
-  await folder("General").locator("[data-chat]").filter({ hasText: eggs }).waitFor({ timeout: 20000 });
+  check("it stays without a workspace", /^Without a workspace/.test(await header.innerText()), await header.innerText());
+  await folder("Without a workspace").locator("[data-chat]").filter({ hasText: eggs }).waitFor({ timeout: 20000 });
   check("General took the window's model, and its own core kept the answer",
     existsSync(join(general, ".teaide", "model.json")) && readFileSync(join(general, ".teaide/chat/journal.jsonl"), "utf8").includes(eggsAnswer) && !(existsSync(join(alpha, ".teaide/chat/journal.jsonl")) && readFileSync(join(alpha, ".teaide/chat/journal.jsonl"), "utf8").includes(eggsAnswer)));
   if (screenshots) await page.screenshot({ path: join(screenshots, "moves-general-1440.png") });
@@ -183,11 +183,11 @@ try {
   await say.fill(worktreeAsk);
   await say.press("Enter");
   await thread.getByText(worktreeSaid, { exact: true }).waitFor({ timeout: 60000 });
-  await header.filter({ hasText: /branch sqlgg-fresh/ }).waitFor({ timeout: 30000 });
+  await header.filter({ hasText: /^sqlgg · sqlgg-fresh/ }).waitFor({ timeout: 30000 });
   const made = thread.locator(".ch-act").filter({ hasText: /^Made worktree sqlgg-fresh/ });
   check("asked for a new worktree from fresh main, the thread shows one Made worktree line from origin/main",
     (await made.count()) === 1 && /from origin\/main/.test(await made.innerText()), await thread.innerText());
-  check("and the header names the worktree", /Worktree .* · branch sqlgg-fresh/.test(await header.innerText()), await header.innerText());
+  check("and the header names the worktree", /^sqlgg · sqlgg-fresh$/.test(await header.innerText()), await header.innerText());
   check("origin/main was fetched first: the new branch starts at the commit pushed after sqlgg last fetched",
     execFileSync("git", ["-C", sqlgg, "rev-parse", "sqlgg-fresh"], { encoding: "utf8" }).trim() === fresh);
   check("the thread never narrates its tooling", !/[Ss]hell .*(unavailable|недоступ)|which calls|какие вызовы/.test(await thread.innerText()));

@@ -251,12 +251,14 @@ const switchKey = await page.evaluate(() => document.querySelector("[data-start-
 check("the switcher shows the key it uses (⌥Tab)", switchKey === "⌥Tab", switchKey);
 check("Chats opens on its full-width directory", await page.evaluate(() => document.querySelector(".ch-list").clientWidth === innerWidth && !document.querySelector("textarea.ch-wide").getBoundingClientRect().width));
 check("the threads list with a word for each", await settled(() => document.querySelectorAll(".ch-row[data-chat] .ch-row-word").length > 0, null, 15000));
+await shoot("chats-directory-1440");
 await page.locator(".ch-row[data-chat]").first().dispatchEvent("click");
 check("a thread opens in the middle column with its turns, and no modal over it", await settled(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0 && !document.querySelector("cds-modal[open]"), null, 15000));
-check("the 52 px app bar, and the chat's title at the start of its header when its panel is open", await page.evaluate(() => {
-  const left = selector => document.querySelector(selector).getBoundingClientRect().left;
+check("the 52 px app bar, and the chat's title centred over the conversation when its panel is open", await page.evaluate(() => {
+  const middle = selector => { const box = document.querySelector(selector).getBoundingClientRect(); return (box.left + box.right) / 2; };
   return document.querySelector(".hs-appbar").getBoundingClientRect().height === 52 &&
-    Math.abs(left(".ch-title") - left(".ch-main") - 24) < 1;
+    !!document.querySelector(".ch-with-panel .ch-list-back") &&
+    Math.abs(middle(".ch-title") - middle(".ch-main")) < 1;
 }));
 await shoot("chats-1440");
 const overApp = await page.evaluate(() => {
@@ -288,10 +290,9 @@ check(
   await settled(() => document.querySelectorAll(".ch-thread .ch-you").length >= 2 && !document.querySelector('.ch-thread [data-steps="done"]'), null, 20000),
   await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(0, 300) ?? "none"),
 );
-check("a deferred agent permission stays reviewable in its own thread instead of Working", await settled((key) => {
-  const card = document.querySelector(`.ch-thread [data-decision="${key}"]`);
-  return card?.innerText.includes("Review") && !document.querySelector('.ch-thread [data-steps="doing"]');
-}, deferredConsent, 5000));
+check("a deferred agent permission stays reviewable in its own thread instead of Working", await settled(() =>
+  [...document.querySelectorAll(".ch-thread [data-filed]")].some((line) => [...line.querySelectorAll("button")].some((button) => button.textContent === "Review")) &&
+  !document.querySelector('.ch-thread [data-steps="doing"]'), null, 5000), deferredConsent);
 await page.evaluate(() => {
   window.teaideDoing = [];
   new MutationObserver(() => {
@@ -324,7 +325,7 @@ await shoot("chats-decision-1440");
 const choice = await page.evaluate(() => document.querySelector(".ch-decision .hs-primary").textContent);
 await page.locator(".ch-decision .hs-primary").click();
 check("answering in the thread answers the agent: the card goes, the choice stays as the person's words", await settled((said) => !document.querySelector(".ch-thread .ch-decision") && [...document.querySelectorAll(".ch-thread .ch-you")].some((bubble) => bubble.textContent === said), choice, 20000), choice);
-check("the row no longer says it needs you", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you", null, 20000));
+check("the row no longer says it needs you", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you", null, 20000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-400) ?? "none"));
 check("the agent's live step showed as one spinner line, with no glyph", await settled(() => window.teaideDoing.some((line) => /^[A-Z]/.test(line) && !/Sending/.test(line)), null, 60000), await page.evaluate(() => [...new Set(window.teaideDoing)].join(" | ")));
 await newChatHere();
 await page.locator("textarea.ch-wide").fill("make a 2048 widget for the IDE");

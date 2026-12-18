@@ -286,7 +286,7 @@ try {
     if (screenshots && name === "destination") await page.screenshot({ path: join(screenshots, "workspace-open-1440.png") });
     await back.click();
     await thread.getByText(words, { exact: true }).waitFor();
-    await page.locator(".ch-title .ch-workspace").filter({ hasText: /^General/ }).waitFor();
+    await page.locator(".ch-title .ch-workspace").filter({ hasText: /^Without a workspace/ }).waitFor();
     assert.match(await thread.innerText(), new RegExp("Opened " + name));
     assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   };

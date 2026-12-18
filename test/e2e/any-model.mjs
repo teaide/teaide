@@ -151,7 +151,7 @@ const run = async (transport) => {
     await ask(words.general);
     await thread.getByText(said.general, { exact: true }).waitFor({ timeout: 60000 });
     check(transport, "a general question is answered in General with no action lines",
-      /^General/.test(await header.innerText()) && (await thread.locator(".ch-act-verb").count()) === 0 && !/Moved to/.test(await thread.innerText()), await thread.innerText());
+      /^Without a workspace/.test(await header.innerText()) && (await thread.locator(".ch-act-verb").count()) === 0 && !/Moved to/.test(await thread.innerText()), await thread.innerText());
     check(transport, "and no work started for it", !logged(general).some((event) => event.kind === "goal.created" && event.payload.text === words.general));
     await shot("general");
 
