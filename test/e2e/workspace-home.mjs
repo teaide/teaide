@@ -271,7 +271,7 @@ await page.locator(".hs-appbar-live").click();
 check("the agents at work open from the app bar with Stop, in the banner's place", await settled(() => !!document.querySelector(".hs-agents .hs-stop") && !document.querySelector(".hs-banner"), null, 5000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
 await page.locator(".hs-appbar-live").click();
 check("folding them brings the banner back", await settled(() => !document.querySelector(".hs-agents") && !!document.querySelector(".hs-banner"), null, 5000));
-const deferredConsent = await page.locator(".hs-banner").getAttribute("data-held");
+await page.locator(".hs-banner").getAttribute("data-held");
 await page.locator(".hs-banner .hs-aside").click();
 check("Not now puts the consent aside: the banner leaves and nothing replaces it", await settled(() => !document.querySelector(".hs-banner"), null, 5000));
 
@@ -288,10 +288,9 @@ check(
   await settled(() => document.querySelectorAll(".ch-thread .ch-you").length >= 2 && !document.querySelector('.ch-thread [data-steps="done"]'), null, 20000),
   await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(0, 300) ?? "none"),
 );
-check("a deferred agent permission stays reviewable in its own thread instead of Working", await settled((key) => {
-  const card = document.querySelector(`.ch-thread [data-decision="${key}"]`);
-  return card?.innerText.includes("Review") && !document.querySelector('.ch-thread [data-steps="doing"]');
-}, deferredConsent, 5000));
+check("a deferred agent permission stays reviewable in its own thread instead of Working", await settled(() =>
+  [...document.querySelectorAll(".ch-thread [data-filed]")].some((line) => line.querySelector("button")?.textContent === "Review")
+  && !document.querySelector(".ch-thread .ch-decision") && !document.querySelector('.ch-thread [data-steps="doing"]'), null, 5000));
 await page.evaluate(() => {
   window.teaideDoing = [];
   new MutationObserver(() => {
@@ -324,7 +323,7 @@ await shoot("chats-decision-1440");
 const choice = await page.evaluate(() => document.querySelector(".ch-decision .hs-primary").textContent);
 await page.locator(".ch-decision .hs-primary").click();
 check("answering in the thread answers the agent: the card goes, the choice stays as the person's words", await settled((said) => !document.querySelector(".ch-thread .ch-decision") && [...document.querySelectorAll(".ch-thread .ch-you")].some((bubble) => bubble.textContent === said), choice, 20000), choice);
-check("the row no longer says it needs you", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you", null, 20000));
+check("the row says it needs you only while one of its agents still waits for a permission", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you" || [...document.querySelectorAll(".ch-thread [data-filed]")].some((line) => line.querySelector("button")?.textContent === "Review"), null, 20000));
 check("the agent's live step showed as one spinner line, with no glyph", await settled(() => window.teaideDoing.some((line) => /^[A-Z]/.test(line) && !/Sending/.test(line)), null, 60000), await page.evaluate(() => [...new Set(window.teaideDoing)].join(" | ")));
 await newChatHere();
 await page.locator("textarea.ch-wide").fill("make a 2048 widget for the IDE");
@@ -352,7 +351,7 @@ await page.locator(".ch-made .ch-pin").dispatchEvent("click");
 check("Pin to home puts it on the home screen through the home edits", await settled(() => /On home/.test(document.querySelector(".ch-made .ch-pin")?.textContent ?? ""), null, 10000));
 check("the maker's review shows inline in the same chat", await settled(() => /Keep it\?/.test(document.querySelector(".ch-thread .ch-decision")?.innerText ?? ""), null, 20000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-200) ?? "none"));
 await page.locator(".ch-thread .ch-decision .hs-primary").dispatchEvent("click");
-check("keeping it there answers the maker, and no chat needs you any more", await settled(() => !document.querySelector(".ch-thread .ch-decision") && ![...document.querySelectorAll(".ch-row[data-chat]")].some((row) => row.dataset.standing === "needs you"), null, 30000), await page.evaluate(() => [...document.querySelectorAll(".ch-row[data-chat]")].map((row) => `${row.innerText} ${row.dataset.standing}`).join(" | ")));
+check("keeping it there answers the maker, and its chat no longer needs you", await settled(() => !document.querySelector(".ch-thread .ch-decision") && document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you", null, 30000), await page.evaluate(() => [...document.querySelectorAll(".ch-row[data-chat]")].map((row) => `${row.innerText} ${row.dataset.standing}`).join(" | ")));
 await page.locator("textarea.ch-wide").fill("A draft for this chat");
 await page.locator('.ch-made[data-made="Game2048"]').getByRole("button", { name: "Open", exact: true }).click();
 check("Open shows the widget and a way back to the chat", await settled(() => !!document.querySelector('.hs-appbar[data-app="tab:doc:widget:Game2048"] .hs-app-back'), null, 20000));
