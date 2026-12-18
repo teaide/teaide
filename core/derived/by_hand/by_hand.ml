@@ -30,7 +30,6 @@ let count ~file text =
   let expr (self : Ast_iterator.iterator) (expression : Parsetree.expression) =
     (match expression.pexp_desc with
     | Pexp_variant (("Null" | "Bool" | "Int" | "Intlit" | "Float" | "String" | "List" | "Assoc" | "Tuple" | "Variant"), _) -> incr built
-    | Pexp_coerce (_, _, { ptyp_desc = Ptyp_constr ({ txt; _ }, _); _ }) when List.mem "Yojson" (Longident.flatten txt) -> incr built
     | Pexp_ident { txt; _ } when List.mem "Util" (Longident.flatten txt) -> incr taken
     | Pexp_apply ({ pexp_desc = Pexp_ident { txt; _ }; _ }, (Nolabel, { pexp_desc = Pexp_constant { pconst_desc = Pconst_string _; _ }; _ }) :: _)
       when List.mem (Longident.last txt) [ "member"; "assoc"; "assoc_opt"; "mem_assoc" ] && not (List.mem "Util" (Longident.flatten txt)) ->
