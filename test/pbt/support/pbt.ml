@@ -7,6 +7,7 @@ let run tests =
       ~default:(Random.State.bits (Random.State.make_self_init ()))
   in
   Printf.printf "PBT_SEED=%d\n%!" seed;
+  Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
   let stopped over =
     Printf.eprintf "stopped: this test went over %s; run it again with PBT_SEED=%d\n%!" over seed;
     Unix._exit 1

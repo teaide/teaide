@@ -12,6 +12,8 @@
 #
 # It needs Xcode's command line tools (swiftc, codesign, hdiutil), opam with the switch $TEAIDE_OPAM_SWITCH (test54 by
 # default), Node.js, and $DARTEA: the absolute path of the pinned Dartea compiler (docs/dev.md, "The pinned Dartea").
+# It signs ad hoc; $TEAIDE_SIGN_IDENTITY names a Developer ID certificate in a keychain to sign with it instead, with
+# the hardened runtime, ready for notarisation (docs/release.md, "CI and releases").
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -36,16 +38,12 @@ case "$version" in [0-9]*.[0-9]*.[0-9]*) ;; *) fail "VERSION holds '$version', n
 
 built="$root/_build/default"
 if [ "$build" = yes ]; then
-  [ -f "$root/vendor/teagent/dune-project" ] || fail "vendor/teagent is empty; run git submodule update --init vendor/teagent"
   : "${DARTEA:=$HOME/Home/dartea/_build/default/bin/main.exe}"
   export DARTEA
   command -v opam >/dev/null || fail "opam is missing"
   eval "$(opam env --switch="${TEAIDE_OPAM_SWITCH:-test54}" --set-switch)"
   echo "package-mac: building TeaIDE $version (opam switch ${TEAIDE_OPAM_SWITCH:-test54}, Dartea $DARTEA)"
-  dune build --root "$root" @elements/elements
-  [ -d "$root/shell/node_modules" ] || (cd "$root/shell" && IBM_TELEMETRY_DISABLED=true npm ci)
-  said=$(cd "$root/shell" && npm run --silent kit 2>&1) || { echo "$said" >&2; fail "the shell's kit did not build"; }
-  dune build --root "$root" @default
+  "$root/scripts/build.sh"
 fi
 for part in core/bin/main.exe integrations/teaide_mcp.exe shell/www/index.html shell/www/main.js shell/www/host.js shell/www/kit.js packs/home skills; do
   [ -e "$built/$part" ] || fail "_build/default/$part is missing; build without --no-build"
@@ -86,9 +84,16 @@ for program in "$contents/MacOS/TeaIDE" "$contents/Helpers/teaide" "$contents/He
   [ -z "$foreign" ] || fail "$(basename "$program") links libraries a Mac may not have, which the app would have to carry in Contents/Frameworks: $foreign"
 done
 
-for program in "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp"; do codesign --force --sign - --timestamp=none "$program" 2>/dev/null; done
-codesign --force --sign - --timestamp=none "$app" 2>/dev/null
-codesign --verify --strict --deep "$app" || fail "the ad-hoc signature does not verify"
+identity=${TEAIDE_SIGN_IDENTITY:--}
+case "$identity" in
+  -) signing="--timestamp=none" ;;
+  *) signing="--options runtime --timestamp" ;;
+esac
+# shellcheck disable=SC2086
+for program in "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp"; do codesign --force --sign "$identity" $signing "$program" 2>/dev/null; done
+# shellcheck disable=SC2086
+codesign --force --sign "$identity" $signing "$app" 2>/dev/null
+codesign --verify --strict --deep "$app" || fail "the signature ($identity) does not verify"
 
 "$contents/Helpers/teaide" version --json | grep -q "\"version\": \"$version\"" || fail "the bundled core does not say version $version"
 

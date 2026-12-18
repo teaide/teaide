@@ -1,0 +1,93 @@
+# What every TeaIDE build job needs (docs/release.md, "CI and releases"): the system's libraries and the opam switch
+# test54 with packaging/opam-packages (packaging/build-machine.sh, cached), dune's cache, and for the shell Node.js and
+# the pinned Dartea (scripts/build-dartea.sh, cached). Steps after it run in the switch through `opam exec --`.
+name: TeaIDE build setup
+description: The opam switch test54, dune's cache, and for the shell Node.js and the pinned Dartea.
+inputs:
+  shell:
+    description: "with-shell: also Node.js and the pinned Dartea ($DARTEA); programs-only: OCaml alone"
+    required: false
+    default: with-shell
+runs:
+  using: composite
+  steps:
+    - name: The step's environment
+      shell: bash
+      env:
+        SHELL_INPUT: ${{ inputs.shell }}
+      run: |
+        case "$SHELL_INPUT" in
+          with-shell | programs-only) ;;
+          *) echo "::error::setup: shell is with-shell or programs-only, not '$SHELL_INPUT'"; exit 1 ;;
+        esac
+        {
+          echo "OPAMSWITCH=test54"
+          echo "OPAMYES=1"
+          echo "OPAMCOLOR=never"
+          echo "TEAIDE_OPAM_SWITCH=test54"
+          echo "DUNE_CACHE_ROOT=$HOME/.cache/dune-ci"
+          echo "IBM_TELEMETRY_DISABLED=true"
+        } >> "$GITHUB_ENV"
+
+    - name: Restore the opam switch
+      id: opam-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.opam
+        key: opam-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packaging/opam-packages') }}
+
+    - name: Set up the machine and the opam switch
+      shell: bash
+      run: sh packaging/build-machine.sh
+
+    - name: Slim the opam switch for the cache
+      if: steps.opam-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: opam clean --all-switches --download-cache --switch-cleanup --logs
+
+    - name: Save the opam switch
+      if: steps.opam-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.opam
+        key: ${{ steps.opam-cache.outputs.cache-primary-key }}
+
+    - name: Dune's cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/dune-ci
+        key: dune-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packaging/opam-packages') }}-${{ github.sha }}
+        restore-keys: |
+          dune-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packaging/opam-packages') }}-
+
+    - name: Node.js
+      if: inputs.shell == 'with-shell'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: |
+          shell/package-lock.json
+          test/e2e/package-lock.json
+
+    - name: Restore the pinned Dartea
+      if: inputs.shell == 'with-shell'
+      id: dartea-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/dartea
+        key: dartea-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('shell/dartea.pin', 'packaging/opam-packages') }}
+
+    - name: Build the pinned Dartea
+      if: inputs.shell == 'with-shell'
+      shell: bash
+      run: |
+        compiler=$(opam exec -- scripts/build-dartea.sh "$HOME/dartea")
+        echo "DARTEA=$compiler" >> "$GITHUB_ENV"
+
+    - name: Save the pinned Dartea
+      if: inputs.shell == 'with-shell' && steps.dartea-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/dartea
+        key: ${{ steps.dartea-cache.outputs.cache-primary-key }}

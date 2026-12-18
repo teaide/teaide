@@ -1,0 +1,274 @@
+# A release (docs/release.md, "CI and releases"): on a tag v<VERSION>, the macOS app (ad hoc signed, or with a
+# Developer ID and notarised once those secrets exist), the Linux .deb and tarball for amd64 and arm64, the cloud server
+# for both, SHA256SUMS over all of them and install.sh, published as a GitHub Release whose notes are CHANGELOG.md's
+# entry for VERSION. Run by hand (workflow_dispatch) it builds the same files as an artifact and publishes only when
+# run on a tag with mode "publish"; from a branch, and on a push to a branch that changes how releases are built, it
+# is always a dry run.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: ["**"]
+    paths:
+      - .github/workflows/release.yml
+      - .github/actions/setup/**
+      - scripts/build.sh
+      - scripts/build-dartea.sh
+      - scripts/package-mac.sh
+      - scripts/package-linux.sh
+      - scripts/package-cloud.sh
+      - scripts/release-notes.sh
+      - scripts/install.sh.in
+      - packaging/**
+      - VERSION
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run: build the files only; publish: also make the GitHub Release (only when run on a tag)"
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version and notes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      mode: ${{ steps.version.outputs.mode }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tag matches VERSION
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          version=$(tr -d ' \n' < VERSION)
+          case "$version" in [0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::VERSION holds '$version'"; exit 1 ;; esac
+          case "$GITHUB_REF_TYPE" in
+            tag)
+              [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::the tag $GITHUB_REF_NAME does not match VERSION $version (expected v$version)"; exit 1; }
+              case "$EVENT:$MODE" in
+                push:* | workflow_dispatch:publish) mode=publish ;;
+                *) mode=dry-run ;;
+              esac
+              ;;
+            *) mode=dry-run ;;
+          esac
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "mode=$mode"
+          } >> "$GITHUB_OUTPUT"
+          echo "TeaIDE $version, $mode" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The notes from CHANGELOG.md
+        run: scripts/release-notes.sh "${{ steps.version.outputs.version }}" > "$RUNNER_TEMP/notes.md"
+
+      - name: Keep the notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}/notes.md
+          retention-days: 7
+
+  macos:
+    name: macOS arm64 app
+    needs: version
+    runs-on: macos-15
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      # Slots for a Developer ID and notarisation; empty until the maintainer adds the secrets (docs/release.md).
+      APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+      APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+      APPLE_SIGN_IDENTITY: ${{ secrets.APPLE_SIGN_IDENTITY }}
+      APPLE_NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Submodules (teagent and its Dartea)
+        run: git submodule update --init --recursive vendor/teagent
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: The Developer ID certificate in a keychain of the run
+        if: env.APPLE_DEVELOPER_ID_P12_BASE64 != ''
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$APPLE_DEVELOPER_ID_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security import "$RUNNER_TEMP/developer-id.p12" -k "$keychain" -P "$APPLE_DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          echo "TEAIDE_SIGN_IDENTITY=$APPLE_SIGN_IDENTITY" >> "$GITHUB_ENV"
+
+      - name: make app (scripts/package-mac.sh)
+        run: opam exec -- scripts/package-mac.sh
+
+      - name: Notarise and staple
+        if: env.APPLE_DEVELOPER_ID_P12_BASE64 != '' && env.APPLE_NOTARY_KEY_P8_BASE64 != ''
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          key="$RUNNER_TEMP/notary.p8"
+          printf '%s' "$APPLE_NOTARY_KEY_P8_BASE64" | base64 --decode > "$key"
+          xcrun notarytool submit "dist/TeaIDE-$VERSION.dmg" --key "$key" --key-id "$APPLE_NOTARY_KEY_ID" \
+            --issuer "$APPLE_NOTARY_ISSUER_ID" --wait
+          rm -f "$key"
+          xcrun stapler staple "dist/TeaIDE-$VERSION.dmg"
+          xcrun stapler staple dist/TeaIDE.app
+          rm -f "dist/TeaIDE-$VERSION-macos-arm64.zip"
+          ditto -c -k --sequesterRsrc --keepParent dist/TeaIDE.app "dist/TeaIDE-$VERSION-macos-arm64.zip"
+
+      - name: Forget the keychain
+        if: always() && env.APPLE_DEVELOPER_ID_P12_BASE64 != ''
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+      - name: Keep the app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-macos-arm64
+          path: |
+            dist/TeaIDE-*.dmg
+            dist/TeaIDE-*-macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  linux:
+    name: Linux ${{ matrix.arch }} packages and cloud server
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Submodules (teagent and its Dartea)
+        run: git submodule update --init --recursive vendor/teagent
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: make linux (scripts/package-linux.sh, natively)
+        run: opam exec -- scripts/package-linux.sh
+
+      - name: The cloud server (scripts/package-cloud.sh)
+        run: opam exec -- scripts/package-cloud.sh
+
+      - name: install.sh
+        if: matrix.arch == 'amd64'
+        run: |
+          opam exec -- dune build --root . scripts/install.sh
+          install -m 0644 _build/default/scripts/install.sh dist/install.sh
+
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files-linux-${{ matrix.arch }}
+          path: |
+            dist/teaide-*-linux-${{ matrix.arch }}.tar.gz
+            dist/teaide_*_${{ matrix.arch }}.deb
+            dist/teaide-cloud-linux-${{ matrix.arch }}
+            dist/install.sh
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: ${{ needs.version.outputs.mode == 'publish' && 'Publish the GitHub Release' || 'Assemble the release (dry run)' }}
+    needs: [version, macos, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: The built files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: files-*
+          merge-multiple: true
+
+      - name: The notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: notes
+          path: ${{ runner.temp }}
+
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          chmod 0755 teaide-cloud-linux-*
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -exec sha256sum {} + | sed 's|  \./|  |' | sort -k 2 > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          {
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          for file in "TeaIDE-$VERSION.dmg" "TeaIDE-$VERSION-macos-arm64.zip" install.sh \
+            "teaide-$VERSION-linux-amd64.tar.gz" "teaide-$VERSION-linux-arm64.tar.gz" \
+            "teaide_${VERSION}_amd64.deb" "teaide_${VERSION}_arm64.deb" teaide-cloud-linux-amd64 teaide-cloud-linux-arm64; do
+            [ -f "$file" ] || { echo "::error::the release has no $file"; exit 1; }
+          done
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+
+      - name: Keep the whole release (dry run)
+        if: needs.version.outputs.mode == 'dry-run'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ needs.version.outputs.version }}-dry-run
+          path: dist
+          retention-days: 7
+
+      - name: Publish
+        if: needs.version.outputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "TeaIDE $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" dist/*

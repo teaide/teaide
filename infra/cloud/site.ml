@@ -1,7 +1,7 @@
 open Puppetx
 
 module Profile = struct
-  let cloud ~certificates ~operator ~telemetry =
+  let cloud ~certificates ~operators:(operator, operators) ~telemetry =
     let%klass cloud =
       let name = "teaide-cloud" in
       let loopback = {%host|127.0.0.1|} in
@@ -30,9 +30,9 @@ module Profile = struct
       Resources.concat
         [
           [
-            packages [ "ca-certificates"; "libev4t64"; "libcurl4t64"; "libsqlite3-0"; "sqlite3" ];
+            packages [ "ca-certificates"; "libev4t64"; "libcurl4t64"; "libssl3t64"; "libsqlite3-0"; "sqlite3" ];
             admins;
-            Admins.accounts ~group:admins [ ("ubuntu", [ operator ]) ];
+            Admins.accounts ~group:admins [ ("ubuntu", operator :: operators) ];
             Ssh.server ~allow_groups:[ admins ] ();
             Firewall.ufw [ `Tcp 22; `Tcp 80; `Tcp 443 ];
             account;
@@ -89,12 +89,13 @@ end
 
 let () =
   let usage =
-    "site OUT --operator-key FILE [--internal-ca] [--telemetry]: writes the cloud machine's Puppet to OUT (docs/dev.md)"
+    "site OUT --operator-key FILE [--internal-ca] [--telemetry]: writes the cloud machine's Puppet to OUT (docs/dev.md); \
+     FILE holds the ubuntu account's SSH public keys, one per line"
   in
   let out = ref None and key = ref None and certificates = ref `Acme and telemetry = ref `No_telemetry in
   Arg.parse
     [
-      ("--operator-key", Arg.String (fun path -> key := Some path), "FILE  the SSH public key of the ubuntu account");
+      ("--operator-key", Arg.String (fun path -> key := Some path), "FILE  the SSH public keys of the ubuntu account");
       ( "--internal-ca",
         Arg.Unit (fun () -> certificates := `Internal),
         " Caddy's own CA instead of ACME, for a test machine without a public name" );
@@ -104,22 +105,38 @@ let () =
     ]
     (fun dir -> out := Some dir)
     usage;
-  let operator path =
-    match String.split_on_char ' ' (String.trim (In_channel.with_open_bin path In_channel.input_all)) with
-    | "ssh-ed25519" :: data :: comment -> Ok (`Ed25519 data, String.concat " " comment)
-    | "ecdsa-sha2-nistp256" :: data :: comment -> Ok (`Ecdsa data, String.concat " " comment)
-    | "ssh-rsa" :: data :: comment -> Ok (`Rsa data, String.concat " " comment)
-    | _ -> Error (`Operator_key path)
+  let operators path =
+    let operator line =
+      match String.split_on_char ' ' line with
+      | "ssh-ed25519" :: data :: comment -> Ok (`Ed25519 data, String.concat " " comment)
+      | "ecdsa-sha2-nistp256" :: data :: comment -> Ok (`Ecdsa data, String.concat " " comment)
+      | "ssh-rsa" :: data :: comment -> Ok (`Rsa data, String.concat " " comment)
+      | _ -> Error (`Operator_key (path, line))
+    in
+    let lines =
+      In_channel.with_open_bin path In_channel.input_all
+      |> String.split_on_char '\n' |> List.map String.trim
+      |> List.filter (fun line -> line <> "" && line.[0] <> '#')
+    in
+    Result.bind
+      (List.fold_right
+         (fun line parsed -> Result.bind parsed (fun keys -> Result.map (fun key -> key :: keys) (operator line)))
+         lines (Ok []))
+      (function [] -> Error (`No_operator_key path) | first :: rest -> Ok (first, rest))
   in
-  match (!out, Option.map operator !key) with
-  | Some dir, Some (Ok operator) -> (
-      match Site.make [ default_node [ Profile.cloud ~certificates:!certificates ~operator ~telemetry:!telemetry ] ] with
+  match (!out, Option.map operators !key) with
+  | Some dir, Some (Ok operators) -> (
+      match Site.make [ default_node [ Profile.cloud ~certificates:!certificates ~operators ~telemetry:!telemetry ] ] with
       | Ok site -> Site.write ~dir site
       | Error (`Site e) ->
           prerr_endline (Site.describe e);
           exit 1)
-  | Some _, Some (Error (`Operator_key path)) ->
-      prerr_endline ("site: " ^ path ^ " is not an ssh-ed25519, ecdsa-sha2-nistp256 or ssh-rsa public key");
+  | Some _, Some (Error (`Operator_key (path, line))) ->
+      prerr_endline
+        ("site: a line of " ^ path ^ " is not an ssh-ed25519, ecdsa-sha2-nistp256 or ssh-rsa public key: " ^ line);
+      exit 2
+  | Some _, Some (Error (`No_operator_key path)) ->
+      prerr_endline ("site: " ^ path ^ " holds no SSH public key");
       exit 2
   | None, _ | _, None ->
       prerr_endline usage;

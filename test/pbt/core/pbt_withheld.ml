@@ -79,7 +79,13 @@ let () =
               (fun text -> List.exists (fun at -> String.sub text at 7 = "HUSH-7Q") (List.init (max 0 (String.length text - 6)) Fun.id))
               seen
           in
-          match (leaked, changed, Lwt_main.run (Tools.read workspace (Result.get_ok (Tools.Path.of_string ".TeAide/RULES/style.md")))) with
+          let excepted =
+            List.find_opt
+              (fun spelling -> Sys.file_exists (Filename.concat project spelling))
+              [ ".TeAide/RULES/style.md"; ".teaide/rules/style.md" ]
+            |> Option.value ~default:".teaide/rules/style.md"
+          in
+          match (leaked, changed, Lwt_main.run (Tools.read workspace (Result.get_ok (Tools.Path.of_string excepted)))) with
           | Some text, _, _ -> Test.fail_reportf "a call saw private state: %s" text
           | None, path :: _, _ -> Test.fail_reportf "%s was changed" path
           | None, [], Error _ -> Test.fail_report "an excepted settings file could not be read"
