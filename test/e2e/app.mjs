@@ -1,9 +1,9 @@
 // TeaIDE.app, built by `make app`, end to end on a temporary TEAIDE_HOME and TEAIDE_CONFIG (never the person's).
 // The bundle: its version, its parts in Contents/Helpers and Contents/Resources, only system libraries, a valid ad-hoc
 // signature. The launcher's environment comes from the login shell when launchd starts it. Its core, started the way
-// the launcher starts it (`TeaIDE --address`), draws the start screen in headless Chrome with no page errors and its
-// version in the footer; a copy of the taxonomy demo opens from the prompt in the same surface on Home; ending
-// the launcher stops its core, the daemon the start screen started, and the project's core. Then the real app, opened
+// the launcher starts it (`TeaIDE --address`), draws General's Home in headless Chrome (the prompt and the dock) with no
+// page errors; a copy of the taxonomy demo opens by words in a new chat, with a replay model, in the same window, and
+// the chat moves into it; ending the launcher stops its core, the daemon it started, and the project's core. Then the real app, opened
 // by LaunchServices as a double-click opens it (`open TeaIDE.app --args --smoke --open FOLDER`), checks its WKWebView
 // window: the start screen, the folder opened in the same window, ⌘1 ⌘2 ⌘E ⌘J ⌘K ⌘P ⌘N ⌘/ reaching the page with no
 // menu taking them, ⌘Q ⌘W, the Edit menu and full screen in the menus, no page errors; it quits as ⌘Q does, and its
@@ -91,8 +91,30 @@ check("its ad-hoc signature verifies", spawnSync("codesign", ["--verify", "--str
 const environment = JSON.parse(execFileSync(launcher, ["--environment"], { encoding: "utf8", timeout: 20000 }));
 check("started by launchd, the core gets the login shell's environment", /^the login shell /.test(environment.source) && environment.PATH.split(":").includes("/usr/bin"), environment.source);
 
-// The core as the launcher starts it, in headless Chrome
+// The core as the launcher starts it, in headless Chrome: General's Home, and a project opened by words in Chats
 const headless = isolated("home-headless");
+headless.TEAIDE_PROJECT_SEARCH_ROOTS = work;
+const asked = "Open the taxonomy project";
+const program = (said, call) =>
+  [said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "import Node", "", "", "main : Task String String", "main =", `    ${call}`, '        |> mapErr (\\_ -> "it failed")', "```"].join("\n");
+const replay = join(scratch, "replay.json");
+writeFileSync(
+  replay,
+  JSON.stringify({
+    goals: [
+      {
+        goal: asked,
+        planner: [
+          { reply: program("Looking for taxonomy.", 'Node.findProject { name = "taxonomy" } Node.findProjectOptions') },
+          { reply: program("", `Node.openProject { path = "${project}" }`) },
+          { reply: ["```json", JSON.stringify({ target: "project", no_work: "taxonomy is open." }), "```"].join("\n") },
+        ],
+      },
+    ],
+  }),
+);
+mkdirSync(join(headless.TEAIDE_HOME, "launcher", ".teaide"), { recursive: true, mode: 0o700 });
+writeFileSync(join(headless.TEAIDE_HOME, "launcher", ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
 const running = start(launcher, ["--address"], { cwd: scratch, env: headless, stdio: ["pipe", "pipe", "inherit"] });
 const printed = await new Promise((found) => {
   const lines = {};
@@ -109,20 +131,20 @@ const page = await (await browser.newContext({ viewport: { width: 1440, height: 
 page.on("pageerror", (error) => errors.push(String(error)));
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 await page.goto(printed.url);
-check("the start screen draws the prompt", await settled(() => !!document.querySelector("#start-prompt") && document.activeElement?.id === "start-prompt", null, 60000));
-check("the packaged launcher draws Home and its four dock icons", await page.evaluate(() => [...document.querySelectorAll(".hs-launcher .hs-dock [data-dock]")].filter(icon => icon.checkVisibility()).map(icon => icon.getAttribute("aria-label")).join() === "Chats,Editor,Terminal,Store" && !document.querySelector("#layout-menu, .wb-status, #rail")));
-check(`its footer says TeaIDE ${version}`, await settled((expected) => document.querySelector(".sp-foot-version")?.textContent === expected, `TeaIDE ${version}`), await page.evaluate(() => document.querySelector(".sp-foot")?.textContent ?? ""));
-await page.keyboard.type(`${work}/`);
-await settled(() => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === "taxonomy"));
-await page.keyboard.press("ArrowDown");
-await settled(() => document.querySelector(".sp-option--active .sp-option-title")?.textContent === "taxonomy", null, 5000);
-await page.keyboard.press("Enter");
+check("the launcher draws General's Home with its prompt", await settled(() => document.querySelector(".hs-at-home #hs-ask-top")?.checkVisibility(), null, 60000));
+check("and its four dock icons, with nothing of the old workbench", await page.evaluate(() => [...document.querySelectorAll(".hs-at-home .hs-dock [data-dock]")].filter(icon => icon.checkVisibility()).map(icon => icon.getAttribute("aria-label")).join() === "Chats,Editor,Terminal,Store" && !document.querySelector("#layout-menu, .wb-status, #rail")));
+await page.locator('.hs-dock [data-dock="view:threads"]').click();
+await page.locator("[data-chat-new]").click();
+await page.locator("#ch-say").fill(asked);
+await page.locator("#ch-say").press("Enter");
+const moved = await page.locator(".ch-thread").getByText(/^Moved to taxonomy/).first().waitFor({ timeout: 60000 }).then(() => true, () => false);
 check(
-  "the taxonomy copy opens from the prompt in the same surface, on Home",
-  await settled(() => !/launcher=1/.test(location.href) && document.querySelector(".hs-at-home #hs-ask-top")?.checkVisibility(), null, 60000),
-  page.url().replace(/token=[^&]+/, "token=…"),
+  "the taxonomy copy opens by words in the same window, and the chat moves into it",
+  moved && new URL(page.url()).origin === new URL(printed.url).origin && (await page.locator(".ch-list section h2 strong").filter({ hasText: /^taxonomy$/ }).count()) === 1,
+  await page.locator(".ch-thread").innerText().catch(() => ""),
 );
-const projectPort = new URL(page.url()).port;
+const listed = JSON.parse(spawnSync(core, ["open", project, "--json"], { env: headless, encoding: "utf8", timeout: 20000 }).stdout || "{}");
+const projectPort = listed.project?.url ? new URL(listed.project.url).port : "";
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await browser.close();
 running.stdin.end();
