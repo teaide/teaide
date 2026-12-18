@@ -25,13 +25,16 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .hero.lit .hwall{opacity:.8}
 .ask{display:flex;align-items:center;gap:12px;width:min(640px,100%);height:56px;margin:26px auto 0;padding:0 8px 0 16px;background:rgba(22,22,26,.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.14);border-radius:14px;box-shadow:0 20px 60px -20px rgba(15,98,254,.5);text-align:left}
 .ask-ic{width:28px;height:28px;flex:none;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,#0f62fe,#ff7eb6);color:#fff}
-.ask-t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:17px;color:var(--text)}
-.ask-c{display:inline-block;width:2px;height:20px;margin-left:1px;vertical-align:-4px;background:#78a9ff;animation:blink 1s steps(1) infinite}
+.ask-t{all:unset;flex:1;min-width:0;height:100%;font:17px var(--sans);color:var(--text);caret-color:#78a9ff;text-overflow:ellipsis;transition:color .3s}
+.ask-t::placeholder{color:var(--help)}
+.ask.sent .ask-t{color:var(--help)}
+.ask:focus-within{border-color:#78a9ff}
 .ask-to{flex:none;padding:4px 10px;border:1px solid #525252;border-radius:14px;font-size:13px;color:var(--sec);white-space:nowrap}
-.ask-go{flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:#0f62fe;color:#fff;transition:transform .12s var(--ease),background .2s}
+.ask-go{all:unset;cursor:pointer;flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:#0f62fe;color:#fff;transition:transform .12s var(--ease),background .2s}
 .ask-go.press{transform:scale(.9);background:#4589ff}
 .hero .ask-r{margin:12px auto 0;height:22px;font-size:15px;line-height:22px;color:var(--help);opacity:0;transform:translateY(-4px);transition:opacity .3s var(--ease),transform .3s var(--ease)}
 .hero .ask-r.on{opacity:1;transform:none}
+.hero .ask-r a{color:#78a9ff}.hero .ask-r .wk{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid #525252;border-top-color:#78a9ff;border-radius:50%;vertical-align:-1px;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .hero .ask-r b{color:var(--text);font-weight:600}.hero .ask-r i{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:#42be65;box-shadow:0 0 10px #42be65;vertical-align:0}
 .ctas{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:18px}
 .btn.ghost{background:transparent;color:var(--text);box-shadow:inset 0 0 0 1px #6f6f6f}.btn.ghost:hover{background:rgba(255,255,255,.06)}
@@ -472,8 +475,8 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
   <span class="kick"><b>The last IDE you’ll install.</b> Whichever model wins next.</span>
   <h1>An IDE you make <em>by asking.</em></h1>
   <p>Your team and their agents in one chat. Ask for what’s missing.</p>
-  <div class="ask" aria-hidden="true"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><span class="ask-t"><span id="askt"></span><i class="ask-c"></i></span><span class="ask-to">To: Claude ▾</span><span class="ask-go" id="askgo"><span class="chat-icon chat-icon--send"></span></span></div>
-  <p class="ask-r" id="askr"></p>
+  <form class="ask" id="ask"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><input class="ask-t" id="askt" autocomplete="off" aria-label="Ask for anything" placeholder="Ask for anything…"><span class="ask-to">To: Claude ▾</span><button class="ask-go" id="askgo" aria-label="Send"><span class="chat-icon chat-icon--send"></span></button></form>
+  <p class="ask-r" id="askr" aria-live="polite"></p>
   <div class="ctas"><button class="btn">Download for Mac · free</button><a class="btn ghost" href="#">Open in your browser</a></div>
   <small class="trust"><span>Any model you already pay for</span><span>We sell no tokens</span><span>Your repo stays on your machine</span></small>
 </header>
@@ -965,17 +968,27 @@ const ASKS = [
   ['A calm shader for my background', '<b>Aurora</b> is your wallpaper now'],
   ['Fix the TypeError and send it to my phone', '<b>Fix ready.</b> Accept it from your phone.'],
 ];
+let askTimers = [], asking = 'demo';
+const askAt = (ms, f) => askTimers.push(setTimeout(f, ms));
 const ask = (k) => {
-  const [q, r] = ASKS[k % ASKS.length], t = $('askt'), res = $('askr'), hero = $('hero');
-  if (reduce) { t.textContent = q; res.innerHTML = '<i></i>' + r; res.classList.add('on'); return; }
-  const at = (ms, f) => setTimeout(f, ms);
-  res.classList.remove('on'); hero.classList.remove('lit');
-  [...q].forEach((ch, n) => at(300 + 42 * n, () => { t.textContent = q.slice(0, n + 1); }));
+  const [q, r] = ASKS[k % ASKS.length], t = $('askt'), res = $('askr'), form = $('ask'), hero = $('hero');
+  if (reduce) { t.value = q; res.innerHTML = '<i></i>' + r; res.classList.add('on'); return; }
+  res.classList.remove('on'); hero.classList.remove('lit'); form.classList.remove('sent'); t.value = '';
+  [...q].forEach((ch, n) => askAt(300 + 42 * n, () => { t.value = q.slice(0, n + 1); }));
   const sent = 300 + 42 * q.length + 450;
-  at(sent, () => $('askgo').classList.add('press'));
-  at(sent + 140, () => { $('askgo').classList.remove('press'); t.textContent = ''; res.innerHTML = '<i></i>' + r; res.classList.add('on'); if (r.includes('wallpaper')) hero.classList.add('lit'); });
-  at(sent + 2900, () => ask(k + 1));
+  askAt(sent, () => { $('askgo').classList.add('press'); form.classList.add('sent'); res.innerHTML = '<span class="wk"></span>Claude is on it…'; res.classList.add('on'); });
+  askAt(sent + 160, () => $('askgo').classList.remove('press'));
+  askAt(sent + 1100, () => { res.innerHTML = '<i></i>' + r; if (r.includes('wallpaper')) hero.classList.add('lit'); });
+  askAt(sent + 3800, () => ask(k + 1));
 };
+$('askt').addEventListener('focus', () => { if (asking === 'demo') { asking = 'visitor'; askTimers.forEach(clearTimeout); askTimers = []; $('askt').value = ''; $('ask').classList.remove('sent'); $('askr').classList.remove('on'); $('hero').classList.remove('lit'); } });
+$('ask').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = $('askt').value.trim(), res = $('askr');
+  if (!q) return;
+  $('ask').classList.add('sent'); res.innerHTML = '<span class="wk"></span>Claude is on it…'; res.classList.add('on');
+  setTimeout(() => { res.innerHTML = '<i></i>In TeaIDE, Claude makes <b></b> for you. <a href="#">Download for Mac</a>'; res.querySelector('b').textContent = '“' + q + '”'; }, 900);
+});
 ask(0);
 const desk = $('desk'), track = $('ostrack'), flat = matchMedia('(max-width:760px)');
 const zoom = () => {
