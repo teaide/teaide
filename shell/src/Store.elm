@@ -1,4 +1,4 @@
-module Store exposing (Model, Msg, Order(..), Showing(..), answered, empty, journaled, opened, refreshed, said, skeleton, update, view)
+module Store exposing (Model, Msg, Order(..), Showing(..), answered, appView, empty, journaled, opened, refreshed, said, skeleton, update, view)
 
 {-| The IDE Store (docs/store.md): the apps the stores in the person's settings list, an app's page, and the apps installed. It reads and asks through the core-hosted `store` integration; an install is only proposed here and lands on the person's consent card.
 -}
@@ -26,6 +26,11 @@ type Showing
     = Browse
     | Page String
     | Owned
+
+
+type ViewMode
+    = DocumentView
+    | AppView
 
 
 {-| How a package's seal stands: signed by a key a store vouches for, by an unknown key, unsigned, or refused because it does not match.
@@ -1001,8 +1006,8 @@ owned model =
                 ]
 
 
-frame : List (Html.Attribute Msg) -> Model -> List (Html Msg) -> Html Msg
-frame attributes model body =
+frame : ViewMode -> List (Html.Attribute Msg) -> Model -> List (Html Msg) -> Html Msg
+frame mode attributes model body =
     let
         updates =
             case model.owned of
@@ -1041,22 +1046,29 @@ frame attributes model body =
                     "browse"
     in
     Html.div (class "w-page store" :: attributes)
-        [ Widget.pageHeader
-            { title = "IDE Store"
-            , description = "Apps for TeaIDE from the stores in your settings. Each install shows you who signed it and the rights it asks for, and waits for your yes."
-            , aside =
-                List.map (\source -> tag "outline" (source.title ++ " · " ++ String.fromInt source.apps)) model.stores
-                    ++ (case model.pinning of
-                            PinnedByOrganisation ->
-                                [ tag "blue" "Pinned by your organisation" ]
+        ((case mode of
+            DocumentView ->
+                [ Widget.pageHeader
+                    { title = "IDE Store"
+                    , description = "Apps for TeaIDE from the stores in your settings. Each install shows you who signed it and the rights it asks for, and waits for your yes."
+                    , aside =
+                        List.map (\source -> tag "outline" (source.title ++ " · " ++ String.fromInt source.apps)) model.stores
+                            ++ (case model.pinning of
+                                    PinnedByOrganisation ->
+                                        [ tag "blue" "Pinned by your organisation" ]
 
-                            OpenSources ->
-                                []
-                       )
-                    ++ List.map (\( store, _ ) -> tag "red" (store ++ " unread")) model.unread
-            , actions = [ button "ghost" "Refresh" "refresh" Refresh ]
-            }
-        , Html.div [ class "store-body" ]
+                                    OpenSources ->
+                                        []
+                               )
+                            ++ List.map (\( store, _ ) -> tag "red" (store ++ " unread")) model.unread
+                    , actions = [ button "ghost" "Refresh" "refresh" Refresh ]
+                    }
+                ]
+
+            AppView ->
+                []
+         )
+            ++ [ Html.div [ class "store-body" ]
             (Html.div [ class "store-bar" ]
                 [ Html.node "cds-content-switcher"
                     [ attribute "size" "sm"
@@ -1102,12 +1114,22 @@ frame attributes model body =
                    )
                 ++ body
             )
-        ]
+        ])
 
 
 view : Model -> Html Msg
 view model =
-    frame [ id "store" ]
+    draw DocumentView model
+
+
+appView : Model -> Html Msg
+appView model =
+    draw AppView model
+
+
+draw : ViewMode -> Model -> Html Msg
+draw mode model =
+    frame mode [ id "store" ]
         model
         [ case model.showing of
             Browse ->

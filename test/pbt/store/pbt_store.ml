@@ -193,6 +193,7 @@ let () =
             | "recipes" -> Filename.concat root "apps/server"
             | "scratch-folder" -> Filename.concat root "apps/filesystem"
             | "catch" -> Filename.concat root "apps/game"
+            | "eye-break" -> Filename.concat root "apps/eye-break"
             | other -> failwith ("an unknown example " ^ other)
           in
           match Store.Package.pack source with
@@ -242,6 +243,20 @@ let () =
   print_endline "the self map resolves an app in the store";
   Pbt.run
     [
+      Test.make ~name:"the bundled store only fills absent settings and never trusts external packages" ~count:24
+        Gen.(pair (oneof_list [ "workspace/settings.json"; "org/settings.json"; "org/policy.json" ]) (oneof_list [ `Absent; `Empty ]))
+        (fun (path, setting) ->
+          let config = scratch "sources" in
+          let settings = match setting with `Empty -> `Assoc [ ("store.sources", `List []) ] | `Absent -> `Assoc [] in
+          let json = if path = "org/policy.json" then `Assoc [ ("locks", settings) ] else settings in
+          write config (path, Yojson.Basic.to_string json, 0o600);
+          let catalog = Result.get_ok (Lwt_main.run (Store.Catalog.read ~config)) in
+          match setting, catalog.listed with
+          | `Empty, [] -> true
+          | `Absent, [ { source = { at = Bundled; _ }; index } ] ->
+              Store.Authors.keys (Store.Catalog.authors ~config catalog) "teaide" = []
+              && List.exists (fun (entry : Store.Index.entry) -> Apps.App.Name.to_string entry.name = "eye-break") index.entries
+          | _ -> false);
       Test.make ~name:"a call to remove an app written from its type reads back the same, its data kept or deleted in words" ~count:(Pbt.count 200)
         Gen.(pair (string_size ~gen:(char_range 'a' 'z') (int_range 1 12)) (oneof_list [ ("keep", Store.Installed.Keep_data); ("delete", Delete_data) ]))
         (fun (name, (word, data)) ->

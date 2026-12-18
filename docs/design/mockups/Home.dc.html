@@ -55,7 +55,25 @@ body{margin:0;background:#161616}
 .launcher-projects h2{margin:0;font-size:13px;font-weight:400;color:#a8a8a8}
 .launcher-projects a{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:8px;color:#f4f4f4;text-decoration:none}
 .launcher-projects a:hover,.launcher-projects a:focus-visible{background:#262626}
+.launcher-store{position:absolute;inset:48px 0 108px;box-sizing:border-box;width:min(960px,calc(100% - 48px));margin-inline:auto;padding-top:24px;overflow:auto}
+.launcher-store-heading{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;margin-bottom:24px}
+.launcher-store-heading button{justify-self:start;width:max-content}
+.launcher-store-heading h1{margin:0;font-size:20px;font-weight:600}
+.launcher-store-heading h1{text-align:center}
+.launcher-store-heading>:last-child{justify-self:end}
+.launcher-store-tabs{display:flex;gap:24px;height:40px;align-items:center;border-bottom:1px solid #393939;margin-top:16px}
+.store-tab{all:unset;cursor:pointer;height:100%;box-sizing:border-box;padding:0 8px;color:#c6c6c6;font-size:14px}
+.store-tab.selected{color:#f4f4f4;border-bottom:2px solid #4589ff}
+.launcher-store-list{display:flex;flex-direction:column}
+.launcher-store-row{min-height:88px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px;border-bottom:1px solid #393939}
+.launcher-store-row-main{display:flex;align-items:center;gap:16px;min-width:0}
+.launcher-store-icon{width:40px;height:40px;flex:none;border-radius:8px}
+.launcher-store-row strong{font-size:14px;font-weight:600}
+.launcher-store-row p{margin:4px 0;font-size:14px;color:#c6c6c6}
+.launcher-store-row small{font-size:12px;color:#a8a8a8}
+.launcher-store-row .pri{flex:none}
 @media (max-width:767px){.launcher-draft .ic{width:clamp(44px,15vw,60px)}.launcher-draft nav[aria-label="Dock"]{gap:4px!important;padding-inline:8px!important}}
+@media (max-width:767px){.launcher-store{top:28px;width:calc(100% - 32px);padding-top:8px}.launcher-store-heading{margin-bottom:16px}.launcher-store-row{align-items:flex-start;gap:12px;padding:16px 8px}.launcher-store-row .pri{padding:0 10px}}
 .prompt-grid-draft .home-prompt-controls{display:flex;flex-direction:column;align-items:center}
 .home-prompt.home-prompt-widgets{width:var(--home-grid);--home-visible:min(var(--home-columns), max(1, var(--home-slots)))}
 .home-prompt-widgets .home-prompt-controls{width:clamp(min(560px, 100%), calc(var(--home-visible) * var(--home-cell) + (var(--home-visible) - 1) * var(--home-gap)), 100%);margin-inline:auto;align-items:flex-start}
@@ -71,6 +89,19 @@ body{margin:0;background:#161616}
 <div class="{{ boardClass }}">
 
 <sc-if value="{{ launcher }}" hint-placeholder-val="{{ false }}">
+<sc-if value="{{ launcherStore }}" hint-placeholder-val="{{ false }}">
+<section class="launcher-store" aria-label="IDE Store">
+<div class="launcher-store-heading"><button class="btn icon-label" onClick="{{ backToLauncher }}"><span class="chat-icon chat-icon--home icon-draft" aria-hidden="true"></span>Home</button><h1>IDE Store</h1><span></span></div>
+<input type="search" aria-label="Search Store" placeholder="Search apps…" style="width:100%;height:40px;box-sizing:border-box;padding:0 12px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit">
+<div class="launcher-store-tabs"><button class="store-tab selected">Browse</button><button class="store-tab">Installed</button></div>
+<div class="launcher-store-list">
+<article class="launcher-store-row"><div class="launcher-store-row-main"><img class="launcher-store-icon" src="../../../examples/apps/eye-break/icon.svg" alt=""><div><strong>Eye Break</strong><p>Every 20 minutes in chats, a reminder card and a guided 20-second break.</p><small>Productivity · View · Health</small></div></div><button class="pri">Install</button></article>
+<article class="launcher-store-row"><div class="launcher-store-row-main"><span class="launcher-store-icon sq"><span class="chat-icon chat-icon--open" aria-hidden="true"></span></span><div><strong>Web reader</strong><p>Read a web page as clean Markdown.</p><small>Browser · View · Web</small></div></div><button class="pri">Install</button></article>
+<article class="launcher-store-row"><div class="launcher-store-row-main"><span class="launcher-store-icon sq"><span class="chat-icon chat-icon--widget" aria-hidden="true"></span></span><div><strong>Snake</strong><p>A classic game: eat apples and avoid yourself.</p><small>Games · Game · Arcade</small></div></div><button class="pri">Install</button></article>
+</div>
+</section>
+</sc-if>
+<sc-if value="{{ launcherProjects }}" hint-placeholder-val="{{ true }}">
 <section class="home-prompt" aria-label="Projects">
 <label for="open-h" class="sr">Open a project</label>
 <input type="search" id="open-h" placeholder="{{ projectPlaceholder }}" onInput="{{ filterProjects }}" onKeyDown="{{ openProject }}" style="width:100%;height:48px;box-sizing:border-box;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px">
@@ -81,6 +112,7 @@ body{margin:0;background:#161616}
 </sc-for>
 </section>
 </section>
+</sc-if>
 </sc-if>
 
 <sc-if value="{{ inProject }}" hint-placeholder-val="{{ true }}">
@@ -186,21 +218,28 @@ body{margin:0;background:#161616}
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.alignPrompt = new URLSearchParams(location.search).get('prompt') === 'draft'; this.state = { tick: 0, edit: false, space: null, answered: false, order: this.alignPrompt ? ['tests', 'branch', 'triangle'] : ['a0', 'query', 'tests', 'a1', 'a2', 'slack'], extra: [], page: this.alignPrompt ? 1 : 0 }; }
+  constructor(props) { super(props); this.preview = new URLSearchParams(location.search); this.alignPrompt = this.preview.get('prompt') === 'draft'; this.state = { tick: 0, edit: false, space: null, answered: false, storeOpen: this.preview.get('store') === 'open', order: this.alignPrompt ? ['tests', 'branch', 'triangle'] : ['a0', 'query', 'tests', 'a1', 'a2', 'slack'], extra: [], page: this.alignPrompt ? 1 : 0 }; }
   componentDidMount() { this.timer = setInterval(() => this.setState({ tick: this.state.tick + 1 }), 2200); }
   componentWillUnmount() { clearInterval(this.timer); }
   renderVals() {
     const s = this.state, tick = s.tick;
     if (preview.get('start') === 'launcher') {
       const projects = ['sqlgg', 'TeaIDE'].filter(name => name.toLowerCase().includes((s.projectQuery || '').trim().toLowerCase()));
+      const appChoice = s.storeOpen ? null : s.appChoice;
       return {
         launcher: true,
+        launcherStore: s.storeOpen,
+        launcherProjects: !s.storeOpen,
         inProject: false,
         boardClass: 'home-board prompt-grid-draft launcher-draft',
         projects,
-        projectPlaceholder: s.appChoice ? 'Choose a project for ' + s.appChoice : 'Open a project…',
+        projectPlaceholder: appChoice ? 'Choose a project for ' + appChoice : 'Open a project…',
+        backToLauncher: () => this.setState({ storeOpen: false, appChoice: null }),
         dock: [['Chats', 'chat'], ['Editor', 'code'], ['Review', 'review'], ['Terminal', 'terminal'], ['Store', 'store']].map(([label, glyph]) => ({
-          label, glyph, cls: 'ic', go: () => { this.setState({ appChoice: label }); document.querySelector('#open-h')?.focus(); }
+          label, glyph, cls: s.storeOpen && label === 'Store' ? 'ic here' : 'ic', go: () => {
+            if (label === 'Store') this.setState({ storeOpen: true, appChoice: null });
+            else this.setState({ storeOpen: false, appChoice: label }, () => document.querySelector('#open-h')?.focus());
+          }
         })),
         filterProjects: event => this.setState({ projectQuery: event.target.value }),
         openProject: event => {

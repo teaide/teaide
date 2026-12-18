@@ -98,6 +98,7 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   - The signature is over `teaide-store/1\n<head>`.
   - Reading checks the printed form, every chain, the store's key from settings and the signature. Any changed byte
     fails (a property).
+- **Built-in catalog.** When neither settings file specifies `store.sources`, TeaIDE reads the signed example catalog and its assets from the executable. An explicit empty list disables it. Organisation locks take precedence. The example key only vouches for packages whose hashes are in the bundled catalog.
 - **Sources.** The setting `store.sources` is a list of `{name, at, key}`. `at` is a folder, `file://`, or `https://`
   (fetched with `curl`). It is read from the person's layer (`<config>/workspace/settings.json`) and the
   organisation's (`<config>/org/settings.json`): the organisation's sources first, then the person's, deduplicated
@@ -106,7 +107,7 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   Then only those stores are read, the person's list is ignored, and the Store screen says "Pinned by your
   organisation". This is how an organisation keeps a private store and blocks the public one.
 - **The example store** is `examples/store/`:
-  - the five example apps, Snake (`examples/store/apps/snake`) and the four MCP apps below, packed, signed and
+  - the six example apps, plus Snake (`examples/store/apps/snake`) and the four MCP apps below, packed, signed and
     published with the test key `examples/store/keys/example.key`;
   - `index.json` and `packages/`, built by `examples/store/build.sh`.
 
@@ -164,7 +165,8 @@ app's other rights. Once the person allows it, the hub runs the server as the ap
   - Agents reach the same tools through the normal integration path, and their changing calls ask.
 - **Images.** A tool's image content comes back to a widget as `images: [{mimeType, data}]`, so a widget can draw it
   with `Canvas.Image`. Agents get only the sizes.
-- **The four in the example store:**
+- **The example store apps:**
+  - **Eye Break** (`examples/apps/eye-break`): tracks active time in TeaIDE, shows a reminder in the app bar, and can cover the screen for a 20-second guided eye break. It never reads chat words.
   - **Playwright** (`@playwright/mcp` 0.0.86, developer tools, network any, a headless browser, its data folder):
     - opens an address and shows its screenshot and accessibility snapshot;
     - runs a check of `open`, `click`, `fill` and `see` lines, and shows the step that failed;
@@ -177,9 +179,11 @@ app's other rights. Once the person allows it, the hub runs the server as the ap
 
 ## The Store screen
 
+- **Scope.** Store is global to TeaIDE, not a project document. Its sources come from the person's and organisation's
+  settings; it should open from the launcher even when no project is open.
 - **Where it is.**
-  - A document of the workbench (palette: "Open the IDE Store", "IDE Store: installed apps and updates").
-  - A built-in screen ("IDE Store" in the side navigation).
+  - A built-in screen (palette: "Open the IDE Store", "IDE Store: installed apps and updates", and the Store item in
+    the Home dock).
   - The phone's "IDE Store" screen (`#/store`).
 - **What it shows.**
   - **Browse:** a search over names, titles, summaries, authors and tags, and the kinds as filter tags (views,

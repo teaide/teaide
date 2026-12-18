@@ -21,9 +21,13 @@ let read ~config =
             })
         (Lwt_list.map_p (fun source -> Lwt.map (fun index -> (source, index)) (Sources.index source)) (Sources.listed policy))
 
-let authors ~config t =
+let authors ?listed ~config t =
   List.fold_left
-    (fun authors listed -> Authors.union authors (Index.authors listed.index))
+    (fun authors store ->
+      match store.source.at, listed with
+      | Sources.Bundled, None -> authors
+      | Sources.Bundled, Some hash when not (List.exists (fun entry -> Package.Hash.equal hash (Index.latest entry).hash) store.index.entries) -> authors
+      | _ -> Authors.union authors (Index.authors store.index))
     (Result.value ~default:Authors.empty (Authors.read ~config))
     t.listed
 

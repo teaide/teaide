@@ -264,7 +264,7 @@ let host t hub =
                  (fun ((shots, listed), package) ->
                    let installed = Installed.find ~config:t.config entry.name in
                    let judged package : Verdict.Told.t =
-                     let verdict = Verdict.of_package (Catalog.authors ~config:t.config catalog) ~listed:(Some (Index.latest entry).hash) package in
+                     let verdict = Verdict.of_package (Catalog.authors ~listed:(Index.latest entry).hash ~config:t.config catalog) ~listed:(Some (Index.latest entry).hash) package in
                      let told = { (Verdict.told verdict) with said = Some (Verdict.said verdict) } in
                      match verdict with Mismatch _ -> { told with seal = Refused } | Verified _ | Unknown_author _ | Unsigned -> told
                    in

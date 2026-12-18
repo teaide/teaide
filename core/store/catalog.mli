@@ -7,8 +7,8 @@ type t = private { policy : Sources.policy; listed : listed list; unread : (stri
 
 val read : config:string -> (t, [> `Sources of Sources.error ]) result Lwt.t
 
-(** The keys of [<config>/apps/authors.json], with each store's authors. *)
-val authors : config:string -> t -> Authors.t
+(** The keys of [<config>/apps/authors.json], with store authors. The example key only applies to bundled hashes. *)
+val authors : ?listed:Package.Hash.t -> config:string -> t -> Authors.t
 
 (** The store that lists an app first, and its entry; [store/name] names the store. *)
 val entry : t -> string -> (Sources.t * Index.entry) option

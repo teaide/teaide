@@ -3,8 +3,8 @@
     organization under the same key in [<config>/org/settings.json]; when the organization's [policy.json] locks
     [store.sources], only its stores are read and every other one is blocked. *)
 
-(** Where a store is: a folder on this machine, or an https address. *)
-type place = Folder of string | Url of string
+(** Where a store is: the built-in catalog, a local folder or an https address. *)
+type place = Bundled | Folder of string | Url of string
 
 type t = { name : string; at : place; key : Key.Public.t }
 
