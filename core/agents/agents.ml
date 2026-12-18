@@ -3493,6 +3493,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | Image, bytes -> Some (Llm.Image { media = found.media; data = Base64.encode_string bytes })
                       | Text, text -> Some (Llm.Text (Printf.sprintf "\n\nThe person attached %s:\n%s" name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
                       | Pin, text -> Some (Llm.Text (Attachments.told ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
+                      | Item, text -> Some (Llm.Text (Attachments.item ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
                       | (Sound | Document), _ -> None
                       | exception Sys_error _ -> None)
               | _ -> None)

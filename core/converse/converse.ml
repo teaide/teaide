@@ -439,7 +439,7 @@ module Wire = struct
   type projects = { projects : Protocol.chat_project list; this : string; home : string } [@@deriving to_json]
 
   type conversation_context = { kind : string; conversation : string } [@@deriving to_json]
-  type attachment_context = { kind : string; file : string; name : string; media : string } [@@deriving to_json]
+  type attachment_context = { kind : string; file : string; name : string; media : string; item : Protocol.waiting_item option [@option] } [@@deriving to_json]
   type open_folder = { folder : string } [@@deriving to_json]
 
   let origin (conversation : Chat.Conversation.t) =
@@ -752,7 +752,7 @@ let worked t ~by ({ thread; kind; asked } : Agents.working) =
   let items =
     List.map
       (fun (attachment : Protocol.chat_attachment) ->
-        (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media } :> Yojson.Safe.t))
+        (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media; item = attachment.item } :> Yojson.Safe.t))
       asked.attachments
   in
   let fresh () = Lwt.map (Result.map ignore) (started t ~by ~context:items thread asked.text) in

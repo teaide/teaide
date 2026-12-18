@@ -419,6 +419,7 @@ type Act
     | InOrder (List Act)
     | Pointed String
     | Offered Offer String
+    | AskAgent String
 
 
 {-| What the person does with an object a view presents (docs/self.md): open it, ask agents about it, start a goal with it, or see where it is and what it can do.
@@ -3846,6 +3847,72 @@ decoded depth wiring path =
                                 (Decode.field "presses" (pressesAt [ int 1, key "presses" ]))
                             )
 
+                    "WaitingTile" ->
+                        at 1
+                            (Decode.map4 (\count rows sources change -> Native (Ui.Os.waitingTile { count = count, rows = rows, sources = sources, change = change }))
+                                (whole "count")
+                                (Decode.field "rows" (Decode.list (Decode.map3 (\source title age -> { source = source, title = title, age = age }) (text "source") (text "title") (text "age"))))
+                                (Decode.field "sources" (Decode.list (Decode.map2 (\source title -> { source = source, title = title }) (text "source") (text "title"))))
+                                (Decode.field "change"
+                                    (Decode.oneOf
+                                        [ at 1 (Decode.map (\words -> Just { words = words, onUndo = pressed [ int 1, key "change", int 1, key "onUndo" ] }) (text "words"))
+                                        , Decode.succeed Nothing
+                                        ]
+                                    )
+                                )
+                            )
+
+                    "WaitingFeed" ->
+                        let
+                            waited steps =
+                                let
+                                    on name =
+                                        pressed (steps ++ [ key name ])
+                                in
+                                Decode.map5
+                                    (\( source, sourceTitle, scope ) ( age, title, meta ) ( detail, link, ask ) arrival menu ->
+                                        { source = source
+                                        , sourceTitle = sourceTitle
+                                        , scope = scope
+                                        , age = age
+                                        , title = title
+                                        , meta = meta
+                                        , detail = detail
+                                        , link = link
+                                        , arrival = arrival
+                                        , menu = menu
+                                        , onAsk = Maybe.withDefault (on "onAsk") ask
+                                        , onPick = on "onPick"
+                                        , onLater = on "onLater"
+                                        , onMute = on "onMute"
+                                        , onMenu = on "onMenu"
+                                        }
+                                    )
+                                    (Decode.map3 (\a b c -> ( a, b, c )) (text "source") (text "sourceTitle") (text "scope"))
+                                    (Decode.map3 (\a b c -> ( a, b, c )) (text "age") (text "title") (text "meta"))
+                                    (Decode.map3 (\a b c -> ( a, b, c )) (strings "detail") (text "link") (Decode.field "onAsk" (actionOf wiring (path ++ steps ++ [ key "onAsk" ]))))
+                                    (Decode.field "arrival" (nullary [ ( "Arrived", Ui.Os.Arrived ), ( "Earlier", Ui.Os.Earlier ) ]))
+                                    (Decode.field "menu" (nullary [ ( "MenuShut", Ui.Os.MenuShut ), ( "MenuOpen", Ui.Os.MenuOpen ) ]))
+                        in
+                        at 1
+                            (Decode.map5 (\chips fresh earlier foot picked -> Native (Ui.Os.waitingFeed { chips = chips, fresh = fresh, earlier = earlier, onSeen = pressed [ int 1, key "onSeen" ], foot = foot, picked = picked, onClose = pressed [ int 1, key "onClose" ] }))
+                                (Decode.field "chips"
+                                    (indexed
+                                        (\index ->
+                                            Decode.map4 (\source label count lit -> { source = source, label = label, count = count, lit = lit, onPick = pressed [ int 1, key "chips", int index, key "onPick" ] })
+                                                (Decode.field "source" (Decode.oneOf [ at 1 (Decode.map Just Decode.string), Decode.succeed Nothing ]))
+                                                (text "label")
+                                                (whole "count")
+                                                (Decode.field "lit" (nullary [ ( "Picked", Ui.Os.HereNow ), ( "Unpicked", Ui.Os.Elsewhere ) ]))
+                                        )
+                                    )
+                                )
+                                (Decode.field "fresh" (indexed (\index -> waited [ int 1, key "fresh", int index ])))
+                                (Decode.field "earlier" (indexed (\index -> waited [ int 1, key "earlier", int index ])))
+                                (text "foot")
+                                (Decode.field "picked" (Decode.oneOf [ at 1 (Decode.map Just (waited [ int 1, key "picked", int 1 ])), Decode.succeed Nothing ]))
+                            )
+
                     "Obstacle" ->
                         at 1 (Decode.map3 (\title words presses -> Native (Ui.Os.obstacle { title = title, text = words, presses = presses })) (text "title") (text "text") (Decode.field "presses" (pressesAt [ int 1, key "presses" ])))
 
@@ -4817,6 +4884,9 @@ actionOf wiring path =
                     "Palette" ->
                         named OpenPalette
 
+                    "AskAgent" ->
+                        named AskAgent
+
                     "Switch" ->
                         named SwitchLayout
 
@@ -4857,6 +4927,9 @@ stepOf =
 
                     "Palette" ->
                         named OpenPalette
+
+                    "AskAgent" ->
+                        named AskAgent
 
                     "Switch" ->
                         named SwitchLayout

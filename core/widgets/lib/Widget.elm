@@ -157,6 +157,12 @@ module Widget exposing
     , list
     , live
     , liveTile
+    , Arrival(..)
+    , Menu(..)
+    , Waited
+    , WaitingSource
+    , waitingTile
+    , waitingFeed
     , loading
     , masterDetail
     , menu
@@ -609,6 +615,47 @@ type alias Pane msg =
     { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }
 
 
+{-| A source of Waiting for you: its Store name (sentry, github, linear, datadog, stripe, grafana), whose icon the shell draws, and its title.
+-}
+type alias WaitingSource =
+    { source : String, title : String }
+
+
+{-| Whether something waiting came after what the person last saw.
+-}
+type Arrival
+    = Arrived
+    | Earlier
+
+
+{-| Whether a card's ⋯ menu (Later, Mute this kind) is open.
+-}
+type Menu
+    = MenuShut
+    | MenuOpen
+
+
+{-| One thing waiting for the person, as a card, with its presses.
+-}
+type alias Waited msg =
+    { source : String
+    , title : String
+    , scope : String
+    , age : String
+    , meta : String
+    , detail : List String
+    , link : String
+    , sourceTitle : String
+    , arrival : Arrival
+    , menu : Menu
+    , onAsk : Action msg
+    , onPick : msg
+    , onLater : msg
+    , onMute : msg
+    , onMenu : msg
+    }
+
+
 {-| Whether a row is the one picked in its list.
 -}
 type Pick
@@ -865,6 +912,10 @@ type Widget msg
     | HereNow (List Here)
       -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
+      -- Waiting for you on Home (board M): the count, the newest few with their source's mark and age, and the sources line, or the last change by words with its Undo.
+    | WaitingTile { count : Int, rows : List { source : String, title : String, age : String }, sources : List WaitingSource, change : Maybe { words : String, onUndo : msg } }
+      -- Waiting for you opened: filter chips by source with counts, the new items (with Mark all seen) and the earlier ones as cards, a foot line, and on the phone the item picked as a sheet.
+    | WaitingFeed { chips : List { source : Maybe String, label : String, count : Int, lit : Pick, onPick : msg }, fresh : List (Waited msg), earlier : List (Waited msg), onSeen : msg, foot : String, picked : Maybe (Waited msg), onClose : msg }
 
 
 {-| The mark that leads a way to sign in: a provider's own, or the lock of a company's sign-in.
@@ -1119,6 +1170,16 @@ type TileSize
     | Medium
     | Wide
     | Large
+
+
+waitingTile : { count : Int, rows : List { source : String, title : String, age : String }, sources : List WaitingSource, change : Maybe { words : String, onUndo : msg } } -> Widget msg
+waitingTile spec =
+    WaitingTile spec
+
+
+waitingFeed : { chips : List { source : Maybe String, label : String, count : Int, lit : Pick, onPick : msg }, fresh : List (Waited msg), earlier : List (Waited msg), onSeen : msg, foot : String, picked : Maybe (Waited msg), onClose : msg } -> Widget msg
+waitingFeed spec =
+    WaitingFeed spec
 
 
 liveTile : { badge : Maybe Int, faces : List ( TileSize, List (Widget msg) ) } -> Widget msg -> Widget msg

@@ -597,15 +597,34 @@ chatUploadDecoder =
         (Decode.field "data" Decode.string)
 
 type alias ChatAttachment =
-    { file : String, name : String, media : String }
+    { file : String, name : String, media : String, item : Maybe WaitingItem }
 
 chatAttachmentDecoder : Decode.Decoder ChatAttachment
 chatAttachmentDecoder =
-    Decode.map3
-        (\file name media ->  { file = file, name = name, media = media })
+    Decode.map4
+        (\file name media item ->  { file = file, name = name, media = media, item = item })
         (Decode.field "file" Decode.string)
         (Decode.field "name" Decode.string)
         (Decode.field "media" Decode.string)
+        (Decode.oneOf [ Decode.field "item" (Decode.nullable waitingItemDecoder), Decode.succeed Nothing ])
+
+type alias WaitingItem =
+    { key : String, kind : WaitingKind, source : WaitingSource, scope : String, title : String, meta : String, at : String, link : String, detail : List String }
+
+waitingItemDecoder : Decode.Decoder WaitingItem
+waitingItemDecoder =
+    (Decode.succeed
+        (\key kind source scope title meta at link detail ->  { key = key, kind = kind, source = source, scope = scope, title = title, meta = meta, at = at, link = link, detail = detail })
+        |> Decode.map2 (|>) (Decode.field "key" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "kind" waitingKindDecoder)
+        |> Decode.map2 (|>) (Decode.field "source" waitingSourceDecoder)
+        |> Decode.map2 (|>) (Decode.field "scope" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "title" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "meta" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "at" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "link" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "detail" (Decode.list Decode.string))
+    )
 
 type alias ChatThread =
     { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatLocation, filing : Maybe ChatFiling, history : ChatHistory, room : Maybe Room }
@@ -3306,6 +3325,90 @@ projectKindDecoder =
 
                     _ ->
                         Decode.fail ("unknown project_kind " ++ constructor)
+            )
+
+type WaitingSource
+    = FromSentry
+    | FromGithub
+    | FromLinear
+    | FromDatadog
+    | FromStripe
+    | FromGrafana
+
+waitingSourceDecoder : Decode.Decoder WaitingSource
+waitingSourceDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "sentry" ->
+                        Decode.succeed FromSentry
+
+                    "github" ->
+                        Decode.succeed FromGithub
+
+                    "linear" ->
+                        Decode.succeed FromLinear
+
+                    "datadog" ->
+                        Decode.succeed FromDatadog
+
+                    "stripe" ->
+                        Decode.succeed FromStripe
+
+                    "grafana" ->
+                        Decode.succeed FromGrafana
+
+                    _ ->
+                        Decode.fail ("unknown waiting_source " ++ constructor)
+            )
+
+type WaitingKind
+    = NewSentryIssue
+    | ReviewRequested
+    | ChecksFailed
+    | Mentioned
+    | AssignedOnGithub
+    | AssignedOnLinear
+    | MonitorAlerting
+    | PaymentFailed
+    | AlertFiring
+
+waitingKindDecoder : Decode.Decoder WaitingKind
+waitingKindDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "sentry.issue" ->
+                        Decode.succeed NewSentryIssue
+
+                    "github.review" ->
+                        Decode.succeed ReviewRequested
+
+                    "github.checks" ->
+                        Decode.succeed ChecksFailed
+
+                    "github.mention" ->
+                        Decode.succeed Mentioned
+
+                    "github.assigned" ->
+                        Decode.succeed AssignedOnGithub
+
+                    "linear.assigned" ->
+                        Decode.succeed AssignedOnLinear
+
+                    "datadog.alert" ->
+                        Decode.succeed MonitorAlerting
+
+                    "stripe.failed" ->
+                        Decode.succeed PaymentFailed
+
+                    "grafana.firing" ->
+                        Decode.succeed AlertFiring
+
+                    _ ->
+                        Decode.fail ("unknown waiting_kind " ++ constructor)
             )
 
 type ChatMover
@@ -6490,7 +6593,7 @@ type ContextSource
     | OfTool { integration : String, tool : String }
     | OfGoal { goal : GoalId }
     | OfConversation { conversation : ConversationId }
-    | OfAttachment { file : String, name : String, media : String }
+    | OfAttachment { file : String, name : String, media : String, item : Maybe WaitingItem }
 
 contextSourceDecoder : Decode.Decoder ContextSource
 contextSourceDecoder =
@@ -6600,11 +6703,12 @@ contextSourceDecoder =
 
                     "attachment" ->
                         Decode.index 1
-                            (Decode.map3
-                                (\file name media -> OfAttachment { file = file, name = name, media = media })
+                            (Decode.map4
+                                (\file name media item -> OfAttachment { file = file, name = name, media = media, item = item })
                                 (Decode.field "file" Decode.string)
                                 (Decode.field "name" Decode.string)
                                 (Decode.field "media" Decode.string)
+                                (Decode.oneOf [ Decode.field "item" (Decode.nullable waitingItemDecoder), Decode.succeed Nothing ])
                             )
 
                     _ ->
@@ -9521,7 +9625,7 @@ type Command
     | ConversationFork { conversation : ConversationId, turn : String }
     | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery, attachments : Maybe (List ChatUpload), addressed : Maybe String }
     | ChatStart { conversation : ConversationId, text : String }
-    | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload) }
+    | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload), waiting : Maybe String }
     | ChatPlace { session : SessionRef, change : PlaceChange }
     | ChatEditsChoose { session : SessionRef, choice : EditsChoice }
     | ChatRelay { project : String, command : Decode.Value }
@@ -11195,7 +11299,7 @@ encodeCommand command =
         ChatNew payload ->
             Encode.object
                 [ ( "kind", Encode.string "chat.new" )
-                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "place", (encodeNewChatPlace payload.place) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ) ] )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "place", (encodeNewChatPlace payload.place) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ), ( "waiting", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.waiting)) ) ] )
                 ]
         ChatPlace payload ->
             Encode.object

@@ -4,7 +4,7 @@ module Wire = struct
 
   type location = { item : string option [@option] } [@@deriving of_json]
   type presence = { here : Derived.Foreign.t } [@@deriving to_json]
-  type attachment = { kind : string; file : string; name : string; media : string } [@@deriving to_json]
+  type attachment = { kind : string; file : string; name : string; media : string; item : Protocol.waiting_item option [@option] } [@@deriving to_json]
   type goal = { kind : string; goal : string } [@@deriving to_json]
   type project = { url : string } [@@deriving of_json]
   type opened = { project : project } [@@deriving of_json]
@@ -537,6 +537,10 @@ let () =
           Result.iter_error
             (fun (`Hub problem) -> prerr_endline ("teaide: the queue integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Inbox.Pulls.host pulls);
+          let waiting = Waiting.Service.create ~hub ~project:root_dir in
+          Result.iter_error
+            (fun (`Hub problem) -> prerr_endline ("teaide: the waiting integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
+            (Waiting.Service.host waiting);
           let settle proposal verdict =
             let settled = match verdict with `Accept -> Layers.Proposal.accept log ~session ~within:[ config; List.fold_left Filename.concat root_dir [ ".teaide"; "workspace" ] ] proposal | `Decline -> Layers.Proposal.decline log ~session proposal in
             match settled with
@@ -613,7 +617,7 @@ let () =
             let items =
               List.map
                 (fun (attachment : Protocol.chat_attachment) ->
-                  (Wire.attachment_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media } :> Yojson.Safe.t))
+                  (Wire.attachment_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media; item = attachment.item } :> Yojson.Safe.t))
                 attachments
             in
             let context = `List items in
@@ -826,14 +830,23 @@ let () =
                     | Error problem -> reply (Protocol.Problem { problem })));
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
               chat_new =
-                (fun ~by ~text ~place ~attachments:uploads ~reply ->
-                  match uploaded uploads with
-                  | Error problem -> reply (Protocol.Problem { problem })
-                  | Ok attachments ->
-                      Lwt.bind (Converse.begun converse ~author:owner ~attachments place text) (function
-                        | Error problem -> reply (Protocol.Problem { problem })
-                        | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
-                        | Ok (_, Here) -> Converse.release converse (released ~by ~reply)));
+                (fun ~by ~text ~place ~attachments:uploads ~waiting:key ~reply ->
+                  let begin_ place text uploads =
+                    match uploaded uploads with
+                    | Error problem -> reply (Protocol.Problem { problem })
+                    | Ok attachments ->
+                        Lwt.bind (Converse.begun converse ~author:owner ~attachments place text) (function
+                          | Error problem -> reply (Protocol.Problem { problem })
+                          | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
+                          | Ok (_, Here) -> Converse.release converse (released ~by ~reply))
+                  in
+                  match key with
+                  | None -> begin_ place text uploads
+                  | Some key ->
+                      Lwt.bind (Waiting.Service.attached waiting key) (function
+                        | Error report -> reply (Protocol.Problem { problem = Protocol.Attachment_refused { name = key; report } })
+                        | Ok (upload, words) ->
+                            begin_ (Protocol.New_in_project { folder = root_dir }) (match String.trim text with "" -> words | said -> said) (uploads @ [ upload ])));
               chat_edits =
                 (fun ~session ~choice ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.edits_chosen converse session choice));
@@ -1118,6 +1131,13 @@ let () =
                  Lwt.async (fun () -> Widgets.Host.run host);
                  Lwt.async run_delivery;
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
+                 Lwt.async (fun () ->
+                     Waiting.Service.run waiting
+                       ~arrived:
+                         (Lwt_list.iter_s (fun (item : Protocol.waiting_item) ->
+                              Outbox.announce outbox ~title:item.title
+                                ~body:(String.concat " · " (List.filter (fun part -> part <> "") [ Waiting.Readers.title item.source; item.scope; item.meta ]))
+                                ~tag:("teaide-waiting-" ^ item.key))));
                  Lwt.async (fun () ->
                      let person = Team.Door.owner door in
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in

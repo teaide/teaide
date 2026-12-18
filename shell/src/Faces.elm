@@ -12,6 +12,7 @@ import Html.Lazy
 import Json.Decode as Decode
 import Mosaic
 import Protocol exposing (goalIdToString)
+import Springboard
 import Start
 import Threads
 import Widget
@@ -519,7 +520,13 @@ sections context =
     , { name = "Screens and widgets"
       , entries =
             List.map (\hosted -> { key = "tab:doc:widget:" ++ Protocol.widgetIdToString hosted.id, title = hostedTitle hosted, detail = Protocol.widgetIdToString hosted.id, icon = "dashboard" })
-                (List.filter (\hosted -> Dict.member (Protocol.widgetIdToString hosted.id) context.board.packs |> not) (Dict.values context.board.hosted))
+                (List.filter
+                    (\hosted ->
+                        not (Dict.member (Protocol.widgetIdToString hosted.id) context.board.packs)
+                            || List.member ("tab:doc:widget:" ++ Protocol.widgetIdToString hosted.id) (List.concatMap (\layout -> List.concatMap (Springboard.tiles >> List.map .key) layout.pages) context.desktop.layouts)
+                    )
+                    (Dict.values context.board.hosted)
+                )
       }
     , { name = "Agents", entries = List.map (\goal -> { key = "agent:" ++ goalIdToString goal.id, title = goal.text, detail = "Goal", icon = "bot" }) (List.reverse context.board.goals) }
     , { name = "Changes for review"

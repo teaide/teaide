@@ -426,8 +426,8 @@ let () =
       Test.make ~name:"chats: files attached to the first words stay with them" ~count
         Gen.(pair (int_range 0 30) (list_size (int_range 0 4) (oneof_list [ "a.png"; "b.txt"; "c.webm" ])))
         (fun (g, names) ->
-          let attachments = List.mapi (fun index name : Protocol.chat_attachment -> { file = Printf.sprintf "%064d.png" index; name; media = "image/png" }) names in
-          let items = List.map (fun ({ file; name; media } : Protocol.chat_attachment) : Protocol.context_item -> { source = Of_attachment { file; name; media }; fit = Whole; bytes = 1 }) attachments in
+          let attachments = List.mapi (fun index name : Protocol.chat_attachment -> { file = Printf.sprintf "%064d.png" index; name; media = "image/png"; item = None }) names in
+          let items = List.map (fun ({ file; name; media; item } : Protocol.chat_attachment) : Protocol.context_item -> { source = Of_attachment { file; name; media; item }; fit = Whole; bytes = 1 }) attachments in
           let log = events [ Create g ] @ [ { Protocol.seq = 5; ts = 2005.; session = Session_id "s"; body = Goal_contexted { goal = goal g; items } } ] in
           match Chats.shown (Chats.of_events log []) (Goal_session { goal = goal g }) with
           | Some { entries = Chat_said { attachments = shown; _ } :: _; _ } -> shown = (match attachments with [] -> None | _ -> Some attachments)

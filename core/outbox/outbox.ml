@@ -104,6 +104,11 @@ let test t ~device =
   deliver t device ~urgency:Push.Delivery.Normal
     { title = "TeaIDE"; body = "Notifications reach this device."; tag = "teaide-test"; target = None; seq = None }
 
+let announce t ~title ~body ~tag =
+  Lwt_list.iter_p
+    (fun (device, _) -> Lwt.map ignore (deliver t device ~urgency:Push.Delivery.Normal { title; body; tag; target = None; seq = None }))
+    t.subscriptions
+
 let run t =
   let pushed : Protocol.notice_kind list = [ About_question; About_consent; About_diff; About_conflict; About_failure; About_goal_end; About_answer ] in
   let message (notice : Assist.Notice.Shown.t) =

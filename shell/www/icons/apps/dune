@@ -1,0 +1,8 @@
+; The Store's own icons of the sources Waiting for you reads (board M), served beside the shell.
+(rule (copy %{project_root}/examples/store/apps/sentry/icon.svg sentry.svg))
+(rule (copy %{project_root}/examples/store/apps/github/icon.svg github.svg))
+(rule (copy %{project_root}/examples/store/apps/linear/icon.svg linear.svg))
+(rule (copy %{project_root}/examples/store/apps/datadog/icon.svg datadog.svg))
+(rule (copy %{project_root}/examples/store/apps/stripe/icon.svg stripe.svg))
+(rule (copy %{project_root}/examples/store/apps/grafana/icon.svg grafana.svg))
+(alias (name default) (deps sentry.svg github.svg linear.svg datadog.svg stripe.svg grafana.svg))
