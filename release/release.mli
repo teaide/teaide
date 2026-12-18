@@ -2,6 +2,7 @@
 
 val domain : string
 val download_base : string
+val cloud_host : string
 val cloud_origin : string
 val cloud_port : int
 val stamped : string -> string
