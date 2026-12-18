@@ -6144,10 +6144,9 @@ packView model toasting =
                                                                                         (\agent ->
                                                                                             { goal = agent.goal
                                                                                             , card =
-                                                                                                Ui.Chat.Decision
-                                                                                                    { id = "consent:" ++ key
-                                                                                                    , question = Maybe.withDefault (agent.title ++ " needs permission.") consent.said
-                                                                                                    , choices = [ { label = "Review", onPress = Clicked (Notices.OnConsent key) } ]
+                                                                                                Ui.Chat.Filed
+                                                                                                    { text = Maybe.withDefault (agent.title ++ " needs permission.") consent.said
+                                                                                                    , keep = Just { label = "Review", onPress = Clicked (Notices.OnConsent key) }
                                                                                                     }
                                                                                             }
                                                                                         )
