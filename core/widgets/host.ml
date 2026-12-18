@@ -560,7 +560,13 @@ let outlines t =
 
 let taken t =
   Integration.Hub.reserved
-  @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None) (devices t)
+  @ List.map fst (shipped.always @ shipped.imported)
+  @ List.concat_map
+      (fun device ->
+        Option.to_list
+          (match String.split_on_char ' ' (Device.source device) with "module" :: name :: _ -> Some name | _ -> None)
+        @ (match device with Device.Hosted hosted -> [ hosted.name ] | Device.Api api -> [ Api.name api ] | _ -> []))
+      (devices t)
 
 let made t order =
   let present =
@@ -1340,7 +1346,7 @@ let build (t : t) name modules ceiling ~path ~config =
       built)
   @@
   let main = { Value.module_name = name; name = "main" } in
-  if List.mem name (taken t) then
+  if List.exists (fun (module_name, _) -> List.mem module_name (taken t)) modules then
     Lwt.return_error Protocol.Name_taken
   else
     let sources = libraries (List.map snd modules) @ modules in

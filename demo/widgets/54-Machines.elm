@@ -1,4 +1,4 @@
-module Cloud exposing (main)
+module Machines exposing (main)
 
 import Aws
 import Cloudflare
