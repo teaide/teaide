@@ -1,0 +1,11 @@
+{
+  "entry": "KubernetesApp",
+  "steps": [
+    {
+      "shows": "Kubernetes"
+    },
+    {
+      "shows": "Your clusters’ pods"
+    }
+  ]
+}

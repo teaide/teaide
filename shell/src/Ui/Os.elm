@@ -1,5 +1,15 @@
 module Ui.Os exposing
     ( Action
+    , Arrival(..)
+    , Menu(..)
+    , Waited
+    , waitingTile
+    , waitingFeed
+    , Brand(..)
+    , Titled(..)
+    , ways
+    , oneTimeCode
+    , actions
     , Adder(..)
     , Agent
     , Badge(..)
@@ -130,6 +140,7 @@ import Html.Events
 import Html.Keyed
 import Json.Decode
 import Json.Encode
+import VirtualDom
 
 
 {-| Whether the person is arranging the home screen or using it.
@@ -247,10 +258,11 @@ type alias Behind msg =
     { count : Int, onMore : msg }
 
 
-{-| Where a prompt stands: in the top bar (wide) or on the first page (phone).
+{-| Where a prompt stands: alone on page 1, over the widgets of page 1, or over the widgets of a later page.
 -}
 type Where
     = OnTop
+    | OverWidgets
     | OnWidgets Int
 
 
@@ -364,7 +376,8 @@ type alias Present =
 {-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work, Share and Add an agent; for a guest, whose TeaIDE and project it is, who is here, Bring your agent and Leave.
 -}
 type Bar msg
-    = Owned { extras : List (Extra msg), switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
+    = HomeOnly { onHome : msg, extras : List (Extra msg) }
+    | Owned { extras : List (Extra msg), switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
     | Visited { whose : String, people : List Face, onBring : msg, onLeave : msg }
 
 
@@ -715,49 +728,59 @@ extraTone item =
             " hs-extra-asks"
 
 
-extraButton : Extra msg -> Html msg
-extraButton shown =
-    Html.span
-        [ class "hs-extra"
-        , Html.Events.on "keydown"
-            (Json.Decode.andThen
-                (\key ->
-                    case ( key, shown.look ) of
-                        ( "Escape", Shown ) ->
-                            Json.Decode.succeed shown.onPress
+barWidgets : List (Extra msg) -> List (Html msg)
+barWidgets extras =
+    let
+        extraButton : Extra msg -> Html msg
+        extraButton shown =
+            Html.span
+                [ class "hs-extra"
+                , Html.Events.on "keydown"
+                    (Json.Decode.andThen
+                        (\key ->
+                            case ( key, shown.look ) of
+                                ( "Escape", Shown ) ->
+                                    Json.Decode.succeed shown.onPress
 
-                        _ ->
-                            Json.Decode.fail key
-                )
-                (Json.Decode.field "key" Json.Decode.string)
-            )
-        ]
-        [ Html.button
-            [ class ("hs-extra-item" ++ extraTone shown.app)
-            , attribute "type" "button"
-            , attribute "aria-label" shown.app.title
-            , attribute "aria-expanded"
-                (case shown.look of
+                                _ ->
+                                    Json.Decode.fail key
+                        )
+                        (Json.Decode.field "key" Json.Decode.string)
+                    )
+                ]
+                [ Html.button
+                    [ class ("hs-extra-item" ++ extraTone shown.app)
+                    , attribute "type" "button"
+                    , attribute "aria-label" shown.app.title
+                    , attribute "aria-expanded"
+                        (case shown.look of
+                            Tucked ->
+                                "false"
+
+                            Shown ->
+                                "true"
+                        )
+                    , attribute "data-extra" shown.app.key
+                    , tapped shown.onPress
+                    ]
+                    [ Html.text (shown.app.glyph ++ " "), Html.span [] (reading shown.app) ]
+                , case shown.look of
                     Tucked ->
-                        "false"
+                        Html.text ""
 
                     Shown ->
-                        "true"
-                )
-            , attribute "data-extra" shown.app.key
-            , tapped shown.onPress
-            ]
-            [ Html.text (shown.app.glyph ++ " "), Html.span [] (reading shown.app) ]
-        , case shown.look of
-            Tucked ->
-                Html.text ""
+                        Html.div []
+                            [ Html.button [ class "hs-extra-veil", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.app.title), attribute "tabindex" "-1", tapped shown.onPress ] []
+                            , Html.section [ class "hs-extra-pop", attribute "role" "dialog", attribute "aria-label" shown.app.title ] (extraCard shown.app)
+                            ]
+                ]
+    in
+    case extras of
+        [] ->
+            []
 
-            Shown ->
-                Html.div []
-                    [ Html.button [ class "hs-extra-veil", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.app.title), attribute "tabindex" "-1", tapped shown.onPress ] []
-                    , Html.section [ class "hs-extra-pop", attribute "role" "dialog", attribute "aria-label" shown.app.title ] (extraCard shown.app)
-                    ]
-        ]
+        _ ->
+            [ Html.span [ class "hs-extras", attribute "role" "group", attribute "aria-label" "Widgets in the bar" ] (List.map extraButton extras) ]
 
 
 banner : Notice msg -> Behind msg -> Html msg
@@ -902,14 +925,17 @@ tapped message =
     Html.Events.custom "click" (Json.Decode.succeed { message = message, stopPropagation = True, preventDefault = True })
 
 
-top : { place : String, mode : Mode, onEdit : msg, aside : List (Html msg) } -> Html msg
+top : { extras : List (Extra msg), place : Maybe String, mode : Mode, onEdit : msg, aside : List (Html msg) } -> Html msg
 top bar =
     Html.div [ class "hs-top" ]
-        [ Html.span [ class "hs-place" ] [ Html.text bar.place ]
+        [ Html.span [ class "hs-place" ]
+            (Maybe.withDefault [] (Maybe.map (\place -> [ glyph "branch", Html.text place ]) bar.place))
         , Html.span [ class "hs-top-end" ]
-            (bar.aside
+            (barWidgets bar.extras
+                ++ bar.aside
                 ++ [ Html.button [ class "hs-edit", attribute "type" "button", attribute "data-edit-home" "", Html.Events.onClick bar.onEdit ]
-                        [ Html.text
+                        [ glyph "edit"
+                        , Html.text
                             (case bar.mode of
                                 Editing ->
                                     "Done"
@@ -1280,13 +1306,17 @@ prompt where_ field =
                 OnTop ->
                     "top"
 
+                OverWidgets ->
+                    "top"
+
                 OnWidgets index ->
                     "widgets-" ++ String.fromInt index
     in
     Html.div [ class
         (case where_ of
+            OnTop -> "hs-prompt hs-prompt-top"
+            OverWidgets -> "hs-prompt hs-widget-prompt"
             OnWidgets _ -> "hs-prompt hs-widget-prompt"
-            _ -> "hs-prompt hs-prompt-" ++ named
         ) ]
         [ Html.label [ class "hs-sr", attribute "for" ("hs-ask-" ++ named) ] [ Html.text "Ask TeaIDE" ]
         , Html.input
@@ -1483,8 +1513,8 @@ widgets page =
     in
     Html.section
         [ class "hs-page hs-widgets"
-        , attribute "aria-label" ("Page " ++ String.fromInt (page.index + 2))
-        , attribute "data-page" (String.fromInt (page.index + 1))
+        , attribute "aria-label" ("Page " ++ String.fromInt (page.index + 1))
+        , attribute "data-page" (String.fromInt page.index)
         , attribute "style"
             (String.join ";" (List.map (\columns ->
                 let
@@ -1703,6 +1733,18 @@ appBar drawn =
                 [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text glyph ] ]
     in
     case drawn.bar of
+        HomeOnly bar ->
+            Html.header [ class "hs-appbar", attribute "data-app" drawn.key ]
+                [ Html.span [ class "hs-appbar-lead" ]
+                    [ Html.button [ class "hs-bar-button hs-app-back", attribute "type" "button", attribute "aria-label" "Home", attribute "data-start-home" "", Html.Events.onClick bar.onHome ]
+                        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "apps"), attribute "aria-hidden" "true" ] []
+                        , Html.text "Home"
+                        ]
+                    ]
+                , Html.h1 [ class "hs-appbar-title" ] [ Html.text drawn.title ]
+                , Html.span [ class "hs-appbar-trail" ] (barWidgets bar.extras)
+                ]
+
         Visited visited ->
             Html.header [ class "hs-appbar", attribute "data-app" drawn.key ]
                 [ Html.span [ class "hs-appbar-lead" ] [ Html.span [ class "hs-appbar-host", attribute "data-host" "" ] [ Html.text visited.whose ] ]
@@ -1733,13 +1775,7 @@ appBar drawn =
                             )
                             bar.share
                         )
-                        ++ (case bar.extras of
-                                [] ->
-                                    []
-
-                                extras ->
-                                    [ Html.span [ class "hs-extras", attribute "role" "group", attribute "aria-label" "Widgets in the bar" ] (List.map extraButton extras) ]
-                           )
+                        ++ barWidgets bar.extras
                         ++ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
                             [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
                         :: Maybe.withDefault []
@@ -1966,6 +2002,11 @@ pressed size each =
         [ Html.text each.label ]
 
 
+actions : List (Press msg) -> Html msg
+actions all =
+    Html.div [ class "hs-presses hs-actions" ] (List.map (pressed "hs-press-medium") all)
+
+
 presses : List (Press msg) -> Html msg
 presses all =
     Html.div [ class "hs-presses" ] (List.map (pressed "hs-press-medium") all)
@@ -2158,6 +2199,93 @@ obstacle shown =
                         [ presses buttons ]
                    )
             )
+        ]
+
+
+{-| The mark that leads a way to sign in: a provider's own, or the lock of a company's sign-in.
+-}
+type Brand
+    = GitHubBrand
+    | GoogleBrand
+    | AppleBrand
+    | MicrosoftBrand
+    | WorkBrand
+
+
+{-| Whether a group of ways has a label above it.
+-}
+type Titled
+    = Untitled
+    | Titled String
+
+
+ways : { title : Titled, ways : List { brand : Brand, label : String, onPress : msg } } -> Html msg
+ways shown =
+    let
+        drawn viewBox paths =
+            VirtualDom.nodeNS "http://www.w3.org/2000/svg"
+                "svg"
+                [ VirtualDom.attribute "class" "hs-way-mark", VirtualDom.attribute "viewBox" viewBox, VirtualDom.attribute "aria-hidden" "true" ]
+                (List.map
+                    (\( fill, d ) ->
+                        VirtualDom.nodeNS "http://www.w3.org/2000/svg"
+                            "path"
+                            (VirtualDom.attribute "d" d
+                                :: (case fill of
+                                        "" ->
+                                            []
+
+                                        colour ->
+                                            [ VirtualDom.attribute "fill" colour ]
+                                   )
+                            )
+                            []
+                    )
+                    paths
+                )
+
+        mark brand =
+            case brand of
+                GitHubBrand ->
+                    drawn "0 0 32 32" [ ( "", "M16,2a14,14,0,0,0-4.43,27.28c.7.13,1-.3,1-.67s0-1.21,0-2.38c-3.89.84-4.71-1.88-4.71-1.88A3.71,3.71,0,0,0,6.24,22.3c-1.27-.86.1-.85.1-.85A2.94,2.94,0,0,1,8.48,22.9a3,3,0,0,0,4.08,1.16,2.93,2.93,0,0,1,.88-1.87c-3.1-.36-6.37-1.56-6.37-6.92a5.4,5.4,0,0,1,1.44-3.76,5,5,0,0,1,.14-3.7s1.17-.38,3.85,1.43a13.3,13.3,0,0,1,7,0c2.67-1.81,3.84-1.43,3.84-1.43a5,5,0,0,1,.14,3.7,5.4,5.4,0,0,1,1.44,3.76c0,5.38-3.27,6.56-6.39,6.91a3.33,3.33,0,0,1,.95,2.59c0,1.87,0,3.38,0,3.84s.25.81,1,.67A14,14,0,0,0,16,2Z" ) ]
+
+                GoogleBrand ->
+                    drawn "0 0 24 24"
+                        [ ( "#4285F4", "M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" )
+                        , ( "#34A853", "M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" )
+                        , ( "#FBBC05", "M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" )
+                        , ( "#EA4335", "M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" )
+                        ]
+
+                AppleBrand ->
+                    drawn "0 0 24 24" [ ( "", "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" ) ]
+
+                MicrosoftBrand ->
+                    drawn "0 0 21 21" [ ( "#f25022", "M1 1h9v9H1z" ), ( "#7fba00", "M11 1h9v9h-9z" ), ( "#00a4ef", "M1 11h9v9H1z" ), ( "#ffb900", "M11 11h9v9h-9z" ) ]
+
+                WorkBrand ->
+                    drawn "0 0 32 32" [ ( "", "M24,14H22V8A6,6,0,0,0,10,8v6H8a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V16A2,2,0,0,0,24,14ZM12,8a4,4,0,0,1,8,0v6H12ZM24,28H8V16H24Z" ) ]
+
+        buttons =
+            Html.div [ class "hs-ways" ]
+                (List.map
+                    (\way -> Html.button [ class "hs-press hs-press-medium hs-press-bordered hs-way", attribute "type" "button", attribute "data-press" way.label, tapped way.onPress ] [ mark way.brand, Html.text way.label ])
+                    shown.ways
+                )
+    in
+    case shown.title of
+        Untitled ->
+            buttons
+
+        Titled title ->
+            Html.div [ class "hs-entry" ] [ Html.span [ class "hs-entry-label" ] [ Html.text title ], buttons ]
+
+
+oneTimeCode : { code : String, helper : String } -> Html msg
+oneTimeCode shown =
+    Html.div [ class "hs-code" ]
+        [ Html.span [ class "hs-scan-code", attribute "data-code" "" ] [ Html.text shown.code ]
+        , Html.span [ class "hs-helper" ] [ Html.text shown.helper ]
         ]
 
 
@@ -2565,3 +2693,217 @@ nudge card =
             , Html.button [ class "hs-secondary", attribute "type" "button", tapped card.secondary.onPress ] [ Html.text card.secondary.label ]
             ]
         ]
+
+
+{-| Whether something waiting came after what the person last saw.
+-}
+type Arrival
+    = Arrived
+    | Earlier
+
+
+{-| Whether a card's ⋯ menu is open.
+-}
+type Menu
+    = MenuShut
+    | MenuOpen
+
+
+{-| One card of Waiting for you (board M), with its presses.
+-}
+type alias Waited msg =
+    { source : String
+    , sourceTitle : String
+    , scope : String
+    , age : String
+    , title : String
+    , meta : String
+    , detail : List String
+    , link : String
+    , arrival : Arrival
+    , menu : Menu
+    , onAsk : msg
+    , onPick : msg
+    , onLater : msg
+    , onMute : msg
+    , onMenu : msg
+    }
+
+
+appMark : String -> String -> Html msg
+appMark size source =
+    Html.img [ class ("hs-wait-mark " ++ size), attribute "src" ("/icons/apps/" ++ source ++ ".svg"), attribute "alt" "" ] []
+
+
+waitingTile : { count : Int, rows : List { source : String, title : String, age : String }, sources : List { source : String, title : String }, change : Maybe { words : String, onUndo : msg } } -> Html msg
+waitingTile tile =
+    let
+        more shown =
+            String.fromInt (max 0 (tile.count - shown))
+    in
+    Html.div [ class "hs-wait", attribute "aria-label" ("Waiting for you, " ++ String.fromInt tile.count ++ " items") ]
+        [ Html.div [ class "hs-wait-head" ] [ Html.strong [] [ Html.text "Waiting for you" ], Html.span [ class "hs-wait-count" ] [ Html.text (String.fromInt tile.count) ] ]
+        , Html.div [ class "hs-wait-rows" ]
+            (List.map
+                (\row -> Html.div [ class "hs-wait-row" ] [ appMark "" row.source, Html.span [ class "hs-wait-t" ] [ Html.text row.title ], Html.span [ class "hs-wait-m" ] [ Html.text row.age ] ])
+                (List.take 4 tile.rows)
+            )
+        , Html.div [ class "hs-wait-srcs" ]
+            (Maybe.withDefault
+                (List.map (\source -> appMark "hs-wait-sm" source.source) tile.sources
+                    ++ [ Html.span [ class "hs-wait-names" ] [ Html.text (String.join ", " (List.map .title tile.sources)) ]
+                       , Html.span [ class "hs-wait-wide" ] [ Html.text ("· +" ++ more 4 ++ " more") ]
+                       , Html.span [ class "hs-wait-narrow" ] [ Html.text ("+" ++ more 3 ++ " more") ]
+                       ]
+                )
+                (Maybe.map
+                    (\change ->
+                        [ Html.span [ class "hs-wait-changed" ]
+                            [ Html.span [ class "hs-wait-wide" ] [ Html.text "Changed by your words: " ]
+                            , Html.text change.words
+                            , Html.span [ class "hs-wait-undo", attribute "role" "button", attribute "tabindex" "0", attribute "data-undo" "", tapped change.onUndo ] [ Html.text "Undo" ]
+                            ]
+                        ]
+                    )
+                    tile.change
+                )
+            )
+        ]
+
+
+waitingFeed : { chips : List { source : Maybe String, label : String, count : Int, lit : Here, onPick : msg }, fresh : List (Waited msg), earlier : List (Waited msg), onSeen : msg, foot : String, picked : Maybe (Waited msg), onClose : msg } -> Html msg
+waitingFeed feed =
+    let
+        button kind label message =
+            Html.button [ class kind, attribute "type" "button", tapped message ] [ Html.text label ]
+
+        card emphasis item =
+            Html.article
+                [ class
+                    (case item.arrival of
+                        Arrived ->
+                            "hs-wait-card hs-wait-new"
+
+                        Earlier ->
+                            "hs-wait-card"
+                    )
+                , attribute "data-waiting" item.title
+                ]
+                [ appMark "hs-wait-lg" item.source
+                , Html.div [ class "hs-wait-body", attribute "role" "button", attribute "tabindex" "0", tapped item.onPick ]
+                    [ Html.div [ class "hs-wait-src" ] [ Html.text (String.join " · " (List.filter (not << String.isEmpty) [ item.sourceTitle, item.scope, item.age ])) ]
+                    , Html.div [ class "hs-wait-title" ] [ Html.text item.title ]
+                    , Html.div [ class "hs-wait-meta" ] [ Html.text item.meta ]
+                    ]
+                , Html.div [ class "hs-wait-acts" ]
+                    (button emphasis
+                        "Ask an agent"
+                        item.onAsk
+                        :: Html.a [ class "hs-wait-gho", attribute "href" item.link, attribute "target" "_blank", attribute "rel" "noopener" ] [ Html.text "Open" ]
+                        :: Html.button [ class "hs-wait-more", attribute "type" "button", attribute "aria-label" "Later or mute", attribute "aria-expanded" (menuOpen item.menu), tapped item.onMenu ] [ Html.text "⋯" ]
+                        :: (case item.menu of
+                                MenuOpen ->
+                                    [ Html.div [ class "hs-wait-menu", attribute "role" "menu" ] [ button "hs-wait-item" "Later" item.onLater, button "hs-wait-item" "Mute this kind" item.onMute ] ]
+
+                                MenuShut ->
+                                    []
+                           )
+                    )
+                ]
+
+        menuOpen menu =
+            case menu of
+                MenuOpen ->
+                    "true"
+
+                MenuShut ->
+                    "false"
+
+        cards first items =
+            List.indexedMap
+                (\index item ->
+                    card
+                        (case index of
+                            0 ->
+                                first
+
+                            _ ->
+                                "hs-wait-ter"
+                        )
+                        item
+                )
+                items
+    in
+    Html.section [ class "hs-wait-feed" ]
+        ([ Html.h2 [] [ Html.text "Waiting for you" ]
+         , Html.p [ class "hs-wait-lede" ] [ Html.text "What needs you from the services you connected, newest first." ]
+         , Html.div [ class "hs-wait-chips", attribute "role" "group", attribute "aria-label" "Sources" ]
+            (List.map
+                (\chip ->
+                    Html.button
+                        [ class "hs-wait-chip"
+                        , attribute "type" "button"
+                        , attribute "aria-pressed"
+                            (case chip.lit of
+                                HereNow ->
+                                    "true"
+
+                                Elsewhere ->
+                                    "false"
+                            )
+                        , tapped chip.onPick
+                        ]
+                        (Maybe.withDefault [] (Maybe.map (\source -> [ appMark "" source ]) chip.source) ++ [ Html.text (chip.label ++ " " ++ String.fromInt chip.count) ])
+                )
+                feed.chips
+            )
+         ]
+            ++ (case feed.fresh of
+                    [] ->
+                        []
+
+                    _ ->
+                        Html.div [ class "hs-wait-day" ] [ Html.span [] [ Html.text ("New · " ++ String.fromInt (List.length feed.fresh)) ], button "hs-wait-seen" "Mark all seen" feed.onSeen ] :: cards "hs-wait-pri" feed.fresh
+               )
+            ++ (case feed.earlier of
+                    [] ->
+                        []
+
+                    _ ->
+                        Html.div [ class "hs-wait-day" ] [ Html.span [] [ Html.text "Earlier today" ] ] :: cards
+                            (case feed.fresh of
+                                [] ->
+                                    "hs-wait-pri"
+
+                                _ ->
+                                    "hs-wait-ter"
+                            )
+                            feed.earlier
+               )
+            ++ [ Html.p [ class "hs-wait-foot" ] [ Html.text feed.foot ] ]
+            ++ Maybe.withDefault []
+                (Maybe.map
+                    (\item ->
+                        [ Html.div [ class "hs-wait-scrim", tapped feed.onClose ] []
+                        , Html.section [ class "hs-wait-sheet", attribute "role" "dialog", attribute "aria-label" item.title ]
+                            [ Html.div [ class "hs-wait-handle" ] []
+                            , Html.div [ class "hs-wait-src" ] [ Html.text (String.join " · " (List.filter (not << String.isEmpty) [ item.sourceTitle, item.scope, item.age ])) ]
+                            , Html.h3 [] [ Html.text item.title ]
+                            , Html.div [ class "hs-wait-meta" ] [ Html.text item.meta ]
+                            , case item.detail of
+                                [] ->
+                                    Html.text ""
+
+                                lines ->
+                                    Html.pre [ class "hs-wait-code" ] [ Html.text (String.join "\n" (List.take 6 lines)) ]
+                            , Html.div [ class "hs-wait-stack" ]
+                                [ button "hs-wait-pri" "Ask an agent" item.onAsk
+                                , Html.a [ class "hs-wait-sec", attribute "href" item.link, attribute "target" "_blank", attribute "rel" "noopener" ] [ Html.text "Open" ]
+                                , button "hs-wait-sec" "Later" item.onLater
+                                ]
+                            ]
+                        ]
+                    )
+                    feed.picked
+                )
+        )

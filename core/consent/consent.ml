@@ -227,10 +227,26 @@ let ask log ~session asker question = asked log ~session asker ~who:(fun events 
 
 let ask_worded log ~session asker ~said question = asked log ~session asker ~who:(fun events -> named events asker) ~control:None ~wording:(Worded said) question
 
-let widget_ask log ~session (widget : widget) question =
+let tool_said ~who ~app ~tool ~about =
+  let action =
+    let rec after_last text =
+      match Str.bounded_split (Str.regexp_string "___") text 2 with [ _; rest ] -> after_last rest | _ -> text
+    in
+    String.lowercase_ascii (String.map (function '_' | '-' -> ' ' | c -> c) (after_last tool))
+  and sentence =
+    match String.split_on_char '\n' (String.trim about) with
+    | first :: _ ->
+        let first = String.trim first in
+        Option.fold ~none:first ~some:(fun stop -> String.sub first 0 (stop + 1)) (String.index_opt first '.')
+    | [] -> ""
+  in
+  (if String.equal who app then app ^ " wants to " ^ action else who ^ " wants to " ^ action ^ " in " ^ app)
+  ^ match sentence with "" -> "" | said -> ". " ^ (if String.length said > 160 then String.sub said 0 157 ^ "…" else said)
+
+let widget_ask log ~session (widget : widget) ~wording question =
   asked log ~session (For_widget widget.widget) ~who:(fun _ -> widget.title)
     ~control:(match widget.cause with Input { control; _ } -> Some control | Unattended -> None)
-    ~wording:From_call question
+    ~wording question
 
 let performed log ~session asker by question run =
   let call = match question with Plain call | Steered { call; _ } -> call in
@@ -242,11 +258,11 @@ let gated log ~session asker question run =
     | Device.Declines -> Lwt.return_error `Declined
     | Agrees -> performed log ~session asker None question run)
 
-let widget_gated log ~session (widget : widget) question run =
+let widget_gated log ~session (widget : widget) ~wording question run =
   match answerer widget.provenance widget.cause question with
   | Person by -> performed log ~session (For_widget widget.widget) (Some by) question run
   | Card ->
-      Lwt.bind (widget_ask log ~session widget question) (function
+      Lwt.bind (widget_ask log ~session widget ~wording question) (function
         | Device.Declines -> Lwt.return_error `Declined
         | Agrees -> performed log ~session (For_widget widget.widget) None question run)
 

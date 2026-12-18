@@ -158,7 +158,22 @@ let protocol =
         { name = "chat_hit"; fields = [ field "file" String; field "line" Int; field "snippet" String ] };
         { name = "chat_hits"; fields = [ field "hits" (List (Record "chat_hit")); field "more" Int ] };
         { name = "chat_upload"; fields = [ field "name" String; field "media" String; field "data" String ] };
-        { name = "chat_attachment"; fields = [ field "file" String; field "name" String; field "media" String ] };
+        { name = "chat_attachment"; fields = [ field "file" String; field "name" String; field "media" String; field "item" (Option (Record "waiting_item")) ] };
+        {
+          name = "waiting_item";
+          fields =
+            [
+              field "key" String;
+              field "kind" (Variant "waiting_kind");
+              field "source" (Variant "waiting_source");
+              field "scope" String;
+              field "title" String;
+              field "meta" String;
+              field "at" String;
+              field "link" String;
+              field "detail" (List String);
+            ];
+        };
         {
           name = "chat_thread";
           fields =
@@ -410,6 +425,15 @@ let protocol =
         { name = "access_answer"; cases = [ named "allow" "allow_access" []; named "deny" "deny_access" [] ] };
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
         { name = "wifi_switch"; cases = [ named "on" "wifi_on" []; named "off" "wifi_off" [] ] };
+        {
+          name = "cloud_way";
+          cases =
+            [
+              named "with" "cloud_with" [ field "provider" String ];
+              named "at_work" "cloud_at_work" [ field "email" String ];
+              named "by_name" "cloud_by_name" [ field "name" String ];
+            ];
+        };
         { name = "typing_state"; cases = [ named "typing" "typing_in" [ field "item" String ]; named "stopped" "typing_stopped" [] ] };
         { name = "invite_scope"; cases = [ named "project" "scope_project" []; named "chat" "scope_chat" [ field "chat" String ] ] };
         {
@@ -768,6 +792,33 @@ let protocol =
           name = "project_kind";
           cases = [ named "repository" "repository_project" [ field "common" String ]; named "folder" "folder_project" []; named "general" "general_project" [] ];
         };
+        {
+          name = "waiting_source";
+          cases =
+            [
+              named "sentry" "from_sentry" [];
+              named "github" "from_github" [];
+              named "linear" "from_linear" [];
+              named "datadog" "from_datadog" [];
+              named "stripe" "from_stripe" [];
+              named "grafana" "from_grafana" [];
+            ];
+        };
+        {
+          name = "waiting_kind";
+          cases =
+            [
+              named "sentry.issue" "new_sentry_issue" [];
+              named "github.review" "review_requested" [];
+              named "github.checks" "checks_failed" [];
+              named "github.mention" "mentioned" [];
+              named "github.assigned" "assigned_on_github" [];
+              named "linear.assigned" "assigned_on_linear" [];
+              named "datadog.alert" "monitor_alerting" [];
+              named "stripe.failed" "payment_failed" [];
+              named "grafana.firing" "alert_firing" [];
+            ];
+        };
         { name = "chat_mover"; cases = [ named "model" "moved_by_model" []; named "person" "moved_by_person" [] ] };
         {
           name = "subject_kind";
@@ -1121,7 +1172,11 @@ let protocol =
               case "wifi_unavailable" [ field "report" String ];
               case "wifi_unsaved" [ field "path" String; field "report" String ];
               case "cloud_unconfigured" [];
-              case "cloud_one_account_only" [];
+              case "cloud_local_off" [];
+              case "cloud_provider_off" [ field "provider" String ];
+              case "cloud_no_sso" [ field "domain" String ];
+              case "cloud_email_invalid" [ field "email" String ];
+              case "cloud_not_signing_in" [];
               case "cloud_signed_out" [];
               case "cloud_unreachable" [ field "report" String ];
               case "cloud_refused" [ field "code" String ];
@@ -1245,7 +1300,7 @@ let protocol =
               named "result" "of_tool" [ field "integration" String; field "tool" String ];
               named "goal" "of_goal" [ field "goal" (Id "goal") ];
               named "conversation" "of_conversation" [ field "conversation" (Id "conversation") ];
-              named "attachment" "of_attachment" [ field "file" String; field "name" String; field "media" String ];
+              named "attachment" "of_attachment" [ field "file" String; field "name" String; field "media" String; field "item" (Option (Record "waiting_item")) ];
             ];
         };
         {
@@ -2192,7 +2247,13 @@ let protocol =
         { kind = "push.subscribe"; about = "Subscribe this device to push notifications."; fields = [ field "subscription" Json ] };
         { kind = "push.unsubscribe"; about = "Unsubscribe a device's push endpoint."; fields = [ field "endpoint" String ] };
         { kind = "push.test"; about = "Send a test push notification to a paired device."; fields = [ field "device" (Id "device") ] };
-        { kind = "cloud.sign_in"; about = "Sign this computer in to the person's TeaIDE account."; fields = [ field "name" String ] };
+        {
+          kind = "cloud.sign_in";
+          about = "Sign this computer in to the person's TeaIDE account: with a provider or their company's sign-in, finished in the browser, or by name on a server that allows that.";
+          fields = [ field "way" (Variant "cloud_way") ];
+        };
+        { kind = "cloud.sign_in_stop"; about = "Stop the sign-in that waits for the browser."; fields = [] };
+        { kind = "cloud.sign_in_reopen"; about = "Open the browser's sign-in page again."; fields = [] };
         { kind = "cloud.sign_out"; about = "Sign this computer out of the TeaIDE account."; fields = [] };
         { kind = "cloud.revoke"; about = "Remove a device from the TeaIDE account."; fields = [ field "device" String ] };
         { kind = "source.watch"; about = "Watch these data sources; their values come back as they change."; fields = [ field "sources" (List String) ] };
@@ -2228,7 +2289,8 @@ let protocol =
         { kind = "chat.start"; about = "Start a chat from a conversation with a first message."; fields = [ field "conversation" (Id "conversation"); field "text" String ] };
         {
           kind = "chat.new"; about = "Start a new chat with a first message, in a place.";
-          fields = [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))) ];
+          fields =
+            [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))); field "waiting" (Option String) ];
         };
         { kind = "chat.place"; about = "Move a chat to another place: a project, a checkout or a worktree."; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
         { kind = "chat.edits_choose"; about = "Choose what becomes of a chat's edits."; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
@@ -2370,6 +2432,7 @@ let protocol =
             ];
         };
         { kind = "cloud.signed_in"; fields = [ field "name" String; field "device" String; field "beside" (Option String) ] };
+        { kind = "cloud.signing_in"; fields = [ field "code" String; field "left" Int ] };
         { kind = "source.changed"; fields = [ field "source" String; field "value" Json ] };
         { kind = "auto.viewed"; fields = [ field "call" String; field "tree" Json ] };
         {

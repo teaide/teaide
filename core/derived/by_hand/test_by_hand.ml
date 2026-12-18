@@ -4,8 +4,11 @@ type piece = { line : string; count : By_hand.count }
 
 let pieces =
   [
-    { line = {|let _ = `Assoc [ ("a", `Int 1) ]|}; count = { built = 1; taken = 0 } };
+    { line = {|let _ = `Assoc [ ("a", `Int 1) ]|}; count = { built = 2; taken = 0 } };
     { line = {|let _ = `Assoc [ ("a", `Assoc []) ]|}; count = { built = 2; taken = 0 } };
+    { line = {|let _ = fun s -> [ ("summary", `String s); ("labels", `List []); ("assignee", `Null) ]|}; count = { built = 3; taken = 0 } };
+    { line = {|let _ = fun f -> (f { name = "a" } :> Yojson.Safe.t)|}; count = { built = 0; taken = 0 } };
+    { line = {|let _ = function `String s -> Some s | `Null -> None | _ -> None|}; count = { built = 0; taken = 2 } };
     { line = {|let _ = function `Assoc fields -> List.assoc_opt "a" fields | _ -> None|}; count = { built = 0; taken = 2 } };
     { line = {|let _ = fun json -> Yojson.Safe.Util.(to_string (member "a" json))|}; count = { built = 0; taken = 1 } };
     { line = {|let _ = fun json -> Yojson.Safe.Util.member "a" json|}; count = { built = 0; taken = 1 } };

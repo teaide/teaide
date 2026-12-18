@@ -1,6 +1,6 @@
 port module Typed exposing (main)
 
-{-| The shell's Typing on its own, for typing.mjs: a run of keystrokes into fields and ticks of its clock, folded through Typing in order; after every step it tells the page what went to the core and what each field draws.
+{-| The shell's Typing on its own, for typing.mjs: a run of keystrokes into fields, presses in their widgets and ticks of its clock, folded through Typing in order; after every step it tells the page what went to the core and what each field draws.
 -}
 
 import Browser
@@ -17,10 +17,11 @@ port runs : (Decode.Value -> msg) -> Sub msg
 port told : Encode.Value -> Cmd msg
 
 
-{-| A step of a run: the person typed a text into a field, or the clock ticked.
+{-| A step of a run: the person typed a text into a field, pressed a button of the field's widget, or the clock ticked.
 -}
 type Step
     = Keyed String String
+    | Pressed String
     | Ticked
 
 
@@ -44,15 +45,18 @@ update msg () =
         Received value ->
             let
                 step =
-                    Decode.field "tick" Decode.bool
-                        |> Decode.andThen
-                            (\tick ->
-                                if tick then
-                                    Decode.succeed Ticked
+                    Decode.oneOf
+                        [ Decode.map Pressed (Decode.field "press" Decode.string)
+                        , Decode.field "tick" Decode.bool
+                            |> Decode.andThen
+                                (\tick ->
+                                    if tick then
+                                        Decode.succeed Ticked
 
-                                else
-                                    Decode.map2 Keyed (Decode.field "field" Decode.string) (Decode.field "text" Decode.string)
-                            )
+                                    else
+                                        Decode.map2 Keyed (Decode.field "field" Decode.string) (Decode.field "text" Decode.string)
+                                )
+                        ]
 
                 steps =
                     Result.withDefault [] (Decode.decodeValue (Decode.list step) value)
@@ -65,6 +69,9 @@ update msg () =
                                     case each of
                                         Keyed field text ->
                                             Typing.typed field [] text typing
+
+                                        Pressed field ->
+                                            Typing.pressed field typing
 
                                         Ticked ->
                                             Typing.ticked typing

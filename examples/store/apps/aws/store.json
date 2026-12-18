@@ -1,0 +1,110 @@
+{
+  "summary": "Ask about and work with your AWS accounts through AWS's official MCP server, signed with your own AWS credentials on this machine. Built on AWS's MCP proxy (mcp-proxy-for-aws, Apache-2.0); your keys never leave this machine.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "cloud",
+    "aws",
+    "infrastructure",
+    "mcp"
+  ],
+  "screenshots": [],
+  "page": {
+    "promise": "Your AWS accounts, asked in plain words, signed with your own keys.",
+    "by": "AWS’s official MCP server",
+    "screens": [
+      {
+        "caption": "CloudWatch alarms · us-east-1",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "api-5xx-rate",
+            "under": "ALB taxonomy-web · above 1 %",
+            "pill": "Alarm"
+          },
+          {
+            "tone": "green",
+            "title": "rds-cpu",
+            "under": "taxonomy-db · 34 %",
+            "pill": "OK"
+          },
+          {
+            "tone": "gray",
+            "title": "lambda-throttles",
+            "under": "og-render · no data",
+            "pill": "No data"
+          },
+          {
+            "tone": "green",
+            "title": "sqs-age",
+            "under": "jobs-queue · 12 s",
+            "pill": "OK"
+          }
+        ]
+      },
+      {
+        "caption": "Regions in use",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "us-east-1",
+            "note": "14 resources"
+          },
+          {
+            "tone": "gray",
+            "title": "eu-west-1",
+            "note": "6 resources"
+          },
+          {
+            "tone": "gray",
+            "title": "ap-southeast-2",
+            "note": "2 resources"
+          },
+          {
+            "tone": "gray",
+            "title": "us-west-2",
+            "note": "1 resource"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which CloudWatch alarms are firing?",
+        "reach": "reads"
+      },
+      {
+        "ask": "What did we spend on Lambda last month?",
+        "reach": "reads",
+        "from": "Cost Explorer"
+      },
+      {
+        "ask": "Scale the worker service to three tasks",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your own sign-in",
+        "says": "It signs with the AWS sign-in already on this Mac. Your keys never leave it."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Anything that changes a resource wait for your OK."
+      },
+      {
+        "title": "Runs on this Mac",
+        "says": "AWS’s own proxy signs each request here."
+      }
+    ],
+    "reach": [
+      "Read your resources, alarms and costs",
+      "Read CloudWatch logs and metrics",
+      "Change resources, each after your OK"
+    ],
+    "connect": {
+      "own": "AWS uses the AWS command line’s sign-in on this Mac. Sign in there with aws configure or aws sso login, and AWS connects by itself."
+    }
+  }
+}

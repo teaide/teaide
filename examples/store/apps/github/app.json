@@ -1,0 +1,30 @@
+{
+  "name": "github",
+  "title": "GitHub",
+  "version": "1.1.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "github": "acts",
+      "git": "reads",
+      "listen": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "github",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "sign_in": {
+      "token": "GITHUB_PERSONAL_ACCESS_TOKEN"
+    }
+  },
+  "entries": [
+    "GitHubApp"
+  ]
+}

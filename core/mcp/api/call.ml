@@ -12,6 +12,8 @@ let all =
       ("phone.test", "push.test", Changes);
       ("phone.wifi", "wifi.set", Changes);
       ("cloud.sign_in", "cloud.sign_in", Changes);
+      ("cloud.sign_in_stop", "cloud.sign_in_stop", Changes);
+      ("cloud.sign_in_reopen", "cloud.sign_in_reopen", Changes);
       ("cloud.sign_out", "cloud.sign_out", Changes);
       ("cloud.revoke", "cloud.revoke", Changes);
       ("brought.rule", "room.agents_rule", Changes);

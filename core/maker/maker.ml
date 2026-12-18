@@ -877,7 +877,8 @@ let checked_line = function
   | Unchecked why -> "Not checked: " ^ why
   | Left findings -> (
       let must = List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Must_fix) findings in
-      let named findings = String.concat "; " (List.map Design.Critique.plain findings) in
       match must with
-      | [] -> Printf.sprintf "Checked: no must-fix findings; %d to fix: %s" (List.length findings) (named findings)
-      | must -> Printf.sprintf "Checked: %d must-fix %s left: %s" (List.length must) (match must with [ _ ] -> "finding" | _ -> "findings") (named must))
+      | [] -> Printf.sprintf "Checked: no must-fix findings; %d smaller %s" (List.length findings) (match findings with [ _ ] -> "note" | _ -> "notes")
+      | must ->
+          Printf.sprintf "Checked: %d must-fix %s left: %s" (List.length must) (match must with [ _ ] -> "finding" | _ -> "findings")
+            (String.concat "; " (List.sort_uniq String.compare (List.map Design.Critique.plain must))))

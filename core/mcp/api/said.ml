@@ -35,7 +35,11 @@ let command ~agent (command : Protocol.command) =
   | Push_test { device = Device_id device } -> "send a test notification to the device " ^ device
   | Wifi_set { switch = Wifi_on } -> "let phones on this Wi-Fi reach this computer"
   | Wifi_set { switch = Wifi_off } -> "stop phones on this Wi-Fi reaching this computer"
-  | Cloud_sign_in { name } -> "sign this computer in to your TeaIDE account as " ^ name
+  | Cloud_sign_in { way = Cloud_with { provider } } -> "sign this computer in to your TeaIDE account with " ^ provider
+  | Cloud_sign_in { way = Cloud_at_work { email } } -> "sign this computer in to your TeaIDE account with the sign-in of " ^ email
+  | Cloud_sign_in { way = Cloud_by_name { name } } -> "sign this computer in to your TeaIDE account as " ^ name
+  | Cloud_sign_in_stop -> "stop signing this computer in"
+  | Cloud_sign_in_reopen -> "open the sign-in page in the browser again"
   | Cloud_sign_out -> "sign this computer out of your TeaIDE account"
   | Cloud_revoke { device } -> "remove the device " ^ device ^ " from your TeaIDE account"
   | Room_agents_rule { agents = Room_agent_only; _ } -> "keep this chat to its own agent"

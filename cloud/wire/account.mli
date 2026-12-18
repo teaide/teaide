@@ -1,4 +1,4 @@
-(** The one person a cloud server serves in v0. *)
+(** A person's account on a cloud server: one per identity they sign in with. *)
 
 (** [a_] and 32 hex digits. *)
 module Id : Ident.S

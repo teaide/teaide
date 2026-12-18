@@ -1,4 +1,4 @@
-module Phone exposing (Heard(..), Msg(..), Pairing, Pushing(..), Session(..), heard, problemText, refused, update, view, viewer)
+module Phone exposing (Connection(..), Heard(..), Msg(..), Pairing, Pushing(..), Session(..), connect, heard, problemText, refused, update, view, viewer)
 
 {-| What this browser is to the core: a screen opened by the owner's or a guest's link, or a paired device with a credential of its own, or a device that still has to pair. Also the pairing screen a device sees until it is paired, and the state of its push notifications.
 -}
@@ -61,6 +61,8 @@ type Session
 -}
 type Heard
     = Standing Session
+    | Offline
+    | PairLink String
     | PairRefused Problem
     | Pushed Pushing (Maybe Decode.Value)
     | Screened Springboard.Screen
@@ -71,6 +73,41 @@ type Msg
     | Named String
     | Submitted
     | Retyped
+
+
+type Connection
+    = Launch Session
+    | Retry Session
+    | CheckAgain
+    | CredentialAccepted
+
+
+connect : Connection -> Encode.Value
+connect connection =
+    let
+        route session =
+            case session of
+                Linked ->
+                    "socket"
+
+                _ ->
+                    "check-device"
+
+        ( action, delay ) =
+            case connection of
+                Launch session ->
+                    ( route session, 0 )
+
+                Retry session ->
+                    ( route session, 500 )
+
+                CheckAgain ->
+                    ( "check-device", 2000 )
+
+                CredentialAccepted ->
+                    ( "socket", 0 )
+    in
+    Encode.object [ ( "action", Encode.string action ), ( "delay", Encode.int delay ) ]
 
 
 heard : Decode.Decoder Heard
@@ -97,18 +134,49 @@ heard =
                     Blocked
 
                 _ ->
-                    Unsupported reason
+                    Unsupported
+                        (case reason of
+                            "insecure" ->
+                                "Notifications need TeaIDE's HTTPS address (TEAIDE_ORIGIN, an HTTPS tunnel); a plain http:// address cannot have them."
+
+                            "install" ->
+                                "On iPhone, add TeaIDE to the Home Screen first: tap Share, then Add to Home Screen."
+
+                            "browser" ->
+                                "This browser has no push notifications."
+
+                            "disabled" ->
+                                "Push notifications are off in the core on your computer."
+
+                            "unreachable" ->
+                                "The core on your computer did not answer; try again."
+
+                            "no-key" ->
+                                "The core on your computer has no push key."
+
+                            "subscription" ->
+                                "The browser's push service did not answer; try again later."
+
+                            _ ->
+                                reason
+                        )
     in
     Protocol.constructorDecoder
         |> Decode.andThen
             (\constructor ->
                 case constructor of
+                    "pair-link" ->
+                        Decode.index 1 (Decode.map PairLink Decode.string)
+
                     "device" ->
                         Decode.index 1
                             (Decode.field "state" Decode.string
                                 |> Decode.andThen
                                     (\state ->
                                         case state of
+                                            "offline" ->
+                                                Decode.succeed Offline
+
                                             "paired" ->
                                                 Decode.map3 (\device name pushed -> Standing (Paired { device = device, name = name, pushing = pushed }))
                                                     (Decode.field "device" Decode.string)
@@ -137,6 +205,9 @@ heard =
                                                                 (case ( said, code ) of
                                                                     ( Just (CredentialRevoked _), _ ) ->
                                                                         Disconnected { was = was, name = name, over = over }
+
+                                                                    ( Just DeviceUnpaired, "" ) ->
+                                                                        Asked { stage = Coding, code = "", name = name, step = Typing, over = over }
 
                                                                     ( _, "" ) ->
                                                                         Asked { stage = Coding, code = "", name = name, step = Maybe.withDefault Typing (Maybe.map Refused said), over = over }

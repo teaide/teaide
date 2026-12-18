@@ -164,20 +164,14 @@ export const title = (host, label) => {
   if (host.getAttribute("aria-label") !== label) host.setAttribute("aria-label", label);
 };
 
-export const create = (parent, onSave, onChange, onDirty, onCursor) => {
+export const create = (parent, onSave, onChange, revisions, onCursor) => {
   const editable = new Compartment();
   const language = new Compartment();
   const undo = new Compartment();
   const assistant = new Compartment();
   const differ = new Compartment();
   const label = new Compartment();
-  const editor = { view: null, merge: null, parent, editable, language, undo, assistant, differ, label, path: "", lineBreak: "\n", baseline: null, pending: null, dirty: "clean", commands: {} };
-  editor.settle = (doc) => {
-    const dirty = editor.baseline !== null && !doc.eq(editor.baseline) ? "dirty" : "clean";
-    if (dirty === editor.dirty) return;
-    editor.dirty = dirty;
-    onDirty(dirty);
-  };
+  const editor = { view: null, merge: null, parent, editable, language, undo, assistant, differ, label, path: "", lineBreak: "\n", revisions, commands: {} };
   let cursorTimer = 0;
   let cursorLine = 0;
   let askTimer = 0;
@@ -247,12 +241,12 @@ export const create = (parent, onSave, onChange, onDirty, onCursor) => {
       if (!update.docChanged) return;
       if (update.transactions.some((t) => t.isUserEvent("input") || t.isUserEvent("delete") || t.isUserEvent("undo") || t.isUserEvent("redo")))
         onChange(update.state.doc.toString());
-      editor.settle(update.state.doc);
+      revisions.changed(update.state.doc);
     }),
   ];
   editor.view = new EditorView({ parent, root: parent.getRootNode(), state: EditorState.create({ doc: "", extensions: editor.extensions(null) }) });
   editor.commands.save = () => {
-    editor.pending = editor.view.state.doc;
+    revisions.saving(editor.view.state.doc);
     onSave(textOf(editor.view.state.doc, editor.lineBreak));
     return true;
   };
@@ -302,9 +296,7 @@ export const open = (editor, path, text, language) => {
     changes: { from: 0, to: editor.view.state.doc.length, insert: text },
     effects: [editor.language.reconfigure(languageOf(path, language)), editor.label.reconfigure(named(path === "" ? "Editor" : path)), stored.of(null)],
   });
-  editor.baseline = editor.view.state.doc;
-  editor.pending = null;
-  editor.settle(editor.view.state.doc);
+  editor.revisions.loaded(editor.view.state.doc);
 };
 
 export const replaced = (view, after, userEvent) => {
@@ -318,10 +310,7 @@ export const replaced = (view, after, userEvent) => {
 };
 
 export const saved = (editor) => {
-  editor.baseline = editor.pending ?? editor.view.state.doc;
-  editor.pending = null;
-  editor.dirty = "unknown";
-  editor.settle(editor.view.state.doc);
+  editor.revisions.saved(editor.view.state.doc);
   editor.view.dispatch({ effects: stored.of(null) });
 };
 

@@ -6,7 +6,7 @@
 //   an app). The strip keeps its page when the window is resized.
 // - Pressing and holding (500 ms, moving less than 10 px) a widget ([data-widget]) or the home indicator
 //   ([data-hold]) tells that element `hold`, and the click that ends the press is swallowed: a widget's hold is Edit
-//   home, the indicator's the app switcher.
+//   home, the indicator's the app switcher. An upward swipe on the indicator opens the same switcher.
 // - --hs-kb on .wb-home is the height the on-screen keyboard covers, so the composer of Chats stays above it.
 (() => {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -35,7 +35,7 @@
         this.listening = true;
         this.scrolled = () => {
           clearTimeout(this.settling);
-          this.settling = setTimeout(() => this.settle(), 160);
+          this.settling = setTimeout(() => this.settle(), TeaideHost.settleDelay);
         };
         this.keyed = (event) => this.key(event);
         this.resized = new ResizeObserver(() => this.go(this.page, "instant"));
@@ -74,11 +74,10 @@
       }
       key(event) {
         if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest("input, textarea, select, [contenteditable], x-slot, .wb-surface, [role=dialog], [role=menu]")) return;
         if (target && target !== document.body && !target.closest(".wb-home")) return;
-        const next = Math.max(0, Math.min(this.count() - 1, this.page + (event.key === "ArrowRight" ? 1 : -1)));
+        const next = TeaideHost.turn(event.key, this.page, this.count());
         if (next === this.page) return;
         event.preventDefault();
         this.current = next;
@@ -97,33 +96,27 @@
     "pointerdown",
     (event) => {
       const held = event.target instanceof Element ? event.target.closest(".wb-home [data-widget], .wb-home [data-hold]") : null;
-      if (!held || event.button > 0) return;
       release();
-      press = {
-        held,
-        x: event.clientX,
-        y: event.clientY,
-        timer: setTimeout(() => {
-          if (!press) return;
-          press.fired = true;
-          held.dispatchEvent(new CustomEvent("hold", { bubbles: false }));
-        }, 500),
-      };
+      if (!held || event.button > 0 || !event.isPrimary) return;
+      const target = event.pointerType === "touch" && held.hasAttribute("data-hold") ? "indicator" : "widget";
+      const gesture = TeaideHost.gesture(target, event.clientX, event.clientY, () => held.dispatchEvent(new CustomEvent("hold")));
+      press = { held, pointer: event.pointerId, gesture, timer: setTimeout(gesture.hold, TeaideHost.holdDelay) };
     },
     true
   );
   document.addEventListener(
     "pointermove",
     (event) => {
-      if (press && !press.fired && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) release();
+      if (press?.pointer === event.pointerId) press.gesture.move(event.clientX, event.clientY);
     },
     true
   );
   document.addEventListener(
     "click",
     (event) => {
-      if (!press?.fired) return;
-      if (press.held.contains(event.target)) {
+      if (!press || press.gesture.finish() === "tap") return;
+      if (press.held.contains(event.target) ||
+          (press.held.hasAttribute("data-hold") && event.target instanceof Element && event.target.closest(".wb-home [data-hold]"))) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
@@ -134,7 +127,9 @@
   document.addEventListener(
     "pointerup",
     () => {
-      if (press && !press.fired) release();
+      if (!press) return;
+      clearTimeout(press.timer);
+      if (press.gesture.finish() === "tap") release();
     },
     true
   );

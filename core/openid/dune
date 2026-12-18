@@ -1,0 +1,8 @@
+; OpenID Connect and OAuth 2.0 for a client: the JWT, PKCE, verifying an ID token, Apple's signing key, discovery and
+; the HTTPS it needs. Shared by the cloud server's sign-in and an organization's SSO (core/team/sso.ml).
+
+(library
+ (name openid)
+ (public_name teaide.openid)
+ (libraries derived jsonkit yojson base64 digestif eqaf mirage-crypto-ec curl lwt lwt.unix threads.posix)
+ (preprocess (per_module ((pps jsonkit.ppx) jwt id_token discovery))))

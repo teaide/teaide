@@ -14,19 +14,6 @@ let run folder arguments =
     (fun failure -> Lwt.return_error (`Git (Printexc.to_string failure)))
 
 let answer folder arguments =
-  let read, write = Unix.pipe ~cloexec:true () in
-  let quiet = Unix.openfile "/dev/null" [ Unix.O_WRONLY ] 0 in
-  let printed =
-    match Unix.create_process "git" (Array.of_list ("git" :: "-C" :: folder :: arguments)) Unix.stdin write quiet with
-    | exception Unix.Unix_error _ ->
-        Unix.close write;
-        None
-    | child ->
-        Unix.close write;
-        let output = In_channel.input_all (Unix.in_channel_of_descr read) in
-        let rec reaped () = match Unix.waitpid [] child with _, status -> status | exception Unix.Unix_error (Unix.EINTR, _, _) -> reaped () in
-        (match reaped () with Unix.WEXITED 0 -> Some output | WEXITED _ | WSIGNALED _ | WSTOPPED _ -> None)
-  in
-  Unix.close quiet;
-  (try Unix.close read with Unix.Unix_error _ -> ());
-  printed
+  match Child_output.read ~input:Inherit ~errors:Quiet "git" ("-C" :: folder :: arguments) In_channel.input_all with
+  | Unix.WEXITED 0, output -> Some output
+  | (WEXITED _ | WSIGNALED _ | WSTOPPED _), _ | exception Unix.Unix_error _ -> None

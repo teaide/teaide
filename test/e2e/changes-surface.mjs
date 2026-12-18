@@ -7,6 +7,8 @@
 // its core. Changes asks once whether to review a chat's edits file by file or trust them (board H4 v4): Trust this
 // chat takes Accept away and Review each brings it back; Trust all chats is the person's, kept across a reload and
 // applied to another chat, and every window sees it. A File view's pinned module lines never hide a line of code.
+// The dock's Editor is the same surface without Back to chat (board H4, answer B): the place, the rail of five, Open a
+// file, Files with the Explorer, a tab per open file, and closing the last one brings back Open a file and Recent files.
 // Pass a folder as the second argument for screenshots at 1440 and 390.
 import "./lifetime.mjs";
 import assert from "node:assert/strict";
@@ -460,6 +462,40 @@ try {
   assert.equal(await page.locator('.ed-cf-row [data-rule="discard"]').count(), 1);
   assert.match(await bar.innerText(), /trusted in all chats/);
   console.log("Another chat with no choice of its own is trusted too: no question, no Accept.");
+
+  const dockEditor = async (at, tag) => {
+    const desk = at.locator(".hs-app-body > .ed");
+    await at.locator('[data-dock="view:explorer"]:visible').first().click();
+    await desk.waitFor();
+    assert.equal(await at.getByRole("button", { name: "Back to chat", exact: true }).count(), 0);
+    assert.equal(await desk.locator(".ed-head .ed-place-name").innerText(), "sqlgg");
+    assert.deepEqual(await desk.locator(".ed-rail button").evaluateAll((all) => all.map((one) => one.dataset.rail)), ["Files", "Search", "Changes", "Problems", "Terminal"]);
+    if (!(await desk.locator(".ed-tab").count())) await desk.locator("#ed-say").waitFor();
+    await shot(at, `dock-editor-${tag}.png`);
+    await desk.locator('.ed-rail [data-rail="Files"]').click();
+    const explorer = at.locator('.st-layer > [data-surface="view:explorer"]');
+    await explorer.getByText("README.md", { exact: true }).first().click();
+    await desk.locator(".ed-path strong").filter({ hasText: /^README\.md$/ }).waitFor({ timeout: 15000 });
+    await at.locator('.st-layer > [data-surface="tab:README.md"]').getByText("SQL guided", { exact: false }).first().waitFor({ timeout: 15000 });
+    await shot(at, `dock-editor-file-${tag}.png`);
+    return desk;
+  };
+  await page.goto(url.href);
+  await page.locator(".hs-dock").waitFor();
+  const desk = await dockEditor(page, "1440");
+  assert.equal(await desk.locator('.ed-tab[aria-selected="true"] .ed-tab-name').innerText(), "README.md");
+  await desk.getByRole("button", { name: "Close README.md", exact: true }).click();
+  await desk.locator("#ed-say").waitFor();
+  assert.equal(await desk.locator('.ed-frow[data-path="README.md"]').count(), 1);
+  if (screenshots) {
+    const dockPhone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
+    const phoneUrl = new URL(url.href);
+    phoneUrl.searchParams.set("form", "phone");
+    await dockPhone.goto(phoneUrl.href);
+    await dockEditor(dockPhone, "390");
+    await dockPhone.close();
+  }
+  console.log("The dock's Editor is the surface without Back to chat: its place, five rail items, Files opens README.md in a tab, and closing it brings back Open a file with README.md under Recent files.");
 
 } catch (error) {
   if (page) await shot(page, "failed-1440.png");

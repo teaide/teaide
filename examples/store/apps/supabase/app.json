@@ -1,0 +1,26 @@
+{
+  "name": "supabase",
+  "title": "Supabase",
+  "version": "1.1.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "supabase": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "supabase",
+    "url": "https://mcp.supabase.com/mcp",
+    "sign_in": "oauth"
+  },
+  "entries": [
+    "SupabaseApp"
+  ]
+}

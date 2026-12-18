@@ -1,0 +1,11 @@
+{
+  "entry": "AtlassianApp",
+  "steps": [
+    {
+      "shows": "Jira and Confluence"
+    },
+    {
+      "shows": "Jira issues and Confluence pages"
+    }
+  ]
+}

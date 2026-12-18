@@ -1,0 +1,108 @@
+{
+  "summary": "Find, create and update Linear issues, projects and comments, as you. Built on Linear's official MCP server at mcp.linear.app.",
+  "category": "productivity",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "issues",
+    "projects",
+    "tasks",
+    "mcp"
+  ],
+  "screenshots": [],
+  "page": {
+    "promise": "Your Linear issues and cycles, next to the code that closes them.",
+    "by": "Linear’s official MCP server",
+    "screens": [
+      {
+        "caption": "My issues",
+        "rows": [
+          {
+            "tone": "blue",
+            "title": "Billing page shows the wrong plan after upgrade",
+            "under": "ENG-412 · In Progress · Urgent",
+            "pill": "In Progress"
+          },
+          {
+            "tone": "purple",
+            "title": "Dark mode for the editor",
+            "under": "ENG-398 · In Review · High",
+            "pill": "In Review"
+          },
+          {
+            "tone": "gray",
+            "title": "Draft posts lose their cover image",
+            "under": "ENG-405 · Todo · Medium",
+            "pill": "Todo"
+          },
+          {
+            "tone": "green",
+            "title": "Sign-in with GitHub fails on Safari",
+            "under": "ENG-377 · Done",
+            "pill": "Done"
+          }
+        ]
+      },
+      {
+        "caption": "Cycle 24 · 6 days left",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "Done",
+            "note": "9 issues"
+          },
+          {
+            "tone": "blue",
+            "title": "In Progress",
+            "note": "4 issues"
+          },
+          {
+            "tone": "purple",
+            "title": "In Review",
+            "note": "2 issues"
+          },
+          {
+            "tone": "gray",
+            "title": "Todo",
+            "note": "5 issues"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "What is assigned to me this cycle?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Summarise the comments on ENG-412",
+        "reach": "reads",
+        "from": "the issue’s comments"
+      },
+      {
+        "ask": "Create an issue for the broken cover image",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Linear signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "New issues, comments and status changes wait for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Issues assigned to you and mentions arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your teams, projects, cycles and issues",
+      "Read comments and their threads",
+      "Create and update issues and comments, each after your OK"
+    ],
+    "feeds": "Issues assigned to you"
+  }
+}

@@ -11,5 +11,67 @@
   ],
   "screenshots": [
     "shots/zones.jpg"
-  ]
+  ],
+  "page": {
+    "promise": "The time where your people are, and any time carried across zones.",
+    "by": "the reference Time MCP server",
+    "screens": [
+      {
+        "caption": "Kept zones",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "Europe/London",
+            "note": "09:41"
+          },
+          {
+            "tone": "gray",
+            "title": "America/New_York",
+            "note": "04:41"
+          },
+          {
+            "tone": "gray",
+            "title": "Asia/Tokyo",
+            "note": "18:41"
+          },
+          {
+            "tone": "gray",
+            "title": "Australia/Sydney",
+            "note": "20:41"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "What time is it in Tokyo?",
+        "reach": "reads"
+      },
+      {
+        "ask": "When is 3 pm London in New York?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Is it still working hours in Sydney?",
+        "reach": "reads"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Offline",
+        "says": "It needs no network at all."
+      },
+      {
+        "title": "No sign-in",
+        "says": "Nothing to connect."
+      },
+      {
+        "title": "Agents ask it too",
+        "says": "Any chat can carry a time across zones."
+      }
+    ],
+    "reach": [
+      "Tell the time in any zone"
+    ]
+  }
 }

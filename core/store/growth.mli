@@ -14,6 +14,10 @@ type right =
   | Reach_anywhere
   | Browser
   | Server_files
+  | Secret of string  (** A variable the person gives its server once. *)
+  | Uses of string  (** One of the person's own sign-in folders its server reads, such as [~/.aws]. *)
+  | Remote of string  (** A host of a server its vendor runs that it connects to as the person. *)
+  | Signs_in of string  (** Signing in to that host in the browser. *)
   | People of Apps.App.people  (** Seeing who is here, or also inviting them. *)
   | Devices of Apps.App.devices  (** Seeing the paired devices, or also pairing them. *)
 

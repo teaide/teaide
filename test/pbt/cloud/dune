@@ -52,3 +52,36 @@
  (deps %{exe:../../../cloud/server/main.exe})
  (action
   (run %{test} %{exe:../../../cloud/server/main.exe})))
+
+(test
+ (name pbt_cloud_sign_ins)
+ (modules pbt_cloud_sign_ins)
+ (libraries pbt cloud_wire cloud_seal cloud_server qcheck-core))
+
+; Every provider's sign-in, offline: fake GitHub, Google, Microsoft, Apple and a company's OpenID provider on loopback,
+; the real server's handler, and the core's account following the code in a pretend browser.
+
+(library
+ (name fake_idp)
+ (modules fake_idp)
+ (libraries cloud_seal cloud_server openid derived jsonkit dream mirage-crypto-ec lwt unix yojson)
+ (preprocess
+  (pps jsonkit.ppx)))
+
+(test
+ (name fake_providers)
+ (modules fake_providers)
+ (libraries fake_idp cloud cloud_wire cloud_seal cloud_server openid derived jsonkit dream re lwt lwt.unix unix yojson)
+ (preprocess
+  (pps jsonkit.ppx)))
+
+; The server's telemetry against its own OTLP receiver: every provider's sign-in through the fakes, enrolment, device
+; sessions and a relayed stream export spans, metrics and logs, and none of them holds a secret, a code, an email, a
+; provider's id for a person, a name, a key or stream data the flows used; a caller's traceparent joins its trace.
+
+(test
+ (name pbt_cloud_telemetry)
+ (modules pbt_cloud_telemetry)
+ (libraries pbt fake_idp telemetry cloud cloud_wire cloud_seal cloud_server openid jsonkit dream re base64 lwt lwt.unix unix threads.posix yojson qcheck-core)
+ (preprocess
+  (pps jsonkit.ppx)))

@@ -1,4 +1,4 @@
-(** JSON over plain HTTP/1.1 to the cloud server: one request per connection. *)
+(** JSON over HTTP/1.1 to the cloud server, in TLS for an [https://] origin: one request per connection. *)
 
 type error =
   | Unreachable of string  (** No connection; the system's report. *)
@@ -8,5 +8,4 @@ type error =
 type request = Get | Post of Yojson.Safe.t
 
 val exchange : Cloud_wire.Origin.t -> path:string -> ?authorization:string -> request -> (int * Yojson.Safe.t, [> `Http of error ]) result Lwt.t
-val connect : Cloud_wire.Origin.t -> (Lwt_unix.file_descr, [> `Http of error ]) result Lwt.t
 val json_of_error : error -> Yojson.Safe.t

@@ -1,6 +1,6 @@
-module Springboard exposing (Columns(..), Page, Placed, Screen(..), edited, page, paged, place, screens, tiles)
+module Springboard exposing (Columns(..), Opening(..), Page, Placed, Screen(..), edited, page, paged, place, screens, shown, tiles, turned)
 
-{-| The home screen's pages of widgets (`Desktop.Home`, docs/home.md §1): each page holds its widgets in order, each in the first place it fits on a grid four cells wide and three high, read row by row (small 1×1, medium 1×2, wide 2×1, large 2×2). A page is built only by `page`, which refuses more than its cells, and `paged`, which flows widgets onto as many full pages as they need, so an overfull page cannot exist. A page is drawn on four columns on a computer, three on a tablet held upright and two on a phone, keeping its order; a phone shows it on as many screens of two columns and three rows as it needs, so nothing goes past the dots. Pure Elm on lists only: the shell compiles it, and the core's property tests interpret the same module.
+{-| The home screen's pages of widgets (`Desktop.Home`, docs/home.md §1): each page holds its widgets in order, each in the first place it fits on a grid four cells wide and three high, read row by row (small 1×1, medium 1×2, wide 2×1, large 2×2). A page is built only by `page`, which refuses more than its cells, and `paged`, which flows widgets onto as many full pages as they need, so an overfull page cannot exist. A page is drawn on four columns on a computer, three on a tablet held upright and two on a phone, keeping its order; a phone shows it on as many screens of two columns and three rows as it needs, so nothing goes past the dots. Page 1 of the strip is a page of its own or the first screen of widgets; the place the person turned to is kept as 0 for page 1 and n for the n-th screen, so it stays on the same screen when page 1 comes or goes. Pure Elm on lists only: the shell compiles it, and the core's property tests interpret the same module.
 -}
 
 import Mosaic
@@ -23,6 +23,13 @@ type Page
 type Screen
     = Whole
     | Pocketed
+
+
+{-| What page 1 of the strip is: a page of its own before the screens of widgets, or the first screen of widgets itself.
+-}
+type Opening
+    = OwnPage
+    | FirstScreen
 
 
 {-| A widget with its place on the drawn grid, in cells.
@@ -137,3 +144,27 @@ tiles (Page widgets) =
 place : Columns -> Page -> List Placed
 place (Columns asked) (Page widgets) =
     Maybe.withDefault [] (packed (max 2 asked) (2 * List.length widgets) widgets)
+
+
+turned : Opening -> Int -> Int
+turned opening index =
+    case opening of
+        OwnPage ->
+            max 0 index
+
+        FirstScreen ->
+            if index <= 0 then
+                0
+
+            else
+                index + 1
+
+
+shown : Opening -> Int -> Int -> Int
+shown opening count kept =
+    case opening of
+        OwnPage ->
+            clamp 0 count kept
+
+        FirstScreen ->
+            clamp 0 (max 0 (count - 1)) (kept - 1)

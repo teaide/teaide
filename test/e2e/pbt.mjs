@@ -24,7 +24,7 @@ const esbuild = (await import(pathToFileURL(join(root, "shell/node_modules/esbui
 const bundle = join(mkdtempSync(join(tmpdir(), "teaide-pbt-")), "editor.mjs");
 await esbuild.build({
   stdin: {
-    contents: `export { offsetOf, placeOf, lineBreakOf, textOf } from "./editor.js"; export { registry } from "./documents.js"; export { EditorState, ChangeSet } from "@codemirror/state"; export { history, undo, redo } from "@codemirror/commands"; export * as Y from "yjs";`,
+    contents: `export { create as revisions } from ${JSON.stringify(join(build, "elements/out/elements/document_save.mjs"))}; export { offsetOf, placeOf, lineBreakOf, textOf } from "./editor.js"; export { registry } from "./documents.js"; export { EditorState, ChangeSet } from "@codemirror/state"; export { history, undo, redo } from "@codemirror/commands"; export * as Y from "yjs";`,
     resolveDir: join(root, "elements/js"),
   },
   nodePaths: [join(root, "shell/node_modules")],
@@ -36,10 +36,11 @@ await esbuild.build({
 });
 const editor = await import(pathToFileURL(bundle));
 
+const host = new Function(readFileSync(join(build, "shell/www/host.js"), "utf8") + "\nreturn TeaideHost;")();
 const displaySource = readFileSync(join(root, "shell/www/display.js"), "utf8");
 const elementAt = displaySource.indexOf("\ncustomElements.define(");
 if (elementAt < 0) throw new Error("display.js no longer defines x-surface after TeaideDisplay");
-const display = () => new Function(`${displaySource.slice(0, elementAt)}\nreturn globalThis.TeaideDisplay;`)();
+const display = () => new Function("TeaideHost", `${displaySource.slice(0, elementAt)}\nreturn globalThis.TeaideDisplay;`)(host);
 
 const results = [];
 const property = (name, arbitrary, predicate) => {
@@ -52,6 +53,52 @@ const asyncProperty = async (name, arbitrary, predicate) => {
   results.push(!outcome.failed);
   console.log(outcome.failed ? `FAIL  ${name}\n${fc.defaultReportMessage(outcome)}` : `ok    ${name}`);
 };
+
+property("saving acknowledges only the submitted revision, even after typing or undo", fc.tuple(fc.string(), fc.string(), fc.string()), (texts) => {
+  const [original, submitted, latest] = texts.map((doc) => editor.EditorState.create({ doc }).doc);
+  const reports = [];
+  const revisions = editor.revisions((status) => reports.push(status));
+  revisions.loaded(original);
+  revisions.changed(submitted);
+  revisions.saving(submitted);
+  revisions.changed(latest);
+  revisions.saved(latest);
+  const expected = latest.eq(submitted) ? "clean" : "dirty";
+  if (revisions.current() !== expected || reports.at(-1) !== expected) return false;
+  revisions.changed(submitted);
+  return revisions.current() === "clean" && revisions.standing(submitted) === "clean";
+});
+
+property("swiping up opens Home once and suppresses both hold and tap", fc.integer({ min: 44, max: 1024 }), (distance) => {
+  let opens = 0;
+  const gesture = host.gesture("indicator", 0, 0, () => opens++);
+  gesture.move(0, -distance);
+  gesture.move(0, -distance - 1);
+  gesture.hold();
+  return opens === 1 && gesture.finish() === "suppress";
+});
+
+property("the offline shell excludes private screenshots, foreign assets and writes", fc.nat(), (id) => {
+  const resource = (verb, origin, path) => host.resource(verb, origin, "local", "cors", path);
+  return resource("GET", "local", `/shots/${id}.png`) === "pass"
+    && resource("GET", "remote", `/${id}.js`) === "pass"
+    && resource("POST", "local", `/${id}.js`) === "pass"
+    && resource("GET", "local", `/${id}.js`) === "asset";
+});
+
+await asyncProperty("offline navigation always uses the offline page, assets use their own cache key",
+  fc.tuple(fc.constantFrom("navigate", "asset"), fc.constantFrom("late", "disconnected"), fc.nat()),
+  async ([action, failure, id]) => {
+    const path = `chunk-${id}.js`;
+    const pending = new Promise(() => {});
+    const result = await host.respond({
+      request: () => failure === "late" ? pending : Promise.reject(new Error("offline")),
+      timeout: () => failure === "late" ? Promise.resolve() : pending,
+      cached: (key) => Promise.resolve(key),
+      failed: () => Promise.resolve("error"),
+    }, action, path);
+    return result === (action === "navigate" ? "offline.html" : path);
+  });
 
 const key = fc.oneof(fc.constantFrom("a", "b", "tag", "value", "__proto__", "constructor", "toString", "0"), fc.string({ maxLength: 4 }));
 const leaf = fc.oneof(
@@ -638,8 +685,9 @@ property(
 const layerSource = readFileSync(join(root, "shell/www/layer.js"), "utf8");
 const layerAt = layerSource.indexOf("\ncustomElements.define(");
 if (layerAt < 0) throw new Error("layer.js no longer defines its elements after TeaideLayer");
-const surfaceLayer = () => new Function(`${layerSource.slice(0, layerAt)}\nreturn globalThis.TeaideLayer;`)();
-const rect = fc.record({ left: fc.integer({ min: -50, max: 1900 }), top: fc.integer({ min: -50, max: 1000 }), width: fc.integer({ min: 0, max: 800 }), height: fc.integer({ min: 0, max: 600 }) });
+const surfaceLayer = () => new Function("addEventListener", `${layerSource.slice(0, layerAt)}\nreturn globalThis.TeaideLayer;`)(() => {});
+const rect = fc.record({ left: fc.integer({ min: -50, max: 1900 }), top: fc.integer({ min: -50, max: 1000 }), width: fc.integer({ min: 0, max: 800 }), height: fc.integer({ min: 0, max: 600 }) })
+  .map((box) => ({ ...box, right: box.left + box.width, bottom: box.top + box.height }));
 const slotOf = fc.record({ rect, shown: fc.boolean() });
 
 property(
@@ -672,8 +720,8 @@ property(
   ([keys, ops]) => {
     const layer = surfaceLayer();
     const base = { left: 48, top: 48 };
-    const surfaces = keys.map((key) => ({ dataset: { surface: key }, style: {} }));
-    const element = { getBoundingClientRect: () => base, children: surfaces };
+    const surfaces = keys.map((key) => ({ dataset: { surface: key }, style: {}, hasAttribute: () => false }));
+    const element = { closest: () => null, getBoundingClientRect: () => base, children: surfaces };
     layer.layers.add(element);
     const mounted = [];
     for (const op of ops) {

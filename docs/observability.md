@@ -1,6 +1,6 @@
 # Observability
 
-Every TeaIDE process records spans, logs and metrics. They always go to the project, under `.teaide/telemetry/`, where the `telemetry` integration reads them back for widgets. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the same signals also go over OTLP/HTTP to Grafana, Honeycomb, Datadog or any OpenTelemetry Collector.
+Every TeaIDE process records spans, logs and metrics. The cloud server, which has no project, records them only over OTLP ("Cloud server", below). The others always go to the project, under `.teaide/telemetry/`, where the `telemetry` integration reads them back for widgets. When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the same signals also go over OTLP/HTTP to Grafana, Honeycomb, Datadog or any OpenTelemetry Collector.
 
 Everything is ready-made where possible:
 
@@ -56,6 +56,18 @@ type service = Core | Mcp of string
 type error = Started | Unwritable of { path : string; problem : Unix.error }
 
 val start : project:string -> service:service -> (unit, [> `Telemetry of error ]) result
+val stop : unit -> unit                    (* exports what is left, within 2 s; runs at exit by itself *)
+
+module Server : sig                        (* a process with no project: OTLP only, off with no endpoint *)
+  module Settings : sig
+    type t
+    type error = Unreadable of string | Not_a_setting of int
+    val read : string -> (t, [> `Settings of error ]) result
+  end
+  type export = Otlp | Off
+  type error = Recording
+  val start : name:string -> ?settings:Settings.t -> unit -> (export, [> `Server of error ]) result
+end
 
 module Files : sig
   type signal = Spans | Logs | Metrics
@@ -67,18 +79,21 @@ module Context : sig                       (* W3C traceparent *)
   val of_traceparent : string -> t option  (* an unparsable header starts a new trace, as W3C says *)
   val traceparent : t -> string
   val current : unit -> t                  (* the active span, or a fresh unsampled context *)
+  val recorded : unit -> t option          (* the active span, when this process records it *)
 end
 
 module Metric : sig
-  type counter = Ws_frames | Ws_bytes | Widget_trees | Widget_patches
-  type histogram = Integration_call | Mcp_tool | Widget_update | Widget_view
+  type counter = Ws_frames | Ws_bytes | Widget_trees | Widget_patches | Cloud_relayed | Cloud_rate_limited | Cloud_sign_ins
+  type histogram = Integration_call | Mcp_tool | Widget_update | Widget_view | Cloud_request | Cloud_store
+  type gauge = Cloud_links | Cloud_streams
   val add : counter -> int -> attribute list -> unit
   val record : histogram -> float -> attribute list -> unit
+  val set : gauge -> int -> attribute list -> unit
 end
 
 module Span : sig
   type t
-  type origin = Entry | Nested | Remote of Context.t
+  type origin = Entry | Nested | Remote of Context.t | Incoming of Context.t
   type measure = { histogram : Metric.histogram; attributes : attribute list }
   val run : ?measure:measure -> origin -> string -> attribute list -> (t -> 'a) -> 'a
   val lwt : ?measure:measure -> origin -> string -> attribute list -> (t -> 'a Lwt.t) -> 'a Lwt.t
@@ -111,6 +126,7 @@ Recording every operation would drown the files: the hub polls every widget sour
 - **`Entry` spans start traces.** They are the moments something happens: a command from the shell, a widget built, a person's event, new data reaching a widget, a model attempt.
 - **`Nested` spans join a trace and are dropped on their own.** A poll of an integration or a redraw without a cause is not recorded as a span; its duration still goes to the histograms.
 - **`Remote` spans continue another process's trace** and follow its sampling decision: an unsampled `traceparent` (flags `00`) records nothing.
+- **`Incoming` spans are a server's requests.** They continue the caller's trace when the caller records it, and start a trace of their own otherwise, so a caller cannot switch a server's tracing off.
 - Polls send an unsampled `traceparent`, so `teaide-mcp` records metrics only for them.
 - The same rule applies to spans that libraries make with `trace`: a root span is kept only if it is an entry point. teagent's `live.view` from an idle redraw is dropped; under `widget.update` it is kept.
 - **Telemetry does not observe itself.** A widget update fed by the `telemetry` integration is `Nested`, otherwise a traces widget would make a new trace every time it shows one.
@@ -219,6 +235,78 @@ Set the standard variables before starting the core; the `teaide-mcp` servers in
 | Datadog | the Datadog Agent with OTLP ingest on: `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` |
 
 `OTEL_EXPORTER_OTLP_HEADERS` is read as the spec says: comma-separated `key=value`, split at the first `=`, values percent-decoded (the client library's own parser rejects values with `=`, such as base64 padding, so the core parses it). Also honoured: `OTEL_EXPORTER_OTLP_{TRACES,METRICS,LOGS}_ENDPOINT`, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_RESOURCE_ATTRIBUTES`, and `OTEL_EXPORTER_OTLP_PROTOCOL`; keep the default `http/protobuf`, because this SDK's `http/json` writes base64 ids where OTLP/JSON wants hex. The local files are written either way.
+
+## Cloud server
+
+`teaide-cloud` (`cloud/server`) records through the same library and pipeline, minus the files: it has no project, and its operator's backend is the only place its signals go. `Telemetry.Server.start ~name:"teaide-cloud"` in `cloud/server/main.ml` installs the OTLP exporter only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; otherwise nothing is recorded and the start line says `no telemetry`. The standard variables apply as for the core (`OTEL_EXPORTER_OTLP_HEADERS`, the per-signal endpoints, `OTEL_EXPORTER_OTLP_TIMEOUT`, `OTEL_RESOURCE_ATTRIBUTES`), and `OTEL_SERVICE_NAME` replaces the default `service.name`, `teaide-cloud`.
+
+- **Settings file.** `teaide-cloud --telemetry FILE` (or `TEAIDE_CLOUD_TELEMETRY=FILE`) reads `OTEL_*` variables from a file of `NAME=value` lines (blank lines and `#` comments allowed, a value may be quoted), for the variables the environment leaves unset or empty. A line that is not one of those stops the server with its line number and never its text, since a value can be a key. The hosted machine passes `--telemetry /etc/teaide-cloud/telemetry.env` when its site is rendered with `--telemetry` (below).
+- **Every series, every time.** A server exports every metric series every 10 s, not only those that moved (`Registry.Every`), so a backend never marks a quiet server's gauges stale.
+- **Exporting never touches serving.** Signals go into a bounded queue that background threads send over libcurl; a slow or dead endpoint drops batches and retries in those threads, never in a request. SIGTERM and SIGINT call `Telemetry.stop`, which waits at most 2 s for the queue, then exit.
+
+### Spans
+
+| Span | Where | Origin | Attributes |
+| --- | --- | --- | --- |
+| `<METHOD> <route>`, e.g. `POST /sign-in/start`, `GET /sign-in/callback/:provider` | `Observe.route`, every route | `Incoming` from the request's `traceparent`, else `Entry` | `http.request.method` (`_OTHER` for unknown methods), `http.route` (the template, never the path), `http.response.status_code`; error status on 5xx |
+| `sign_in.start`, `sign_in.continue`, `sign_in.callback`, `sign_in.poll` | `Service` | `Nested` | `teaide.cloud.provider` (`github`, `google`, `microsoft`, `apple`, `sso`); `teaide.cloud.sign_in.polled` (`waiting`, `signed`); error status with the problem's code (`provider_off`, `sign_in_expired`…) or `sign_in_failed` |
+| `sign_in.identify` | `Service`, around the trade at the provider's token endpoint | `Nested` | `teaide.cloud.provider`; error status `unverified` |
+| `device.enrol`, `session.challenge`, `session.prove` | `Service` | `Nested` | `teaide.cloud.account`, `teaide.cloud.device`; error status with the problem's code |
+| `store.<operation>` | `Store`, each SQLite operation (`open`, `sign_in`, `principal`, `enrol`, `devices`, `revoke`, `challenge`, `prove`) | `Nested` | `teaide.cloud.store.operation`; error status `store_unavailable` only when SQLite failed |
+| `relay.open`, `relay.close`, `link.serve` | `Observe.heard`, on `/link` | `Entry` | `teaide.cloud.account`, `teaide.cloud.device`, `teaide.cloud.peer` (open); error status with the refusal's code (`peer_offline`, `stream_taken`, `rate_limited`…) |
+
+Frames carry no span: their bytes and refusals are counted.
+
+### Metrics
+
+| Metric | Kind | Unit | Attributes |
+| --- | --- | --- | --- |
+| `teaide.cloud.request.duration` | histogram | ms | `http.request.method`, `http.route` (absent for a path no route took), `http.response.status_code` |
+| `teaide.cloud.store.duration` | histogram | ms | `teaide.cloud.store.operation`, `teaide.outcome` |
+| `teaide.cloud.sign_ins` | counter | {sign-in} | `teaide.cloud.provider`, `teaide.cloud.sign_in.stage` (`started`, `signed`, `failed`) |
+| `teaide.cloud.links` | gauge | {link} | open `/link` sockets |
+| `teaide.cloud.relay.streams` | gauge | {stream} | open relayed streams |
+| `teaide.cloud.relay.bytes` | counter | By | stream data the relay passed on |
+| `teaide.cloud.relay.rate_limited` | counter | {message} | `teaide.cloud.message` (`frame`, `open`, `serve`, `close`) |
+| `process.runtime.ocaml.gc.*` | as above | | the same GC metrics as every process |
+
+### Logs
+
+`sign_in.started`, `sign_in.signed` (with `teaide.cloud.account`), `sign_in.failed` (warning, with `teaide.cloud.sign_in.failure`: `crossed`, `provider_refused`, `no_code`, `way_off`, `provider_unreachable`, `unverified`, `store_failed`), `link.joined`, `link.parted` (with `teaide.cloud.link.parting`: `left`, `silent`, `send_failed`), `device.revoked`. Each carries the trace and span ids of the request it happened in. The server's own stderr lines (`Dream.log`) stay as they are and are not exported.
+
+### Propagation
+
+A core's requests to the cloud carry `traceparent` when the core records the span they are made under (`Cloud.Line.traceparent`, sent by `Cloud.Http.exchange` and by the `/link` upgrade in `Cloud.Socket.connect`): a sign-in or a Revoke started from the shell joins the core's `command <kind>` span, and the server's spans become its children in the same trace. Background calls (the link, the devices every 20 s) send none, and the server starts its own trace.
+
+### Privacy
+
+The server's telemetry names routes, outcomes, providers and the opaque, random ids of accounts (`a_…`) and devices (`d_…`). It never records a session, a poll secret, a sign-in page's id, the code on the page, an OAuth code, state, nonce, PKCE challenge or verifier, a client secret or key, an access or ID token, an email address or domain, a provider's id for a person (GitHub's user id or login, `sub`, `tid`, `oid`), a person's or device's name, a device's keys, stream data, a client's address, a query string or a URL path. Failure reports from providers stay out too: a failed sign-in is counted by a fixed reason.
+
+`test/pbt/cloud/pbt_cloud_telemetry.ml` checks this end to end. It runs the server's telemetry against its own OTLP receiver (settings from a file, as on the host), signs in with a generated person, client secret and names through every fake provider (`test/pbt/cloud/fake_idp.ml`, shared with `fake_providers.ml`), answers one sign-in at another provider's address, enrols two devices, takes device sessions and relays generated frames between them. Each case then looks for every secret value it used (in the forms they travel: sessions, poll secrets and keys as text and as octets) in every exported request body, protobuf as sent: traces, metrics and logs. After the last case it stops the exporter and checks every body against every case's secrets, and that the expected spans, metrics and logs went out at all. It also sends a sampled `traceparent` and checks that the caller's trace id reaches a span.
+
+### On the host
+
+Render the site with `--telemetry` (`docs/dev.md`) and place `/etc/teaide-cloud/telemetry.env` by hand, like the sign-in config: never in the repository or in the rendered Puppet. The site makes it `teaide-cloud:teaide-cloud` 0600, stops `puppet apply` while it is missing, and restarts the unit when its mode changes; restart the unit by hand after editing it (`sudo systemctl restart teaide-cloud`). Without `--telemetry` the unit has no settings file and records nothing.
+
+A free hosted backend that takes all three signals over OTLP/HTTP is Grafana Cloud's free tier (traces in Tempo, metrics in Mimir, logs in Loki). In its stack's *OpenTelemetry* (OTLP) connection page, make a token and copy the endpoint and the instance id:
+
+```
+# /etc/teaide-cloud/telemetry.env
+OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-gateway-prod-<zone>.grafana.net/otlp
+OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<base64 of instance-id:token>
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment=production
+```
+
+Honeycomb's free plan takes traces and logs the same way (`OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io`, `OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=<ingest key>`); its metrics also need `OTEL_EXPORTER_OTLP_METRICS_HEADERS=x-honeycomb-team=<ingest key>,x-honeycomb-dataset=teaide-cloud-metrics`. Both are hosted services reached over OTLP; nothing of theirs is linked into the server. The server adds no library: it uses the core's (`trace`, `opentelemetry`, `opentelemetry-client`, `opentelemetry-client-ocurl`, `ambient-context-lwt`, all MIT, table above), and `mtime` (ISC), which the core already uses.
+
+To see it locally, run an OpenTelemetry Collector (Apache-2.0) with the `debug` exporter and point the server at it:
+
+```
+docker run --rm -p 4318:4318 -v $PWD/collector.yaml:/etc/otelcol/config.yaml otel/opentelemetry-collector:latest
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 ./_build/default/cloud/server/main.exe --local-sign-in
+```
+
+with `collector.yaml` receiving `otlp` over `http` on `0.0.0.0:4318` and sending traces, metrics and logs to `debug` with `verbosity: detailed`.
 
 ## The `telemetry` integration
 

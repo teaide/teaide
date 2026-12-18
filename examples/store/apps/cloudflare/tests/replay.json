@@ -1,0 +1,11 @@
+{
+  "entry": "CloudflareApp",
+  "steps": [
+    {
+      "shows": "Cloudflare"
+    },
+    {
+      "shows": "Workers"
+    }
+  ]
+}

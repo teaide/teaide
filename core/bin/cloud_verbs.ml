@@ -9,8 +9,8 @@ end
 let said text = prerr_endline ("teaide: " ^ text)
 
 let failed = function
-  | `Client (Cloud.Client.Refused Cloud_wire.Problem.One_account_only) ->
-      said "this cloud server already has its one account, under another name";
+  | `Client (Cloud.Client.Refused Cloud_wire.Problem.Local_off) ->
+      said "this cloud server takes no sign-in by name; sign in with --with PROVIDER or --email WORK_EMAIL";
       Verbs.Refused
   | `Client (Cloud.Client.Refused problem) ->
       said ("the cloud refused: " ^ Yojson.Safe.to_string (Cloud_wire.Problem.to_json problem));
@@ -37,17 +37,49 @@ let this_computer () =
         Option.fold ~none:host ~some:(fun at -> String.sub host 0 at) (String.index_opt host '.')))
     ~default:(Option.get (Cloud_wire.Name.of_string "this computer"))
 
+let browse url =
+  let program, arguments =
+    match Sys.getenv_opt "TEAIDE_BROWSER" with
+    | Some program -> (program, [ url ])
+    | None -> ((match (Node.Bundle.Platform.local ()).os with "darwin" -> "open" | _ -> "xdg-open"), [ url ])
+  in
+  Lwt.catch (fun () -> Lwt.map ignore (Lwt_process.exec ~stdout:`Dev_null ~stderr:`Dev_null (program, Array.of_list (program :: arguments)))) (fun _ -> Lwt.return_unit)
+
 let run ~config = function
-  | Node.Cli.Login { name; server; device } -> (
+  | Node.Cli.Login { login; server; device } -> (
       let device = Option.value device ~default:(this_computer ()) in
-      let+ signed = Cloud.Client.login ~config ~server ~name ~device in
+      let* signed =
+        match login with
+        | By_name name -> Cloud.Client.login ~config ~server ~name ~device
+        | In_browser way ->
+            let account = Cloud.Account.create ~config ~server:(Some server) ~device ~browse ~every:2. ~changed:(fun () -> ()) in
+            let rec waited () =
+              match (Cloud.Account.attempt account, Cloud.Account.standing account) with
+              | Idle, Signed_in credentials -> Lwt.return_ok { Cloud.Client.credentials; naming = As_asked }
+              | Ended Expired, _ -> Lwt.return_error (`Client (Cloud.Client.Refused Cloud_wire.Problem.Sign_in_expired))
+              | Ended (Failed report), _ -> Lwt.return_error (`Client (Cloud.Client.Refused (Cloud_wire.Problem.Sign_in_failed report)))
+              | (Idle | Pending _), _ -> Lwt.bind (Lwt_unix.sleep 0.5) waited
+            in
+            let* begun = Cloud.Account.begin_ account way in
+            match begun with
+            | Ok started ->
+                print_endline
+                  (Printf.sprintf "Finish in your browser: %s\nCheck that the page shows %s. It works for %d minutes." started.page
+                     (Cloud_wire.User_code.to_string started.code) (started.left / 60));
+                waited ()
+            | Error (`Client failure) -> Lwt.return_error (`Client failure)
+            | Error (`Account _) -> Lwt.return_error (`Client (Cloud.Client.Unreachable "no server is set"))
+      in
+      Lwt.return
+      @@
       match signed with
       | Error failure -> failed failure
       | Ok { credentials; naming } ->
           print_endline
-            (Printf.sprintf "Signed in to %s as %s: a pseudo sign-in for local testing (one account, by name alone).\nThis device: %s (%s)%s"
+            (Printf.sprintf "Signed in to %s as %s with %s.\nThis device: %s (%s)%s"
                (Cloud_wire.Origin.to_string credentials.server)
                (Cloud_wire.Name.to_string credentials.account.name)
+               (Cloud_wire.Via.label credentials.via)
                (Cloud_wire.Name.to_string credentials.device.name)
                (Cloud_wire.Device.Id.to_string credentials.device.id)
                (match naming with
@@ -121,40 +153,57 @@ let run ~config = function
 let serve account ~config ~origin =
   Result.iter_error (fun (`Credentials failure) -> said ("cloud: " ^ Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure))) (Cloud.Credentials.read ~config);
   match Cloud_wire.Origin.of_string origin with
-  | Some core -> Cloud.Account.serve account ~core ~say:said
-  | None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http; the cloud link stays off")
+  | Some (Plain _ as core) -> Cloud.Account.serve account ~core ~say:said
+  | Some (Secure _) | None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http on this machine or its network; the cloud link stays off")
 
 let served account =
   let clouded = function
     | `Account Cloud.Account.No_server -> Protocol.Cloud_unconfigured
     | `Account Not_signed_in -> Cloud_signed_out
+    | `Account Not_signing_in -> Cloud_not_signing_in
     | `Account (Unknown_device device) -> Cloud_device_unknown { device }
-    | `Client (Cloud.Client.Refused Cloud_wire.Problem.One_account_only) -> Cloud_one_account_only
+    | `Client (Cloud.Client.Refused Cloud_wire.Problem.Local_off) -> Cloud_local_off
+    | `Client (Refused (Cloud_wire.Problem.Provider_off provider)) -> Cloud_provider_off { provider = Cloud_wire.Provider.to_string provider }
+    | `Client (Refused (Cloud_wire.Problem.No_sso domain)) -> Cloud_no_sso { domain }
     | `Client (Refused (Cloud_wire.Problem.Device_unknown | Device_revoked)) -> Cloud_device_unknown { device = "" }
     | `Client (Refused refusal) -> Cloud_refused { code = Cloud_wire.Problem.code refusal }
     | `Client (Unreachable report | Garbled report) -> Cloud_unreachable { report }
     | `Credentials failure -> Cloud_unreachable { report = Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure) }
   in
+  let begun way =
+    let+ begun = Cloud.Account.begin_ account way in
+    Result.fold
+      ~ok:(fun (started : Cloud_wire.Pending.started) -> Ok (Protocol.Cloud_signing_in { code = Cloud_wire.User_code.to_string started.code; left = started.left }))
+      ~error:(fun failure -> Error (clouded failure))
+      begun
+  in
   {
     Listener.sign_in =
-      (fun name ->
-        match Cloud_wire.Name.of_string name with
-        | None when String.trim name = "" -> Lwt.return_error Protocol.Name_empty
-        | None when String.length (String.trim name) > 64 -> Lwt.return_error (Protocol.Name_too_long { name })
-        | None -> Lwt.return_error (Protocol.Name_not_text { name })
-        | Some name ->
-            let+ signed = Cloud.Account.sign_in account name in
-            Result.fold
-              ~ok:(fun ({ credentials; naming } : Cloud.Client.login) ->
-                Ok
-                  (Protocol.Cloud_signed_in
-                     {
-                       name = Cloud_wire.Name.to_string credentials.account.name;
-                       device = Cloud_wire.Name.to_string credentials.device.name;
-                       beside = (match naming with As_asked -> None | Beside held -> Some (Cloud_wire.Name.to_string held.name));
-                     }))
-              ~error:(fun failure -> Error (clouded failure))
-              signed);
+      (function
+      | Protocol.Cloud_with { provider } ->
+          Option.fold ~none:(Lwt.return_error (Protocol.Cloud_provider_off { provider })) ~some:(fun provider -> begun (With provider)) (Cloud_wire.Provider.of_string provider)
+      | Cloud_at_work { email } ->
+          Option.fold ~none:(Lwt.return_error (Protocol.Cloud_email_invalid { email })) ~some:(fun email -> begun (At_work email)) (Cloud_wire.Email.of_string email)
+      | Cloud_by_name { name } -> (
+          match Cloud_wire.Name.of_string name with
+          | None when String.trim name = "" -> Lwt.return_error Protocol.Name_empty
+          | None when String.length (String.trim name) > 64 -> Lwt.return_error (Protocol.Name_too_long { name })
+          | None -> Lwt.return_error (Protocol.Name_not_text { name })
+          | Some name ->
+              let+ signed = Cloud.Account.sign_in account name in
+              Result.fold
+                ~ok:(fun ({ credentials; naming } : Cloud.Client.login) ->
+                  Ok
+                    (Protocol.Cloud_signed_in
+                       {
+                         name = Cloud_wire.Name.to_string credentials.account.name;
+                         device = Cloud_wire.Name.to_string credentials.device.name;
+                         beside = (match naming with As_asked -> None | Beside held -> Some (Cloud_wire.Name.to_string held.name));
+                       }))
+                ~error:(fun failure -> Error (clouded failure))
+                signed));
+    stop = (fun () -> Result.map_error clouded (Cloud.Account.stop account));
+    reopen = (fun () -> Lwt.map (Result.map_error clouded) (Cloud.Account.reopen account));
     sign_out = (fun () -> Lwt.map (Result.map_error clouded) (Cloud.Account.sign_out account));
     revoke = (fun device -> Lwt.map (Result.map_error clouded) (Cloud.Account.revoke account device));
   }

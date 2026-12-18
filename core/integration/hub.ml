@@ -22,6 +22,7 @@ type error =
   | `Http of Http.error [@name "http"]
   | `Oauth of Oauth.error [@name "oauth"]
   | `Keychain of Keychain.error [@name "keychain"]
+  | `Vault of Vault.error [@name "vault"]
   | `Openapi of Openapi.error [@name "openapi"]
   | `Yaml of Yaml.error [@name "yaml"]
   | `Hub of problem [@name "hub"] ]
@@ -121,7 +122,7 @@ type link =
 
 (** Where an integration comes from: the project's integrations file (or the core itself), or an installed app that
     brings its server, which starts in the app's own folder. *)
-type origin = Configured | Brought of string
+type origin = Configured | Brought of { folder : string; keeps : string }
 
 (** One integration: its configuration, where it comes from, its link, the attempt that may change it, its restarts in
     a row, and what the core says on its card. *)
@@ -134,9 +135,11 @@ type entry = {
   mutable notes : string list;
 }
 
-(** A server an installed app brings: the integration it serves as, its title, its program and arguments, and the
-    folder it starts in. *)
-type brought = { name : string; title : string; command : string; args : string list; folder : string }
+(** A server an installed app brings: the integration it serves as, its title, how it is reached, the secrets it
+    needs, the folder it starts in and the folder its secrets are kept in. *)
+type brought = { name : string; title : string; transport : Config.transport; needs : string list; folder : string; keeps : string }
+
+let vault entry = match entry.origin with Configured -> Vault.Keychain | Brought { keeps; _ } -> Vault.Folder keeps
 
 type absent = Connecting of string | Switched_off of string | Unlinked of { title : string; report : string }
 
@@ -324,13 +327,13 @@ let configured t =
            (fun name -> Lwt.map (fun found -> (name, Result.value ~default:None found)) (Keychain.find ("secret:" ^ name)))
            unset)
 
-let resolved t (env : (string * Config.piece list) list) =
+let resolved t vault (env : (string * Config.piece list) list) =
   let named = List.sort_uniq compare (List.concat_map (fun (_, pieces) -> List.filter_map (function Config.Secret name -> Some name | Text _ -> None) pieces) env) in
   Lwt.map
     (fun found ->
       let missing = List.filter_map (function name, Ok None -> Some name | _, (Ok (Some _) | Error _) -> None) found in
-      match (List.find_map (function _, Error (`Keychain error) -> Some error | _, Ok _ -> None) found, missing) with
-      | Some error, _ -> Error (`Keychain error)
+      match (List.find_map (function _, Error error -> Some error | _, Ok _ -> None) found, missing) with
+      | Some error, _ -> Error error
       | None, _ :: _ -> Error (`Missing missing)
       | None, [] ->
           let secret name = Option.bind (List.assoc_opt name found) (fun found -> Option.join (Result.to_option found)) in
@@ -343,7 +346,7 @@ let resolved t (env : (string * Config.piece list) list) =
     (Lwt_list.map_s
        (fun name ->
          Option.fold
-           ~none:(Lwt.map (fun found -> (name, found)) (Keychain.find ("secret:" ^ name)))
+           ~none:(Lwt.map (fun found -> (name, found)) (Vault.find vault ("secret:" ^ name)))
            ~some:(fun value -> Lwt.return (name, Ok (Some value)))
            (environment ~project:t.project name))
        named)
@@ -485,6 +488,14 @@ let rec connect t entry =
         Lwt.map
           (function Error (`Client (Client.Unauthorized _ | Client.Forbidden)) -> Ok (Needs_secrets [ variable ]) | other -> other)
           (anonymous ())
+    | Kept variable ->
+        Lwt.bind (Vault.find (vault entry) ("secret:" ^ variable)) (function
+          | Ok (Some token) ->
+              Lwt.map
+                (function Error (`Client (Client.Unauthorized _ | Client.Forbidden)) -> Ok (Needs_secrets [ variable ]) | other -> other)
+                (opened (endpoint (Some token)))
+          | Ok None -> Lwt.return_ok (Needs_secrets [ variable ])
+          | Error error -> Lwt.return_error error)
     | Oauth client ->
         let account = "oauth:" ^ server in
         let login challenge =
@@ -505,13 +516,13 @@ let rec connect t entry =
                 | Some refreshing, `Renewable ->
                     Lwt.bind refreshing (function
                       | Ok fresh ->
-                          Lwt.bind (Keychain.store account (Yojson.Safe.to_string (Oauth.json_of_grant fresh))) (fun _ ->
+                          Lwt.bind (Vault.store (vault entry) account (Yojson.Safe.to_string (Oauth.json_of_grant fresh))) (fun _ ->
                               tried (Some fresh) `Final)
                       | Error _ -> login challenge)
                 | (Some _ | None), (`Renewable | `Final) -> login challenge)
             | other -> Lwt.return other)
         in
-        Lwt.bind (Keychain.find account) (fun found ->
+        Lwt.bind (Vault.find (vault entry) account) (fun found ->
             tried
               (Option.bind (Result.value ~default:None found) (fun text ->
                    match Yojson.Safe.from_string text with exception Yojson.Json_error _ -> None | json -> Oauth.grant_of_json json))
@@ -520,9 +531,9 @@ let rec connect t entry =
   let linked (transport : Config.transport) =
     match transport with
     | Stdio { command; args; env } ->
-        Lwt.bind (resolved t env) (function
+        Lwt.bind (resolved t (vault entry) env) (function
           | Error (`Missing names) -> Lwt.return_ok (Needs_secrets names)
-          | Error (`Keychain _ as error) -> Lwt.return_error error
+          | Error ((`Keychain _ | `Vault _) as error) -> Lwt.return_error error
           | Ok env ->
               Lwt.map
                 (function
@@ -530,7 +541,7 @@ let rec connect t entry =
                   | other -> other)
                 (opened
                    (Client.Process
-                      { command; args; env; withheld = withheld t; cwd = (match entry.origin with Configured -> t.project | Brought folder -> folder); path = t.path })))
+                      { command; args; env; withheld = withheld t; cwd = (match entry.origin with Configured -> t.project | Brought { folder; _ } -> folder); path = t.path })))
     | Http { url; credential } -> remote (fun bearer -> Client.Streamable { url; bearer }) url credential
     | Sse { url; credential } -> remote (fun bearer -> Client.Events { url; bearer }) url credential
     | Openapi { spec; base; token } ->
@@ -642,7 +653,7 @@ let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.S
             Some
               (Lwt_result.map
                  (fun env -> Client.Process { command; args; env = (variable, Client.Hidden value) :: env; withheld = withheld t; cwd = t.project; path = t.path })
-                 (resolved t (List.remove_assoc variable env)))
+                 (resolved t (vault entry) (List.remove_assoc variable env)))
         | Demo (Ok (Http { url; _ })) | Live (Ok (Http { url; _ })) -> Some (Lwt.return_ok (Client.Streamable { url; bearer = Some value }))
         | Demo (Ok (Sse { url; _ })) | Live (Ok (Sse { url; _ })) -> Some (Lwt.return_ok (Client.Events { url; bearer = Some value }))
         | Demo (Ok (Openapi _) | Error _) | Live (Ok (Openapi _) | Error _) | Off -> None
@@ -652,7 +663,7 @@ let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.S
       | Some endpoint -> (
           Lwt.bind endpoint @@ function
           | Error (`Missing variables) -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))
-          | Error (`Keychain _ as error) -> Lwt.return_error error
+          | Error ((`Keychain _ | `Vault _) as error) -> Lwt.return_error error
           | Ok endpoint ->
           Lwt.bind (Client.connect endpoint) (function
             | Error error -> Lwt.return_error (error :> error)
@@ -776,7 +787,7 @@ let callback t query =
               relinked t entry (Failed error);
               page (entry.config.title ^ " was not connected: " ^ Yojson.Basic.to_string (error_to_json error)))
         (Lwt_result.bind (Oauth.finish answer) (fun grant ->
-             Keychain.store ("oauth:" ^ server) (Yojson.Safe.to_string (Oauth.json_of_grant grant))))
+             Vault.store (vault entry) ("oauth:" ^ server) (Yojson.Safe.to_string (Oauth.json_of_grant grant))))
 
 let devices t =
   t.control @ List.filter_map (fun entry -> match entry.link with Ready { device; _ } -> Some device | _ -> None) t.entries
@@ -936,7 +947,7 @@ let keep_secret t ~integration ~variable value =
       Option.fold
         ~none:(Lwt.return_error (`Hub (Not_needed { integration; variable })))
         ~some:(fun need ->
-          Lwt_result.bind (Keychain.store ("secret:" ^ need) value) (fun () ->
+          Lwt_result.bind (Vault.store (vault entry) ("secret:" ^ need) value) (fun () ->
               match entry.config.use with
               | Live _ ->
                   restart t entry;
@@ -1155,16 +1166,26 @@ let bring t (brought : brought) =
       name = brought.name;
       title = brought.title;
       category = "Apps";
-      use = Live (Ok (Stdio { command = brought.command; args = brought.args; env = [] }));
+      use = Live (Ok brought.transport);
       sides = [ `Live ];
-      live = { needs = []; reach = "Brought by the app " ^ brought.title ^ ": " ^ String.concat " " (brought.command :: brought.args); docs = "" };
+      live =
+        {
+          needs = brought.needs;
+          reach =
+            "Brought by the app " ^ brought.title ^ ": "
+            ^ (match brought.transport with
+              | Stdio { command; args; _ } -> String.concat " " (command :: args)
+              | Http { url; _ } | Sse { url; _ } -> url
+              | Openapi { spec; _ } -> spec);
+          docs = "";
+        };
     }
   in
   match List.find_opt (fun entry -> entry.config.name = brought.name) t.entries with
-  | Some ({ origin = Brought folder; _ } as entry) when entry.config = config && folder = brought.folder -> ()
+  | Some ({ origin = Brought { folder; keeps }; _ } as entry) when entry.config = config && folder = brought.folder && keeps = brought.keeps -> ()
   | found ->
       Option.iter stopped found;
-      let entry = { config; origin = Brought brought.folder; link = Starting; attempt = 0; tries = 0; notes = [] } in
+      let entry = { config; origin = Brought { folder = brought.folder; keeps = brought.keeps }; link = Starting; attempt = 0; tries = 0; notes = [] } in
       t.entries <- List.filter (fun entry -> entry.config.name <> brought.name) t.entries @ [ entry ];
       relinked t entry Starting;
       Lwt.async (fun () -> connect t entry)
@@ -1208,7 +1229,7 @@ let secrets t =
         List.exists (fun at -> String.sub upper at size = word) (List.init (max 0 (String.length upper - size + 1)) Fun.id))
       [ "TOKEN"; "KEY"; "SECRET"; "PASSWORD"; "PAT"; "CREDENTIAL" ]
   in
-  let given (config : Config.t) =
+  let given vault (config : Config.t) =
     match config.use with
     | Demo (Ok transport) | Live (Ok transport) -> (
         match transport with
@@ -1217,12 +1238,13 @@ let secrets t =
               (fun (name, pieces) ->
                 List.filter_map
                   (function
-                    | Config.Secret variable -> Some (`Secret variable)
+                    | Config.Secret variable -> Some (`Secret (vault, variable))
                     | Text value -> if named name then Some (`Value value) else None)
                   pieces)
               env
         | Http { credential = Bearer token; _ } | Sse { credential = Bearer token; _ } -> [ `Value token ]
-        | Http { credential = Oauth _; url } | Sse { credential = Oauth _; url } -> [ `Account ("oauth:" ^ url) ]
+        | Http { credential = Kept variable; _ } | Sse { credential = Kept variable; _ } -> [ `Secret (vault, variable) ]
+        | Http { credential = Oauth _; url } | Sse { credential = Oauth _; url } -> [ `Account (vault, "oauth:" ^ url) ]
         | Http { credential = Anonymous | Unset _; _ } | Sse { credential = Anonymous | Unset _; _ } -> []
         | Openapi { token = Some { value; _ }; _ } -> [ `Value value ]
         | Openapi { token = None; _ } -> [])
@@ -1231,7 +1253,7 @@ let secrets t =
   Lwt.bind (configured t) (fun configs ->
       Lwt_list.fold_left_s
         (fun found -> function
-          | `Account account ->
+          | `Account (vault, account) ->
             Lwt.map
               (function
                 | Ok (Some text) -> (
@@ -1239,18 +1261,19 @@ let secrets t =
                       ~error:(fun _ -> found)
                       ~ok:(fun (tokens : Theirs.tokens) -> found @ List.filter_map Fun.id [ tokens.access_token; tokens.refresh_token; tokens.client_secret ])
                       (Derived.parsed Theirs.tokens_of_json text))
-                | Ok None | Error (`Keychain _) -> found)
-              (Keychain.find account)
+                | Ok None | Error (`Keychain _ | `Vault _) -> found)
+              (Vault.find vault account)
           | `Value value -> Lwt.return (found @ [ value ])
-          | `Secret variable ->
+          | `Secret (vault, variable) ->
               Lwt.map
                 (fun known -> found @ Option.to_list known)
                 (Option.fold
-                   ~none:(Lwt.map (fun found -> Option.join (Result.to_option found)) (Keychain.find ("secret:" ^ variable)))
+                   ~none:(Lwt.map (fun found -> Option.join (Result.to_option found)) (Vault.find vault ("secret:" ^ variable)))
                    ~some:Lwt.return_some
                    (environment ~project:t.project variable)))
         []
-        (List.concat_map given configs
+        (List.concat_map (given Vault.Keychain) configs
+        @ List.concat_map (fun (entry : entry) -> match entry.origin with Brought _ -> given (vault entry) entry.config | Configured -> []) t.entries
         @ List.filter_map
             (fun binding ->
               match String.index_opt binding '=' with

@@ -29,7 +29,7 @@ let count ~file text =
   let built = ref 0 and taken = ref 0 in
   let expr (self : Ast_iterator.iterator) (expression : Parsetree.expression) =
     (match expression.pexp_desc with
-    | Pexp_variant ("Assoc", _) -> incr built
+    | Pexp_variant (("Null" | "Bool" | "Int" | "Intlit" | "Float" | "String" | "List" | "Assoc" | "Tuple" | "Variant"), _) -> incr built
     | Pexp_ident { txt; _ } when List.mem "Util" (Longident.flatten txt) -> incr taken
     | Pexp_apply ({ pexp_desc = Pexp_ident { txt; _ }; _ }, (Nolabel, { pexp_desc = Pexp_constant { pconst_desc = Pconst_string _; _ }; _ }) :: _)
       when List.mem (Longident.last txt) [ "member"; "assoc"; "assoc_opt"; "mem_assoc" ] && not (List.mem "Util" (Longident.flatten txt)) ->
@@ -38,7 +38,9 @@ let count ~file text =
     Ast_iterator.default_iterator.expr self expression
   in
   let pat (self : Ast_iterator.iterator) (pattern : Parsetree.pattern) =
-    (match pattern.ppat_desc with Ppat_variant ("Assoc", _) -> incr taken | _ -> ());
+    (match pattern.ppat_desc with
+    | Ppat_variant (("Null" | "Bool" | "Int" | "Intlit" | "Float" | "String" | "List" | "Assoc" | "Tuple" | "Variant"), _) -> incr taken
+    | _ -> ());
     Ast_iterator.default_iterator.pat self pattern
   in
   match Parse.implementation (Lexing.from_string text) with

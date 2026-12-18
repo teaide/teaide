@@ -1,0 +1,30 @@
+; The ratchet of hand-written JavaScript (AGENTS.md): lines of our JS, counted per file against baseline;
+; @runtest fails when one rises or the baseline is stale
+(library
+ (name js_lines)
+ (modules js_lines))
+
+(executable
+ (name main)
+ (modules main)
+ (libraries js_lines))
+
+(test
+ (name test_js_lines)
+ (modules test_js_lines)
+ (libraries js_lines pbt qcheck-core))
+
+(rule
+ (alias runtest)
+ (deps
+  (glob_files ../../core/browse/*.js)
+  (glob_files ../../core/design/*.js)
+  (glob_files ../../elements/js/*.js)
+  (glob_files ../../elements/js/*.mjs)
+  (glob_files ../kit/*.js)
+  (glob_files ../kit/*.mjs)
+  (glob_files ../www/*.js)
+  (glob_files ../www/*.mjs)
+  baseline)
+ (action
+  (run %{exe:main.exe} check ../.. baseline)))

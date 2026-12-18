@@ -1,0 +1,11 @@
+{
+  "entry": "PostgresApp",
+  "steps": [
+    {
+      "shows": "Postgres"
+    },
+    {
+      "shows": "Your Postgres database: its tables"
+    }
+  ]
+}

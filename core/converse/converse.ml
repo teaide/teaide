@@ -14,6 +14,9 @@ type posted = {
 
 type machine = { data : string; config : string; general : string; registered : unit -> string list }
 
+(** Why a project's core did not open: the project's name, the cause and the report behind it. *)
+type unopened = { named : string; cause : Protocol.unopened_cause; report : string }
+
 type t = {
   log : Log.t;
   project : string;
@@ -28,6 +31,7 @@ type t = {
   session : Protocol.session_id;
   machine : machine;
   this : Projects.Project.t;  (** The project this core runs. *)
+  opening : (string, (Projects.Core.route, unopened) result Lwt.t) Hashtbl.t;
   mutable releasing : Protocol.session_ref list;  (** Held first messages being sent now. *)
 }
 
@@ -39,9 +43,6 @@ type arrival = Born | Brought of { by : Protocol.chat_mover; handed : handed opt
 
 (** Words a move hands to the project, and the thread's turn they take back when a question asked them. *)
 and handed = { message : Projects.Places.message; taken : Chat.Ulid.t option }
-
-(** Why a project's core did not open: the project's name, the cause and the report behind it. *)
-type unopened = { named : string; cause : Protocol.unopened_cause; report : string }
 
 let now () = int_of_float (Unix.gettimeofday () *. 1000.)
 
@@ -68,6 +69,7 @@ let create log ~session ~project ~machine ~agents ~hub =
             session;
             machine;
             this;
+            opening = Hashtbl.create 4;
             releasing = [];
           })
         (Chat.Store.open_ ~home)))
@@ -437,7 +439,7 @@ module Wire = struct
   type projects = { projects : Protocol.chat_project list; this : string; home : string } [@@deriving to_json]
 
   type conversation_context = { kind : string; conversation : string } [@@deriving to_json]
-  type attachment_context = { kind : string; file : string; name : string; media : string } [@@deriving to_json]
+  type attachment_context = { kind : string; file : string; name : string; media : string; item : Protocol.waiting_item option [@option] } [@@deriving to_json]
   type open_folder = { folder : string } [@@deriving to_json]
 
   let origin (conversation : Chat.Conversation.t) =
@@ -750,7 +752,7 @@ let worked t ~by ({ thread; kind; asked } : Agents.working) =
   let items =
     List.map
       (fun (attachment : Protocol.chat_attachment) ->
-        (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media } :> Yojson.Safe.t))
+        (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media; item = attachment.item } :> Yojson.Safe.t))
       asked.attachments
   in
   let fresh () = Lwt.map (Result.map ignore) (started t ~by ~context:items thread asked.text) in
@@ -825,9 +827,14 @@ let started_core t ~name folder =
     | Some "unknown_project", _ -> unopened Protocol.Project_unknown report
     | Some _, _ | None, _ -> unopened Protocol.Open_failed report
   in
-  Lwt.catch
+  let+ opened = Lwt.catch
     (fun () -> Lwt.map (Result.map_error classified) (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (Wire.open_folder_to_json { folder } :> Yojson.Safe.t)))
     (fun exn -> Lwt.return_error (unopened Protocol.Open_failed (Printexc.to_string exn)))
+  in
+  Result.bind opened (fun answer ->
+      Option.to_result
+        ~none:(unopened Protocol.Address_unsaid (Yojson.Safe.pretty_to_string answer))
+        (Option.map (fun core -> Projects.Core.There core) (Projects.Core.of_daemon answer)))
 
 let unanswered t ~(starter : Chat.Author.t) id (message : Projects.Places.message) fault =
   let said = event t ~author:starter id (Turn { turn = Said { text = message.text; context = [] }; quoted = None }) in
@@ -932,8 +939,11 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
               (Result.bind (noted t [ Released { chat = there } ]) (fun () ->
                    Result.map_error unwritable (Chat.Store.deliver ~home (unanswered t ~starter:c.starter c.id message fault))))
           in
-          let waited () =
-            let* started = started_core t ~name:(Projects.Project.name destination) (Projects.Project.folder destination) in
+          let waited opening () =
+            let* started = opening in
+            (match Hashtbl.find_opt t.opening there.project with
+            | Some current when current == opening -> Hashtbl.remove t.opening there.project
+            | _ -> ());
             let rec released left =
               match (Projects.Places.held (Projects.Places.read ~home:t.machine.data) there, started) with
               | None, _ -> Lwt.return_unit
@@ -947,8 +957,16 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
           Lwt.return
             (Result.map
                (fun () ->
+                 let opening =
+                   match Hashtbl.find_opt t.opening there.project with
+                   | Some pending -> pending
+                   | None ->
+                       let pending = started_core t ~name:(Projects.Project.name destination) (Projects.Project.folder destination) in
+                       Hashtbl.add t.opening there.project pending;
+                       pending
+                 in
                  ignore (Log.append t.log ~session:t.session (Chat_moved { session; into = Projects.Project.folder destination; by = (match arrival with Born -> Moved_by_person | Brought { by; _ } -> by) }));
-                 Lwt.async waited)
+                 Lwt.async (waited opening))
                (Result.bind delivered (fun () -> noted t (Projects.Places.moved here ~into:(Projects.Project.key destination) arrived held))))))
 
 let begun t ~author ~attachments (place : Protocol.new_chat_place) text =
@@ -1128,7 +1146,14 @@ let handed t (moving : Agents.moving) =
           (Option.map
              (fun (project : Protocol.chat_project) -> project.folder)
              (List.find_opt (fun (project : Protocol.chat_project) -> String.lowercase_ascii project.name = String.lowercase_ascii name) known))
-    | Folder place -> Ok (Projects.Scope.path place)
+    | Folder place -> (
+        let path = Projects.Scope.path place in
+        match Projects.Scope.of_environment () with
+        | Scratch _ -> Ok path
+        | Person _ when List.exists (fun (project : Protocol.chat_project) -> project.folder = path) known -> Ok path
+        | Person _ ->
+            Option.to_result ~none:"Use find_project under that folder to request access before moving the chat."
+              (Option.map Projects.Scope.path (Projects.Scope.permitted place)))
   in
   match Result.bind folder (fun folder -> Result.map_error (fun (`Project path) -> "There is no project at " ^ path ^ ".") (Projects.Project.of_folder ~general:t.machine.general folder)) with
   | Error why -> Lwt.return_error why
@@ -1174,16 +1199,17 @@ let window t =
 let reach t key =
   match key = Projects.Project.key t.this with
   | true -> Lwt.return_ok Projects.Core.Here
-  | false -> (
-      let* known = known t in
-      match List.find_opt (fun (project : Protocol.chat_project) -> project.key = key) known with
-      | None -> Lwt.return_error (Protocol.Project_unopened { project = key; cause = Project_unknown; report = "TeaIDE knows no project " ^ key ^ " on this machine." })
-      | Some project ->
-          let+ opened = started_core t ~name:project.name project.folder in
-          Result.bind (Result.map_error (fun { named; cause; report } -> Protocol.Project_unopened { project = named; cause; report }) opened) (fun answer ->
-              Option.to_result
-                ~none:(Protocol.Project_unopened { project = project.name; cause = Address_unsaid; report = Yojson.Safe.pretty_to_string answer })
-                (Option.map (fun core -> Projects.Core.There core) (Projects.Core.of_daemon answer))))
+  | false ->
+      let resolve opening =
+        Lwt.map (Result.map_error (fun { named; cause; report } -> Protocol.Project_unopened { project = named; cause; report })) (Lwt.protected opening)
+      in
+      match Hashtbl.find_opt t.opening key with
+      | Some pending -> resolve pending
+      | None ->
+          let* known = known t in
+          match List.find_opt (fun (project : Protocol.chat_project) -> project.key = key) known with
+          | None -> Lwt.return_error (Protocol.Project_unopened { project = key; cause = Project_unknown; report = "TeaIDE knows no project " ^ key ^ " on this machine." })
+          | Some project -> resolve (started_core t ~name:project.name project.folder)
 
 let folders t =
   t.project

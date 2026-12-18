@@ -22,7 +22,7 @@ external define : string -> string array -> (host -> instance) -> unit = "define
 
 external emit : host -> string -> string -> unit = "emit" [@@mel.module "@teaide/facades/define"]
 
-external create : host -> (string -> unit) -> (string -> unit) -> (string -> unit) -> (string -> unit) -> editor = "create"
+external create : host -> (string -> unit) -> (string -> unit) -> Document_save.t -> (string -> unit) -> editor = "create"
 [@@mel.module "@teaide/facades/editor"]
 
 external compare : editor -> host -> string -> string -> unit = "compare" [@@mel.module "@teaide/facades/diff"]
@@ -227,7 +227,7 @@ let () =
                   create host
                     (fun text -> emit host "editor-save" text)
                     changed
-                    (fun dirty -> emit host "editor-dirty" dirty)
+                    (Document_save.create (fun dirty -> emit host "editor-dirty" dirty))
                     (fun line -> emit host "editor-cursor" line)
                 in
                 apply_file editor shown.file;

@@ -1,11 +1,16 @@
 (library
  (name cloud_server)
- (modules member store limit hub say service listen)
+ (modules member store limit hub say config sign_ins flow pages observe service listen)
  (libraries
   cloud_wire
   cloud_seal
+  openid
+  re
   cloud_sql
   jsonkit
+  telemetry
+  mtime
+  mtime.clock.os
   sqlgg.sqlite3
   sqlite3
   dream
@@ -14,17 +19,18 @@
   gluten-lwt
   faraday-lwt-unix
   digestif
+  eqaf
   base64
   yojson
   logs
   lwt
   lwt.unix
   unix)
- (preprocess (per_module ((pps jsonkit.ppx) service))))
+ (preprocess (per_module ((pps jsonkit.ppx) service config flow))))
 
 (executable
  (name main)
  (public_name teaide-cloud)
  (package teaide)
  (modules main)
- (libraries cloud_server cloud_wire dream logs lwt lwt.unix unix))
+ (libraries cloud_server cloud_wire telemetry release dream logs lwt lwt.unix unix))

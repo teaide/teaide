@@ -4,7 +4,7 @@ module Wire = struct
 
   type location = { item : string option [@option] } [@@deriving of_json]
   type presence = { here : Derived.Foreign.t } [@@deriving to_json]
-  type attachment = { kind : string; file : string; name : string; media : string } [@@deriving to_json]
+  type attachment = { kind : string; file : string; name : string; media : string; item : Protocol.waiting_item option [@option] } [@@deriving to_json]
   type goal = { kind : string; goal : string } [@@deriving to_json]
   type project = { url : string } [@@deriving of_json]
   type opened = { project : project } [@@deriving of_json]
@@ -29,7 +29,15 @@ let () =
         ("teaide: "
         ^ Yojson.Safe.to_string (match failure with `Cli error -> Node.Cli.json_of_error error | `Target error -> Node.Target.json_of_error error));
       exit (Verbs.code Usage)
-  | Ok (Core { project; shell; packs; mode }) -> (
+  | Ok (Core { project; shell; packs; mode; page }) -> (
+      let shown address =
+        match page with
+        | Node.Cli.Printed -> ()
+        | In_window ->
+            (match Node.Window.open_ address with
+            | Ok (App_window _ | Default_browser _) -> ()
+            | Error (`Window error) -> prerr_endline ("teaide: the page is not opened, " ^ Node.Window.explained error ^ "; open the address above in a browser"))
+      in
       let room, project =
         Option.fold
           ~none:(Node.Served.Launcher { started_in = Sys.getcwd () }, Node.Home.launcher (Node.Home.resolve ()))
@@ -73,6 +81,7 @@ let () =
                     (let at = Unix.localtime holder.since in
                      Printf.sprintf "%04d-%02d-%02d %02d:%02d" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min);
                   Printf.printf "TeaIDE: %s\n%!" address;
+                  shown address;
                   attached holder
               | Starting, Live later when later.pid = holder.pid ->
                   Unix.sleepf 0.2;
@@ -96,7 +105,7 @@ let () =
           Option.iter (fun owner -> Lwt.async (fun () -> Lwt.map (fun () -> exit 0) (Node.Lifetime.ended owner))) (Node.Lifetime.given ());
           Result.iter_error
             (fun (`Local_state report) -> prerr_endline ("teaide: .teaide/.gitignore is not written: " ^ report))
-            (match room with Node.Served.Project -> Node.Local_state.keep_out_of_git ~project | Launcher _ -> Ok ());
+            (Node.Local_state.keep_out_of_git ~project);
           let root_dir = project in
           let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
           Option.iter
@@ -222,16 +231,40 @@ let () =
           let crew = ref (fun (_ : Team.Room.t) -> []) in
           let account =
             Cloud.Account.create ~config
-              ~server:(Option.bind (Sys.getenv_opt "TEAIDE_CLOUD") Cloud_wire.Origin.of_string)
-              ~device:(Cloud_verbs.this_computer ())
+              ~server:(Cloud_wire.Origin.of_string (Option.value (Sys.getenv_opt "TEAIDE_CLOUD") ~default:Release.cloud_origin))
+              ~device:(Cloud_verbs.this_computer ()) ~browse:Cloud_verbs.browse ~every:2.
               ~changed:(fun () -> !poke ())
           in
           let signed () =
-            match Cloud.Account.standing account with
-            | Unconfigured -> Widgets.Host.No_cloud
-            | Signed_out _ -> Signed_out
-            | Signed_in credentials ->
-                Signed_in { name = Cloud_wire.Name.to_string credentials.account.name; device = Cloud_wire.Name.to_string credentials.device.name }
+            match (Cloud.Account.standing account, Cloud.Account.attempt account) with
+            | Unconfigured, _ -> Widgets.Host.No_cloud
+            | Signed_out _, Pending { way; started; until } ->
+                Signing_in
+                  {
+                    code = Cloud_wire.User_code.to_string started.code;
+                    way = (match way with With provider -> Cloud_wire.Provider.to_string provider | At_work _ -> "sso");
+                    until;
+                  }
+            | Signed_out _, (Idle | Ended _ as attempt) ->
+                let offer =
+                  Option.fold ~none:Widgets.Host.Unread
+                    ~some:(fun (offer : Cloud_wire.Pending.offer) ->
+                      Widgets.Host.Offered
+                        {
+                          providers = List.map Cloud_wire.Provider.to_string offer.providers;
+                          sso = (match offer.at_work with Sso_offered -> Sso_offered | No_sso -> No_sso);
+                          local = (match offer.local with Local_offered -> Local_offered | No_local -> No_local);
+                        })
+                    (Cloud.Account.offer account)
+                in
+                Signed_out { offer; ended = (match attempt with Ended Expired -> Expired | Ended (Failed report) -> Failed report | Idle | Pending _ -> Not_ended) }
+            | Signed_in credentials, _ ->
+                Signed_in
+                  {
+                    name = Cloud_wire.Name.to_string credentials.account.name;
+                    device = Cloud_wire.Name.to_string credentials.device.name;
+                    via = Cloud_wire.Via.to_string credentials.via;
+                  }
           in
           let shown_owner () =
             match Cloud.Account.standing account with
@@ -504,6 +537,10 @@ let () =
           Result.iter_error
             (fun (`Hub problem) -> prerr_endline ("teaide: the queue integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
             (Inbox.Pulls.host pulls);
+          let waiting = Waiting.Service.create ~hub ~project:root_dir in
+          Result.iter_error
+            (fun (`Hub problem) -> prerr_endline ("teaide: the waiting integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
+            (Waiting.Service.host waiting);
           let settle proposal verdict =
             let settled = match verdict with `Accept -> Layers.Proposal.accept log ~session ~within:[ config; List.fold_left Filename.concat root_dir [ ".teaide"; "workspace" ] ] proposal | `Decline -> Layers.Proposal.decline log ~session proposal in
             match settled with
@@ -580,7 +617,7 @@ let () =
             let items =
               List.map
                 (fun (attachment : Protocol.chat_attachment) ->
-                  (Wire.attachment_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media } :> Yojson.Safe.t))
+                  (Wire.attachment_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media; item = attachment.item } :> Yojson.Safe.t))
                 attachments
             in
             let context = `List items in
@@ -793,14 +830,23 @@ let () =
                     | Error problem -> reply (Protocol.Problem { problem })));
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
               chat_new =
-                (fun ~by ~text ~place ~attachments:uploads ~reply ->
-                  match uploaded uploads with
-                  | Error problem -> reply (Protocol.Problem { problem })
-                  | Ok attachments ->
-                      Lwt.bind (Converse.begun converse ~author:owner ~attachments place text) (function
-                        | Error problem -> reply (Protocol.Problem { problem })
-                        | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
-                        | Ok (_, Here) -> Converse.release converse (released ~by ~reply)));
+                (fun ~by ~text ~place ~attachments:uploads ~waiting:key ~reply ->
+                  let begin_ place text uploads =
+                    match uploaded uploads with
+                    | Error problem -> reply (Protocol.Problem { problem })
+                    | Ok attachments ->
+                        Lwt.bind (Converse.begun converse ~author:owner ~attachments place text) (function
+                          | Error problem -> reply (Protocol.Problem { problem })
+                          | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
+                          | Ok (_, Here) -> Converse.release converse (released ~by ~reply))
+                  in
+                  match key with
+                  | None -> begin_ place text uploads
+                  | Some key ->
+                      Lwt.bind (Waiting.Service.attached waiting key) (function
+                        | Error report -> reply (Protocol.Problem { problem = Protocol.Attachment_refused { name = key; report } })
+                        | Ok (upload, words) ->
+                            begin_ (Protocol.New_in_project { folder = root_dir }) (match String.trim text with "" -> words | said -> said) (uploads @ [ upload ])));
               chat_edits =
                 (fun ~session ~choice ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.edits_chosen converse session choice));
@@ -1075,6 +1121,7 @@ let () =
                  let address = started.url ^ match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "" in
                  Node.Lock.serving lock address;
                  Printf.printf "TeaIDE: %s\nlog: %d events\n%!" address (Log.last log);
+                 shown address;
                  Integration.Hub.serving hub ~origin:started.origin;
                  Cloud_verbs.serve account ~config:(Layers.Stack.config ()) ~origin:started.origin;
                  reached := started.reach;
@@ -1084,6 +1131,13 @@ let () =
                  Lwt.async (fun () -> Widgets.Host.run host);
                  Lwt.async run_delivery;
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
+                 Lwt.async (fun () ->
+                     Waiting.Service.run waiting
+                       ~arrived:
+                         (Lwt_list.iter_s (fun (item : Protocol.waiting_item) ->
+                              Outbox.announce outbox ~title:item.title
+                                ~body:(String.concat " · " (List.filter (fun part -> part <> "") [ Waiting.Readers.title item.source; item.scope; item.meta ]))
+                                ~tag:("teaide-waiting-" ^ item.key))));
                  Lwt.async (fun () ->
                      let person = Team.Door.owner door in
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in

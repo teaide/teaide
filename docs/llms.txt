@@ -164,6 +164,12 @@ module Widget exposing
     , Icon(..)
     , Lead(..)
     , Opener(..)
+    , Brand(..)
+    , Titled(..)
+    , Way
+    , ways
+    , oneTimeCode
+    , actions
     , Phrase(..)
     , Listed(..)
     , Press
@@ -292,6 +298,12 @@ module Widget exposing
     , list
     , live
     , liveTile
+    , Arrival(..)
+    , Menu(..)
+    , Waited
+    , WaitingSource
+    , waitingTile
+    , waitingFeed
     , loading
     , masterDetail
     , menu
@@ -668,6 +680,43 @@ type Extent
 type alias Pane msg =
     { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }
 
+{-| A source of Waiting for you: its Store name (sentry, github, linear, datadog, stripe, grafana), whose icon the shell draws, and its title.
+-}
+type alias WaitingSource =
+    { source : String, title : String }
+
+{-| Whether something waiting came after what the person last saw.
+-}
+type Arrival
+    = Arrived
+    | Earlier
+
+{-| Whether a card's ⋯ menu (Later, Mute this kind) is open.
+-}
+type Menu
+    = MenuShut
+    | MenuOpen
+
+{-| One thing waiting for the person, as a card, with its presses.
+-}
+type alias Waited msg =
+    { source : String
+    , title : String
+    , scope : String
+    , age : String
+    , meta : String
+    , detail : List String
+    , link : String
+    , sourceTitle : String
+    , arrival : Arrival
+    , menu : Menu
+    , onAsk : Action msg
+    , onPick : msg
+    , onLater : msg
+    , onMute : msg
+    , onMenu : msg
+    }
+
 {-| Whether a row is the one picked in its list.
 -}
 type Pick
@@ -708,6 +757,26 @@ type Ruling
     | ExportEvidence String
 
 type Widget msg
+
+{-| The mark that leads a way to sign in: a provider's own, or the lock of a company's sign-in.
+-}
+type Brand
+    = GitHubBrand
+    | GoogleBrand
+    | AppleBrand
+    | MicrosoftBrand
+    | WorkBrand
+
+{-| Whether a group of ways has a label above it.
+-}
+type Titled
+    = Untitled
+    | Titled String
+
+{-| A way to sign in: its brand's mark, its words and what pressing it does.
+-}
+type alias Way msg =
+    { brand : Brand, label : String, onPress : msg }
 
 {-| What opens a sheet: a person's face and name or words in Home's top line, or the Share button in the Chats app's bar.
 -}
@@ -818,6 +887,10 @@ helper : String -> Widget msg
 
 hereNow : List Here -> Widget msg
 
+ways : { title : Titled, ways : List (Way msg) } -> Widget msg
+
+oneTimeCode : { code : String, helper : String } -> Widget msg
+
 sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
 
 asking : { opener : Opener, heading : String, body : List (Widget msg), answers : List (Press msg), dismiss : msg } -> Widget msg
@@ -838,6 +911,8 @@ flagged : { words : String, presses : List (Press msg) } -> Widget msg
 
 scan : { image : String, label : String, code : String, helper : String, presses : List (Press msg) } -> Widget msg
 
+actions : List (Press msg) -> Widget msg
+
 presses : List (Press msg) -> Widget msg
 
 entryField : { label : String, helper : String, start : String, onInput : String -> msg, onSubmit : String -> msg } -> Widget msg
@@ -849,6 +924,10 @@ type TileSize
     | Medium
     | Wide
     | Large
+
+waitingTile : { count : Int, rows : List { source : String, title : String, age : String }, sources : List WaitingSource, change : Maybe { words : String, onUndo : msg } } -> Widget msg
+
+waitingFeed : { chips : List { source : Maybe String, label : String, count : Int, lit : Pick, onPick : msg }, fresh : List (Waited msg), earlier : List (Waited msg), onSeen : msg, foot : String, picked : Maybe (Waited msg), onClose : msg } -> Widget msg
 
 liveTile : { badge : Maybe Int, faces : List ( TileSize, List (Widget msg) ) } -> Widget msg -> Widget msg
 
@@ -1995,18 +2074,60 @@ wifi : Switch -> Task Problem ()
 
 ### Cloud
 
-This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut` or `SignedIn { name, device }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signIn name`, `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). `Cloud.waiting GotWaiting` lists this widget's calls waiting for the person's answer on a consent card (`WaitingToSignIn`, `WaitingToSignOut`, `WaitingToRevoke id`), to say so while one waits. One account per cloud server: another name is refused with `OneAccountOnly`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
+This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut { providers, atWork, ended }` with the providers the server offers, `SigningIn { code, via, until }` while the person finishes in the browser, or `SignedIn { name, device, via }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signInWith provider` (`GitHub`, `Google`, `Apple`, `Microsoft`) or `Cloud.signInAtWork email` (opens the sign-in page in the browser and answers its code; `Cloud.account` turns `SignedIn` by itself), `Cloud.stopSigningIn`, `Cloud.openSignInAgain`, `Cloud.signIn name` (only on a server started with `--local-sign-in`, else `LocalOff`), `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). `Cloud.waiting GotWaiting` lists this widget's calls waiting for the person's answer on a consent card (`WaitingToSignIn`, `WaitingToSignOut`, `WaitingToRevoke id`), to say so while one waits. Each person has an account of their own; an unknown work domain is `NoCompanySignIn`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
 
 ```elm
-module Cloud exposing (Account(..), Device, Form(..), Kind(..), Naming(..), Problem(..), Waiting(..), account, devices, owner, revoke, signIn, signOut, waiting)
+module Cloud exposing (Account(..), Device, Ended(..), Form(..), Kind(..), Naming(..), Offer, Problem(..), Provider(..), Started, Via(..), Waiting(..), Work(..), account, devices, openSignInAgain, owner, revoke, signIn, signInAtWork, signInWith, signOut, stopSigningIn, waiting)
 
-{-| Whether a cloud server is set, and whether this computer is signed in to it: the account's name and this
-computer's device name.
+{-| Whether a cloud server is set, and where this computer stands with it: signed out, before the server has said which
+ways it offers (`Reaching`) or after; finishing a sign-in in the browser; or signed in.
 -}
 type Account
     = Unconfigured
-    | SignedOut
-    | SignedIn { name : String, device : String }
+    | Reaching
+    | SignedOut Offer
+    | SigningIn { code : String, via : Via, until : Int }
+    | SignedIn { name : String, device : String, via : Via }
+
+{-| A provider a person signs in with.
+-}
+type Provider
+    = GitHub
+    | Google
+    | Apple
+    | Microsoft
+
+{-| How a sign-in goes: with a provider, with a company's sign-in, or by name for testing.
+-}
+type Via
+    = With Provider
+    | AtWork
+    | ByName
+
+{-| How the last sign-in in the browser ended when it did not sign in: it did not, it ran out of time, or the
+provider's answer was refused, with why.
+-}
+type Ended
+    = NotEnded
+    | CodeExpired
+    | Refusal String
+
+{-| The ways the server offers, and how the last try ended: its providers in the order to show them, and whether it
+signs people in with their company's sign-in by work email.
+-}
+type alias Offer =
+    { providers : List Provider, atWork : Work, ended : Ended }
+
+{-| Whether the server signs people in with their company's sign-in by work email.
+-}
+type Work
+    = WorkSignIn
+    | NoWorkSignIn
+
+{-| A sign-in under way: the code its page in the browser shows, and the seconds it works for.
+-}
+type alias Started =
+    { code : String, left : Int }
 
 {-| The name this computer was enrolled under: the one asked for, or the next free one beside the device that has it.
 -}
@@ -2047,7 +2168,11 @@ type alias Device =
 -}
 type Problem
     = NoServer
-    | OneAccountOnly
+    | LocalOff
+    | ProviderOff
+    | NoCompanySignIn
+    | NotAnEmail
+    | NotSigningIn
     | NotSignedIn
     | Unreachable
     | Refused
@@ -2068,6 +2193,14 @@ devices : (List Device -> msg) -> Sub msg
 owner : (String -> msg) -> Sub msg
 
 waiting : (List Waiting -> msg) -> Sub msg
+
+signInWith : Provider -> Task Problem Started
+
+signInAtWork : String -> Task Problem Started
+
+stopSigningIn : Task Problem ()
+
+openSignInAgain : Task Problem ()
 
 signIn : String -> Task Problem { name : String, device : String, naming : Naming }
 

@@ -1,4 +1,4 @@
-(** A WebSocket client for [/link]: text messages, the session in the [Authorization] header, never in the URL. *)
+(** A WebSocket client for [/link], [wss] for an [https://] origin: text messages, the session in the [Authorization] header, never in the URL. *)
 
 type t
 

@@ -11,5 +11,94 @@
   ],
   "screenshots": [
     "shots/check.jpg"
-  ]
+  ],
+  "page": {
+    "promise": "Open any page in a browser, and check it works, step by step.",
+    "by": "Microsoft’s official Playwright MCP server",
+    "screens": [
+      {
+        "caption": "Check · sign-in page",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "open http://localhost:3000/login",
+            "note": "0.8 s"
+          },
+          {
+            "tone": "green",
+            "title": "click Sign in",
+            "note": "0.2 s"
+          },
+          {
+            "tone": "green",
+            "title": "fill email ada@example.com",
+            "note": "0.1 s"
+          },
+          {
+            "tone": "red",
+            "title": "see Welcome back",
+            "note": "not found"
+          }
+        ]
+      },
+      {
+        "caption": "Accessibility snapshot",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "heading “Welcome to Taxonomy”",
+            "note": "level 1"
+          },
+          {
+            "tone": "gray",
+            "title": "textbox “Email”",
+            "note": "focused"
+          },
+          {
+            "tone": "gray",
+            "title": "button “Sign in”",
+            "note": "enabled"
+          },
+          {
+            "tone": "gray",
+            "title": "link “Create an account”"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Does the sign-in page still work?",
+        "reach": "reads"
+      },
+      {
+        "ask": "What does the pricing page look like on a phone?",
+        "reach": "reads",
+        "from": "a screenshot"
+      },
+      {
+        "ask": "Fill the contact form and submit it",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "A fresh browser every time",
+        "says": "It opens a clean, headless profile: no cookies of yours."
+      },
+      {
+        "title": "Its files stay in its folder",
+        "says": "Screenshots and traces go to this app’s own folder."
+      },
+      {
+        "title": "Your checks run as you",
+        "says": "A check you write runs without asking; an agent’s asks first."
+      }
+    ],
+    "reach": [
+      "Open any page in a headless browser",
+      "Click, type and read pages",
+      "Keep screenshots in its own folder"
+    ]
+  }
 }

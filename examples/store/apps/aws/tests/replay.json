@@ -1,0 +1,11 @@
+{
+  "entry": "AwsApp",
+  "steps": [
+    {
+      "shows": "AWS"
+    },
+    {
+      "shows": "Your AWS accounts"
+    }
+  ]
+}

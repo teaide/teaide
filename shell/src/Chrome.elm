@@ -141,7 +141,7 @@ type alias HomeParts msg =
     , draft : String
     , modelChip : String -> Html msg
     , commandsKey : String
-    , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
+    , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
     , chats : List (Html msg)
     , extras : List (Ui.Os.Barred msg)
     , chat : Maybe String
@@ -781,8 +781,8 @@ view handlers parts arrangement layout desktop =
                 Widget.Screen screen ->
                     lifted screen.body
 
-                Widget.Stack Widget.Column ((Widget.PaneBar actions) :: _) ->
-                    ( actions, Widget.afterFirst widget )
+                Widget.Stack Widget.Column ((Widget.PaneBar _) :: _) ->
+                    ( [], widget )
 
                 Widget.Stack Widget.Column ((Widget.PageHeader header) :: rest) ->
                     ( []
@@ -947,14 +947,14 @@ view handlers parts arrangement layout desktop =
                 _ ->
                     [ Widget.view (Tuple.second (content each)) ]
 
-        surfacesKept shownSurface recent pinned =
+        surfacesKept live recent pinned =
             List.filterMap
                 (\key ->
                     Maybe.map
                         (\each ->
                             ( key
                             , Html.div [ class "wb-view wb-surface st-surface", attribute "data-view" each.id, attribute "data-surface" key ]
-                                (if Just key == shownSurface then
+                                (if List.member key live then
                                     body each
 
                                  else
@@ -973,7 +973,7 @@ view handlers parts arrangement layout desktop =
                             known ++ [ key ]
                     )
                     []
-                    (List.filterMap identity [ shownSurface ]
+                    (live
                         ++ recent
                         ++ List.filter
                             (\key ->
@@ -1023,8 +1023,8 @@ view handlers parts arrangement layout desktop =
                 placed =
                     home layout arrangement
 
-                shownSurface =
-                    Maybe.andThen .surface found.app
+                live =
+                    Maybe.withDefault [] (Maybe.map (\app -> Maybe.withDefault [] (Maybe.map List.singleton app.surface) ++ app.hosted) found.app)
 
                 drawnHome =
                     HomeScreen.view { event = handlers.start }
@@ -1036,11 +1036,12 @@ view handlers parts arrangement layout desktop =
                         , activity = found.activity
                         , decisions = found.decisions
                         , place =
-                            String.join " · "
-                                (List.filterMap identity
-                                    [ found.project
-                                    , List.head (List.filterMap (\fact -> if fact.id == "branch" then Just fact.text else Nothing) desktop.status)
-                                    ]
+                                (Maybe.map
+                                    (\project ->
+                                        String.join " · "
+                                            (project :: List.filterMap (\fact -> if fact.id == "branch" then Just fact.text else Nothing) desktop.status |> List.take 2)
+                                    )
+                                    found.project
                                 )
                         , draft = found.draft
                         , modelChip = found.modelChip
@@ -1132,7 +1133,7 @@ view handlers parts arrangement layout desktop =
                             key
                 }
                 { screen = drawnHome.screen
-                , layer = List.sortBy Tuple.first (surfacesKept shownSurface found.session.recent (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages) ++ parts.surfaces)
+                , layer = List.sortBy Tuple.first (surfacesKept live found.session.recent (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages) ++ parts.surfaces)
                 , system = drawnHome.system
                 }
 

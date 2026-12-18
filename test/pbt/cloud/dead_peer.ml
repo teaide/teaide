@@ -9,7 +9,7 @@ let () =
   in
   let database = Filename.temp_file "teaide-cloud-dead-peer" ".sqlite" in
   let quiet = Unix.openfile "/dev/null" [ O_WRONLY ] 0 in
-  let pid = Unix.create_process server [| server; "--port"; string_of_int port; "--db"; database; "--idle"; "1" |] Unix.stdin quiet quiet in
+  let pid = Unix.create_process server [| server; "--port"; string_of_int port; "--db"; database; "--idle"; "1"; "--local-sign-in" |] Unix.stdin quiet quiet in
   let finish code =
     Unix.kill pid Sys.sigkill;
     let rec reaped () = match Unix.waitpid [] pid with _ -> () | exception Unix.Unix_error (EINTR, _, _) -> reaped () in

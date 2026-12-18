@@ -26,3 +26,7 @@ val approvable : unit -> place list
 val discovery : unit -> t
 
 val approve : place -> unit
+val grants : unit -> place list
+
+(** A folder covered by an approval in this core session. *)
+val permitted : place -> place option

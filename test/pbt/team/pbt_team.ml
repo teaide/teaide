@@ -261,7 +261,7 @@ let unverified =
     (fun verified ->
       let claims =
         `Assoc
-          ([ ("iss", `String "http://idp"); ("aud", `String "teaide"); ("exp", `Int 1_900_000_000); ("nonce", `String "n1"); ("email", `String "maya@dream.dev"); ("groups", `List [ `String "staff" ]) ]
+          ([ ("iss", `String "http://idp"); ("aud", `String "teaide"); ("exp", `Int 1_900_000_000); ("nonce", `String "n1"); ("sub", `String "u1"); ("email", `String "maya@dream.dev"); ("groups", `List [ `String "staff" ]) ]
           @ match verified with `Null -> [] | given -> [ ("email_verified", given) ])
       in
       match (verified, Team.Sso.verify config ~secret:"s3cret" ~nonce:"n1" ~now:1_800_000_000. (sign ~secret:"s3cret" (`Assoc [ ("alg", `String "HS256") ]) claims)) with
@@ -395,24 +395,45 @@ let ceiling =
 
 let sight =
   let session = Protocol.Session_id "s" in
+  let whose (Protocol.Widget_id name) : Team.Sight.whose = match name with "Devices" | "People" -> Owners | _ -> Anyones in
+  let about widget =
+    let widget = Protocol.Widget_id widget in
+    [
+      Protocol.Widget_installed { widget; title = "Your devices"; source = "cloud.account"; path = Some "/Users/owner/packs/home/devices/Devices.elm"; config = None };
+      Protocol.Widget_waiting { widget; integration = "cloud" };
+      Protocol.Widget_dropped { widget; config = None };
+      Protocol.Pack_installed { widget; pack = "home" };
+      Protocol.Consent_asked
+        {
+          consent = Protocol.Consent_id "c1";
+          asker = For_widget widget;
+          call = Teagent_question { question = "sign this computer in to your TeaIDE account" };
+          steered = None;
+          reach = None;
+          said = None;
+          control = None;
+          binds = None;
+        };
+    ]
+  in
   let body =
     Gen.oneof_list
-      [
-        Protocol.Device_paired { device = Protocol.Device_id "d1"; name = "iPhone"; pairing = "p1" };
-        Protocol.Device_revoked { device = Protocol.Device_id "d1"; by = Protocol.By_owner };
-        Protocol.Invite_revoked { invite = "i1"; by = "gleb" };
-        Protocol.Member_departed { person = "asya"; by = "gleb" };
-        Protocol.Thread_resolved { thread = Protocol.Comment_id "c1"; by = Protocol.Person_id "asya" };
-      ]
+      ([
+         (`Owners, Protocol.Device_paired { device = Protocol.Device_id "d1"; name = "iPhone"; pairing = "p1" });
+         (`Owners, Protocol.Device_revoked { device = Protocol.Device_id "d1"; by = Protocol.By_owner });
+         (`Anyones, Protocol.Invite_revoked { invite = "i1"; by = "gleb" });
+         (`Anyones, Protocol.Member_departed { person = "asya"; by = "gleb" });
+         (`Anyones, Protocol.Thread_resolved { thread = Protocol.Comment_id "c1"; by = Protocol.Person_id "asya" });
+       ]
+      @ List.map (fun body -> (`Owners, body)) (about "Devices" @ about "People")
+      @ List.map (fun body -> (`Anyones, body)) (about "Clock"))
   in
-  Test.make ~name:"a guest's feed is the owner's, in order, without the owner's own devices; the owner's has every event"
+  Test.make ~name:"a guest's feed is the owner's, in order, without the owner's own devices and widgets; the owner's has every event"
     ~count:(Pbt.count 300) (Gen.list_size (Gen.int_range 0 20) body)
-    (fun bodies ->
-      let events = List.mapi (fun seq body -> { Protocol.seq; ts = float_of_int seq; session; body }) bodies in
+    (fun tagged ->
+      let events = List.mapi (fun seq (_, body) -> { Protocol.seq; ts = float_of_int seq; session; body }) tagged in
       let shown reader = List.filter_map (fun event -> snd (Team.Sight.shown reader event)) events in
-      let guest = shown Guest in
       shown Owner = events
-      && guest = List.filter (fun (event : Protocol.event) -> match event.body with Device_paired _ | Device_revoked _ -> false | _ -> true) events
-      && List.for_all (fun (event : Protocol.event) -> match event.body with Device_paired _ | Device_revoked _ -> false | _ -> true) guest)
+      && shown (Guest whose) = List.filteri (fun at _ -> match fst (List.nth tagged at) with `Owners -> false | `Anyones -> true) events)
 
 let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight ]

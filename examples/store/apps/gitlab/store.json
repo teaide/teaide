@@ -1,0 +1,109 @@
+{
+  "summary": "Merge requests, issues, work items, pipelines and repository search on gitlab.com, as you. Built on the MCP server GitLab runs at gitlab.com.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "code",
+    "merge-requests",
+    "issues",
+    "ci",
+    "mcp"
+  ],
+  "screenshots": [],
+  "page": {
+    "promise": "Merge requests, pipelines and issues on gitlab.com, without leaving TeaIDE.",
+    "by": "GitLab’s own MCP server",
+    "screens": [
+      {
+        "caption": "Merge requests · taxonomy/web",
+        "rows": [
+          {
+            "tone": "purple",
+            "title": "Add RSS feed for the blog",
+            "under": "!214 · Asya · 1 h",
+            "pill": "Review"
+          },
+          {
+            "tone": "red",
+            "title": "Bump Next.js to 15",
+            "under": "!217 · you · pipeline failed",
+            "pill": "Failed"
+          },
+          {
+            "tone": "blue",
+            "title": "Cache the sitemap",
+            "under": "!216 · Mira · running",
+            "pill": "Running"
+          },
+          {
+            "tone": "green",
+            "title": "Fix typos in the docs",
+            "under": "!211 · you · merged",
+            "pill": "Merged"
+          }
+        ]
+      },
+      {
+        "caption": "Pipeline · Bump Next.js to 15",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "test:unit",
+            "note": "2 m 41 s"
+          },
+          {
+            "tone": "green",
+            "title": "lint",
+            "note": "38 s"
+          },
+          {
+            "tone": "green",
+            "title": "build",
+            "note": "4 m 2 s"
+          },
+          {
+            "tone": "gray",
+            "title": "deploy:preview",
+            "note": "skipped"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which merge requests wait for my review?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Why did the pipeline fail on !217?",
+        "reach": "reads",
+        "from": "the job’s log"
+      },
+      {
+        "ask": "Open an issue for the flaky unit test",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "GitLab signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Comments, merges and new issues wait for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Review requests and failed pipelines arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your projects, merge requests and issues",
+      "Read pipelines and job logs",
+      "Comment, merge and open issues, each after your OK"
+    ],
+    "feeds": "Merge requests to review and failed pipelines"
+  }
+}

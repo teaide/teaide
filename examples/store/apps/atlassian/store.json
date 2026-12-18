@@ -1,0 +1,109 @@
+{
+  "summary": "Jira issues and Confluence pages in your Atlassian sites: search, read, create and update, as you. Built on Atlassian's official Rovo MCP server at mcp.atlassian.com.",
+  "category": "productivity",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "jira",
+    "confluence",
+    "issues",
+    "docs",
+    "mcp"
+  ],
+  "screenshots": [],
+  "page": {
+    "promise": "Jira issues and Confluence pages, searchable and writable from any chat.",
+    "by": "Atlassian’s official Rovo MCP server",
+    "screens": [
+      {
+        "caption": "My open issues · TAX",
+        "rows": [
+          {
+            "tone": "blue",
+            "title": "Migrate the blog to the new MDX pipeline",
+            "under": "TAX-118 · In Progress · High",
+            "pill": "In Progress"
+          },
+          {
+            "tone": "purple",
+            "title": "Rate-limit the public API",
+            "under": "TAX-121 · In Review · Highest",
+            "pill": "In Review"
+          },
+          {
+            "tone": "gray",
+            "title": "Update the pricing page copy",
+            "under": "TAX-109 · To Do · Medium",
+            "pill": "To Do"
+          },
+          {
+            "tone": "red",
+            "title": "Checkout fails for EU cards",
+            "under": "TAX-124 · Blocked · Highest",
+            "pill": "Blocked"
+          }
+        ]
+      },
+      {
+        "caption": "Confluence · recently updated",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "Release checklist",
+            "under": "Engineering · edited 2 h ago"
+          },
+          {
+            "tone": "gray",
+            "title": "On-call runbook",
+            "under": "Ops · edited yesterday"
+          },
+          {
+            "tone": "gray",
+            "title": "Q1 roadmap",
+            "under": "Product · edited 3 days ago"
+          },
+          {
+            "tone": "gray",
+            "title": "Design review notes",
+            "under": "Design · edited last week"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "What Jira issues are assigned to me?",
+        "reach": "reads"
+      },
+      {
+        "ask": "What does the release checklist say about migrations?",
+        "reach": "reads",
+        "from": "the Confluence page"
+      },
+      {
+        "ask": "Move TAX-121 to Done",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Atlassian signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Transitions, comments and new pages wait for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Issues assigned to you arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your Jira projects and issues",
+      "Read the Confluence spaces and pages you can open",
+      "Create, transition and comment on issues and pages, each after your OK"
+    ],
+    "feeds": "Jira issues assigned to you"
+  }
+}

@@ -98,6 +98,7 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   - The signature is over `teaide-store/1\n<head>`.
   - Reading checks the printed form, every chain, the store's key from settings and the signature. Any changed byte
     fails (a property).
+- **Built-in catalog.** When neither settings file specifies `store.sources`, TeaIDE reads the signed example catalog and its assets from the executable. An explicit empty list disables it. Organisation locks take precedence. The example key only vouches for packages whose hashes are in the bundled catalog.
 - **Sources.** The setting `store.sources` is a list of `{name, at, key}`. `at` is a folder, `file://`, or `https://`
   (fetched with `curl`). It is read from the person's layer (`<config>/workspace/settings.json`) and the
   organisation's (`<config>/org/settings.json`): the organisation's sources first, then the person's, deduplicated
@@ -106,8 +107,9 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   Then only those stores are read, the person's list is ignored, and the Store screen says "Pinned by your
   organisation". This is how an organisation keeps a private store and blocks the public one.
 - **The example store** is `examples/store/`:
-  - the five example apps, Snake (`examples/store/apps/snake`) and the four MCP apps below, packed, signed and
-    published with the test key `examples/store/keys/example.key`;
+  - the six example apps, plus Snake (`examples/store/apps/snake`), the four MCP apps below and the vendors'
+    integrations (`docs/store-catalog.md`), packed, signed and published with the test key
+    `examples/store/keys/example.key`;
   - `index.json` and `packages/`, built by `examples/store/build.sh`.
 
   The test key is public and for tests only. `test/pbt/store` fails when the store is stale.
@@ -115,7 +117,8 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
 ## MCP apps
 
 An app may bring one MCP server, declared in `app.json` as `server`. The consent card lists the server with the
-app's other rights. Once the person allows it, the hub runs the server as the app's integration.
+app's other rights. Once the person allows it, the hub runs the server as the app's integration. The server is either
+a package that runs on this machine or a server its vendor runs, reached over MCP's Streamable HTTP.
 
 ```json
 "server": {
@@ -124,38 +127,60 @@ app's other rights. Once the person allows it, the hub runs the server as the ap
   "args": [ "--headless", "--isolated", "--output-dir", "output" ],
   "network": "any", "browser": "headless", "files": "data"
 }
+"server": { "name": "linear", "url": "https://mcp.linear.app/mcp", "sign_in": "oauth" }
+"server": { "name": "github", "url": "https://api.githubcopilot.com/mcp/", "sign_in": { "token": "GITHUB_PERSONAL_ACCESS_TOKEN" } }
+"server": { "name": "grafana", "pypi": "mcp-grafana", "version": "2.7.0", "secrets": [ "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN" ], "network": "any" }
+"server": { "name": "kubernetes", "npm": "kubernetes-mcp-server", "version": "0.2.0", "uses": [ "~/.kube/config" ], "network": "any" }
 ```
 
-- **The manifest.** `Apps.App.Server` parses it once:
-  - exactly one of `npm` or `pypi`, with a valid package name;
+- **The manifest.** `Apps.App.Server` parses it once into `Local` or `Remote`:
+  - a local server has exactly one of `npm` or `pypi`, with a valid package name;
   - an exact `x.y.z` version, so no ranges, tags or `latest`;
   - `args` as non-empty strings;
+  - `secrets`: distinct variable names (`A-Z`, digits, `_`) the person gives once; each is set in the server's
+    environment under its own name;
+  - `uses`: distinct folders of the person's own sign-in it reads, under `~/` with no `.` or `..`, such as `~/.aws`;
   - `network` as `"none"`, `"any"` or `{"hosts": [...]}`;
   - `browser` as `"none"` or `"headless"`;
   - `files` as `"none"` or `"data"`.
+  - A remote server has only `name`, `url` (https, no user, no fragment) and `sign_in`: `"oauth"` (OAuth 2.1 with
+    PKCE and dynamic client registration, as the MCP authorization spec asks), `{"token": "VARIABLE"}` (a token the
+    person gives, sent as a bearer) or `"none"`. A package field on a remote server, or `sign_in` on a local one, is
+    refused.
 
   Unknown keys are refused. The server's `name` is the integration it serves as. Its Elm module is the name in
   CamelCase, such as `Playwright`, `Context7`, `Web` or `Timezones`. The app's `rights.modules` names that
   integration too.
-- **How it runs.** It runs as `npx -y package@version …` or `uvx package==version …`, from the app's data folder
-  `<config>/apps/<name>/data/server`. Nothing is vendored.
+- **How it runs.** A local server runs as `npx -y package@version …` or `uvx package==version …`, from the app's data
+  folder `<config>/apps/<name>/data/server`. Nothing is vendored. A remote one is reached at its `url`; with `oauth`
+  the integration waits for the person's sign-in (Integrations → Connect) and refreshes its tokens.
+  - **Secrets stay in the app's folder.** What the person gives (`secrets`, a sign-in token) and the OAuth tokens are
+    kept in `<config>/apps/<name>/secrets/`, one 0600 file per secret in a 0700 folder (`Integration.Vault`), not in
+    the Keychain and never in our cloud. The folder is not bound into the app's handle, so its widget cannot read
+    it; Remove deletes it, whether or not the data is kept. A variable set in the environment is used first. The hub
+    blanks these values from what it reports (`Hub.secrets`).
   - It starts when the install is allowed, and at start for every installed app whose grant is consented.
   - `Integration.Hub.bring` adds it as an entry of origin `Brought`. `withdraw` stops it on Remove and puts back a
     project integration of the same name, if there is one.
   - TeaIDE does not sandbox the program yet, and the card says so.
 - **The card.** `Apps.App.lines` adds these lines:
   - "Use NAME, the server it brings: what you do in the app runs it without asking again";
-  - "Runs PACKAGE VERSION from REGISTRY on this machine, as you: TeaIDE does not sandbox it yet";
+  - "Runs PACKAGE VERSION from REGISTRY on this machine, as you: TeaIDE does not sandbox it yet", or "Connects to
+    URL, a server its vendor runs, as you";
   - the server's network, browser and files;
+  - "Asks you once for VARIABLE, kept in the app's own folder on this machine and given only to its server";
+  - "Its server uses your own sign-in on this machine: ~/.aws";
+  - "You sign in to HOST in your browser; its tokens stay in the app's own folder on this machine";
   - "Agents may call its NAME tools too; their changes still ask you".
 - **Growth.** `Store.Growth` counts these as rights:
   - a new program (registry and package);
   - a host or any site;
   - a browser;
-  - the data folder.
+  - the data folder;
+  - a secret it asks for, one of the person's sign-in folders, a vendor's host it connects to, and signing in there.
 
-  A version bump of the same package is not growth. A host the old version could already reach as "any site" is not
-  growth either. The property in `test/pbt/store` covers both.
+  A version bump of the same package is not growth, and neither is another path on the same vendor host. A host the
+  old version could already reach as "any site" is not growth either. The property in `test/pbt/store` covers these.
 - **Consent for its calls.** An installed app whose card named its server has the provenance
   `Consent.Serving name`.
   - A call to that integration, made from the person's own input with a plain question, answers as the person. The
@@ -164,7 +189,8 @@ app's other rights. Once the person allows it, the hub runs the server as the ap
   - Agents reach the same tools through the normal integration path, and their changing calls ask.
 - **Images.** A tool's image content comes back to a widget as `images: [{mimeType, data}]`, so a widget can draw it
   with `Canvas.Image`. Agents get only the sizes.
-- **The four in the example store:**
+- **The example store apps:**
+  - **Eye Break** (`examples/apps/eye-break`): tracks active time in TeaIDE, shows a reminder in the app bar, and can cover the screen for a 20-second guided eye break. It never reads chat words.
   - **Playwright** (`@playwright/mcp` 0.0.86, developer tools, network any, a headless browser, its data folder):
     - opens an address and shows its screenshot and accessibility snapshot;
     - runs a check of `open`, `click`, `fill` and `see` lines, and shows the step that failed;
@@ -174,20 +200,60 @@ app's other rights. Once the person allows it, the hub runs the server as the ap
   - **Web reader** (`mcp-server-fetch` 2026.12.5, browser, network any): reads a page as Markdown.
   - **World clock** (`mcp-server-time` 2026.12.5, productivity, no network): the time in kept zones, and a time
     carried between them.
+  - **The vendors' integrations** (GitHub, GitLab, Linear, Jira and Confluence, Notion, Sentry, Datadog, Grafana,
+    Netlify, Cloudflare, AWS, Google Cloud, Azure, Postgres, Supabase, Stripe, Kubernetes): each brings its vendor's
+    official MCP server; `docs/store-catalog.md` lists each one's server, licence, version, sign-in and rights, and
+    the ones left out and why. Agents in any chat use the tools.
+
+### An app's page, connecting it, and its first screen (board N)
+
+Board N (`docs/design/mockups/AppPage.dc.html`, approved 2026-12-18) is built by `Ui.AppPage` and composed by
+`shell/src/Store.elm`. No env var names, file paths or module names reach the person.
+
+- **The page's words are data.** `store.json` holds `page` (`core/store/page.ml`, read with jsonkit, refined so a bad
+  page is refused when the catalog is built):
+  - `promise`, one line, and `by`, whose server it is ("GitHub’s official MCP server");
+  - `screens`, sample screens as rows (`tone`, `title`, `under`, a `pill` or a `note`);
+  - exactly three `asks`, each `reads` (with `from` for what it reads) or `writes` ("Asks you before it writes");
+  - exactly three `facts` ("Safe by design");
+  - `reach`, what it will be able to do, shown before connecting;
+  - `feeds`, what it brings to Waiting for you ("Review requests and failed checks");
+  - `connect`, only where the server's sign-in needs words: a `token` (`site`, the https `link` that makes one with
+    its permissions filled in, `placeholder`), `fields` (a label and placeholder per secret), or `own` (how the
+    person's own sign-in on this machine works).
+  The signed index carries `page` (left out when absent, so old indexes stay canonical); the `app` tool gives it, and
+  `installed` gives it with the icon and `connect`.
+- **Connect** is derived from `app.json`'s server (`Store.Service`, `connect` in `installed`): OAuth → one "Sign in
+  with <App>" button that opens the hub's sign-in address in the browser and waits ("Finish signing in in your
+  browser", Cancel); a token → two steps (open the site, paste), Connect disabled until something is pasted, the token
+  kept through `IntegrationSecret` in the app's `secrets/`; fields → one field per value; the person's own sign-in →
+  its words and the link's state. Install from the Store opens the app straight on Connect.
+- **Connected**, the app's window shows the banner ("<App> is connected. <feeds> now arrive in Waiting for you."),
+  its first screen and the three asks (each starts a chat with its words). The first screen is the app's own entry
+  when it is a full app (GitHub's `GitHubKit`), else rows the `store` tool `first` reads through the app's server.
+  `core/store/first.ml` is the one place that maps a vendor's read-only tools to rows (for later sharing with
+  Waiting for you): Sentry unresolved issues, Linear my open issues, Datadog monitors in alert, Grafana firing
+  alerts, Notion recent pages, Stripe failed payments, GitLab open merge requests, Jira my open issues, Kubernetes
+  pods (not running first), Postgres tables.
+- **Tests.** `test/e2e/store-connect.mjs` installs GitHub (token) and Sentry (OAuth) against `fake-vendor.mjs`, a
+  vendor faked on 127.0.0.1 in front of the demo MCP servers (`TEAIDE_REMOTE_<NAME>` points an app's remote server
+  there; tests only).
 
 ## The Store screen
 
+- **Scope.** Store is global to TeaIDE, not a project document. Its sources come from the person's and organisation's
+  settings; it should open from the launcher even when no project is open.
 - **Where it is.**
-  - A document of the workbench (palette: "Open the IDE Store", "IDE Store: installed apps and updates").
-  - A built-in screen ("IDE Store" in the side navigation).
+  - A built-in screen (palette: "Open the IDE Store", "IDE Store: installed apps and updates", and the Store item in
+    the Home dock).
   - The phone's "IDE Store" screen (`#/store`).
 - **What it shows.**
   - **Browse:** a search over names, titles, summaries, authors and tags, and the kinds as filter tags (views,
     canvas, games, servers, filesystems, agents, layers). Each row has the app's icon (or its kind's glyph), its
     category and kinds, and Install.
-  - **An app's page:** its screenshots, its rights as the consent card lists them, its seal with what the check said,
-    its key, store, versions with size and hash, licence, and its data size once installed. It has Install, or
-    Open, Update and Remove.
+  - **An app's page:** for an app whose `store.json` has a `page`, board N (above). Otherwise its screenshots, its
+    rights as the consent card lists them, its seal with what the check said, its key, store, versions with size and
+    hash, licence, and its data size once installed. It has Install, or Open, Update and Remove.
   - **Installed:** each app's seal, version, data size and store, with the updates available and Update all.
 - **The look.** It follows `docs/design/DESIGN.md`: Carbon tokens only, rows edge to edge on the inset, one primary
   per view, the seal as an icon and a word. It holds at 320, 390, 768, 1024 and 1440 (`store.mjs` probes each). Shots
@@ -205,8 +271,8 @@ app's other rights. Once the person allows it, the hub runs the server as the ap
   - Its `where` is a document: closed when the app is not installed, open as "installed, <version>" when it is.
   - Its `can` holds the words' Show and Focus. Its messages are `install` for an app that is not installed, and
     `open`, `remove` and `update` for one that is (`update` only when the store has a newer version).
-- **Agents.** The core-hosted `store` integration has the tools `search`, `app`, `installed`, `install`, `update` and
-  `remove`.
+- **Agents.** The core-hosted `store` integration has the tools `search`, `app`, `first`, `installed`, `install`,
+  `update` and `remove`.
   - `install` and a growing `update` only propose. The person gets the same consent card, and nothing is installed
     until they allow it.
   - `remove` changes something, so an agent's call is asked like any changing call.

@@ -6,6 +6,7 @@ type t = {
   session : Cloud_wire.Session.account Cloud_wire.Session.t;
   device : Cloud_wire.Device.t;
   keys : Cloud_seal.Keys.t;
+  via : Cloud_wire.Via.t;
 }
 
 type standing = Signed_out | Signed_in of t
@@ -31,11 +32,16 @@ let read ~config =
                let* session = Cloud_wire.Session.account_of_json "session" json in
                let* device = Result.bind (Cloud_wire.Decode.field "device" json) Cloud_wire.Device.of_json in
                let* keys = Result.bind (Cloud_wire.Decode.field "keys" json) Cloud_seal.Keys.of_json in
-               Ok (Signed_in { server; account; session; device; keys }))
+               let* via =
+                 match Cloud_wire.Decode.field "via" json with
+                 | Error _ -> Ok Cloud_wire.Via.Local
+                 | Ok _ -> Cloud_wire.Decode.parsed "via" ~expected:"github, google, microsoft, apple, sso or local" Cloud_wire.Via.of_string (Cloud_wire.Decode.string "via" json)
+               in
+               Ok (Signed_in { server; account; session; device; keys; via }))
       in
       Result.map_error (fun report -> `Credentials (Unreadable { path; report })) parsed)
 
-type wire = { server : string; account : Derived.Foreign.t; session : string; device : Derived.Foreign.t; keys : Derived.Foreign.t }
+type wire = { server : string; account : Derived.Foreign.t; session : string; device : Derived.Foreign.t; keys : Derived.Foreign.t; via : string }
 [@@deriving to_json]
 
 let write ~config (t : t) =
@@ -48,6 +54,7 @@ let write ~config (t : t) =
         session = Cloud_wire.Session.to_string t.session;
         device = Derived.Foreign.taken (Cloud_wire.Device.to_json t.device);
         keys = Derived.Foreign.taken (Cloud_seal.Keys.to_json t.keys);
+        via = Cloud_wire.Via.to_string t.via;
       }
   in
   match

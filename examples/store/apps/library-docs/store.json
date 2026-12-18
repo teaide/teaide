@@ -11,5 +11,94 @@
   ],
   "screenshots": [
     "shots/start.jpg"
-  ]
+  ],
+  "page": {
+    "promise": "Current docs and code examples for any library, by name.",
+    "by": "Upstash’s Context7 MCP server",
+    "screens": [
+      {
+        "caption": "next.js · App Router",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "Route handlers",
+            "under": "app/api/*/route.ts"
+          },
+          {
+            "tone": "gray",
+            "title": "Server actions",
+            "under": "use server"
+          },
+          {
+            "tone": "gray",
+            "title": "Caching and revalidating",
+            "under": "fetch, revalidatePath"
+          },
+          {
+            "tone": "gray",
+            "title": "Metadata",
+            "under": "generateMetadata"
+          }
+        ]
+      },
+      {
+        "caption": "Libraries",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "next.js",
+            "note": "v15"
+          },
+          {
+            "tone": "gray",
+            "title": "prisma",
+            "note": "v6"
+          },
+          {
+            "tone": "gray",
+            "title": "react",
+            "note": "v19"
+          },
+          {
+            "tone": "gray",
+            "title": "zod",
+            "note": "v3"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "How do I revalidate a page in Next.js 15?",
+        "reach": "reads"
+      },
+      {
+        "ask": "What changed in Prisma 6?",
+        "reach": "reads",
+        "from": "its release notes"
+      },
+      {
+        "ask": "Show an example of a zod discriminated union",
+        "reach": "reads"
+      }
+    ],
+    "facts": [
+      {
+        "title": "No key, no account",
+        "says": "It reads public documentation only."
+      },
+      {
+        "title": "Nothing of yours leaves",
+        "says": "Only the library’s name and your question are sent."
+      },
+      {
+        "title": "Agents read it too",
+        "says": "Any chat can look things up through it."
+      }
+    ],
+    "reach": [
+      "Look up public documentation at context7.com",
+      "Read code examples"
+    ]
+  }
 }

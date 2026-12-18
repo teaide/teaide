@@ -1,4 +1,4 @@
-type place = Folder of string | Url of string
+type place = Bundled | Folder of string | Url of string
 type t = { name : string; at : place; key : Key.Public.t }
 type policy = Open of t list | Pinned of t list
 type error = Unreadable of { path : string; report : string } | Misshaped of { path : string; source : string } | Unfetched of string
@@ -11,7 +11,7 @@ module File = struct
   type source = { name : string option; [@option] [@drop_default] at : string option; [@option] [@drop_default] key : string option [@option] [@drop_default] }
   [@@deriving of_json]
 
-  type settings = { sources : Derived.Foreign.t option [@key "store.sources"] [@option] [@drop_default] } [@@deriving of_json]
+  type settings = { sources : Derived.Foreign.t option [@key "store.sources"] [@option] [@drop_default] } [@@deriving json]
   type policy = { locks : settings option [@option] [@drop_default] } [@@deriving of_json]
 end
 
@@ -39,11 +39,16 @@ let read ~config =
   let ( let* ) = Result.bind in
   let file path =
     match Sys.file_exists path with
-    | false -> Ok `Null
+    | false -> Ok (File.settings_to_json { sources = None } :> Yojson.Safe.t)
     | true -> ( match Yojson.Safe.from_file path with json -> Ok json | exception (Yojson.Json_error report | Sys_error report) -> Error (`Sources (Unreadable { path; report })))
   in
   let listing (settings : File.settings) = Option.fold ~none:`Null ~some:(fun (Derived.Foreign.Foreign sources) -> sources) settings.sources in
-  let keyed path json = Result.fold ~ok:(fun settings -> parsed path (listing settings)) ~error:(fun _ -> Ok []) (Derived.read File.settings_of_json json) in
+  let keyed path json =
+    match Derived.read File.settings_of_json json with
+    | Ok { sources = None } -> Ok None
+    | Ok settings -> Result.map Option.some (parsed path (listing settings))
+    | Error _ -> Ok (Some [])
+  in
   let org = Filename.concat config "org" in
   let* policy = file (Filename.concat org "policy.json") in
   let locked = Option.bind (Result.to_option (Derived.read File.policy_of_json policy)) (fun (policy : File.policy) -> Option.bind policy.locks (fun locks -> locks.sources)) in
@@ -53,7 +58,14 @@ let read ~config =
       let* organization = Result.bind (file (Filename.concat org "settings.json")) (keyed (Filename.concat org "settings.json")) in
       let person_path = List.fold_left Filename.concat config [ "workspace"; "settings.json" ] in
       let* person = Result.bind (file person_path) (keyed person_path) in
-      Ok (Open (organization @ List.filter (fun (mine : t) -> not (List.exists (fun (theirs : t) -> theirs.name = mine.name) organization)) person))
+      match organization, person with
+      | None, None ->
+          let* key = Option.to_result ~none:(`Sources (Unfetched "built-in store key"))
+              (Key.Public.of_string "ed25519:JyZrqD5aPk5J3uDj_6msy-yIv0B-XYOGtxCD0PL8794") in
+          Ok (Open [ { name = "bundled"; at = Bundled; key } ])
+      | _ ->
+          let sources = Option.value ~default:[] organization in
+          Ok (Open (sources @ List.filter (fun (mine : t) -> not (List.exists (fun (theirs : t) -> theirs.name = mine.name) sources)) (Option.value ~default:[] person)))
 
 let listed = function Open sources | Pinned sources -> sources
 
@@ -74,6 +86,7 @@ let got address =
 
 let fetched t path =
   match (String.starts_with ~prefix:"https://" path, t.at) with
+  | _, Bundled -> Lwt.return (Option.to_result ~none:(`Sources (Unfetched path)) (Bundled.file path))
   | true, _ -> got path
   | false, Folder folder -> got (List.fold_left Filename.concat folder (List.filter (fun part -> part <> "" && part <> "..") (String.split_on_char '/' path)))
   | false, Url base -> got (base ^ (match String.ends_with ~suffix:"/" base with true -> "" | false -> "/") ^ path)

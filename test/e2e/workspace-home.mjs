@@ -1,7 +1,8 @@
 // The Home workspace pack (packs/home) on a taxonomy clone with the replay agents: the home screen of the mock-ups F
-// (desktop), G (an app from the dock, Chats) and the phone. The journey: the first page is the prompt alone; a goal
-// written in the prompt starts an agent, which shows on the widgets' page as a live activity; its question rises as the
-// decision card in the middle of the first page and takes its place on the widgets' page; answering it from the card;
+// (desktop), G (an app from the dock, Chats), M (Waiting for you) and the phone. The journey: on a calm Home the first
+// page is the prompt over the first screen of widgets, Waiting for you first; a goal written in the prompt starts an
+// agent, which shows on the widgets' page as a live activity; its question rises as the decision card in the middle of
+// the first page, a page of its own again, and takes its place on the widgets' page; answering it from the card;
 // the dots, → and ← turn the pages; Edit home takes a widget off and puts it back; Chats opens full screen from the
 // dock under G's bar, with the threads at the left; the switcher (⌥Tab) and Home (⌘Esc). Then one geometry sweep over
 // 360, 390, 430, 768, 820, 1024, 1180, 1440 and 1920: nothing leaves the window, nothing overlaps, no text is cut, every
@@ -124,6 +125,13 @@ const shoot = async (name, target = page) => {
     await target.screenshot({ path: join(shots, `${name}.png`) });
   }
 };
+const toWidgets = async (tab) => {
+  if (await tab.evaluate(() => !!document.querySelector("x-pages > .hs-first:first-child"))) {
+    await tab.locator(".hs-dot").nth(1).click();
+    await tab.waitForFunction(() => document.querySelector(".hs-dot-current") === document.querySelectorAll(".hs-dot")[1], null, { timeout: 5000 }).catch(() => {});
+  }
+  await tab.waitForTimeout(700);
+};
 const shownPage = () => page.evaluate(() => [...document.querySelectorAll(".hs-dot")].findIndex((dot) => dot.classList.contains("hs-dot-current")));
 
 const fresh = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -132,8 +140,39 @@ check("a new person's first load is the home screen: the default workspace is Ho
 await fresh.context().close();
 
 await page.goto(`${url}&workspace=home`);
-check("the home screen draws: the prompt, the dots, the dock", await settled(() => !!document.querySelector(".wb-home .hs-prompt-top .hs-ask") && document.querySelectorAll(".hs-dot").length >= 2 && document.querySelectorAll(".hs-dock [data-dock]").length === 4, null, 30000));
-check("the first page is the prompt alone, with no decision", await page.evaluate(() => !document.querySelector(".hs-first .hs-decision") && /Tell an agent what to do/.test(document.querySelector(".hs-prompt-top .hs-ask")?.placeholder ?? "")));
+check("the home screen draws: the prompt, the dots, the dock", await settled(() => !!document.querySelector(".wb-home #hs-ask-top") && document.querySelectorAll(".hs-dot").length >= 1 && document.querySelectorAll(".hs-dock [data-dock]").length === 4, null, 30000));
+check("the dock holds Chats, Editor, Terminal and the Store, each a glyph and a word", await page.evaluate(() => [...document.querySelectorAll(".hs-dock .hs-word")].map((word) => word.textContent).join(",")) === "Chats,Editor,Terminal,Store");
+const calm = await page.evaluate(() => {
+  const first = document.querySelector("x-pages").children[0];
+  const ask = first.querySelector("#hs-ask-top")?.getBoundingClientRect();
+  const tile = first.querySelector(".hs-cell [data-widget]");
+  const box = tile?.getBoundingClientRect();
+  return {
+    widgets: first.matches(".hs-widgets"),
+    tile: tile?.dataset.widget ?? "",
+    under: !!ask && !!box && box.top >= ask.bottom,
+    calm: !!document.querySelector(".hs-calm"),
+    prompt: ask ? [Math.round(ask.height), Math.round(ask.top), Math.round(ask.left + ask.width / 2)] : [],
+  };
+});
+check("on a calm Home the first page is the prompt over the widgets, Waiting for you the first tile under it, and no calm line", calm.widgets && /WaitingForYou$/.test(calm.tile) && calm.under && !calm.calm, JSON.stringify(calm));
+check("M's prompt: 48 high at 80, centred over the grid", JSON.stringify(calm.prompt) === JSON.stringify([48, 80, 720]), JSON.stringify(calm.prompt));
+const dock = await page.evaluate(() => {
+  const box = document.querySelector(".hs-dock").getBoundingClientRect();
+  const square = document.querySelector(".hs-dock .hs-square").getBoundingClientRect();
+  return [Math.round(innerHeight - box.bottom), Math.round(box.left + box.width / 2), square.width, square.height, getComputedStyle(document.querySelector(".hs-dock")).borderRadius, getComputedStyle(document.querySelector(".hs-dock .hs-square")).borderRadius];
+});
+check("F's dock: 24 from the bottom, centred, 48 px squares rounded 14 in a bar rounded 20", JSON.stringify(dock) === JSON.stringify([24, 720, 48, 48, "20px", "14px"]), JSON.stringify(dock));
+await shoot("home-calm-1440");
+
+// a goal from the prompt: its agent on the widgets' page, then its question as the decision card
+await page.locator("#hs-ask-top").click();
+await page.keyboard.type("Fix the posts API crash after the Prisma migration");
+await page.keyboard.press("Enter");
+check("the goal's agent shows on the widgets' page as a live activity", await settled(() => !!document.querySelector('.hs-widgets [data-widget^="agent:"] .hs-agent-name'), null, 60000), await page.evaluate(() => document.querySelector(".hs-widgets")?.innerText ?? "none"));
+check("its question rises as the decision card in the middle of the first page, a page of its own, and the person stays on it", await settled(() => !!document.querySelector("x-pages > .hs-first:first-child .hs-decision.hs-rising") && document.querySelector(".hs-dot-current") === document.querySelectorAll(".hs-dot")[0], null, 90000));
+await page.waitForTimeout(600);
+check("the first page is the prompt alone over the card", await page.evaluate(() => /Tell an agent what to do/.test(document.querySelector(".hs-first .hs-prompt-top #hs-ask-top")?.placeholder ?? "") && !document.querySelector(".hs-first .hs-cell")));
 const swipe = await page.locator("x-pages").evaluate(strip => {
   const first = strip.querySelector(".hs-first .hs-ask");
   const next = strip.querySelector(".hs-widget-prompt .hs-ask");
@@ -152,27 +191,11 @@ check("an interrupted swipe settles on the current page with no part of the next
   return Math.abs(strip.scrollLeft - strip.children[0].offsetLeft) < 1;
 }, null, 5000));
 await page.locator("x-pages").evaluate(strip => strip.style.removeProperty("scroll-snap-type"));
-check("the dock holds Chats, Editor, Terminal and the Store, each a glyph and a word", await page.evaluate(() => [...document.querySelectorAll(".hs-dock .hs-word")].map((word) => word.textContent).join(",")) === "Chats,Editor,Terminal,Store");
 const prompt = await page.evaluate(() => {
   const box = document.querySelector(".hs-prompt-top .hs-ask").getBoundingClientRect();
   return [box.width, box.height, box.top, Math.round(box.left + box.width / 2)];
 });
 check("F's prompt: 560 × 48 at 80, centred", JSON.stringify(prompt) === JSON.stringify([560, 48, 80, 720]), JSON.stringify(prompt));
-const dock = await page.evaluate(() => {
-  const box = document.querySelector(".hs-dock").getBoundingClientRect();
-  const square = document.querySelector(".hs-dock .hs-square").getBoundingClientRect();
-  return [Math.round(innerHeight - box.bottom), Math.round(box.left + box.width / 2), square.width, square.height, getComputedStyle(document.querySelector(".hs-dock")).borderRadius, getComputedStyle(document.querySelector(".hs-dock .hs-square")).borderRadius];
-});
-check("F's dock: 24 from the bottom, centred, 48 px squares rounded 14 in a bar rounded 20", JSON.stringify(dock) === JSON.stringify([24, 720, 48, 48, "20px", "14px"]), JSON.stringify(dock));
-await shoot("home-empty-1440");
-
-// a goal from the prompt: its agent on the widgets' page, then its question as the decision card
-await page.locator(".hs-prompt-top .hs-ask").click();
-await page.keyboard.type("Fix the posts API crash after the Prisma migration");
-await page.keyboard.press("Enter");
-check("the goal's agent shows on the widgets' page as a live activity", await settled(() => !!document.querySelector('.hs-widgets [data-widget^="agent:"] .hs-agent-name'), null, 60000), await page.evaluate(() => document.querySelector(".hs-widgets")?.innerText ?? "none"));
-check("its question rises as the decision card in the middle of the first page", await settled(() => !!document.querySelector(".hs-first .hs-decision.hs-rising"), null, 90000));
-await page.waitForTimeout(600);
 const card = await page.evaluate(() => {
   const box = document.querySelector(".hs-rising").getBoundingClientRect();
   return [Math.round(box.width), Math.round(box.height), Math.round(box.top), Math.round(box.left + box.width / 2), getComputedStyle(document.querySelector(".hs-rising")).borderTopColor];
@@ -227,7 +250,8 @@ const banner = await page.evaluate(() => {
   const style = getComputedStyle(element);
   return [Math.round(box.width), Math.round(box.top), Math.round(innerWidth - box.right), style.borderRadius, style.backgroundColor, document.querySelectorAll(".hs-banner").length];
 });
-check("G's banner: 380 wide, 64 down and 16 in at the right, rounded 14, #393939, and only one", JSON.stringify(banner) === JSON.stringify([380, 64, 16, "14px", "rgb(57, 57, 57)", 1]), JSON.stringify(banner));
+const overWidgets = await page.evaluate(() => !!document.querySelector("x-pages > .hs-widgets:first-child"));
+check("G's banner: 380 wide, 64 down (140 when page 1 is the widgets, under M's wide prompt) and 16 in at the right, rounded 14, #393939, and only one", JSON.stringify(banner) === JSON.stringify([380, overWidgets ? 140 : 64, 16, "14px", "rgb(57, 57, 57)", 1]), JSON.stringify(banner));
 check("no toast stack: nothing in #notices in the Home workspace", await page.evaluate(() => !document.querySelector("#notices > *")));
 const intercepted = (target = page) =>
   target.evaluate(() => {
@@ -251,12 +275,14 @@ const switchKey = await page.evaluate(() => document.querySelector("[data-start-
 check("the switcher shows the key it uses (⌥Tab)", switchKey === "⌥Tab", switchKey);
 check("Chats opens on its full-width directory", await page.evaluate(() => document.querySelector(".ch-list").clientWidth === innerWidth && !document.querySelector("textarea.ch-wide").getBoundingClientRect().width));
 check("the threads list with a word for each", await settled(() => document.querySelectorAll(".ch-row[data-chat] .ch-row-word").length > 0, null, 15000));
+await shoot("chats-directory-1440");
 await page.locator(".ch-row[data-chat]").first().dispatchEvent("click");
 check("a thread opens in the middle column with its turns, and no modal over it", await settled(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0 && !document.querySelector("cds-modal[open]"), null, 15000));
-check("the 52 px app bar, and the chat's title at the start of its header when its panel is open", await page.evaluate(() => {
-  const left = selector => document.querySelector(selector).getBoundingClientRect().left;
+check("the 52 px app bar, and the chat's title centred over the conversation when its panel is open", await page.evaluate(() => {
+  const middle = selector => { const box = document.querySelector(selector).getBoundingClientRect(); return (box.left + box.right) / 2; };
   return document.querySelector(".hs-appbar").getBoundingClientRect().height === 52 &&
-    Math.abs(left(".ch-title") - left(".ch-main") - 24) < 1;
+    !!document.querySelector(".ch-with-panel .ch-list-back") &&
+    Math.abs(middle(".ch-title") - middle(".ch-main")) < 1;
 }));
 await shoot("chats-1440");
 const overApp = await page.evaluate(() => {
@@ -271,6 +297,7 @@ await page.locator(".hs-appbar-live").click();
 check("the agents at work open from the app bar with Stop, in the banner's place", await settled(() => !!document.querySelector(".hs-agents .hs-stop") && !document.querySelector(".hs-banner"), null, 5000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
 await page.locator(".hs-appbar-live").click();
 check("folding them brings the banner back", await settled(() => !document.querySelector(".hs-agents") && !!document.querySelector(".hs-banner"), null, 5000));
+await page.locator(".hs-banner").getAttribute("data-held");
 await page.locator(".hs-banner .hs-aside").click();
 check("Not now puts the consent aside: the banner leaves and nothing replaces it", await settled(() => !document.querySelector(".hs-banner"), null, 5000));
 
@@ -287,6 +314,9 @@ check(
   await settled(() => document.querySelectorAll(".ch-thread .ch-you").length >= 2 && !document.querySelector('.ch-thread [data-steps="done"]'), null, 20000),
   await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(0, 300) ?? "none"),
 );
+check("a deferred agent permission stays reviewable in its own thread instead of Working", await settled(() =>
+  [...document.querySelectorAll(".ch-thread [data-filed]")].some((line) => line.querySelector("button")?.textContent === "Review")
+  && !document.querySelector(".ch-thread .ch-decision") && !document.querySelector('.ch-thread [data-steps="doing"]'), null, 5000));
 await page.evaluate(() => {
   window.teaideDoing = [];
   new MutationObserver(() => {
@@ -319,7 +349,7 @@ await shoot("chats-decision-1440");
 const choice = await page.evaluate(() => document.querySelector(".ch-decision .hs-primary").textContent);
 await page.locator(".ch-decision .hs-primary").click();
 check("answering in the thread answers the agent: the card goes, the choice stays as the person's words", await settled((said) => !document.querySelector(".ch-thread .ch-decision") && [...document.querySelectorAll(".ch-thread .ch-you")].some((bubble) => bubble.textContent === said), choice, 20000), choice);
-check("the row no longer says it needs you", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you", null, 20000));
+check("the row says it needs you only while one of its agents still waits for a permission", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you" || [...document.querySelectorAll(".ch-thread [data-filed]")].some((line) => line.querySelector("button")?.textContent === "Review"), null, 20000));
 check("the agent's live step showed as one spinner line, with no glyph", await settled(() => window.teaideDoing.some((line) => /^[A-Z]/.test(line) && !/Sending/.test(line)), null, 60000), await page.evaluate(() => [...new Set(window.teaideDoing)].join(" | ")));
 await newChatHere();
 await page.locator("textarea.ch-wide").fill("make a 2048 widget for the IDE");
@@ -347,7 +377,7 @@ await page.locator(".ch-made .ch-pin").dispatchEvent("click");
 check("Pin to home puts it on the home screen through the home edits", await settled(() => /On home/.test(document.querySelector(".ch-made .ch-pin")?.textContent ?? ""), null, 10000));
 check("the maker's review shows inline in the same chat", await settled(() => /Keep it\?/.test(document.querySelector(".ch-thread .ch-decision")?.innerText ?? ""), null, 20000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-200) ?? "none"));
 await page.locator(".ch-thread .ch-decision .hs-primary").dispatchEvent("click");
-check("keeping it there answers the maker, and no chat needs you any more", await settled(() => !document.querySelector(".ch-thread .ch-decision") && ![...document.querySelectorAll(".ch-row[data-chat]")].some((row) => row.dataset.standing === "needs you"), null, 30000), await page.evaluate(() => [...document.querySelectorAll(".ch-row[data-chat]")].map((row) => `${row.innerText} ${row.dataset.standing}`).join(" | ")));
+check("keeping it there answers the maker, and its chat no longer needs you", await settled(() => !document.querySelector(".ch-thread .ch-decision") && document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you", null, 30000), await page.evaluate(() => [...document.querySelectorAll(".ch-row[data-chat]")].map((row) => `${row.innerText} ${row.dataset.standing}`).join(" | ")));
 await page.locator("textarea.ch-wide").fill("A draft for this chat");
 await page.locator('.ch-made[data-made="Game2048"]').getByRole("button", { name: "Open", exact: true }).click();
 check("Open shows the widget and a way back to the chat", await settled(() => !!document.querySelector('.hs-appbar[data-app="tab:doc:widget:Game2048"] .hs-app-back'), null, 20000));
@@ -398,7 +428,7 @@ const geometry = () => {
       return style.display !== "none" && style.visibility !== "hidden" && box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth;
     };
     if (document.documentElement.scrollWidth > innerWidth + 1) problems.push(`page wider than the window: ${document.documentElement.scrollWidth}`);
-    const pieces = [".hs-top .hs-edit", ".hs-prompt-top .hs-ask", ".hs-prompt-page .hs-ask", ".hs-island", ".hs-banner", ".hs-rising", ".hs-dots", ".hs-dock", ".hs-tray", ".hs-appbar", ".ch-composer input:not([style*=none])"]
+    const pieces = [".hs-top .hs-edit", ".hs-prompt-top .hs-ask", ".hs-widget-prompt .hs-ask", ".hs-prompt-page .hs-ask", ".hs-island", ".hs-banner", ".hs-rising", ".hs-dots", ".hs-dock", ".hs-tray", ".hs-appbar", ".ch-composer input:not([style*=none])"]
       .flatMap((selector) => [...document.querySelectorAll(selector)])
       .filter(visible);
     const scrolled = (element) => {
@@ -519,9 +549,7 @@ for (const [width, height] of widths) {
     if (width === 390 && shots) await tab.screenshot({ path: join(shots, "F-pill-open-390.png") });
     await tab.locator(".hs-island-line").click();
   }
-  await tab.locator(".hs-dot").nth(1).click();
-  await tab.waitForFunction(() => document.querySelector(".hs-dot-current") === document.querySelectorAll(".hs-dot")[1], null, { timeout: 5000 }).catch(() => {});
-  await tab.waitForTimeout(700);
+  await toWidgets(tab);
   const widgetsPage = await tab.evaluate(geometry);
   check(`${width}×${height}: the widgets' page fits`, widgetsPage.length === 0, widgetsPage.join("; "));
   const columns = await tab.evaluate(() => getComputedStyle(document.querySelector(".hs-grid")).gridTemplateColumns.split(" ").length);
@@ -602,8 +630,7 @@ for (const [width, height] of widths) {
   tab.on("pageerror", (e) => errors.push(`1288: ${e}`));
   await tab.goto(`${url}&workspace=home`);
   await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
-  await tab.locator(".hs-dot").nth(1).click();
-  await tab.waitForTimeout(700);
+  await toWidgets(tab);
   await widgetApp(tab, 1288, 560);
   await view.close();
 }
@@ -621,8 +648,7 @@ for (const [width, height] of [
   tab.on("pageerror", (e) => errors.push(`consent ${width}: ${e}`));
   await tab.goto(`${url}&workspace=home`);
   await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
-  await tab.locator(".hs-dot").nth(1).click();
-  await tab.waitForTimeout(700);
+  await toWidgets(tab);
   await tab.locator('.hs-cell [data-widget$="QueryLab"]').click();
   await tab.waitForFunction(() => !!document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"] cds-select'), null, { timeout: 30000 }).catch(() => {});
   await tab.waitForTimeout(600);
@@ -732,8 +758,7 @@ for (const [width, height] of [
   tab.on("pageerror", (e) => errors.push(`always ${width}: ${e}`));
   await tab.goto(`${url}&workspace=home`);
   await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
-  await tab.locator(".hs-dot").nth(1).click();
-  await tab.waitForTimeout(700);
+  await toWidgets(tab);
   await tab.locator('.hs-cell [data-widget$="QueryLab"]').click();
   await tab.waitForFunction(() => !!document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"] cds-select'), null, { timeout: 30000 }).catch(() => {});
   await tab.waitForTimeout(600);

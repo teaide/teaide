@@ -1,0 +1,11 @@
+{
+  "entry": "LinearApp",
+  "steps": [
+    {
+      "shows": "Linear"
+    },
+    {
+      "shows": "Your Linear issues and cycles"
+    }
+  ]
+}

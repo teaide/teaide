@@ -1,0 +1,109 @@
+{
+  "summary": "Workers, R2, KV, DNS and the rest of the Cloudflare API in your accounts, as you. Built on Cloudflare's official MCP server at mcp.cloudflare.com.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "workers",
+    "dns",
+    "r2",
+    "cdn",
+    "mcp"
+  ],
+  "screenshots": [],
+  "page": {
+    "promise": "Workers, DNS and caches across your Cloudflare accounts.",
+    "by": "Cloudflare’s official MCP server",
+    "screens": [
+      {
+        "caption": "Workers",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "og-image",
+            "under": "deployed 2 h ago · 1.2 M requests today",
+            "pill": "Healthy"
+          },
+          {
+            "tone": "red",
+            "title": "auth-proxy",
+            "under": "deployed yesterday · 4 % errors",
+            "pill": "Errors"
+          },
+          {
+            "tone": "green",
+            "title": "redirects",
+            "under": "deployed last week",
+            "pill": "Healthy"
+          },
+          {
+            "tone": "gray",
+            "title": "beta-api",
+            "under": "no traffic today",
+            "pill": "Idle"
+          }
+        ]
+      },
+      {
+        "caption": "Zones",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "taxonomy.dev",
+            "note": "Active"
+          },
+          {
+            "tone": "green",
+            "title": "taxonomy.app",
+            "note": "Active"
+          },
+          {
+            "tone": "purple",
+            "title": "tx.link",
+            "note": "Pending"
+          },
+          {
+            "tone": "green",
+            "title": "status.taxonomy.dev",
+            "note": "Active"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Why does auth-proxy return errors?",
+        "reach": "reads",
+        "from": "its logs"
+      },
+      {
+        "ask": "Which zones does this account have?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Purge the cache for taxonomy.dev",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Cloudflare signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Purges, deploys and DNS changes wait for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Workers that start failing arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your accounts, zones and Workers",
+      "Read analytics and logs",
+      "Purge caches and change DNS, each after your OK"
+    ],
+    "feeds": "Workers that start failing"
+  }
+}

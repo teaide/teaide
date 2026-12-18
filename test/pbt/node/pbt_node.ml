@@ -57,10 +57,9 @@ let cli =
   oneof
     [
       pure Node.Cli.Help;
-      map4
-        (fun project shell packs mode -> Node.Cli.Core { project; shell; packs; mode })
-        (option text) (option text) (option text)
-        (oneof_list [ Protocol.Full_stack; Safe_stack ]);
+      map
+        (fun ((project, shell, packs), (mode, page)) -> Node.Cli.Core { project; shell; packs; mode; page })
+        (pair (triple (option text) (option text) (option text)) (pair (oneof_list [ Protocol.Full_stack; Safe_stack ]) (oneof_list Node.Cli.[ Printed; In_window ])));
       oneof_list Node.Cli.[ Daemon Start; Daemon (Stop End_cores); Daemon (Stop Keep_cores); Daemon Status; Daemon Run; Daemon Attach ];
       map3 (fun folder host output -> Node.Cli.Open { folder; host; output }) (option text) (option text) output;
       map2 (fun project host -> Node.Cli.Close { project; host }) text (option text);
@@ -100,7 +99,13 @@ let cli =
        let server = map (fun port -> Option.get (Cloud_wire.Origin.of_string (Printf.sprintf "http://127.0.0.1:%d" port))) (int_range 1 65535) in
        oneof
          [
-           map3 (fun name server device -> Node.Cli.Cloud (Login { name; server; device })) cloud_name server (option cloud_name);
+           map3 (fun name server device -> Node.Cli.Cloud (Login { login = By_name name; server; device })) cloud_name server (option cloud_name);
+           map3
+             (fun provider server device -> Node.Cli.Cloud (Login { login = In_browser (With provider); server; device }))
+             (oneof_list Cloud_wire.Provider.all) server (option cloud_name);
+           map2
+             (fun user server -> Node.Cli.Cloud (Login { login = In_browser (At_work (Option.get (Cloud_wire.Email.of_string (user ^ "@acme.com")))); server; device = None }))
+             (string_size ~gen:(char_range 'a' 'z') (int_range 1 8)) server;
            map (fun output -> Node.Cli.Cloud (Devices output)) output;
            map (fun device -> Node.Cli.Cloud (Revoke { device })) cloud_name;
            map2 (fun device route -> Node.Cli.Cloud (Connect { device; route })) cloud_name (oneof_list Node.Cli.[ Direct_first; Relay_only ]);
@@ -111,7 +116,7 @@ let printed t = String.concat " " (List.map (Printf.sprintf "%S") (Node.Cli.argu
 let parsed arguments = match Node.Cli.parse arguments with Ok t -> Some t | Error _ -> None
 
 let shuffled =
-  let switches = [ "--json"; "--accept-new"; "--keep-cores"; "--wait-person"; "--safe"; "--relay" ] in
+  let switches = [ "--json"; "--accept-new"; "--keep-cores"; "--wait-person"; "--safe"; "--window"; "--relay" ] in
   fun seed arguments ->
     let random = Random.State.make [| seed |] in
     let rec groups = function

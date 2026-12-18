@@ -28,6 +28,7 @@ type entry = private {
   licence : string;
   icon : string option;  (** A path under the store. *)
   screenshots : string list;  (** Paths under the store. *)
+  page : Page.t option;  (** What its author says to sell it. *)
   releases : release * release list;  (** The newest first. *)
   chain : string;
 }
@@ -42,6 +43,7 @@ type listing = private {
   licence : string;
   icon : string option;  (** A file of the package. *)
   screenshots : string list;
+  page : Page.t option;
 }
 
 type error =

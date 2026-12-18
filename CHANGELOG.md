@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Linux.** A `.deb` for Ubuntu 24.04 and a tarball for other distributions, on x86_64 and arm64 (`make linux`,
+  `docs/release.md`). `teaide` opens the start screen in Chrome's or Chromium's app window, else the default browser.
+- **One install script** for macOS and Linux (`curl -fsSL <base>/install.sh | sh`), checking every download against
+  the release's `SHA256SUMS`. The Mac build adds a zip of the app for it.
+- **Integrations in the Store.** GitHub, GitLab, Linear, Jira and Confluence, Notion, Sentry, Datadog, Grafana, Netlify,
+  Cloudflare, AWS, Google Cloud, Azure, Postgres, Supabase, Stripe and Kubernetes, each on its vendor's official MCP
+  server (`docs/store-catalog.md`). An app's server can now be one its vendor runs, signed in to with OAuth or a token
+  of yours, and a local one can ask for secrets or use your own CLI sign-in. What you give stays in the app's own
+  folder on this machine.
+
 ## 0.1.0 · 2026-11-29
 
 The first release: an IDE where agents write the code and people review it, as `TeaIDE.app` for macOS on Apple

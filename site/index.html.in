@@ -1,0 +1,345 @@
+<!doctype html>
+<!-- The TeaIDE landing page, a draft for the maintainer. Markers stamped at build time (site/dune):
+     @DOWNLOAD_BASE@ and @DOMAIN@ from release/release.ml, @VERSION@ from VERSION. Never write the domain here by hand. -->
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="solid" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TeaIDE: one IDE for your team and its coding agents</title>
+<meta name="description" content="A desktop IDE where people and their own agents work in one chat, each agent in its own lane of the repo. Free on macOS and Linux.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TeaIDE: one IDE for your team and its coding agents">
+<meta property="og:description" content="People and their own agents in one chat, each agent in its own lane. Free on macOS and Linux.">
+<meta property="og:image" content="https://@DOMAIN@/assets/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/teaide.svg" type="image/svg+xml">
+<meta name="theme-color" content="#161616">
+<!-- <link rel="canonical" href="https://@DOMAIN@/"> once the domain is chosen -->
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preload" href="assets/fonts/IBMPlexSans-Regular-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/IBMPlexSans-Medium-Latin1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/kit/system.css">
+<link rel="stylesheet" href="assets/kit/ui/cards.css">
+<link rel="stylesheet" href="assets/kit/motion/motion.css">
+<link rel="stylesheet" href="assets/kit/layout/layout.css">
+<link rel="stylesheet" href="assets/kit/icons/icon.css">
+<link rel="stylesheet" href="assets/kit/diagrams/diagram.css">
+<!-- the brand: Carbon g100 (DESIGN.md) through start.mjs brand, IBM Plex self-hosted -->
+<style>
+:root {
+  --p-bg: #161616; --p-surface: #262626; --p-ink: #f4f4f4; --p-muted: #c6c6c6;
+  --p-accent: #4589ff; --p-accent-ink: #161616; --p-action: #0f62fe; --p-action-ink: #ffffff;
+  --p-inv-bg: #f4f4f4; --p-inv-surface: #ffffff; --p-inv-ink: #161616; --p-inv-muted: #525252;
+  --p-inv-accent: #0f62fe; --p-inv-accent-ink: #ffffff; --p-inv-action: #0f62fe; --p-inv-action-ink: #ffffff;
+  --font-display: "IBM Plex Sans", system-ui, sans-serif;
+  --font-text: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.025em;
+  --display-tracking-xl: -0.035em;
+  --ly-scale: 0.98;
+}
+</style>
+<link rel="stylesheet" href="assets/site.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/kit/moments/moments.js">
+<link rel="modulepreload" href="assets/kit/moments/lib.js">
+<link rel="modulepreload" href="assets/kit/moments/line-carries-colour/moment.js">
+<link rel="modulepreload" href="assets/kit/moments/word-highlight/moment.js">
+</head>
+<body>
+<!-- type: software (a developer tool)
+     deal: hero collage, nav nav-mega, close close-word, footer footer-statement, rhythm dark-band, buttons solid,
+     mark: the client's own icon (packaging/macos/AppIcon.svg) in place of the dealt initial
+     palette: the client's own colours (Carbon g100, start.mjs brand), type plex (the client's own face, self-hosted)
+     effect: gradient-mesh in the hero frame
+     moments: line-carries-colour (#room, the inverse band), word-highlight (#repo, the statement)
+     diagrams: lanes (#room), hub (#models) -->
+
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><img class="logo-mark" src="assets/teaide.svg" alt="" width="28" height="28">TeaIDE</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#product">Product <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">On your computer</p>
+              <a href="#product">Chats and Changes<span>Ask, then review each file</span></a>
+              <a href="#apps">Apps and the Store<span>Apps your agents write</span></a>
+              <a href="#models">Models<span>Any model, your own plan</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">With other people</p>
+              <a href="#room">Rooms<span>Each agent in its own lane</span></a>
+              <a href="#phone">Your phone<span>Answer agents away from the desk</span></a>
+            </div>
+            <a class="menu-card span-3 start-10" href="#product">
+              <div class="panel"><img class="frame__img" src="assets/shots/menu-home.jpg" width="640" height="320" alt="An agent's question on TeaIDE's Home, with two answers" loading="lazy"></div>
+              <span class="t-card">Home</span>
+              <span class="t-small muted">Questions rise to the middle</span>
+            </a>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#room">Rooms</a></div>
+      <div class="nav__item"><a class="nav__link" href="#phone">Phone</a></div>
+      <div class="nav__item"><a class="nav__link" href="#models">Models</a></div>
+      <div class="nav__item"><a class="nav__link" href="#pricing">Pricing</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="@DOWNLOAD_BASE@/TeaIDE-@VERSION@.dmg">Download for Mac</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--collage" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <h1 id="hero-h">One IDE for your team and its coding agents</h1>
+        <p class="hero__lead">Bring your own agent on your own plan: Claude Code, Codex or another model. Every agent works in its own lane of the repo, and the machine's owner approves what a guest's agent runs.</p>
+        <div class="install" data-copy-host>
+          <code class="install__cmd" id="install-cmd-hero">curl -fsSL @DOWNLOAD_BASE@/install.sh | sh</code>
+          <button class="install__copy" type="button" data-copy="install-cmd-hero" aria-label="Copy the install command">Copy</button>
+        </div>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="@DOWNLOAD_BASE@/TeaIDE-@VERSION@.dmg">Download for Mac<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="btn btn--secondary" href="#install">Download for Linux</a>
+        </div>
+        <p class="hero__proof">Free. macOS 13 or later on Apple silicon; Linux on x86_64 and arm64.</p>
+      </div>
+      <div class="hero__art span-6 start-7" data-fx="gradient-mesh" data-fx-seed="7" data-fx-params='{"speed":0.25}' data-fx-palette='{"bg":"#161616","surface":"#262626","ink":"#f4f4f4","muted":"#8d8d8d","accent":"#0f62fe","accentInk":"#ffffff"}' role="img" aria-label="TeaIDE's Chats: an agent's plan and its changes in a thread, and a guest's agent asking to run a command">
+        <div class="ly-piece ly-piece--main shot-win" aria-hidden="true">
+          <img src="assets/shots/hero-chats.jpg" srcset="assets/shots/hero-chats-620.jpg 620w, assets/shots/hero-chats.jpg 1240w" sizes="(max-width: 639px) 90vw, 830px" alt="" width="1240" height="1136" fetchpriority="high">
+        </div>
+        <div class="ly-piece ly-piece--note ask" aria-hidden="true" data-ly-steps="700">
+          <div class="ask__row"><b>Codex wants to run a command</b><span class="ask__chip" data-step data-step-at="4">Allowed once</span></div>
+          <div class="ask__line" data-step><code>dune build @runtest</code></div>
+          <div class="ask__line" data-step><span>A guest's agent, in lane <code>codex/2</code></span></div>
+          <div class="ask__line" data-step><span>Asked you on the desk and the phone</span></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="product" aria-labelledby="product-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="product-h">Home, Chats and Changes are the apps you work in</h2>
+        <div class="span-6 start-7">
+          <p class="t-lead muted">Ask from Home or a chat. The agent says its plan, works, and ends with a changes card. Open Changes to accept or discard each file.</p>
+          <div class="tabs product__tabs" role="tablist" aria-label="TeaIDE's apps">
+            <button class="tab" type="button" role="tab" id="tab-home" aria-controls="screen-home" aria-selected="true">Answer on Home</button>
+            <button class="tab" type="button" role="tab" id="tab-chats" aria-controls="screen-chats" aria-selected="false">Follow a chat</button>
+            <button class="tab" type="button" role="tab" id="tab-changes" aria-controls="screen-changes" aria-selected="false">Review changes</button>
+          </div>
+        </div>
+      </div>
+      <div class="app-shot fill">
+        <div class="app-shot__screen" id="screen-home" role="tabpanel" aria-labelledby="tab-home"><img src="assets/shots/home.jpg" srcset="assets/shots/home-1280.jpg 1280w, assets/shots/home.jpg 2560w" sizes="(max-width: 1440px) 92vw, 1280px" loading="lazy" decoding="async" alt="TeaIDE's Home: the prompt, an agent's question in the middle with two answers, a request to allow a command, and the dock with Chats, Editor, Terminal and Store" width="2560" height="1208" loading="lazy"></div>
+        <div class="app-shot__screen" id="screen-chats" role="tabpanel" aria-labelledby="tab-chats" hidden><img src="assets/shots/chats.jpg" srcset="assets/shots/chats-1280.jpg 1280w, assets/shots/chats.jpg 2560w" sizes="(max-width: 1440px) 92vw, 1280px" loading="lazy" decoding="async" alt="TeaIDE's Chats: the list of chats beside a thread where the agent reads a Sentry issue, edits a route and reports one changed file" width="2560" height="1600" loading="lazy"></div>
+        <div class="app-shot__screen" id="screen-changes" role="tabpanel" aria-labelledby="tab-changes" hidden><img src="assets/shots/changes.jpg" srcset="assets/shots/changes-1280.jpg 1280w, assets/shots/changes.jpg 2560w" sizes="(max-width: 1440px) 92vw, 1280px" loading="lazy" decoding="async" alt="TeaIDE's editor beside a chat: Changes lists each file with Discard and Accept, and the diff of lib/syntax.ml" width="2560" height="1600" loading="lazy"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-inverse" id="room" style="--hm: 2" data-moment="line-carries-colour" aria-labelledby="room-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 room__text">
+          <h2 id="room-h">A room for people and their agents</h2>
+          <p class="t-lead">Invite someone to one chat. Their agent thinks on their computer, on their plan, and works in its own worktree of your repo.</p>
+          <ul class="points">
+            <li>Every turn ends in a checkpoint commit, merged into the room's branch.</li>
+            <li>What a guest's agent wants to run comes to you first.</li>
+            <li>Keys and tokens are checked for before a link exists.</li>
+          </ul>
+          <p class="t-small muted">Today a room works on one network. Across the internet, it comes with the cloud.</p>
+        </div>
+        <div class="frame span-6 start-7 room__frame">
+          <div class="dg" data-diagram><script type="application/json">{"layout":"lanes","alt":"A chat with you and two guests runs three agents, each in its own lane of the room's branch: your Claude Code, a guest's Codex and a guest's Qwen.","input":{"label":"One chat","icon":"ui:messages-square","sub":"You and two guests"},"core":{"label":"Room branch","icon":"ui:git-branch","sub":"room/parser"},"lanes":[{"label":"Claude Code","icon":"claude-code","done":true,"sub":"Your lane, checkpoint 4"},{"label":"Codex","icon":"openai","done":true,"sub":"Guest's lane, merged"},{"label":"Qwen","icon":"logos:qwen-icon","sub":"Guest's lane, waits for you"}]}</script></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section statement" id="repo" data-moment="word-highlight" aria-label="Where your code stays">
+    <div class="wrap">
+      <p class="t-label">Where your code stays</p>
+      <p class="mo-wh__text">Your repo stays on your machine. A guest's agent thinks on the guest's computer, is paid for by the guest's plan, and touches your repo only inside <strong>the chat and the role you gave</strong>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="phone" aria-labelledby="phone-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <h2 id="phone-h">Answer your agents from your phone</h2>
+          <p class="t-lead">Pair your phone with a QR code. A push opens exactly the question that is waiting; answer it with a tap or by voice.</p>
+          <ul class="points">
+            <li>Each changed file arrives as its own diff card.</li>
+            <li>It installs from the browser as a web app.</li>
+            <li>Today it reaches your computer on the same Wi-Fi or over Tailscale.</li>
+          </ul>
+        </div>
+        <div class="frame frame--split span-6 start-7 phones" role="img" aria-label="TeaIDE on a phone: an agent asking to send a Slack message with Allow once and Deny, and the diff of one file with Discard and Accept">
+          <div class="phone phone--a"><img src="assets/shots/phone-decision.jpg" srcset="assets/shots/phone-decision-400.jpg 400w, assets/shots/phone-decision.jpg 780w" sizes="(max-width: 639px) 40vw, 240px" alt="" width="780" height="1688" loading="lazy"></div>
+          <div class="phone phone--b"><img src="assets/shots/phone-diff.jpg" srcset="assets/shots/phone-diff-400.jpg 400w, assets/shots/phone-diff.jpg 780w" sizes="(max-width: 639px) 40vw, 240px" alt="" width="780" height="1688" loading="lazy"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="models" aria-labelledby="models-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="models-h">Any coding agent, on your own account</h2>
+        <p class="span-6 start-7 t-lead muted">Claude Code and Codex run as their own programs, signed in by you. Or set an Anthropic key or any OpenAI-compatible endpoint, per chat. We sell no tokens.</p>
+      </div>
+      <div class="frame models__frame">
+        <div class="dg" data-diagram><script type="application/json">{"layout":"hub","alt":"TeaIDE gives the same tools to Claude Code, Codex, the Anthropic API, Qwen and any OpenAI-compatible endpoint.","center":{"label":"TeaIDE tools","icon":"ui:wrench"},"spokes":[{"label":"Claude Code","icon":"claude-code"},{"label":"Codex","icon":"openai"},{"label":"Anthropic API","icon":"anthropic"},{"label":"Qwen","icon":"logos:qwen-icon"},{"label":"Your endpoint","icon":"ui:server"}]}</script></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="apps" aria-labelledby="apps-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <h2 id="apps-h">Apps your agents write for you</h2>
+          <p class="t-lead">Ask for an app in a sentence, such as a query lab for your database. An agent writes it, checks its own work, and its icon lands on Home.</p>
+          <ul class="points">
+            <li>A card names what an app may use before it gets it.</li>
+            <li>The Store already holds apps such as Playwright and library docs.</li>
+            <li>A public Store for everyone's apps comes later.</li>
+          </ul>
+        </div>
+        <div class="frame frame--split span-6 start-7 shot-frame">
+          <div class="stage stage--fade-br"><div class="at-corner to-edge shot-win"><img src="assets/shots/store.jpg" srcset="assets/shots/store-980.jpg 980w, assets/shots/store.jpg 1960w" sizes="(max-width: 639px) 90vw, 760px" loading="lazy" decoding="async" alt="The IDE Store: apps such as Eye Break, Library docs and Playwright, each with Install" width="1960" height="1696" loading="lazy"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="pricing" aria-labelledby="pricing-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 class="span-5" id="pricing-h">Pricing</h2>
+        <p class="span-6 start-7 t-lead muted"><span class="draft-tag">Draft</span> Your models are billed by their providers. TeaIDE never resells tokens.</p>
+      </div>
+      <table class="cmp ic-dark">
+        <caption class="sr-only">What the Free and Team plans include</caption>
+        <thead>
+          <tr><td></td><th scope="col">Free<span class="cmp__price">$0</span></th><th scope="col">Team<span class="cmp__price">With the cloud</span></th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Home, Chats, the editor and Changes</th><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td></tr>
+          <tr><th scope="row">Any model on your own account</th><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td></tr>
+          <tr><th scope="row">Your phone, paired</th><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td></tr>
+          <tr><th scope="row">Rooms on the same network</th><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td></tr>
+          <tr><th scope="row">Rooms across the internet</th><td><span class="cmp__no" aria-hidden="true">–</span><span class="sr-only">Not included</span></td><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td></tr>
+          <tr><th scope="row">Sign in with GitHub, Google, Apple, Microsoft or your company's SSO<span class="signin" aria-hidden="true"><img loading="lazy" decoding="async" class="ic ic-24 ic-ink" src="assets/kit/icons/github.svg" alt="" width="24" height="23"><img loading="lazy" decoding="async" class="ic ic-24" src="assets/kit/icons/google-icon.svg" alt="" width="23" height="24"><img loading="lazy" decoding="async" class="ic ic-24 ic-ink" src="assets/kit/icons/apple.svg" alt="" width="20" height="24"><img loading="lazy" decoding="async" class="ic ic-24" src="assets/kit/icons/microsoft-icon.svg" alt="" width="24" height="24"></span></th><td><span class="cmp__no" aria-hidden="true">–</span><span class="sr-only">Not included</span></td><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td></tr>
+          <tr><th scope="row">One bill and an admin for the team</th><td><span class="cmp__no" aria-hidden="true">–</span><span class="sr-only">Not included</span></td><td><span class="cmp__yes" aria-hidden="true"></span><span class="sr-only">Included</span></td></tr>
+        </tbody>
+      </table>
+      <p class="cmp__go"><a class="link" href="#install">See the install options</a></p>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <h2 id="faq-h">Questions</h2>
+          <p class="t-lead muted">What people ask before they install.</p>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item"><h3>Does my code go to your servers?</h3><p>No. TeaIDE runs on your computer and the repo stays there. Your model's provider sees what your agent reads, as in a terminal.</p></div>
+          <div class="faq__item"><h3>Do I need an account to download?</h3><p>No. Accounts come with the cloud, for rooms across networks.</p></div>
+          <div class="faq__item"><h3>Which coding agents can I use?</h3><p>Claude Code, Codex, an Anthropic API key or any OpenAI-compatible endpoint, chosen per chat.</p></div>
+          <div class="faq__item"><h3>Is there a Windows download?</h3><p>Not yet. WSL2 runs the Linux build in the meantime.</p></div>
+          <div class="faq__item"><h3>Can I use it on my own?</h3><p>Yes. Everything works for one person; a room is for when someone joins.</p></div>
+          <div class="faq__item"><h3>Does it read my CLAUDE.md and AGENTS.md?</h3><p>Yes. Claude Code and Codex read your instructions and skills as they do in a terminal.</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="section" id="install" style="--hm: 2" aria-labelledby="install-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <h2 id="install-h">Install on macOS and Linux</h2>
+          <p class="t-lead">One script picks the right build and checks it against the release's checksums before it installs anything.</p>
+          <ul class="rows downloads ic-dark">
+            <li><img loading="lazy" decoding="async" class="ic ic-24 ic-ink" src="assets/kit/icons/apple.svg" alt="" width="20" height="24"><span class="rows__name">macOS<small>Apple silicon, macOS 13 or later</small></span><span class="rows__value"><a class="link" href="@DOWNLOAD_BASE@/TeaIDE-@VERSION@.dmg">.dmg</a></span></li>
+            <li><img loading="lazy" decoding="async" class="ic ic-24" src="assets/kit/icons/ubuntu.svg" alt="" width="24" height="24"><span class="rows__name">Ubuntu 24.04<small>x86_64 or arm64</small></span><span class="rows__value"><a class="link" href="@DOWNLOAD_BASE@/teaide_@VERSION@_amd64.deb">.deb x86_64</a> <a class="link" href="@DOWNLOAD_BASE@/teaide_@VERSION@_arm64.deb">arm64</a></span></li>
+            <li><img loading="lazy" decoding="async" class="ic ic-24" src="assets/kit/icons/linux-tux.svg" alt="" width="20" height="24"><span class="rows__name">Other Linux<small>Fedora, Arch and others</small></span><span class="rows__value"><a class="link" href="@DOWNLOAD_BASE@/teaide-@VERSION@-linux-amd64.tar.gz">.tar.gz x86_64</a> <a class="link" href="@DOWNLOAD_BASE@/teaide-@VERSION@-linux-arm64.tar.gz">arm64</a></span></li>
+            <li><img loading="lazy" decoding="async" class="ic ic-24 ic-land" src="assets/kit/icons/android-icon.svg" alt="" width="24" height="14"><span class="rows__name">Phone<small>iPhone or Android</small></span><span class="rows__value">Pair it from Share</span></li>
+            <li><img loading="lazy" decoding="async" class="ic ic-24" src="assets/kit/icons/microsoft-windows-icon.svg" alt="" width="24" height="24"><span class="rows__name">Windows<small>Not yet</small></span><span class="rows__value">WSL2 runs the Linux build</span></li>
+          </ul>
+        </div>
+        <div class="span-6 start-7">
+          <div class="term ui ui-term">
+            <div class="term__bar"><span>Terminal</span><button class="install__copy" type="button" data-copy="install-cmd" aria-label="Copy the install command">Copy</button></div>
+            <pre class="term__body"><span class="term__prompt" aria-hidden="true">$ </span><code id="install-cmd">curl -fsSL @DOWNLOAD_BASE@/install.sh | sh</code>
+<span class="term__out">teaide: downloading TeaIDE-@VERSION@-macos-arm64.zip
+teaide: installed /Applications/TeaIDE.app (teaide @VERSION@, …)
+teaide: open it from /Applications; the command line is /Applications/TeaIDE.app/Contents/Helpers/teaide</span>
+
+<span class="term__note"># Linux, system-wide through apt</span>
+<span class="term__prompt" aria-hidden="true">$ </span><code>curl -fsSL @DOWNLOAD_BASE@/install.sh | sudo sh</code>
+<span class="term__out">teaide: downloading teaide_@VERSION@_amd64.deb
+teaide: installed /opt/teaide (teaide @VERSION@, …); run teaide, or open TeaIDE from the applications menu</span></pre>
+          </div>
+          <p class="t-small muted install__sums">Version @VERSION@. Checksums: <a class="link" href="@DOWNLOAD_BASE@/SHA256SUMS">SHA256SUMS</a></p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--statement" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <div class="section-head--split">
+        <div><h2 id="close-h">Open a room on your own machine</h2><p class="t-lead">Free on macOS and Linux. No account needed.</p></div>
+        <a class="btn btn--primary" href="@DOWNLOAD_BASE@/TeaIDE-@VERSION@.dmg">Download for Mac<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+      </div>
+      <p class="close__word" aria-hidden="true">TeaIDE</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><img loading="lazy" decoding="async" class="logo-mark" src="assets/teaide.svg" alt="" width="28" height="28">TeaIDE</a>
+          <p class="footer__lede">An IDE for people and their agents.</p>
+        </div>
+        <div class="span-2 start-7 footer__col"><h3>Product</h3><ul><li><a href="#product">Chats</a></li><li><a href="#apps">Apps</a></li><li><a href="#models">Models</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Together</h3><ul><li><a href="#room">Rooms</a></li><li><a href="#phone">Phone</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Get it</h3><ul><li><a href="#install">Install</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#faq">Questions</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 TeaIDE. Product names and logos are trademarks of their owners. IBM Plex fonts under the SIL Open Font License.</span>
+        <div class="socials"></div>
+      </div>
+    </div>
+  </div>
+</footer>
+<nav class="actionbar" aria-label="Quick actions">
+  <a class="btn btn--primary" href="@DOWNLOAD_BASE@/TeaIDE-@VERSION@.dmg">Download for Mac</a>
+</nav>
+
+<script type="module" src="assets/kit/system.js"></script>
+<script type="module" src="assets/kit/motion/motion.js"></script>
+<script type="module" src="assets/kit/layout/layout.js"></script>
+<script type="module" src="assets/kit/diagrams/mount.js"></script>
+<script type="module" src="assets/site.js"></script>
+</body>
+</html>

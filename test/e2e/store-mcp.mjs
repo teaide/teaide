@@ -1,12 +1,14 @@
 // MCP apps from the IDE Store (docs/store.md, "MCP apps") on a scratch clone of demo/projects/taxonomy, in the Home
 // workspace, with a scratch config folder and a copy of the example store. At 1440 and at 390: the Store lists the MCP
-// apps with their category, icon and summary; Playwright's page lists the server it brings; Install raises its consent
+// apps with their category, icon and summary; Playwright's page sells it (board N); Install raises its consent
 // card with exactly its rights (the pinned @playwright/mcp, any site, a headless browser, its own data folder); Allow
 // installs it and starts its server as the playwright integration; Open shows the app full screen; a check written in
 // it (open the local page, click Sign in, see Welcome back) runs against a static page this test serves on 127.0.0.1
 // and passes with its screenshot and accessibility snapshot, with no card for the person's own run; a check that looks
 // for missing text fails at its step. At 1440 the other MCP apps (Library docs, Web reader, World clock) install and
-// open; World clock shows the times its offline server tells. No internet: the page is local, @playwright/mcp comes from npx's cache, and no other server is asked anything.
+// open under their titles; World clock shows the times its offline server tells. Then GitHub installs and opens on Connect with no token kept, and
+// Linear's card asks to connect to mcp.linear.app and sign in there, and is not allowed. No internet: the page is local,
+// @playwright/mcp comes from npx's cache, and no other server is asked anything (GitHub waits for its token).
 // Usage: node store-mcp.mjs [build dir] [shots dir]; MCP_WIDTHS=1440 runs one width.
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -73,7 +75,7 @@ const journey = async (width) => {
   mkdirSync(join(config, "workspace"), { recursive: true });
   cpSync(join(root, "examples/store"), store, { recursive: true });
   writeFileSync(join(config, "workspace/settings.json"), JSON.stringify({ "store.sources": [{ name: "examples", at: store, key: publicKey }] }));
-  const env = { ...process.env, TEAIDE_CONFIG: config, TEAIDE_NAME: "Dev", TEAIDE_KEY_STORE: "file", TEAIDE_DEMO_WORLD: "taxonomy" };
+  const env = { ...process.env, TEAIDE_CONFIG: config, TEAIDE_NAME: "Dev", TEAIDE_KEY_STORE: "file", TEAIDE_DEMO_WORLD: "taxonomy", GITHUB_PERSONAL_ACCESS_TOKEN: "" };
   const child = start(teaide, [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { stdio: ["ignore", "pipe", "inherit"], env });
   const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
   const events = () => {
@@ -123,12 +125,16 @@ const journey = async (width) => {
   await shoot("mcp-store");
 
   await page.locator('#store .store-row[data-app="playwright"] .store-row-main').click();
-  const paged = await settled(() => document.querySelector('#store-page[data-app="playwright"] .store-rights') !== null);
+  const paged = await settled(() => document.querySelector('#store-page[data-app="playwright"] .ap-hero') !== null);
   const facts = await page.evaluate(() => ({
-    rights: [...document.querySelectorAll("#store-page .store-rights li")].map((item) => item.innerText.trim()),
+    asks: document.querySelectorAll("#store-page .ap-ask").length,
     text: document.querySelector("#store-page")?.innerText.replace(/\s+/g, " ") ?? "",
   }));
-  check(`${at} Playwright's page lists the server it brings and its rights`, paged && /@playwright\/mcp 0\.0\.86/.test(facts.text) && facts.rights.some((line) => /any site/.test(line)), JSON.stringify(facts).slice(0, 600));
+  check(
+    `${at} Playwright's page sells it in one line, verified as Microsoft's official server, with three asks`,
+    paged && /Open any page in a browser, and check it works, step by step\./.test(facts.text) && /✓ Verified · Microsoft’s official Playwright MCP server/.test(facts.text) && facts.asks === 3,
+    JSON.stringify(facts).slice(0, 600),
+  );
   await shoot("mcp-page");
 
   await page.locator('#store-page [data-store="install"]').click();
@@ -212,9 +218,9 @@ const journey = async (width) => {
 
   if (!phone) {
     for (const [name, entry, drawn] of [
-      ["library-docs", "LibraryDocs", "Library docs"],
-      ["web-reader", "WebReader", "Web reader"],
-      ["world-clock", "WorldClock", "Europe/London\\s+20\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d"],
+      ["library-docs", "Library docs", "Library docs"],
+      ["web-reader", "Web reader", "Web reader"],
+      ["world-clock", "World clock", "Europe/London\\s+20\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d"],
     ]) {
       await storeOpen();
       await page.locator(`#store .store-row[data-app="${name}"] .store-row-main`).click();
@@ -233,6 +239,42 @@ const journey = async (width) => {
       await shoot(`mcp-${name}`);
       check(`${at} ${name}: it opens full screen and draws${name === "world-clock" ? ", the times told by its server" : ""}`, shown, await page.evaluate(() => document.body.innerText.slice(0, 300)));
     }
+  }
+  if (!phone) {
+    const integration = async (name) => {
+      await storeOpen();
+      await page.locator(`#store .store-row[data-app="${name}"] .store-row-main`).click();
+      await settled((app) => !!document.querySelector(`#store-page[data-app="${app}"] [data-store="install"]`), name, 15000);
+      const text = await page.evaluate(() => document.querySelector("#store-page")?.innerText.replace(/\s+/g, " ") ?? "");
+      await page.locator('#store-page [data-store="install"]').click();
+      const card = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call[0] === "app_install" && event.payload.call[1].app === name));
+      return { text, card };
+    };
+    const github = await integration("github");
+    const githubLines = [
+      "Connects to https://api.githubcopilot.com/mcp/, a server its vendor runs, as you",
+      "Asks you once for GITHUB_PERSONAL_ACCESS_TOKEN, kept in the app's own folder on this machine and given only to its server",
+    ];
+    check(
+      `${at} GitHub's page sells it, and Install asks to connect to its vendor's server with a token of yours`,
+      /Pull requests, reviews, Actions and issues, without leaving TeaIDE\./.test(github.text) && !!github.card && githubLines.every((line) => github.card.payload.call[1].rights.includes(line)),
+      JSON.stringify(github.card?.payload?.call?.[1].rights ?? github.text).slice(0, 600),
+    );
+    await reviewInstall(github.card.payload.consent);
+    await confirmInstall();
+    const githubIn = await until(() => events().find((event) => event.kind === "app.installed" && event.payload.app === "github"));
+    const githubShown = await settled(() => /Connect GitHub/.test(document.querySelector("#ap-connect-page")?.innerText ?? "") && !/GITHUB_PERSONAL_ACCESS_TOKEN/.test(document.body.innerText), null, 60000);
+    await shoot("mcp-github");
+    check(`${at} GitHub installs and opens straight on Connect, in plain words; nothing is kept for it yet`, !!githubIn && githubShown && !existsSync(join(config, "apps/github/secrets")), await page.evaluate(() => document.body.innerText.slice(0, 300)));
+    const linear = await integration("linear");
+    check(
+      `${at} Linear's Install asks to connect to its vendor's server and sign in there, and installs nothing before Allow`,
+      !!linear.card &&
+        linear.card.payload.call[1].rights.includes("Connects to https://mcp.linear.app/mcp, a server its vendor runs, as you") &&
+        linear.card.payload.call[1].rights.includes("You sign in to mcp.linear.app in your browser; its tokens stay in the app's own folder on this machine") &&
+        !existsSync(join(config, "apps/linear/app")),
+      JSON.stringify(linear.card?.payload?.call?.[1].rights ?? null).slice(0, 600),
+    );
   }
   check(`${at} no page errors`, errors.length === 0, errors.join("; "));
   await page.context().close();

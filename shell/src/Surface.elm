@@ -105,10 +105,11 @@ type alias Context =
     { session : Protocol.SessionRef, changes : List Protocol.ChatChange, review : Protocol.EditsReview, place : Ui.Editor.Place, title : String, base : String, device : Device, reach : Reach }
 
 
-{-| What the person did on the surface: a rail item, hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, ruled a file or every file still open, or chose to review the chat's edits or trust them.
+{-| What the person did on the surface: a rail item, the place switcher (it shows the place's changes), hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, ruled a file or every file still open, or chose to review the chat's edits or trust them.
 -}
 type Msg
     = Railed Panel
+    | Placing
     | Hid
     | Widened
     | Closed
@@ -329,6 +330,9 @@ update msg context model =
                         else
                             Just panel
                 }
+
+        Placing ->
+            kept { model | panel = Just ChangesPanel }
 
         Hid ->
             ( Just { model | panel = Nothing }, [] )
@@ -1168,7 +1172,8 @@ view context model =
         , keys = keys
         , head =
             Ui.Editor.head
-                { place = context.place
+                { place = Just context.place
+                , onPlace = Placing
                 , toggle =
                     case context.device of
                         Phone ->
@@ -1177,16 +1182,16 @@ view context model =
                         Desk ->
                             Nothing
                 , full = desk (Just { width = model.width, onPress = Widened })
-                , onClose = Closed
+                , onClose = Just Closed
                 }
         , rail =
             Ui.Editor.rail
-                [ railItem FilesPanel "Files" "⌘⇧E" "folder" Nothing
-                , railItem SearchPanel "Search" "⌘⇧F" "search" Nothing
+                [ railItem FilesPanel "Files" "⌘⇧E" "folder/20" Nothing
+                , railItem SearchPanel "Search" "⌘⇧F" "search/20" Nothing
                 , railItem ChangesPanel
                     "Changes"
                     "⌘⇧G"
-                    "branch"
+                    "branch/20"
                     (if List.isEmpty open_ then
                         Nothing
 
@@ -1199,17 +1204,20 @@ view context model =
             List.filterMap identity
                 [ desk
                     (Just
-                        (Ui.Editor.tab
-                            { name = fileName
-                            , kind =
-                                case now of
-                                    DiffOf _ ->
-                                        Just "Diff"
+                        (Ui.Editor.tabs
+                            [ { name = fileName
+                              , kind =
+                                    case now of
+                                        DiffOf _ ->
+                                            Just "Diff"
 
-                                    FileAt _ ->
-                                        Nothing
-                            , onClose = Escaped
-                            }
+                                        FileAt _ ->
+                                            Nothing
+                              , looking = Looked
+                              , onPick = Went now
+                              , onClose = Escaped
+                              }
+                            ]
                         )
                     )
                 , Just

@@ -1,8 +1,10 @@
-# TeaIDE.app: the macOS release
+# Releases: macOS and Linux
 
-TeaIDE ships to people who do not build it as `TeaIDE.app`, for macOS 13 or later on Apple silicon, in a disk image.
-Double-clicking it opens a window on the start screen; there is no terminal and no browser tab to keep open. The
-version is in `VERSION` (0.1.0 now); `CHANGELOG.md` says what each version holds.
+TeaIDE ships to people who do not build it as `TeaIDE.app`, for macOS 13 or later on Apple silicon, in a disk image
+and a zip; and for Linux on x86_64 and arm64, as a `.deb` for Ubuntu 24.04 and a tarball for other distributions
+("Linux" below). One install script fetches the right one ("The install script"). Double-clicking the app opens a window
+on the start screen; there is no terminal and no browser tab to keep open. The version is in `VERSION` (0.1.0 now);
+`CHANGELOG.md` says what each version holds.
 
 ## Build
 
@@ -11,7 +13,8 @@ make app
 ```
 
 `make app` runs `scripts/package-mac.sh`. It builds the core, the elements, the shell's kit and the shell with the
-pinned Dartea, compiles the launcher, assembles `dist/TeaIDE.app`, signs it ad hoc and makes `dist/TeaIDE-<VERSION>.dmg`.
+pinned Dartea, compiles the launcher, assembles `dist/TeaIDE.app`, signs it ad hoc and makes `dist/TeaIDE-<VERSION>.dmg`
+and `dist/TeaIDE-<VERSION>-macos-arm64.zip` (what the install script downloads), and writes `dist/SHA256SUMS`.
 It starts from a clean `dist/TeaIDE.app` each time, so it builds whatever the checkout holds. To rebuild the release from
 main:
 
@@ -157,7 +160,7 @@ when the app starts, so quit and reopen it after installing something.
 ## Known limits
 
 - Not signed with a Developer ID and not notarised, hence the first-launch steps above. No auto-update.
-- macOS 13 or later on Apple silicon only; no Intel build, no Windows or Linux.
+- macOS 13 or later on Apple silicon only; no Intel build. No Windows yet (WSL2 runs the Linux build).
 - One daemon per person serves the app and the command line. If a development checkout's daemon runs the same
   project at the same time as the app's, two cores write one log: stop one (`teaide daemon stop`).
 - WKWebView has no web notifications or push. The shell already says so where they would be offered.
@@ -166,3 +169,121 @@ when the app starts, so quit and reopen it after installing something.
 - The Web Inspector exists only in `make app-debug` builds.
 - A remote host gets the `teaide remote` bundle (`bin/teaide`, `bin/teaide-mcp`, `www/`), as before; the app's packs and
   skills are not part of it yet.
+
+## Linux
+
+TeaIDE for Linux is the same core and shell without a launcher of its own: `teaide` starts the core on the start
+screen and opens its page in Chrome's or Chromium's app window (`--app=`) when one is installed, else in the default
+browser (`xdg-open`). It stays in the foreground; ending it (Ctrl-C) ends the start screen's core, while the daemon and
+the projects it opened run on until `teaide daemon stop`. Without a desktop
+session (no `DISPLAY` or `WAYLAND_DISPLAY`, as over ssh) it prints the address and says why it opened nothing. The
+phone connects as a PWA through pairing, as from the Mac. `teaide --window FOLDER` opens a project the same way; every
+other verb (`teaide open`, `teaide daemon …`) is the command line of `docs/dev.md`.
+
+### Build
+
+```
+make linux
+```
+
+On a Mac, `make linux` runs `scripts/package-linux-orb.sh`: it builds the shell here (the pinned Dartea and Node.js are
+here), then the two programs in one OrbStack machine per processor, `teaide-build-arm64` and `teaide-build-amd64`
+(Ubuntu 24.04; amd64 runs under Rosetta). A machine that does not exist is created and set up with
+`packaging/linux/build-machine.sh` (apt's C libraries, opam, an OCaml 5.4 switch named `teaide` with the packages
+`teaide.opam` and `vendor/teagent` need, at the Mac switch's versions where a newer one changed its API); that takes
+about half an hour the first time. Each machine copies the checkout (without `_build`, `dist` and `.git`) to
+`~/teaide-src` and runs `scripts/package-linux.sh --assets <the Mac's _build/default>`. `--no-build` skips the shell's
+build; `MACHINE:ARCH` arguments name other machines.
+
+On Linux, `make linux` runs `scripts/package-linux.sh` for this machine's processor; `--assets DIR` takes the shell,
+packs and skills from another machine's `_build/default` (they do not depend on the platform), `--no-build` packages
+what `_build` holds, `--no-deb` stops at the tarball. It is plain POSIX sh with no OrbStack in it, for CI later.
+
+What it makes, in `dist/`:
+
+```
+teaide-<VERSION>-linux-<arch>/        arch: amd64 or arm64
+  bin/teaide                          the core (core/bin/main.exe), stripped
+  bin/teaide-mcp                      the integrations' server
+  www/  packs/  skills/               the shell, the workspace packs, the built-in skills
+  share/applications/teaide.desktop   a menu entry (Exec=teaide)
+  share/icons/hicolor/scalable/apps/teaide.svg
+  VERSION  THIRD_PARTY_NOTICES.md
+teaide-<VERSION>-linux-<arch>.tar.gz  that folder
+teaide_<VERSION>_<arch>.deb           that folder as /opt/teaide, /usr/bin/teaide, the menu entry and the icon
+SHA256SUMS                            every archive in dist/, for the install script
+```
+
+The core finds its parts as for the app (`Node.Bundle.folder`, "What is inside" above): an installed tree's
+`../{www,packs,skills}` beside `bin/teaide`, wherever the folder is. Linux names the running program by its real path,
+so `/usr/bin/teaide` and `~/.local/bin/teaide`, which are links, work too.
+
+**Libraries.** The programs link `libc`, `libm`, `libcurl.so.4` and `libev.so.4` directly (33 libraries with theirs, all
+of Ubuntu's main archive); `package-linux.sh` prints them and stops if one is missing. The `.deb`'s `Depends` is
+computed from them (`dpkg -S`): `libc6 (>= 2.38), libcurl4t64, libev4t64` on Ubuntu 24.04, which also rules out older
+Ubuntus, where those packages do not exist. Other distributions need:
+
+| Distribution            | Before the first start                     |
+| ----------------------- | ------------------------------------------ |
+| Ubuntu 24.04            | nothing with the `.deb`                    |
+| Fedora (tested: 44)     | `sudo dnf install libev` (curl is there)   |
+| Arch (untested)         | `sudo pacman -S libev`                     |
+| openSUSE (untested)     | `sudo zypper install libev4`               |
+
+Debian 13 has the same package names and should take the `.deb`; it is untested.
+
+On Fedora (and wherever libcurl has no versioned symbols) every start prints "libcurl.so.4: no version information
+available": harmless, the programs were linked against Ubuntu's libcurl, whose symbols carry a version. The tarball
+needs glibc 2.38 or later (Ubuntu 24.04, Debian 13, Fedora 39, current Arch); musl distributions such as
+Alpine are not supported. The install script names the command when a library is missing.
+
+### The smoke test
+
+```
+make linux-smoke          # node test/e2e/linux.mjs [MACHINE:ARCH ...]
+```
+
+It runs in fresh machines, `teaide-test-arm64` and `teaide-test-amd64` by default (created when missing), from `dist/`
+as `make linux` leaves it, on a scratch `HOME` and `TEAIDE_HOME` inside each:
+
+- `scripts/install.sh` as root installs the `.deb` through apt from `file://…/dist`, its checksum verified; `teaide`
+  says the version, every library it links is there, the `.deb` names its packages and has a menu entry;
+- as a person it installs the tarball into `~/.local`, with a menu entry that starts the installed program; a tampered
+  download installs nothing;
+- a bare `teaide` with no desktop session serves the start screen and says why it opened nothing; headless Chrome on
+  the Mac (OrbStack forwards the machine's loopback) draws Home and its dock with no page errors;
+- `teaide open` starts the daemon and a project core on Linux, and its page draws;
+- ending `teaide` and stopping the daemon leaves no TeaIDE process.
+
+Screenshots go to `dist/linux-smoke-<arch>-{start,project}.png`.
+
+## The install script
+
+```
+curl -fsSL <base>/install.sh | sh             # macOS, or Linux into your home folder
+curl -fsSL <base>/install.sh | sudo sh        # Linux system-wide: the .deb through apt
+```
+
+`scripts/install.sh.in` is POSIX sh (shellcheck-clean); dune stamps it into `_build/default/scripts/install.sh` with the download base from `release/release.ml`, and `make app` and `make linux` copy it to `dist/install.sh`. The domain is written once there (`Release.domain`, `teaide.invalid` until it is bought); the cloud's machine, its sign-in callbacks and the landing take it from the same module. It reads the release's `SHA256SUMS` from `$TEAIDE_DOWNLOAD_BASE`,
+picks the file for this system from it, downloads it with curl (or wget), and installs nothing unless its checksum
+matches.
+
+- **macOS** (Apple silicon only): `TeaIDE-<VERSION>-macos-arm64.zip`, unpacked with `ditto` into `/Applications`, or
+  `~/Applications` when that is not writable; a running TeaIDE is not replaced. A download by curl carries no
+  quarantine flag, so the ad-hoc signed app opens without the first-launch steps; the script removes the flag from
+  nothing.
+- **Linux as root** with apt and dpkg: `teaide_<VERSION>_<arch>.deb` through `apt-get install`, which brings its
+  `Depends`.
+- **Linux otherwise** (a person, or root on Fedora or Arch): `teaide-<VERSION>-linux-<arch>.tar.gz` into
+  `~/.local/share/teaide`, `~/.local/bin/teaide`, and a menu entry and icon under `~/.local/share`; as root
+  `/opt/teaide`, `/usr/local/bin/teaide` and `/usr/local/share`. Running it again replaces the version installed. It
+  runs `teaide version` after installing and names the distribution's command for any missing library.
+
+Variables: `TEAIDE_DOWNLOAD_BASE`, where the release's files are (a placeholder until the hosting is chosen; GitHub
+Releases' `…/releases/latest/download` fits, since the script finds the versioned names in `SHA256SUMS`; `file://`
+works for tests); `TEAIDE_INSTALL=deb|tarball` to choose on Linux; `TEAIDE_PREFIX` for the tarball's folder, or on macOS the folder that
+gets `TeaIDE.app`.
+
+To publish a release: `make app` on the Mac, `make linux`, then upload `dist/SHA256SUMS`, the `.zip`, the `.dmg`,
+both tarballs, both `.deb`s and `scripts/install.sh` to one place. Build the Mac app and the Linux packages into the
+same `dist/` (each run rewrites `SHA256SUMS` over all of them) and remove older versions' files first.

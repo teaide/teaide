@@ -131,14 +131,15 @@ try {
   await message.fill(request);
   await message.press("Enter");
   await page.getByText(request, { exact: true }).first().waitFor();
+  await page.locator(".ch-thread").getByText("Waiting for the model to plan the request", { exact: true }).waitFor();
+  assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true }).isVisible(), true);
+  assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Send", exact: true }).count(), 0);
+  assert.equal(await page.locator(".ch-thread .ch-live button").count(), 0);
   await page.locator(".ch-thread").getByText("Checking the local workspace registry.", { exact: true }).waitFor();
   assert.equal(await page.evaluate(() => {
     window.stopRecordingStartup();
     return window.peakStartupIndicators;
   }), 1);
-  assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true }).isVisible(), true);
-  assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Send", exact: true }).count(), 0);
-  assert.equal(await page.locator(".ch-thread .ch-live button").count(), 0);
   await message.fill(draft);
   const thread = page.locator(".ch-thread");
   await thread.getByText("Moved to destination — main folder", { exact: true }).waitFor({ timeout: 30000 });
@@ -146,7 +147,10 @@ try {
   assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   const moved = await thread.innerText();
   assert.match(moved, /Checking the local workspace registry\./);
-  assert.match(moved, /Opened destination/);
+  const found = thread.locator(".ch-steps").filter({ has: page.locator(":scope > summary", { hasText: /^Looked for 1 project, opened 1 project$/ }) });
+  assert.equal(await found.count(), 1);
+  await found.locator(":scope > summary").click();
+  assert.match(await found.innerText(), /Opened destination/);
   assert.match(moved, /destination is open\./);
   assert.match(moved, /Moved to destination/);
   assert.doesNotMatch(moved, /is open in this window|New chat in|Stay in|Finding where/);
@@ -200,6 +204,8 @@ try {
   }
   console.log("Share creates links in the moved chat’s project and keeps the source window, draft and attachments.");
   const general = join(env.TEAIDE_HOME, "launcher");
+  const ignored = execFileSync("git", ["-C", general, "check-ignore", "--", ".teaide/log/events.jsonl", ".teaide/telemetry/sample.jsonl", ".teaide/core.lock", "note.txt"], { encoding: "utf8" });
+  assert.deepEqual(ignored.trim().split("\n"), [".teaide/log/events.jsonl", ".teaide/telemetry/sample.jsonl", ".teaide/core.lock"]);
   const events = logged(general);
   assert.equal(events.filter(event => event.kind === "workspace.suggested").length, 1);
   assert.ok(events.some(event => event.kind === "agent.acted" && event.payload.action[0] === "looked" && event.payload.action[1].found.includes(target)));
@@ -284,8 +290,11 @@ try {
     if (screenshots && name === "destination") await page.screenshot({ path: join(screenshots, "workspace-open-1440.png") });
     await back.click();
     await thread.getByText(words, { exact: true }).waitFor();
-    await page.locator(".ch-title .ch-workspace").filter({ hasText: /^General/ }).waitFor();
-    assert.match(await thread.innerText(), new RegExp("Opened " + name));
+    await page.locator(".ch-title .ch-workspace").filter({ hasText: /^Without a workspace/ }).waitFor();
+    const steps = thread.locator(".ch-steps").last();
+    assert.equal(await steps.locator(":scope > summary").innerText(), "Looked for 1 project, opened 1 project");
+    await steps.locator(":scope > summary").click();
+    assert.match(await steps.innerText(), new RegExp("Opened " + name));
     assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   };
   await openedFrom(openDirect, "destination");

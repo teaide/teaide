@@ -47,7 +47,6 @@ if (shareChat) {
   document.head.append(style);
 }
 
-let paired = false;
 let socket = null;
 const channel = TeaideDisplay.create({
   send: (command) => socket !== null && socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(command)),
@@ -77,7 +76,7 @@ window.addEventListener("blur", attended);
 let touched = Date.now();
 for (const kind of ["pointermove", "pointerdown", "keydown", "wheel"]) window.addEventListener(kind, () => (touched = Date.now()), { passive: true, capture: true });
 const active = () => {
-  if (attention() === "here" && Date.now() - touched < 300000 && socket !== null && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: "person.active", payload: {} }));
+  if (TeaideHost.activity(attention(), Date.now() - touched) === "report" && socket !== null && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: "person.active", payload: {} }));
 };
 setInterval(active, 10000);
 window.addEventListener("focus", () => {
@@ -86,7 +85,7 @@ window.addEventListener("focus", () => {
 });
 pocketed.addEventListener("change", () => tell(["pages", pocketed.matches ? "pocketed" : "whole"]));
 window.addEventListener("hashchange", () => {
-  if (session === "device" && !paired && location.hash.startsWith("#pair=")) unpaired({ code: offered() });
+  if (session === "device" && location.hash.startsWith("#pair=")) tell(["pair-link", offered()]);
 });
 
 // What a phone that still has to pair is told: the name it suggests, whether it came over HTTPS, and the name it had
@@ -106,12 +105,12 @@ const bytes = (text) => {
   return Uint8Array.from(plain, (c) => c.charCodeAt(0));
 };
 const pushBlocker = () => {
-  if (!window.isSecureContext || !("serviceWorker" in navigator)) return "Notifications need TeaIDE's HTTPS address (TEAIDE_ORIGIN, an HTTPS tunnel); a plain http:// address cannot have them.";
+  if (!window.isSecureContext || !("serviceWorker" in navigator)) return "insecure";
   if (!("PushManager" in window))
     return /iPhone|iPad/.test(navigator.userAgent)
-      ? "On iPhone, add TeaIDE to the Home Screen first: tap Share, then Add to Home Screen."
-      : "This browser has no push notifications.";
-  if (pushSource === null) return "Push notifications are off in the core on your computer.";
+      ? "install"
+      : "browser";
+  if (pushSource === null) return "disabled";
   return null;
 };
 const subscription = async () => {
@@ -129,30 +128,21 @@ const pushState = async () => {
 };
 const pushKey = async () => {
   const answer = await fetch(pushSource, { credentials: "same-origin", cache: "no-store" }).catch(() => null);
-  if (answer === null) return { reason: "The core on your computer did not answer; try again." };
+  if (answer === null) return { reason: "unreachable" };
   const body = await answer.json().catch(() => ({}));
-  return answer.ok && typeof body.key === "string" ? body : { reason: body.reason ?? "The core on your computer has no push key." };
-};
-const standing = async () => {
-  const answer = await fetch("/device", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
-  if (answer === null) return { state: "offline" };
-  const body = await answer.json().catch(() => ({}));
-  return answer.ok ? { state: "paired", ...body } : { state: "unpaired", problem: body.problem };
+  return answer.ok && typeof body.key === "string" ? body : { reason: body.reason ?? "no-key" };
 };
 const check = async () => {
-  const found = await standing();
-  paired = found.state === "paired";
-  if (found.state === "paired") {
+  const answer = await fetch("/device", { credentials: "same-origin", cache: "no-store" }).catch(() => null);
+  if (!answer) return tell(["device", { state: "offline" }]);
+  const found = await answer.json().catch(() => ({}));
+  if (answer.ok && found.device && found.name) {
     pushSource = found.push ?? null;
     if (window.isSecureContext && "serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => null);
     localStorage.setItem("teaide-paired-name", found.name);
     tell(["device", { state: "paired", device: found.device, name: found.name, ...(await pushState()) }]);
     window.dispatchEvent(new CustomEvent("teaide-device-paired", { detail: { device: found.device } }));
-    open();
-  } else if (found.state === "unpaired") {
-    const refused = found.problem && found.problem !== "device_unpaired" ? { problem: found.problem } : {};
-    unpaired({ code: pairing, ...refused });
-  } else setTimeout(check, 2000);
+  } else unpaired({ code: pairing, problem: found.problem });
 };
 
 // A code span in an agent's words or a plan: a path (with its line) opens the code panel there, a name opens the
@@ -228,7 +218,11 @@ const showProjectShare = (address, chat) => {
   dialog.showModal();
 };
 app.ports.browser.subscribe(async (order) => {
-  if (order.action === "safe") {
+  if (order.action === "socket" || order.action === "check-device") {
+    setTimeout(order.action === "socket" ? open : check, order.delay);
+  } else if (order.action === "offer-pair") {
+    unpaired({ code: order.code });
+  } else if (order.action === "safe") {
     const url = new URL(location.href);
     if (order.mode === "safe") url.searchParams.set("safe", "1");
     else url.searchParams.delete("safe");
@@ -341,7 +335,7 @@ app.ports.browser.subscribe(async (order) => {
     if (typeof key.key !== "string") return tell(["push", { state: "unsupported", reason: key.reason }]);
     const registration = await navigator.serviceWorker.ready;
     const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key.key) }).catch(() => null);
-    if (made === null) tell(["push", { state: "unsupported", reason: "The browser's push service did not answer; try again later." }]);
+    if (made === null) tell(["push", { state: "unsupported", reason: "subscription" }]);
     else tell(["push", { state: "on", subscription: made.toJSON(), ...(key.note ? { note: key.note } : {}) }]);
   } else if (order.action === "feed") {
     window.dispatchEvent(new CustomEvent("teaide-feed-send", { detail: order.command }));
@@ -378,7 +372,6 @@ const open = () => {
 app.ports.outbound.subscribe((command) => {
   if (socket !== null && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(command));
 });
-app.ports.reconnect.subscribe(() => setTimeout(session === "device" ? check : open, 500));
 document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
   const picker = event.target.closest?.(".ms-quick");
@@ -411,5 +404,4 @@ new MutationObserver((records) => {
   for (const record of records)
     if (record.target.id === "start-prompt") document.getElementById(record.target.getAttribute("aria-activedescendant") ?? "")?.scrollIntoView({ block: "nearest" });
 }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-activedescendant"] });
-if (session === "device") check();
-else open();
+tell("ready");

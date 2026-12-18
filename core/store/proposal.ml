@@ -23,7 +23,7 @@ let fetched = function
   | Error (`Package error) -> Error (`Proposal (Not_a_package error))
 
 let judged ~config catalog ~listed ~source step package =
-  match Verdict.of_package (Catalog.authors ~config catalog) ~listed package with
+  match Verdict.of_package (Catalog.authors ?listed ~config catalog) ~listed package with
   | Mismatch mismatch -> Error (`Proposal (Refused mismatch))
   | (Verified _ | Unknown_author _ | Unsigned) as verdict -> Ok { package; verdict; source; step = step (Package.app package) }
 

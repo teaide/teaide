@@ -41,6 +41,14 @@ let starts t = match t with Person { home } -> Option.to_list (place t home) | S
 
 let approved = ref []
 
+let grants () = !approved
+
+let permitted folder =
+  let within parent =
+    if folder = parent || parent = "/" || String.starts_with ~prefix:(parent ^ "/") folder then Some folder else None
+  in
+  List.find_map within !approved
+
 let approvable () =
   match of_environment () with
   | Person _ -> []

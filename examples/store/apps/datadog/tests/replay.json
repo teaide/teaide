@@ -1,0 +1,11 @@
+{
+  "entry": "DatadogApp",
+  "steps": [
+    {
+      "shows": "Datadog"
+    },
+    {
+      "shows": "Monitors"
+    }
+  ]
+}

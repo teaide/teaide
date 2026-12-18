@@ -228,7 +228,7 @@ let attachments =
   let open Gen in
   list_size (int_range 0 3)
     (map3
-       (fun digest name media -> ({ file = String.make 64 digest ^ ".png"; name; media } : Protocol.chat_attachment))
+       (fun digest name media -> ({ file = String.make 64 digest ^ ".png"; name; media; item = None } : Protocol.chat_attachment))
        (oneof_list [ 'a'; '0'; 'f' ])
        (oneof_list [ "terminal.png"; "notes é.txt"; "a b.json" ])
        (oneof_list [ "image/png"; "text/plain"; "application/json" ]))
@@ -373,7 +373,7 @@ let wire =
   oneof
     [
       map3
-        (fun text place attachments -> `Command (Protocol.Chat_new { text; place; attachments }))
+        (fun text place attachments -> `Command (Protocol.Chat_new { text; place; attachments; waiting = None }))
         Pbt.utf8
         (oneof_list Protocol.[ New_in_general; New_in_project { folder = "/r" } ])
         (option (list_size (int_range 0 2) (map2 (fun name data -> ({ name; media = "image/png"; data } : Protocol.chat_upload)) Pbt.utf8 Pbt.utf8)));

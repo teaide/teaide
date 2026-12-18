@@ -1,13 +1,14 @@
 #!/bin/sh
-# Builds TeaIDE.app for macOS on Apple silicon and its disk image: the core and the shell with the pinned Dartea, the
-# Swift launcher, then dist/TeaIDE.app and dist/TeaIDE-<VERSION>.dmg. docs/release.md says what is inside and how a
-# first launch goes on another Mac.
+# Builds TeaIDE.app for macOS on Apple silicon, its disk image and its zip: the core and the shell with the pinned
+# Dartea, the Swift launcher, then dist/TeaIDE.app, dist/TeaIDE-<VERSION>.dmg and dist/TeaIDE-<VERSION>-macos-arm64.zip
+# (what scripts/install.sh downloads), with dist/SHA256SUMS. docs/release.md says what is inside and how a first launch
+# goes on another Mac.
 #
 #   scripts/package-mac.sh [--debug] [--no-build] [--no-dmg]
 #
 #   --debug     the launcher allows the Web Inspector (right-click, Inspect Element)
 #   --no-build  package what _build holds now, without building it again
-#   --no-dmg    stop at dist/TeaIDE.app
+#   --no-dmg    stop at dist/TeaIDE.app, without the disk image and the zip
 #
 # It needs Xcode's command line tools (swiftc, codesign, hdiutil), opam with the switch $TEAIDE_OPAM_SWITCH (test54 by
 # default), Node.js, and $DARTEA: the absolute path of the pinned Dartea compiler (docs/dev.md, "The pinned Dartea").
@@ -46,7 +47,7 @@ if [ "$build" = yes ]; then
   said=$(cd "$root/shell" && npm run --silent kit 2>&1) || { echo "$said" >&2; fail "the shell's kit did not build"; }
   dune build --root "$root" @default
 fi
-for part in core/bin/main.exe integrations/teaide_mcp.exe shell/www/index.html shell/www/main.js shell/www/kit.js packs/home skills; do
+for part in core/bin/main.exe integrations/teaide_mcp.exe shell/www/index.html shell/www/main.js shell/www/host.js shell/www/kit.js packs/home skills; do
   [ -e "$built/$part" ] || fail "_build/default/$part is missing; build without --no-build"
 done
 
@@ -115,5 +116,10 @@ EOF
   hdiutil create -quiet -volname "TeaIDE $version" -srcfolder "$stage" -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$dmg"
   hdiutil verify -quiet "$dmg"
   echo "package-mac: $dmg ($(du -h "$dmg" | awk '{print $1}'))"
+  zip="$dist/TeaIDE-$version-macos-arm64.zip"
+  rm -f "$zip"
+  ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+  echo "package-mac: $zip ($(du -h "$zip" | awk '{print $1}'))"
+  (cd "$dist" && find . -maxdepth 1 -type f \( -name 'teaide-*.tar.gz' -o -name 'teaide_*.deb' -o -name 'TeaIDE-*.dmg' -o -name 'TeaIDE-*.zip' \) -exec shasum -a 256 {} + | sed 's|  \./|  |' | sort -k 2 > SHA256SUMS)
 fi
 echo "package-mac: $app ($(du -sh "$app" | awk '{print $1}'), $flavour)"

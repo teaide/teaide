@@ -6,8 +6,9 @@ You need: an opam switch with OCaml 5.4 (currently `test54`), the pinned Dartea 
 eval $(opam env --switch=test54 --set-switch)
 export DARTEA=~/Home/dartea/_build/default/bin/main.exe
 
+dune build @elements/elements
+(cd shell && IBM_TELEMETRY_DISABLED=true npm install && npm run kit)   # host.js and kit.js
 dune build @default          # core, protocol, shell, elements
-(cd shell && IBM_TELEMETRY_DISABLED=true npm install && npm run kit)   # Web Awesome kit and x-diff; after changing elements/ or versions
 dune test                    # core tests
 dune exec teaide -- ~/some/project
 ```
@@ -46,7 +47,7 @@ its other names:
 The macOS app, `TeaIDE.app` and its disk image: `make app` (`scripts/package-mac.sh`), then `make app-smoke` (`node test/e2e/app.mjs`); `docs/release.md` says what is inside, how it runs and how it is released. A core finds its shell, packs and skills beside its program: in a macOS app's `Contents/Resources`, at an installed tree's root (`bin/teaide` beside `www/`, `packs/`, `skills/`), else in `_build/default`; `--shell`, `--packs` and `TEAIDE_SKILLS` override them. `teaide version` names the release in `VERSION`.
 
 ### The `teaide` command line and the daemon
-`teaide FOLDER` (or `teaide core FOLDER`) still runs one core in the foreground. `teaide` with no folder (or `teaide core` alone) runs a core in `$TEAIDE_HOME/launcher` with only the git integration, whose printed address carries `launcher=1`; its page is the workspace's start surface with no project: the start prompt opens a folder (a path completes folders), clones a repository (`file://`, `https://`, `git@…`; the folder gets -2, -3… when taken), connects to a host (`user@host`) or opens a recent project (`@` and its name; most recently worked on first, from `.teaide/log/events.jsonl`), and goes to the project in the same tab; Start: Projects and Start: Setup list the projects and the ways to start under it. It starts the daemon only to open, clone or connect. `teaide .` opens the current folder as before. Every other verb talks to this machine's daemon, which starts by itself the first time a verb needs it (`--json` prints JSON):
+`teaide FOLDER` (or `teaide core FOLDER`) still runs one core in the foreground. `teaide` with no folder (or `teaide core` alone) runs a core in `$TEAIDE_HOME/launcher` with only the git integration, whose printed address carries `launcher=1`; a bare `teaide` (or `--window` on any core) also opens that address in Chrome's or Chromium's app window, else the default browser (`xdg-open`, `open`), and says so when there is no desktop session (Linux without `DISPLAY` or `WAYLAND_DISPLAY`); its page is the workspace's start surface with no project: the start prompt opens a folder (a path completes folders), clones a repository (`file://`, `https://`, `git@…`; the folder gets -2, -3… when taken), connects to a host (`user@host`) or opens a recent project (`@` and its name; most recently worked on first, from `.teaide/log/events.jsonl`), and goes to the project in the same tab; Start: Projects and Start: Setup list the projects and the ways to start under it. It starts the daemon only to open, clone or connect. `teaide .` opens the current folder as before. Every other verb talks to this machine's daemon, which starts by itself the first time a verb needs it (`--json` prints JSON):
 ```
 teaide daemon start|status|stop [--keep-cores]|run|attach   # one daemon per machine and person, state in $TEAIDE_HOME (~/.teaide)
 teaide open [FOLDER]                     # open a project (a core per project), print its address
@@ -84,7 +85,7 @@ A server the core starts gets the core's environment without any integration's d
 
 The demo servers live in `integrations/demo_<product>.ml` (Slack, Google, Zoom and Discord in `demo_comms.ml`; Jira's JQL and Confluence's CQL in `jql.ml`). To try one by hand, pipe JSON-RPC lines into `TEAIDE_DEMO_WORLD=taxonomy _build/default/integrations/teaide_mcp.exe <server>`.
 
-A widget's text fields (`Widget.textInput`, `findInFiles`, `replaceInFiles`) keep their text in the shell (`shell/src/Typing.elm`): the field draws the newest text typed whatever the core echoes and survives being redrawn, the first change goes to the core at once and, while the person types, at most one change per 60 ms tick, always the newest. Its property tests: `cd test/e2e && node typing.mjs` (fast-check on the compiled module).
+A widget's text fields (`Widget.textInput`, `findInFiles`, `replaceInFiles`) keep their text in the shell (`shell/src/Typing.elm`): the field draws the newest text typed whatever the core echoes and survives being redrawn, the first change goes to the core at once and, while the person types, at most one change per 60 ms tick, always the newest; a press or a submit in the widget first sends the text its fields still owe, so the core never acts on an older one. Its property tests: `cd test/e2e && node typing.mjs` (fast-check on the compiled module).
 
 The system layer's queue (`shell/src/System.elm`: one item at a time, oldest first, an exact count, nothing lost or twice, what was put aside never again, the home screen's view without questions) has its property tests the same way: `cd test/e2e && node system.mjs`.
 
@@ -183,20 +184,40 @@ $B teaide cloud devices
 $A teaide core $S/project               # prints its token; once signed in, a core keeps its link open
 $B teaide cloud connect Mac [--relay]   # prints http://127.0.0.1:PORT: the Mac's core; add ?token=… from A
 ```
-`TEAIDE_CLOUD_LAN=<ip>` makes a core also offer its LAN address for direct connections; loopback is always offered. The SQL lives only in `cloud/server/sql/*.sql`. A dune rule runs `sqlgg` to generate `cloud_sql.ml`, and `test/pbt/cloud/no_raw_sql` fails if hand-written server code calls SQLite or holds SQL text. Tests: `dune build --root . @test/pbt/cloud/runtest` (codecs, the one-account store, the hub, the channel), and `cd test/e2e && node cloud.mjs` (a server and two cores, relay then direct, a working `/ws`). `TEAIDE_CLOUD=http://127.0.0.1:8790` gives a core its server, so Home's Sign in and Your devices work; `node devices.mjs` drives them against a local server (sign in, the devices, Add a device, Revoke, Sign out), and `@test/pbt/cloud/runtest` includes `pbt_cloud_account` (a revoked device leaves the list, another name is `one_account_only`, sign-out forgets).
+`TEAIDE_CLOUD_LAN=<ip>` makes a core also offer its LAN address for direct connections; loopback is always offered. The SQL lives only in `cloud/server/sql/*.sql`. A dune rule runs `sqlgg` to generate `cloud_sql.ml`, and `test/pbt/cloud/no_raw_sql` fails if hand-written server code calls SQLite or holds SQL text. Tests: `dune build --root . @test/pbt/cloud/runtest` (codecs, the store with an account per identity, the pending sign-ins, every provider's sign-in against fakes, the hub, the channel, the server's telemetry against its own OTLP receiver with no secret in any exported byte), and `cd test/e2e && node cloud.mjs` (a server behind a TLS front with a throwaway CA, and two cores, relay then direct, a working `/ws`; it needs `openssl` on the PATH). `TEAIDE_CLOUD=http://127.0.0.1:8790` gives a core its server (`https://` for any host, `http://` only on this machine or the local network; `TEAIDE_CLOUD_CA=FILE` is the only root for an `https://` loopback server), so Home's Sign in and Your devices work; a local server offers providers only from a config file (`--config`, docs/cloud.md) and sign-in by name only with `--local-sign-in`. `node sign-in.mjs` drives the sign-in sheet against fake providers, `node devices.mjs` the rest (the devices, Add a device, Revoke, Sign out), and `@test/pbt/cloud/runtest` includes `pbt_cloud_account` (a revoked device leaves the list, another name gets an account of its own, sign-out forgets).
 
-The machine for the server is Puppet written with puppetx, in `infra/cloud/` (its own dune project, outside the teaide build). It sets up a `teaide-cloud` system user, a `/var/lib/teaide-cloud` directory (0700), ufw with only 8790/tcp open, and a sandboxed systemd unit with `ReadWritePaths=/var/lib/teaide-cloud`. Render it with puppetx's switch (puppetx needs Rocq):
+The machine for the server is Puppet written with puppetx, in `infra/cloud/site.ml` (its own dune project, outside the teaide build). Where TeaIDE lives is written once, in `release/release.ml` (`Release.cloud_host`, `Release.cloud_origin`, `Release.cloud_port`); `infra/cloud/release` is a link to that folder, so the machine and the server read the same constants. The site, for a fresh Ubuntu 24.04 host (arm64 or amd64):
+
+- **Caddy** in front (`Caddy.server`): HTTPS for `Release.cloud_host` with certificates it gets and renews over ACME, port 80 redirected, HTTP/1.1 and HTTP/2, `reverse_proxy` to `127.0.0.1:Release.cloud_port` (WebSockets, so `/link`, pass through), and nosniff, DENY framing, a strict referrer and HSTS on every answer.
+- **The server** as the sandboxed systemd unit `teaide-cloud` (user `teaide-cloud`, `ReadWritePaths=/var/lib/teaide-cloud`): `/usr/local/bin/teaide-cloud --interface 127.0.0.1 --port Release.cloud_port --db /var/lib/teaide-cloud/cloud.sqlite --config /etc/teaide-cloud/config.json --base-url Release.cloud_origin`. It listens on loopback only.
+- **Telemetry**, only when rendered with `--telemetry`: the unit gets `--telemetry /etc/teaide-cloud/telemetry.env`, a file of `OTEL_*` lines placed by hand like the sign-in config (`Placed.file`, `teaide-cloud:teaide-cloud` 0600, never in the repository; `docs/observability.md`, "Cloud server"). Without it the server records nothing.
+- **The sign-in config** `/etc/teaide-cloud/config.json` (docs/cloud.md) is never in the repository or in the rendered Puppet: the operator puts it on the machine by hand, and the site (`Placed.file`) makes it `teaide-cloud:teaide-cloud` 0600 and never touches its content. While it is missing, `puppet apply` fails on `Exec[placed /etc/teaide-cloud/config.json]` and the unit is not started.
+- **Backups**: the timer `teaide-cloud-backup.timer` runs `/usr/local/sbin/teaide-cloud-backup` daily (`Persistent=true`, up to 30 minutes late at random), which copies the database with sqlite3's `.backup` to `/var/backups/teaide-cloud/cloud-<Mon…Sun>.sqlite`: the last seven days, each day overwriting last week's.
+- **ufw** drops everything but 22, 80 and 443; **sshd** is hardened and lets in only the group `admins`, whose one member is the image's `ubuntu` account with the operator's key (puppetx's `No_lockout` policy refuses a site that would lock everyone out).
+
+Render it with puppetx's switch (puppetx needs Rocq); `out/` is ignored by git. The site needs puppetx's `Host` and `Calendar`; its branch `prove-readers` (until merged) adds the proofs that Caddy 2.6.2, systemd 255.4 and Puppet 8.4.0 read what it writes, and runs the placed-config check as argument arrays with no shell: `Release.cloud_host` goes through `Host.v`, puppetx's proven DNS-name parser, when the site is rendered, and the loopback address and the backup calendar are literals checked at compile time (`{%host|127.0.0.1|}`, `{%calendar|daily|}`):
 ```
 cd infra/cloud
 eval $(opam env --switch=4.14.0 --set-switch)
 OCAMLPATH=$HOME/Home/puppetx/_build/install/default/lib dune build --root . ./site.exe
-./_build/default/site.exe out/       # writes out/manifests/site.pp
+./_build/default/site.exe out --operator-key ~/.ssh/id_ed25519.pub             # production: ACME certificates
+./_build/default/site.exe out --operator-key ~/.ssh/id_ed25519.pub --internal-ca   # a test machine without a public name: Caddy's own CA
+./_build/default/site.exe out --operator-key ~/.ssh/id_ed25519.pub --telemetry     # also: the server exports OTLP with /etc/teaide-cloud/telemetry.env
 ```
-To run it on OrbStack (not automated yet):
-1. `orb create ubuntu teaide-cloud`.
-2. In the machine, install opam and the switch, then build `cloud/server/main.exe` and copy it to `/usr/local/bin/teaide-cloud`.
-3. `apt install puppet-agent` (or `puppet`), then `puppet apply --modulepath out/modules out/manifests/site.pp`.
-4. From the Mac: `teaide cloud login --name … --server http://teaide-cloud.orb.local:8790`.
+The server binary is built for Linux in the build machine of its processor (`teaide-build-arm64` for the Oracle Ampere host), from a copy of the checkout with `vendor/teagent` filled in, as `make linux` copies it:
+```
+orb -m teaide-build-arm64 sh -c 'rsync -a --delete --exclude=/_build --exclude=/dist --exclude=node_modules --exclude=.git --exclude=/demo/projects "$1/" ~/cloud-src/ && cd ~/cloud-src && eval "$(opam env --switch=teaide --set-switch)" && dune build --root . ./cloud/server/main.exe' sh "$PWD"
+orb -m teaide-build-arm64 cat /home/$USER/cloud-src/_build/default/cloud/server/main.exe > teaide-cloud-linux-arm64
+```
+Deploying, on a fresh host (`HOST` is `ubuntu@<address>`; on OrbStack use `orb -m MACHINE` and the Mac's paths instead of `scp`/`ssh`):
+1. The name: an A (and AAAA) record for `Release.cloud_host` pointing at the host; ports 80 and 443 open in the cloud's own network rules (Oracle: the subnet's security list), so ACME's challenge reaches Caddy. Oracle's Ubuntu images also carry iptables rules of their own (`/etc/iptables/rules.v4`) that reject all but 22: check 80 and 443 from outside after the first apply.
+2. `ssh HOST 'sudo apt-get update && sudo apt-get install -y puppet'` (Puppet 8 from Ubuntu).
+3. The binary: `scp teaide-cloud-linux-arm64 HOST:` then `ssh HOST 'sudo install -m 0755 teaide-cloud-linux-arm64 /usr/local/bin/teaide-cloud'`.
+4. The secret: `scp config.json HOST:` then `ssh HOST 'sudo install -D -m 0600 config.json /etc/teaide-cloud/config.json && rm config.json'`. Keep `config.json` (and Apple's `.p8`, placed the same way next to it) outside the repository. With `--telemetry`, place `telemetry.env` (its OTLP endpoint and headers) the same way, as `/etc/teaide-cloud/telemetry.env`.
+5. `scp -r out HOST:site` then `ssh HOST 'sudo puppet apply --modulepath site/modules site/manifests/site.pp'`. A second run changes nothing.
+6. Check: `curl https://cloud.<domain>/sign-in/providers` answers the providers in the config; `teaide cloud login --with github` signs in. A new binary is steps 3 and `sudo systemctl restart teaide-cloud`; a new config is step 4 and the same restart.
+
+Checked on a fresh OrbStack `ubuntu:noble` arm64 machine with `--internal-ca` (2026-12-18): without the config the run stops at the placed file and the unit stays off; with it the unit runs on 127.0.0.1 only, 8790 is unreachable from outside, Caddy answers `/sign-in/providers` over HTTPS with Caddy's root and redirects port 80, a core on Linux (libcurl, the system's roots with Caddy's root added, `/etc/hosts` pointing the name at the machine) signs in, links over `/link` through Caddy and serves `teaide cloud connect --relay`, the backup timer is listed and one run of `teaide-cloud-backup.service` leaves `cloud-Fri.sqlite` with the devices, and a second `puppet apply` changes nothing. In LXC containers such as OrbStack's, systemd disables the units' sandboxing; it takes effect on a VM such as Oracle's.
 
 ## Demo
 The demo comes in steps, each a real open-source project on a scratch copy with its own widgets and a recorded goal
@@ -254,15 +275,16 @@ for the push service.
   `cd test/e2e && node store-mcp.mjs [build] [shots]` installs the MCP apps (docs/store.md, "MCP apps"):
   - At 1440 (Home) and at 390 (the phone) it installs Playwright through its consent card and opens it.
   - It runs a check against a static page served on 127.0.0.1, which passes, then one that fails at its step.
-  - At 1440 it also installs and opens Library docs, Web reader and World clock.
+  - At 1440 it also installs and opens Library docs, Web reader and World clock, then GitHub (which waits for a token),
+    and checks Linear's card for its vendor's server and sign-in without allowing it.
   - Its checks ask no site anything: the page is local, and npx and uvx fetch the pinned servers once, then run them
     from their caches. `MCP_WIDTHS=1440` runs one width.
 
 ## Build order
 `shell/kit/kit.js` bundles the Melange elements from `_build/default/elements`, so build in this order:
 ```
-dune build @default                 # compiles the elements
-(cd shell && npm run kit)           # bundles them with Carbon
+dune build @elements/elements       # compiles the elements and browser policies
+(cd shell && npm run kit)           # builds host.js and the Carbon kit
 dune build @default                 # copies the fresh kit into _build/default/shell/www
 ```
 Running `npm run kit` before the first `dune build` bundles stale or missing elements (e.g. header icons render empty).

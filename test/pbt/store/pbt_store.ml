@@ -93,18 +93,29 @@ let app_of ((kinds, modules, calls, files, commands, hosts), server) =
   | Ok app -> (
       match server with
       | None -> app
-      | Some ((registry, package), version, reach, browser, files) -> (
+      | Some server -> (
           let declared =
-            `Assoc
-              [
-                ("name", `String "probe");
-                (registry, `String package);
-                ("version", `String version);
-                ("args", `List []);
-                ("network", match reach with `Nowhere -> `String "none" | `Anywhere -> `String "any" | `Only hosts -> `Assoc [ ("hosts", `List (List.map (fun host -> `String host) hosts)) ]);
-                ("browser", `String (match browser with `Browser -> "headless" | `No_browser -> "none"));
-                ("files", `String (match files with `Data -> "data" | `No_files -> "none"));
-              ]
+            match server with
+            | `Local ((registry, package), version, reach, browser, files, (secrets, uses)) ->
+                `Assoc
+                  [
+                    ("name", `String "probe");
+                    (registry, `String package);
+                    ("version", `String version);
+                    ("args", `List []);
+                    ("secrets", `List (List.map (fun secret -> `String secret) secrets));
+                    ("uses", `List (List.map (fun path -> `String path) uses));
+                    ("network", match reach with `Nowhere -> `String "none" | `Anywhere -> `String "any" | `Only hosts -> `Assoc [ ("hosts", `List (List.map (fun host -> `String host) hosts)) ]);
+                    ("browser", `String (match browser with `Browser -> "headless" | `No_browser -> "none"));
+                    ("files", `String (match files with `Data -> "data" | `No_files -> "none"));
+                  ]
+            | `Remote (host, path, sign_in) ->
+                `Assoc
+                  [
+                    ("name", `String "probe");
+                    ("url", `String ("https://" ^ host ^ path));
+                    ("sign_in", match sign_in with `Oauth -> `String "oauth" | `Anonymous -> `String "none" | `Token variable -> `Assoc [ ("token", `String variable) ]);
+                  ]
           in
           match Yojson.Safe.from_string (Apps.App.print app) with
           | `Assoc fields -> Result.fold ~ok:Fun.id ~error:(fun (`App error) -> failwith (Apps.App.explained error)) (Apps.App.parse (Yojson.Safe.to_string (`Assoc (fields @ [ ("server", declared) ]))))
@@ -140,10 +151,14 @@ let atoms ((kinds, modules, calls, files, commands, hosts), server) =
   @ (match commands with Apps.App.No_commands -> [] | Commands -> [ `Commands ])
   @ List.map (fun host -> `Host host) hosts
   @ Option.fold ~none:[]
-      ~some:(fun (program, _, reach, browser, files) ->
-        (`Program program :: (match reach with `Nowhere -> [] | `Anywhere -> [ `Reach_anywhere ] | `Only hosts -> List.map (fun host -> `Reach host) hosts))
-        @ (match browser with `Browser -> [ `Browser ] | `No_browser -> [])
-        @ match files with `Data -> [ `Server_files ] | `No_files -> [])
+      ~some:(function
+        | `Local (program, _, reach, browser, files, (secrets, uses)) ->
+            (`Program program :: (match reach with `Nowhere -> [] | `Anywhere -> [ `Reach_anywhere ] | `Only hosts -> List.map (fun host -> `Reach host) hosts))
+            @ List.map (fun secret -> `Secret secret) secrets
+            @ List.map (fun path -> `Uses path) uses
+            @ (match browser with `Browser -> [ `Browser ] | `No_browser -> [])
+            @ (match files with `Data -> [ `Server_files ] | `No_files -> [])
+        | `Remote (host, _, sign_in) -> `Remote host :: (match sign_in with `Oauth -> [ `Signs_in host ] | `Token variable -> [ `Secret variable ] | `Anonymous -> []))
       server
 
 let expected before after =
@@ -167,7 +182,11 @@ let expected before after =
          | `Reach host -> Some (Reach host)
          | `Reach_anywhere -> Some Reach_anywhere
          | `Browser -> Some Browser
-         | `Server_files -> Some Server_files)
+         | `Server_files -> Some Server_files
+         | `Secret variable -> Some (Secret variable)
+         | `Uses path -> Some (Uses path)
+         | `Remote host -> Some (Remote host)
+         | `Signs_in host -> Some (Signs_in host))
        gained)
 
 let () =
@@ -187,19 +206,36 @@ let () =
           | verdict -> failwith (release.file ^ " is not verified: " ^ Store.Verdict.said verdict));
           let source =
             match Apps.App.Name.to_string entry.name with
-            | ("snake" | "playwright" | "library-docs" | "web-reader" | "world-clock") as name -> Filename.concat examples ("apps/" ^ name)
+            | name when Sys.file_exists (Filename.concat examples ("apps/" ^ name)) -> Filename.concat examples ("apps/" ^ name)
             | "agents-at-work" -> Filename.concat root "apps/panel"
             | "plasma" -> Filename.concat root "apps/canvas"
             | "recipes" -> Filename.concat root "apps/server"
             | "scratch-folder" -> Filename.concat root "apps/filesystem"
             | "catch" -> Filename.concat root "apps/game"
+            | "eye-break" -> Filename.concat root "apps/eye-break"
             | other -> failwith ("an unknown example " ^ other)
           in
           match Store.Package.pack source with
           | Ok repacked when Result.fold ~error:(fun _ -> false) ~ok:(fun sealed -> String.equal (Store.Package.to_bytes sealed) bytes) (Store.Package.signed example_key repacked) -> ()
           | Ok _ | Error _ -> failwith (release.file ^ " is stale: run examples/store/build.sh"))
         index.entries;
-      print_endline (Printf.sprintf "the example store reads, verifies and is fresh: %d apps" (List.length index.entries)));
+      print_endline (Printf.sprintf "the example store reads, verifies and is fresh: %d apps" (List.length index.entries));
+      let replayed =
+        List.filter_map
+          (fun name ->
+            let folder = Filename.concat examples ("apps/" ^ name) in
+            let replay = Filename.concat folder "tests/replay.json" in
+            match (Sys.file_exists replay, Apps.App.parse (read (Filename.concat folder "app.json"))) with
+            | false, _ -> None
+            | true, Error (`App error) -> failwith (name ^ ": " ^ Apps.App.explained error)
+            | true, Ok app -> (
+                let modules = List.map (fun entry -> (entry, read (Filename.concat folder (entry ^ ".elm")))) (fst app.entries :: snd app.entries) in
+                match Result.map (fun replay -> Lwt_main.run (Widgets.Replay.run modules replay)) (Widgets.Replay.parse (read replay)) with
+                | Ok (Ok ()) -> Some name
+                | Ok (Error (`Replay failure)) | Error (`Replay failure) -> failwith (name ^ ": " ^ Widgets.Replay.explained failure)))
+          (List.sort compare (Array.to_list (Sys.readdir (Filename.concat examples "apps"))))
+      in
+      print_endline (Printf.sprintf "the example store's apps with a replay build and replay: %d" (List.length replayed)));
   List.iter
     (fun (words, wanted) ->
       match Store.Asked.read ~listed:[ "snake"; "catch"; "plasma" ] words with
@@ -240,8 +276,90 @@ let () =
        | Some (Some _) | Some None | None -> failwith (Printf.sprintf "%s in the store has the wrong can or where" id))
      [ ("snake", [ "open"; "update"; "remove" ], Self.Catalogue.Open "installed, 1.0.0"); ("catch", [ "install" ], Closed) ]);
   print_endline "the self map resolves an app in the store";
+  let page_words = Gen.(map (fun (first, rest) -> String.make 1 first ^ rest) (pair (char_range 'A' 'Z') (string_size ~gen:(char_range 'a' 'z') (int_range 0 12)))) in
+  let page_wire =
+    Gen.(
+      let row =
+        map
+          (fun (tone, title, under, right) ->
+            `Assoc
+              ([ ("tone", `String tone); ("title", `String title) ]
+              @ Option.fold ~none:[] ~some:(fun under -> [ ("under", `String under) ]) under
+              @ match right with `Pill word -> [ ("pill", `String word) ] | `Note word -> [ ("note", `String word) ] | `Bare -> []))
+          (quad (oneof_list [ "green"; "red"; "blue"; "purple"; "gray" ]) page_words (option page_words)
+             (oneof [ map (fun word -> `Pill word) page_words; map (fun word -> `Note word) page_words; pure `Bare ]))
+      in
+      let ask =
+        map
+          (fun (words, reach) ->
+            `Assoc
+              (("ask", `String words)
+              :: (match reach with `Reads -> [ ("reach", `String "reads") ] | `From from -> [ ("reach", `String "reads"); ("from", `String from) ] | `Writes -> [ ("reach", `String "writes") ])))
+          (pair page_words (oneof [ pure `Reads; pure `Writes; map (fun from -> `From from) page_words ]))
+      in
+      let fact = map (fun (title, says) -> `Assoc [ ("title", `String title); ("says", `String says) ]) (pair page_words page_words) in
+      let field = map (fun (secret, label, placeholder) -> `Assoc [ ("secret", `String secret); ("label", `String label); ("placeholder", `String placeholder) ]) (triple page_words page_words page_words) in
+      let connect =
+        oneof
+          [
+            map (fun (site, path) -> `Assoc [ ("token", `Assoc [ ("site", `String site); ("link", `String ("https://" ^ site ^ "/" ^ path)); ("placeholder", `String "tok_…") ]) ]) (pair page_words page_words);
+            map (fun fields -> `Assoc [ ("fields", `List fields) ]) (list_size (int_range 1 4) field);
+            map (fun how -> `Assoc [ ("own", `String how) ]) page_words;
+          ]
+      in
+      map
+        (fun ((promise, by, screens, asks), (facts, reach, feeds, joined)) ->
+          `Assoc
+            ([
+               ("promise", `String promise);
+               ("by", `String by);
+               ("screens", `List (List.map (fun (caption, rows) -> `Assoc [ ("caption", `String caption); ("rows", `List rows) ]) screens));
+               ("asks", `List asks);
+               ("facts", `List facts);
+               ("reach", `List (List.map (fun line -> `String line) reach));
+             ]
+            @ Option.fold ~none:[] ~some:(fun feeds -> [ ("feeds", `String feeds) ]) feeds
+            @ Option.fold ~none:[] ~some:(fun joined -> [ ("connect", joined) ]) joined))
+        (pair
+           (quad page_words page_words (list_size (int_range 0 2) (pair page_words (list_size (int_range 0 5) row))) (list_size (return 3) ask))
+           (quad (list_size (return 3) fact) (list_size (int_range 0 4) page_words) (option page_words) (option connect))))
+  in
   Pbt.run
     [
+      Test.make ~name:"a Store page reads from store.json's words and writes back the same words" ~count:(Pbt.count 300) page_wire (fun wire ->
+          match Store.Page.read wire with
+          | Error (`Page why) -> Test.fail_reportf "a good page is refused: %s" why
+          | Ok page -> Yojson.Basic.equal (Store.Page.to_json page) (Yojson.Safe.to_basic wire) && Store.Page.read (Store.Page.to_json page :> Yojson.Safe.t) = Ok page);
+      Test.make ~name:"a Store page with other than three asks or facts, blank words, a pill and a note on one row, a token link not over https, or two ways to connect is refused"
+        ~count:(Pbt.count 300)
+        Gen.(pair page_wire (int_range 0 5))
+        (fun (wire, broken) ->
+          let fields = match wire with `Assoc fields -> fields | _ -> [] in
+          let set key value = `Assoc ((key, value) :: List.remove_assoc key fields) in
+          let spoiled =
+            match broken with
+            | 0 -> set "asks" (match List.assoc "asks" fields with `List (first :: _) -> `List [ first ] | other -> other)
+            | 1 -> set "facts" (match List.assoc "facts" fields with `List facts -> `List (facts @ facts) | other -> other)
+            | 2 -> set "promise" (`String "  ")
+            | 3 -> set "screens" (`List [ `Assoc [ ("caption", `String "Shot"); ("rows", `List [ `Assoc [ ("tone", `String "red"); ("title", `String "Row"); ("pill", `String "Failed"); ("note", `String "2 s") ] ]) ] ])
+            | 4 -> set "connect" (`Assoc [ ("token", `Assoc [ ("site", `String "example.com"); ("link", `String "http://example.com/new"); ("placeholder", `String "") ]) ])
+            | _ -> set "connect" (`Assoc [ ("own", `String "Sign in with its CLI."); ("fields", `List []) ])
+          in
+          match Store.Page.read spoiled with Error (`Page _) -> true | Ok _ -> Test.fail_reportf "a broken page (%d) reads" broken);
+      Test.make ~name:"the bundled store only fills absent settings and never trusts external packages" ~count:24
+        Gen.(pair (oneof_list [ "workspace/settings.json"; "org/settings.json"; "org/policy.json" ]) (oneof_list [ `Absent; `Empty ]))
+        (fun (path, setting) ->
+          let config = scratch "sources" in
+          let settings = match setting with `Empty -> `Assoc [ ("store.sources", `List []) ] | `Absent -> `Assoc [] in
+          let json = if path = "org/policy.json" then `Assoc [ ("locks", settings) ] else settings in
+          write config (path, Yojson.Basic.to_string json, 0o600);
+          let catalog = Result.get_ok (Lwt_main.run (Store.Catalog.read ~config)) in
+          match setting, catalog.listed with
+          | `Empty, [] -> true
+          | `Absent, [ { source = { at = Bundled; _ }; index } ] ->
+              Store.Authors.keys (Store.Catalog.authors ~config catalog) "teaide" = []
+              && List.exists (fun (entry : Store.Index.entry) -> Apps.App.Name.to_string entry.name = "eye-break") index.entries
+          | _ -> false);
       Test.make ~name:"a call to remove an app written from its type reads back the same, its data kept or deleted in words" ~count:(Pbt.count 200)
         Gen.(pair (string_size ~gen:(char_range 'a' 'z') (int_range 1 12)) (oneof_list [ ("keep", Store.Installed.Keep_data); ("delete", Delete_data) ]))
         (fun (name, (word, data)) ->
@@ -308,24 +426,36 @@ let () =
           | Error (`Index error), _, _ -> Test.fail_reportf "the index does not read: %s" (Store.Index.explained error)
           | Ok _, Ok _, _ -> Test.fail_reportf "byte %d changed and the index still read" at
           | Ok _, Error _, _ -> Test.fail_report "the index read under another store's key");
-      Test.make ~name:"an update asks again exactly when its rights grow, its server's included (a new program, reach, browser or files; \
-           a version bump or hosts within any site are not growth), listing exactly the new rights" ~count:(Pbt.count 1000)
+      Test.make ~name:"an update asks again exactly when its rights grow, its server's included (a new program, reach, browser, files, \
+           secret, sign-in folder, remote host or browser sign-in; a version bump, another path on the same host or hosts within any site \
+           are not growth), listing exactly the new rights" ~count:(Pbt.count 1000)
         Gen.(
+          let subset items = map (fun picks -> List.filteri (fun index _ -> List.nth picks index) items) (list_size (return (List.length items)) bool) in
           let server =
             option
-              (map
-                 (fun ((program, version), (reach, browser, files)) -> (program, version, reach, browser, files))
-                 (pair
-                    (pair (oneof_list [ ("npm", "@playwright/mcp"); ("pypi", "mcp-server-time") ]) (oneof_list [ "0.0.86"; "0.0.87"; "2026.12.5" ]))
-                    (triple
-                       (oneof
-                          [
-                            return `Nowhere;
-                            return `Anywhere;
-                            map (fun hosts -> `Only (List.sort_uniq compare hosts)) (list_size (int_range 1 2) (oneof_list [ "context7.com"; "api.example.com" ]));
-                          ])
-                       (oneof_list [ `Browser; `No_browser ])
-                       (oneof_list [ `Data; `No_files ]))))
+              (oneof
+                 [
+                   map
+                     (fun ((program, version), (reach, browser, files), named) -> `Local (program, version, reach, browser, files, named))
+                     (triple
+                        (pair (oneof_list [ ("npm", "@playwright/mcp"); ("pypi", "mcp-server-time") ]) (oneof_list [ "0.0.86"; "0.0.87"; "2026.12.5" ]))
+                        (triple
+                           (oneof
+                              [
+                                return `Nowhere;
+                                return `Anywhere;
+                                map (fun hosts -> `Only (List.sort_uniq compare hosts)) (list_size (int_range 1 2) (oneof_list [ "context7.com"; "api.example.com" ]));
+                              ])
+                           (oneof_list [ `Browser; `No_browser ])
+                           (oneof_list [ `Data; `No_files ]))
+                        (pair (subset [ "GITHUB_TOKEN"; "PGPASSWORD" ]) (subset [ "~/.aws"; "~/.kube/config" ])));
+                   map
+                     (fun (host, path, sign_in) -> `Remote (host, path, sign_in))
+                     (triple
+                        (oneof_list [ "mcp.linear.app"; "mcp.notion.com" ])
+                        (oneof_list [ "/mcp"; "/v2/mcp" ])
+                        (oneof_list [ `Oauth; `Anonymous; `Token "GITHUB_TOKEN"; `Token "LINEAR_TOKEN" ]));
+                 ])
           in
           pair (pair rights_gen server) (pair rights_gen server))
         (fun (before, after) ->

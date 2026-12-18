@@ -1,0 +1,9 @@
+; install.sh with the download base from Release (release/release.ml).
+
+(rule
+ (target install.sh)
+ (deps install.sh.in)
+ (action
+  (with-stdout-to
+   %{target}
+   (run %{exe:../release/main.exe} stamp %{deps}))))

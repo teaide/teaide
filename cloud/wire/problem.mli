@@ -1,7 +1,12 @@
 (** Why the cloud server refused something, as [{code, ...}]. *)
 
 type t =
-  | One_account_only  (** This server already has its one account, under another name. *)
+  | Local_off  (** The local sign-in by name is off on this server. *)
+  | Provider_off of Provider.t  (** This server has no client for this provider. *)
+  | No_sso of string  (** No company's sign-in is set up for this email domain. *)
+  | Sign_in_unknown  (** No pending sign-in has this poll secret: never started, cancelled, or already taken. *)
+  | Sign_in_expired
+  | Sign_in_failed of string  (** The provider refused, or its answer did not verify; what happened. *)
   | Unauthenticated  (** No session, or one the server does not know or that has expired. *)
   | Device_unknown
   | Device_revoked

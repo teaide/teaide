@@ -1,7 +1,7 @@
 (library
  (name machines)
  (public_name teaide.machines)
- (libraries
+ (libraries child_output
   protocol
   log
   node

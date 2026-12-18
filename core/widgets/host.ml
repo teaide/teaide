@@ -56,7 +56,18 @@ type countdown = { named : string; from : float }
 type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
 type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; by : string }
 type paired = { device : Protocol.device_id; name : string }
-type account = No_cloud | Signed_out | Signed_in of { name : string; device : string }
+type sso = Sso_offered | No_sso
+
+type local = Local_offered | No_local
+type ended = Not_ended | Expired | Failed of string
+type offered = { providers : string list; sso : sso; local : local }
+type offer = Unread | Offered of offered
+
+type account =
+  | No_cloud
+  | Signed_out of { offer : offer; ended : ended }
+  | Signing_in of { code : string; way : string; until : float }
+  | Signed_in of { name : string; device : string; via : string }
 type here = This_device | Elsewhere
 type wifi = Wifi_on of string | Wifi_off of string | Wifi_unavailable of string
 
@@ -82,10 +93,24 @@ module Fed = struct
 
   type reach = { reach : string; origin : string; wifi : wifi } [@@deriving to_json]
 
-  type account_state = Unconfigured [@name "unconfigured"] | Signed_out [@name "signed_out"] | Signed_in [@name "signed_in"]
+  type account_state = Unconfigured [@name "unconfigured"] | Signed_out [@name "signed_out"] | Signing_in [@name "signing_in"] | Signed_in [@name "signed_in"]
   [@@deriving to_json] [@@compact_variants]
 
-  type account = { state : account_state; name : string option; [@option] [@drop_default] device : string option [@option] [@drop_default] }
+  (** This computer's standing with the cloud: who is signed in, or the ways to sign in and how the last try ended, or the code of the one under way. *)
+  type account = {
+    state : account_state;
+    name : string option; [@option] [@drop_default]
+    device : string option; [@option] [@drop_default]
+    via : string option; [@option] [@drop_default]
+    providers : string list option; [@option] [@drop_default]
+    sso : string option; [@option] [@drop_default]
+    local : string option; [@option] [@drop_default]
+    ended : string option; [@option] [@drop_default]
+    report : string option; [@option] [@drop_default]
+    code : string option; [@option] [@drop_default]
+    way : string option; [@option] [@drop_default]
+    until : int option; [@option] [@drop_default]
+  }
   [@@deriving to_json]
 
   type owner = { name : string } [@@deriving to_json]
@@ -213,6 +238,8 @@ type t = {
   brief : string;
   session : Protocol.session_id;
   entries : (string, entry) Hashtbl.t;
+  titles : (string, string) Hashtbl.t;  (** The title of each app's entry widget, as its app.json gives it. *)
+  reach : (string, Display.reach) Hashtbl.t;  (** Whether each widget's frames and log may reach others than the owner, from its last manifest. *)
   lock : Lwt_mutex.t;
   mutable refresh_rights : unit -> unit Lwt.t;  (** Apply newly granted app rights before delivering input. *)
   watchers : (int, string list) Hashtbl.t;  (** The sources each open [source.watch] follows, by a number of its own. *)
@@ -350,6 +377,8 @@ let hosted =
         ~calls:
           [
             ("cloud.sign_in", Value.Irreversible { question = "sign this computer in to your TeaIDE account"; declined = Value.V_string "declined" });
+            ("cloud.sign_in_stop", Value.Irreversible { question = "stop signing this computer in to your TeaIDE account"; declined = Value.V_string "declined" });
+            ("cloud.sign_in_reopen", Value.Irreversible { question = "open the TeaIDE sign-in page in the browser again"; declined = Value.V_string "declined" });
             ("cloud.sign_out", Value.Irreversible { question = "sign this computer out of your TeaIDE account"; declined = Value.V_string "declined" });
             ("cloud.revoke", Value.Irreversible { question = "remove a device from your TeaIDE account"; declined = Value.V_string "declined" });
           ];
@@ -444,6 +473,8 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     people = ref (`List []);
     thoughts = Thoughts.create ();
     entries = Hashtbl.create 8;
+    titles = Hashtbl.create 8;
+    reach = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
     refresh_rights = (fun () -> Lwt.return_unit);
     watchers = Hashtbl.create 4;
@@ -533,7 +564,13 @@ let outlines t =
 
 let taken t =
   Integration.Hub.reserved
-  @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None) (devices t)
+  @ List.map fst (shipped.always @ shipped.imported)
+  @ List.concat_map
+      (fun device ->
+        Option.to_list
+          (match String.split_on_char ' ' (Device.source device) with "module" :: name :: _ -> Some name | _ -> None)
+        @ (match device with Device.Hosted hosted -> [ hosted.name ] | Device.Api api -> [ Api.name api ] | _ -> []))
+      (devices t)
 
 let made t order =
   let present =
@@ -569,8 +606,10 @@ let rows t =
 let bus (t : t) name manifest = { rows = rows t; host = t; audience = Nobody; widget = Protocol.Widget_id name; manifest }
 
 let cloud_question = function
-  | `Sign_in name -> "sign this computer in to your TeaIDE account as " ^ name
+  | `Sign_in how -> "sign this computer in to your TeaIDE account " ^ how
   | `Sign_out -> "sign this computer out of your TeaIDE account; it leaves your devices"
+  | `Stop -> "stop signing this computer in to your TeaIDE account"
+  | `Reopen -> "open the TeaIDE sign-in page in the browser again"
   | `Revoke (_, name) -> "remove the device “" ^ name ^ "” from your TeaIDE account; it stops working at once"
   | `Unpair (_, name) -> "unpair the device “" ^ name ^ "”; its open sessions close"
 
@@ -625,10 +664,24 @@ let data bus source =
         }
   | _ when source = "cloud.account" ->
       fed Fed.account_to_json
-        (match bus.host.workspace.account () with
-        | No_cloud -> { state = Unconfigured; name = None; device = None }
-        | Signed_out -> { state = Signed_out; name = None; device = None }
-        | Signed_in { name; device } -> { state = Signed_in; name = Some name; device = Some device })
+        (let none : Fed.account =
+           { state = Unconfigured; name = None; device = None; via = None; providers = None; sso = None; local = None; ended = None; report = None; code = None; way = None; until = None }
+         in
+         match bus.host.workspace.account () with
+         | No_cloud -> none
+         | Signed_out { offer; ended } ->
+             let offered = match offer with Unread -> None | Offered offered -> Some offered in
+             {
+               none with
+               state = Signed_out;
+               providers = Option.map (fun (offered : offered) -> offered.providers) offered;
+               sso = Option.map (fun (offered : offered) -> match offered.sso with Sso_offered -> "offered" | No_sso -> "none") offered;
+               local = Option.map (fun (offered : offered) -> match offered.local with Local_offered -> "offered" | No_local -> "none") offered;
+               ended = (match ended with Not_ended -> None | Expired -> Some "expired" | Failed _ -> Some "failed");
+               report = (match ended with Failed report -> Some report | Not_ended | Expired -> None);
+             }
+         | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (int_of_float (until *. 1000.)) }
+         | Signed_in { name; device; via } -> { none with state = Signed_in; name = Some name; device = Some device; via = Some via })
   | _ when source = "cloud.owner" -> fed Fed.owner_to_json { name = bus.host.workspace.owner () }
   | _ when source = "cloud.devices" ->
       fed (Jsonkit.Primitives.list_to_json Fed.device_to_json)
@@ -674,6 +727,7 @@ let data bus source =
                  | Some `Sign_out -> Some ({ call = Sign_out; device = None } : Fed.waiting)
                  | Some (`Revoke (device, _) | `Unpair (device, _)) -> Some { call = Revoke; device = Some device }
                  | None when String.starts_with ~prefix:(cloud_question (`Sign_in "")) question -> Some { call = Sign_in; device = None }
+                 | None when String.equal (cloud_question `Stop) question -> Some { call = Sign_in; device = None }
                  | None -> None)
              | _ -> None)
            (snd !(bus.host.questions)))
@@ -803,13 +857,19 @@ let data bus source =
   | Some rows -> Some rows
   | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
-let called log ~session widget ~asked (bound : Integration.Hub.bound) =
+let tool_wording hub (widget : Consent.widget) (bound : Integration.Hub.bound) =
+  Result.fold ~error:(fun _ -> Consent.From_call)
+    ~ok:(fun (reach : Integration.Hub.reach) ->
+      Consent.Worded (Consent.tool_said ~who:widget.title ~app:reach.title ~tool:bound.tool ~about:reach.tool.about))
+    (Integration.Hub.tool hub ~integration:bound.integration ~tool:bound.tool)
+
+let called log ~session widget ~wording ~asked (bound : Integration.Hub.bound) =
   match bound.access with
   | Reads -> bound.run ()
   | Changes ->
       Lwt.map
         (function Ok result -> result | Error `Declined -> Error (Device.refused ~name:(bound.integration ^ "." ^ bound.tool) "declined"))
-        (Consent.widget_gated log ~session widget (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
+        (Consent.widget_gated log ~session widget ~wording (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
 
 let ran bus program task =
   let devices = devices bus.host and untrusted = List.map (fun call -> Handler.Answers call) (Integration.Hub.untrusted bus.host.hub) in
@@ -829,7 +889,7 @@ let ran bus program task =
     {
       widget = bus.widget;
       title =
-        Option.value ~default:("Widget " ^ name)
+        Option.value ~default:(Option.value ~default:("Widget " ^ name) (Hashtbl.find_opt bus.host.titles name))
           (match Hashtbl.find_opt bus.host.entries name with
           | Some { built = Running { view = Current drawn | Behind drawn; _ }; _ } -> (
               match (drawn.looks.shape, drawn.value) with
@@ -954,18 +1014,18 @@ let ran bus program task =
               order
           in
           match Terminal_call.of_bound ~project:bus.host.project bound with
-          | Passed -> called bus.host.log ~session:bus.host.session asking ~asked bound
+          | Passed -> called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked bound
           | Typed call ->
               let command = Project_command.command call in
               Lwt.map
                 (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
-                (Consent.widget_gated bus.host.log ~session:bus.host.session asking (asked (Project_command.consent call)) (fun () ->
+                (Consent.widget_gated bus.host.log ~session:bus.host.session asking ~wording:From_call (asked (Project_command.consent call)) (fun () ->
                      Terminal_call.run bus.host.log ~session:bus.host.session ~widget:bus.widget ~project:bus.host.project (Project_command.reach command)
                        { command = Project_command.script call; seconds = Project_command.seconds command; answer = Typed call }))
           | Refused why -> Lwt.return_error (Device.refused ~name why)
-          | Contained order -> called bus.host.log ~session:bus.host.session asking ~asked { bound with run = contained order }
+          | Contained order -> called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked { bound with run = contained order }
           | Task { name = task; seconds } ->
-              called bus.host.log ~session:bus.host.session asking ~asked
+              called bus.host.log ~session:bus.host.session asking ~wording:(tool_wording bus.host.hub asking bound) ~asked
                 {
                   bound with
                   run =
@@ -981,7 +1041,7 @@ let ran bus program task =
       | None, [ "integration"; ("set" | "connect") as tool ] ->
           Lwt.map
             (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
-            (Consent.widget_gated bus.host.log ~session:bus.host.session asking
+            (Consent.widget_gated bus.host.log ~session:bus.host.session asking ~wording:From_call
                (asked (Integration_call { integration = "integration"; tool; arguments = Wire.json (snd (Value.plain argument)) }))
                (fun () -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
       | None, _ -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)
@@ -1018,7 +1078,11 @@ let ran bus program task =
                                ~some:(fun (paired : paired) -> paired.name)
                                (List.find_opt (fun ({ device = Protocol.Device_id paired; _ } : paired) -> String.equal paired device) (bus.host.workspace.paired ())) )))
                | `Command (Push_test { device = Device_id device }) -> asked ("send a test notification to the device " ^ device)
-               | `Command (Cloud_sign_in { name }) -> asked (cloud_question (`Sign_in name))
+               | `Command (Cloud_sign_in { way = Cloud_with { provider } }) -> asked (cloud_question (`Sign_in ("with " ^ provider)))
+               | `Command (Cloud_sign_in { way = Cloud_at_work { email } }) -> asked (cloud_question (`Sign_in ("with the company sign-in of " ^ email)))
+               | `Command (Cloud_sign_in { way = Cloud_by_name { name } }) -> asked (cloud_question (`Sign_in ("as " ^ name)))
+               | `Command Cloud_sign_in_stop -> asked (cloud_question `Stop)
+               | `Command Cloud_sign_in_reopen -> asked (cloud_question `Reopen)
                | `Command Cloud_sign_out -> asked (cloud_question `Sign_out)
                | `Command (Cloud_revoke { device }) ->
                    asked
@@ -1062,7 +1126,7 @@ let ran bus program task =
            | Plain _ | Steered _ -> (
                match Consent.answerer asking.provenance asking.cause (Consent.teagent question) with
                | Person _ -> Lwt.return Device.Agrees
-               | Card -> Consent.widget_ask bus.host.log ~session:bus.host.session asking (Consent.teagent question)))
+               | Card -> Consent.widget_ask bus.host.log ~session:bus.host.session asking ~wording:From_call (Consent.teagent question)))
          ~journal:Fun.id
          {
            perform =
@@ -1292,14 +1356,22 @@ let build (t : t) name modules ceiling ~path ~config =
       built)
   @@
   let main = { Value.module_name = name; name = "main" } in
-  if List.mem name (taken t) then
+  if List.exists (fun (module_name, _) -> List.mem module_name (taken t)) modules then
     Lwt.return_error Protocol.Name_taken
   else
     let sources = libraries (List.map snd modules) @ modules in
-    match (ceiling (List.map snd sources), Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ]) with
+    match
+      ( ceiling (List.map snd sources),
+        try Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ]
+        with Diagnostic.Failure.Found found -> Error (Diagnostic.Failure.show found) )
+    with
     | Error failure, _ -> Lwt.return_error failure
     | Ok _, Error report -> Lwt.return_error (Protocol.Compile_failed { report })
     | Ok manifest, Ok modules -> (
+        Hashtbl.replace t.reach name
+          (match (Manifest.people manifest, Manifest.account manifest) with
+          | (No_people | See_people), No_account -> Display.Sent
+          | Invite_people, _ | _, (See_account | Sign_in_account) -> Display.Withheld);
         let program = Interp.load ~budget:(Each 5_000_000) ~space:(space t).widget modules in
         match Live.started program main with
         | Error error -> Lwt.return_error (failure error)
@@ -1316,7 +1388,7 @@ let build (t : t) name modules ceiling ~path ~config =
                    (Live.listening live)
                  |> List.sort_uniq compare
                in
-               append t (Widget_installed { widget = Widget_id name; title = name; source = String.concat ", " sources; path; config });
+               append t (Widget_installed { widget = Widget_id name; title = Option.value ~default:name (Hashtbl.find_opt t.titles name); source = String.concat ", " sources; path; config });
                let* live, fed, _ = listened t name manifest program live [] in
                let* drawn = Lwt.return (drew t name manifest live None) in
                Lwt.return_ok { program; manifest; live; fed; view = Current drawn }))
@@ -1737,6 +1809,7 @@ let run (t : t) =
                 Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_failed { module_name; integration = title; report }); doc; accepts };
                 Lwt.return_unit
             | (Some _ | None), None ->
+                (match making with Entry { app; _ } when name = fst app.entries -> Hashtbl.replace t.titles name app.title | Entry _ | Alone _ | Unreadable _ -> ());
                 let ceiling sources =
                   match making with
                   | Entry { app; _ } ->
@@ -2309,13 +2382,7 @@ let sighted t (Protocol.Widget_id name) ~patience =
   in
   look ()
 
-let reaches t (Protocol.Widget_id name) =
-  match Option.map (fun entry -> entry.built) (Hashtbl.find_opt t.entries name) with
-  | Some (Running running) -> (
-      match (Manifest.people running.manifest, Manifest.account running.manifest) with
-      | (No_people | See_people), No_account -> Display.Sent
-      | Invite_people, _ | _, (See_account | Sign_in_account) -> Display.Withheld)
-  | Some (Waiting _ | Broken) | None -> Display.Sent
+let reaches t (Protocol.Widget_id name) = Option.value ~default:Display.Sent (Hashtbl.find_opt t.reach name)
 
 let checked (t : t) ~folder : Scaffold.state =
   let broken code report = Scaffold.Broken { code; report } in

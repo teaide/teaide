@@ -1,0 +1,11 @@
+{
+  "entry": "NetlifyApp",
+  "steps": [
+    {
+      "shows": "Netlify"
+    },
+    {
+      "shows": "Your Netlify sites and deploys"
+    }
+  ]
+}

@@ -58,19 +58,9 @@ let read file = match In_channel.with_open_bin file In_channel.input_all with te
 let real project = match Unix.realpath project with real -> real | exception Unix.Unix_error _ -> project
 
 let root project =
-  let null = Unix.openfile "/dev/null" [ O_RDWR; O_CLOEXEC ] 0 in
-  let output, input = Unix.pipe ~cloexec:true () in
-  let found =
-    match Unix.create_process "git" [| "git"; "-C"; project; "rev-list"; "--max-parents=0"; "HEAD" |] null input null with
-    | exception Unix.Unix_error _ -> ""
-    | pid ->
-        Unix.close input;
-        let text = In_channel.input_all (Unix.in_channel_of_descr output) in
-        (try ignore (Unix.waitpid [] pid) with Unix.Unix_error _ -> ());
-        Option.value ~default:"" (List.nth_opt (List.sort compare (List.filter (fun line -> line <> "") (String.split_on_char '\n' text))) 0)
-  in
-  List.iter (fun fd -> try Unix.close fd with Unix.Unix_error _ -> ()) [ null; input; output ];
-  found
+  match Child_output.read ~input:Empty ~errors:Quiet "git" [ "-C"; project; "rev-list"; "--max-parents=0"; "HEAD" ] In_channel.input_lines with
+  | exception Unix.Unix_error _ -> ""
+  | _, lines -> Option.value ~default:"" (List.nth_opt (List.sort compare (List.filter (fun line -> line <> "") lines)) 0)
 
 let entries () =
   match Yojson.Safe.from_file (record ()) with

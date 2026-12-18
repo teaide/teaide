@@ -1,0 +1,110 @@
+{
+  "summary": "Storage, Cosmos DB, Key Vault, monitoring and more in your Azure subscriptions, as you. Built on Microsoft's Azure MCP Server (@azure/mcp, MIT), which runs on this machine with your own Azure sign-in.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "cloud",
+    "azure",
+    "infrastructure",
+    "mcp"
+  ],
+  "screenshots": [],
+  "page": {
+    "promise": "Your Azure subscriptions: storage, databases, Key Vault and monitoring.",
+    "by": "Microsoft’s official Azure MCP server",
+    "screens": [
+      {
+        "caption": "Resource groups · Pay-As-You-Go",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "taxonomy-prod",
+            "under": "West Europe · 18 resources",
+            "pill": "Succeeded"
+          },
+          {
+            "tone": "green",
+            "title": "taxonomy-staging",
+            "under": "West Europe · 9 resources",
+            "pill": "Succeeded"
+          },
+          {
+            "tone": "blue",
+            "title": "ml-experiments",
+            "under": "East US · deploying",
+            "pill": "Updating"
+          },
+          {
+            "tone": "gray",
+            "title": "old-demo",
+            "under": "North Europe · 2 resources",
+            "pill": "Idle"
+          }
+        ]
+      },
+      {
+        "caption": "Storage accounts",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "taxonomyassets",
+            "note": "Hot · 42 GB"
+          },
+          {
+            "tone": "gray",
+            "title": "taxonomylogs",
+            "note": "Cool · 310 GB"
+          },
+          {
+            "tone": "gray",
+            "title": "mlartifacts",
+            "note": "Hot · 8 GB"
+          },
+          {
+            "tone": "gray",
+            "title": "backups01",
+            "note": "Archive · 1.2 TB"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "What is in the taxonomy-prod resource group?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Which secrets in Key Vault expire this month?",
+        "reach": "reads",
+        "from": "Key Vault"
+      },
+      {
+        "ask": "Create a storage container for exports",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your own sign-in",
+        "says": "It signs with the Azure sign-in already on this Mac. Your keys never leave it."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Anything that changes a resource wait for your OK."
+      },
+      {
+        "title": "Telemetry, said plainly",
+        "says": "Microsoft’s server sends usage telemetry to Microsoft unless you turn it off."
+      }
+    ],
+    "reach": [
+      "Read your subscriptions, resource groups and resources",
+      "Read Monitor logs and metrics",
+      "Change resources, each after your OK"
+    ],
+    "connect": {
+      "own": "Azure uses the Azure command line’s sign-in on this Mac. Sign in there with az login, and Azure connects by itself."
+    }
+  }
+}

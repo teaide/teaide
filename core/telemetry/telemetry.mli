@@ -14,6 +14,32 @@ type error =
   | Unwritable of { path : string; problem : Unix.error }  (** The telemetry folder cannot be made. *)
 
 val start : project:string -> service:service -> (unit, [> `Telemetry of error ]) result
+val stop : unit -> unit
+
+(** A process with no project, such as the cloud server: OTLP only, and only when [OTEL_EXPORTER_OTLP_ENDPOINT] is set. *)
+module Server : sig
+  (** [OTEL_*] variables from a file of [NAME=value] lines; a variable the environment sets, non-empty, wins. *)
+  module Settings : sig
+    type t
+
+    (** Why a settings file was refused; no line's value is repeated, since it may hold a key. *)
+    type error =
+      | Unreadable of string  (** The system's report. *)
+      | Not_a_setting of int  (** This line is not a comment, blank, or [OTEL_NAME=value]. *)
+
+    val read : string -> (t, [> `Settings of error ]) result
+  end
+
+  (** Where the server's signals go. *)
+  type export =
+    | Otlp  (** Spans, metrics and logs to the OTLP endpoint. *)
+    | Off  (** No endpoint is set: nothing is recorded. *)
+
+  (** Why recording did not start. *)
+  type error = Recording  (** This process already records. *)
+
+  val start : name:string -> ?settings:Settings.t -> unit -> (export, [> `Server of error ]) result
+end
 
 (** The project's telemetry files: OTLP/JSON, one export request per line, rotated by size. *)
 module Files : sig
@@ -30,6 +56,7 @@ module Context : sig
   val of_traceparent : string -> t option
   val traceparent : t -> string
   val current : unit -> t
+  val recorded : unit -> t option
 end
 
 (** The metrics TeaIDE records; the name, unit and buckets of each are fixed here. *)
@@ -40,6 +67,9 @@ module Metric : sig
     | Ws_bytes  (** [teaide.ws.bytes], by [teaide.direction]. *)
     | Widget_trees  (** [teaide.widget.trees]: full trees sent, by [teaide.widget]. *)
     | Widget_patches  (** [teaide.widget.patches]: patches sent, by [teaide.widget]. *)
+    | Cloud_relayed  (** [teaide.cloud.relay.bytes]: stream data the relay passed on. *)
+    | Cloud_rate_limited  (** [teaide.cloud.relay.rate_limited]: messages refused over budget, by [teaide.cloud.message]. *)
+    | Cloud_sign_ins  (** [teaide.cloud.sign_ins], by [teaide.cloud.provider] and [teaide.cloud.sign_in.stage]. *)
 
   (** A spread of durations in milliseconds. *)
   type histogram =
@@ -47,9 +77,17 @@ module Metric : sig
     | Mcp_tool  (** [teaide.mcp.tool.duration], by [teaide.mcp.server], [teaide.tool]. *)
     | Widget_update  (** [teaide.widget.update.duration], by [teaide.widget], [teaide.cause]. *)
     | Widget_view  (** [teaide.widget.view.duration], by [teaide.widget]. *)
+    | Cloud_request  (** [teaide.cloud.request.duration], by [http.request.method], [http.route], [http.response.status_code]. *)
+    | Cloud_store  (** [teaide.cloud.store.duration]: one SQLite operation, by [teaide.cloud.store.operation]. *)
+
+  (** A level that goes up and down. *)
+  type gauge =
+    | Cloud_links  (** [teaide.cloud.links]: open [/link] sockets. *)
+    | Cloud_streams  (** [teaide.cloud.relay.streams]: open relayed streams. *)
 
   val add : counter -> int -> attribute list -> unit
   val record : histogram -> float -> attribute list -> unit
+  val set : gauge -> int -> attribute list -> unit
 end
 
 (** Spans: timed operations in a trace. *)
@@ -61,6 +99,7 @@ module Span : sig
     | Entry  (** Recorded always: under the active span, or as the root of a new trace. *)
     | Nested  (** Recorded only under an active span; on its own the work runs unrecorded. *)
     | Remote of Context.t  (** Under a span of another process, if that process records its trace. *)
+    | Incoming of Context.t  (** A request to a server: under the caller's span if it records the trace, else a root. *)
 
   (** A histogram the span's duration also goes to, with its attributes; [teaide.outcome] is added. *)
   type measure = { histogram : Metric.histogram; attributes : attribute list }

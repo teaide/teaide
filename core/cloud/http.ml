@@ -4,45 +4,26 @@ type request = Get | Post of Yojson.Safe.t
 open Jsonkit.Primitives
 open Lwt.Syntax
 
-let connect (origin : Cloud_wire.Origin.t) =
-  Lwt.catch
-    (fun () ->
-      let* addresses = Lwt_unix.getaddrinfo origin.host (string_of_int origin.port) [ Unix.AI_SOCKTYPE Unix.SOCK_STREAM ] in
-      match addresses with
-      | [] -> Lwt.return_error (`Http (Unreachable ("no address for " ^ origin.host)))
-      | address :: _ ->
-          let socket = Lwt_unix.socket address.ai_family Unix.SOCK_STREAM 0 in
-          Lwt.catch
-            (fun () ->
-              let* () = Lwt_unix.connect socket address.ai_addr in
-              (try Lwt_unix.setsockopt socket Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
-              Lwt.return_ok socket)
-            (fun failure ->
-              let* () = Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit) in
-              Lwt.fail failure))
-    (function
-      | Unix.Unix_error (code, _, _) -> Lwt.return_error (`Http (Unreachable (Unix.error_message code)))
-      | failure -> Lwt.return_error (`Http (Unreachable (Printexc.to_string failure))))
-
 let exchange (origin : Cloud_wire.Origin.t) ~path ?authorization request =
   let limit = 10. in
   Lwt.pick
     [
-      Lwt.map (fun () -> Error (`Http (Unreachable (Printf.sprintf "no answer from %s:%d in %.0f s" origin.host origin.port limit)))) (Lwt_unix.sleep limit);
-      (let* connected = connect origin in
+      Lwt.map (fun () -> Error (`Http (Unreachable (Printf.sprintf "no answer from %s in %.0f s" (Cloud_wire.Origin.to_string origin) limit)))) (Lwt_unix.sleep limit);
+      (let* connected = Line.open_ origin in
   match connected with
-  | Error failure -> Lwt.return_error failure
-  | Ok socket ->
+  | Error (`Line failure) -> Lwt.return_error (`Http (Unreachable (Line.describe failure)))
+  | Ok line ->
       Lwt.finalize
         (fun () ->
           let body = match request with Get -> "" | Post json -> Yojson.Safe.to_string json in
           let head =
             String.concat "\r\n"
-              ([ Printf.sprintf "%s %s HTTP/1.1" (match request with Get -> "GET" | Post _ -> "POST") path; Printf.sprintf "Host: %s:%d" origin.host origin.port; "Connection: close" ]
+              ([ Printf.sprintf "%s %s HTTP/1.1" (match request with Get -> "GET" | Post _ -> "POST") path; "Host: " ^ Cloud_wire.Origin.authority origin; "Connection: close" ]
               @ Option.fold ~none:[] ~some:(fun value -> [ "Authorization: " ^ value ]) authorization
+              @ Line.traceparent ()
               @ match request with Get -> [] | Post _ -> [ "Content-Type: application/json"; Printf.sprintf "Content-Length: %d" (String.length body) ])
           in
-          let output = Lwt_io.of_fd ~mode:Lwt_io.output socket and input = Lwt_io.of_fd ~mode:Lwt_io.input socket in
+          let output = Line.output line and input = Line.input line in
           Lwt.catch
             (fun () ->
               let* () = Lwt_io.write output (head ^ "\r\n\r\n" ^ body) in
@@ -81,7 +62,7 @@ let exchange (origin : Cloud_wire.Origin.t) ~path ?authorization request =
               | Unix.Unix_error (code, _, _) -> Lwt.return_error (`Http (Unreachable (Unix.error_message code)))
               | End_of_file -> Lwt.return_error (`Http (Garbled "the connection ended early"))
               | failure -> Lwt.fail failure))
-        (fun () -> Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit)));
+        (fun () -> Line.close line));
     ]
 
 type failure = { code : string; report : string } [@@deriving to_json]

@@ -1,0 +1,11 @@
+{
+  "entry": "AzureApp",
+  "steps": [
+    {
+      "shows": "Azure"
+    },
+    {
+      "shows": "Your Azure subscriptions: storage"
+    }
+  ]
+}

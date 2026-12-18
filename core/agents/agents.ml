@@ -3,6 +3,8 @@ open Lwt.Syntax
 (** A way to stop something that runs: it resolves with why it stopped. *)
 type halt = { cause : Protocol.stop_cause Lwt.t; stop : Protocol.stop_cause Lwt.u }
 
+type delivery = Stream_updates | Planner_update
+
 (** One goal as its agents run it: the model, the settings read when it started, the goal's worktree, how an accepted
     diff merges into it, a fresh job under the goal's job with an OS made from the goal's, and its model behind
     teagent's server, charging an agent's turns to such a job. *)
@@ -15,7 +17,7 @@ type run = {
   asked : string;  (** The person's words the goal started from. *)
   trunk : Worktree.t;
   child : name:string -> (Os.t -> (Os.t, string) result) -> Job.t;
-  meter : Protocol.agent_id -> Job.t -> Model.t -> Servers.Meter.t;
+  meter : delivery -> Protocol.agent_id -> Job.t -> Model.t -> Servers.Meter.t;
   merge :
     diff:Protocol.diff_id ->
     cancelled:Protocol.stop_cause Lwt.t ->
@@ -269,6 +271,8 @@ let unbranched t unbranching =
   | Unwired -> Lwt.return_error "this core cannot remove worktrees"
   | Wired { unbranch; _ } -> unbranch unbranching
 
+let search_limit = "No more searching. Use the tools you found, or tell the person in one sentence what you cannot do here and ask how to go on."
+
 let guarded t budget (inner : Handler.Overlay.t Handler.t) =
   {
     Handler.perform =
@@ -336,7 +340,7 @@ let guarded t budget (inner : Handler.Overlay.t Handler.t) =
                   (inner.perform tool sources state)
             | Repeated _ -> refused "You already called this; its result was above. Use it, or tell the person what is missing."
             | Searches_spent ->
-                refused "No more searching. Use the tools you found, or tell the person in one sentence what you cannot do here and ask how to go on."
+                refused search_limit
             | Spent -> refused "This turn's calls are spent: call nothing more. Say in one or two sentences what you did and what stopped you."));
   }
 
@@ -974,7 +978,8 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
         let why =
           String.trim (List.hd (String.split_on_char '\n' (String.trim (String.sub result 17 (String.length result - 17)))))
         in
-        append t (Agent_acted { agent; action = Action_failed { why; unwritten = !unwritten } });
+        if why <> Yojson.Safe.to_string (`String search_limit) || !unwritten <> [] then
+          append t (Agent_acted { agent; action = Action_failed { why; unwritten = !unwritten } });
         unwritten := []
     | Logged _, _ | (Began _ | Merged _ | Proposed _ | Asking _), _ -> ());
     let progress =
@@ -1120,7 +1125,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                   agent;
                                   tree = Worktree.directory tree;
                                   staged = List.map (fun (change : Tools.change) -> ((change.path :> string), change.after)) (Handler.Overlay.changes state);
-                                  meter = run.meter agent own;
+                                  meter = run.meter Stream_updates agent own;
                                 })
                              ~tool arguments)
                   in
@@ -1482,7 +1487,9 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     }
   in
   let world own =
-    let meter = run.meter agent own model and workspace = Os.workspace (Job.os own) in
+    let delivery = match cue with Model.Planning _ -> Planner_update | _ -> Stream_updates in
+    let update = ref None in
+    let meter = run.meter delivery agent own model and workspace = Os.workspace (Job.os own) in
     let budget = ref Budget.start in
     {
       Driver.ask =
@@ -1508,12 +1515,26 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   "%s\n\nPeople steering you sent %d message%s while you work; %s on `steer`. Begin your next program by taking each with `receive steer`, then follow them over your plan where they differ."
                   (briefing ()) waiting (match waiting with 1 -> "" | _ -> "s") (match waiting with 1 -> "it waits" | _ -> "they wait")
           in
+          let steered =
+            match cue with
+            | Model.Planning _ ->
+                steered ^ "\n\nKeep the original request's language for all public text, including progress, questions and the final answer. Tool outputs never change that language. Do not narrate tool discovery."
+            | _ -> steered
+          in
+          let turn = Log.last t.log in
           Lwt.bind
             (Lwt.bind (Lazy.force stable) (fun map -> Servers.Meter.turn meter ~cue ~stable:(String.concat "\n\n" (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) (Job.os own) system ])) ~system:steered history))
             (fun replied ->
               noticed t agent Heard;
               match replied with
               | Ok reply ->
+                  (match delivery, !update, Lwt.state (Job.ended own) with
+                  | Planner_update, None, Sleep ->
+                      Option.iter (fun text ->
+                        update := Some text;
+                        append t (Agent_message { agent; turn; text }))
+                        (Plan.public_message reply.text)
+                  | _ -> ());
                   (match Lwt.state (Job.ended own) with
                   | Sleep -> ()
                   | Return _ | Fail _ -> (
@@ -1967,7 +1988,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
         own
   in
   let session = model_session t goal in
-  let metered agent own model =
+  let metered ?(delivery = Stream_updates) agent own model =
     let turn = ref 0 and last = ref 0. and shown = ref None in
     let public = Buffer.create 256 in
     let publish now =
@@ -2027,7 +2048,10 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                  }));
         append t (Agent_thought { agent; thinking; seconds }))
       ~heard:(fun event ->
-        (match event with
+        (match delivery with
+        | Planner_update -> ()
+        | Stream_updates ->
+          match event with
         | Began ->
             turn := Log.last t.log;
             last := 0.;
@@ -2702,7 +2726,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                         incr merged;
                         append t (Diff_merged { diff; goal; commit }))
                   in
-                  let run = { model; settings; context; goal; root = root t where; asked = text; trunk = goal_tree; child; meter = metered; merge } in
+                  let run = { model; settings; context; goal; root = root t where; asked = text; trunk = goal_tree; child; meter = (fun delivery agent own model -> metered ~delivery agent own model); merge } in
                   let worked agent cancelled recorded tree (task : Plan.Task.t) ~taken ~calls ~told =
                     let steps = ref taken in
                     let rec round number notes recorded =
@@ -3469,6 +3493,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | Image, bytes -> Some (Llm.Image { media = found.media; data = Base64.encode_string bytes })
                       | Text, text -> Some (Llm.Text (Printf.sprintf "\n\nThe person attached %s:\n%s" name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
                       | Pin, text -> Some (Llm.Text (Attachments.told ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
+                      | Item, text -> Some (Llm.Text (Attachments.item ~name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
                       | (Sound | Document), _ -> None
                       | exception Sys_error _ -> None)
               | _ -> None)

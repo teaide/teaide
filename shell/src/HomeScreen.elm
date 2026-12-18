@@ -1,6 +1,6 @@
 module HomeScreen exposing (Activity, Decision, view)
 
-{-| The compositor's home screen (`Desktop.Home`, docs/home.md §1, the mock-ups F, G and the phone): a dock of apps at the bottom and pages of widgets above it, right to left, with dots between. The first page is the prompt, and the decision card of an agent that needs the person rising in its middle; the next pages hold the widgets on a grid (`Springboard`), an agent as a live activity, an agent that needs the person as its decision card in place. An app opens full screen under a bar with Home and the switcher; a guest's bar says whose TeaIDE and project it is, with Leave, and a guest gets no home indicator. The same screen on a phone: a pill of the agents at the top, two columns, a floating tray of four icons, and the home indicator (a tap goes home, a hold opens the switcher). Over it all, the system layer (docs/home.md §8, H3): the queue of what waits on the person, its front as G's banner on a desktop or in the pill on a phone, an agent's question left out of it while the home screen shows its card, and the agents with Stop. Drawn only through the OS layer's components (`Ui.Os`); the layout follows the width in their sheet, each widget carrying its place on four, three and two columns.
+{-| The compositor's home screen (`Desktop.Home`, docs/home.md §1, the mock-ups F, G and the phone): a dock of apps at the bottom and pages of widgets above it, right to left, with dots between. The first page is the prompt, with the decision card of an agent that needs the person rising in its middle, or, when nothing waits, the first screen of widgets under it; the pages after it hold the widgets on a grid (`Springboard`), an agent as a live activity, an agent that needs the person as its decision card in place. An app opens full screen under a bar with Home and the switcher; a guest's bar says whose TeaIDE and project it is, with Leave, and a guest gets no home indicator. The same screen on a phone: a pill of the agents at the top, two columns, a floating tray of four icons, and the home indicator (a tap goes home, a hold opens the switcher). Over it all, the system layer (docs/home.md §8, H3): the queue of what waits on the person, its front as G's banner on a desktop or in the pill on a phone, an agent's question left out of it while the home screen shows its card, and the agents with Stop. Drawn only through the OS layer's components (`Ui.Os`); the layout follows the width in their sheet, each widget carrying its place on four, three and two columns.
 -}
 
 import Chats
@@ -26,6 +26,15 @@ type alias Activity =
     { name : String, step : String, state : Ui.Os.State, spent : Int, tokens : String, asking : Maybe Decision }
 
 
+{-| What page 1 of Home shows: an agent's decision rising, a nudge, the first screen of widgets under the prompt, or the prompt alone when there are no widgets.
+-}
+type PageOne msg
+    = Rises Decision
+    | Nudges { about : String, glyph : String, question : String, said : String, primary : Ui.Os.Action msg, secondary : Ui.Os.Action msg }
+    | Leads Springboard.Page (List Springboard.Page)
+    | Quiet
+
+
 view :
     { event : Start.Event -> msg }
     ->
@@ -36,11 +45,11 @@ view :
         , face : String -> Mosaic.Size -> Start.Face msg
         , activity : String -> Maybe Activity
         , decisions : List Decision
-        , place : String
+        , place : Maybe String
         , draft : String
         , modelChip : String -> Html msg
         , commandsKey : String
-        , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
+        , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
         , chats : List (Html msg)
         , extras : List (Ui.Os.Barred msg)
         , working : Int
@@ -85,11 +94,44 @@ view config drawn =
                 )
                 drawn.pages
 
+        pageOne =
+            case ( drawn.decisions, drawn.nudge, screens ) of
+                ( decision :: _, _, _ ) ->
+                    Rises decision
+
+                ( [], Just card, _ ) ->
+                    Nudges card
+
+                ( [], Nothing, lead :: rest ) ->
+                    Leads lead rest
+
+                ( [], Nothing, [] ) ->
+                    Quiet
+
+        opening =
+            case pageOne of
+                Leads _ _ ->
+                    Springboard.FirstScreen
+
+                Rises _ ->
+                    Springboard.OwnPage
+
+                Nudges _ ->
+                    Springboard.OwnPage
+
+                Quiet ->
+                    Springboard.OwnPage
+
         count =
-            1 + List.length screens
+            case opening of
+                Springboard.OwnPage ->
+                    1 + List.length screens
+
+                Springboard.FirstScreen ->
+                    List.length screens
 
         current =
-            clamp 0 (count - 1) session.page
+            Springboard.shown opening (List.length screens) session.page
 
         mode =
             case session.editing of
@@ -179,7 +221,7 @@ view config drawn =
                         }
             )
 
-        widgetPage index shown =
+        widgetPage where_ index shown =
             let
                 on columns =
                     List.map
@@ -218,12 +260,12 @@ view config drawn =
             Ui.Os.widgets
                 { index = index
                 , mode = mode
-                , prompt = prompt (Ui.Os.OnWidgets index)
+                , prompt = prompt where_
                 , cells = List.map (\tile -> cell (placesOf tile.key) tile) (Springboard.tiles shown)
                 , adding =
                     case mode of
                         Ui.Os.Editing ->
-                            if index == List.length screens - 1 then
+                            if index == count - 1 then
                                 Just
                                     { room =
                                         if cells >= 12 then
@@ -247,37 +289,26 @@ view config drawn =
         agentsHere =
             List.filterMap (\key -> Maybe.map (\activity -> ( key, activity )) (drawn.activity key)) (List.concatMap (Springboard.tiles >> List.map .key) drawn.pages)
 
-        first =
-            Ui.Os.first
-                [ prompt Ui.Os.OnTop
-                , case ( drawn.decisions, drawn.nudge ) of
-                    ( decision :: _, _ ) ->
-                        decisionCard Ui.Os.Rising decision
+        strip =
+            let
+                later index screen =
+                    widgetPage (Ui.Os.OnWidgets index) index screen
 
-                    ( [], Just card ) ->
-                        Ui.Os.nudge card
+                apart shown =
+                    Ui.Os.first [ prompt Ui.Os.OnTop, shown ] :: List.indexedMap (\index -> later (index + 1)) screens
+            in
+            case pageOne of
+                Rises decision ->
+                    apart (decisionCard Ui.Os.Rising decision)
 
-                    ( [], Nothing ) ->
-                        Ui.Os.calm
-                            ("All quiet. "
-                                ++ (case List.length (List.filter (\( _, activity ) -> activity.state == Ui.Os.Working) agentsHere) of
-                                        0 ->
-                                            ""
+                Nudges card ->
+                    apart (Ui.Os.nudge card)
 
-                                        1 ->
-                                            "1 agent working. "
+                Quiet ->
+                    apart (Ui.Os.calm "All quiet.")
 
-                                        many ->
-                                            String.fromInt many ++ " agents working. "
-                                   )
-                                ++ (if List.isEmpty drawn.pages then
-                                        ""
-
-                                    else
-                                        "Swipe for widgets."
-                                   )
-                            )
-                ]
+                Leads lead rest ->
+                    widgetPage Ui.Os.OverWidgets 0 lead :: List.indexedMap (\index -> later (index + 1)) rest
 
         tiles =
             List.map
@@ -980,6 +1011,7 @@ view config drawn =
         home =
             Ui.Os.top
                 { place = drawn.place
+                , extras = extrasOpen session.extra
                 , mode = mode
                 , onEdit =
                     event
@@ -994,8 +1026,8 @@ view config drawn =
                         )
                 , aside = drawn.account.marker :: Maybe.withDefault [] (Maybe.map (\found -> [ Ui.Os.account { badge = found.badge, onOpen = event (Start.Accounted Start.Unfolded) } ]) drawn.account.sheet)
                 }
-                :: [ Ui.Os.pages { page = current, onTurn = \index -> event (Start.Paged index) } (first :: List.indexedMap widgetPage screens)
-                   , Ui.Os.dots { current = current, count = count, onPick = \index -> event (Start.Paged index) }
+                :: [ Ui.Os.pages { page = current, onTurn = \index -> event (Start.Paged (Springboard.turned opening index)) } strip
+                   , Ui.Os.dots { current = current, count = count, onPick = \index -> event (Start.Paged (Springboard.turned opening index)) }
                    , Ui.Os.dock tiles
                    ]
                 ++ Ui.Os.tray
@@ -1070,70 +1102,74 @@ view config drawn =
                 , title = app.title
                 , bar =
                     Maybe.withDefault
-                        (Ui.Os.Owned
-                            { extras = extrasOpen session.extra
-                            , onBack = Maybe.map event app.back
-                            , switchKey = drawn.switchKey
-                            , commandsKey = drawn.commandsKey
-                            , onCommands = event Start.Commands
-                            , working =
-                                case steered of
-                                    [] ->
-                                        Nothing
+                        (if app.key == "tab:doc:store" then
+                            Ui.Os.HomeOnly { onHome = event Start.WentHome, extras = extrasOpen session.extra }
 
-                                    _ :: _ ->
-                                        Just
-                                            { label =
-                                                case drawn.working of
-                                                    0 ->
-                                                        case List.length steered of
-                                                            1 ->
-                                                                "1 agent"
+                         else
+                            Ui.Os.Owned
+                                { extras = extrasOpen session.extra
+                                , onBack = Maybe.map event app.back
+                                , switchKey = drawn.switchKey
+                                , commandsKey = drawn.commandsKey
+                                , onCommands = event Start.Commands
+                                , working =
+                                    case steered of
+                                        [] ->
+                                            Nothing
 
-                                                            many ->
-                                                                String.fromInt many ++ " agents"
+                                        _ :: _ ->
+                                            Just
+                                                { label =
+                                                    case drawn.working of
+                                                        0 ->
+                                                            case List.length steered of
+                                                                1 ->
+                                                                    "1 agent"
 
-                                                    1 ->
-                                                        "1 agent working"
+                                                                many ->
+                                                                    String.fromInt many ++ " agents"
 
-                                                    many ->
-                                                        String.fromInt many ++ " agents working"
-                                            , agents =
-                                                case session.island of
-                                                    Start.Folded ->
-                                                        Ui.Os.Tucked
+                                                        1 ->
+                                                            "1 agent working"
 
-                                                    Start.Unfolded ->
-                                                        Ui.Os.Shown
-                                            , onAgents =
-                                                event
-                                                    (Start.Islanded
-                                                        (case session.island of
-                                                            Start.Folded ->
-                                                                Start.Unfolded
+                                                        many ->
+                                                            String.fromInt many ++ " agents working"
+                                                , agents =
+                                                    case session.island of
+                                                        Start.Folded ->
+                                                            Ui.Os.Tucked
 
-                                                            Start.Unfolded ->
-                                                                Start.Folded
+                                                        Start.Unfolded ->
+                                                            Ui.Os.Shown
+                                                , onAgents =
+                                                    event
+                                                        (Start.Islanded
+                                                            (case session.island of
+                                                                Start.Folded ->
+                                                                    Start.Unfolded
+
+                                                                Start.Unfolded ->
+                                                                    Start.Folded
+                                                            )
                                                         )
-                                                    )
-                                            }
-                            , share =
-                                Maybe.andThen
-                                    (\_ ->
-                                        Maybe.map
-                                            (\_ ->
-                                                { people = present
-                                                , onShare = shareOn Start.PeopleTab
-                                                , onAdd = shareOn (Start.AgentsTab Start.Adding)
                                                 }
-                                            )
-                                            drawn.people.sheet
-                                    )
-                                    chatting
-                            , history = drawn.history
-                            , onHome = event Start.WentHome
-                            , onSwitch = event (Start.Switched 1)
-                            }
+                                , share =
+                                    Maybe.andThen
+                                        (\_ ->
+                                            Maybe.map
+                                                (\_ ->
+                                                    { people = present
+                                                    , onShare = shareOn Start.PeopleTab
+                                                    , onAdd = shareOn (Start.AgentsTab Start.Adding)
+                                                    }
+                                                )
+                                                drawn.people.sheet
+                                        )
+                                        chatting
+                                , history = drawn.history
+                                , onHome = event Start.WentHome
+                                , onSwitch = event (Start.Switched 1)
+                                }
                         )
                         (Maybe.map (\guest -> Ui.Os.Visited { whose = guest.whose, people = present, onBring = shareOn (Start.AgentsTab Start.Adding), onLeave = guest.onLeave }) drawn.guest)
                 }

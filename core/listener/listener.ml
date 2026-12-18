@@ -72,7 +72,9 @@ type commands = {
 type push_key = { key : string; note : string option }
 
 type cloud = {
-  sign_in : string -> (Protocol.reply, Protocol.problem) result Lwt.t;
+  sign_in : Protocol.cloud_way -> (Protocol.reply, Protocol.problem) result Lwt.t;
+  stop : unit -> (unit, Protocol.problem) result;
+  reopen : unit -> (unit, Protocol.problem) result Lwt.t;
   sign_out : unit -> (unit, Protocol.problem) result Lwt.t;
   revoke : string -> (unit, Protocol.problem) result Lwt.t;
 }
@@ -421,6 +423,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         | Member { entry = By_invite { scope = Project; _ } | Launch | By_sso _; _ } | Launch | Phone _ -> None
       in
       let sees : _ -> Team.Veil.reader = function Launch | Phone _ -> Owner | Member _ -> Guest in
+      let guest = Team.Sight.Guest (fun widget -> match commands.reaches widget with Withheld -> Owners | Sent -> Anyones) in
       let latest = Hashtbl.create 4 in
       let now room =
         let last = Log.last log in
@@ -758,9 +761,11 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                     (match state with Typing_in { item } -> Some item | Typing_stopped -> None))
                 collab;
               Lwt.return_ok []
-          | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
-          | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
-          | Protocol.Cloud_sign_in { name }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in name))
+          | (Protocol.Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
+          | (Protocol.Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
+          | Protocol.Cloud_sign_in { way }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in way))
+          | Protocol.Cloud_sign_in_stop, Launch, Some cloud -> Lwt.return (Result.map (fun () -> []) (cloud.stop ()))
+          | Protocol.Cloud_sign_in_reopen, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.reopen ()))
           | Protocol.Cloud_sign_out, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.sign_out ()))
           | Protocol.Cloud_revoke { device }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.revoke device))
           | Protocol.Push_test { device }, _, _ -> (
@@ -997,7 +1002,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         let reader seq =
           match (principal, chat) with
           | Member _, Some room -> Team.Sight.Held (Team.Sight.seen room (List.filteri (fun at _ -> at < seq) (Log.since log 0)))
-          | Member _, None -> Team.Sight.Guest
+          | Member _, None -> guest
           | (Launch | Phone _), _ -> Team.Sight.Owner
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
@@ -1169,7 +1174,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
               let reader =
                 match (principal, held principal) with
                 | Member _, Some room -> Team.Sight.Held (Team.Sight.seen room (List.filter (fun (event : Protocol.event) -> event.seq <= after) (Log.since log 0)))
-                | Member _, None -> Team.Sight.Guest
+                | Member _, None -> guest
                 | (Launch | Phone _), _ -> Team.Sight.Owner
               in
               let _, shown =

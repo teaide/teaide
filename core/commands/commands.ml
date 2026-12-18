@@ -44,7 +44,13 @@ type elsewhere = {
   chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_new :
-    by:Protocol.steerer -> text:string -> place:Protocol.new_chat_place -> attachments:Protocol.chat_upload list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+    by:Protocol.steerer ->
+    text:string ->
+    place:Protocol.new_chat_place ->
+    attachments:Protocol.chat_upload list ->
+    waiting:string option ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
   chat_place : session:Protocol.session_ref -> change:Protocol.place_change -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_edits : session:Protocol.session_ref -> choice:Protocol.edits_choice -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   worktree_retire : path:string -> work:Protocol.worktree_work -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
@@ -228,7 +234,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
                  [] (Log.since t.log 0);
            })
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
-  | Chat_new { text; place; attachments } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~reply
+  | Chat_new { text; place; attachments; waiting } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~waiting ~reply
   | Chat_place { session; change } -> elsewhere.chat_place ~session ~change ~reply
   | Chat_edits_choose { session; choice } -> elsewhere.chat_edits ~session ~choice ~reply
   | Worktree_retire { path; work } -> elsewhere.worktree_retire ~path ~work ~reply
@@ -247,7 +253,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       Lwt.return_unit
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ | Conversation_ask _
   | Conversation_reply _ | Conversation_fork _ | Conversation_set _
-  | Device_pair _ | Device_revoke _ | Wifi_set _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Invite_revoke _
+  | Device_pair _ | Device_revoke _ | Wifi_set _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Invite_revoke _
   | Presence_read | Presence_typing _ ->
       problem
         (Wrong_channel

@@ -1,0 +1,11 @@
+{
+  "entry": "SentryApp",
+  "steps": [
+    {
+      "shows": "Sentry"
+    },
+    {
+      "shows": "Errors as they happen"
+    }
+  ]
+}

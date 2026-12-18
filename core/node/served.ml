@@ -342,6 +342,18 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
       | Discovery -> Projects.Scope.discovery ()
       | Scoped -> Projects.Scope.of_environment ()
     in
+    let current = match room with Project -> [ root ] | Launcher _ -> [] in
+    let known = lazy (current @ List.map (fun (entry : Registry.entry) -> entry.folder.real) (registry ())) in
+    let access folder =
+      let path = Projects.Scope.path folder in
+      match (scope, Lwt.get project_permission) with
+      | Projects.Scope.Person _, Some _ ->
+          let covers parent =
+            if path = parent || parent = "/" || String.starts_with ~prefix:(parent ^ "/") path then Some `Granted else None
+          in
+          Option.value ~default:`Ask (List.find_map covers (Lazy.force known @ List.map Projects.Scope.path (Projects.Scope.grants ())))
+      | _ -> `Granted
+    in
     let offered paths =
       List.filter
         (fun folder -> not (List.mem folder !tried) && Option.is_none (Projects.Scope.place scope (Projects.Scope.path folder)))
@@ -355,7 +367,9 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
       | None ->
           let pending = Lwt.map
               (function
-                | Protocol.Once | Always -> Projects.Scope.approve folder; `Allowed
+                | Protocol.Once | Always ->
+                    Projects.Scope.approve folder;
+                    `Allowed
                 | Deny | Grant_revoked -> `Declined)
               ((Option.value ~default:allow_projects (Lwt.get project_permission)) path)
           in
@@ -386,12 +400,24 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     | Error (Not_a_folder path) -> refused { (refusal "not_a_folder") with path = Some path }
     | Error (Not_a_name name) -> refused { (refusal "not_a_name") with name = Some name }
     | Error (Not_a_branch name) -> refused { (refusal "not_a_branch") with name = Some name }
+    | Ok (Listing folder | Open folder | Find { under = Some folder; _ }) when access folder = `Ask ->
+        let* answer = allowed folder in
+        (match answer with
+        | `Allowed -> looked tried asked ~given
+        | `Declined -> refused { (refusal "project_access_declined") with path = Some (Projects.Scope.path folder) })
     | Ok (Find { name; under }) ->
-        let current = match room with Project -> [ root ] | Launcher _ -> [] in
         let reached paths = List.filter_map (fun path -> Option.map Projects.Scope.path (Projects.Scope.place scope path)) paths in
-        let known = reached (current @ List.map (fun (entry : Registry.entry) -> entry.folder.real) (registry ())) in
+        let known = reached (Lazy.force known) in
         let matched = Discovery.named ~roots:(List.map (fun path -> (path, 0)) known) name in
-        let searched = match under with Some place -> [ place ] | None -> Projects.Scope.starts scope in
+        let searched, pending =
+          match (under, scope, Lwt.get project_permission) with
+          | Some place, _, _ -> ([ place ], [])
+          | None, Projects.Scope.Person _, Some _ ->
+              let granted = Projects.Scope.grants () in
+              let home, pending = List.partition (fun folder -> access folder = `Granted) (Projects.Scope.starts scope) in
+              (List.sort_uniq compare (granted @ home), pending)
+          | None, _, _ -> (Projects.Scope.starts scope, [])
+        in
         let* paths, within =
           match (matched, under) with
           | _ :: _, None -> Lwt.return (matched, [])
@@ -402,7 +428,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
         in
         let extra =
           match (paths, under) with
-          | [], None -> offered (fun _ -> true)
+          | [], None -> pending @ offered (fun _ -> true)
           | _ -> []
         in
         let rec asked_in = function

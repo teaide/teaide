@@ -30,8 +30,26 @@ let served t (installed : Installed.t) =
       let folder = Filename.concat (Storage.folder (Storage.of_app ~config:t.config installed.app.name)) "server" in
       let rec made path = match Sys.file_exists path with true -> () | false -> made (Filename.dirname path); Unix.mkdir path 0o755 in
       made folder;
-      let command, args = Apps.App.Server.command server in
-      Integration.Hub.bring hub { name = Apps.App.Name.to_string server.name; title = installed.app.title; command; args; folder }
+      let transport, needs =
+        match server.program with
+        | Local local ->
+            let version = Apps.App.Version.to_string local.version in
+            let command, args =
+              match local.registry with
+              | Npm -> ("npx", ("-y" :: (local.package ^ "@" ^ version) :: local.args))
+              | Pypi -> ("uvx", (local.package ^ "==" ^ version) :: local.args)
+            in
+            ( Integration.Config.Stdio { command; args; env = List.map (fun variable -> (variable, [ Integration.Config.Secret variable ])) local.secrets },
+              local.secrets )
+        | Remote remote -> (
+            let url = Option.value ~default:remote.url (Sys.getenv_opt ("TEAIDE_REMOTE_" ^ String.uppercase_ascii (Apps.App.Name.to_string server.name))) in
+            match remote.sign_in with
+            | Oauth -> (Integration.Config.Http { url; credential = Oauth Registered }, [])
+            | Token variable -> (Http { url; credential = Kept variable }, [ variable ])
+            | Anonymous -> (Http { url; credential = Anonymous }, []))
+      in
+      Integration.Hub.bring hub
+        { name = Apps.App.Name.to_string server.name; title = installed.app.title; transport; needs; folder; keeps = Installed.secrets ~config:t.config installed.app.name }
   | (Consented _ | Unasked), _, _ -> ()
 
 let proposed t (proposal : Proposal.t) =
@@ -167,6 +185,7 @@ type release = { version : string; size : int; hash : string } [@@deriving to_js
 
 (** What an app's page says beside its entry. *)
 type page = {
+  page : Page.t option; [@option] [@drop_default]
   server : string option;
   rights : string list;
   key : string;
@@ -177,9 +196,30 @@ type page = {
 }
 [@@deriving to_json]
 
+(** A value an installed app's server asks for, as the person sees it. *)
+type asked = { variable : string; label : string; placeholder : string } [@@deriving to_json]
+
+(** How an installed app's server is connected: by signing in with OAuth on the vendor's site, a token made there
+    (the page that makes one, if its author named it), values typed in, or the person's own sign-in on this machine. *)
+type joined =
+  | Signs_in [@name "oauth"]
+  | Token of { variable : string; site : string; link : string option; [@option] placeholder : string } [@name "token"]
+  | Fields of { fields : asked list } [@name "fields"]
+  | Own of { how : string } [@name "own"]
+[@@deriving to_json]
+
+(** What a connected app opens on: rows the Store reads from its server (First), or its own entry. *)
+type opening = Rows [@name "rows"] | Entry [@name "entry"] [@@deriving to_json] [@@compact_variants]
+
+(** What connecting an installed app takes: the integration its server serves as, how, and what it opens on. *)
+type connecting = { integration : string; joined : joined; first : opening } [@@deriving to_json]
+
 type app = {
   name : string;
   title : string;
+  icon : string option; [@option] [@drop_default]
+  page : Page.t option; [@option] [@drop_default]
+  connect : connecting option; [@option] [@drop_default]
   opens : string;
   version : string;
   author : string;
@@ -193,6 +233,9 @@ type app = {
 [@@deriving to_json]
 
 type apps = { apps : app list } [@@deriving to_json]
+
+(** What an installed app's store.json holds for its page. *)
+type sold = { page : Derived.Foreign.t option; [@option] icon : string option [@option] } [@@deriving of_json]
 type outcome = { name : string option; result : string } [@@deriving to_json]
 type outcomes = { apps : outcome list } [@@deriving to_json]
 
@@ -264,15 +307,19 @@ let host t hub =
                  (fun ((shots, listed), package) ->
                    let installed = Installed.find ~config:t.config entry.name in
                    let judged package : Verdict.Told.t =
-                     let verdict = Verdict.of_package (Catalog.authors ~config:t.config catalog) ~listed:(Some (Index.latest entry).hash) package in
+                     let verdict = Verdict.of_package (Catalog.authors ~listed:(Index.latest entry).hash ~config:t.config catalog) ~listed:(Some (Index.latest entry).hash) package in
                      let told = { (Verdict.told verdict) with said = Some (Verdict.said verdict) } in
                      match verdict with Mismatch _ -> { told with seal = Refused } | Verified _ | Unknown_author _ | Unsigned -> told
                    in
                    let page =
                      {
+                       page = entry.page;
                        server =
                          Option.map
-                           (fun (server : Apps.App.Server.t) -> server.package ^ " " ^ Apps.App.Version.to_string server.version)
+                           (fun (server : Apps.App.Server.t) ->
+                             match server.program with
+                             | Local local -> local.package ^ " " ^ Apps.App.Version.to_string local.version
+                             | Remote remote -> remote.url)
                            (Option.bind (Result.to_option package) (fun package -> (Package.app package).server));
                        rights = entry.rights;
                        key = Key.Public.to_string entry.key;
@@ -293,6 +340,50 @@ let host t hub =
                  (Lwt.both (Lwt.both (Lwt_list.map_s (pictured source) entry.screenshots) (listing source entry)) (Catalog.package source entry)))))
   in
   let installed () ~given:_ =
+    let selling (installed : Installed.t) =
+      let folder = Installed.code ~config:t.config installed.app.name in
+      Option.fold ~none:(None, None)
+        ~some:(fun ({ page; icon } : sold) ->
+          ( Option.bind page (fun page -> Result.to_option (Page.read (Derived.Foreign.given page))),
+            Option.bind icon (fun icon ->
+                Option.map
+                  (fun bytes -> "data:" ^ (match Filename.extension icon with ".svg" -> "image/svg+xml" | _ -> "image/png") ^ ";base64," ^ Base64.encode_string bytes)
+                  (Disk.read (Filename.concat folder icon))) ))
+        (Option.bind (Disk.read (Filename.concat folder "store.json")) (fun text -> Result.to_option (Derived.parsed sold_of_json text)))
+    in
+    let connecting (installed : Installed.t) (page : Page.t option) =
+      Option.bind installed.app.server (fun (server : Apps.App.Server.t) ->
+          let integration = Apps.App.Name.to_string server.name in
+          let shown joined = Some { integration; joined; first = (if List.mem integration First.integrations then Rows else Entry) } in
+          let said = Option.bind page (fun (page : Page.t) -> page.connect) in
+          match server.program with
+          | Remote { sign_in = Oauth; _ } -> shown Signs_in
+          | Remote { sign_in = Anonymous; _ } -> None
+          | Remote { sign_in = Token variable; host; _ } -> (
+              match said with
+              | Some (Token { site; link; placeholder }) -> shown (Token { variable; site; link = Some link; placeholder })
+              | Some (Fields _ | Own_sign_in _) | None -> shown (Token { variable; site = host; link = None; placeholder = "" }))
+          | Local { secrets = first :: rest; _ } ->
+              let labelled variable =
+                Option.value ~default:{ variable; label = variable; placeholder = "" }
+                  (Option.bind said (function
+                    | Page.Fields (given, more) ->
+                        Option.map
+                          (fun (field : Page.field) -> { variable; label = field.label; placeholder = field.placeholder })
+                          (List.find_opt (fun (field : Page.field) -> field.secret = variable) (given :: more))
+                    | Token _ | Own_sign_in _ -> None))
+              in
+              shown (Fields { fields = List.map labelled (first :: rest) })
+          | Local { secrets = []; uses = _ :: _; _ } ->
+              shown
+                (Own
+                   {
+                     how =
+                       Option.value ~default:(installed.app.title ^ " uses your own sign-in on this computer.")
+                         (Option.bind said (function Page.Own_sign_in how -> Some how | Token _ | Fields _ -> None));
+                   })
+          | Local { secrets = []; uses = []; _ } -> None)
+    in
     Lwt.map
       (fun catalog ->
         Ok
@@ -302,9 +393,13 @@ let host t hub =
                  List.map
                    (fun (installed : Installed.t) ->
                      let name = Apps.App.Name.to_string installed.app.name in
+                     let page, icon = selling installed in
                      {
                        name;
                        title = installed.app.title;
+                       icon;
+                       page;
+                       connect = connecting installed page;
                        opens = fst installed.app.entries;
                        version = Apps.App.Version.to_string installed.app.version;
                        author = installed.app.author;
@@ -365,6 +460,26 @@ let host t hub =
                    let kept = match data with Installed.Keep_data -> "; its data is kept." | Delete_data -> ", with its data." in
                    Ok (said_to_json { said = installed.app.title ^ " is removed" ^ kept } :> Yojson.Safe.t)))))
   in
+  let first ({ name } : named) ~given:_ =
+    let name = (name :> string) in
+    let serving =
+      Option.bind
+        (Option.bind (Apps.App.Name.of_string name) (fun name -> Installed.find ~config:t.config name))
+        (fun (installed : Installed.t) -> Option.map (fun (server : Apps.App.Server.t) -> Apps.App.Name.to_string server.name) installed.app.server)
+    in
+    Option.fold serving
+      ~none:(Lwt.return (refused "not_installed" (name ^ " is not installed, or brings no server.")))
+      ~some:(fun integration ->
+        Option.fold
+          ~none:(Lwt.return (refused "no_first_screen" (name ^ " has no first screen of its own.")))
+          ~some:
+            (Lwt.map
+               (Result.fold
+                  ~ok:(fun screen -> Ok (First.to_json screen :> Yojson.Safe.t))
+                  ~error:(fun (`First error) -> refused "first_screen" (First.explained error))))
+          (First.screen ~integration ~call:(fun tool arguments ->
+               Lwt.map (Result.map_error (fun error -> Yojson.Basic.to_string (Integration.Hub.error_to_json error))) (Integration.Hub.call hub ~integration ~tool arguments))))
+  in
   let naming = { Derived.schema = named_jsonschema; of_json = named_of_json } in
   Integration.Hub.host hub ~name:"store" ~title:"IDE Store" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
@@ -378,6 +493,9 @@ let host t hub =
       Integration.Hub.typed ~name:"app"
         ~about:"An app's page in its store: everything search gives, with its rights as the consent card lists them, its seal, its releases and screenshots."
         Reads naming paged;
+      Integration.Hub.typed ~name:"first"
+        ~about:"An installed app's first screen: what its server says now, as rows, made by the read-only calls the Store knows for that vendor. Answers {title, count, rows}."
+        Reads naming first;
       Integration.Hub.typed ~name:"installed" ~about:"The apps installed for the person, with their seal, data size and any newer version." Reads Derived.nothing installed;
       Integration.Hub.typed ~name:"install"
         ~about:

@@ -1,0 +1,15 @@
+{
+  "name": "waiting",
+  "title": "Waiting for you",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": { "waiting": "acts", "listen": "reads" },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "WaitingForYou" ]
+}

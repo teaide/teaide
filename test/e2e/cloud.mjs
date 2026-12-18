@@ -1,15 +1,20 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { createServer as tlsServer } from "node:tls";
+import { connect as tcp } from "node:net";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
 
-// Cloud v0 end to end: a local cloud server, one person with two devices. The Mac runs a core and keeps a link open;
+// Cloud end to end: a local cloud server started with --local-sign-in (sign-in by name, for testing; sign-in.mjs signs
+// in with a provider), one person with two devices and another person with an account of her own. The Mac runs a core and keeps a link open;
 // the iPhone (a second core home on this machine) opens the Mac's core with `teaide cloud connect`, over the relay and
-// then direct, and gets a working /ws with the Mac core's own token.
+// then direct, and gets a working /ws with the Mac core's own token. The cores reach the server only through a TLS front
+// (as Caddy on the hosted machine), with a throwaway CA made for this run as the only root (TEAIDE_CLOUD_CA); a
+// certificate for another host and one from another CA are refused.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const build = resolve(process.argv[2] ?? join(root, "_build/default"));
@@ -37,16 +42,83 @@ setTimeout(() => {
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-cloud-")));
 const port = 20000 + Math.floor(Math.random() * 20000);
-const cloud = `http://127.0.0.1:${port}`;
+const plain = `http://127.0.0.1:${port}`;
+
+const pki = join(scratch, "pki");
+mkdirSync(pki);
+const openssl = (args) => {
+  const ran = spawnSync("openssl", args, { cwd: pki, encoding: "utf8" });
+  if (ran.status !== 0) throw new Error(`openssl ${args.join(" ")}: ${ran.stderr}`);
+};
+writeFileSync(
+  join(pki, "x509.cnf"),
+  [
+    "[req]",
+    "distinguished_name = dn",
+    "prompt = no",
+    "[dn]",
+    "CN = TeaIDE throwaway",
+    "[ca]",
+    "basicConstraints = critical, CA:TRUE",
+    "keyUsage = critical, keyCertSign, cRLSign",
+    "subjectKeyIdentifier = hash",
+    "[loopback]",
+    "basicConstraints = CA:FALSE",
+    "keyUsage = critical, digitalSignature",
+    "extendedKeyUsage = serverAuth",
+    "subjectAltName = IP:127.0.0.1",
+    "[elsewhere]",
+    "basicConstraints = CA:FALSE",
+    "keyUsage = critical, digitalSignature",
+    "extendedKeyUsage = serverAuth",
+    "subjectAltName = DNS:elsewhere.test",
+    "",
+  ].join("\n"),
+);
+const authority = (name) => openssl(["req", "-x509", "-config", "x509.cnf", "-subj", `/CN=TeaIDE throwaway ${name}`, "-extensions", "ca", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-keyout", `${name}.key`, "-out", `${name}.pem`]);
+const leaf = (name, ca, extensions) => {
+  openssl(["req", "-new", "-config", "x509.cnf", "-subj", `/CN=TeaIDE throwaway ${name}`, "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", `${name}.key`, "-out", `${name}.csr`]);
+  openssl(["x509", "-req", "-in", `${name}.csr`, "-CA", `${ca}.pem`, "-CAkey", `${ca}.key`, "-set_serial", String(Date.now()), "-days", "2", "-extfile", "x509.cnf", "-extensions", extensions, "-out", `${name}.pem`]);
+  return { key: readFileSync(join(pki, `${name}.key`)), cert: readFileSync(join(pki, `${name}.pem`)) };
+};
+authority("ca");
+authority("stranger-ca");
+let carried = 0;
+const front = (identity) =>
+  new Promise((done) => {
+    const server = tlsServer(identity, (client) => {
+      carried += 1;
+      const upstream = tcp(port, "127.0.0.1");
+      client.pipe(upstream);
+      upstream.pipe(client);
+      client.on("error", () => upstream.destroy());
+      upstream.on("error", () => client.destroy());
+    });
+    server.on("tlsClientError", () => {});
+    server.listen(0, "127.0.0.1", () => done(`https://127.0.0.1:${server.address().port}`));
+  });
+const cloud = await front(leaf("loopback", "ca", "loopback"));
+const wrongHost = await front(leaf("elsewhere", "ca", "elsewhere"));
+const wrongRoot = await front(leaf("stranger", "stranger-ca", "loopback"));
+
 const device = (name) => {
   const home = join(scratch, name);
   mkdirSync(join(home, "config"), { recursive: true });
   mkdirSync(join(home, "home"), { recursive: true });
-  return { ...process.env, TEAIDE_CONFIG: join(home, "config"), TEAIDE_HOME: join(home, "home") };
+  return { ...process.env, TEAIDE_CONFIG: join(home, "config"), TEAIDE_HOME: join(home, "home"), TEAIDE_CLOUD_CA: join(pki, "ca.pem") };
 };
 const mac = device("mac");
 const iphone = device("iphone");
-const run = (env, args) => spawnSync(teaide, args, { env, encoding: "utf8", timeout: 30000 });
+const laptop = device("laptop");
+const run = (env, args) =>
+  new Promise((done) => {
+    const child = spawn(teaide, args, { env });
+    const said = { stdout: "", stderr: "" };
+    child.stdout.on("data", (chunk) => (said.stdout += chunk));
+    child.stderr.on("data", (chunk) => (said.stderr += chunk));
+    const limit = setTimeout(() => child.kill("SIGKILL"), 30000);
+    child.on("close", (status) => (clearTimeout(limit), done({ ...said, status })));
+  });
 const output = (child) => {
   const said = { out: "", err: "" };
   child.stdout.on("data", (chunk) => (said.out += chunk));
@@ -54,16 +126,24 @@ const output = (child) => {
   return said;
 };
 
-const serverLog = output(start(server, ["--port", String(port), "--db", join(scratch, "cloud.sqlite")], { stdio: ["ignore", "pipe", "pipe"] }));
-check("the cloud server starts", Boolean(await until(() => serverLog.out.includes(cloud) || serverLog.err.includes(cloud), 15000)), serverLog.out + serverLog.err);
+const serverLog = output(start(server, ["--port", String(port), "--db", join(scratch, "cloud.sqlite"), "--local-sign-in"], { stdio: ["ignore", "pipe", "pipe"] }));
+check("the cloud server starts", Boolean(await until(() => serverLog.out.includes(plain) || serverLog.err.includes(plain), 15000)), serverLog.out + serverLog.err);
 
-const first = run(mac, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "Mac"]);
-check("the first sign-in creates the one account and enrols the Mac", first.status === 0, first.stderr + first.stdout);
-const second = run(iphone, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "iPhone"]);
+const misnamed = await run(device("misnamed"), ["cloud", "login", "--name", "Gleb", "--server", wrongHost, "--device", "Mac"]);
+check("a certificate for another host is refused", misnamed.status !== 0 && /certificate is not trusted/.test(misnamed.stderr + misnamed.stdout), misnamed.stderr + misnamed.stdout);
+const foreign = await run(device("foreign"), ["cloud", "login", "--name", "Gleb", "--server", wrongRoot, "--device", "Mac"]);
+check("a certificate from a CA the core does not trust is refused", foreign.status !== 0 && /certificate is not trusted/.test(foreign.stderr + foreign.stdout), foreign.stderr + foreign.stdout);
+const { TEAIDE_CLOUD_CA: _root, ...rootlessEnv } = device("rootless");
+const rootless = await run(rootlessEnv, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "Mac"]);
+check("without the test root the system's roots refuse the throwaway CA", rootless.status !== 0 && /certificate is not trusted/.test(rootless.stderr + rootless.stdout), rootless.stderr + rootless.stdout);
+
+const first = await run(mac, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "Mac"]);
+check("the first sign-in creates Gleb's account and enrols the Mac", first.status === 0, first.stderr + first.stdout);
+const second = await run(iphone, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "iPhone"]);
 check("signing in again as the same person enrols the iPhone", second.status === 0, second.stderr + second.stdout);
-const stranger = run(iphone, ["cloud", "login", "--name", "Mallory", "--server", cloud, "--device", "Laptop"]);
-check("another name is refused: the server has one account", stranger.status !== 0 && /already has its one account/.test(stranger.stderr + stranger.stdout), stranger.stderr + stranger.stdout);
-const listed = run(iphone, ["cloud", "devices", "--json"]);
+const stranger = await run(laptop, ["cloud", "login", "--name", "Mallory", "--server", cloud, "--device", "Laptop"]);
+check("another name signs in to an account of its own", stranger.status === 0 && /as Mallory with a local sign-in/.test(stranger.stdout), stranger.stderr + stranger.stdout);
+const listed = await run(iphone, ["cloud", "devices", "--json"]);
 const names = (() => {
   try {
     return JSON.parse(listed.stdout).devices.map((d) => d.name).sort();
@@ -151,6 +231,7 @@ relayed.child.kill("SIGTERM");
 const direct = await connect([], "direct");
 check("direct: the iPhone reaches the Mac's core directly", /goes direct to/.test(direct.said.err), direct.said.err);
 direct.child.kill("SIGTERM");
+check("every request, the link and the relayed stream went through the TLS front", carried >= 8 && /cloud: linked to https:\/\/127\.0\.0\.1:/.test(core.err), `carried ${carried}`);
 
 const sqlite = readFileSync(join(scratch, "cloud.sqlite")).toString("latin1");
 check("the server's database holds no session or challenge secret in the clear", !/acct\.|dev\./.test(sqlite), "");

@@ -47,13 +47,28 @@ let general t =
   private_folder folder;
   folder
 
+module Launcher = struct
+  open Jsonkit.Primitives
+
+  type demo = { command : string; args : string list } [@@deriving to_json]
+  type integration = { name : string; title : string; category : string; use : string; demo : demo } [@@deriving to_json]
+  type settings = { integrations : integration list } [@@deriving to_json]
+end
+
 let launcher t =
   let folder = general t in
   let state = Filename.concat folder ".teaide" in
   private_folder state;
   Out_channel.with_open_bin (Filename.concat state "integrations.json") (fun channel ->
-      Out_channel.output_string channel
-        "{\"integrations\": [{\"name\": \"git\", \"title\": \"Git\", \"category\": \"Code\", \"use\": \"demo\", \"demo\": {\"command\": \"teaide-mcp\", \"args\": [\"git\"]}}]}\n");
+      let integration (name, title, category) =
+        Launcher.{ name; title; category; use = "demo"; demo = { command = "teaide-mcp"; args = [ name ] } }
+      in
+      let entries =
+        List.map integration
+          [ ("git", "Git", "Code"); ("terminal", "Terminal and tasks", "Code");
+            ("workspace", "Files (workspace)", "Other"); ("tests", "Tests", "Code"); ("debug", "Debugger (DAP)", "Code") ]
+      in
+      Yojson.Basic.to_channel channel (Launcher.settings_to_json { integrations = entries }));
   folder
 
 let readied t folder =

@@ -10,7 +10,7 @@ without its first part.
 import Browser
 import Dict
 import Html exposing (Html)
-import Html.Attributes exposing (hidden, id)
+import Html.Attributes exposing (class, hidden, id)
 import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -46,6 +46,12 @@ hooks density =
     Widget.Hooks
         { press = \_ _ -> Pressed
         , submit = \_ _ _ -> Pressed
+        , secret = \_ _ -> Pressed
+        , typed = \_ _ _ -> Pressed
+        , cleared = \_ msg -> msg
+        , presented = \_ _ -> Pressed
+        , pointed = \_ -> Pressed
+        , pointer = \_ _ _ -> Pressed
         , fold = \_ _ -> Pressed
         , embedded = \_ _ _ -> Widget.Text Widget.Muted ""
         , density = density
@@ -63,9 +69,9 @@ drawn density decoder parts tree =
                 Widget.Roomy ->
                     roomyHooks
     in
-    case Decode.decodeValue (decoder { hooks = chosen, widget = "w", scope = "w-w", folds = Dict.empty, embeds = Dict.empty, compositor = Nothing }) tree of
+    case Decode.decodeValue (decoder { hooks = chosen, widget = "w", scope = "w-w", local = Widget.untouched, embeds = Dict.empty, compositor = Nothing }) tree of
         Ok widget ->
-            Html.div [] (parts widget)
+            Html.div [ class "wb-view" ] (parts widget)
 
         Err error ->
             Html.text (Decode.errorToString error)
@@ -107,7 +113,7 @@ main =
             \model ->
                 let
                     whole widget =
-                        [ Widget.view widget, Widget.page model.density widget ]
+                        [ Widget.view widget, Widget.page model.density "w" widget ]
 
                     lifted widget =
                         [ Widget.view (Widget.peek widget), Widget.view (Widget.afterFirst widget) ]

@@ -204,8 +204,8 @@ let () =
                   | Ok _ | Error _ -> Test.fail_reportf "the fetch device did not refuse %s with hosts %s" url (String.concat ", " hosts))));
       Test.make
         ~name:
-          "an app.json server reads only from one registry, pinned to an exact version, and its command starts that \
-           version; it prints and parses back the same"
+          "an app.json server reads only from one registry, pinned to an exact version, and runs that version with its \
+           arguments; it prints and parses back the same"
         ~count:(Pbt.count 500)
         ~print:(fun (registries, version, args, network, browser, files) ->
           Printf.sprintf "%s %s args [%s] %s %s %s" (String.concat "+" (List.map fst registries)) version (String.concat " " args)
@@ -259,15 +259,106 @@ let () =
               match (app.server, registries) with
               | None, _ -> Test.fail_report "the server was dropped"
               | Some server, [ (registry, package) ] -> (
-                  let program, started = Apps.App.Server.command server in
-                  let wanted = match registry with "npm" -> ("npx", [ "-y"; package ^ "@" ^ version ] @ args) | _ -> ("uvx", [ package ^ "==" ^ version ] @ args) in
-                  (program, started) = wanted
-                  || Test.fail_reportf "it starts %s %s" program (String.concat " " started)
+                  (match server.program with
+                  | Remote _ -> Test.fail_report "a package was read as a remote server"
+                  | Local local ->
+                      (Apps.App.Server.registry_name local.registry, local.package, Apps.App.Version.to_string local.version, local.args) = (registry, package, version, args)
+                      || Test.fail_reportf "it runs %s %s %s" local.package (Apps.App.Version.to_string local.version) (String.concat " " local.args))
                   &&
                   match Apps.App.parse (Apps.App.print app) with
                   | Ok again -> again = app || Test.fail_reportf "it parsed back as %s" (Apps.App.print again)
                   | Error (`App error) -> Test.fail_reportf "its print does not parse: %s" (Apps.App.explained error))
               | Some _, _ -> Test.fail_report "two registries were read"));
+      Test.make
+        ~name:
+          "an app.json server's secrets are distinct variable names and its uses distinct folders under ~/ with no . or ..; \
+           anything else is refused, and what is read prints and parses back the same"
+        ~count:(Pbt.count 500)
+        ~print:(fun (secrets, uses) -> Printf.sprintf "secrets [%s] uses [%s]" (String.concat " " secrets) (String.concat " " uses))
+        Gen.(
+          pair
+            (list_size (int_range 0 3) (oneof_list [ "NETLIFY_PERSONAL_ACCESS_TOKEN"; "PGPASSWORD"; "lower_case"; "1TOKEN"; ""; "A-B"; "GITHUB_TOKEN" ]))
+            (list_size (int_range 0 3) (oneof_list [ "~/.aws"; "~/.kube/config"; "~/.config/gcloud"; "/etc/passwd"; "~/../x"; "~/./a"; "~/"; "~/a//b"; "~/.azure" ])))
+        (fun (secrets, uses) ->
+          let manifest =
+            `Assoc
+              [
+                ("name", `String "probe"); ("title", `String "Probe"); ("version", `String "1.0.0"); ("author", `String "teaide");
+                ("kinds", `List [ `String "view" ]);
+                ("rights", `Assoc [ ("modules", `Assoc [ ("probe", `String "reads") ]); ("calls", `List []); ("files", `String "none"); ("commands", `String "none"); ("network", `String "none") ]);
+                ( "server",
+                  `Assoc
+                    [
+                      ("name", `String "probe"); ("npm", `String "@netlify/mcp"); ("version", `String "1.0.0");
+                      ("secrets", `List (List.map (fun secret -> `String secret) secrets)); ("uses", `List (List.map (fun path -> `String path) uses));
+                    ] );
+                ("entries", `List [ `String "Probe" ]);
+              ]
+          in
+          let distinct items = List.length (List.sort_uniq compare items) = List.length items in
+          let sound =
+            distinct secrets && distinct uses
+            && List.for_all (fun secret -> List.mem secret [ "NETLIFY_PERSONAL_ACCESS_TOKEN"; "PGPASSWORD"; "GITHUB_TOKEN" ]) secrets
+            && List.for_all (fun path -> List.mem path [ "~/.aws"; "~/.kube/config"; "~/.config/gcloud"; "~/.azure" ]) uses
+          in
+          match (Apps.App.parse (Yojson.Safe.to_string manifest), sound) with
+          | Error _, false -> true
+          | Ok _, false -> Test.fail_report "a misshaped secret or folder was read"
+          | Error (`App error), true -> Test.fail_reportf "sound secrets and folders were refused: %s" (Apps.App.explained error)
+          | Ok app, true -> (
+              (match Option.map (fun (server : Apps.App.Server.t) -> server.program) app.server with
+              | Some (Local local) -> (local.secrets, local.uses) = (secrets, uses) || Test.fail_report "the secrets or folders changed on reading"
+              | Some (Remote _) | None -> Test.fail_report "the package was not read")
+              &&
+              match Apps.App.parse (Apps.App.print app) with
+              | Ok again -> again = app || Test.fail_reportf "it parsed back as %s" (Apps.App.print again)
+              | Error (`App error) -> Test.fail_reportf "its print does not parse: %s" (Apps.App.explained error)));
+      Test.make
+        ~name:
+          "a remote app.json server is an https address with a sign-in (oauth, none or a token variable) and nothing of a \
+           package; its host is the address's, and it prints and parses back the same"
+        ~count:(Pbt.count 500)
+        ~print:(fun (url, sign_in, extra) -> Printf.sprintf "%s %s %s" url (Yojson.Safe.to_string sign_in) (String.concat "," (List.map fst extra)))
+        Gen.(
+          triple
+            (map2 (fun scheme (host, path) -> scheme ^ host ^ path)
+               (oneof_list [ "https://"; "http://"; "" ])
+               (pair (oneof_list [ "mcp.linear.app"; "api.githubcopilot.com"; "Bad Host"; "user@mcp.notion.com"; "" ]) (oneof_list [ "/mcp"; ""; "/mcp/"; "/mcp?tools=all"; "/mcp#x" ])))
+            (oneof_list [ `String "oauth"; `String "none"; `Assoc [ ("token", `String "GITHUB_PERSONAL_ACCESS_TOKEN") ]; `Assoc [ ("token", `String "lower") ]; `String "password"; `Null ])
+            (list_size (int_range 0 1) (oneof_list [ ("version", `String "1.0.0"); ("args", `List []); ("network", `String "any"); ("secrets", `List []) ])))
+        (fun (url, sign_in, extra) ->
+          let manifest =
+            `Assoc
+              [
+                ("name", `String "probe"); ("title", `String "Probe"); ("version", `String "1.0.0"); ("author", `String "teaide");
+                ("kinds", `List [ `String "view" ]);
+                ("rights", `Assoc [ ("modules", `Assoc [ ("probe", `String "reads") ]); ("calls", `List []); ("files", `String "none"); ("commands", `String "none"); ("network", `String "none") ]);
+                ("server", `Assoc ([ ("name", `String "probe"); ("url", `String url) ] @ (match sign_in with `Null -> [] | given -> [ ("sign_in", given) ]) @ extra));
+                ("entries", `List [ `String "Probe" ]);
+              ]
+          in
+          let host = List.find_opt (fun host -> String.starts_with ~prefix:("https://" ^ host) url) [ "mcp.linear.app"; "api.githubcopilot.com" ] in
+          let wanted : Apps.App.Server.sign_in option =
+            match sign_in with
+            | `String "oauth" -> Some Oauth
+            | `String "none" -> Some Anonymous
+            | `Assoc [ ("token", `String "GITHUB_PERSONAL_ACCESS_TOKEN") ] -> Some (Token "GITHUB_PERSONAL_ACCESS_TOKEN")
+            | _ -> None
+          in
+          let sound = Option.is_some host && Option.is_some wanted && extra = [] && not (String.contains url '#') in
+          match (Apps.App.parse (Yojson.Safe.to_string manifest), sound) with
+          | Error _, false -> true
+          | Ok _, false -> Test.fail_report "a misshaped remote server was read"
+          | Error (`App error), true -> Test.fail_reportf "a sound remote server was refused: %s" (Apps.App.explained error)
+          | Ok app, true -> (
+              (match Option.map (fun (server : Apps.App.Server.t) -> server.program) app.server with
+              | Some (Remote remote) ->
+                  (Some remote.host, Some remote.sign_in, remote.url) = (host, wanted, url) || Test.fail_reportf "it reads as %s at %s" remote.url remote.host
+              | Some (Local _) | None -> Test.fail_report "the remote server was not read")
+              &&
+              match Apps.App.parse (Apps.App.print app) with
+              | Ok again -> again = app || Test.fail_reportf "it parsed back as %s" (Apps.App.print again)
+              | Error (`App error) -> Test.fail_reportf "its print does not parse: %s" (Apps.App.explained error)));
       Test.make
         ~name:
           "app.json's chat section is strict: an unknown field, a claim made twice, words read without listening, a cover \

@@ -1,0 +1,108 @@
+{
+  "summary": "Your Netlify sites, deploys, environment variables and forms, as you. Built on Netlify's official MCP server at mcp.netlify.com.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "deploy",
+    "hosting",
+    "sites",
+    "mcp"
+  ],
+  "screenshots": [],
+  "page": {
+    "promise": "Your Netlify sites and deploys, and an agent to ship them.",
+    "by": "Netlify’s official MCP server",
+    "screens": [
+      {
+        "caption": "Deploys · taxonomy",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "Production: Add RSS feed",
+            "under": "main@4f2a91c · 2 min ago",
+            "pill": "Published"
+          },
+          {
+            "tone": "blue",
+            "title": "Deploy preview #482",
+            "under": "fix-cte@a81d3e0 · building",
+            "pill": "Building"
+          },
+          {
+            "tone": "red",
+            "title": "Deploy preview #479",
+            "under": "types@9c01b2d · build failed",
+            "pill": "Failed"
+          },
+          {
+            "tone": "green",
+            "title": "Production: Faster lexer",
+            "under": "main@e11f0a4 · yesterday",
+            "pill": "Published"
+          }
+        ]
+      },
+      {
+        "caption": "Sites",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "taxonomy",
+            "note": "taxonomy.netlify.app"
+          },
+          {
+            "tone": "green",
+            "title": "docs",
+            "note": "docs.taxonomy.dev"
+          },
+          {
+            "tone": "gray",
+            "title": "playground",
+            "note": "stopped"
+          },
+          {
+            "tone": "green",
+            "title": "status",
+            "note": "status.taxonomy.dev"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Why did the last deploy preview fail?",
+        "reach": "reads",
+        "from": "its build log"
+      },
+      {
+        "ask": "What is live in production right now?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Deploy the main branch",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Netlify signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Deploys and changes to environment variables wait for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Failed deploys arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your teams, sites and deploys",
+      "Read build logs and forms",
+      "Deploy and change environment variables, each after your OK"
+    ],
+    "feeds": "Failed deploys"
+  }
+}

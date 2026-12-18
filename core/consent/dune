@@ -1,5 +1,5 @@
 (library
  (name consent)
  (public_name teaide.consent)
- (libraries derived jsonkit protocol log lwt yojson teagent.device teagent.value teagent.handler teagent.tools shell_reach shell_grant)
+ (libraries str derived jsonkit protocol log lwt yojson teagent.device teagent.value teagent.handler teagent.tools shell_reach shell_grant)
  (preprocess (pps jsonkit.ppx)))

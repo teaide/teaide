@@ -1,0 +1,11 @@
+{
+  "entry": "NotionApp",
+  "steps": [
+    {
+      "shows": "Notion"
+    },
+    {
+      "shows": "Your Notion pages and databases"
+    }
+  ]
+}

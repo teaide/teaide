@@ -1,6 +1,6 @@
 open Lwt.Syntax
 
-type t = { input : Lwt_io.input_channel; output : Lwt_io.output_channel; socket : Lwt_unix.file_descr; lock : Lwt_mutex.t }
+type t = { line : Line.t; lock : Lwt_mutex.t }
 type error = Unreachable of string | Refused of { status : int; body : string }
 
 let write t opcode payload =
@@ -20,8 +20,8 @@ let write t opcode payload =
   Lwt.catch
     (fun () ->
       Lwt_mutex.with_lock t.lock (fun () ->
-          let* () = Lwt_io.write t.output (frame opcode payload) in
-          Lwt_io.flush t.output))
+          let* () = Lwt_io.write (Line.output t.line) (frame opcode payload) in
+          Lwt_io.flush (Line.output t.line)))
     (fun _ -> Lwt.return_unit)
 
 let send t text = write t 0x1 text
@@ -29,7 +29,7 @@ let send t text = write t 0x1 text
 let receive t =
   let bytes length =
     let buffer = Bytes.create length in
-    Lwt.map (fun () -> Bytes.to_string buffer) (Lwt_io.read_into_exactly t.input buffer 0 length)
+    Lwt.map (fun () -> Bytes.to_string buffer) (Lwt_io.read_into_exactly (Line.input t.line) buffer 0 length)
   in
   let rec next pieces =
     let* head = bytes 2 in
@@ -55,19 +55,20 @@ let receive t =
   Lwt.catch (fun () -> next []) (fun _ -> Lwt.return_none)
 
 let connect (origin : Cloud_wire.Origin.t) ~path ~authorization =
-  let* connected = Http.connect origin in
+  let* connected = Line.open_ origin in
   match connected with
-  | Error (`Http (Http.Unreachable report | Garbled report)) -> Lwt.return_error (`Socket (Unreachable report))
-  | Ok socket ->
-      let input = Lwt_io.of_fd ~mode:Lwt_io.input socket and output = Lwt_io.of_fd ~mode:Lwt_io.output socket in
+  | Error (`Line failure) -> Lwt.return_error (`Socket (Unreachable (Line.describe failure)))
+  | Ok line ->
+      let input = Line.input line and output = Line.output line in
       Lwt.catch
         (fun () ->
           let key = Base64.encode_exn (Cloud_seal.Entropy.octets 16) in
           let* () =
             Lwt_io.write output
               (Printf.sprintf
-                 "GET %s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nAuthorization: %s\r\n\r\n"
-                 path origin.host origin.port key authorization)
+                 "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nAuthorization: %s\r\n%s\r\n"
+                 path (Cloud_wire.Origin.authority origin) key authorization
+                 (String.concat "" (List.map (fun header -> header ^ "\r\n") (Line.traceparent ()))))
           in
           let* () = Lwt_io.flush output in
           let* status = Lwt_io.read_line_opt input in
@@ -84,7 +85,7 @@ let connect (origin : Cloud_wire.Origin.t) ~path ~authorization =
           let* length = headers None in
           let code = Option.bind status (fun status -> match String.split_on_char ' ' status with _ :: code :: _ -> int_of_string_opt code | _ -> None) in
           match code with
-          | Some 101 -> Lwt.return_ok { input; output; socket; lock = Lwt_mutex.create () }
+          | Some 101 -> Lwt.return_ok { line; lock = Lwt_mutex.create () }
           | other ->
               let* body =
                 Option.fold ~none:(Lwt.return "")
@@ -93,12 +94,12 @@ let connect (origin : Cloud_wire.Origin.t) ~path ~authorization =
                     Lwt.catch (fun () -> Lwt.map (fun () -> Bytes.to_string buffer) (Lwt_io.read_into_exactly input buffer 0 length)) (fun _ -> Lwt.return ""))
                   length
               in
-              let* () = Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit) in
+              let* () = Line.close line in
               Lwt.return_error (`Socket (Refused { status = Option.value other ~default:0; body })))
         (fun failure ->
-          let* () = Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit) in
+          let* () = Line.close line in
           Lwt.return_error (`Socket (Unreachable (match failure with Unix.Unix_error (code, _, _) -> Unix.error_message code | other -> Printexc.to_string other))))
 
 let close t =
   let* () = write t 0x8 "" in
-  Lwt.catch (fun () -> Lwt_unix.close t.socket) (fun _ -> Lwt.return_unit)
+  Line.close t.line

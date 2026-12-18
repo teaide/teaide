@@ -1,0 +1,41 @@
+{
+  "name": "postgres",
+  "title": "Postgres",
+  "version": "1.1.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "postgres": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "postgres",
+    "npm": "@toolbox-sdk/server",
+    "version": "1.21.0",
+    "args": [
+      "--prebuilt",
+      "postgres",
+      "--stdio"
+    ],
+    "secrets": [
+      "POSTGRES_HOST",
+      "POSTGRES_PORT",
+      "POSTGRES_DATABASE",
+      "POSTGRES_USER",
+      "POSTGRES_PASSWORD"
+    ],
+    "network": "any",
+    "browser": "none",
+    "files": "none"
+  },
+  "entries": [
+    "PostgresApp"
+  ]
+}

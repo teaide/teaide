@@ -1,4 +1,4 @@
-module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
+module Chats exposing (AddressAct(..), waitingAsked, BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, browsed, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, remoteFolder, returned, returning, route, routed, routedModel, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -833,6 +833,17 @@ returned model =
     Maybe.withDefault model (Maybe.map (\back_ -> wrote back_.draft (picked back_.chat { model | return = Nothing })) model.return)
 
 
+waitingAsked : String -> Model -> ( Model, Protocol.Command )
+waitingAsked key model =
+    let
+        fresh =
+            started model
+    in
+    ( { fresh | pane = Fresh { target = Here, saying = Sending { text = "", uploads = [] } } }
+    , routed model (Protocol.ChatNew { text = "", place = newPlace Here model, attachments = Nothing, waiting = Just key })
+    )
+
+
 actionStarted : String -> Model -> Model
 actionStarted title model =
     { model | pane = Fresh { target = Here, saying = Sending { text = title, uploads = [] } } }
@@ -947,7 +958,7 @@ say you delivery model =
                 }
 
         fresh target =
-            ( cleared { model | pane = Fresh { target = target, saying = Sending message } }, Protocol.ChatNew { text = text, place = newPlace target model, attachments = attachments } )
+            ( cleared { model | pane = Fresh { target = target, saying = Sending message } }, Protocol.ChatNew { text = text, place = newPlace target model, attachments = attachments, waiting = Nothing } )
     in
     if String.isEmpty text then
         case model.pane of
@@ -2176,7 +2187,7 @@ view :
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
-        , inChats : { cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
+        , inChats : { permissions : List { goal : Protocol.GoalId, card : Ui.Chat.Turn msg }, cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
         }
     -> List (Html msg)
 view event drawn =
@@ -2457,7 +2468,15 @@ view event drawn =
         thisName =
             Maybe.withDefault "this project" (Maybe.map .name (List.head (List.filter (\project -> project.key == projects.this) projects.listed)))
 
-        standing state =
+        permissions project goal =
+            case routeOf model project of
+                InWindow ->
+                    List.filterMap (\request -> if Just request.goal == goal then Just request.card else Nothing) drawn.inChats.permissions
+
+                InProject _ ->
+                    []
+
+        standing project state =
             case state of
                 ChatNeedsYou _ ->
                     Ui.Chat.NeedsYou
@@ -2468,8 +2487,13 @@ view event drawn =
                 ChatNeedsCapability _ ->
                     Ui.Chat.NeedsYou
 
-                ChatWorking _ ->
-                    Ui.Chat.Working
+                ChatWorking working ->
+                    case permissions project working.goal of
+                        [] ->
+                            Ui.Chat.Working
+
+                        _ ->
+                            Ui.Chat.NeedsYou
 
                 ChatDone ->
                     Ui.Chat.Idle
@@ -2510,10 +2534,10 @@ view event drawn =
                     Ui.Chat.unopened notOpened.project notOpened.cause
 
         kept attachments =
-            List.map (\attachment -> { name = attachment.name, media = attachment.media, picture = Ui.Chat.Kept attachment.file }) (Maybe.withDefault [] attachments)
+            List.map (\attachment -> { name = attachment.name, media = attachment.media, picture = Ui.Chat.Kept attachment.file, item = attachment.item }) (Maybe.withDefault [] attachments)
 
         drafted uploads =
-            List.map (\upload -> { name = upload.name, media = upload.media, picture = Ui.Chat.Drafted upload.data }) uploads
+            List.map (\upload -> { name = upload.name, media = upload.media, picture = Ui.Chat.Drafted upload.data, item = Nothing }) uploads
 
         acted action =
             case action of
@@ -2955,7 +2979,7 @@ view event drawn =
                           }
                     ]
 
-        stood state =
+        stood project state =
             case state of
                 ChatNeedsYou asked ->
                     let
@@ -2998,7 +3022,12 @@ view event drawn =
                     ]
 
                 ChatWorking working ->
-                    [ Ui.Chat.Doing (Maybe.withDefault "Preparing the request" working.step) ]
+                    case permissions project working.goal of
+                        [] ->
+                            [ Ui.Chat.Doing (Maybe.withDefault "Preparing the request" working.step) ]
+
+                        cards ->
+                            cards
 
                 ChatDone ->
                     []
@@ -3230,7 +3259,7 @@ view event drawn =
                                                 List.map (\work -> Ui.Chat.Doing (agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step)) room.working
 
                                             _ ->
-                                                stood thread.state
+                                                stood shown.project thread.state
                                         )
                                         shown.saying
                                 )
@@ -3667,21 +3696,13 @@ view event drawn =
                                 chat =
                                     { project = Maybe.withDefault projects.this (Maybe.map .project row.place), session = row.session }
                             in
-                            { key = chatKey chat, title = row.title, standing = standing row.state, place = placeOf row.place, mark = markOf drawn.chosen row, viewers = viewersOf (chatKey chat), onPick = event (Picked chat) }
+                            { key = chatKey chat, title = row.title, standing = standing chat.project row.state, place = placeOf row.place, mark = markOf drawn.chosen row, viewers = viewersOf (chatKey chat), onPick = event (Picked chat) }
                     in
                     List.filterMap
                         (\project ->
                             Maybe.map
                                 (\workspace ->
-                                    { workspace =
-                                        { workspace
-                                            | path =
-                                                if project.kind == Protocol.GeneralProject then
-                                                    "no project"
-
-                                                else
-                                                    tilde project.folder
-                                        }
+                                    { workspace = workspace
                                     , rows = List.map rowOf (List.filter (\row -> home row == project.key) model.rows)
                                     , onNew = starting (event (StartedIn project.folder))
                                     }
@@ -3690,6 +3711,13 @@ view event drawn =
                         )
                         (general ++ here ++ others)
                 , onNew = starting (event Started)
+                , listing =
+                    case ( model.pane, waiting ) of
+                        ( Unpicked, Nothing ) ->
+                            Ui.Chat.Directory
+
+                        _ ->
+                            Maybe.withDefault Ui.Chat.Directory (Maybe.map Ui.Chat.Sidebar (whole (event Back)))
                 }
         , surface =
             case Maybe.andThen (\widget -> Maybe.map (Tuple.pair widget) (drawn.inChats.draw widget)) model.beside of

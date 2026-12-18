@@ -1,4 +1,4 @@
-module Store exposing (Model, Msg, Order(..), Showing(..), answered, empty, journaled, opened, refreshed, said, skeleton, update, view)
+module Store exposing (Model, Msg, Order(..), Showing(..), answered, appView, empty, journaled, linked, opened, refreshed, said, skeleton, update, view, window)
 
 {-| The IDE Store (docs/store.md): the apps the stores in the person's settings list, an app's page, and the apps installed. It reads and asks through the core-hosted `store` integration; an install is only proposed here and lands on the person's consent card.
 -}
@@ -11,6 +11,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (Command(..))
 import Skeleton
+import Ui.AppPage
 import Widget
 
 
@@ -26,6 +27,11 @@ type Showing
     = Browse
     | Page String
     | Owned
+
+
+type ViewMode
+    = DocumentView
+    | AppView
 
 
 {-| How a package's seal stands: signed by a key a store vouches for, by an unknown key, unsigned, or refused because it does not match.
@@ -76,6 +82,59 @@ type Category
     | Utilities
 
 
+{-| What a page sells (store.json's page): its promise, whose server it is, sample screens, three asks, three facts, what it may reach, and what it brings to Waiting for you.
+-}
+type alias Sold =
+    { promise : String, by : String, screens : List Ui.AppPage.Screen, asks : List Asked, facts : List Ui.AppPage.Fact, reach : List String, feeds : Maybe String }
+
+
+{-| Something to ask an agent, with what it reaches in words.
+-}
+type alias Asked =
+    { words : String, reach : String }
+
+
+{-| How an installed app's server is connected: signing in on the service's site, a token made on a site, values typed in, or the person's own sign-in.
+-}
+type Joining
+    = SignsIn
+    | TokenFrom { variable : String, site : String, link : Maybe String, placeholder : String }
+    | FieldsOf (List { variable : String, label : String, placeholder : String })
+    | OwnSignIn String
+
+
+{-| What a connected app opens on: rows the Store reads from its server, or its own entry.
+-}
+type Opening
+    = RowsFirst
+    | EntryFirst
+
+
+type alias Connecting =
+    { integration : String, joining : Joining, opening : Opening }
+
+
+{-| How an integration stands, as the integrations catalog says.
+-}
+type Link
+    = Linked
+    | Starting
+    | SignInAt String
+    | Lacking
+    | Down String
+
+
+{-| What the person did to connect an app that has not answered yet: secrets sent, or the browser opened to sign in.
+-}
+type Join
+    = Sent
+    | SigningIn
+
+
+type alias FirstScreen =
+    { title : String, count : String, rows : List Ui.AppPage.Row }
+
+
 type alias Listing =
     { name : String
     , title : String
@@ -108,6 +167,7 @@ type alias Detail =
     , releases : List Release
     , screenshots : List String
     , data : Maybe Int
+    , sold : Maybe Sold
     }
 
 
@@ -122,6 +182,9 @@ type alias Installed =
     , seal : Seal
     , data : Int
     , update : Maybe String
+    , icon : Maybe String
+    , sold : Maybe Sold
+    , connecting : Maybe Connecting
     }
 
 
@@ -141,6 +204,11 @@ type alias Model =
     , owned : Load (List Installed)
     , notice : Maybe Notice
     , removal : Removal
+    , links : Dict String Link
+    , drafts : Dict String String
+    , joins : Dict String Join
+    , firsts : Dict String (Load FirstScreen)
+    , installing : Maybe String
     }
 
 
@@ -156,12 +224,18 @@ type Msg
     | CancelRemove
     | Remove String
     | Refresh
+    | Typed String String
+    | Join String
+    | SignIn String
+    | CancelSignIn String
+    | Asking String
 
 
-{-| What the Store asks of the shell around it: to open an installed app's module.
+{-| What the Store asks of the shell around it: to open an installed app's module, or to ask an agent in a new chat.
 -}
 type Order
     = OpenApp String
+    | AskAgent String
 
 
 empty : Model
@@ -177,6 +251,11 @@ empty =
     , owned = Loading
     , notice = Nothing
     , removal = NotRemoving
+    , links = Dict.empty
+    , drafts = Dict.empty
+    , joins = Dict.empty
+    , firsts = Dict.empty
+    , installing = Nothing
     }
 
 
@@ -250,6 +329,49 @@ opened showing model =
 
 update : Msg -> Model -> ( Model, List Command, Maybe Order )
 update msg model =
+    let
+        firstAgain : String -> ( Model, List Command )
+        firstAgain opens =
+            case model.owned of
+                Loaded apps ->
+                    List.foldl
+                        (\app ( next, commands ) ->
+                            if app.opens == opens && Dict.get (Maybe.withDefault "" (Maybe.map .integration app.connecting)) model.links == Just Linked then
+                                ( { next | firsts = Dict.insert app.name Loading next.firsts }, call ("first:" ++ app.name) "first" [ ( "name", Encode.string app.name ) ] :: commands )
+
+                            else
+                                ( next, commands )
+                        )
+                        ( model, [] )
+                        apps
+
+                _ ->
+                    ( model, [] )
+
+        ownedApp : String -> Maybe Installed
+        ownedApp name =
+            case model.owned of
+                Loaded apps ->
+                    List.head (List.filter (\app -> app.name == name) apps)
+
+                _ ->
+                    Nothing
+
+        variables : Joining -> List String
+        variables joining =
+            case joining of
+                TokenFrom token ->
+                    [ token.variable ]
+
+                FieldsOf fields ->
+                    List.map .variable fields
+
+                SignsIn ->
+                    []
+
+                OwnSignIn _ ->
+                    []
+    in
     case msg of
         Searched text ->
             ( { model | search = text, showing = Browse }, [], Nothing )
@@ -265,7 +387,7 @@ update msg model =
             ( next, commands, Nothing )
 
         Install name ->
-            ( { model | notice = Just (Said "Asking the store…") }, [ call ("install:" ++ name) "install" [ ( "name", Encode.string name ) ] ], Nothing )
+            ( { model | notice = Just (Said "Asking the store…"), installing = Just name }, [ call ("install:" ++ name) "install" [ ( "name", Encode.string name ) ] ], Nothing )
 
         Update chosen ->
             ( { model | notice = Just (Said "Looking for updates…") }
@@ -274,7 +396,11 @@ update msg model =
             )
 
         Open opens ->
-            ( model, [], Just (OpenApp opens) )
+            let
+                ( next, commands ) =
+                    firstAgain opens
+            in
+            ( next, commands, Just (OpenApp opens) )
 
         AskRemove name ->
             ( { model | removal = Removing name KeepData }, [], Nothing )
@@ -317,6 +443,99 @@ update msg model =
 
         Refresh ->
             ( { model | notice = Nothing }, refreshed model, Nothing )
+
+        Typed key value ->
+            ( { model | drafts = Dict.insert key value model.drafts }, [], Nothing )
+
+        Join name ->
+            case Maybe.andThen .connecting (ownedApp name) of
+                Just connecting ->
+                    let
+                        sent variable =
+                            Maybe.map (\value -> IntegrationSecret { integration = connecting.integration, variable = variable, value = String.trim value }) (Dict.get (connecting.integration ++ "/" ++ variable) model.drafts)
+                    in
+                    ( { model | joins = Dict.insert name Sent model.joins, drafts = Dict.filter (\key _ -> not (String.startsWith (connecting.integration ++ "/") key)) model.drafts }
+                    , List.filterMap sent (variables connecting.joining)
+                    , Nothing
+                    )
+
+                Nothing ->
+                    ( model, [], Nothing )
+
+        SignIn name ->
+            ( { model | joins = Dict.insert name SigningIn model.joins }, [], Nothing )
+
+        CancelSignIn name ->
+            ( { model | joins = Dict.remove name model.joins }, [], Nothing )
+
+        Asking words ->
+            ( model, [], Just (AskAgent words) )
+
+
+{-| The integrations catalog read for the apps' links, and the first screens of the apps that are now connected asked for.
+-}
+linked : Decode.Value -> Model -> ( Model, List Command )
+linked catalog model =
+    let
+        link =
+            Protocol.constructorDecoder
+                |> Decode.andThen
+                    (\constructor ->
+                        case constructor of
+                            "ready" ->
+                                Decode.succeed Linked
+
+                            "starting" ->
+                                Decode.succeed Starting
+
+                            "needs_secrets" ->
+                                Decode.succeed Lacking
+
+                            "needs_auth" ->
+                                Decode.index 1 (Decode.map SignInAt (Decode.field "url" Decode.string))
+
+                            "authorizing" ->
+                                Decode.index 1 (Decode.map SignInAt (Decode.field "url" Decode.string))
+
+                            "off" ->
+                                Decode.succeed (Down "It is turned off. Turn it on in Integrations.")
+
+                            _ ->
+                                Decode.succeed (Down "Its server did not take it. Check what you gave, then connect again.")
+                    )
+
+        links =
+            Dict.fromList
+                (List.filterMap identity
+                    (Result.withDefault []
+                        (Decode.decodeValue (Decode.list (Decode.oneOf [ Decode.map Just (Decode.map2 Tuple.pair (Decode.field "name" Decode.string) (Decode.field "link" link)), Decode.succeed Nothing ])) catalog)
+                    )
+                )
+    in
+    asked { model | links = links }
+
+
+asked : Model -> ( Model, List Command )
+asked model =
+    case model.owned of
+        Loaded apps ->
+            List.foldl
+                (\app ( next, commands ) ->
+                    case ( Maybe.map .opening app.connecting, Maybe.andThen (\connecting -> Dict.get connecting.integration next.links) app.connecting, Dict.get app.name next.firsts ) of
+                        ( Just RowsFirst, Just Linked, Nothing ) ->
+                            ( { next | firsts = Dict.insert app.name Loading next.firsts, joins = Dict.remove app.name next.joins }, call ("first:" ++ app.name) "first" [ ( "name", Encode.string app.name ) ] :: commands )
+
+                        ( _, Just Linked, _ ) ->
+                            ( { next | joins = Dict.remove app.name next.joins }, commands )
+
+                        _ ->
+                            ( next, commands )
+                )
+                ( model, [] )
+                apps
+
+        _ ->
+            ( model, [] )
 
 
 text : String -> Decode.Decoder String
@@ -413,12 +632,127 @@ detailDecoder =
         (Decode.oneOf [ Decode.at [ "seal", "said" ] Decode.string, Decode.succeed "" ])
         (Decode.oneOf [ Decode.field "releases" (Decode.list (Decode.map3 Release (text "version") (Decode.oneOf [ Decode.field "size" Decode.int, Decode.succeed 0 ]) (text "hash"))), Decode.succeed [] ])
         (texts "screenshots")
-        |> Decode.andThen (\detail -> Decode.map detail (Decode.oneOf [ Decode.field "data" (Decode.nullable Decode.int), Decode.succeed Nothing ]))
+        |> Decode.andThen (\detail -> Decode.map2 detail (Decode.oneOf [ Decode.field "data" (Decode.nullable Decode.int), Decode.succeed Nothing ]) (Decode.maybe (Decode.field "page" soldDecoder)))
+
+
+soldDecoder : Decode.Decoder Sold
+soldDecoder =
+    let
+        ask =
+            Decode.map3
+                (\words reach from ->
+                    { words = words
+                    , reach =
+                        case ( reach, from ) of
+                            ( "writes", _ ) ->
+                                "Asks you before it writes"
+
+                            ( _, Just source ) ->
+                                "Reads " ++ source
+
+                            ( _, Nothing ) ->
+                                "Reads"
+                    }
+                )
+                (text "ask")
+                (text "reach")
+                (maybeText "from")
+    in
+    Decode.map7 Sold
+        (text "promise")
+        (text "by")
+        (Decode.oneOf [ Decode.field "screens" (Decode.list (Decode.map2 Ui.AppPage.Screen (text "caption") (Decode.field "rows" (Decode.list rowDecoder)))), Decode.succeed [] ])
+        (Decode.field "asks" (Decode.list ask))
+        (Decode.field "facts" (Decode.list (Decode.map2 Ui.AppPage.Fact (text "title") (text "says"))))
+        (texts "reach")
+        (maybeText "feeds")
+
+
+rowDecoder : Decode.Decoder Ui.AppPage.Row
+rowDecoder =
+    let
+        tone =
+            Decode.map
+                (\word ->
+                    case word of
+                        "green" ->
+                            Ui.AppPage.Green
+
+                        "red" ->
+                            Ui.AppPage.Red
+
+                        "blue" ->
+                            Ui.AppPage.Blue
+
+                        "purple" ->
+                            Ui.AppPage.Purple
+
+                        _ ->
+                            Ui.AppPage.Gray
+                )
+                Decode.string
+    in
+    Decode.map5
+        (\toned title under pill note ->
+            { tone = toned
+            , title = title
+            , under = under
+            , right = Maybe.withDefault (Maybe.withDefault Ui.AppPage.Bare (Maybe.map Ui.AppPage.Note note)) (Maybe.map Ui.AppPage.Pill pill)
+            }
+        )
+        (Decode.field "tone" tone)
+        (text "title")
+        (maybeText "under")
+        (maybeText "pill")
+        (maybeText "note")
 
 
 installedDecoder : Decode.Decoder Installed
 installedDecoder =
-    Decode.map8 (\name title opens version author kindsOf source seal -> { name = name, title = title, opens = opens, version = version, author = author, kinds = kindsOf, source = source, seal = seal, data = 0, update = Nothing })
+    let
+        connectingDecoder : Decode.Decoder Connecting
+        connectingDecoder =
+            let
+                joining =
+                    Protocol.constructorDecoder
+                        |> Decode.andThen
+                            (\constructor ->
+                                case constructor of
+                                    "token" ->
+                                        Decode.index 1
+                                            (Decode.map4 (\variable site link placeholder -> TokenFrom { variable = variable, site = site, link = link, placeholder = placeholder })
+                                                (text "variable")
+                                                (text "site")
+                                                (maybeText "link")
+                                                (text "placeholder")
+                                            )
+
+                                    "fields" ->
+                                        Decode.index 1 (Decode.field "fields" (Decode.map FieldsOf (Decode.list (Decode.map3 (\variable label placeholder -> { variable = variable, label = label, placeholder = placeholder }) (text "variable") (text "label") (text "placeholder")))))
+
+                                    "own" ->
+                                        Decode.index 1 (Decode.map OwnSignIn (text "how"))
+
+                                    _ ->
+                                        Decode.succeed SignsIn
+                            )
+            in
+            Decode.map3 Connecting
+                (text "integration")
+                (Decode.field "joined" joining)
+                (Decode.map
+                    (\first ->
+                        case first of
+                            "rows" ->
+                                RowsFirst
+
+                            _ ->
+                                EntryFirst
+                    )
+                    (text "first")
+                )
+    in
+    Decode.map8 (\name title opens version author kindsOf source seal -> { name = name, title = title, opens = opens, version = version, author = author, kinds = kindsOf, source = source, seal = seal, data = 0, update = Nothing, icon = Nothing, sold = Nothing, connecting = Nothing })
         (text "name")
         (text "title")
         (text "opens")
@@ -429,106 +763,156 @@ installedDecoder =
         (Decode.oneOf [ Decode.field "seal" sealDecoder, Decode.succeed Unsigned ])
         |> Decode.andThen
             (\installed ->
-                Decode.map2 (\data newer -> { installed | data = data, update = newer })
+                Decode.map5 (\data newer icon sold connecting -> { installed | data = data, update = newer, icon = icon, sold = sold, connecting = connecting })
                     (Decode.oneOf [ Decode.field "data" Decode.int, Decode.succeed 0 ])
                     (maybeText "update")
+                    (maybeText "icon")
+                    (Decode.maybe (Decode.field "page" soldDecoder))
+                    (Decode.maybe (Decode.field "connect" connectingDecoder))
             )
 
 
-answered : String -> Result String Decode.Value -> Model -> ( Model, List Command )
+answered : String -> Result String Decode.Value -> Model -> ( Model, List Command, Maybe Order )
 answered key outcome model =
     let
-        decoded decoder found =
-            case Result.andThen (\value -> Result.mapError Decode.errorToString (Decode.decodeValue decoder value)) outcome of
-                Ok result ->
-                    found result
+        answeredPlainly : ( Model, List Command )
+        answeredPlainly =
+            let
+                decoded decoder found =
+                    case Result.andThen (\value -> Result.mapError Decode.errorToString (Decode.decodeValue decoder value)) outcome of
+                        Ok result ->
+                            found result
 
-                Err problem ->
-                    ( { model | notice = Just (Failed problem) }, [] )
+                        Err problem ->
+                            ( { model | notice = Just (Failed problem) }, [] )
 
-        saying =
-            Decode.field "said" Decode.string
-    in
-    case String.split ":" (String.dropLeft 6 key) of
-        [ "search" ] ->
-            case outcome of
-                Err problem ->
-                    ( { model | apps = Broken problem }, [] )
+                saying =
+                    Decode.field "said" Decode.string
+            in
+            case String.split ":" (String.dropLeft 6 key) of
+                [ "search" ] ->
+                    case outcome of
+                        Err problem ->
+                            ( { model | apps = Broken problem }, [] )
 
-                Ok _ ->
-                    decoded
-                        (Decode.map4 (\apps stores pinning unread -> { model | apps = Loaded apps, stores = stores, pinning = pinning, unread = unread })
-                            (Decode.field "apps" (Decode.list listingDecoder))
-                            (Decode.oneOf [ Decode.field "stores" (Decode.list (Decode.map3 Source (text "name") (text "title") (Decode.oneOf [ Decode.field "apps" Decode.int, Decode.succeed 0 ]))), Decode.succeed [] ])
-                            (Decode.map
-                                (\pinned ->
-                                    if pinned then
-                                        PinnedByOrganisation
+                        Ok _ ->
+                            decoded
+                                (Decode.map4 (\apps stores pinning unread -> { model | apps = Loaded apps, stores = stores, pinning = pinning, unread = unread })
+                                    (Decode.field "apps" (Decode.list listingDecoder))
+                                    (Decode.oneOf [ Decode.field "stores" (Decode.list (Decode.map3 Source (text "name") (text "title") (Decode.oneOf [ Decode.field "apps" Decode.int, Decode.succeed 0 ]))), Decode.succeed [] ])
+                                    (Decode.map
+                                        (\pinned ->
+                                            if pinned then
+                                                PinnedByOrganisation
 
-                                    else
-                                        OpenSources
-                                )
-                                (Decode.oneOf [ Decode.field "pinned" Decode.bool, Decode.succeed False ])
-                            )
-                            (Decode.oneOf [ Decode.field "unread" (Decode.list (Decode.map2 Tuple.pair (text "store") (text "why"))), Decode.succeed [] ])
-                        )
-                        (\next -> ( next, [] ))
-
-        [ "installed" ] ->
-            case outcome of
-                Err problem ->
-                    ( { model | owned = Broken problem }, [] )
-
-                Ok _ ->
-                    decoded (Decode.field "apps" (Decode.list installedDecoder)) (\owned -> ( { model | owned = Loaded owned }, [] ))
-
-        [ "app", name ] ->
-            case Result.andThen (\value -> Result.mapError Decode.errorToString (Decode.decodeValue detailDecoder value)) outcome of
-                Ok detail ->
-                    ( { model | pages = Dict.insert name (Loaded detail) model.pages }, [] )
-
-                Err problem ->
-                    ( { model | pages = Dict.insert name (Broken problem) model.pages }, [] )
-
-        [ "install", _ ] ->
-            decoded saying (\words -> ( { model | notice = Just (Said words) }, refreshed model ))
-
-        [ "update" ] ->
-            decoded (Decode.field "apps" (Decode.list (Decode.map2 Tuple.pair (maybeText "name") (text "result"))))
-                (\results ->
-                    ( { model
-                        | notice =
-                            Just
-                                (Said
-                                    (case results of
-                                        [] ->
-                                            "No apps are installed from a store."
-
-                                        _ ->
-                                            String.join " "
-                                                (List.map
-                                                    (\( name, result ) ->
-                                                        case name of
-                                                            Just app ->
-                                                                app ++ ": " ++ result
-
-                                                            Nothing ->
-                                                                result
-                                                    )
-                                                    results
-                                                )
+                                            else
+                                                OpenSources
+                                        )
+                                        (Decode.oneOf [ Decode.field "pinned" Decode.bool, Decode.succeed False ])
                                     )
+                                    (Decode.oneOf [ Decode.field "unread" (Decode.list (Decode.map2 Tuple.pair (text "store") (text "why"))), Decode.succeed [] ])
                                 )
-                      }
-                    , refreshed model
-                    )
-                )
+                                (\next -> ( next, [] ))
 
-        [ "remove", _ ] ->
-            decoded saying (\words -> ( { model | notice = Just (Said words) }, refreshed model ))
+                [ "installed" ] ->
+                    case outcome of
+                        Err problem ->
+                            ( { model | owned = Broken problem }, [] )
+
+                        Ok _ ->
+                            ( model, [] )
+
+                [ "app", name ] ->
+                    case Result.andThen (\value -> Result.mapError Decode.errorToString (Decode.decodeValue detailDecoder value)) outcome of
+                        Ok detail ->
+                            ( { model | pages = Dict.insert name (Loaded detail) model.pages }, [] )
+
+                        Err problem ->
+                            ( { model | pages = Dict.insert name (Broken problem) model.pages }, [] )
+
+                [ "install", _ ] ->
+                    decoded saying (\words -> ( { model | notice = Just (Said words) }, refreshed model ))
+
+                [ "update" ] ->
+                    decoded (Decode.field "apps" (Decode.list (Decode.map2 Tuple.pair (maybeText "name") (text "result"))))
+                        (\results ->
+                            ( { model
+                                | notice =
+                                    Just
+                                        (Said
+                                            (case results of
+                                                [] ->
+                                                    "No apps are installed from a store."
+
+                                                _ ->
+                                                    String.join " "
+                                                        (List.map
+                                                            (\( name, result ) ->
+                                                                case name of
+                                                                    Just app ->
+                                                                        app ++ ": " ++ result
+
+                                                                    Nothing ->
+                                                                        result
+                                                            )
+                                                            results
+                                                        )
+                                            )
+                                        )
+                              }
+                            , refreshed model
+                            )
+                        )
+
+                [ "remove", _ ] ->
+                    decoded saying (\words -> ( { model | notice = Just (Said words) }, refreshed model ))
+
+                _ ->
+                    ( model, [] )
+
+        firstDecoder : Decode.Decoder FirstScreen
+        firstDecoder =
+            Decode.map3 FirstScreen (text "title") (text "count") (Decode.field "rows" (Decode.list rowDecoder))
+    in
+    case ( String.split ":" (String.dropLeft 6 key), outcome ) of
+        ( [ "installed" ], Ok value ) ->
+            case Decode.decodeValue (Decode.field "apps" (Decode.list installedDecoder)) value of
+                Ok owned ->
+                    let
+                        ( next, commands ) =
+                            asked { model | owned = Loaded owned }
+
+                        fresh =
+                            Maybe.andThen (\name -> List.head (List.filter (\app -> app.name == name && app.connecting /= Nothing) owned)) model.installing
+                    in
+                    ( Maybe.withDefault next (Maybe.map (\_ -> { next | installing = Nothing }) fresh), commands, Maybe.map (\app -> OpenApp app.opens) fresh )
+
+                Err problem ->
+                    ( { model | notice = Just (Failed (Decode.errorToString problem)) }, [], Nothing )
+
+        ( [ "first", name ], _ ) ->
+            ( { model
+                | firsts =
+                    Dict.insert name
+                        (case Result.andThen (\value -> Result.mapError Decode.errorToString (Decode.decodeValue firstDecoder value)) outcome of
+                            Ok first ->
+                                Loaded first
+
+                            Err problem ->
+                                Broken problem
+                        )
+                        model.firsts
+              }
+            , []
+            , Nothing
+            )
 
         _ ->
-            ( model, [] )
+            let
+                ( next, commands ) =
+                    answeredPlainly
+            in
+            ( next, commands, Nothing )
 
 
 sizeText : Int -> String
@@ -810,15 +1194,149 @@ removing model name title =
 page : Model -> String -> Html Msg
 page model name =
     let
+        plainPage : Detail -> Html Msg
+        plainPage detail =
+                    let
+                        fact label value =
+                            Html.div [ class "store-fact" ]
+                                [ Html.dt [ class "cds--type-label-01 tone-muted" ] [ Html.text label ]
+                                , Html.dd [ class "cds--type-body-compact-01" ] [ value ]
+                                ]
+
+                        listing =
+                            detail.listing
+
+                        decisions =
+                            case ( listing.installed, listing.update, listing.opens ) of
+                                ( Nothing, _, _ ) ->
+                                    [ button "primary" "Install" "install" (Install listing.name) ]
+
+                                ( Just _, newer, opens ) ->
+                                    List.filterMap identity
+                                        [ Just (button "ghost" "Remove" "remove" (AskRemove listing.name))
+                                        , Maybe.map (\opening -> button "secondary" "Open" "open" (Open opening)) opens
+                                        , Maybe.map (\version -> button "primary" ("Update to " ++ version) "update" (Update (Just listing.name))) newer
+                                        ]
+                    in
+                    Html.div [ class "store-page", id "store-page", attribute "data-app" listing.name ]
+                        ([ back
+                         , Html.div [ class "store-page-head" ]
+                            [ Html.div [ class "store-glyph store-glyph-large" ] [ glyph 48 listing ]
+                            , Html.div [ class "store-page-title" ]
+                                [ Html.h2 [ class "cds--type-heading-03" ] [ Html.text listing.title ]
+                                , Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text listing.summary ]
+                                , Html.div [ class "store-page-tags" ] (sealLine detail.seal :: List.map (tag "outline") (labels listing) ++ List.map (tag "gray") listing.tags)
+                                ]
+                            , Html.div [ class "store-pair store-page-actions" ] decisions
+                            ]
+                         ]
+                            ++ removing model listing.name listing.title
+                            ++ [ Html.div [ class "store-page-grid" ]
+                                    [ Html.div [ class "store-page-main" ]
+                                        [ case detail.screenshots of
+                                            [] ->
+                                                Html.div [ class "store-shots store-shots-none" ]
+                                                    [ Widget.icon "image" [], Html.span [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "No screenshots were published with it." ] ]
+
+                                            shots ->
+                                                Html.div [ class "store-shots" ] (List.indexedMap (\at shot -> Html.img [ src shot, attribute "alt" (listing.title ++ ", screenshot " ++ String.fromInt (at + 1)), attribute "loading" "lazy" ] []) shots)
+                                        , Html.section [ class "store-section", attribute "aria-label" "Rights" ]
+                                            [ Html.h3 [ class "cds--type-heading-compact-01" ] [ Html.text "Rights" ]
+                                            , Html.p [ class "cds--type-body-compact-01 tone-muted" ]
+                                                [ Html.text
+                                                    (if List.isEmpty detail.rights then
+                                                        "It asks for no rights: it only draws. Installing it still asks you first."
+
+                                                     else
+                                                        "Installing asks you for these, on the same card."
+                                                    )
+                                                ]
+                                            , Html.ul [ class "cds--list--unordered store-rights" ] (List.map (\line -> Html.li [ class "cds--list__item" ] [ Html.text line ]) detail.rights)
+                                            ]
+                                        , Html.section [ class "store-section", attribute "aria-label" "Versions" ]
+                                            [ Html.h3 [ class "cds--type-heading-compact-01" ] [ Html.text "Versions" ]
+                                            , Html.ul [ class "store-releases" ]
+                                                (List.map
+                                                    (\release ->
+                                                        Html.li [ class "store-release" ]
+                                                            [ Html.span [ class "store-mono cds--type-code-01" ] [ Html.text release.version ]
+                                                            , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text (sizeText release.size) ]
+                                                            , Html.span [ class "store-hash cds--type-code-01 tone-muted" ] [ Html.text release.hash ]
+                                                            ]
+                                                    )
+                                                    detail.releases
+                                                )
+                                            ]
+                                        ]
+                                    , Html.dl [ class "store-facts" ]
+                                        ([ fact "Seal" (Html.span [] [ sealLine detail.seal, Html.span [ class "store-checked cds--type-label-01 tone-muted" ] [ Html.text detail.checked ] ])
+                                         , fact "Author" (Html.text listing.author)
+                                         , fact "Key" (Html.span [ class "store-key cds--type-code-01" ] [ Html.text detail.key ])
+                                         , fact "Store" (Html.text listing.store)
+                                         , fact "Version" (Html.span [ class "store-mono" ] [ Html.text listing.version ])
+                                         , fact "Size" (Html.text (sizeText listing.size))
+                                         , fact "Licence" (Html.text detail.licence)
+                                         ]
+                                            ++ (case ( listing.installed, detail.data ) of
+                                                    ( Just version, data ) ->
+                                                        [ fact "Installed" (Html.span [ class "store-mono" ] [ Html.text version ])
+                                                        , fact "Its data" (Html.text (sizeText (Maybe.withDefault 0 data)))
+                                                        ]
+
+                                                    ( Nothing, _ ) ->
+                                                        []
+                                               )
+                                        )
+                                    ]
+                               ]
+                        )
+
+        sellingPage : Detail -> Sold -> Html Msg
+        sellingPage detail sold =
+            let
+                listing =
+                    detail.listing
+            in
+            Ui.AppPage.page
+                { app = listing.name
+                , icon = listing.icon
+                , title = listing.title
+                , promise = sold.promise
+                , meta =
+                    (case detail.seal of
+                        Verified _ ->
+                            Ui.AppPage.Verified sold.by
+
+                        UnknownKey author _ ->
+                            Ui.AppPage.Plain ("Unknown key · " ++ author)
+
+                        Unsigned ->
+                            Ui.AppPage.Plain "Unsigned"
+
+                        Refused _ ->
+                            Ui.AppPage.Plain "Refused"
+                    )
+                        :: List.map Ui.AppPage.Plain (List.take 1 (labels listing) ++ [ "Free" ])
+                , actions =
+                    case ( listing.installed, listing.update, listing.opens ) of
+                        ( Nothing, _, _ ) ->
+                            [ { label = "Install", slot = "install", weight = Ui.AppPage.Primary, onPress = Install listing.name } ]
+
+                        ( Just _, newer, opens ) ->
+                            List.filterMap identity
+                                [ Maybe.map (\opening -> { label = "Open", slot = "open", weight = Ui.AppPage.Primary, onPress = Open opening }) opens
+                                , Maybe.map (\version -> { label = "Update to " ++ version, slot = "update", weight = Ui.AppPage.Secondary, onPress = Update (Just listing.name) }) newer
+                                , Just { label = "Remove", slot = "remove", weight = Ui.AppPage.Quiet, onPress = AskRemove listing.name }
+                                ]
+                , above = back :: removing model listing.name listing.title
+                , screens = sold.screens
+                , asks = List.map (\ask -> { words = ask.words, reach = ask.reach, onAsk = Asking ask.words }) sold.asks
+                , facts = sold.facts
+                }
+
         back =
             Html.a [ class "store-back cds--type-body-compact-01", attribute "href" "#", Html.Events.preventDefaultOn "click" (Decode.succeed ( Show Browse, True )) ]
                 [ Widget.icon "arrow--left" [], Html.span [] [ Html.text "All apps" ] ]
-
-        fact label value =
-            Html.div [ class "store-fact" ]
-                [ Html.dt [ class "cds--type-label-01 tone-muted" ] [ Html.text label ]
-                , Html.dd [ class "cds--type-body-compact-01" ] [ value ]
-                ]
     in
     case Dict.get name model.pages of
         Nothing ->
@@ -837,94 +1355,139 @@ page model name =
                 ]
 
         Just (Loaded detail) ->
+            Maybe.withDefault (plainPage detail) (Maybe.map (sellingPage detail) detail.sold)
+
+
+{-| An installed app's own window while it connects and once it is connected (board N), for an app whose store sold it with a page and whose server needs connecting.
+-}
+window : String -> Model -> Maybe { title : String, body : Html Msg }
+window opens model =
+    let
+        windowed : Installed -> Sold -> Connecting -> Html Msg
+        windowed app sold connecting =
             let
-                listing =
-                    detail.listing
+                link =
+                    Dict.get connecting.integration model.links
 
-                decisions =
-                    case ( listing.installed, listing.update, listing.opens ) of
-                        ( Nothing, _, _ ) ->
-                            [ button "primary" "Install" "install" (Install listing.name) ]
+                join =
+                    Dict.get app.name model.joins
 
-                        ( Just _, newer, opens ) ->
-                            List.filterMap identity
-                                [ Just (button "ghost" "Remove" "remove" (AskRemove listing.name))
-                                , Maybe.map (\opening -> button "secondary" "Open" "open" (Open opening)) opens
-                                , Maybe.map (\version -> button "primary" ("Update to " ++ version) "update" (Update (Just listing.name))) newer
-                                ]
+                draft variable =
+                    Maybe.withDefault "" (Dict.get (connecting.integration ++ "/" ++ variable) model.drafts)
+
+                typed variable =
+                    Typed (connecting.integration ++ "/" ++ variable)
+
+                press values =
+                    case ( join, link ) of
+                        ( Just Sent, Just (Down _) ) ->
+                            if List.any (\value -> String.isEmpty (String.trim value)) values then
+                                Ui.AppPage.Cannot
+
+                            else
+                                Ui.AppPage.Can (Join app.name)
+
+                        ( Just Sent, _ ) ->
+                            Ui.AppPage.Busy "Connecting…"
+
+                        _ ->
+                            if List.any (\value -> String.isEmpty (String.trim value)) values then
+                                Ui.AppPage.Cannot
+
+                            else
+                                Ui.AppPage.Can (Join app.name)
+
+                hostOf url =
+                    Maybe.withDefault url (Maybe.andThen (String.split "/" >> List.head) (List.head (List.drop 1 (String.split "//" url))))
             in
-            Html.div [ class "store-page", id "store-page", attribute "data-app" listing.name ]
-                ([ back
-                 , Html.div [ class "store-page-head" ]
-                    [ Html.div [ class "store-glyph store-glyph-large" ] [ glyph 48 listing ]
-                    , Html.div [ class "store-page-title" ]
-                        [ Html.h2 [ class "cds--type-heading-03" ] [ Html.text listing.title ]
-                        , Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text listing.summary ]
-                        , Html.div [ class "store-page-tags" ] (sealLine detail.seal :: List.map (tag "outline") (labels listing) ++ List.map (tag "gray") listing.tags)
-                        ]
-                    , Html.div [ class "store-pair store-page-actions" ] decisions
-                    ]
-                 ]
-                    ++ removing model listing.name listing.title
-                    ++ [ Html.div [ class "store-page-grid" ]
-                            [ Html.div [ class "store-page-main" ]
-                                [ case detail.screenshots of
-                                    [] ->
-                                        Html.div [ class "store-shots store-shots-none" ]
-                                            [ Widget.icon "image" [], Html.span [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "No screenshots were published with it." ] ]
+            case link of
+                Just Linked ->
+                    Ui.AppPage.connected
+                        { title = app.title
+                        , feeds = sold.feeds
+                        , first =
+                            case connecting.opening of
+                                EntryFirst ->
+                                    Ui.AppPage.Surface ("tab:doc:widget:" ++ app.opens)
 
-                                    shots ->
-                                        Html.div [ class "store-shots" ] (List.indexedMap (\at shot -> Html.img [ src shot, attribute "alt" (listing.title ++ ", screenshot " ++ String.fromInt (at + 1)), attribute "loading" "lazy" ] []) shots)
-                                , Html.section [ class "store-section", attribute "aria-label" "Rights" ]
-                                    [ Html.h3 [ class "cds--type-heading-compact-01" ] [ Html.text "Rights" ]
-                                    , Html.p [ class "cds--type-body-compact-01 tone-muted" ]
-                                        [ Html.text
-                                            (if List.isEmpty detail.rights then
-                                                "It asks for no rights: it only draws. Installing it still asks you first."
+                                RowsFirst ->
+                                    case Dict.get app.name model.firsts of
+                                        Just (Loaded first) ->
+                                            Ui.AppPage.Rows first
 
-                                             else
-                                                "Installing asks you for these, on the same card."
-                                            )
-                                        ]
-                                    , Html.ul [ class "cds--list--unordered store-rights" ] (List.map (\line -> Html.li [ class "cds--list__item" ] [ Html.text line ]) detail.rights)
-                                    ]
-                                , Html.section [ class "store-section", attribute "aria-label" "Versions" ]
-                                    [ Html.h3 [ class "cds--type-heading-compact-01" ] [ Html.text "Versions" ]
-                                    , Html.ul [ class "store-releases" ]
-                                        (List.map
-                                            (\release ->
-                                                Html.li [ class "store-release" ]
-                                                    [ Html.span [ class "store-mono cds--type-code-01" ] [ Html.text release.version ]
-                                                    , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text (sizeText release.size) ]
-                                                    , Html.span [ class "store-hash cds--type-code-01 tone-muted" ] [ Html.text release.hash ]
-                                                    ]
-                                            )
-                                            detail.releases
-                                        )
-                                    ]
-                                ]
-                            , Html.dl [ class "store-facts" ]
-                                ([ fact "Seal" (Html.span [] [ sealLine detail.seal, Html.span [ class "store-checked cds--type-label-01 tone-muted" ] [ Html.text detail.checked ] ])
-                                 , fact "Author" (Html.text listing.author)
-                                 , fact "Key" (Html.span [ class "store-key cds--type-code-01" ] [ Html.text detail.key ])
-                                 , fact "Store" (Html.text listing.store)
-                                 , fact "Version" (Html.span [ class "store-mono" ] [ Html.text listing.version ])
-                                 , fact "Size" (Html.text (sizeText listing.size))
-                                 , fact "Licence" (Html.text detail.licence)
-                                 ]
-                                    ++ (case ( listing.installed, detail.data ) of
-                                            ( Just version, data ) ->
-                                                [ fact "Installed" (Html.span [ class "store-mono" ] [ Html.text version ])
-                                                , fact "Its data" (Html.text (sizeText (Maybe.withDefault 0 data)))
-                                                ]
+                                        Just (Broken why) ->
+                                            Ui.AppPage.Unavailable why
 
-                                            ( Nothing, _ ) ->
-                                                []
-                                       )
-                                )
-                            ]
-                       ]
-                )
+                                        _ ->
+                                            Ui.AppPage.Coming
+                        , asks = List.map (\ask -> { words = ask.words, reach = ask.reach, onAsk = Asking ask.words }) sold.asks
+                        }
+
+                _ ->
+                    Ui.AppPage.connect
+                        { icon = app.icon
+                        , title = app.title
+                        , promise = sold.promise
+                        , reach = sold.reach
+                        , problem =
+                            case link of
+                                Just (Down words) ->
+                                    Just words
+
+                                _ ->
+                                    Nothing
+                        , joined =
+                            case connecting.joining of
+                                TokenFrom token ->
+                                    Ui.AppPage.Token { site = token.site, link = token.link, placeholder = token.placeholder, value = draft token.variable, onInput = typed token.variable, press = press [ draft token.variable ] }
+
+                                FieldsOf fields ->
+                                    Ui.AppPage.Fields
+                                        { fields = List.map (\field -> { label = field.label, placeholder = field.placeholder, value = draft field.variable, onInput = typed field.variable }) fields
+                                        , press = press (List.map (\field -> draft field.variable) fields)
+                                        }
+
+                                SignsIn ->
+                                    Ui.AppPage.SignInWith
+                                        { service = app.title
+                                        , signIn =
+                                            case ( join, link ) of
+                                                ( Just SigningIn, Just (SignInAt url) ) ->
+                                                    Ui.AppPage.Waiting { host = hostOf url, onCancel = CancelSignIn app.name }
+
+                                                ( Just SigningIn, _ ) ->
+                                                    Ui.AppPage.Waiting { host = app.title, onCancel = CancelSignIn app.name }
+
+                                                ( _, Just (SignInAt url) ) ->
+                                                    Ui.AppPage.NotStarted { url = Just url, onStart = SignIn app.name }
+
+                                                _ ->
+                                                    Ui.AppPage.NotStarted { url = Nothing, onStart = SignIn app.name }
+                                        }
+
+                                OwnSignIn how ->
+                                    Ui.AppPage.OwnSignIn how
+                        }
+
+        apps =
+            case model.owned of
+                Loaded found ->
+                    found
+
+                _ ->
+                    []
+    in
+    List.head
+        (List.filterMap
+            (\app ->
+                if app.opens == opens then
+                    Maybe.map2 (\sold connecting -> { title = app.title, body = windowed app sold connecting }) app.sold app.connecting
+
+                else
+                    Nothing
+            )
+            apps
+        )
 
 
 owned : Model -> Html Msg
@@ -1001,8 +1564,8 @@ owned model =
                 ]
 
 
-frame : List (Html.Attribute Msg) -> Model -> List (Html Msg) -> Html Msg
-frame attributes model body =
+frame : ViewMode -> List (Html.Attribute Msg) -> Model -> List (Html Msg) -> Html Msg
+frame mode attributes model body =
     let
         updates =
             case model.owned of
@@ -1039,75 +1602,112 @@ frame attributes model body =
 
                 Page _ ->
                     "browse"
+
+        bar =
+            Html.div [ class "store-bar" ]
+            [ Html.node "cds-content-switcher"
+                [ attribute "size" "sm"
+                , attribute "low-contrast" ""
+                , attribute "value" switched
+                , class "store-switch"
+                , Html.Events.on "cds-content-switcher-selected"
+                    (Decode.map
+                        (\value ->
+                            if value == "installed" then
+                                Show Owned
+
+                            else
+                                Show Browse
+                        )
+                        (Decode.at [ "detail", "item", "value" ] Decode.string)
+                    )
+                ]
+                [ Html.node "cds-content-switcher-item" [ attribute "value" "browse" ] [ Html.text "Browse" ]
+                , Html.node "cds-content-switcher-item" [ attribute "value" "installed" ] [ Html.text installedLabel ]
+                ]
+            , Html.node "cds-search"
+                [ id "store-search"
+                , class "store-search"
+                , attribute "size" "sm"
+                , attribute "label-text" "Search the stores"
+                , attribute "placeholder" "Search apps, authors, tags"
+                , attribute "close-button-label-text" "Clear"
+                , property "value" (Encode.string model.search)
+                , Html.Events.on "cds-search-input" (Decode.map Searched (Decode.at [ "detail", "value" ] Decode.string))
+                ]
+                []
+            ]
+
+        barred =
+            case model.showing of
+                Page name ->
+                    case Dict.get name model.pages of
+                        Just (Loaded { sold }) ->
+                            Maybe.withDefault [ bar ] (Maybe.map (\_ -> []) sold)
+
+                        _ ->
+                            [ bar ]
+
+                Browse ->
+                    [ bar ]
+
+                Owned ->
+                    [ bar ]
     in
     Html.div (class "w-page store" :: attributes)
-        [ Widget.pageHeader
-            { title = "IDE Store"
-            , description = "Apps for TeaIDE from the stores in your settings. Each install shows you who signed it and the rights it asks for, and waits for your yes."
-            , aside =
-                List.map (\source -> tag "outline" (source.title ++ " · " ++ String.fromInt source.apps)) model.stores
-                    ++ (case model.pinning of
-                            PinnedByOrganisation ->
-                                [ tag "blue" "Pinned by your organisation" ]
+        ((case mode of
+            DocumentView ->
+                [ Widget.pageHeader
+                    { title = "IDE Store"
+                    , description = "Apps for TeaIDE from the stores in your settings. Each install shows you who signed it and the rights it asks for, and waits for your yes."
+                    , aside =
+                        List.map (\source -> tag "outline" (source.title ++ " · " ++ String.fromInt source.apps)) model.stores
+                            ++ (case model.pinning of
+                                    PinnedByOrganisation ->
+                                        [ tag "blue" "Pinned by your organisation" ]
 
-                            OpenSources ->
-                                []
-                       )
-                    ++ List.map (\( store, _ ) -> tag "red" (store ++ " unread")) model.unread
-            , actions = [ button "ghost" "Refresh" "refresh" Refresh ]
-            }
-        , Html.div [ class "store-body" ]
-            (Html.div [ class "store-bar" ]
-                [ Html.node "cds-content-switcher"
-                    [ attribute "size" "sm"
-                    , attribute "low-contrast" ""
-                    , attribute "value" switched
-                    , class "store-switch"
-                    , Html.Events.on "cds-content-switcher-selected"
-                        (Decode.map
-                            (\value ->
-                                if value == "installed" then
-                                    Show Owned
-
-                                else
-                                    Show Browse
-                            )
-                            (Decode.at [ "detail", "item", "value" ] Decode.string)
-                        )
-                    ]
-                    [ Html.node "cds-content-switcher-item" [ attribute "value" "browse" ] [ Html.text "Browse" ]
-                    , Html.node "cds-content-switcher-item" [ attribute "value" "installed" ] [ Html.text installedLabel ]
-                    ]
-                , Html.node "cds-search"
-                    [ id "store-search"
-                    , class "store-search"
-                    , attribute "size" "sm"
-                    , attribute "label-text" "Search the stores"
-                    , attribute "placeholder" "Search apps, authors, tags"
-                    , attribute "close-button-label-text" "Clear"
-                    , property "value" (Encode.string model.search)
-                    , Html.Events.on "cds-search-input" (Decode.map Searched (Decode.at [ "detail", "value" ] Decode.string))
-                    ]
-                    []
+                                    OpenSources ->
+                                        []
+                               )
+                            ++ List.map (\( store, _ ) -> tag "red" (store ++ " unread")) model.unread
+                    , actions = [ button "ghost" "Refresh" "refresh" Refresh ]
+                    }
                 ]
-                :: (case model.notice of
-                        Just (Said words) ->
-                            [ Html.p [ class "store-notice cds--type-body-compact-01", id "store-notice", attribute "role" "status" ] [ Html.text words ] ]
 
-                        Just (Failed problem) ->
-                            [ Html.p [ class "store-notice store-notice-failed cds--type-body-compact-01", id "store-notice", attribute "role" "alert" ] [ Widget.icon "error--filled" [], Html.text problem ] ]
-
-                        Nothing ->
-                            []
-                   )
-                ++ body
-            )
-        ]
+            AppView ->
+                []
+         )
+            ++ [ Html.div [ class "store-body" ]
+                    (barred
+                        ++ (case model.notice of
+                                Just (Said words) ->
+                                    [ Html.p [ class "store-notice cds--type-body-compact-01", id "store-notice", attribute "role" "status" ] [ Html.text words ] ]
+        
+                                Just (Failed problem) ->
+                                    [ Html.p [ class "store-notice store-notice-failed cds--type-body-compact-01", id "store-notice", attribute "role" "alert" ] [ Widget.icon "error--filled" [], Html.text problem ] ]
+        
+                                Nothing ->
+                                    []
+                           )
+                        ++ body
+                    )
+               ]
+        )
 
 
 view : Model -> Html Msg
 view model =
-    frame [ id "store" ]
+    draw DocumentView model
+
+
+appView : Model -> Html Msg
+appView model =
+    draw AppView model
+
+
+draw : ViewMode -> Model -> Html Msg
+draw mode model =
+    frame mode [ id "store" ]
         model
         [ case model.showing of
             Browse ->

@@ -1,0 +1,111 @@
+{
+  "summary": "Run gcloud for your Google Cloud projects, as you. Built on Google Cloud's gcloud MCP server (@google-cloud/gcloud-mcp, Apache-2.0), which runs on this machine with your own gcloud sign-in.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "cloud",
+    "gcp",
+    "gcloud",
+    "infrastructure",
+    "mcp"
+  ],
+  "screenshots": [],
+  "page": {
+    "promise": "Your Google Cloud projects, through gcloud, in plain words.",
+    "by": "Google Cloud’s official gcloud MCP server",
+    "screens": [
+      {
+        "caption": "Cloud Run services · taxonomy-prod",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "web",
+            "under": "us-central1 · rev web-00042 · 100 %",
+            "pill": "Ready"
+          },
+          {
+            "tone": "red",
+            "title": "og-render",
+            "under": "us-central1 · rev og-render-00017 failed",
+            "pill": "Failed"
+          },
+          {
+            "tone": "green",
+            "title": "api",
+            "under": "europe-west1 · rev api-00133",
+            "pill": "Ready"
+          },
+          {
+            "tone": "gray",
+            "title": "cron-digest",
+            "under": "us-central1 · no traffic",
+            "pill": "Idle"
+          }
+        ]
+      },
+      {
+        "caption": "Projects",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "taxonomy-prod",
+            "note": "Production"
+          },
+          {
+            "tone": "gray",
+            "title": "taxonomy-staging",
+            "note": "Staging"
+          },
+          {
+            "tone": "gray",
+            "title": "taxonomy-data",
+            "note": "BigQuery"
+          },
+          {
+            "tone": "gray",
+            "title": "sandbox-asya",
+            "note": "Sandbox"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which Cloud Run services are failing?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Why did og-render’s last revision fail?",
+        "reach": "reads",
+        "from": "its logs"
+      },
+      {
+        "ask": "Roll og-render back to the last good revision",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your own sign-in",
+        "says": "It signs with the gcloud sign-in already on this Mac. Your keys never leave it."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Commands that change anything wait for your OK."
+      },
+      {
+        "title": "Runs on this Mac",
+        "says": "Google’s own gcloud server runs here, as you."
+      }
+    ],
+    "reach": [
+      "Run read-only gcloud commands in your projects",
+      "Read logs and service states",
+      "Run changing gcloud commands, each after your OK"
+    ],
+    "connect": {
+      "own": "Google Cloud uses the gcloud command line’s sign-in on this Mac. Sign in there with gcloud auth login, and Google Cloud connects by itself."
+    }
+  }
+}

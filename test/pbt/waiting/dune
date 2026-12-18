@@ -1,0 +1,3 @@
+(test
+ (name pbt_waiting)
+ (libraries pbt waiting protocol qcheck-core))

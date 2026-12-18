@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>N · An app in Store: its page, connecting, and its first screen</title>
+<link rel="stylesheet" href="./fonts.css">
+<link rel="stylesheet" href="./icons.css">
+<style>
+:root{--bg:#161616;--l1:#262626;--l2:#393939;--line:#393939;--line1:#525252;--field:#6f6f6f;--text:#f4f4f4;--sec:#c6c6c6;--help:#a8a8a8;--link:#78a9ff;--primary:#0f62fe;--ok:#42be65;--magenta:#ff7eb6}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0b0b;color:var(--text);font:14px/20px 'IBM Plex Sans',system-ui,sans-serif}
+button{font:inherit;color:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.top{padding:16px 24px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;border-bottom:1px solid var(--line)}
+.top h1{margin:0;font-size:16px;font-weight:600}
+.tag{font-size:12px;padding:2px 8px;border:1px solid var(--line1);color:var(--sec)}
+.widths{margin-left:auto;display:flex}
+.widths button{all:unset;cursor:pointer;padding:6px 14px;border:1px solid var(--line1);color:var(--sec)}
+.widths button[aria-pressed=true]{color:var(--text);border-color:var(--text)}
+.note{padding:12px 24px;color:var(--sec);max-width:1100px}
+.note b{color:var(--text)}
+.strip{padding:8px 24px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.strip span{color:var(--help);font-size:12px;margin-right:4px}
+.strip button{all:unset;cursor:pointer;padding:6px 12px;border:1px solid var(--line);color:var(--sec);font-size:13px}
+.strip button[aria-current=true]{color:var(--text);border-color:#4589ff}
+.stage{display:flex;justify-content:center;padding:0 0 48px}
+.frame{position:relative;width:1440px;height:900px;background:var(--bg);overflow:auto;scrollbar-width:none}
+.phone .frame{width:390px;height:844px;border-radius:44px;outline:10px solid #000}
+.appbar{position:sticky;top:0;z-index:3;height:48px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+.appbar .l{display:flex;gap:16px;align-items:center;color:var(--sec)}
+.appbar .c{font-weight:600}
+.appbar .r{justify-self:end;color:var(--sec);font-size:13px}
+.phone .appbar{grid-template-columns:auto 1fr auto;top:0}
+.phone .appbar .r{display:none}
+.wrap{width:min(960px,calc(100% - 32px));margin:0 auto}
+.icon{display:block;flex:none;border-radius:22%}
+/* page */
+.hero{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:24px;align-items:center;padding:40px 0 32px;border-bottom:1px solid var(--line)}
+.hero h2{margin:0;font-size:32px;line-height:40px;font-weight:400}
+.hero .promise{margin:8px 0 10px;font-size:18px;line-height:26px;color:var(--text)}
+.meta{display:flex;flex-wrap:wrap;gap:8px 16px;color:var(--help);font-size:12px;align-items:center}
+.ver{display:inline-flex;gap:6px;align-items:center;color:var(--ok)}
+.pri{all:unset;box-sizing:border-box;cursor:pointer;height:48px;padding:0 20px;display:inline-flex;align-items:center;gap:10px;background:var(--primary);color:#fff;font-size:14px;white-space:nowrap}
+.pri:hover{background:#0050e6}
+.sec{all:unset;box-sizing:border-box;cursor:pointer;height:48px;padding:0 20px;display:inline-flex;align-items:center;border:1px solid var(--line1);color:var(--text);font-size:14px;white-space:nowrap}
+.ghost{all:unset;cursor:pointer;color:var(--link);font-size:14px}
+h3{margin:32px 0 12px;font-size:12px;font-weight:400;color:var(--help);letter-spacing:.32px}
+.shots{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}
+.shot{background:var(--l1);border-radius:12px;padding:16px;min-height:236px;overflow:hidden}
+.shot .cap{color:var(--help);font-size:12px;margin-bottom:10px}
+.row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.row .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .m{color:var(--help);font-size:12px}
+.dot{width:10px;height:10px;border-radius:50%;margin:0 5px}
+.pill{font-size:12px;padding:0 8px;border-radius:10px;line-height:20px}
+.p-ok{background:#044317;color:#6fdc8c}.p-fail{background:#520408;color:#ffb3b8}.p-run{background:#002d9c;color:#a6c8ff}.p-rev{background:#491d8b;color:#d4bbff}
+.asks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.ask{all:unset;box-sizing:border-box;cursor:pointer;background:var(--l1);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px;min-height:120px}
+.ask:hover{background:#2e2e2e}
+.ask q{font-size:16px;line-height:22px;quotes:"“" "”"}
+.ask small{color:var(--help);font-size:12px;margin-top:auto}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:48px}
+.fact{border-top:1px solid var(--line1);padding-top:12px}
+.fact b{display:block;font-weight:600;margin-bottom:4px}
+.fact span{color:var(--sec)}
+/* connect */
+.connect{width:min(480px,calc(100% - 32px));margin:72px auto 0;text-align:left}
+.connect h2{margin:20px 0 8px;font-size:28px;line-height:36px;font-weight:400}
+.connect p{color:var(--sec);margin:0 0 24px}
+.steps{list-style:none;margin:0 0 24px;padding:0;display:grid;gap:16px}
+.steps li{display:grid;grid-template-columns:28px 1fr;gap:12px}
+.steps .n{width:28px;height:28px;border-radius:50%;border:1px solid var(--line1);display:grid;place-items:center;font-size:13px;color:var(--sec)}
+.steps .n.done{background:var(--ok);border-color:var(--ok);color:#161616}
+.field{display:flex;height:48px;background:var(--l1);border-bottom:1px solid var(--field);align-items:center;padding:0 16px;color:var(--help);font:14px 'IBM Plex Mono',monospace;margin-top:8px}
+.field.filled{color:var(--text)}
+.scope{margin:24px 0;padding:16px;background:var(--l1);border-radius:12px}
+.scope b{display:block;margin-bottom:8px;font-weight:600}
+.scope li{color:var(--sec);margin:4px 0}
+.scope ul{margin:0;padding-left:18px}
+.full{width:100%;justify-content:center}
+.small{color:var(--help);font-size:12px;margin-top:12px}
+.spinner{width:16px;height:16px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* connected */
+.banner{display:flex;gap:12px;align-items:center;padding:12px 16px;background:#071908;border-left:3px solid var(--ok);margin:16px 0}
+.banner span{color:var(--sec)}
+.cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px}
+.list{background:var(--l1)}
+.list .hd{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line1)}
+.list .row{padding:12px 16px;grid-template-columns:20px minmax(0,1fr) auto}
+.side .ask{min-height:auto;margin-bottom:12px}
+@media (prefers-reduced-motion:reduce){.spinner{animation:none}}
+/* phone */
+.phone .hero{grid-template-columns:64px 1fr;gap:16px;padding:24px 0;align-items:start}
+.phone .hero .icon{width:64px;height:64px}
+.phone .hero h2{font-size:24px;line-height:32px}
+.phone .hero .promise{font-size:16px;line-height:22px}
+.phone .hero .cta{grid-column:1/-1}
+.phone .hero .cta .pri{width:100%;justify-content:center}
+.phone .shots,.phone .asks,.phone .facts,.phone .cols{grid-template-columns:1fr}
+.phone .connect{margin-top:32px}
+.phone .status{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 28px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="top"><h1>N · An app in Store: its page, connecting, its first screen</h1><span class="tag">Approved · 18 Dec</span>
+<div class="widths"><button id="w1440" aria-pressed="true">1440</button><button id="w390" aria-pressed="false">390</button></div></div>
+<p class="note"><b>Every Store app sells itself and connects in one step.</b> Its page says what it does in one line, shows its real screens, and gives three things to ask an agent. Install opens the app straight on <b>Connect</b>: one button where the service signs in with OAuth (Sentry, Linear, Notion, Atlassian, Cloudflare…), or two short steps where it takes a token (GitHub): a link that opens github.com with the right permissions filled in, and a field to paste into. What the app may reach is listed before you connect. Connected, the app opens on its own live screen and feeds <b>Waiting for you</b>. No environment variables, no file paths, no module names anywhere.</p>
+<div class="strip" id="strip"></div>
+<div class="stage"><div class="frame" id="frame"></div></div>
+<script>
+(() => {
+const q = new URLSearchParams(location.search);
+const ICON = { github: ['#161616', 'GH'], sentry: ['#6929c4', 'Se'] };
+const icon = (k, size) => `<img class="icon" width="${size}" height="${size}" alt="" src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${ICON[k][0]}" stroke="#525252" stroke-width="${k === 'github' ? 2 : 0}"/><text x="32" y="41" text-anchor="middle" font-family="IBM Plex Sans, Helvetica, sans-serif" font-size="24" font-weight="600" fill="#fff">${ICON[k][1]}</text></svg>`)}">`;
+const APPS = {
+  github: {
+    name: 'GitHub', promise: 'Pull requests, reviews, Actions and issues, without leaving TeaIDE.', by: 'GitHub’s official MCP server',
+    asks: [['What pull requests are waiting for my review?', 'Reads'], ['Why did CI fail on my last pull request?', 'Reads the run’s log'], ['Open an issue for the flaky parser test', 'Asks you before it writes']],
+    facts: [['Your token, this Mac', 'It stays in this app’s own folder. TeaIDE’s cloud never sees it.'], ['Asks before it writes', 'Comments, merges and new issues wait for your OK.'], ['Feeds Waiting for you', 'Review requests and failed checks arrive as they happen.']],
+    reach: ['Read your repositories, pull requests and issues', 'Read Actions runs and their logs', 'Comment, review and open issues, each after your OK'],
+  },
+  sentry: {
+    name: 'Sentry', promise: 'Errors as they happen, with the stack, and an agent to fix them.', by: 'Sentry’s official MCP server',
+    asks: [['What are the new errors since this morning’s release?', 'Reads'], ['Fix the TypeError in parse_cte', 'Starts a chat with the error attached'], ['Which release introduced this issue?', 'Reads']],
+    facts: [['Your sign-in, this Mac', 'Sentry signs you in. The token stays on this Mac.'], ['Read-only by default', 'Resolving or assigning an issue waits for your OK.'], ['Feeds Waiting for you', 'New issues and regressions arrive as they happen.']],
+    reach: ['Read your organisations, projects and issues', 'Read events and their stack traces', 'Resolve and assign issues, each after your OK'],
+  },
+};
+const STEPS = [['page', 'Store page'], ['connect-token', 'Connect: token (GitHub)'], ['connect-token-filled', 'Token pasted'], ['connect-oauth', 'Connect: one button (Sentry)'], ['connecting', 'Signing in'], ['connected', 'Connected: its own screen']];
+let step = q.get('s') || 'page';
+let device = q.get('device') === 'phone' ? 'phone' : 'desktop';
+const appOf = () => (step === 'connect-oauth' || step === 'connecting') ? 'sentry' : 'github';
+const bar = (title, right) => `<div class="appbar"><div class="l"><span class="icon-label"><span class="chat-icon chat-icon--${device === 'phone' ? 'back' : 'home'}" aria-hidden="true"></span>${device === 'phone' ? '' : ' Home'}</span>${device === 'phone' ? '' : '<span>⌥Tab</span>'}</div><div class="c">${title}</div><div class="r">${right || ''}</div></div>`;
+const prs = () => [
+  ['p-rev', 'Review', 'Generate TypeScript types', '#479 · Asya · 20 min'],
+  ['p-fail', 'Failed', 'Fix CTE with UNION', '#482 · you · 2 of 14 checks'],
+  ['p-run', 'Running', 'Nullable columns in fixtures', '#481 · Mira · 3 min'],
+  ['p-ok', 'Passed', 'Faster lexer for large files', '#476 · you · merged'],
+].map(([c, s, t, m]) => `<div class="row"><span class="dot" style="background:${{ 'p-rev': '#be95ff', 'p-fail': '#fa4d56', 'p-run': '#4589ff', 'p-ok': '#42be65' }[c]}"></span><div style="min-width:0"><div class="t">${t}</div><div class="m">${m}</div></div><span class="pill ${c}">${s}</span></div>`).join('');
+const page = () => {
+  const a = APPS.github;
+  return `${bar('IDE Store')}<div class="wrap">
+  <section class="hero">${icon('github', 96)}<div><h2>${a.name}</h2><p class="promise">${a.promise}</p><div class="meta"><span class="ver">✓ Verified · ${a.by}</span><span>Developer tools</span><span>Free</span></div></div><div class="cta"><button class="pri" data-go="connect-token">Install</button></div></section>
+  <h3>ITS SCREENS</h3>
+  <div class="shots"><div class="shot"><div class="cap">Pull requests · ygrek/sqlgg</div>${prs()}</div>
+  <div class="shot"><div class="cap">Actions · Fix CTE with UNION</div>
+  <div class="row"><span class="dot" style="background:#fa4d56"></span><div class="t">test (ocaml 5.2)</div><span class="m">1 m 12 s</span></div>
+  <div class="row"><span class="dot" style="background:#fa4d56"></span><div class="t">test (ocaml 4.14)</div><span class="m">1 m 30 s</span></div>
+  <div class="row"><span class="dot" style="background:#42be65"></span><div class="t">lint</div><span class="m">22 s</span></div>
+  <div class="row"><span class="dot" style="background:#42be65"></span><div class="t">build (macos)</div><span class="m">3 m 4 s</span></div></div></div>
+  <h3>ASK AN AGENT</h3>
+  <div class="asks">${a.asks.map(([t, s]) => `<button class="ask"><q>${t}</q><small>${s}</small></button>`).join('')}</div>
+  <h3>SAFE BY DESIGN</h3>
+  <div class="facts">${a.facts.map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join('')}</div></div>`;
+};
+const reachBox = (a) => `<div class="scope"><b>${a.name} will be able to</b><ul>${a.reach.map((r) => `<li>${r}</li>`).join('')}</ul></div>`;
+const connectToken = (filled) => {
+  const a = APPS.github;
+  return `${bar('GitHub')}<div class="connect">${icon('github', 64)}<h2>Connect GitHub</h2><p>${a.promise}</p>
+  <ol class="steps"><li><span class="n ${filled ? 'done' : ''}">${filled ? '✓' : '1'}</span><div>Create a token on github.com. The permissions are already filled in.<div style="margin-top:8px"><button class="sec">Open github.com ↗</button></div></div></li>
+  <li><span class="n">2</span><div>Paste it here.<div class="field ${filled ? 'filled' : ''}">${filled ? 'github_pat_11A••••••••••••••••Qx' : 'github_pat_…'}</div></div></li></ol>
+  ${reachBox(a)}
+  <button class="pri full" ${filled ? 'data-go="connected"' : 'disabled style="background:#393939;color:#8d8d8d;cursor:not-allowed"'}>Connect</button>
+  <p class="small">The token stays in this app’s folder on this Mac. Remove it any time in Settings.</p></div>`;
+};
+const connectOauth = (busy) => {
+  const a = APPS.sentry;
+  return `${bar('Sentry')}<div class="connect">${icon('sentry', 64)}<h2>Connect Sentry</h2><p>${a.promise}</p>
+  ${reachBox(a)}
+  <button class="pri full" data-go="connecting">${busy ? '<span class="spinner" aria-hidden="true"></span> Finish signing in in your browser' : 'Sign in with Sentry'}</button>
+  <p class="small">${busy ? 'Waiting for sentry.io · <button class="ghost" data-go="connect-oauth">Cancel</button>' : 'Sentry opens in your browser. The token it gives stays on this Mac.'}</p></div>`;
+};
+const connected = () => {
+  const a = APPS.github;
+  return `${bar('GitHub', 'ygrek/sqlgg ▾')}<div class="wrap"><div class="banner">✓ <div><b>GitHub is connected.</b> <span>Review requests and failed checks now arrive in Waiting for you.</span></div></div>
+  <div class="cols"><div class="list"><div class="hd"><b>Pull requests</b><span class="m" style="color:var(--help);font-size:12px">4 open</span></div>${prs()}</div>
+  <div class="side"><h3 style="margin-top:0">ASK AN AGENT</h3>${a.asks.map(([t, s]) => `<button class="ask"><q>${t}</q><small>${s}</small></button>`).join('')}</div></div></div>`;
+};
+const VIEW = { page, 'connect-token': () => connectToken(false), 'connect-token-filled': () => connectToken(true), 'connect-oauth': () => connectOauth(false), connecting: () => connectOauth(true), connected };
+const render = () => {
+  document.body.classList.toggle('phone', device === 'phone');
+  document.getElementById('w1440').setAttribute('aria-pressed', device !== 'phone');
+  document.getElementById('w390').setAttribute('aria-pressed', device === 'phone');
+  document.getElementById('strip').innerHTML = '<span>Try</span>' + STEPS.map(([id, l]) => `<button data-go="${id}" aria-current="${id === step}">${l}</button>`).join('');
+  const f = document.getElementById('frame');
+  f.innerHTML = (device === 'phone' ? '<div class="status"><span>9:41</span><span>●●● ▮</span></div>' : '') + VIEW[step]();
+  f.scrollTop = 0;
+};
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-go]'); if (t && !t.disabled) { go(t.dataset.go); return; }
+  if (e.target.id === 'w1440') { device = 'desktop'; render(); }
+  if (e.target.id === 'w390') { device = 'phone'; render(); }
+});
+const go = (s) => { step = s; render(); };
+render();
+})();
+</script>
+</body>
+</html>

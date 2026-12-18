@@ -31,6 +31,7 @@ module Wire = struct
       conversation : Derived.Words.t option; [@option]
       file : Derived.Words.t option; [@option]
       media : Derived.Words.t option; [@option]
+      item : Protocol.waiting_item option; [@option]
     }
     [@@deriving of_json]
 
@@ -71,7 +72,7 @@ type item =
   | Tool of { integration : string; tool : string; arguments : Yojson.Safe.t }
   | Goal of { goal : Protocol.goal_id }
   | Conversation of { conversation : Protocol.conversation_id }
-  | Attachment of { file : string; name : string; media : string }
+  | Attachment of { file : string; name : string; media : string; item : Protocol.waiting_item option }
 
 type error =
   | Malformed of { index : int; report : string }
@@ -159,7 +160,7 @@ let parse json =
         let* file = words "file" fields.file in
         let* name = words "name" fields.name in
         let* media = words "media" fields.media in
-        Ok (Attachment { file; name; media })
+        Ok (Attachment { file; name; media; item = fields.item })
     | other -> malformed ("unknown kind " ^ other)
   in
   let listed =
@@ -297,14 +298,14 @@ let source item : Protocol.context_source =
   | Tool { integration; tool; _ } -> Of_tool { integration; tool }
   | Goal { goal } -> Of_goal { goal }
   | Conversation { conversation } -> Of_conversation { conversation }
-  | Attachment { file; name; media } -> Of_attachment { file; name; media }
+  | Attachment { file; name; media; item } -> Of_attachment { file; name; media; item }
 
 let to_protocol { item; text; fit } : Protocol.context_item = { source = source item; fit; bytes = String.length text }
 
 let attachments items =
   List.filter_map
     (fun (item : Protocol.context_item) ->
-      match item.source with Of_attachment { file; name; media } -> Some ({ file; name; media } : Protocol.chat_attachment) | _ -> None)
+      match item.source with Of_attachment { file; name; media; item } -> Some ({ file; name; media; item } : Protocol.chat_attachment) | _ -> None)
     items
 
 let prompt resolved =
@@ -332,7 +333,7 @@ let prompt resolved =
                   | Tool { integration; tool; _ } -> ("result", [ ("integration", integration); ("tool", tool) ])
                   | Goal { goal = Goal_id goal } -> ("goal", [ ("goal", goal) ])
                   | Conversation { conversation = Conversation_id conversation } -> ("conversation", [ ("conversation", conversation) ])
-                  | Attachment { file; name; media } -> ("attachment", [ ("file", file); ("name", name); ("media", media) ])
+                  | Attachment { file; name; media; _ } -> ("attachment", [ ("file", file); ("name", name); ("media", media) ])
                 in
                 let clipped = match fit with Protocol.Clipped { kept; total } -> [ ("clipped", Printf.sprintf "%d of %d bytes" kept total) ] | Whole | Left_out -> [] in
                 Printf.sprintf "<item %s>\n%s\n</item>"
