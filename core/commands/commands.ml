@@ -247,7 +247,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       Lwt.return_unit
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ | Conversation_ask _
   | Conversation_reply _ | Conversation_fork _ | Conversation_set _
-  | Device_pair _ | Device_revoke _ | Wifi_set _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Invite_revoke _
+  | Device_pair _ | Device_revoke _ | Wifi_set _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Invite_revoke _
   | Presence_read | Presence_typing _ ->
       problem
         (Wrong_channel

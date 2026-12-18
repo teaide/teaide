@@ -297,6 +297,7 @@
 .hs-scan-code { font: 600 24px/32px "IBM Plex Mono", ui-monospace, monospace; letter-spacing: 0.06em; }
 .hs-helper { font-size: 12px; line-height: 16px; color: #a8a8a8; }
 .hs-presses { display: flex; flex-wrap: wrap; gap: 8px; }
+.hs-actions { justify-content: flex-end; }
 .hs-press { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; font-size: 14px; color: #f4f4f4; white-space: nowrap; }
 .hs-press:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .hs-press-medium { block-size: 40px; }
@@ -317,6 +318,10 @@
 .hs-entry-label { font-size: 12px; line-height: 16px; color: #c6c6c6; }
 .hs-entry-input { all: unset; box-sizing: border-box; block-size: 40px; padding: 0 16px; background: #393939; border-block-end: 1px solid #8d8d8d; font-size: 14px; color: #f4f4f4; }
 .hs-entry-input:focus { outline: 2px solid #fff; outline-offset: -2px; }
+.hs-ways { display: grid; gap: 8px; }
+.hs-way { inline-size: 100%; justify-content: flex-start; gap: 8px; }
+.hs-way-mark { flex: none; inline-size: 16px; block-size: 16px; fill: currentColor; }
+.hs-code { display: grid; gap: 12px; }
 
 /* People (board L, People.dc.html): faces on their ink, Share, a choice of one, a pair, a link with Copy, who is here now */
 .hs-face[data-ink="teal"] { background: #3ddbd9; }
@@ -533,6 +538,9 @@
   .hs-sheet-heading { margin-inline-end: 44px; }
   .hs-sheet-actions { flex-direction: column-reverse; flex-wrap: nowrap; margin-block-start: 20px; }
   .hs-sheet-actions :is(.hs-primary, .hs-secondary, .hs-ghost) { block-size: 44px; justify-content: center; }
+  .hs-way { block-size: 48px; }
+  .hs-actions { flex-direction: column-reverse; flex-wrap: nowrap; }
+  .hs-actions > .hs-press { block-size: 48px; justify-content: flex-start; }
   .hs-pair { grid-template-columns: minmax(0, 1fr); }
   .hs-cs { display: grid; grid-template-columns: 1fr 1fr; }
   .hs-cs > button { block-size: 44px; margin: -1px 0 0 -1px; }

@@ -7,6 +7,7 @@ type t = {
   session : Cloud_wire.Session.account Cloud_wire.Session.t;
   device : Cloud_wire.Device.t;
   keys : Cloud_seal.Keys.t;
+  via : Cloud_wire.Via.t;  (** A [cloud.json] written before this was kept reads as the local sign-in. *)
 }
 
 (** Whether this config folder is signed in. *)

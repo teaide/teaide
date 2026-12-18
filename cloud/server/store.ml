@@ -42,7 +42,8 @@ let open_ path =
       guarded (fun () ->
           List.iter
             (fun create -> ignore (create db))
-            [ Db.create_account; Db.create_identities; Db.create_account_sessions; Db.create_devices; Db.create_challenges; Db.create_device_sessions ];
+            [ Db.create_account; Db.create_accounts; Db.create_identities; Db.create_account_sessions; Db.create_devices; Db.create_challenges; Db.create_device_sessions ];
+          ignore (Db.carry_v0_account db);
           (match Db.add_device_kind db with
           | _ -> ()
           | exception (Sqlgg_sqlite3.Oops _ | Sqlite3.Error _ | Sqlite3.SqliteError _) -> ignore (Db.device_kinds_readable db));
@@ -50,15 +51,13 @@ let open_ path =
 
 let close db = ignore (Sqlite3.db_close db)
 
-let sign_in db ~now ~random identity =
+let sign_in db ~now ~random identity ~name =
   guarded (fun () ->
       let provider = Cloud_wire.Identity.provider identity and subject = Cloud_wire.Identity.subject identity in
       let found =
-        match (Db.account_of_identity db ~provider ~subject, Db.the_account db) with
-        | Some row, _ -> account_of_row row
-        | None, Some _ -> refused Cloud_wire.Problem.One_account_only
-        | None, None ->
-            let name = match identity with Cloud_wire.Identity.Dev name -> name in
+        match Db.account_of_identity db ~provider ~subject with
+        | Some row -> account_of_row row
+        | None ->
             let account = { Cloud_wire.Account.id = Cloud_wire.Account.Id.fresh random; name } in
             let id = Cloud_wire.Account.Id.to_string account.id in
             ignore (Db.add_account db ~id ~name:(Cloud_wire.Name.to_string name) ~created:now);
@@ -73,7 +72,7 @@ let sign_in db ~now ~random identity =
                ~digest:(digest (Cloud_wire.Session.secret session))
                ~account:(Cloud_wire.Account.Id.to_string account.id)
                ~expires:(now +. account_session_lifetime));
-          { Cloud_wire.Sign_in.account; session })
+          { Cloud_wire.Sign_in.account; session; via = Cloud_wire.Identity.via identity })
         found)
 
 let principal db ~now bearer =

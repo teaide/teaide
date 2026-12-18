@@ -12,24 +12,42 @@ type standing =
 type error =
   | No_server
   | Not_signed_in
+  | Not_signing_in  (** No sign-in waits for the browser. *)
   | Unknown_device of string  (** Not a device id of the account. *)
 
-val create : config:string -> server:Cloud_wire.Origin.t option -> device:Cloud_wire.Name.t -> changed:(unit -> unit) -> t
+(** How the last sign-in in the browser ended, when it did not sign in. *)
+type ended = Expired | Failed of string
+
+(** A sign-in that finishes in the browser, as this computer follows it. *)
+type attempt =
+  | Idle
+  | Pending of { way : Cloud_wire.Pending.way; started : Cloud_wire.Pending.started; until : float }
+  | Ended of ended
+
+val create :
+  config:string ->
+  server:Cloud_wire.Origin.t option ->
+  device:Cloud_wire.Name.t ->
+  browse:(string -> unit Lwt.t) ->
+  every:float ->
+  changed:(unit -> unit) ->
+  t
 val standing : t -> standing
 
-(** Carries this core over the cloud from now on: its link is up while this computer is signed in, starts at a
-    sign-in and stops at a sign-out. *)
 val serve : t -> core:Cloud_wire.Origin.t -> say:(string -> unit) -> unit
 
-(** The account's live devices as last read: after a sign-in, a revoke, and every [watch] round. *)
 val devices : t -> Cloud_wire.Device.t list
 
 val sign_in : t -> Cloud_wire.Name.t -> (Client.login, [> `Account of error | `Client of Client.error | `Credentials of Credentials.error ]) result Lwt.t
+val offer : t -> Cloud_wire.Pending.offer option
+val attempt : t -> attempt
+val begin_ : t -> Cloud_wire.Pending.way -> (Cloud_wire.Pending.started, [> `Account of error | `Client of Client.error ]) result Lwt.t
+val stop : t -> (unit, [> `Account of error ]) result
+val reopen : t -> (unit, [> `Account of error ]) result Lwt.t
 
-(** Removes this computer from the account, as far as the server answers, and forgets its sign-in. *)
 val sign_out : t -> (unit, [> `Account of error | `Credentials of Credentials.error ]) result Lwt.t
 
 val revoke : t -> string -> (unit, [> `Account of error | `Client of Client.error | `Credentials of Credentials.error ]) result Lwt.t
 
-(** Reads the account's devices again every [every] seconds while signed in, and says so when they changed. *)
+
 val watch : t -> every:float -> unit Lwt.t

@@ -2427,6 +2427,9 @@ update msg model =
         FromSocket (Received (Replied (CloudSignedIn _))) ->
             ( model, Cmd.none )
 
+        FromSocket (Received (Replied (CloudSigningIn _))) ->
+            ( model, Cmd.none )
+
         FromSocket (Received (Replied (TrustAsked asked))) ->
             Maybe.withDefault ( model, Cmd.none )
                 (Maybe.map (\chats -> ( { model | chats = chats }, Cmd.none )) (Chats.trustAsked { runs = asked.runs, folder = Maybe.withDefault "" asked.folder } model.chats))
@@ -7656,8 +7659,20 @@ problemText owner problem =
         Protocol.CloudUnconfigured ->
             "No TeaIDE cloud is set for this computer. Start TeaIDE with TEAIDE_CLOUD set to its address."
 
-        Protocol.CloudOneAccountOnly ->
-            "This cloud already has its one account, under another name."
+        Protocol.CloudLocalOff ->
+            "This TeaIDE cloud takes no sign-in by name. Sign in with a provider."
+
+        Protocol.CloudProviderOff p ->
+            "This TeaIDE cloud has no sign-in with " ++ p.provider ++ " set up."
+
+        Protocol.CloudNoSso p ->
+            "No company sign-in is set up for " ++ p.domain ++ "."
+
+        Protocol.CloudEmailInvalid p ->
+            p.email ++ " is not an email address."
+
+        Protocol.CloudNotSigningIn ->
+            "No sign-in waits for the browser."
 
         Protocol.CloudSignedOut ->
             "This computer is not signed in to TeaIDE."

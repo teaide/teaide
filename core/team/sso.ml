@@ -28,28 +28,6 @@ module Wire = struct
   }
   [@@deriving of_json]
 
-  type header = { alg : string option [@option] } [@@deriving of_json]
-
-  module Audience = struct
-    type t = Audiences of string list
-
-    let of_json = function
-      | `String audience -> Audiences [ audience ]
-      | json -> let Derived.Sifted.Sifted audiences = Derived.Sifted.of_json string_of_json json in Audiences audiences
-  end
-
-  type claims = {
-    iss : string option; [@option]
-    aud : Audience.t option; [@option]
-    exp : float option; [@option]
-    nonce : string option; [@option]
-    email_verified : Derived.Foreign.t option; [@option]
-    sub : string option; [@option]
-    email : string option; [@option]
-    name : string option; [@option]
-  }
-  [@@deriving of_json]
-
   type discovery = {
     authorization_endpoint : string option; [@option]
     token_endpoint : string option; [@option]
@@ -113,54 +91,34 @@ let role config groups =
     None groups
 
 let verify config ~secret ~nonce ~now token =
-  let unpadded text = Base64.decode ~pad:false ~alphabet:Base64.uri_safe_alphabet text |> Result.to_option in
-  let open Result.Syntax in
-  let json text = match Yojson.Safe.from_string text with json -> Ok json | exception Yojson.Json_error _ -> Error (`Sso Malformed_token) in
-  match String.split_on_char '.' token with
-  | [ header; payload; signature ] ->
-      let* header_json = json (Option.value ~default:"" (unpadded header)) in
-      let* () =
-        match Derived.read (Wire.first_fields Wire.header_of_json) header_json with
-        | Ok ({ alg = Some "HS256" }, _) -> Ok ()
-        | Ok ({ alg }, _) -> Error (`Sso (Wrong_algorithm (Option.value ~default:"" alg)))
-        | Error _ -> Error (`Sso Malformed_token)
-      in
-      let expected = Digestif.SHA256.(to_raw_string (hmac_string ~key:secret (header ^ "." ^ payload))) in
-      let* () = match unpadded signature with Some given when Eqaf.equal given expected -> Ok () | Some _ | None -> Error (`Sso Bad_signature) in
-      let* given = json (Option.value ~default:"" (unpadded payload)) in
-      let* fields, extras =
-        Result.map_error (fun _ -> `Sso (Wrong_issuer "")) (Derived.read (Wire.first_fields Wire.claims_of_json) given)
-      in
-      let text value = Option.value ~default:"" value in
-      let issuer = text fields.iss in
-      let* () = if issuer = config.issuer then Ok () else Error (`Sso (Wrong_issuer issuer)) in
-      let* () =
-        match fields.aud with
-        | Some (Wire.Audience.Audiences audiences) when List.mem config.client_id audiences -> Ok ()
-        | Some _ | None -> Error (`Sso Wrong_audience)
-      in
-      let* () =
-        match fields.exp with
-        | Some exp when exp > now -> Ok ()
-        | Some _ | None -> Error (`Sso Expired)
-      in
-      let* () = if Eqaf.equal (text fields.nonce) nonce && nonce <> "" then Ok () else Error (`Sso Wrong_nonce) in
-      let* () =
-        match Option.map Derived.Foreign.given fields.email_verified with
-        | Some (`Bool false | `String "false") -> Error (`Sso Unverified_email)
-        | Some _ | None -> Ok ()
-      in
-      let groups =
-        match List.assoc_opt config.groups_claim extras with
-        | None -> []
-        | Some value -> (
-            match Derived.Foreign.read (Derived.Sifted.of_json Jsonkit.Primitives.string_of_json) value with
-            | Ok (Derived.Sifted.Sifted groups) -> groups
-            | Error _ -> [])
-      in
-      Ok { subject = text fields.sub; email = text fields.email; name = (match text fields.name with "" -> text fields.email | name -> name); groups }
-
-  | _ -> Error (`Sso Malformed_token)
+  Result.bind
+    (Result.map_error
+       (fun (`Id_token (error : Openid.Id_token.error)) ->
+         `Sso
+           (match error with
+           | Malformed | No_subject -> Malformed_token
+           | Unsigned -> Wrong_algorithm "none"
+           | Wrong_algorithm alg -> Wrong_algorithm alg
+           | Bad_signature -> Bad_signature
+           | Wrong_issuer issuer -> Wrong_issuer issuer
+           | Wrong_audience -> Wrong_audience
+           | Expired -> Expired
+           | Wrong_nonce -> Wrong_nonce))
+       (Openid.Id_token.verify { trust = Shared_secret secret; issuer = Exactly [ config.issuer ]; audience = config.client_id; nonce; now } token))
+    (fun (claims : Openid.Id_token.claims) ->
+      match claims.email_verified with
+      | Unverified -> Error (`Sso Unverified_email)
+      | Verified | Unsaid ->
+          let email = Option.value ~default:"" claims.email in
+          let groups =
+            Option.fold ~none:[]
+              ~some:(fun value ->
+                match Derived.read (Derived.Sifted.of_json Jsonkit.Primitives.string_of_json) value with
+                | Ok (Derived.Sifted.Sifted groups) -> groups
+                | Error _ -> [])
+              (List.assoc_opt config.groups_claim claims.others)
+          in
+          Ok { subject = claims.subject; email; name = (match Option.value ~default:"" claims.name with "" -> email | name -> name); groups })
 
 type pending = { nonce : string; verifier : string; redirect : string; until : float }
 type t = { pending : (string, pending) Hashtbl.t; endpoints : (string, string * string) Hashtbl.t }

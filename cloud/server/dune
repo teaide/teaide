@@ -1,9 +1,11 @@
 (library
  (name cloud_server)
- (modules member store limit hub say service listen)
+ (modules member store limit hub say config sign_ins flow pages service listen)
  (libraries
   cloud_wire
   cloud_seal
+  openid
+  re
   cloud_sql
   jsonkit
   sqlgg.sqlite3
@@ -14,13 +16,14 @@
   gluten-lwt
   faraday-lwt-unix
   digestif
+  eqaf
   base64
   yojson
   logs
   lwt
   lwt.unix
   unix)
- (preprocess (per_module ((pps jsonkit.ppx) service))))
+ (preprocess (per_module ((pps jsonkit.ppx) service config flow))))
 
 (executable
  (name main)

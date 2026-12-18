@@ -16,8 +16,27 @@ type invited = { invite : string; name : string; role : Protocol.team_role; expi
 (** A phone or tablet paired with this computer, as [Phone.paired] lists it. *)
 type paired = { device : Protocol.device_id; name : string }
 
+(** Whether the cloud server offers its companies' sign-in by work email. *)
+type sso = Sso_offered | No_sso
+
+(** Whether the cloud server takes the local sign-in by name. *)
+type local = Local_offered | No_local
+
+(** How this computer's last sign-in in the browser ended, when it did not sign in. *)
+type ended = Not_ended | Expired | Failed of string
+
+(** The ways the cloud server offers, as last read. *)
+type offered = { providers : string list; sso : sso; local : local }
+
+(** Whether the ways the cloud server offers have been read yet. *)
+type offer = Unread | Offered of offered
+
 (** Where this computer stands with the person's TeaIDE account, as [Cloud.account] tells it. *)
-type account = No_cloud | Signed_out | Signed_in of { name : string; device : string }
+type account =
+  | No_cloud
+  | Signed_out of { offer : offer; ended : ended }
+  | Signing_in of { code : string; way : string; until : float }  (** A sign-in waits for the browser. *)
+  | Signed_in of { name : string; device : string; via : string }
 
 (** Whether an account's device is this computer. *)
 type here = This_device | Elsewhere

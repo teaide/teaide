@@ -261,7 +261,7 @@ let unverified =
     (fun verified ->
       let claims =
         `Assoc
-          ([ ("iss", `String "http://idp"); ("aud", `String "teaide"); ("exp", `Int 1_900_000_000); ("nonce", `String "n1"); ("email", `String "maya@dream.dev"); ("groups", `List [ `String "staff" ]) ]
+          ([ ("iss", `String "http://idp"); ("aud", `String "teaide"); ("exp", `Int 1_900_000_000); ("nonce", `String "n1"); ("sub", `String "u1"); ("email", `String "maya@dream.dev"); ("groups", `List [ `String "staff" ]) ]
           @ match verified with `Null -> [] | given -> [ ("email_verified", given) ])
       in
       match (verified, Team.Sso.verify config ~secret:"s3cret" ~nonce:"n1" ~now:1_800_000_000. (sign ~secret:"s3cret" (`Assoc [ ("alg", `String "HS256") ]) claims)) with

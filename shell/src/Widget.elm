@@ -3865,6 +3865,9 @@ decoded depth wiring path =
                     "Presses" ->
                         Decode.map (\presses -> Native (Ui.Os.presses presses)) (at 1 (pressesAt [ int 1 ]))
 
+                    "Actions" ->
+                        Decode.map (\presses -> Native (Ui.Os.actions presses)) (at 1 (pressesAt [ int 1 ]))
+
                     "EntryField" ->
                         at 1
                             (Decode.map3
@@ -3923,6 +3926,24 @@ decoded depth wiring path =
 
                     "Helper" ->
                         Decode.map (\words -> Native (Ui.Os.helper words)) (at 1 Decode.string)
+
+                    "Ways" ->
+                        at 1
+                            (Decode.map2 (\title offered -> Native (Ui.Os.ways { title = title, ways = offered }))
+                                (Decode.field "title" (Decode.oneOf [ nullary [ ( "Untitled", Ui.Os.Untitled ) ], Decode.map Ui.Os.Titled (at 1 Decode.string) ]))
+                                (Decode.field "ways"
+                                    (indexed
+                                        (\index ->
+                                            Decode.map2 (\brand label -> { brand = brand, label = label, onPress = pressed [ int 1, key "ways", int index, key "onPress" ] })
+                                                (Decode.field "brand" (nullary [ ( "GitHubBrand", Ui.Os.GitHubBrand ), ( "GoogleBrand", Ui.Os.GoogleBrand ), ( "AppleBrand", Ui.Os.AppleBrand ), ( "MicrosoftBrand", Ui.Os.MicrosoftBrand ), ( "WorkBrand", Ui.Os.WorkBrand ) ]))
+                                                (text "label")
+                                        )
+                                    )
+                                )
+                            )
+
+                    "OneTimeCode" ->
+                        at 1 (Decode.map2 (\shownCode helper -> Native (Ui.Os.oneTimeCode { code = shownCode, helper = helper })) (text "code") (text "helper"))
 
                     "HereNow" ->
                         let

@@ -7,7 +7,8 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
 
-// Cloud v0 end to end: a local cloud server, one person with two devices. The Mac runs a core and keeps a link open;
+// Cloud end to end: a local cloud server started with --local-sign-in (sign-in by name, for testing; sign-in.mjs signs
+// in with a provider), one person with two devices and another person with an account of her own. The Mac runs a core and keeps a link open;
 // the iPhone (a second core home on this machine) opens the Mac's core with `teaide cloud connect`, over the relay and
 // then direct, and gets a working /ws with the Mac core's own token.
 const here = dirname(fileURLToPath(import.meta.url));
@@ -46,6 +47,7 @@ const device = (name) => {
 };
 const mac = device("mac");
 const iphone = device("iphone");
+const laptop = device("laptop");
 const run = (env, args) => spawnSync(teaide, args, { env, encoding: "utf8", timeout: 30000 });
 const output = (child) => {
   const said = { out: "", err: "" };
@@ -54,15 +56,15 @@ const output = (child) => {
   return said;
 };
 
-const serverLog = output(start(server, ["--port", String(port), "--db", join(scratch, "cloud.sqlite")], { stdio: ["ignore", "pipe", "pipe"] }));
+const serverLog = output(start(server, ["--port", String(port), "--db", join(scratch, "cloud.sqlite"), "--local-sign-in"], { stdio: ["ignore", "pipe", "pipe"] }));
 check("the cloud server starts", Boolean(await until(() => serverLog.out.includes(cloud) || serverLog.err.includes(cloud), 15000)), serverLog.out + serverLog.err);
 
 const first = run(mac, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "Mac"]);
-check("the first sign-in creates the one account and enrols the Mac", first.status === 0, first.stderr + first.stdout);
+check("the first sign-in creates Gleb's account and enrols the Mac", first.status === 0, first.stderr + first.stdout);
 const second = run(iphone, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "iPhone"]);
 check("signing in again as the same person enrols the iPhone", second.status === 0, second.stderr + second.stdout);
-const stranger = run(iphone, ["cloud", "login", "--name", "Mallory", "--server", cloud, "--device", "Laptop"]);
-check("another name is refused: the server has one account", stranger.status !== 0 && /already has its one account/.test(stranger.stderr + stranger.stdout), stranger.stderr + stranger.stdout);
+const stranger = run(laptop, ["cloud", "login", "--name", "Mallory", "--server", cloud, "--device", "Laptop"]);
+check("another name signs in to an account of its own", stranger.status === 0 && /as Mallory with a local sign-in/.test(stranger.stdout), stranger.stderr + stranger.stdout);
 const listed = run(iphone, ["cloud", "devices", "--json"]);
 const names = (() => {
   try {

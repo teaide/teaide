@@ -1,11 +1,13 @@
-# TeaIDE cloud v0
+# TeaIDE cloud
 
 Built 2026-12-12. This is the first piece of the network in [`network.md`](network.md) §11.5: rendezvous and a blind relay. It is for one person and their own devices, for example a Mac and an iPhone. It runs locally (`docs/dev.md`) and on an OrbStack Ubuntu machine through puppetx (`infra/cloud/`). Nothing is hosted yet.
 
-There is no UI yet. The sign-in page and "Add a device" wait for an approved board (`docs/design/mockups/`). Until then the command line is the interface:
+People sign in with GitHub, Google, Microsoft, Apple or their company's SSO, finishing in the browser (below). The shell's sheet is board L; the command line does the same:
 
 ```
-teaide cloud login --name NAME --server URL [--device NAME]   # sign in; enrols this machine
+teaide cloud login --with github|google|microsoft|apple --server URL [--device NAME]   # sign in in the browser; enrols this machine
+teaide cloud login --email WORK_EMAIL --server URL [--device NAME]                    # the company's SSO for that email's domain
+teaide cloud login --name NAME --server URL [--device NAME]                           # by name, only on a server started with --local-sign-in
 teaide cloud devices [--json]                                 # the account's live devices
 teaide cloud revoke DEVICE                                    # remove a device by name or id; its link drops at once
 teaide cloud connect DEVICE [--relay]                         # open that device's core here
@@ -13,12 +15,12 @@ teaide cloud connect DEVICE [--relay]                         # open that device
 
 ## In the shell
 
-A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top line says **Sign in**; the sheet signs this computer in by name, under its host name as the device. Signed in, the top line shows the face and the name, which open **Your devices** (board L): the account with Sign out, this computer and the account's other devices with Revoke, the phones paired here, how a phone reaches this computer, and Add a device. Signing in in the sheet starts the core's link to the server at once (stderr `cloud: linked to … as …`), with no restart, and Sign out stops it (`cloud: unlinked`), removes this computer from the account and forgets `cloud.json`. Only the owner sees the sheet: a guest's or member's socket gets none of its frames. The core reads the account's devices again every 20 seconds. Every request to the server gives up after 10 seconds as unreachable, and so does every Cloud call a widget makes (sign-in, sign-out, Revoke, the devices, a test notification), however many requests it chains: a server that takes the connection and never answers ends the call with "The TeaIDE cloud isn't answering. Try again in a moment." and clears its pending state instead of waiting forever (`test/e2e/devices.mjs` stops the server in the middle of a Revoke). A Revoke or Unpair card names the device, never its id. The server writes its log lines to stderr through a bounded queue that never blocks a request (when nobody reads the pipe, lines are dropped and counted), and SIGTERM or SIGINT always stops it (`test/pbt/cloud/unread_output.ml`). The sheet is the factory widget `packs/home/devices`, on the public `Cloud` and `Phone` modules; the owner's socket drives it through `cloud.sign_in`, `cloud.sign_out` and `cloud.revoke` (`core/cloud/account.ml`). With no server set, the sheet says so and names `TEAIDE_CLOUD`.
+A core's server is `Release.cloud_origin` (`release/release.ml`, the one place the domain is written), or `TEAIDE_CLOUD=http://host:port` when set. Home's top line says **Sign in**; the sheet (board L: account-out, account-sso, account-code) offers exactly the providers the server offers (`GET /sign-in/providers`), in the board's order, and Continue with SSO under At work when the server knows any company. A press starts the sign-in, the core opens its page in the browser, and the sheet shows **Finish in your browser** with the page's code, Cancel and Open the page again; once the person has signed in there it turns into Your devices by itself. The device is named after the host. Signed in, the top line shows the face and the name, which open **Your devices** (board L): the account with Sign out, this computer and the account's other devices with Revoke, the phones paired here, how a phone reaches this computer, and Add a device. Signing in in the sheet starts the core's link to the server at once (stderr `cloud: linked to … as …`), with no restart, and Sign out stops it (`cloud: unlinked`), removes this computer from the account and forgets `cloud.json`. Only the owner sees the sheet: a guest's or member's socket gets none of its frames. The core reads the account's devices again every 20 seconds. Every request to the server gives up after 10 seconds as unreachable, and so does every Cloud call a widget makes (sign-in, sign-out, Revoke, the devices, a test notification), however many requests it chains: a server that takes the connection and never answers ends the call with "The TeaIDE cloud isn't answering. Try again in a moment." and clears its pending state instead of waiting forever (`test/e2e/devices.mjs` stops the server in the middle of a Revoke). A Revoke or Unpair card names the device, never its id. The server writes its log lines to stderr through a bounded queue that never blocks a request (when nobody reads the pipe, lines are dropped and counted), and SIGTERM or SIGINT always stops it (`test/pbt/cloud/unread_output.ml`). The sheet is the factory widget `packs/home/devices`, on the public `Cloud` and `Phone` modules; the owner's socket drives it through `cloud.sign_in`, `cloud.sign_out` and `cloud.revoke` (`core/cloud/account.ml`). With no server set, the sheet says so and names `TEAIDE_CLOUD`.
 
 ## What it does
 
-- **One account.** The first sign-in on a fresh server creates the account. Signing in again under the same name opens a new session for that account and reuses this machine's device: a core keeps its keys in `cloud.json` and signs in with them again, and the server answers an enrolment whose signing key a live device of the account already has with that device, so any number of sign-ins from one key leave one device (`test/pbt/cloud`). A core signs in once at a time. Only when another live device with *different* keys already has this machine's name (a fresh config folder on the same computer, say) does it enrol beside it as `<name> 2` and say which device holds the name; the old one stays listed with Revoke and is never revoked silently. Any other name gets `one_account_only` (403). The server refuses a second account in its schema as well: `account.slot` is `CHECK (slot = 1)`.
-- **Sign-in is pseudo.** In v0, `Identity.Dev name` signs in with the name alone and no proof, for local testing only. `Identity.t` is a variant with a provider and a subject, so OAuth providers can be added as new constructors without changing the store.
+- **An account per person.** A server serves any number of accounts, one per identity: the first sign-in with an identity creates its account, named as the provider names the person. Signing in again under the same name opens a new session for that account and reuses this machine's device: a core keeps its keys in `cloud.json` and signs in with them again, and the server answers an enrolment whose signing key a live device of the account already has with that device, so any number of sign-ins from one key leave one device (`test/pbt/cloud`). A core signs in once at a time. Only when another live device with *different* keys already has this machine's name (a fresh config folder on the same computer, say) does it enrol beside it as `<name> 2` and say which device holds the name; the old one stays listed with Revoke and is never revoked silently. A v0 database's one account moves into `accounts` the first time a new server opens it, with its identity `(dev, name)`, so it still signs in by name on a server with `--local-sign-in`.
+- **Identities.** `Identity.t` (`cloud/wire/identity.ml`) is one constructor per provider: `Github {user}` (the numeric user id, never the login, which can change), `Google sub`, `Microsoft {tenant; user}` (`tid` and `oid`: Microsoft's `sub` differs per app), `Apple sub`, `Work {issuer; user}` for a company's OpenID provider, and `Dev name`, the sign-in by name, which a server takes only when started with `--local-sign-in` (never by default; `local_off`, 403, otherwise).
 - **What a device is.** Each device records its kind, `phone` or `computer`, when it enrols (`Cloud_wire.Kind`, the `kind` column of `devices`): a core enrolling itself (`teaide cloud login`, the Sign in sheet) is a computer; a phone signing in through the PWA enrols as a phone. No phone enrols in the cloud yet (that is "The phone's browser through the cloud", below): a phone pairs with one computer and is listed there as a phone paired here. The column is added to a database made before it existed (`ALTER TABLE` through sqlgg on every open, harmless once it is there), and a device enrolled before kinds were reads as unknown, never guessed from its name. A device keeps the kind its first enrolment recorded through any re-enrolment with its key; one with none records the kind of its next enrolment, so a core signing in again fills its own (`test/pbt/cloud`, "a device keeps the kind…"). Your devices draws it (`Cloud.devices`'s `form`, docs/apps.md).
 - **Devices.** `teaide cloud login` makes an Ed25519 key (to sign challenges) and an X25519 key (for end-to-end keys) on the machine. Only the public halves go to the server. The secrets stay in `<config>/cloud.json`, mode 0600.
 - **Device sessions.** These use challenge and response:
@@ -35,13 +37,55 @@ A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top
 - **Connect.** `teaide cloud connect Mac` waits for the Mac in the presence list. It tries each candidate directly: 2 s to connect, 15 s for the handshake. If none answers, it opens a stream through the relay. It then serves the Mac's core on a local port with `Node.Proxy`, so the browser sees the core as its own origin.
 - **The core still asks for its token.** The cloud only carries bytes. The page, `/ws` and `/device` need the core's own token or cookie, exactly as on the LAN.
 
+## Signing in
+
+Every provider goes the same way, so the core never holds a provider's secret and the browser never holds TeaIDE's:
+
+1. The core calls `POST /sign-in/start {provider}` or `{email}`. The server answers a code (`User_code`: 8 symbols of Crockford's base32 as `XXXX-XXXX`, ambiguous letters read as digits), the page `<base>/sign-in/in_<32 hex>` and a poll secret (32 random octets; the server keeps only its SHA-256). The core opens the page with `open` or `xdg-open` (`TEAIDE_BROWSER` names another program, as tests do) and the sheet shows the code.
+2. The page shows the same code and Continue. Continue (`/sign-in/<page>/continue`) sends the browser to the provider with a fresh `state`, a PKCE S256 challenge and, for OpenID, a `nonce`. Each Continue mints new ones, so only the latest state is accepted.
+3. The provider sends the browser back to `<base>/sign-in/callback/<provider>`. The server finds the sign-in by its state (compared in constant time, accepted once), checks the answer came back to that provider's address, trades the code at the token endpoint over TLS with the client secret and the PKCE verifier, and reads the identity: GitHub's `GET /user`, else the ID token (`core/openid/id_token.ml`: issuer, audience and `azp`, expiry with 5 minutes' skew, the nonce, a subject; `alg: none` is refused, HS256 is checked with the client secret). It finds or creates the account and the page says "You’re signed in. Return to TeaIDE."
+4. The core polls `POST /sign-in/poll {poll}` every 2 s, gets the account session once, and enrols this device exactly as before (keys, challenge, device session). `POST /sign-in/cancel {poll}` ends one early.
+
+A sign-in works for 15 minutes and is answered to its core once. Pending sign-ins live in the server's memory: a restart forgets them and the person starts again. The pages are small static HTML with no script, `no-store` and `no-referrer`.
+
+### Configuring sign-in
+
+Client ids and secrets live in a JSON file the operator writes on the server's machine, never in this repository: `teaide-cloud --config FILE` or `TEAIDE_CLOUD_CONFIG=FILE`. `--base-url URL` (or `base_url` in the file) is the server's public origin, which the callbacks start with; on the hosted server the machine definition passes `Release.cloud_origin`. Only the providers in the file are offered; Apple stays off until it is there.
+
+```json
+{
+  "github":    { "client_id": "…", "client_secret": "…" },
+  "google":    { "client_id": "….apps.googleusercontent.com", "client_secret": "…" },
+  "microsoft": { "client_id": "…", "client_secret": "…" },
+  "apple":     { "client_id": "com.example.teaide.signin", "team_id": "…", "key_id": "…", "private_key_file": "/etc/teaide/AuthKey_KEY.p8" },
+  "sso": [ { "domain": "acme.com", "issuer": "https://acme.okta.com", "client_id": "…", "client_secret": "…" } ]
+}
+```
+
+Register each client with its callback, `<base>/sign-in/callback/<provider>`, where `<base>` is `Release.cloud_origin`:
+
+| Provider | Register at | Callback | Notes |
+| --- | --- | --- | --- |
+| GitHub | an OAuth App (github.com/settings/developers) | `<base>/sign-in/callback/github` | scope `read:user user:email`; the identity is the numeric user id |
+| Google | a Web client (console.cloud.google.com, APIs & Services, Credentials) | `<base>/sign-in/callback/google` | scope `openid email profile`; the identity is `sub` |
+| Microsoft | an app registration (Entra admin center), "any organisation and personal accounts", Web platform | `<base>/sign-in/callback/microsoft` | the `common` endpoint; the issuer is checked per tenant (`tid`); the identity is (`tid`, `oid`) |
+| Apple | a Services ID with Sign in with Apple, and a key (developer.apple.com) | `<base>/sign-in/callback/apple` | `response_mode=form_post`; the client secret is an ES256 JWT the server signs with the `.p8` key, 5 minutes at a time; the name comes only on the first sign-in |
+| A company | an OpenID Connect web app at its provider (Okta, Entra, Google Workspace…) | `<base>/sign-in/callback/sso` | found by the work email's domain, then OpenID discovery at the issuer; SAML is not supported |
+
+Every URL must be `https://`, or `http://` to loopback for a fake provider in tests (`authorize_url`, `token_url`, `api_url` and `issuer` override each provider's own, so `test/pbt/cloud/fake_providers.ml` and `test/e2e/fake-providers.mjs` run every flow offline).
+
 ## The wire
 
 `cloud/wire` holds every type and its JSON codec. Identifiers are typed (`a_`, `d_` and `s_` plus 32 hex digits). Names are 1–64 bytes of UTF-8 with no control characters. Keys are exactly 32 octets, in base64url.
 
 | Route | Who | What |
 | --- | --- | --- |
-| `POST /signin {name}` | anyone | `{account, session}` (an account session, 30 days) |
+| `GET /sign-in/providers` | anyone | `{providers, sso, local}`: the providers offered, whether companies' SSO is (`offered` or `none`), and the sign-in by name |
+| `POST /sign-in/start {provider}` or `{email}` | anyone | `{code, page, poll, left}`; `provider_off` or `no_sso` (404) |
+| `POST /sign-in/poll {poll}` | the poll secret | `{state: "waiting"}`, or `{state: "signed", signed: {account, session, via}}` once; `sign_in_expired` (410), `sign_in_failed` (401) with the report, `sign_in_unknown` (404) |
+| `POST /sign-in/cancel {poll}` | the poll secret | forgets the sign-in |
+| `GET /sign-in/:page`, `GET /sign-in/:page/continue`, `GET`/`POST /sign-in/callback/:provider` | the browser | the pages and the provider's return |
+| `POST /signin {name}` | anyone, on a server started with `--local-sign-in` | `{account, session, via}` (an account session, 30 days); else `local_off` (403) |
 | `POST /devices {name, sign, box, kind}` | account session | enrol a device, `kind` `phone` or `computer` (absent from older clients); a live device with the same `sign` key is answered as it is, with this `kind` recorded only if it had none; else `device_name_taken` (409) if a live device has the name |
 | `GET /devices` | either session | the account's live devices, each with its `kind` when one was recorded |
 | `POST /devices/:id/revoke` | account session | revoke; the device's links are dropped |
@@ -76,13 +120,13 @@ A link never outlives its peer:
 - **A curious server or relay** sees who is online, when, and how many bytes each stream carries. It never sees plaintext. `test/pbt/cloud/pbt_cloud_relay.ml` checks this: no 8-octet run of plaintext ever passes through the hub.
 - **A malicious server** can do more in v0, because it is trusted for the key directory. It could list a key of its own as one of your devices, act as the man in the middle, or enrol a device of its own. Even then it does not get the core: the core's token is still required, and it never leaves the machine through the cloud. The fix comes with "Add a device" (next steps).
 - **The network between a device and the server** is plain HTTP in v0. On the local machine or the OrbStack network that is acceptable. Hosting needs TLS first. Frames are end-to-end sealed either way, but sessions are bearer tokens.
-- **Anyone who can reach the server** can sign in by name, because sign-in is pseudo. Never expose a v0 server beyond the machine or the OrbStack network.
+- **Signing in.** A person proves who they are to their provider; the server trusts an ID token because it got it straight from the provider's token endpoint over TLS (OpenID Core §3.1.3.7), and checks HS256 signatures with the client secret where a provider uses them; RS256 signatures are not checked (no RSA without an LGPL bignum). PKCE, a state that works once and the nonce stop a code or a token from another session. The code on the page and in the sheet lets the person see that the page is the one their own TeaIDE opened; a page with another code, or one nobody started, says to close it. The poll secret never leaves the core and the server keeps only its digest. With `--local-sign-in` anyone who reaches the server signs in by name: never on a server beyond the machine.
 - **A lost device.** Run `teaide cloud revoke` from another device; revoking this very device from its own CLI forgets `cloud.json` too. Its sessions are deleted, its challenges are dropped, and its open links close at once (`Hub.revoked`).
 - **Floods.** Each account has a token bucket: 4 MiB/s with a 16 MiB burst. Every message costs 256 octets plus its data. A frame over budget closes its stream at both ends and gets `rate_limited` with `retry_after`.
 
 ## What is next
 
-1. **OAuth** (GitHub and Apple) as new `Identity` constructors. The pseudo sign-in goes away on any server that is not local.
+1. **Sign-in, the rest.** Avatars (the providers give a picture; none is kept yet), linking a second identity to an account, SAML, and pending sign-ins that survive a restart.
 2. **Keys approved by a device.** Board L's Your devices now signs in, lists and removes devices, and shows a phone's one-time pairing code (`packs/home/devices`, `docs/apps.md`). Next, a device already signed in approves the new device's keys, for example by QR code or short code. This removes the server from key trust. Cores pin the keys they have seen.
 3. **The phone's browser through the cloud.** The page itself does the end-to-end handshake with WebCrypto (X25519, HKDF and ChaCha20-Poly1305, or AES-GCM where Safari lacks ChaCha). The phone then needs no `teaide` install, and the cloud sees only sealed frames. For this, the codecs move to Elm or to `cloud/wire` built with Melange.
 4. **iroh** for hole punching and QUIC, with our relay as its fallback.

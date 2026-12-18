@@ -231,16 +231,40 @@ let () =
           let crew = ref (fun (_ : Team.Room.t) -> []) in
           let account =
             Cloud.Account.create ~config
-              ~server:(Option.bind (Sys.getenv_opt "TEAIDE_CLOUD") Cloud_wire.Origin.of_string)
-              ~device:(Cloud_verbs.this_computer ())
+              ~server:(Cloud_wire.Origin.of_string (Option.value (Sys.getenv_opt "TEAIDE_CLOUD") ~default:Release.cloud_origin))
+              ~device:(Cloud_verbs.this_computer ()) ~browse:Cloud_verbs.browse ~every:2.
               ~changed:(fun () -> !poke ())
           in
           let signed () =
-            match Cloud.Account.standing account with
-            | Unconfigured -> Widgets.Host.No_cloud
-            | Signed_out _ -> Signed_out
-            | Signed_in credentials ->
-                Signed_in { name = Cloud_wire.Name.to_string credentials.account.name; device = Cloud_wire.Name.to_string credentials.device.name }
+            match (Cloud.Account.standing account, Cloud.Account.attempt account) with
+            | Unconfigured, _ -> Widgets.Host.No_cloud
+            | Signed_out _, Pending { way; started; until } ->
+                Signing_in
+                  {
+                    code = Cloud_wire.User_code.to_string started.code;
+                    way = (match way with With provider -> Cloud_wire.Provider.to_string provider | At_work _ -> "sso");
+                    until;
+                  }
+            | Signed_out _, (Idle | Ended _ as attempt) ->
+                let offer =
+                  Option.fold ~none:Widgets.Host.Unread
+                    ~some:(fun (offer : Cloud_wire.Pending.offer) ->
+                      Widgets.Host.Offered
+                        {
+                          providers = List.map Cloud_wire.Provider.to_string offer.providers;
+                          sso = (match offer.at_work with Sso_offered -> Sso_offered | No_sso -> No_sso);
+                          local = (match offer.local with Local_offered -> Local_offered | No_local -> No_local);
+                        })
+                    (Cloud.Account.offer account)
+                in
+                Signed_out { offer; ended = (match attempt with Ended Expired -> Expired | Ended (Failed report) -> Failed report | Idle | Pending _ -> Not_ended) }
+            | Signed_in credentials, _ ->
+                Signed_in
+                  {
+                    name = Cloud_wire.Name.to_string credentials.account.name;
+                    device = Cloud_wire.Name.to_string credentials.device.name;
+                    via = Cloud_wire.Via.to_string credentials.via;
+                  }
           in
           let shown_owner () =
             match Cloud.Account.standing account with

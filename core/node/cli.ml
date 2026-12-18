@@ -22,8 +22,10 @@ type remote = {
 type consent = Ask_person | Assume_yes
 type route = Direct_first | Relay_only
 
+type login = By_name of Cloud_wire.Name.t | In_browser of Cloud_wire.Pending.way
+
 type cloud =
-  | Login of { name : Cloud_wire.Name.t; server : Cloud_wire.Origin.t; device : Cloud_wire.Name.t option }
+  | Login of { login : login; server : Cloud_wire.Origin.t; device : Cloud_wire.Name.t option }
   | Devices of output
   | Revoke of { device : Cloud_wire.Name.t }
   | Connect of { device : Cloud_wire.Name.t; route : route }
@@ -121,7 +123,7 @@ let usage =
       "  teaide app remove NAME --keep-data|--delete-data";
       "  teaide app publish FILE.teaapp --store DIR [--title T] [--key FILE]   add a signed package to a store";
       "  teaide app list                                     the apps installed for you";
-      "  teaide cloud login --name NAME --server URL [--device D]   pseudo sign-in for local testing: the server's one account";
+      "  teaide cloud login (--with github|google|microsoft|apple | --email WORK_EMAIL | --name NAME) --server URL [--device D]   sign in, finishing in the browser; --name only on a server started with --local-sign-in";
       "  teaide cloud devices                              the account's devices";
       "  teaide cloud revoke DEVICE                        take a device off the account";
       "  teaide cloud connect DEVICE [--relay]             a loopback port to that device's core, direct or through the relay";
@@ -457,19 +459,30 @@ let parse arguments =
       in
       match positional with
       | [ "login" ] -> (
-          let* () = allowed [ "name"; "server"; "device" ] in
-          match (value "name", value "server") with
-          | None, _ -> fail (Missing_value "name")
+          let* () = allowed [ "name"; "with"; "email"; "server"; "device" ] in
+          match ((value "name", value "with", value "email"), value "server") with
+          | (None, None, None), _ -> fail (Missing_value "with")
           | _, None -> fail (Missing_value "server")
-          | Some name, Some server ->
-              let* name = named "name" name in
+          | (Some _, Some _, _ | Some _, _, Some _ | _, Some _, Some _), _ -> fail (Bad_value { flag = "with"; value = "several"; expected = "one of --with, --email or --name" })
+          | given, Some server ->
+              let* login =
+                match given with
+                | Some name, _, _ -> Result.map (fun name -> By_name name) (named "name" name)
+                | _, Some word, _ ->
+                    Option.fold ~none:(fail (Bad_value { flag = "with"; value = word; expected = "github, google, microsoft or apple" }))
+                      ~some:(fun provider -> Ok (In_browser (With provider))) (Cloud_wire.Provider.of_string word)
+                | _, _, Some text ->
+                    Option.fold ~none:(fail (Bad_value { flag = "email"; value = text; expected = "a work email address" }))
+                      ~some:(fun email -> Ok (In_browser (At_work email))) (Cloud_wire.Email.of_string text)
+                | None, None, None -> fail (Missing_value "with")
+              in
               let* server =
                 Option.fold
                   ~none:(fail (Bad_value { flag = "server"; value = server; expected = "an origin such as http://127.0.0.1:8790" }))
                   ~some:(fun server -> Ok server) (Cloud_wire.Origin.of_string server)
               in
               let* device = Option.fold ~none:(Ok None) ~some:(fun given -> Result.map Option.some (named "device" given)) (value "device") in
-              Ok (Cloud (Login { name; server; device })))
+              Ok (Cloud (Login { login; server; device })))
       | [ "devices" ] ->
           let* () = allowed [ "json" ] in
           Ok (Cloud (Devices output))
@@ -575,9 +588,14 @@ let arguments t =
       | Listed -> line "app" [] [ "list" ])
   | Cloud verb -> (
       match verb with
-      | Login { name; server; device } ->
+      | Login { login; server; device } ->
           line "cloud"
-            ([ "--name"; Cloud_wire.Name.to_string name; "--server"; Cloud_wire.Origin.to_string server ] @ given "device" (Option.map Cloud_wire.Name.to_string device))
+            ((match login with
+             | By_name name -> [ "--name"; Cloud_wire.Name.to_string name ]
+             | In_browser (With provider) -> [ "--with"; Cloud_wire.Provider.to_string provider ]
+             | In_browser (At_work email) -> [ "--email"; Cloud_wire.Email.to_string email ])
+            @ [ "--server"; Cloud_wire.Origin.to_string server ]
+            @ given "device" (Option.map Cloud_wire.Name.to_string device))
             [ "login" ]
       | Devices output -> line "cloud" (json output) [ "devices" ]
       | Revoke { device } -> line "cloud" [] [ "revoke"; Cloud_wire.Name.to_string device ]

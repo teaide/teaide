@@ -1,9 +1,9 @@
-// Your devices (board L, People.dc.html) on the Home workspace, against a local cloud server: Home's top line says
-// Sign in; the sheet signs in by name (another name is refused in plain words, the server keeps one account) and the
-// core links to the cloud at once, without a restart; the name opens Your devices with this computer and the iPhone
-// enrolled before; the name field starts with the owner's name (the system name, capitalised); a phone enrolled with kind
+// Your devices (board L, People.dc.html) on the Home workspace, against a local cloud server with a fake GitHub
+// (fake-providers.mjs; sign-in.mjs covers the sign-in sheet itself): Home's top line says Sign in; Continue with GitHub
+// signs in once the person has in the (pretend) browser, and the core links to the cloud at once, without a restart;
+// the name opens Your devices with this computer and the iPhone signed in with GitHub before; a phone enrolled with kind
 // phone (as the PWA will) leads its row with the mobile icon, this computer with the computer icon, and on macOS the
-// account row says "Signed in on this Mac". A guest invited as a builder (Asya), once she presses Join, gets no account button, no sheet and no frame of it. The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
+// account row says "Signed in with GitHub · this Mac". A guest invited as a builder (Asya), once she presses Join, gets no account button, no sheet and no frame of it. The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
 // phone can't reach this computer and its LAN address refuses; Allow phones on this Wi-Fi asks in a system sheet in the
 // board's words, Allow opens the address live and makes a one-time code with its countdown; a phone opens the code's
 // link on the LAN address, names itself on Name it and lands on Home with the notifications card; another phone
@@ -12,16 +12,17 @@
 // Pixel says Revoking… and ends after 10 s with "The TeaIDE cloud isn’t answering". Revoke asks in the row and the
 // iPhone leaves the list; Sign out unlinks and
 // brings Sign in back. Then a second core opens a project whose packs/home/devices differs from the shipped copy, so the
-// widget is not Shipped and its calls ask on cards: Sign in pressed three times asks on one card and says it waits for
-// the answer, one Allow once signs in with exactly one device for the core and leaves no card, and revoking the iPad
+// widget is not Shipped and its calls ask on cards: Continue with GitHub pressed three times asks on one card and says it
+// waits for the answer, one Allow once signs in with exactly one device for the core and leaves no card, and revoking the iPad
 // asks on its card and its row goes. Screenshots at 1440 and 390 when a folder is given. No page errors.
 // Usage: node devices.mjs [build dir] [screenshots dir].
 import { chromium } from "playwright-core";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
-import { appendFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { hostname, networkInterfaces, tmpdir, userInfo } from "node:os";
+import { fakeProviders } from "./fake-providers.mjs";
+import { appendFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname, networkInterfaces, tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,20 +44,29 @@ setTimeout(() => {
 }, 240000).unref();
 
 const scratch = mkdtempSync(join(tmpdir(), "teaide-devices-"));
+const fakes = await fakeProviders(scratch);
+writeFileSync(fakes.go, "");
+const browsing = { TEAIDE_BROWSER: fakes.browser, TEAIDE_FAKE_BROWSER_LOG: fakes.log };
+const login = (device, folder) =>
+  new Promise((resolve) =>
+    execFile(teaide, ["cloud", "login", "--with", "github", "--server", cloud, "--device", device], { env: { ...process.env, ...browsing, TEAIDE_CONFIG: folder }, encoding: "utf8", timeout: 30000 }, (error, stdout, stderr) =>
+      resolve({ status: error ? (error.code ?? 1) : 0, stdout, stderr }),
+    ),
+  );
 const port = 20000 + Math.floor(Math.random() * 20000);
 const cloud = `http://127.0.0.1:${port}`;
 const serverOut = { text: "" };
-const server = start(join(build, "cloud/server/main.exe"), ["--port", String(port), "--db", join(scratch, "cloud.sqlite")], { stdio: ["ignore", "pipe", "pipe"] });
+const server = start(join(build, "cloud/server/main.exe"), ["--port", String(port), "--db", join(scratch, "cloud.sqlite"), "--config", fakes.config], { stdio: ["ignore", "pipe", "pipe"] });
 server.stdout.on("data", (chunk) => (serverOut.text += chunk));
 for (let tries = 0; tries < 75 && !serverOut.text.includes(cloud); tries++) await sleep(200);
 check("the cloud server starts", serverOut.text.includes(cloud), serverOut.text);
 
 const phone = join(scratch, "iphone");
 mkdirSync(phone);
-const enrolled = spawnSync(teaide, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "iPhone"], { env: { ...process.env, TEAIDE_CONFIG: phone }, encoding: "utf8", timeout: 30000 });
-check("an iPhone signs in first and makes the one account", enrolled.status === 0, enrolled.stderr + enrolled.stdout);
+const enrolled = await login("iPhone", phone);
+check("an iPhone signs in first with GitHub from the command line, finishing in the browser", enrolled.status === 0 && /Signed in to .* as Gleb with GitHub/.test(enrolled.stdout), enrolled.stderr + enrolled.stdout);
 const keyed = () => randomBytes(32).toString("base64url");
-const signedIn = await fetch(`${cloud}/signin`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Gleb" }) }).then((answer) => answer.json());
+const signedIn = JSON.parse(readFileSync(join(phone, "cloud.json"), "utf8"));
 const pixel = await fetch(`${cloud}/devices`, {
   method: "POST",
   headers: { "content-type": "application/json", authorization: `Bearer ${signedIn.session}` },
@@ -82,7 +92,7 @@ mkdirSync(home);
 const coreErr = { text: "" };
 const child = start(teaide, [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, TEAIDE_CONFIG: config, TEAIDE_HOME: home, TEAIDE_CLOUD: cloud, TEAIDE_LAN: `${lanAddress}:${lanPort}` },
+  env: { ...process.env, ...browsing, TEAIDE_CONFIG: config, TEAIDE_HOME: home, TEAIDE_CLOUD: cloud, TEAIDE_LAN: `${lanAddress}:${lanPort}` },
 });
 child.stderr.on("data", (chunk) => {
   coreErr.text += chunk;
@@ -123,21 +133,12 @@ const computer = hostname().split(".")[0];
 await page.goto(`${url}&workspace=home`);
 check("Home's top line says Sign in", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "Sign in", null, 60000));
 await account().click();
-check("Sign in opens the sheet Sign in to TeaIDE with a name field", await settled(() => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Sign in to TeaIDE" && !!document.querySelector(".hs-entry-input")));
-const ownerName = (process.env.TEAIDE_NAME || userInfo().username).replace(/^./, (first) => first.toUpperCase());
-check("the name field starts with the owner's name", await settled((name) => document.querySelector(".hs-entry-input")?.value === name, ownerName), await page.locator(".hs-entry-input").inputValue());
+check("Sign in opens the sheet Sign in to TeaIDE with Continue with GitHub", await settled(() => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Sign in to TeaIDE" && !!document.querySelector('.hs-sheet-blocks [data-press="Continue with GitHub"]')));
 await page.waitForTimeout(400);
 await shoot("signin-1440");
 await narrow("signin");
-await page.locator(".hs-entry-input").fill("Mallory");
-await page.locator(".hs-entry-input").press("Enter");
-check(
-  "another name is refused in plain words: the cloud keeps one account",
-  await settled(() => /already has its one account/.test(document.querySelector(".hs-sheet-blocks .hs-obstacle")?.textContent ?? "")),
-);
 check("before signing in the core holds no cloud link", !/cloud: linked to/.test(coreErr.text), coreErr.text);
-await page.locator(".hs-entry-input").fill("Gleb");
-await page.locator(".hs-entry-input").press("Enter");
+await press("Continue with GitHub");
 check("signed in, the top line shows the face and the name", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "GGleb" && !!document.querySelector("[data-account] .hs-face")));
 check("the sheet becomes Your devices", await settled(() => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Your devices"));
 check(
@@ -154,7 +155,7 @@ const leads = (name) => page.evaluate((row) => document.querySelector(`.hs-sheet
 check("the phone enrolled as a phone leads with the mobile icon", await settled(() => document.querySelector('.hs-sheet-blocks .hs-row[data-row="Pixel"] x-icon')?.glyph === "mobile"), await leads("Pixel"));
 check("this computer leads with the computer icon", (await leads(computer)) === "code", await leads(computer));
 if (process.platform === "darwin")
-  check("on macOS the account row says Signed in on this Mac", await settled(() => /Signed in on this Mac · local sign-in/.test(document.querySelector(".hs-sheet-blocks")?.textContent ?? "")));
+  check("on macOS the account row says Signed in with GitHub · this Mac", await settled(() => /Signed in with GitHub · this Mac/.test(document.querySelector(".hs-sheet-blocks")?.textContent ?? "")));
 check("with a phone listed the lede says Your phone acts for you", await settled(() => /Your phone acts for you/.test(document.querySelector(".hs-sheet-blocks")?.textContent ?? "")));
 await shoot("devices-kinds-1440");
 await narrow("devices-kinds");
@@ -345,7 +346,7 @@ cpSync(join(root, "packs", "home", "devices"), join(foreignProject, "packs", "ho
 appendFileSync(join(foreignProject, "packs", "home", "devices", "Devices.elm"), "\n-- a project's own copy\n");
 const ipad = join(scratch, "ipad");
 mkdirSync(ipad);
-const enrolledIpad = spawnSync(teaide, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "iPad"], { env: { ...process.env, TEAIDE_CONFIG: ipad }, encoding: "utf8", timeout: 30000 });
+const enrolledIpad = await login("iPad", ipad);
 check("an iPad signs in from the command line", enrolledIpad.status === 0, enrolledIpad.stderr + enrolledIpad.stdout);
 const accountDevices = () => JSON.parse(spawnSync(teaide, ["cloud", "devices", "--json"], { env: { ...process.env, TEAIDE_CONFIG: ipad }, encoding: "utf8", timeout: 30000 }).stdout).devices;
 const foreignConfig = join(scratch, "foreign-config");
@@ -354,7 +355,7 @@ mkdirSync(foreignConfig);
 mkdirSync(foreignHome);
 const foreignCore = start(teaide, [foreignProject, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, TEAIDE_CONFIG: foreignConfig, TEAIDE_HOME: foreignHome, TEAIDE_CLOUD: cloud },
+  env: { ...process.env, ...browsing, TEAIDE_CONFIG: foreignConfig, TEAIDE_HOME: foreignHome, TEAIDE_CLOUD: cloud },
 });
 foreignCore.stderr.on("data", (chunk) => process.stderr.write(chunk));
 process.on("exit", () => foreignCore.kill());
@@ -375,14 +376,10 @@ await rightsCard.locator("summary").click();
 await rightsCard.locator('[data-answer="Allow"]').click();
 await settled(() => document.querySelectorAll('[data-held^="consent:"]').length === 0);
 await account().click();
-await page.locator(".hs-entry-input").fill("Gleb");
-for (let presses = 0; presses < 3; presses++) await sheet().locator('[data-press^="Sign"]').first().click({ noWaitAfter: true });
+for (let presses = 0; presses < 3; presses++) await sheet().locator('[data-press="Continue with GitHub"]').first().click({ noWaitAfter: true });
 check(
-  "pressed three times, Sign in shows Signing in… and the sheet says it waits for your answer",
-  await settled(() => {
-    const blocks = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
-    return !!document.querySelector('.hs-sheet-blocks [data-press="Signing in…"]') && blocks.includes("Waiting for your answer…");
-  }),
+  "pressed three times, Continue with GitHub says it waits for your answer",
+  await settled(() => (document.querySelector(".hs-sheet-blocks")?.textContent ?? "").includes("Waiting for your answer…")),
 );
 await sleep(1500);
 const asked = await cards();

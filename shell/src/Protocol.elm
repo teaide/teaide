@@ -1382,6 +1382,42 @@ wifiSwitchDecoder =
                         Decode.fail ("unknown wifi_switch " ++ constructor)
             )
 
+type CloudWay
+    = CloudWith { provider : String }
+    | CloudAtWork { email : String }
+    | CloudByName { name : String }
+
+cloudWayDecoder : Decode.Decoder CloudWay
+cloudWayDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "with" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\provider -> CloudWith { provider = provider })
+                                (Decode.field "provider" Decode.string)
+                            )
+
+                    "at_work" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\email -> CloudAtWork { email = email })
+                                (Decode.field "email" Decode.string)
+                            )
+
+                    "by_name" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\name -> CloudByName { name = name })
+                                (Decode.field "name" Decode.string)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown cloud_way " ++ constructor)
+            )
+
 type TypingState
     = TypingIn { item : String }
     | TypingStopped
@@ -5090,7 +5126,11 @@ type Problem
     | WifiUnavailable { report : String }
     | WifiUnsaved { path : String, report : String }
     | CloudUnconfigured
-    | CloudOneAccountOnly
+    | CloudLocalOff
+    | CloudProviderOff { provider : String }
+    | CloudNoSso { domain : String }
+    | CloudEmailInvalid { email : String }
+    | CloudNotSigningIn
     | CloudSignedOut
     | CloudUnreachable { report : String }
     | CloudRefused { code : String }
@@ -5690,8 +5730,32 @@ problemDecoder =
                     "cloud_unconfigured" ->
                         Decode.succeed CloudUnconfigured
 
-                    "cloud_one_account_only" ->
-                        Decode.succeed CloudOneAccountOnly
+                    "cloud_local_off" ->
+                        Decode.succeed CloudLocalOff
+
+                    "cloud_provider_off" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\provider -> CloudProviderOff { provider = provider })
+                                (Decode.field "provider" Decode.string)
+                            )
+
+                    "cloud_no_sso" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\domain -> CloudNoSso { domain = domain })
+                                (Decode.field "domain" Decode.string)
+                            )
+
+                    "cloud_email_invalid" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\email -> CloudEmailInvalid { email = email })
+                                (Decode.field "email" Decode.string)
+                            )
+
+                    "cloud_not_signing_in" ->
+                        Decode.succeed CloudNotSigningIn
 
                     "cloud_signed_out" ->
                         Decode.succeed CloudSignedOut
@@ -8447,6 +8511,19 @@ encodeWifiSwitch value =
             Encode.string "off"
 
 
+encodeCloudWay : CloudWay -> Encode.Value
+encodeCloudWay value =
+    case value of
+        CloudWith fields ->
+            Encode.list identity [ Encode.string "with", Encode.object [ ( "provider", Encode.string fields.provider ) ] ]
+
+        CloudAtWork fields ->
+            Encode.list identity [ Encode.string "at_work", Encode.object [ ( "email", Encode.string fields.email ) ] ]
+
+        CloudByName fields ->
+            Encode.list identity [ Encode.string "by_name", Encode.object [ ( "name", Encode.string fields.name ) ] ]
+
+
 encodeTypingState : TypingState -> Encode.Value
 encodeTypingState value =
     case value of
@@ -9421,7 +9498,9 @@ type Command
     | PushSubscribe { subscription : Decode.Value }
     | PushUnsubscribe { endpoint : String }
     | PushTest { device : DeviceId }
-    | CloudSignIn { name : String }
+    | CloudSignIn { way : CloudWay }
+    | CloudSignInStop {}
+    | CloudSignInReopen {}
     | CloudSignOut {}
     | CloudRevoke { device : String }
     | SourceWatch { sources : List String }
@@ -9517,6 +9596,7 @@ type Reply
     | MemberAdmitted { person : String, name : String, role : TeamRole, seat : Seat, rights : List String, github : Maybe String, invitation : Maybe Invitation }
     | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
     | CloudSignedIn { name : String, device : String, beside : Maybe String }
+    | CloudSigningIn { code : String, left : Int }
     | SourceChanged { source : String, value : Decode.Value }
     | AutoViewed { call : String, tree : Decode.Value }
     | DisplayFrame { surface : WidgetId, version : Int, base : Int, edits : Decode.Value }
@@ -10649,6 +10729,11 @@ replyDecoder kind =
                 (Decode.field "name" Decode.string)
                 (Decode.field "device" Decode.string)
                 (Decode.oneOf [ Decode.field "beside" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        "cloud.signing_in" ->
+            Decode.map2
+                (\code left -> CloudSigningIn { code = code, left = left })
+                (Decode.field "code" Decode.string)
+                (Decode.field "left" Decode.int)
         "source.changed" ->
             Decode.map2
                 (\source value -> SourceChanged { source = source, value = value })
@@ -10995,7 +11080,17 @@ encodeCommand command =
         CloudSignIn payload ->
             Encode.object
                 [ ( "kind", Encode.string "cloud.sign_in" )
-                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ) ] )
+                , ( "payload", Encode.object [ ( "way", (encodeCloudWay payload.way) ) ] )
+                ]
+        CloudSignInStop payload ->
+            Encode.object
+                [ ( "kind", Encode.string "cloud.sign_in_stop" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        CloudSignInReopen payload ->
+            Encode.object
+                [ ( "kind", Encode.string "cloud.sign_in_reopen" )
+                , ( "payload", Encode.object [  ] )
                 ]
         CloudSignOut payload ->
             Encode.object
