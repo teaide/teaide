@@ -203,8 +203,41 @@ a package that runs on this machine or a server its vendor runs, reached over MC
   - **The vendors' integrations** (GitHub, GitLab, Linear, Jira and Confluence, Notion, Sentry, Datadog, Grafana,
     Netlify, Cloudflare, AWS, Google Cloud, Azure, Postgres, Supabase, Stripe, Kubernetes): each brings its vendor's
     official MCP server; `docs/store-catalog.md` lists each one's server, licence, version, sign-in and rights, and
-    the ones left out and why. Their view says what the app brings and how to sign in; agents in any chat use the
-    tools.
+    the ones left out and why. Agents in any chat use the tools.
+
+### An app's page, connecting it, and its first screen (board N)
+
+Board N (`docs/design/mockups/AppPage.dc.html`, approved 2026-12-18) is built by `Ui.AppPage` and composed by
+`shell/src/Store.elm`. No env var names, file paths or module names reach the person.
+
+- **The page's words are data.** `store.json` holds `page` (`core/store/page.ml`, read with jsonkit, refined so a bad
+  page is refused when the catalog is built):
+  - `promise`, one line, and `by`, whose server it is ("GitHub’s official MCP server");
+  - `screens`, sample screens as rows (`tone`, `title`, `under`, a `pill` or a `note`);
+  - exactly three `asks`, each `reads` (with `from` for what it reads) or `writes` ("Asks you before it writes");
+  - exactly three `facts` ("Safe by design");
+  - `reach`, what it will be able to do, shown before connecting;
+  - `feeds`, what it brings to Waiting for you ("Review requests and failed checks");
+  - `connect`, only where the server's sign-in needs words: a `token` (`site`, the https `link` that makes one with
+    its permissions filled in, `placeholder`), `fields` (a label and placeholder per secret), or `own` (how the
+    person's own sign-in on this machine works).
+  The signed index carries `page` (left out when absent, so old indexes stay canonical); the `app` tool gives it, and
+  `installed` gives it with the icon and `connect`.
+- **Connect** is derived from `app.json`'s server (`Store.Service`, `connect` in `installed`): OAuth → one "Sign in
+  with <App>" button that opens the hub's sign-in address in the browser and waits ("Finish signing in in your
+  browser", Cancel); a token → two steps (open the site, paste), Connect disabled until something is pasted, the token
+  kept through `IntegrationSecret` in the app's `secrets/`; fields → one field per value; the person's own sign-in →
+  its words and the link's state. Install from the Store opens the app straight on Connect.
+- **Connected**, the app's window shows the banner ("<App> is connected. <feeds> now arrive in Waiting for you."),
+  its first screen and the three asks (each starts a chat with its words). The first screen is the app's own entry
+  when it is a full app (GitHub's `GitHubKit`), else rows the `store` tool `first` reads through the app's server.
+  `core/store/first.ml` is the one place that maps a vendor's read-only tools to rows (for later sharing with
+  Waiting for you): Sentry unresolved issues, Linear my open issues, Datadog monitors in alert, Grafana firing
+  alerts, Notion recent pages, Stripe failed payments, GitLab open merge requests, Jira my open issues, Kubernetes
+  pods (not running first), Postgres tables.
+- **Tests.** `test/e2e/store-connect.mjs` installs GitHub (token) and Sentry (OAuth) against `fake-vendor.mjs`, a
+  vendor faked on 127.0.0.1 in front of the demo MCP servers (`TEAIDE_REMOTE_<NAME>` points an app's remote server
+  there; tests only).
 
 ## The Store screen
 
@@ -218,9 +251,9 @@ a package that runs on this machine or a server its vendor runs, reached over MC
   - **Browse:** a search over names, titles, summaries, authors and tags, and the kinds as filter tags (views,
     canvas, games, servers, filesystems, agents, layers). Each row has the app's icon (or its kind's glyph), its
     category and kinds, and Install.
-  - **An app's page:** its screenshots, its rights as the consent card lists them, its seal with what the check said,
-    its key, store, versions with size and hash, licence, and its data size once installed. It has Install, or
-    Open, Update and Remove.
+  - **An app's page:** for an app whose `store.json` has a `page`, board N (above). Otherwise its screenshots, its
+    rights as the consent card lists them, its seal with what the check said, its key, store, versions with size and
+    hash, licence, and its data size once installed. It has Install, or Open, Update and Remove.
   - **Installed:** each app's seal, version, data size and store, with the updates available and Update all.
 - **The look.** It follows `docs/design/DESIGN.md`: Carbon tokens only, rows edge to edge on the inset, one primary
   per view, the seal as an icon and a word. It holds at 320, 390, 768, 1024 and 1440 (`store.mjs` probes each). Shots
@@ -238,8 +271,8 @@ a package that runs on this machine or a server its vendor runs, reached over MC
   - Its `where` is a document: closed when the app is not installed, open as "installed, <version>" when it is.
   - Its `can` holds the words' Show and Focus. Its messages are `install` for an app that is not installed, and
     `open`, `remove` and `update` for one that is (`update` only when the store has a newer version).
-- **Agents.** The core-hosted `store` integration has the tools `search`, `app`, `installed`, `install`, `update` and
-  `remove`.
+- **Agents.** The core-hosted `store` integration has the tools `search`, `app`, `first`, `installed`, `install`,
+  `update` and `remove`.
   - `install` and a growing `update` only propose. The person gets the same consent card, and nothing is installed
     until they allow it.
   - `remove` changes something, so an agent's call is asked like any changing call.

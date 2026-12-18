@@ -44,6 +44,34 @@ On 2026-12-18 `probe oauth URL` (`core/integration/probe`) ran TeaIDE's own clie
 | Kubernetes | `npx -y kubernetes-mcp-server@0.2.0` ([repo](https://github.com/containers/kubernetes-mcp-server)) | Apache-2.0 | 0.2.0 | the person's kubeconfig, `~/.kube/config` | runs it from npm; any site (the clusters it names); uses ~/.kube/config | From the containers project (Red Hat), not the Kubernetes project, which has none. |
 | Playwright | `npx -y @playwright/mcp@0.0.86` (already in the store) | Apache-2.0 | 0.0.86 (0.0.88 is out) | none | see `docs/store.md` | |
 
+## Page, connecting and first screen (board N)
+
+Each app's `store.json` has its page (`docs/store.md`). How it connects comes from its server; its first screen once
+connected is either its own entry or rows from `core/store/first.ml`, read through its server:
+
+| App | Connect | First screen |
+|---|---|---|
+| GitHub | token: two steps, github.com's fine-grained token page with name, description, 90 days and contents read, pull requests write, issues write, actions read, checks read filled in (`/settings/personal-access-tokens/new?…`); the repositories are picked there by hand | its own entry, `GitHubKit`'s pull requests |
+| GitLab | Sign in with GitLab | open merge requests of the first project |
+| Jira and Confluence | Sign in with Atlassian | my open Jira issues |
+| Linear | Sign in with Linear | my issues, not done |
+| Notion | Sign in with Notion | recent pages |
+| Sentry | Sign in with Sentry | unresolved issues |
+| Datadog | Sign in with Datadog | monitors in alert |
+| Grafana | two fields: the Grafana address and a service account token | firing alert rules |
+| Netlify | Sign in with Netlify | none yet: its entry (no demo server to map against) |
+| Cloudflare | Sign in with Cloudflare | none yet: its entry |
+| AWS | its own sign-in (`~/.aws`) | none yet: its entry |
+| Google Cloud | its own sign-in (gcloud) | none yet: its entry |
+| Azure | its own sign-in (`az login`) | none yet: its entry |
+| Postgres | five fields: host, port, database, user, password | tables, with rows and size |
+| Supabase | Sign in with Supabase | none yet: its entry |
+| Stripe | Sign in with Stripe | failed payments |
+| Kubernetes | its own sign-in (kubeconfig) | pods, those not running first |
+| Playwright, Library docs, Web reader, World clock | nothing to connect | their own entry |
+
+The sample screens on the pages are rows written in `store.json`, not screenshots of real accounts.
+
 ## Left out, and what each would take
 
 | Asked for | Why not now | What it would take |

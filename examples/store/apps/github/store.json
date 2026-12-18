@@ -10,5 +10,107 @@
     "actions",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Pull requests, reviews, Actions and issues, without leaving TeaIDE.",
+    "by": "GitHub’s official MCP server",
+    "screens": [
+      {
+        "caption": "Pull requests · ygrek/sqlgg",
+        "rows": [
+          {
+            "tone": "purple",
+            "title": "Generate TypeScript types",
+            "under": "#479 · Asya · 20 min",
+            "pill": "Review"
+          },
+          {
+            "tone": "red",
+            "title": "Fix CTE with UNION",
+            "under": "#482 · you · 2 of 14 checks",
+            "pill": "Failed"
+          },
+          {
+            "tone": "blue",
+            "title": "Nullable columns in fixtures",
+            "under": "#481 · Mira · 3 min",
+            "pill": "Running"
+          },
+          {
+            "tone": "green",
+            "title": "Faster lexer for large files",
+            "under": "#476 · you · merged",
+            "pill": "Passed"
+          }
+        ]
+      },
+      {
+        "caption": "Actions · Fix CTE with UNION",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "test (ocaml 5.2)",
+            "note": "1 m 12 s"
+          },
+          {
+            "tone": "red",
+            "title": "test (ocaml 4.14)",
+            "note": "1 m 30 s"
+          },
+          {
+            "tone": "green",
+            "title": "lint",
+            "note": "22 s"
+          },
+          {
+            "tone": "green",
+            "title": "build (macos)",
+            "note": "3 m 4 s"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "What pull requests are waiting for my review?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Why did CI fail on my last pull request?",
+        "reach": "reads",
+        "from": "the run’s log"
+      },
+      {
+        "ask": "Open an issue for the flaky parser test",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your token, this Mac",
+        "says": "It stays in this app’s own folder. TeaIDE’s cloud never sees it."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Comments, merges and new issues wait for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Review requests and failed checks arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your repositories, pull requests and issues",
+      "Read Actions runs and their logs",
+      "Comment, review and open issues, each after your OK"
+    ],
+    "feeds": "Review requests and failed checks",
+    "connect": {
+      "token": {
+        "site": "github.com",
+        "placeholder": "github_pat_…",
+        "link": "https://github.com/settings/personal-access-tokens/new?name=TeaIDE&description=Pull+requests%2C+reviews%2C+Actions+and+issues+in+TeaIDE&expires_in=90&contents=read&pull_requests=write&issues=write&actions=read&checks=read"
+      }
+    }
+  }
 }

@@ -9,5 +9,100 @@
     "backend",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Your Supabase projects: tables, SQL, logs and edge functions.",
+    "by": "Supabase’s official MCP server",
+    "screens": [
+      {
+        "caption": "Projects",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "taxonomy",
+            "under": "eu-central-1 · Postgres 15",
+            "pill": "Healthy"
+          },
+          {
+            "tone": "green",
+            "title": "taxonomy-staging",
+            "under": "eu-central-1 · Postgres 15",
+            "pill": "Healthy"
+          },
+          {
+            "tone": "gray",
+            "title": "playground",
+            "under": "us-east-1 · paused",
+            "pill": "Paused"
+          },
+          {
+            "tone": "purple",
+            "title": "analytics",
+            "under": "us-east-1 · upgrading",
+            "pill": "Upgrading"
+          }
+        ]
+      },
+      {
+        "caption": "Edge functions · taxonomy",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "send-digest",
+            "note": "v12"
+          },
+          {
+            "tone": "red",
+            "title": "stripe-webhook",
+            "note": "v8 · errors"
+          },
+          {
+            "tone": "green",
+            "title": "og-image",
+            "note": "v3"
+          },
+          {
+            "tone": "green",
+            "title": "invite",
+            "note": "v5"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which tables in taxonomy have no row-level security?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Why does stripe-webhook fail?",
+        "reach": "reads",
+        "from": "its logs"
+      },
+      {
+        "ask": "Apply the migration that adds the tags table",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Supabase signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Migrations, SQL that writes, and deploys wait for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Failing edge functions arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your organisations, projects and tables",
+      "Read logs and advisors",
+      "Run SQL that writes and apply migrations, each after your OK"
+    ],
+    "feeds": "Failed edge functions and advisor warnings"
+  }
 }

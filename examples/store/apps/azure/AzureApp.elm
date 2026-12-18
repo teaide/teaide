@@ -1,6 +1,6 @@
 module AzureApp exposing (main)
 
-{-| Azure: what the app brings and how to start; agents in any chat use its tools.
+{-| Azure: your Azure subscriptions: storage, databases, Key Vault and monitoring. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "Azure"
-        [ Widget.markdown "Storage, Cosmos DB, Key Vault, monitoring and more in your Azure subscriptions, as you. Built on Microsoft's Azure MCP Server (@azure/mcp, MIT), which runs on this machine with your own Azure sign-in."
-        , Widget.markdown "It uses your Azure CLI sign-in in ~/.azure (az login); nothing to give here. Microsoft's server sends usage telemetry to Microsoft unless AZURE_MCP_COLLECT_TELEMETRY is false in your environment."
-        , Widget.markdown "Then ask in any chat, for example: *list my storage accounts and their regions* Agents' changes through it still ask you."
+        [ Widget.markdown "Your Azure subscriptions: storage, databases, Key Vault and monitoring."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]

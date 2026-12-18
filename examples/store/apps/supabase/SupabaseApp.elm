@@ -1,6 +1,6 @@
 module SupabaseApp exposing (main)
 
-{-| Supabase: what the app brings and how to start; agents in any chat use its tools.
+{-| Supabase: your Supabase projects: tables, SQL, logs and edge functions. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "Supabase"
-        [ Widget.markdown "Your Supabase projects: tables, SQL, migrations, logs, edge functions and branches, as you. Built on Supabase's official MCP server at mcp.supabase.com."
-        , Widget.markdown "Sign in once: open Integrations, find Supabase and press Connect. You sign in on supabase.com as yourself; the tokens stay in this app's own folder on this machine."
-        , Widget.markdown "Then ask in any chat, for example: *show the schema of the profiles table* Agents' changes through it still ask you."
+        [ Widget.markdown "Your Supabase projects: tables, SQL, logs and edge functions."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]

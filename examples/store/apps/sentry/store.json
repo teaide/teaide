@@ -9,5 +9,100 @@
     "issues",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Errors as they happen, with the stack, and an agent to fix them.",
+    "by": "Sentry’s official MCP server",
+    "screens": [
+      {
+        "caption": "Unresolved issues · taxonomy",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "TypeError: Cannot read properties of undefined (reading 'slug')",
+            "under": "TAXONOMY-4F · app/(docs)/docs/[[...slug]]/page.tsx · 312 events",
+            "pill": "Error"
+          },
+          {
+            "tone": "red",
+            "title": "PrismaClientKnownRequestError: Unique constraint failed",
+            "under": "TAXONOMY-4C · app/api/posts/route.ts · 48 events",
+            "pill": "Error"
+          },
+          {
+            "tone": "purple",
+            "title": "Warning: Each child in a list should have a unique key",
+            "under": "TAXONOMY-49 · components/post-item.tsx · 1.2k events",
+            "pill": "Warning"
+          },
+          {
+            "tone": "gray",
+            "title": "AbortError: The user aborted a request",
+            "under": "TAXONOMY-3Z · lib/stripe.ts · 7 events",
+            "pill": "Ignored"
+          }
+        ]
+      },
+      {
+        "caption": "Releases",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "taxonomy@2.4.1",
+            "note": "3 new issues"
+          },
+          {
+            "tone": "green",
+            "title": "taxonomy@2.4.0",
+            "note": "0 new issues"
+          },
+          {
+            "tone": "green",
+            "title": "taxonomy@2.3.9",
+            "note": "1 resolved"
+          },
+          {
+            "tone": "gray",
+            "title": "taxonomy@2.3.8",
+            "note": "2 days ago"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "What are the new errors since this morning’s release?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Fix the TypeError in the docs page",
+        "reach": "reads",
+        "from": "the error’s stack"
+      },
+      {
+        "ask": "Which release introduced this issue?",
+        "reach": "reads"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Sentry signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Read-only by default",
+        "says": "Resolving or assigning an issue waits for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "New issues and regressions arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your organisations, projects and issues",
+      "Read events and their stack traces",
+      "Resolve and assign issues, each after your OK"
+    ],
+    "feeds": "New issues and regressions"
+  }
 }

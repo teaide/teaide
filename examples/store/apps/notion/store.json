@@ -9,5 +9,99 @@
     "notes",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Your Notion pages and databases, read and written from any chat.",
+    "by": "Notion’s official MCP server",
+    "screens": [
+      {
+        "caption": "Recent pages",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "Launch plan: Pro tier",
+            "under": "Product · edited 1 h ago"
+          },
+          {
+            "tone": "gray",
+            "title": "Weekly engineering sync",
+            "under": "Meetings · edited today"
+          },
+          {
+            "tone": "gray",
+            "title": "Writing style guide",
+            "under": "Docs · edited yesterday"
+          },
+          {
+            "tone": "gray",
+            "title": "Hiring: frontend engineer",
+            "under": "People · edited 3 days ago"
+          }
+        ]
+      },
+      {
+        "caption": "Tasks · this week",
+        "rows": [
+          {
+            "tone": "blue",
+            "title": "Write the launch post",
+            "under": "Due Thu",
+            "pill": "In progress"
+          },
+          {
+            "tone": "gray",
+            "title": "Record the demo video",
+            "under": "Due Fri",
+            "pill": "Not started"
+          },
+          {
+            "tone": "green",
+            "title": "Update screenshots",
+            "under": "Done Mon",
+            "pill": "Done"
+          },
+          {
+            "tone": "green",
+            "title": "Price page review",
+            "under": "Done Tue",
+            "pill": "Done"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "What changed in the launch plan this week?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Turn this chat into a meeting note",
+        "reach": "writes"
+      },
+      {
+        "ask": "Find the page about our style guide",
+        "reach": "reads"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Notion signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "New pages and edits wait for your OK."
+      },
+      {
+        "title": "Only what you can open",
+        "says": "It sees the pages your Notion account can, and nothing else."
+      }
+    ],
+    "reach": [
+      "Search and read the pages and databases you can open",
+      "Read comments",
+      "Create and update pages, each after your OK"
+    ],
+    "feeds": "Mentions and comments for you"
+  }
 }

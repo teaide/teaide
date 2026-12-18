@@ -9,5 +9,100 @@
     "test-mode",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Payments, customers and invoices in your Stripe account, asked in plain words.",
+    "by": "Stripe’s official MCP server",
+    "screens": [
+      {
+        "caption": "Failed payments · last 7 days",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "$49.00 · Pro plan",
+            "under": "ada@example.com · card declined",
+            "pill": "Failed"
+          },
+          {
+            "tone": "red",
+            "title": "$9.00 · Starter plan",
+            "under": "lin@example.com · insufficient funds",
+            "pill": "Failed"
+          },
+          {
+            "tone": "purple",
+            "title": "$490.00 · Pro yearly",
+            "under": "grace@example.com · needs authentication",
+            "pill": "Action"
+          },
+          {
+            "tone": "green",
+            "title": "$49.00 · Pro plan",
+            "under": "alan@example.com · retried and paid",
+            "pill": "Paid"
+          }
+        ]
+      },
+      {
+        "caption": "Subscriptions",
+        "rows": [
+          {
+            "tone": "green",
+            "title": "Active",
+            "note": "412"
+          },
+          {
+            "tone": "purple",
+            "title": "Past due",
+            "note": "7"
+          },
+          {
+            "tone": "gray",
+            "title": "Trialing",
+            "note": "38"
+          },
+          {
+            "tone": "gray",
+            "title": "Canceled this month",
+            "note": "11"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which payments failed this week, and why?",
+        "reach": "reads"
+      },
+      {
+        "ask": "What does ada@example.com pay us?",
+        "reach": "reads",
+        "from": "her invoices"
+      },
+      {
+        "ask": "Send a payment link for the Pro plan",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Stripe signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Test mode first",
+        "says": "Pick a sandbox when Stripe asks, and try it with no real money."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Refunds, links and new invoices wait for your OK."
+      }
+    ],
+    "reach": [
+      "Read your customers, payments, subscriptions and invoices",
+      "Search Stripe’s documentation",
+      "Create payment links, invoices and refunds, each after your OK"
+    ],
+    "feeds": "Failed payments"
+  }
 }

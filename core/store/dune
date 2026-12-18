@@ -26,7 +26,7 @@
   teagent.device)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) index installed package service sources storage verdict))))
+   ((pps jsonkit.ppx) first index installed package page service sources storage verdict))))
 
 (rule
  (target bundled.ml)

@@ -9,5 +9,102 @@
     "kubectl",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Your clusters’ pods, logs and events, and an agent to read them.",
+    "by": "the containers project’s Kubernetes MCP server",
+    "screens": [
+      {
+        "caption": "Pods · taxonomy",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "web-7d9f8c6b5-x2kqp",
+            "under": "CrashLoopBackOff · 14 restarts",
+            "pill": "Failing"
+          },
+          {
+            "tone": "purple",
+            "title": "worker-5c4b9d8f7-mm2zt",
+            "under": "Pending · waiting for a node",
+            "pill": "Pending"
+          },
+          {
+            "tone": "green",
+            "title": "web-7d9f8c6b5-h8wqs",
+            "under": "Running · 0 restarts",
+            "pill": "Running"
+          },
+          {
+            "tone": "green",
+            "title": "redis-0",
+            "under": "Running · 1 restart",
+            "pill": "Running"
+          }
+        ]
+      },
+      {
+        "caption": "Events",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "Back-off restarting failed container",
+            "note": "web · 2 min"
+          },
+          {
+            "tone": "purple",
+            "title": "0/3 nodes are available",
+            "note": "worker · 5 min"
+          },
+          {
+            "tone": "green",
+            "title": "Scaled up replica set",
+            "note": "web · 1 h"
+          },
+          {
+            "tone": "green",
+            "title": "Pulled image",
+            "note": "redis · 1 h"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which pods are failing, and why?",
+        "reach": "reads",
+        "from": "their logs and events"
+      },
+      {
+        "ask": "What changed in the taxonomy namespace today?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Restart the web deployment",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your own sign-in",
+        "says": "It signs with the Kubernetes sign-in already on this Mac. Your keys never leave it."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Deletes, scales and restarts wait for your OK."
+      },
+      {
+        "title": "Runs on this Mac",
+        "says": "It talks to your clusters with your own kubeconfig."
+      }
+    ],
+    "reach": [
+      "Read namespaces, pods, deployments and events",
+      "Read pod logs",
+      "Delete, scale and restart, each after your OK"
+    ],
+    "connect": {
+      "own": "Kubernetes uses the clusters your kubectl already knows on this Mac. Sign in to a cluster there, and Kubernetes connects by itself."
+    }
+  }
 }

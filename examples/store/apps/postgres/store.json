@@ -9,5 +9,128 @@
     "postgres",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Your Postgres database: its tables, its queries, and why they are slow.",
+    "by": "Google’s MCP Toolbox for Databases",
+    "screens": [
+      {
+        "caption": "Tables · public",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "posts",
+            "under": "12,480 rows · 18 MB",
+            "note": "3 indexes"
+          },
+          {
+            "tone": "gray",
+            "title": "users",
+            "under": "2,104 rows · 1.4 MB",
+            "note": "2 indexes"
+          },
+          {
+            "tone": "gray",
+            "title": "sessions",
+            "under": "48,912 rows · 22 MB",
+            "note": "1 index"
+          },
+          {
+            "tone": "gray",
+            "title": "subscriptions",
+            "under": "311 rows · 96 kB",
+            "note": "2 indexes"
+          }
+        ]
+      },
+      {
+        "caption": "Slowest queries",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "SELECT … FROM posts WHERE author_id = $1",
+            "note": "812 ms"
+          },
+          {
+            "tone": "purple",
+            "title": "SELECT … FROM sessions WHERE expires < now()",
+            "note": "240 ms"
+          },
+          {
+            "tone": "green",
+            "title": "UPDATE users SET … WHERE id = $1",
+            "note": "4 ms"
+          },
+          {
+            "tone": "green",
+            "title": "INSERT INTO posts …",
+            "note": "3 ms"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which tables are the largest?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Why is the posts query slow?",
+        "reach": "reads",
+        "from": "its query plan"
+      },
+      {
+        "ask": "Add an index on posts.author_id",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your database, this Mac",
+        "says": "Its address and password stay in this app’s own folder."
+      },
+      {
+        "title": "Asks before it writes",
+        "says": "Statements that change data or schema wait for your OK."
+      },
+      {
+        "title": "Runs on this Mac",
+        "says": "Google’s Toolbox server runs here and talks only to your database."
+      }
+    ],
+    "reach": [
+      "Read your schemas, tables and indexes",
+      "Run read-only queries and explain plans",
+      "Run statements that change data, each after your OK"
+    ],
+    "connect": {
+      "fields": [
+        {
+          "secret": "POSTGRES_HOST",
+          "label": "Host",
+          "placeholder": "localhost"
+        },
+        {
+          "secret": "POSTGRES_PORT",
+          "label": "Port",
+          "placeholder": "5432"
+        },
+        {
+          "secret": "POSTGRES_DATABASE",
+          "label": "Database",
+          "placeholder": "app"
+        },
+        {
+          "secret": "POSTGRES_USER",
+          "label": "User",
+          "placeholder": "postgres"
+        },
+        {
+          "secret": "POSTGRES_PASSWORD",
+          "label": "Password",
+          "placeholder": "Its password"
+        }
+      ]
+    }
+  }
 }
