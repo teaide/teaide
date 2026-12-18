@@ -20,26 +20,26 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .btn{all:unset;box-sizing:border-box;cursor:pointer;height:48px;padding:0 22px;display:inline-flex;align-items:center;font:500 16px var(--sans);white-space:nowrap;background:var(--primary);color:#fff}
 .btn:hover{background:#0050e6}
 .btn.sm{height:40px;font-size:14px;padding:0 16px;margin-left:auto}
-.hero{position:relative;text-align:center;padding:40px 24px 0}
+.hero{position:relative;min-height:calc(100svh - 64px);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 24px 72px}
 .hwall{position:absolute;left:0;top:-64px;width:100%;height:calc(100% + 200px);z-index:-1;opacity:.16;transition:opacity 1.4s var(--ease);-webkit-mask-image:radial-gradient(70% 80% at 50% 35%,#000 30%,transparent 85%);mask-image:radial-gradient(70% 80% at 50% 35%,#000 30%,transparent 85%)}
 .hero.lit .hwall{opacity:.4}
 .fws{position:absolute;inset:0;pointer-events:none;z-index:1}
-.fw{position:absolute;left:50%;top:0;width:250px;padding:14px 16px;text-align:left;background:rgba(22,22,22,.86);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:0 30px 60px -20px rgba(0,0,0,.8),0 0 0 1px rgba(0,0,0,.2);font-size:12px;line-height:17px;color:var(--sec);opacity:0;transform:translate(calc(-50% + var(--x) * .12),250px) scale(.4);filter:blur(6px);transition:opacity .5s var(--ease),transform .7s cubic-bezier(.2,.9,.25,1.12),filter .5s var(--ease)}
-.fw.on{opacity:1;filter:none;transform:translate(calc(-50% + var(--x)),var(--y));animation:bob 7s ease-in-out .7s infinite alternate}
+.fw{position:absolute;left:50%;top:var(--t);width:232px;padding:14px 16px;text-align:left;background:rgba(22,22,22,.86);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:0 30px 60px -20px rgba(0,0,0,.8),0 0 0 1px rgba(0,0,0,.2);font-size:12px;line-height:17px;color:var(--sec);opacity:0;transform:translate(calc(-50% + var(--x) * .2),var(--fy)) scale(.4);filter:blur(6px);transition:opacity .5s var(--ease),transform .7s cubic-bezier(.2,.9,.25,1.12),filter .5s var(--ease)}
+.fw.on{opacity:1;filter:none;transform:translate(calc(-50% + var(--x)),0);animation:bob 7s ease-in-out .7s infinite alternate}
 @keyframes bob{to{translate:0 -4px}}
 .fw-h{display:flex;flex-direction:column;gap:1px;margin-bottom:10px}
 .hero .fw small{display:block;margin:0;max-width:none;font-size:11px;line-height:16px;color:var(--help);text-align:left}.hero .fw small b{font-size:12px}.fw-h b,.fw b{color:var(--text);font-weight:600;font-size:13px}.fw-h small{color:var(--help);font-size:11px}
 .fw-bars{display:flex;align-items:flex-end;gap:3px;height:40px}.fw-bars i{flex:1;background:#525252;border-radius:1px}.fw-bars i.hot{background:var(--magenta)}
 .fw-runs{display:flex;gap:3px;margin-top:6px}.fw-runs i{flex:1;height:6px;background:#42be65;border-radius:1px}.fw-runs i.bad{background:#da1e28}
 .fw-people{display:flex;margin-bottom:8px}.fw-people .av{width:28px;height:28px;font-size:11px;margin-right:-4px;box-shadow:0 0 0 2px #18181e}.fw-people .av:last-child{animation:pop .5s cubic-bezier(.2,0,.2,1.4) .5s both}
-.f-eye{display:flex;gap:14px;align-items:center;width:230px}.f-eye svg{width:56px;height:56px;flex:none}.f-eye .ring{animation:ring2 10s linear infinite}@keyframes ring2{from{stroke-dashoffset:0}to{stroke-dashoffset:164}}
+.f-eye{display:flex;gap:14px;align-items:center;width:220px}.f-eye svg{width:56px;height:56px;flex:none}.f-eye .ring{animation:ring2 10s linear infinite}@keyframes ring2{from{stroke-dashoffset:0}to{stroke-dashoffset:164}}
 .f-eye b,.f-eye small{display:block}.fw-chip{display:inline-block;margin-top:6px;padding:0 7px;border:1px solid #525252;border-radius:9px;font-size:11px}
 .hero .fw p{margin:0 0 10px;max-width:none;font-size:12px;line-height:17px;color:var(--sec)}
 .fw-btns{display:flex;gap:6px}.fw-btns span{flex:1;padding:5px 0;text-align:center;border-radius:8px;background:#393939;color:var(--text)}.fw-btns .b1{background:#0f62fe}
 .fw-sk{display:grid;gap:6px}.fw-sk i{height:10px;border-radius:5px;background:linear-gradient(90deg,#2a2a30,#3d3d48,#2a2a30);background-size:200% 100%;animation:sk 1.2s linear infinite}.fw-sk i:nth-child(2){width:70%}.fw-sk i:nth-child(3){width:45%}@keyframes sk{to{background-position:-200% 0}}
 .f-mine{border-color:rgba(120,169,255,.5)}
-@media (max-width:1359px){.fws{display:none}}
-.ask{display:flex;align-items:center;gap:12px;width:min(640px,100%);height:56px;margin:26px auto 0;padding:0 8px 0 16px;background:rgba(22,22,26,.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.14);border-radius:14px;box-shadow:0 20px 50px -24px rgba(0,0,0,.8);text-align:left}
+@media (max-width:1439px),(max-height:760px){.fws{display:none}}
+.ask{display:flex;align-items:center;gap:12px;width:min(640px,100%);height:56px;margin:44px auto 0;padding:0 8px 0 16px;background:rgba(22,22,26,.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.14);border-radius:14px;box-shadow:0 20px 50px -24px rgba(0,0,0,.8);text-align:left}
 .ask-ic{width:28px;height:28px;flex:none;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,#0f62fe,#ff7eb6);color:#fff}
 .ask-t{all:unset;flex:1;min-width:0;height:100%;font:17px var(--sans);color:var(--text);caret-color:#78a9ff;text-overflow:ellipsis;transition:color .3s}
 .ask-t::placeholder{color:var(--help)}
@@ -48,22 +48,23 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .ask-to{flex:none;padding:4px 10px;border:1px solid #525252;border-radius:14px;font-size:13px;color:var(--sec);white-space:nowrap}
 .ask-go{all:unset;cursor:pointer;flex:none;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:#0f62fe;color:#fff;transition:transform .12s var(--ease),background .2s}
 .ask-go.press{transform:scale(.9);background:#4589ff}
-.hero .ask-r{margin:12px auto 0;height:22px;font-size:15px;line-height:22px;color:var(--help);opacity:0;transform:translateY(-4px);transition:opacity .3s var(--ease),transform .3s var(--ease)}
+.hero .ask-r{margin:14px auto 0;height:22px;font-size:15px;line-height:22px;color:var(--help);opacity:0;transform:translateY(-4px);transition:opacity .3s var(--ease),transform .3s var(--ease)}
 .hero .ask-r.on{opacity:1;transform:none}
 .hero .ask-r a{color:#78a9ff}.hero .ask-r .wk{display:inline-block;width:12px;height:12px;margin-right:8px;border:2px solid #525252;border-top-color:#78a9ff;border-radius:50%;vertical-align:-1px;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .hero .ask-r b{color:var(--text);font-weight:600}.hero .ask-r i{display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:#42be65;box-shadow:0 0 10px #42be65;vertical-align:0}
-.ctas{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:18px}
+.ctas{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:30px}
 .btn.ghost{background:transparent;color:var(--text);box-shadow:inset 0 0 0 1px #6f6f6f}.btn.ghost:hover{background:rgba(255,255,255,.06)}
-.hero .trust{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 0;margin-top:16px;color:var(--help);font-size:14px}
+.cue{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;color:var(--help);font-size:14px;text-decoration:none;white-space:nowrap;transition:color .2s}.cue:hover{color:var(--text)}.cue .chat-icon{transform:rotate(90deg);animation:nudge 2.4s ease-in-out infinite}@keyframes nudge{50%{translate:0 4px}}
+.hero .trust{display:flex;justify-content:center;flex-wrap:wrap;gap:4px 0;margin-top:22px;color:var(--help);font-size:14px}
 .hero .trust span+span::before{content:"·";margin:0 10px;color:#6f6f6f}
-.kick{display:inline-block;margin:0 0 14px;padding:4px 12px;border:1px solid #393939;border-radius:14px;font-size:13px;line-height:18px;color:var(--sec)}.kick b{color:var(--text);font-weight:600}
-.hero h1 em{font-style:normal;background:linear-gradient(90deg,#78a9ff,#be95ff 45%,#ff7eb6);-webkit-background-clip:text;background-clip:text;color:transparent}
-.hero h1{margin:0;font:600 64px/1.04 var(--sans);letter-spacing:-.035em}
-.hero p{margin:14px auto 0;max-width:640px;font-size:19px;line-height:28px;color:var(--sec)}
+.kick{display:inline-block;margin:0 0 22px;padding:4px 12px;border:1px solid #393939;border-radius:14px;font-size:13px;line-height:18px;color:var(--sec)}.kick b{color:var(--text);font-weight:600}
+.hero h1 em{font-style:normal;background:linear-gradient(90deg,#78a9ff,#ff7eb6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero h1{margin:0;font:600 72px/1.02 var(--sans);letter-spacing:-.035em}
+.hero p{margin:20px auto 0;max-width:640px;font-size:19px;line-height:28px;color:var(--sec)}
 .hero small{display:block;margin:14px auto 0;max-width:720px;color:var(--sec);font-size:14px;line-height:22px}
 .hero small b{color:var(--text);font-weight:600}
 .hero small a{color:var(--sec)}
-.tabs{display:flex;justify-content:center;align-items:center;gap:8px;margin:36px auto 12px;padding:0 16px;flex-wrap:wrap}
+.tabs{display:flex;justify-content:center;align-items:center;gap:8px;margin:40px auto 12px;padding:0 16px;flex-wrap:wrap}
 .tab{all:unset;cursor:pointer;position:relative;overflow:hidden;display:flex;gap:10px;align-items:center;height:40px;padding:0 16px;border:1px solid var(--line1);border-radius:20px;color:var(--help);font-size:14px;transition:color .2s,border-color .2s,background .2s;flex:none}
 .tab b{width:20px;height:20px;border-radius:50%;border:1px solid currentColor;display:grid;place-items:center;font:600 11px/1 var(--sans)}
 .tab.on{color:var(--text);border-color:#6f6f6f;background:#1a1a1a}
@@ -382,7 +383,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
   .lap{left:12px;right:12px;width:auto;bottom:auto;top:150px}.bc{height:70px}.bigchart .bc-h span{display:none}.dl>span:first-child{padding-right:8px}.cmt{margin-left:16px}.dhead .files{display:none}
   .ec{grid-template-columns:1fr;gap:16px}.sheet{padding:20px}.sheet h2{font-size:18px;line-height:24px}
   .nav a{display:none}
-  .hero{padding-top:28px}.hero h1{font-size:40px}.hero p{font-size:17px;line-height:25px}
+  .hero{padding-top:28px;padding-bottom:40px}.hero h1{font-size:42px}.hero p{font-size:17px;line-height:25px}
   .tabs{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
   .stage{width:calc(100% - 24px)}
   .screen{height:700px}
@@ -401,7 +402,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .os-head{position:absolute;left:0;right:0;top:7vh;text-align:center;z-index:2;padding:0 24px;opacity:calc(1 - var(--p,0) * 2.2);transform:translateY(calc(var(--p,0) * -40px))}
 .os-head small{display:block;margin-bottom:10px;font:600 12px/16px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--magenta)}
 .os-head h2{margin:0;font:600 48px/1.08 var(--sans);letter-spacing:-.03em}
-.os-head h2 span{background:linear-gradient(90deg,#78a9ff,#be95ff 45%,#ff7eb6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.os-head h2 span{background:linear-gradient(90deg,#78a9ff,#ff7eb6);-webkit-background-clip:text;background-clip:text;color:transparent}
 .desk{position:absolute;inset:0;overflow:hidden;background:#05070d;transform-origin:50% 50%;transform:translateY(calc((1 - var(--p,0)) * 12vh)) scale(calc(.6 + var(--p,0) * .4));border-radius:calc((1 - var(--p,0)) * 28px);box-shadow:0 0 0 1px rgba(255,255,255,calc((1 - var(--p,0)) * .14)),0 60px 140px -40px rgba(15,98,254,.22)}
 .wall{position:absolute;inset:0;width:100%;height:100%;display:block}
 .mbar{position:absolute;left:0;right:0;top:0;height:32px;display:flex;align-items:center;gap:20px;padding:0 16px;font-size:13px;color:var(--sec);background:rgba(10,10,14,.55);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-bottom:1px solid rgba(255,255,255,.06);z-index:3}
@@ -489,11 +490,11 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 <header class="hero" id="hero">
   <canvas class="hwall" id="hwall" aria-hidden="true"></canvas>
   <div class="fws" aria-hidden="true">
-    <div class="fw f-errs" data-k="0" style="--x:calc(-1 * min(50vw - 160px, 580px));--y:40px"><div class="fw-h"><b>Errors and CI</b><small>made just now</small></div><div class="fw-bars" id="fbars"></div><div class="fw-runs" id="fruns"></div></div>
-    <div class="fw f-cx" data-k="1" style="--x:min(50vw - 160px, 580px);--y:24px"><div class="fw-h"><b>Window functions</b><small>chat</small></div><div class="fw-people"><span class="av" style="background:#0f62fe">G</span><span class="av ag" style="background:#d97757">Cl</span><span class="av" style="background:#8a3ffc">A</span><span class="av ag" style="background:#10a37f">Cx</span></div><small><b>Codex</b> joined from Asya’s laptop</small></div>
-    <div class="fw f-eye" data-k="2" style="--x:calc(-1 * min(50vw - 160px, 580px));--y:250px"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#393939" stroke-width="6"/><circle class="ring" cx="32" cy="32" r="26" fill="none" stroke="#08bdba" stroke-width="6" stroke-linecap="round" stroke-dasharray="164" transform="rotate(-90 32 32)"/></svg><div><b>Eye Rest</b><small>a break in 20 min</small><span class="fw-chip">from Store</span></div></div>
-    <div class="fw f-fix" data-k="4" style="--x:min(50vw - 160px, 580px);--y:236px"><div class="fw-h"><b>Fix ready</b><small>on your phone too</small></div><p>TypeError in parse_cte · 2 files · 214 tests pass</p><div class="fw-btns"><span class="b1">Accept</span><span>Review</span></div></div>
-    <div class="fw f-mine" id="fmine" style="--x:min(50vw - 160px, 580px);--y:236px"><div class="fw-h"><b id="fmt"></b><small>yours, once you install</small></div><div class="fw-sk"><i></i><i></i><i></i></div></div>
+    <div class="fw f-errs" data-k="0" style="--x:calc(-1 * min(50vw - 150px, 590px));--t:9%;--fy:280px"><div class="fw-h"><b>Errors and CI</b><small>made just now</small></div><div class="fw-bars" id="fbars"></div><div class="fw-runs" id="fruns"></div></div>
+    <div class="fw f-cx" data-k="1" style="--x:min(50vw - 150px, 590px);--t:12%;--fy:260px"><div class="fw-h"><b>Window functions</b><small>chat</small></div><div class="fw-people"><span class="av" style="background:#0f62fe">G</span><span class="av ag" style="background:#d97757">Cl</span><span class="av" style="background:#8a3ffc">A</span><span class="av ag" style="background:#10a37f">Cx</span></div><small><b>Codex</b> joined from Asya’s laptop</small></div>
+    <div class="fw f-eye" data-k="2" style="--x:calc(-1 * min(50vw - 150px, 590px));--t:62%;--fy:-180px"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#393939" stroke-width="6"/><circle class="ring" cx="32" cy="32" r="26" fill="none" stroke="#08bdba" stroke-width="6" stroke-linecap="round" stroke-dasharray="164" transform="rotate(-90 32 32)"/></svg><div><b>Eye Rest</b><small>a break in 20 min</small><span class="fw-chip">from Store</span></div></div>
+    <div class="fw f-fix" data-k="4" style="--x:min(50vw - 150px, 590px);--t:58%;--fy:-160px"><div class="fw-h"><b>Fix ready</b><small>on your phone too</small></div><p>TypeError in parse_cte · 2 files · 214 tests pass</p><div class="fw-btns"><span class="b1">Accept</span><span>Review</span></div></div>
+    <div class="fw f-mine" id="fmine" style="--x:min(50vw - 150px, 590px);--t:58%;--fy:-160px"><div class="fw-h"><b id="fmt"></b><small>yours, once you install</small></div><div class="fw-sk"><i></i><i></i><i></i></div></div>
   </div>
   <span class="kick"><b>The last IDE you’ll install.</b> Whichever model wins next.</span>
   <h1>An IDE you make <em>by asking.</em></h1>
@@ -501,6 +502,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
   <form class="ask" id="ask"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><input class="ask-t" id="askt" autocomplete="off" aria-label="Ask for anything" placeholder="Ask for anything…"><span class="ask-to">To: Claude ▾</span><button class="ask-go" id="askgo" aria-label="Send"><span class="chat-icon chat-icon--send"></span></button></form>
   <p class="ask-r" id="askr" aria-live="polite"></p>
   <div class="ctas"><button class="btn">Download for Mac · free</button><a class="btn ghost" href="#">Open in your browser</a></div>
+  <a class="cue" href="#tabs">See a day in TeaIDE<span class="chat-icon chat-icon--next"></span></a>
   <small class="trust"><span>Any model you already pay for</span><span>We sell no tokens</span><span>Your repo stays on your machine</span></small>
 </header>
 <div class="tabs" id="tabs" role="tablist" aria-label="How TeaIDE works"></div>
