@@ -66,8 +66,9 @@ let connect (origin : Cloud_wire.Origin.t) ~path ~authorization =
           let* () =
             Lwt_io.write output
               (Printf.sprintf
-                 "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nAuthorization: %s\r\n\r\n"
-                 path (Cloud_wire.Origin.authority origin) key authorization)
+                 "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nAuthorization: %s\r\n%s\r\n"
+                 path (Cloud_wire.Origin.authority origin) key authorization
+                 (String.concat "" (List.map (fun header -> header ^ "\r\n") (Line.traceparent ()))))
           in
           let* () = Lwt_io.flush output in
           let* status = Lwt_io.read_line_opt input in

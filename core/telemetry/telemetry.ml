@@ -38,6 +38,12 @@ module Registry = struct
   (** A series of durations counted into buckets. *)
   type spread = { bounds : float list; buckets : int array; mutable count : int; mutable sum : float }
 
+  (** Which series an export carries. *)
+  type reporting =
+    | Moved  (** Only those that changed since the last export: idle processes write nothing. *)
+    | Every  (** All of them, so a backend never marks a quiet server's series stale. *)
+
+  let reporting = Atomic.make Moved
   let lock = Mutex.create ()
   let totals : (key, float ref) Hashtbl.t = Hashtbl.create 32
   let spreads : (key, spread) Hashtbl.t = Hashtbl.create 32
@@ -77,6 +83,12 @@ module Registry = struct
   let collected ~clock () =
     let now = Opentelemetry.Clock.now clock in
     Mutex.protect lock (fun () ->
+        (match Atomic.get reporting with
+        | Moved -> ()
+        | Every ->
+            Hashtbl.iter (fun key _ -> Hashtbl.replace moved key ()) totals;
+            Hashtbl.iter (fun key _ -> Hashtbl.replace moved key ()) spreads;
+            Hashtbl.iter (fun key _ -> Hashtbl.replace moved key ()) lasts);
         let metrics =
           Hashtbl.fold
             (fun ({ name; unit_; attributes } as key) () metrics ->
@@ -113,8 +125,9 @@ module Registry = struct
 end
 
 module Metric = struct
-  type counter = Ws_frames | Ws_bytes | Widget_trees | Widget_patches
-  type histogram = Integration_call | Mcp_tool | Widget_update | Widget_view
+  type counter = Ws_frames | Ws_bytes | Widget_trees | Widget_patches | Cloud_relayed | Cloud_rate_limited | Cloud_sign_ins
+  type histogram = Integration_call | Mcp_tool | Widget_update | Widget_view | Cloud_request | Cloud_store
+  type gauge = Cloud_links | Cloud_streams
 
   let add counter amount attributes =
     let name, unit_ =
@@ -123,6 +136,9 @@ module Metric = struct
       | Ws_bytes -> ("teaide.ws.bytes", "By")
       | Widget_trees -> ("teaide.widget.trees", "{tree}")
       | Widget_patches -> ("teaide.widget.patches", "{patch}")
+      | Cloud_relayed -> ("teaide.cloud.relay.bytes", "By")
+      | Cloud_rate_limited -> ("teaide.cloud.relay.rate_limited", "{message}")
+      | Cloud_sign_ins -> ("teaide.cloud.sign_ins", "{sign-in}")
     in
     Registry.count name unit_ attributes (float amount)
 
@@ -133,10 +149,16 @@ module Metric = struct
       | Mcp_tool -> "teaide.mcp.tool.duration"
       | Widget_update -> "teaide.widget.update.duration"
       | Widget_view -> "teaide.widget.view.duration"
+      | Cloud_request -> "teaide.cloud.request.duration"
+      | Cloud_store -> "teaide.cloud.store.duration"
     in
     Registry.spread name
       [ 1.; 2.; 5.; 10.; 25.; 50.; 100.; 250.; 500.; 1000.; 2500.; 5000.; 10000.; 30000. ]
       attributes milliseconds
+
+  let set gauge amount attributes =
+    let name, unit_ = match gauge with Cloud_links -> ("teaide.cloud.links", "{link}") | Cloud_streams -> ("teaide.cloud.relay.streams", "{stream}") in
+    Registry.last name unit_ attributes (float amount)
 end
 
 (** The local half of the export: OTLP/JSON lines appended under the project, shared by all its processes. *)
@@ -208,13 +230,189 @@ end
 (** Where the shell's spans go besides the project: the OTLP endpoint, if one is set. *)
 type relay = Relay of { url : string; headers : (string * string) list } | Kept
 
-(** A process that records: its sink, and where the shell's spans are relayed. *)
-type running = { sink : Sink.t; relay : relay }
+(** What a process records into: its project's files, or, for a server, the OTLP endpoint alone. *)
+type destination = Project of { sink : Sink.t; relay : relay } | Served
+
+(** A process that records: where to, and how it reads the GC. *)
+type running = { into : destination; poll : unit -> unit }
 
 let state : running option Atomic.t = Atomic.make None
 
+(** Whether the process still exports; {!stop} drains once. *)
+type exporting = Exporting | Stopped
+
+let exporting = Atomic.make Exporting
+
 (** Marks a span that may start a trace of its own. *)
 type Trace_core.extension_parameter += Entry_point
+
+let stop () =
+  Option.iter
+    (fun { poll; _ } ->
+      match Atomic.exchange exporting Stopped with
+      | Stopped -> ()
+      | Exporting ->
+          poll ();
+          Opentelemetry.Meter.emit Opentelemetry.Meter.default (Opentelemetry.Meter.collect Opentelemetry.Meter.default);
+          let drained = Atomic.make `Draining in
+          Opentelemetry.Sdk.remove ~on_done:(fun () -> Atomic.set drained `Drained) ();
+          let rec wait tries =
+            match Atomic.get drained with
+            | `Drained -> ()
+            | `Draining when tries = 0 -> ()
+            | `Draining ->
+                Thread.delay 0.02;
+                wait (tries - 1)
+          in
+          wait 100)
+    (Atomic.get state)
+
+let endpoint () = Option.bind (Sys.getenv_opt "OTEL_EXPORTER_OTLP_ENDPOINT") (fun url -> if url = "" then None else Some url)
+
+let headers () =
+  let decoded text =
+    let buffer = Buffer.create (String.length text) in
+    let rec walk at =
+      if at < String.length text then
+        match
+          Option.bind
+            (if text.[at] = '%' && at + 2 < String.length text then Some (String.sub text (at + 1) 2) else None)
+            (fun hex -> int_of_string_opt ("0x" ^ hex))
+        with
+        | Some code ->
+            Buffer.add_char buffer (Char.chr code);
+            walk (at + 3)
+        | None ->
+            Buffer.add_char buffer text.[at];
+            walk (at + 1)
+    in
+    walk 0;
+    Buffer.contents buffer
+  in
+  List.filter_map
+    (fun pair ->
+      Option.map
+        (fun at -> (String.trim (String.sub pair 0 at), decoded (String.trim (String.sub pair (at + 1) (String.length pair - at - 1)))))
+        (String.index_opt pair '='))
+    (String.split_on_char ',' (Option.value ~default:"" (Sys.getenv_opt "OTEL_EXPORTER_OTLP_HEADERS")))
+
+let record ~name ~exporters ~reporting ~chore =
+  Opentelemetry_ambient_context.set_current_storage Ambient_context_lwt.storage;
+  Opentelemetry.Globals.service_name := name;
+  Opentelemetry.Globals.service_instance_id := Some (Opentelemetry.Trace_id.to_hex (Opentelemetry.Trace_id.create ()));
+  Opentelemetry.Globals.add_global_attribute "process.pid" (`Int (Unix.getpid ()));
+  let batches = Opentelemetry.Provider_config.make ~batch:200 ~timeout:Mtime.Span.(1 * s) () in
+  Opentelemetry.Sdk.set ~traces:batches ~metrics:batches ~logs:batches (Opentelemetry_client.Exporter_combine.combine_l exporters);
+  Atomic.set Registry.reporting reporting;
+  Opentelemetry.Meter.add_cb Registry.collected;
+  Opentelemetry.Meter.add_to_main_exporter ~min_interval:Mtime.Span.(10 * s) Opentelemetry.Meter.default;
+  let sampling (collector : Trace_core.collector) : Trace_core.collector =
+    match collector with
+    | C_none -> C_none
+    | C_some (state, callbacks) ->
+        C_some
+          ( state,
+            {
+              callbacks with
+              enter_span =
+                (fun state ~__FUNCTION__ ~__FILE__ ~__LINE__ ~level ~params ~data ~parent name ->
+                  match parent with
+                  | P_some _ -> callbacks.enter_span state ~__FUNCTION__ ~__FILE__ ~__LINE__ ~level ~params ~data ~parent name
+                  | P_none | P_unknown when List.exists (function Entry_point -> true | _ -> false) params ->
+                      callbacks.enter_span state ~__FUNCTION__ ~__FILE__ ~__LINE__ ~level ~params ~data ~parent name
+                  | P_none | P_unknown -> Trace_core.Collector.dummy_span);
+              metric =
+                (fun state ~level ~params ~data name metric ->
+                  let attributes =
+                    List.filter_map
+                      (fun (key, value) ->
+                        match value with
+                        | (`String _ | `Int _ | `Float _) as kept -> Some (key, kept)
+                        | `Bool fact -> Some (key, `String (Bool.to_string fact))
+                        | `None -> None)
+                      data
+                  in
+                  match metric with
+                  | Trace_core.Core_ext.Metric_int amount -> Registry.last name "" attributes (float amount)
+                  | Trace_core.Core_ext.Metric_float amount -> Registry.last name "" attributes amount
+                  | _ -> callbacks.metric state ~level ~params ~data name metric);
+            } )
+  in
+  Trace_core.setup_collector (sampling Opentelemetry_trace.collector);
+  let poll =
+    let words amount = float (amount * (Sys.word_size / 8)) in
+    let counted name unit_ amount = if amount > 0. then Registry.count name unit_ [] amount in
+    let sampled () =
+      let previous = ref (Gc.quick_stat ()) in
+      fun () ->
+        let (now : Gc.stat) = Gc.quick_stat () and (before : Gc.stat) = !previous in
+        counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.minor_collections "{collection}"
+          (float (now.minor_collections - before.minor_collections));
+        counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.major_collections "{collection}"
+          (float (now.major_collections - before.major_collections));
+        counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.minor_allocated "By"
+          ((now.minor_words -. before.minor_words) *. float (Sys.word_size / 8));
+        counted "process.runtime.ocaml.gc.minor_promoted" "By" ((now.promoted_words -. before.promoted_words) *. float (Sys.word_size / 8));
+        if now.heap_words <> before.heap_words then
+          Registry.last Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.major_heap "By" [] (words now.heap_words);
+        previous := now
+    in
+    let read cursor =
+      let pauses = Hashtbl.create 8 in
+      let pause phase began finished =
+        Registry.spread "process.runtime.ocaml.gc.pause"
+          [ 0.01; 0.05; 0.1; 0.25; 0.5; 1.; 2.5; 5.; 10.; 25.; 50.; 100.; 250.; 500. ]
+          [ ("phase", `String phase) ]
+          (Int64.to_float (Int64.sub (Runtime_events.Timestamp.to_int64 finished) (Runtime_events.Timestamp.to_int64 began)) /. 1e6)
+      in
+      let callbacks =
+        Runtime_events.Callbacks.create
+          ~runtime_begin:(fun ring at phase ->
+            match phase with
+            | Runtime_events.EV_MINOR | EV_MAJOR_SLICE -> Hashtbl.replace pauses (ring, phase) at
+            | _ -> ())
+          ~runtime_end:(fun ring at phase ->
+            match phase with
+            | Runtime_events.EV_MINOR ->
+                counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.minor_collections "{collection}" 1.;
+                Option.iter (fun began -> pause "minor" began at) (Hashtbl.find_opt pauses (ring, phase))
+            | EV_MAJOR_SLICE -> Option.iter (fun began -> pause "major_slice" began at) (Hashtbl.find_opt pauses (ring, phase))
+            | EV_MAJOR_GC_CYCLE_DOMAINS -> counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.major_collections "{collection}" 1.
+            | _ -> ())
+          ~runtime_counter:(fun ring _ counter amount ->
+            match counter with
+            | Runtime_events.EV_C_MAJOR_HEAP_WORDS ->
+                Registry.last Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.major_heap "By" [ ("domain", `Int ring) ] (words amount)
+            | EV_C_MINOR_PROMOTED -> counted "process.runtime.ocaml.gc.minor_promoted" "By" (words amount)
+            | EV_C_MINOR_ALLOCATED -> counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.minor_allocated "By" (float amount)
+            | _ -> ())
+          ()
+      in
+      fun () -> ignore (Runtime_events.read_poll cursor callbacks None)
+    in
+    match Option.map (fun _ -> Runtime_events.create_cursor None) (Runtime_events.path ()) with
+    | Some cursor -> read cursor
+    | None -> sampled ()
+    | exception (Failure _ | Sys_error _) -> sampled ()
+  in
+  ignore
+    (Thread.create
+       (fun () ->
+         let rec tick count =
+           Thread.delay 0.5;
+           (match
+              poll ();
+              Opentelemetry.Sdk.tick ();
+              if count mod 120 = 0 then chore ()
+            with
+           | () -> ()
+           | exception (Failure _ | Invalid_argument _ | Not_found | Sys_error _ | Unix.Unix_error _) -> ());
+           tick (count + 1)
+         in
+         tick 0)
+       ());
+  at_exit stop;
+  poll
 
 let start ~project ~service =
   let project = if Filename.is_relative project then Filename.concat (Sys.getcwd ()) project else project in
@@ -238,34 +436,7 @@ let start ~project ~service =
   | None, Error problem -> Error (`Telemetry (Unwritable { path = folder; problem }))
   | None, Ok lock ->
       let sink = { Sink.project; lock; mutex = Mutex.create () } in
-      let endpoint = Option.bind (Sys.getenv_opt "OTEL_EXPORTER_OTLP_ENDPOINT") (fun url -> if url = "" then None else Some url) in
-      let headers =
-        let decoded text =
-          let buffer = Buffer.create (String.length text) in
-          let rec walk at =
-            if at < String.length text then
-              match
-                Option.bind
-                  (if text.[at] = '%' && at + 2 < String.length text then Some (String.sub text (at + 1) 2) else None)
-                  (fun hex -> int_of_string_opt ("0x" ^ hex))
-              with
-              | Some code ->
-                  Buffer.add_char buffer (Char.chr code);
-                  walk (at + 3)
-              | None ->
-                  Buffer.add_char buffer text.[at];
-                  walk (at + 1)
-          in
-          walk 0;
-          Buffer.contents buffer
-        in
-        List.filter_map
-          (fun pair ->
-            Option.map
-              (fun at -> (String.trim (String.sub pair 0 at), decoded (String.trim (String.sub pair (at + 1) (String.length pair - at - 1)))))
-              (String.index_opt pair '='))
-          (String.split_on_char ',' (Option.value ~default:"" (Sys.getenv_opt "OTEL_EXPORTER_OTLP_HEADERS")))
-      in
+      let endpoint = endpoint () and headers = headers () in
       let relay =
         Option.fold ~none:Kept
           ~some:(fun _ ->
@@ -274,107 +445,7 @@ let start ~project ~service =
             Relay { url = config.url_traces; headers = headers @ config.headers_traces })
           endpoint
       in
-      Opentelemetry_ambient_context.set_current_storage Ambient_context_lwt.storage;
-      Opentelemetry.Globals.service_name := (match service with Core -> "teaide" | Mcp _ -> "teaide-mcp");
-      Opentelemetry.Globals.service_instance_id := Some (Opentelemetry.Trace_id.to_hex (Opentelemetry.Trace_id.create ()));
-      Opentelemetry.Globals.add_global_attribute "process.pid" (`Int (Unix.getpid ()));
       (match service with Core -> () | Mcp server -> Opentelemetry.Globals.add_global_attribute "teaide.mcp.server" (`String server));
-      let batches = Opentelemetry.Provider_config.make ~batch:200 ~timeout:Mtime.Span.(1 * s) () in
-      Opentelemetry.Sdk.set ~traces:batches ~metrics:batches ~logs:batches
-        (Opentelemetry_client.Exporter_combine.combine_l
-           (Sink.exporter sink
-           :: Option.fold ~none:[] ~some:(fun _ -> [ Opentelemetry_client_ocurl.create_exporter ~config:(Opentelemetry_client_ocurl.Config.make ~headers ()) () ])
-               endpoint));
-      Opentelemetry.Meter.add_cb Registry.collected;
-      Opentelemetry.Meter.add_to_main_exporter ~min_interval:Mtime.Span.(10 * s) Opentelemetry.Meter.default;
-      let sampling (collector : Trace_core.collector) : Trace_core.collector =
-        match collector with
-        | C_none -> C_none
-        | C_some (state, callbacks) ->
-            C_some
-              ( state,
-                {
-                  callbacks with
-                  enter_span =
-                    (fun state ~__FUNCTION__ ~__FILE__ ~__LINE__ ~level ~params ~data ~parent name ->
-                      match parent with
-                      | P_some _ -> callbacks.enter_span state ~__FUNCTION__ ~__FILE__ ~__LINE__ ~level ~params ~data ~parent name
-                      | P_none | P_unknown when List.exists (function Entry_point -> true | _ -> false) params ->
-                          callbacks.enter_span state ~__FUNCTION__ ~__FILE__ ~__LINE__ ~level ~params ~data ~parent name
-                      | P_none | P_unknown -> Trace_core.Collector.dummy_span);
-                  metric =
-                    (fun state ~level ~params ~data name metric ->
-                      let attributes =
-                        List.filter_map
-                          (fun (key, value) ->
-                            match value with
-                            | (`String _ | `Int _ | `Float _) as kept -> Some (key, kept)
-                            | `Bool fact -> Some (key, `String (Bool.to_string fact))
-                            | `None -> None)
-                          data
-                      in
-                      match metric with
-                      | Trace_core.Core_ext.Metric_int amount -> Registry.last name "" attributes (float amount)
-                      | Trace_core.Core_ext.Metric_float amount -> Registry.last name "" attributes amount
-                      | _ -> callbacks.metric state ~level ~params ~data name metric);
-                } ) in
-      Trace_core.setup_collector (sampling Opentelemetry_trace.collector);
-      let poll =
-        let words amount = float (amount * (Sys.word_size / 8)) in
-        let counted name unit_ amount = if amount > 0. then Registry.count name unit_ [] amount in
-        let sampled () =
-          let previous = ref (Gc.quick_stat ()) in
-          fun () ->
-            let (now : Gc.stat) = Gc.quick_stat () and (before : Gc.stat) = !previous in
-            counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.minor_collections "{collection}"
-              (float (now.minor_collections - before.minor_collections));
-            counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.major_collections "{collection}"
-              (float (now.major_collections - before.major_collections));
-            counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.minor_allocated "By"
-              ((now.minor_words -. before.minor_words) *. float (Sys.word_size / 8));
-            counted "process.runtime.ocaml.gc.minor_promoted" "By" ((now.promoted_words -. before.promoted_words) *. float (Sys.word_size / 8));
-            if now.heap_words <> before.heap_words then
-              Registry.last Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.major_heap "By" [] (words now.heap_words);
-            previous := now
-        in
-        let read cursor =
-          let pauses = Hashtbl.create 8 in
-          let pause phase began finished =
-            Registry.spread "process.runtime.ocaml.gc.pause"
-              [ 0.01; 0.05; 0.1; 0.25; 0.5; 1.; 2.5; 5.; 10.; 25.; 50.; 100.; 250.; 500. ]
-              [ ("phase", `String phase) ]
-              (Int64.to_float (Int64.sub (Runtime_events.Timestamp.to_int64 finished) (Runtime_events.Timestamp.to_int64 began)) /. 1e6)
-          in
-          let callbacks =
-            Runtime_events.Callbacks.create
-              ~runtime_begin:(fun ring at phase ->
-                match phase with
-                | Runtime_events.EV_MINOR | EV_MAJOR_SLICE -> Hashtbl.replace pauses (ring, phase) at
-                | _ -> ())
-              ~runtime_end:(fun ring at phase ->
-                match phase with
-                | Runtime_events.EV_MINOR ->
-                    counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.minor_collections "{collection}" 1.;
-                    Option.iter (fun began -> pause "minor" began at) (Hashtbl.find_opt pauses (ring, phase))
-                | EV_MAJOR_SLICE -> Option.iter (fun began -> pause "major_slice" began at) (Hashtbl.find_opt pauses (ring, phase))
-                | EV_MAJOR_GC_CYCLE_DOMAINS -> counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.major_collections "{collection}" 1.
-                | _ -> ())
-              ~runtime_counter:(fun ring _ counter amount ->
-                match counter with
-                | Runtime_events.EV_C_MAJOR_HEAP_WORDS ->
-                    Registry.last Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.major_heap "By" [ ("domain", `Int ring) ] (words amount)
-                | EV_C_MINOR_PROMOTED -> counted "process.runtime.ocaml.gc.minor_promoted" "By" (words amount)
-                | EV_C_MINOR_ALLOCATED -> counted Opentelemetry.Conventions.Metrics.Process.Runtime.Ocaml.GC.minor_allocated "By" (float amount)
-                | _ -> ())
-              ()
-          in
-          fun () -> ignore (Runtime_events.read_poll cursor callbacks None)
-        in
-        match Option.map (fun _ -> Runtime_events.create_cursor None) (Runtime_events.path ()) with
-        | Some cursor -> read cursor
-        | None -> sampled ()
-        | exception (Failure _ | Sys_error _) -> sampled ()
-      in
       let swept () =
         let runtime = Filename.concat folder "runtime" in
         Array.iter
@@ -388,38 +459,90 @@ let start ~project ~service =
               (Option.bind (Filename.chop_suffix_opt ~suffix:".events" file) int_of_string_opt))
           (match Sys.readdir runtime with names -> names | exception Sys_error _ -> [||])
       in
-      ignore
-        (Thread.create
-           (fun () ->
-             let rec tick count =
-               Thread.delay 0.5;
-               (match
-                  poll ();
-                  Opentelemetry.Sdk.tick ();
-                  if count mod 120 = 0 then swept ()
-                with
-               | () -> ()
-               | exception (Failure _ | Invalid_argument _ | Not_found | Sys_error _ | Unix.Unix_error _) -> ());
-               tick (count + 1)
-             in
-             tick 0)
-           ());
-      at_exit (fun () ->
-          poll ();
-          Opentelemetry.Meter.emit Opentelemetry.Meter.default (Opentelemetry.Meter.collect Opentelemetry.Meter.default);
-          let drained = Atomic.make `Draining in
-          Opentelemetry.Sdk.remove ~on_done:(fun () -> Atomic.set drained `Drained) ();
-          let rec wait tries =
-            match Atomic.get drained with
-            | `Drained -> ()
-            | `Draining when tries = 0 -> ()
-            | `Draining ->
-                Thread.delay 0.02;
-                wait (tries - 1)
-          in
-          wait 100);
-      Atomic.set state (Some { sink; relay });
+      let poll =
+        record
+          ~name:(match service with Core -> "teaide" | Mcp _ -> "teaide-mcp")
+          ~exporters:
+            (Sink.exporter sink
+            :: Option.fold ~none:[] ~some:(fun _ -> [ Opentelemetry_client_ocurl.create_exporter ~config:(Opentelemetry_client_ocurl.Config.make ~headers ()) () ])
+                 endpoint)
+          ~reporting:Registry.Moved ~chore:swept
+      in
+      Atomic.set state (Some { into = Project { sink; relay }; poll });
       Ok ()
+
+module Server = struct
+  module Settings = struct
+    type t = (string * string) list
+    type error = Unreadable of string | Not_a_setting of int
+
+    let read path =
+      let setting line =
+        Option.bind (String.index_opt line '=') (fun at ->
+            let name = String.trim (String.sub line 0 at) and value = String.trim (String.sub line (at + 1) (String.length line - at - 1)) in
+            let unquoted =
+              match String.length value >= 2 && (value.[0] = '"' || value.[0] = '\'') && value.[String.length value - 1] = value.[0] with
+              | true -> String.sub value 1 (String.length value - 2)
+              | false -> value
+            in
+            match String.starts_with ~prefix:"OTEL_" name && String.for_all (function 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false) name with
+            | true -> Some (name, unquoted)
+            | false -> None)
+      in
+      match In_channel.with_open_bin path In_channel.input_all with
+      | exception Sys_error report -> Error (`Settings (Unreadable report))
+      | text ->
+          Result.map List.rev
+            (List.fold_left
+               (fun read (number, line) ->
+                 Result.bind read (fun settings ->
+                     match String.trim line with
+                     | "" -> Ok settings
+                     | trimmed when trimmed.[0] = '#' -> Ok settings
+                     | trimmed -> Option.fold ~none:(Error (`Settings (Not_a_setting number))) ~some:(fun found -> Ok (found :: settings)) (setting trimmed)))
+               (Ok [])
+               (List.mapi (fun index line -> (index + 1, line)) (String.split_on_char '\n' text)))
+  end
+
+  type export = Otlp | Off
+  type error = Recording
+
+  let start ~name ?(settings = []) () =
+    match Atomic.get state with
+    | Some _ -> Error (`Server Recording)
+    | None ->
+        let applied = List.filter (fun (key, _) -> match Sys.getenv_opt key with None | Some "" -> true | Some _ -> false) settings in
+        List.iter
+          (fun (key, value) ->
+            Unix.putenv key value;
+            match key with
+            | "OTEL_RESOURCE_ATTRIBUTES" ->
+                List.iter
+                  (fun pair ->
+                    Option.iter
+                      (fun at ->
+                        Opentelemetry.Globals.global_attributes :=
+                          Opentelemetry.Proto.Common.make_key_value
+                            ~key:(String.trim (String.sub pair 0 at))
+                            ~value:(String_value (String.trim (String.sub pair (at + 1) (String.length pair - at - 1))))
+                            ()
+                          :: !Opentelemetry.Globals.global_attributes)
+                      (String.index_opt pair '='))
+                  (String.split_on_char ',' value)
+            | _ -> ())
+          applied;
+        Option.fold ~none:(Ok Off)
+          ~some:(fun _ ->
+            let poll =
+              record
+                ~name:(Option.value ~default:name (Option.bind (Sys.getenv_opt "OTEL_SERVICE_NAME") (fun named -> if named = "" then None else Some named)))
+                ~exporters:[ Opentelemetry_client_ocurl.create_exporter ~config:(Opentelemetry_client_ocurl.Config.make ~headers:(headers ()) ()) () ]
+                ~reporting:Registry.Every ~chore:ignore
+            in
+            Atomic.set state (Some { into = Served; poll });
+            Ok Otlp)
+          (endpoint ())
+end
 
 module Context = struct
   (** A trace context, and whether the process that made it records the trace. *)
@@ -432,13 +555,17 @@ module Context = struct
 
   let traceparent (Sampled context | Unsampled context) = Bytes.to_string (Opentelemetry.Span_ctx.to_w3c_trace_context context)
 
-  let current () =
+  let recorded () =
     match Trace_core.current_span () with
     | Some (Opentelemetry_trace.Extensions.Span_otel span) ->
-        Sampled
-          (Opentelemetry.Span_ctx.make ~sampled:true ~trace_id:(Opentelemetry.Span.trace_id span) ~parent_id:(Opentelemetry.Span.id span) ())
-    | Some _ | None ->
-        Unsampled (Opentelemetry.Span_ctx.make ~trace_id:(Opentelemetry.Trace_id.create ()) ~parent_id:(Opentelemetry.Span_id.create ()) ())
+        Some
+          (Sampled
+             (Opentelemetry.Span_ctx.make ~sampled:true ~trace_id:(Opentelemetry.Span.trace_id span) ~parent_id:(Opentelemetry.Span.id span) ()))
+    | Some _ | None -> None
+
+  let current () =
+    Option.value (recorded ())
+      ~default:(Unsampled (Opentelemetry.Span_ctx.make ~trace_id:(Opentelemetry.Trace_id.create ()) ~parent_id:(Opentelemetry.Span_id.create ()) ()))
 end
 
 module Span = struct
@@ -446,20 +573,23 @@ module Span = struct
   type outcome = Succeeded | Failed
 
   type t = { trace : Trace_core.span; mutable outcome : outcome }
-  type origin = Entry | Nested | Remote of Context.t
+  type origin = Entry | Nested | Remote of Context.t | Incoming of Context.t
   type measure = { histogram : Metric.histogram; attributes : attribute list }
 
   let entered origin name attributes =
     let enter params = Trace_core.enter_span ~__FILE__ ~__LINE__ ~params ~data:(fun () -> data attributes) name in
+    let served trace =
+      Opentelemetry_trace.set_span_kind trace Opentelemetry.Span_kind.Span_kind_server;
+      trace
+    in
     let trace =
       match origin with
       | Entry -> enter [ Entry_point ]
       | Nested -> enter []
-      | Remote (Context.Sampled context) ->
-          let trace = Opentelemetry_trace.with_ambient_span_ctx context (fun () -> enter [ Entry_point ]) in
-          Opentelemetry_trace.set_span_kind trace Opentelemetry.Span_kind.Span_kind_server;
-          trace
+      | Remote (Context.Sampled context) | Incoming (Context.Sampled context) ->
+          served (Opentelemetry_trace.with_ambient_span_ctx context (fun () -> enter [ Entry_point ]))
       | Remote (Context.Unsampled _) -> Trace_core.Collector.dummy_span
+      | Incoming (Context.Unsampled _) -> served (enter [ Entry_point ])
     in
     (match trace with
     | Opentelemetry_trace.Extensions.Span_otel recorded ->
@@ -543,8 +673,8 @@ module Browser = struct
 
   let received body =
     match Atomic.get state with
-    | None -> Error (`Browser Not_recording)
-    | Some { sink; relay } -> (
+    | None | Some { into = Served; _ } -> Error (`Browser Not_recording)
+    | Some { into = Project { sink; relay }; _ } -> (
         match Yojson.Safe.from_string body with
         | exception Yojson.Json_error _ -> Error (`Browser Not_json)
         | json when

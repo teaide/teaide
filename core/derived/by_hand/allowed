@@ -9,3 +9,4 @@ core/integration/bridge.ml it writes teagent's API description and calls from an
 core/integration/yaml.ml it parses YAML, any document, into JSON
 core/mcp/api/said.ml it says any tool's arguments in words, whatever their schema
 core/openid/id_token.ml an ID token's aud is a string or a list and email_verified a boolean or a string, as providers send them (OpenID Connect Core §2)
+cloud/server/observe.ml it builds OpenTelemetry attributes (Telemetry.attribute), which are not JSON

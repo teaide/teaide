@@ -1,6 +1,6 @@
 (library
  (name cloud_server)
- (modules member store limit hub say config sign_ins flow pages service listen)
+ (modules member store limit hub say config sign_ins flow pages observe service listen)
  (libraries
   cloud_wire
   cloud_seal
@@ -8,6 +8,9 @@
   re
   cloud_sql
   jsonkit
+  telemetry
+  mtime
+  mtime.clock.os
   sqlgg.sqlite3
   sqlite3
   dream
@@ -30,4 +33,4 @@
  (public_name teaide-cloud)
  (package teaide)
  (modules main)
- (libraries cloud_server cloud_wire release dream logs lwt lwt.unix unix))
+ (libraries cloud_server cloud_wire telemetry release dream logs lwt lwt.unix unix))

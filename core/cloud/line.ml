@@ -71,6 +71,7 @@ let open_ (origin : Cloud_wire.Origin.t) =
                   Lwt.return (tls_close tls));
             })
 
+let traceparent () = Option.fold ~none:[] ~some:(fun context -> [ "traceparent: " ^ Telemetry.Context.traceparent context ]) (Telemetry.Context.recorded ())
 let input t = t.input
 let output t = t.output
 let close t = t.finish ()

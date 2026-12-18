@@ -2,8 +2,8 @@ open Jsonkit.Primitives
 
 type unavailable = { code : string; report : string } [@@deriving to_json]
 
-(** An open [/link] socket, the lock that keeps its frames in order, and its device's name for the log. *)
-type socket = { websocket : Dream.websocket; lock : Lwt_mutex.t; named : string }
+(** An open [/link] socket, the lock that keeps its frames in order, and whose it is. *)
+type socket = { websocket : Dream.websocket; lock : Lwt_mutex.t; member : Member.t }
 
 let handler store (config : Config.t) budget ~idle =
   let hub = ref (Hub.empty budget) in
@@ -28,6 +28,10 @@ let handler store (config : Config.t) budget ~idle =
         reply ~status (Cloud_wire.Problem.to_json problem)
   in
   let answered to_json = function Ok value -> reply (to_json value) | Error failure -> refuse failure in
+  let code = function
+    | `Problem problem | `Store (Store.Refused problem) -> Cloud_wire.Problem.code problem
+    | `Store (Store.Unavailable _) -> "store_unavailable"
+  in
   let body request read =
     let* text = Dream.body request in
     Lwt.return
@@ -55,39 +59,45 @@ let handler store (config : Config.t) budget ~idle =
                          (fun () -> Lwt.pick [ Lwt.map (fun () -> `Delivered) (run socket.websocket); Lwt.map (fun () -> `Stuck) (Lwt_unix.sleep 10.) ])
                          (fun _ -> Lwt.return `Failed))
                  in
-                 match outcome with `Delivered -> Lwt.return_unit | `Stuck | `Failed -> drop link socket "a send failed")
+                 match outcome with `Delivered -> Lwt.return_unit | `Stuck | `Failed -> drop link socket Observe.Send_failed)
                (Hashtbl.find_opt sockets (link :> int))
            in
            match action with
            | Hub.Send { link; message } -> deliver link (fun websocket -> Dream.send websocket (Yojson.Safe.to_string (Cloud_wire.Link.Down.to_json message)))
            | Drop link -> deliver link (fun websocket -> Dream.close_websocket websocket))
          actions)
-  and drop link socket reason =
+  and drop link socket parting =
     Option.fold ~none:Lwt.return_unit
       ~some:(fun _ ->
         Hashtbl.remove sockets (link :> int);
-        Dream.log "link: %s dropped (%s)" socket.named reason;
+        Dream.log "link: %s dropped (%s)"
+          (Cloud_wire.Name.to_string socket.member.device.name)
+          (match parting with Observe.Left -> "left" | Silent -> Printf.sprintf "silent for %.0f s" idle | Send_failed -> "a send failed");
+        Observe.parted socket.member parting ~links:(Hashtbl.length sockets);
         Lwt.async (fun () -> Lwt.catch (fun () -> Dream.close_websocket socket.websocket) (fun _ -> Lwt.return_unit));
         step (fun hub -> Hub.leave hub link))
       (held link socket)
   and step transition =
     let next, actions = transition !hub in
     hub := next;
+    Telemetry.Metric.set Cloud_streams (Hub.streams next) [];
     perform actions
   in
   let link (member : Member.t) =
     Dream.websocket (fun websocket ->
         let next, joined, actions = Hub.join !hub member in
-        let socket = { websocket; lock = Lwt_mutex.create (); named = Cloud_wire.Name.to_string member.device.name } in
+        let socket = { websocket; lock = Lwt_mutex.create (); member } in
+        let named = Cloud_wire.Name.to_string member.device.name in
         hub := next;
         Hashtbl.replace sockets (joined :> int) socket;
-        Dream.log "link: %s (%s) joined" socket.named (Cloud_wire.Device.Id.to_string member.device.id);
+        Dream.log "link: %s (%s) joined" named (Cloud_wire.Device.Id.to_string member.device.id);
+        Observe.joined member ~links:(Hashtbl.length sockets);
         let* () = perform actions in
         let rec listen () =
           let* heard = Lwt.pick [ Lwt.map (fun text -> `Heard text) (Lwt.protected (Dream.receive websocket)); Lwt.map (fun () -> `Idle) (Lwt_unix.sleep idle) ] in
           match heard with
-          | `Idle -> drop joined socket (Printf.sprintf "silent for %.0f s" idle)
-          | `Heard None -> drop joined socket "left"
+          | `Idle -> drop joined socket Observe.Silent
+          | `Heard None -> drop joined socket Observe.Left
           | `Heard (Some text) ->
               let* () =
                 match
@@ -101,12 +111,12 @@ let handler store (config : Config.t) budget ~idle =
                       (fun (message : Cloud_wire.Link.Up.t) ->
                         (match message with
                         | Open { stream; peer } ->
-                            Dream.log "relay: %s opens %s to %s" socket.named (Cloud_wire.Stream.Id.to_string stream) (Cloud_wire.Device.Id.to_string peer)
-                        | Close { stream } -> Dream.log "relay: %s closes %s" socket.named (Cloud_wire.Stream.Id.to_string stream)
+                            Dream.log "relay: %s opens %s to %s" named (Cloud_wire.Stream.Id.to_string stream) (Cloud_wire.Device.Id.to_string peer)
+                        | Close { stream } -> Dream.log "relay: %s closes %s" named (Cloud_wire.Stream.Id.to_string stream)
                         | Serve { origin; candidates } ->
-                            Dream.log "link: %s serves its core (%s, %d direct candidates)" socket.named (Cloud_wire.Origin.to_string origin) (List.length candidates)
+                            Dream.log "link: %s serves its core (%s, %d direct candidates)" named (Cloud_wire.Origin.to_string origin) (List.length candidates)
                         | Frame _ -> ());
-                        step (fun hub -> Hub.hear hub ~now:(Unix.gettimeofday ()) joined message))
+                        step (Observe.heard member message (fun hub -> Hub.hear hub ~now:(Unix.gettimeofday ()) joined message)))
                       messages
               in
               let* () = perform [ Hub.Send { link = joined; message = Taken } ] in
@@ -114,48 +124,104 @@ let handler store (config : Config.t) budget ~idle =
         in
         listen ())
   in
-  Dream.router
+  let callback request ~fields =
+    let html ?(status = `OK) text = Dream.html ~status ~headers:[ ("Cache-Control", "no-store") ] text in
+    let field name = List.assoc_opt name fields in
+    let now = Unix.gettimeofday () in
+    Telemetry.Span.lwt Nested "sign_in.callback" [] (fun span ->
+        match Telemetry.Span.outcome span code (Sign_ins.returned !sign_ins ~now ~state:(Option.value ~default:"" (field "state"))) with
+        | Error (`Problem Cloud_wire.Problem.Sign_in_expired) -> html ~status:`Gone Pages.expired
+        | Error (`Problem _) -> html ~status:`Not_Found Pages.unknown
+        | Ok (next, pending, sent) -> (
+            sign_ins := next;
+            Telemetry.Span.set span [ Observe.way pending.way ];
+            let failed failure report =
+              Dream.log "sign-in: %s failed (%s)" (Sign_ins.Page.to_string pending.page) report;
+              Observe.sign_in pending.way (Failed failure);
+              ignore (Telemetry.Span.outcome span Fun.id (Error "sign_in_failed"));
+              sign_ins := Sign_ins.settle !sign_ins pending.page (Failed report);
+              html ~status:`Unauthorized (Pages.failed report)
+            in
+            let came =
+              match pending.way with Cloud_wire.Pending.With provider -> Cloud_wire.Provider.to_string provider | At_work _ -> "sso"
+            in
+            match (String.equal came (Dream.param request "provider"), field "code", field "error", Flow.target config pending.way) with
+            | false, _, _, _ -> failed Crossed "the provider's answer came back to another provider's address"
+            | true, _, Some error, _ -> failed Provider_refused ("the provider said " ^ error)
+            | true, None, None, _ -> failed No_code "the provider sent no code"
+            | true, Some _, None, Error _ -> failed Way_off "this way of signing in is off on this server"
+            | true, Some code, None, Ok target -> (
+                let* identified =
+                  Telemetry.Span.lwt Nested "sign_in.identify" [ Observe.way pending.way ] (fun identify ->
+                      Lwt.map
+                        (Telemetry.Span.outcome identify (fun _ -> "unverified"))
+                        (Flow.identify config pending.way target sent ~code ~apple_user:(field "user") ~now))
+                in
+                match
+                  Result.bind
+                    (Result.map_error (fun report -> (Observe.Unverified, report)) identified)
+                    (fun (identity, name) ->
+                      Result.map_error
+                        (fun (`Store failure) -> (Observe.Store_failed, match failure with Store.Unavailable report -> report | Refused problem -> Cloud_wire.Problem.code problem))
+                        (Store.sign_in store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets identity ~name))
+                with
+                | Error (failure, report) -> failed failure report
+                | Ok answer ->
+                    Dream.log "sign-in: %s signed in %s with %s" (Sign_ins.Page.to_string pending.page) (Cloud_wire.Account.Id.to_string answer.account.id) (Cloud_wire.Via.to_string answer.via);
+                    Observe.sign_in pending.way (Signed answer.account.id);
+                    sign_ins := Sign_ins.settle !sign_ins pending.page (Signed answer);
+                    html Pages.signed)))
+  in
+  let get path handler = Dream.get path (Observe.route path handler) in
+  let post path handler = Dream.post path (Observe.route path handler) in
+  Observe.requests
+  @@ Dream.router
     [
-      Dream.get "/" (fun _ ->
+      get "/" (fun _ ->
           Dream.html
             "<!doctype html><title>TeaIDE cloud</title><p>TeaIDE cloud: accounts and their devices, rendezvous and a relay. Sign in from TeaIDE.</p>");
-      Dream.post "/signin" (fun request ->
+      post "/signin" (fun request ->
           let* asked = body request Cloud_wire.Sign_in.of_json in
           answered Cloud_wire.Sign_in.answer_to_json
             (Result.bind asked (fun (asked : Cloud_wire.Sign_in.t) ->
                  match config.local with
                  | No_local -> Error (`Problem Cloud_wire.Problem.Local_off)
                  | Local_offered -> Store.sign_in store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets (Dev asked.name) ~name:asked.name)));
-      Dream.get "/sign-in/providers" (fun _ -> reply (Cloud_wire.Pending.offer_to_json (Config.offer config)));
-      Dream.post "/sign-in/start" (fun request ->
+      get "/sign-in/providers" (fun _ -> reply (Cloud_wire.Pending.offer_to_json (Config.offer config)));
+      post "/sign-in/start" (fun request ->
           let* asked = body request Cloud_wire.Pending.way_of_json in
           answered Cloud_wire.Pending.started_to_json
             (Result.bind asked (fun way ->
-                 Result.map
-                   (fun _ ->
-                     let next, pending, poll = Sign_ins.start !sign_ins ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets way in
-                     sign_ins := next;
-                     Dream.log "sign-in: %s started" (Sign_ins.Page.to_string pending.page);
-                     {
-                       Cloud_wire.Pending.code = pending.code;
-                       page = config.base ^ "/sign-in/" ^ Sign_ins.Page.to_string pending.page;
-                       poll;
-                       left = int_of_float Cloud_wire.Pending.lifetime;
-                     })
-                   (Flow.target config way))));
-      Dream.post "/sign-in/poll" (fun request ->
+                 Telemetry.Span.run Nested "sign_in.start" [ Observe.way way ] (fun span ->
+                     Telemetry.Span.outcome span code
+                       (Result.map
+                          (fun _ ->
+                            let next, pending, poll = Sign_ins.start !sign_ins ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets way in
+                            sign_ins := next;
+                            Dream.log "sign-in: %s started" (Sign_ins.Page.to_string pending.page);
+                            Observe.sign_in way Started;
+                            {
+                              Cloud_wire.Pending.code = pending.code;
+                              page = config.base ^ "/sign-in/" ^ Sign_ins.Page.to_string pending.page;
+                              poll;
+                              left = int_of_float Cloud_wire.Pending.lifetime;
+                            })
+                          (Flow.target config way))))));
+      post "/sign-in/poll" (fun request ->
           let* asked = body request Cloud_wire.Pending.poll_of_json in
           answered Cloud_wire.Pending.polled_to_json
             (Result.bind asked (fun poll ->
-                 let next, polled = Sign_ins.poll !sign_ins ~now:(Unix.gettimeofday ()) poll in
-                 sign_ins := next;
-                 polled)));
-      Dream.post "/sign-in/cancel" (fun request ->
+                 Telemetry.Span.run Nested "sign_in.poll" [] (fun span ->
+                     let next, polled = Sign_ins.poll !sign_ins ~now:(Unix.gettimeofday ()) poll in
+                     sign_ins := next;
+                     Result.iter (fun answer -> Telemetry.Span.set span [ Observe.polled answer ]) polled;
+                     Telemetry.Span.outcome span code polled))));
+      post "/sign-in/cancel" (fun request ->
           let* asked = body request Cloud_wire.Pending.poll_of_json in
           answered
             (fun () -> (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t))
             (Result.map (fun poll -> sign_ins := Sign_ins.cancel !sign_ins poll) asked));
-      Dream.get "/sign-in/:page" (fun request ->
+      get "/sign-in/:page" (fun request ->
           let html ?(status = `OK) text = Dream.html ~status ~headers:[ ("Cache-Control", "no-store") ] text in
           match Option.to_result ~none:(`Problem Cloud_wire.Problem.Sign_in_unknown) (Sign_ins.Page.of_string (Dream.param request "page")) |> Fun.flip Result.bind (Sign_ins.shown !sign_ins ~now:(Unix.gettimeofday ())) with
           | Ok { step = Shown | Sent _; code; way; page; _ } ->
@@ -164,76 +230,57 @@ let handler store (config : Config.t) budget ~idle =
           | Ok { step = Failed report; _ } -> html (Pages.failed report)
           | Error (`Problem Cloud_wire.Problem.Sign_in_expired) -> html ~status:`Gone Pages.expired
           | Error (`Problem _) -> html ~status:`Not_Found Pages.unknown);
-      Dream.get "/sign-in/:page/continue" (fun request ->
+      get "/sign-in/:page/continue" (fun request ->
           let html ?(status = `OK) text = Dream.html ~status ~headers:[ ("Cache-Control", "no-store") ] text in
-          match
-            Result.bind
-              (Option.to_result ~none:(`Problem Cloud_wire.Problem.Sign_in_unknown) (Sign_ins.Page.of_string (Dream.param request "page")))
-              (Sign_ins.send !sign_ins ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets)
-          with
-          | Error (`Problem Cloud_wire.Problem.Sign_in_expired) -> html ~status:`Gone Pages.expired
-          | Error (`Problem _) -> html ~status:`Not_Found Pages.unknown
-          | Ok (next, pending, sent) -> (
-              sign_ins := next;
-              let* sending = Result.fold ~ok:(fun target -> Flow.authorize config pending.way target sent) ~error:(fun _ -> Lwt.return_error "this way of signing in is off on this server") (Flow.target config pending.way) in
-              match sending with
-              | Ok url -> Dream.respond ~status:`See_Other ~headers:[ ("Location", url); ("Cache-Control", "no-store") ] ""
-              | Error report ->
-                  sign_ins := Sign_ins.settle !sign_ins pending.page (Failed report);
-                  html ~status:`Bad_Gateway (Pages.failed report)));
-      (let callback request ~fields =
-         let html ?(status = `OK) text = Dream.html ~status ~headers:[ ("Cache-Control", "no-store") ] text in
-         let field name = List.assoc_opt name fields in
-         let now = Unix.gettimeofday () in
-         match Sign_ins.returned !sign_ins ~now ~state:(Option.value ~default:"" (field "state")) with
-         | Error (`Problem Cloud_wire.Problem.Sign_in_expired) -> html ~status:`Gone Pages.expired
-         | Error (`Problem _) -> html ~status:`Not_Found Pages.unknown
-         | Ok (next, pending, sent) -> (
-             sign_ins := next;
-             let failed report =
-               Dream.log "sign-in: %s failed (%s)" (Sign_ins.Page.to_string pending.page) report;
-               sign_ins := Sign_ins.settle !sign_ins pending.page (Failed report);
-               html ~status:`Unauthorized (Pages.failed report)
-             in
-             let came =
-               match pending.way with Cloud_wire.Pending.With provider -> Cloud_wire.Provider.to_string provider | At_work _ -> "sso"
-             in
-             match (String.equal came (Dream.param request "provider"), field "code", field "error", Flow.target config pending.way) with
-             | false, _, _, _ -> failed "the provider's answer came back to another provider's address"
-             | true, _, Some error, _ -> failed ("the provider said " ^ error)
-             | true, None, None, _ -> failed "the provider sent no code"
-             | true, Some _, None, Error _ -> failed "this way of signing in is off on this server"
-             | true, Some code, None, Ok target -> (
-                 let* identified = Flow.identify config pending.way target sent ~code ~apple_user:(field "user") ~now in
-                 match Result.bind identified (fun (identity, name) ->
-                     Result.map_error (function `Store (Store.Unavailable report) -> report | `Store (Store.Refused problem) -> Cloud_wire.Problem.code problem)
-                       (Store.sign_in store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets identity ~name)) with
-                 | Error report -> failed report
-                 | Ok answer ->
-                     Dream.log "sign-in: %s signed in %s with %s" (Sign_ins.Page.to_string pending.page) (Cloud_wire.Account.Id.to_string answer.account.id) (Cloud_wire.Via.to_string answer.via);
-                     sign_ins := Sign_ins.settle !sign_ins pending.page (Signed answer);
-                     html Pages.signed))
-       in
-       Dream.scope "/sign-in/callback" []
-         [
-           Dream.get "/:provider" (fun request -> callback request ~fields:(Dream.all_queries request));
-           Dream.post "/:provider" (fun request ->
-               let* form = Dream.form ~csrf:false request in
-               match form with
-               | `Ok fields -> callback request ~fields
-               | _ -> Dream.html ~status:`Bad_Request (Pages.failed "the provider's answer did not read"));
-         ]);
-      Dream.post "/devices" (fun request ->
+          Telemetry.Span.lwt Nested "sign_in.continue" [] (fun span ->
+              match
+                Telemetry.Span.outcome span code
+                  (Result.bind
+                     (Option.to_result ~none:(`Problem Cloud_wire.Problem.Sign_in_unknown) (Sign_ins.Page.of_string (Dream.param request "page")))
+                     (Sign_ins.send !sign_ins ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets))
+              with
+              | Error (`Problem Cloud_wire.Problem.Sign_in_expired) -> html ~status:`Gone Pages.expired
+              | Error (`Problem _) -> html ~status:`Not_Found Pages.unknown
+              | Ok (next, pending, sent) -> (
+                  sign_ins := next;
+                  Telemetry.Span.set span [ Observe.way pending.way ];
+                  let* sending =
+                    Result.fold
+                      ~ok:(fun target -> Lwt.map (Result.map_error (fun report -> (Observe.Provider_unreachable, report))) (Flow.authorize config pending.way target sent))
+                      ~error:(fun _ -> Lwt.return_error (Observe.Way_off, "this way of signing in is off on this server"))
+                      (Flow.target config pending.way)
+                  in
+                  match sending with
+                  | Ok url -> Dream.respond ~status:`See_Other ~headers:[ ("Location", url); ("Cache-Control", "no-store") ] ""
+                  | Error (failure, report) ->
+                      Observe.sign_in pending.way (Failed failure);
+                      ignore (Telemetry.Span.outcome span Fun.id (Error "sign_in_failed"));
+                      sign_ins := Sign_ins.settle !sign_ins pending.page (Failed report);
+                      html ~status:`Bad_Gateway (Pages.failed report))));
+      get "/sign-in/callback/:provider" (fun request -> callback request ~fields:(Dream.all_queries request));
+      post "/sign-in/callback/:provider" (fun request ->
+          let* form = Dream.form ~csrf:false request in
+          match form with
+          | `Ok fields -> callback request ~fields
+          | _ -> Dream.html ~status:`Bad_Request (Pages.failed "the provider's answer did not read"));
+      post "/devices" (fun request ->
           let* asked = body request Cloud_wire.Enrol.of_json in
           answered Cloud_wire.Device.to_json
-            (Result.bind (principal request) (function
-              | Store.Owner account -> Result.bind asked (Store.enrol store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets account)
-              | Member _ -> Error (`Problem Cloud_wire.Problem.Unauthenticated))));
-      Dream.get "/devices" (fun request ->
+            (Telemetry.Span.run Nested "device.enrol" [] (fun span ->
+                 let enrolled =
+                   Result.bind (principal request) (function
+                     | Store.Owner account ->
+                         Telemetry.Span.set span [ Observe.account account.id ];
+                         Result.bind asked (Store.enrol store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets account)
+                     | Member _ -> Error (`Problem Cloud_wire.Problem.Unauthenticated))
+                 in
+                 Result.iter (fun (device : Cloud_wire.Device.t) -> Telemetry.Span.set span [ Observe.device device.id ]) enrolled;
+                 Telemetry.Span.outcome span code enrolled)));
+      get "/devices" (fun request ->
           answered
             Cloud_wire.Device.list_to_json
             (Result.bind (principal request) (fun principal -> Store.devices store (account_of principal))));
-      Dream.post "/devices/:device/revoke" (fun request ->
+      post "/devices/:device/revoke" (fun request ->
           match
             Result.bind (principal request) (fun principal ->
                 Option.fold ~none:(Error (`Problem Cloud_wire.Problem.Device_unknown))
@@ -243,17 +290,23 @@ let handler store (config : Config.t) budget ~idle =
           | Error failure -> refuse failure
           | Ok device ->
               Dream.log "devices: %s revoked" (Cloud_wire.Device.Id.to_string device);
+              Telemetry.Log.write Info "device.revoked" [ Observe.device device ];
               Lwt.async (fun () -> step (fun hub -> Hub.revoked hub device));
               reply (Cloud_wire.Device.revoked_to_json device));
-      Dream.post "/challenge" (fun request ->
+      post "/challenge" (fun request ->
           let* asked = body request Cloud_wire.Challenge.request_of_json in
           answered
             Cloud_wire.Challenge.issued_to_json
-            (Result.bind asked (fun (asked : Cloud_wire.Challenge.request) -> Store.challenge store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets asked.device)));
-      Dream.post "/session" (fun request ->
+            (Result.bind asked (fun (asked : Cloud_wire.Challenge.request) ->
+                 Telemetry.Span.run Nested "session.challenge" [ Observe.device asked.device ] (fun span ->
+                     Telemetry.Span.outcome span code (Store.challenge store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets asked.device)))));
+      post "/session" (fun request ->
           let* proof = body request Cloud_wire.Proof.of_json in
-          answered Cloud_wire.Proof.answer_to_json (Result.bind proof (Store.prove store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets)));
-      Dream.get "/link" (fun request ->
+          answered Cloud_wire.Proof.answer_to_json
+            (Result.bind proof (fun (proof : Cloud_wire.Proof.t) ->
+                 Telemetry.Span.run Nested "session.prove" [ Observe.device proof.device ] (fun span ->
+                     Telemetry.Span.outcome span code (Store.prove store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets proof)))));
+      get "/link" (fun request ->
           match principal request with
           | Ok (Store.Member member) -> link member
           | Ok (Owner _) -> refuse (`Problem Cloud_wire.Problem.Unauthenticated)

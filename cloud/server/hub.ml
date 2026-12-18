@@ -73,6 +73,7 @@ let depart t leaving =
   let served = List.find_map (fun (_, joined) -> match joined.role with Serving _ -> Some joined.member | Dialing -> None) leaving in
   (t, closed @ Option.fold ~none:[] ~some:(presence t) served)
 
+let streams t = Streams.cardinal t.streams
 let leave t link = Option.fold ~none:(t, []) ~some:(fun joined -> depart t [ (link, joined) ]) (Links.find_opt link t.links)
 
 let revoked t device =

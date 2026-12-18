@@ -20,6 +20,7 @@ let exchange (origin : Cloud_wire.Origin.t) ~path ?authorization request =
             String.concat "\r\n"
               ([ Printf.sprintf "%s %s HTTP/1.1" (match request with Get -> "GET" | Post _ -> "POST") path; "Host: " ^ Cloud_wire.Origin.authority origin; "Connection: close" ]
               @ Option.fold ~none:[] ~some:(fun value -> [ "Authorization: " ^ value ]) authorization
+              @ Line.traceparent ()
               @ match request with Get -> [] | Post _ -> [ "Content-Type: application/json"; Printf.sprintf "Content-Length: %d" (String.length body) ])
           in
           let output = Line.output line and input = Line.input line in
