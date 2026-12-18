@@ -1,5 +1,5 @@
 // Waiting for you (board M) on a taxonomy clone with the demo world's integrations and the replay agents. The tile on
-// Home: the count, the newest rows with their Store icons, the sources; the feed: chips, New and Earlier today, Ask an
+// Home's first page, under the prompt, at 1440 and 390: the count, the newest rows with their Store icons, the sources; the feed: chips, New and Earlier today, Ask an
 // agent primary on the newest only, a chip that filters, Later from the ⋯ menu; Ask an agent starts a chat in Chats
 // with the item attached; words in the Home prompt follow Grafana and drop Stripe, and Undo takes it back. Then the
 // phone at 390: three rows, the feed's actions at 44 px under the text, the item as a sheet. No page errors.
@@ -60,11 +60,15 @@ const shoot = async (name, target = page) => {
 const home = async (on) => {
   await on.goto(`${url}&workspace=home`);
   await on.waitForSelector(".hs-dot", { timeout: 30000 });
-  await on.locator(".hs-dot").nth(1).click();
-  return settled(() => document.querySelectorAll(".hs-wait .hs-wait-row").length > 0, null, 60000, on);
+  return settled(() => {
+    const first = document.querySelector("x-pages > .hs-widgets:first-child");
+    const ask = first?.querySelector("#hs-ask-top")?.getBoundingClientRect();
+    const tile = first?.querySelector(".hs-cell")?.querySelector(".hs-wait")?.closest(".hs-widget")?.getBoundingClientRect();
+    return !!ask && ask.height > 0 && !!tile && tile.top >= ask.bottom && document.querySelectorAll(".hs-wait .hs-wait-row").length > 0 && document.querySelector(".hs-dot-current") === document.querySelectorAll(".hs-dot")[0];
+  }, null, 60000, on);
 };
 
-check("the tile shows on Home, filled from the demo world's sources", await home(page));
+check("the tile shows on Home's first page under the prompt, filled from the demo world's sources", await home(page));
 const tile = await page.evaluate(() => {
   const face = document.querySelector(".hs-wait");
   const widget = face.closest(".hs-widget");
@@ -126,7 +130,7 @@ await page.waitForTimeout(1000);
 await shoot("waiting-ask-1440");
 
 check("back on Home", await home(page));
-const ask = page.locator(".hs-widget-prompt .hs-ask");
+const ask = page.locator("#hs-ask-top");
 await ask.click();
 await ask.fill("add Grafana alerts to Waiting for you, drop Stripe");
 await ask.press("Enter");
@@ -154,7 +158,7 @@ check("the choices are kept in the project", JSON.parse(readFileSync(join(projec
 
 const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
 phone.on("pageerror", (e) => errors.push(`${e}\n${e.stack ?? ""}`));
-check("390: the tile on the phone's Home", await home(phone));
+check("390: the tile on the phone's first page under the prompt", await home(phone));
 await settled(() => {
   const box = document.querySelector(".hs-wait").closest(".hs-widget").getBoundingClientRect();
   return box.left >= 0 && box.right <= window.innerWidth;

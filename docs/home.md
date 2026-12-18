@@ -18,8 +18,9 @@ Mock-ups: the canvas "TeaIDE OS: minimal shell concepts". Boards A–E are the d
 - It sits at the bottom or on the left.
 
 **Pages, right to left, as on the iPhone.**
-- **Page 1 is empty by default:** the prompt "Tell an agent what to do…" and nothing else. When an agent needs you, its decision card rises in the middle; when you answer, the page is empty again.
-- **The next pages hold widgets** on a calm grid. One person keeps the screen empty, another loves a pile of widgets; both are fine.
+- **Page 1 shows Waiting for you by default** (decided 2026-12-18): the prompt "Tell an agent what to do…" over the first screen of widgets, Waiting for you first. Like any tile, words can remove or move it, and page 1 then shows whatever tile comes first; with no widgets at all, page 1 is the prompt alone.
+- **When an agent needs you,** page 1 is the prompt alone again and its decision card rises in the middle, with the widgets on the pages after it; when you answer, the widgets come back to page 1. A person who turned to a later page stays on the same screen of widgets.
+- **The pages hold widgets** on a calm grid. One person keeps the screen empty, another loves a pile of widgets; both are fine.
 - **Each page holds a finite number of widgets.** On the desktop that is a 4 × 3 grid: a small widget takes one cell, an agent two, a decision card four. When a page is full, new widgets go to the next page.
 - Dots above the dock show the pages; a swipe or a click on a dot moves between them.
 
