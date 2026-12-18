@@ -85,3 +85,10 @@
  (libraries pbt fake_idp telemetry cloud cloud_wire cloud_seal cloud_server openid jsonkit dream re base64 lwt lwt.unix unix threads.posix yojson qcheck-core)
  (preprocess
   (pps jsonkit.ppx)))
+
+; A link's outbox: nothing lost or repeated, each stream in order, the link's own messages first, the streams in turn.
+
+(test
+ (name pbt_cloud_outbox)
+ (modules pbt_cloud_outbox)
+ (libraries pbt cloud cloud_wire cloud_seal qcheck-core))

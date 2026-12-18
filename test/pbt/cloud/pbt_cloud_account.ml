@@ -87,6 +87,16 @@ let () =
               && List.length names = again + 2
               && List.mem "gleb-mac" names
               && List.mem (Printf.sprintf "gleb-mac %d" (again + 1)) names));
+      Test.make ~name:"a sign-in writes its credentials where the config folder and its parents do not exist yet"
+        ~count:(Pbt.count 4) ~print:Print.int Gen.(int_range 1 4)
+        (fun depth ->
+          served (fun origin ->
+              let open Lwt.Syntax in
+              let config = List.fold_left Filename.concat (folder ()) (List.init depth (Printf.sprintf "missing-%d")) in
+              let+ login = Cloud.Client.login ~config ~server:origin ~name:(named "Gleb") ~device:(named "fresh-mac") in
+              match (login, Cloud.Credentials.read ~config) with
+              | Ok _, Ok (Signed_in _) -> true
+              | Ok _, (Ok Signed_out | Error _) | Error _, _ -> false));
       Test.make ~name:"any number of sign-ins from one core, at once or one after another, leave exactly one device for its key"
         ~count:(Pbt.count 6) ~print:Print.(pair int int) Gen.(pair (int_range 1 6) (int_range 0 3))
         (fun (together, after) ->

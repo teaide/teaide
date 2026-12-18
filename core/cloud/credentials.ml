@@ -59,7 +59,14 @@ let write ~config (t : t) =
   in
   match
     let temporary = path ^ ".tmp" in
-    (try Sys.mkdir config 0o700 with Sys_error _ -> ());
+    let rec folder dir =
+      match Sys.file_exists dir with
+      | true -> ()
+      | false ->
+          folder (Filename.dirname dir);
+          (try Sys.mkdir dir 0o700 with Sys_error _ -> ())
+    in
+    folder config;
     Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 temporary (fun channel ->
         Out_channel.output_string channel (Yojson.Basic.pretty_to_string json));
     Unix.chmod temporary 0o600;

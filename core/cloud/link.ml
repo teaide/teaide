@@ -16,7 +16,7 @@ type t = {
   mutable peers : Cloud_wire.Peer.t list;
   mutable heard : Cloud_wire.Peer.t list Lwt.t * Cloud_wire.Peer.t list Lwt.u;
   mutable directory : (float * Cloud_wire.Device.t list) option;
-  mutable pending : Cloud_wire.Link.Up.t list;  (** The next batch, newest first. *)
+  outbox : Outbox.t;
   mutable taken : unit Lwt.u option;  (** Who waits for the server to take the batch in flight. *)
   queued : unit Lwt_condition.t;
   room : unit Lwt_condition.t;
@@ -29,13 +29,12 @@ let peers t = t.peers
 let presence t = fst t.heard
 
 let rec up t message =
-  match (t.socket, List.length t.pending) with
-  | None, _ -> Lwt.return_unit
-  | Some _, waiting when waiting >= 256 ->
+  match Option.map (fun _ -> Outbox.push t.outbox message) t.socket with
+  | None -> Lwt.return_unit
+  | Some Full ->
       let* () = Lwt_condition.wait t.room in
       up t message
-  | Some _, _ ->
-      t.pending <- message :: t.pending;
+  | Some Queued ->
       Lwt_condition.signal t.queued ();
       Lwt.return_unit
 
@@ -90,7 +89,7 @@ let start credentials role ~say =
       peers = [];
       heard = Lwt.wait ();
       directory = None;
-      pending = [];
+      outbox = Outbox.create ();
       taken = None;
       queued = Lwt_condition.create ();
       room = Lwt_condition.create ();
@@ -107,15 +106,16 @@ let start credentials role ~say =
       let* answered = Lwt.pick [ Lwt.map (fun () -> `Taken) taken; Lwt.map (fun () -> `Silent) (Lwt_unix.sleep 30.) ] in
       match answered with `Taken -> write socket connection | `Silent -> Socket.close socket
     in
-    match (t.connection = connection, t.pending) with
-    | false, _ -> Lwt.return_unit
-    | true, [] -> (
-        let* woken = Lwt.pick [ Lwt.map (fun () -> `Queued) (Lwt_condition.wait t.queued); Lwt.map (fun () -> `Quiet) (Lwt_unix.sleep 20.) ] in
-        match (woken, t.connection = connection) with `Queued, _ | `Quiet, false -> write socket connection | `Quiet, true -> batch [])
-    | true, pending ->
-        t.pending <- [];
-        Lwt_condition.broadcast t.room ();
-        batch (List.rev pending)
+    match t.connection = connection with
+    | false -> Lwt.return_unit
+    | true -> (
+        match Outbox.take t.outbox ~bytes:262_144 with
+        | [] -> (
+            let* woken = Lwt.pick [ Lwt.map (fun () -> `Queued) (Lwt_condition.wait t.queued); Lwt.map (fun () -> `Quiet) (Lwt_unix.sleep 20.) ] in
+            match (woken, t.connection = connection) with `Queued, _ | `Quiet, false -> write socket connection | `Quiet, true -> batch [])
+        | messages ->
+            Lwt_condition.broadcast t.room ();
+            batch messages)
   in
   let serve core ~path ~known (carrier : Tunnel.carrier) =
     let* answered = Tunnel.answer credentials ~known carrier in
@@ -229,7 +229,7 @@ let start credentials role ~say =
             let* () = listen () in
             t.socket <- None;
             t.connection <- t.connection + 1;
-            t.pending <- [];
+            Outbox.clear t.outbox;
             Option.iter (fun told -> Lwt.wakeup_later told ()) t.taken;
             t.taken <- None;
             Lwt_condition.broadcast t.queued ();
