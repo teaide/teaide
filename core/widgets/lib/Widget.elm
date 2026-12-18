@@ -23,6 +23,12 @@ module Widget exposing
     , Icon(..)
     , Lead(..)
     , Opener(..)
+    , Brand(..)
+    , Titled(..)
+    , Way
+    , ways
+    , oneTimeCode
+    , actions
     , Phrase(..)
     , Listed(..)
     , Press
@@ -839,6 +845,8 @@ type Widget msg
     | Scan { image : String, label : String, code : String, helper : String, presses : List (Press msg) }
       -- A sheet's row of buttons.
     | Presses (List (Press msg))
+      -- A sheet's closing row of buttons, at its end: the way back or out, then the way forward.
+    | Actions (List (Press msg))
       -- A sheet's labelled text field with its helper line, starting with the given text until the person types; Enter submits what is typed.
     | EntryField { label : String, helper : String, start : String, onInput : String -> msg, onSubmit : String -> msg }
       -- A sheet's choice of exactly one of several: how it is drawn, its label, the options before the picked one, the picked one, the options after it, and a helper line under it ("" for none).
@@ -849,10 +857,37 @@ type Widget msg
     | LinkField { label : String, link : String }
       -- A sheet's helper line: small words in the helper colour.
     | Helper String
+      -- A sheet's ways to sign in, full-width bordered buttons each led by its brand's mark, under an optional label.
+    | Ways { title : Titled, ways : List (Way msg) }
+      -- A short code to check somewhere else, large in mono, with a helper line under it.
+    | OneTimeCode { code : String, helper : String }
       -- Who is here now on one line, people and agents, each a face on their colour and the words after it.
     | HereNow (List Here)
       -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
+
+
+{-| The mark that leads a way to sign in: a provider's own, or the lock of a company's sign-in.
+-}
+type Brand
+    = GitHubBrand
+    | GoogleBrand
+    | AppleBrand
+    | MicrosoftBrand
+    | WorkBrand
+
+
+{-| Whether a group of ways has a label above it.
+-}
+type Titled
+    = Untitled
+    | Titled String
+
+
+{-| A way to sign in: its brand's mark, its words and what pressing it does.
+-}
+type alias Way msg =
+    { brand : Brand, label : String, onPress : msg }
 
 
 {-| What opens a sheet: a person's face and name or words in Home's top line, or the Share button in the Chats app's bar.
@@ -995,6 +1030,16 @@ hereNow present =
     HereNow present
 
 
+ways : { title : Titled, ways : List (Way msg) } -> Widget msg
+ways spec =
+    Ways spec
+
+
+oneTimeCode : { code : String, helper : String } -> Widget msg
+oneTimeCode spec =
+    OneTimeCode spec
+
+
 sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
 sheet spec =
     Sheet spec
@@ -1043,6 +1088,11 @@ flagged spec =
 scan : { image : String, label : String, code : String, helper : String, presses : List (Press msg) } -> Widget msg
 scan spec =
     Scan spec
+
+
+actions : List (Press msg) -> Widget msg
+actions all =
+    Actions all
 
 
 presses : List (Press msg) -> Widget msg

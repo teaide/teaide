@@ -1,13 +1,10 @@
-(** Verifying an OpenID Connect ID token (Core 1.0 §3.1.3.7): its signature or where it came from, the issuer, the
-    audience, the expiry and the nonce. *)
+(** Verifying an OpenID Connect ID token (Core 1.0 §3.1.3.7). *)
 
 (** Why the token's signature is trusted. *)
 type trust =
   | Shared_secret of string  (** Signed with HS256 by the client secret; any other algorithm is refused. *)
   | Token_endpoint of { secret : string option }
-      (** Taken straight from the provider's token endpoint over TLS by this client, which OpenID Connect lets stand
-          in for checking the signature; an HS256 token is still checked with the client's secret, when it has one, and
-          a token that says [alg: none] is refused. *)
+      (** Got straight from the token endpoint over TLS, which may stand in for the signature; HS256 is still checked. *)
 
 (** Which issuer the token must name. *)
 type issuer =
@@ -29,6 +26,7 @@ type claims = {
   name : string option;
   tenant : string option;
   object_id : string option;
+  username : string option;  (** [preferred_username], as Microsoft names a person without a name. *)
   others : (string * Yojson.Safe.t) list;
 }
 

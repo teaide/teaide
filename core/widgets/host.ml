@@ -61,10 +61,11 @@ type sso = Sso_offered | No_sso
 type local = Local_offered | No_local
 type ended = Not_ended | Expired | Failed of string
 type offered = { providers : string list; sso : sso; local : local }
+type offer = Unread | Offered of offered
 
 type account =
   | No_cloud
-  | Signed_out of { offered : offered; ended : ended }
+  | Signed_out of { offer : offer; ended : ended }
   | Signing_in of { code : string; way : string; until : float }
   | Signed_in of { name : string; device : string; via : string }
 type here = This_device | Elsewhere
@@ -658,13 +659,14 @@ let data bus source =
          in
          match bus.host.workspace.account () with
          | No_cloud -> none
-         | Signed_out { offered; ended } ->
+         | Signed_out { offer; ended } ->
+             let offered = match offer with Unread -> None | Offered offered -> Some offered in
              {
                none with
                state = Signed_out;
-               providers = Some offered.providers;
-               sso = Some (match offered.sso with Sso_offered -> "offered" | No_sso -> "none");
-               local = Some (match offered.local with Local_offered -> "offered" | No_local -> "none");
+               providers = Option.map (fun (offered : offered) -> offered.providers) offered;
+               sso = Option.map (fun (offered : offered) -> match offered.sso with Sso_offered -> "offered" | No_sso -> "none") offered;
+               local = Option.map (fun (offered : offered) -> match offered.local with Local_offered -> "offered" | No_local -> "none") offered;
                ended = (match ended with Not_ended -> None | Expired -> Some "expired" | Failed _ -> Some "failed");
                report = (match ended with Failed report -> Some report | Not_ended | Expired -> None);
              }

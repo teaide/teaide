@@ -1,6 +1,4 @@
-(** Sending a person to the provider they picked, and reading who came back: GitHub's OAuth web flow, OpenID Connect
-    for Google, Microsoft and a company's issuer, and Sign in with Apple. Every request goes to the provider over
-    HTTPS from this server; tokens never reach the browser or the core. *)
+(** Sending a person to their provider, and reading who came back. *)
 
 (** Whom a way of signing in goes to. *)
 type target = Provider of Config.provider | Company of Config.company

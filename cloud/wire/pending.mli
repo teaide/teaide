@@ -1,6 +1,4 @@
-(** A sign-in that finishes in the browser. The core starts it with the way the person picked and gets a short code, the
-    page that shows the same code, and a secret to ask after it with; the server's page sends the browser to the
-    provider and back. Every pending sign-in works once and for 15 minutes. *)
+(** A sign-in that finishes in the browser: how it starts, how its core polls, and what the server offers. *)
 
 (** The secret a core asks after its sign-in with, sent only in a request's body. *)
 module Poll : sig

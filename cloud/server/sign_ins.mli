@@ -1,6 +1,4 @@
-(** The sign-ins under way on this server, in memory (a restart forgets them; the core starts again). Each starts at a
-    core, is shown on its page, is sent to a provider, comes back verified or not, and is collected by the core with
-    its poll secret: once, within 15 minutes of its start. A value; every step returns the next one. *)
+(** The sign-ins under way on this server, in memory: started, shown, sent to a provider, settled, collected once. *)
 
 (** The page's own secret, in its URL: [in_] and 32 hex digits. *)
 module Page : Cloud_wire.Ident.S

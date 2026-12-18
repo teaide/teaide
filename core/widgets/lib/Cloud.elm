@@ -1,4 +1,4 @@
-module Cloud exposing (Account(..), Device, Form(..), Kind(..), Naming(..), Problem(..), Waiting(..), account, devices, owner, revoke, signIn, signOut, waiting)
+module Cloud exposing (Account(..), Device, Ended(..), Form(..), Kind(..), Naming(..), Offer, Problem(..), Provider(..), Started, Via(..), Waiting(..), Work(..), account, devices, openSignInAgain, owner, revoke, signIn, signInAtWork, signInWith, signOut, stopSigningIn, waiting)
 
 {-| This computer's TeaIDE account and its devices, for a widget whose app.json holds `"account": "see"` (the account
 and its devices) or `"account": "sign-in"` (also signing in and out, and removing a device) in its `rights`. A widget
@@ -10,19 +10,25 @@ signs in.
 
     update msg model =
         case msg of
-            SignIn ->
-                ( model, Live.attempt SignedIn (Cloud.signIn model.name) )
+            SignIn provider ->
+                ( model, Live.attempt Started (Cloud.signInWith provider) )
 
-`Cloud.account` tells whether a cloud server is set (`TEAIDE_CLOUD`) and whether this computer is signed in, as whom
-and under which device name. `Cloud.devices` lists this computer first, then the account's other devices, then the
+`Cloud.account` tells whether a cloud server is set (`TEAIDE_CLOUD`) and where this computer stands with it: signed
+out, with the providers the server offers, whether it offers companies' sign-in by work email, and how the last try
+ended; signing in, with the code its page in the browser shows; or signed in, as whom, under which device name and
+with which provider. `Cloud.devices` lists this computer first, then the account's other devices, then the
 phones and tablets paired with this computer over the same Wi-Fi or Tailscale when app.json also grants `"devices"`;
 each says what it is as its enrolment recorded it (`Phone`, `Mac` for this computer when TeaIDE knows it runs macOS,
 `Computer`), or `Unrecorded` for a device enrolled before kinds were, never guessed from its name; a phone paired here
 is a `Phone`. `Cloud.owner` gives the owner's name as people see it: the account's name when signed in, else the
 computer's user name, capitalised, the name to start a sign-in with.
-`Cloud.signIn` signs in by name (a local sign-in for testing: one account per server, by name alone, so another name
-is refused with `OneAccountOnly`); when another live device of the account already has this computer's name, it is
-enrolled beside it under the next free name (`Beside` names the device that holds it, which stays listed);
+`Cloud.signInWith` starts a sign-in with a provider and `Cloud.signInAtWork` one with the company sign-in of a work
+email (`NoCompanySignIn` when the server knows no company for its domain): each opens the sign-in page in the browser
+and answers its code and the seconds it works for; `Cloud.account` turns signed in by itself once the person has
+signed in there. `Cloud.stopSigningIn` gives up the sign-in under way and `Cloud.openSignInAgain` opens its page
+again. `Cloud.signIn` signs in by name, only on a server started with `--local-sign-in` for testing (`LocalOff`
+otherwise). When another live device of the account already has this computer's name, it is enrolled beside it under
+the next free name (`Beside` names the device that holds it, which stays listed);
 `Cloud.signOut` removes this computer from the account. `Cloud.revoke` removes any
 listed device; a paired phone is unpaired, which needs `"devices": "pair"` too. Signing in again from this computer
 reuses its own device, however many times it is asked.
@@ -39,13 +45,61 @@ import Json.Encode as Encode
 import Live
 
 
-{-| Whether a cloud server is set, and whether this computer is signed in to it: the account's name and this
-computer's device name.
+{-| Whether a cloud server is set, and where this computer stands with it: signed out, before the server has said which
+ways it offers (`Reaching`) or after; finishing a sign-in in the browser; or signed in.
 -}
 type Account
     = Unconfigured
-    | SignedOut
-    | SignedIn { name : String, device : String }
+    | Reaching
+    | SignedOut Offer
+    | SigningIn { code : String, via : Via, until : Int }
+    | SignedIn { name : String, device : String, via : Via }
+
+
+{-| A provider a person signs in with.
+-}
+type Provider
+    = GitHub
+    | Google
+    | Apple
+    | Microsoft
+
+
+{-| How a sign-in goes: with a provider, with a company's sign-in, or by name for testing.
+-}
+type Via
+    = With Provider
+    | AtWork
+    | ByName
+
+
+{-| How the last sign-in in the browser ended when it did not sign in: it did not, it ran out of time, or the
+provider's answer was refused, with why.
+-}
+type Ended
+    = NotEnded
+    | CodeExpired
+    | Refusal String
+
+
+{-| The ways the server offers, and how the last try ended: its providers in the order to show them, and whether it
+signs people in with their company's sign-in by work email.
+-}
+type alias Offer =
+    { providers : List Provider, atWork : Work, ended : Ended }
+
+
+{-| Whether the server signs people in with their company's sign-in by work email.
+-}
+type Work
+    = WorkSignIn
+    | NoWorkSignIn
+
+
+{-| A sign-in under way: the code its page in the browser shows, and the seconds it works for.
+-}
+type alias Started =
+    { code : String, left : Int }
 
 
 {-| The name this computer was enrolled under: the one asked for, or the next free one beside the device that has it.
@@ -92,7 +146,11 @@ type alias Device =
 -}
 type Problem
     = NoServer
-    | OneAccountOnly
+    | LocalOff
+    | ProviderOff
+    | NoCompanySignIn
+    | NotAnEmail
+    | NotSigningIn
     | NotSignedIn
     | Unreachable
     | Refused
@@ -116,16 +174,45 @@ account toMsg =
                     (\state ->
                         case state of
                             "signed_in" ->
-                                Decode.map2 (\name device -> SignedIn { name = name, device = device })
+                                Decode.map3 (\name device via -> SignedIn { name = name, device = device, via = via })
                                     (Decode.field "name" Decode.string)
                                     (Decode.field "device" Decode.string)
+                                    (Decode.field "via" (Decode.map viaOf Decode.string))
+
+                            "signing_in" ->
+                                Decode.map3 (\code via until -> SigningIn { code = code, via = via, until = until })
+                                    (Decode.field "code" Decode.string)
+                                    (Decode.field "way" (Decode.map viaOf Decode.string))
+                                    (Decode.field "until" Decode.int)
 
                             "signed_out" ->
-                                Decode.succeed SignedOut
+                                Decode.oneOf
+                                    [ Decode.field "providers" (Decode.list Decode.string) |> Decode.andThen (\_ -> offered)
+                                    , Decode.succeed Reaching
+                                    ]
 
                             _ ->
                                 Decode.succeed Unconfigured
                     )
+
+        offered =
+            Decode.map3 (\providers sso ended -> SignedOut { providers = List.filterMap providerOf providers, atWork = workOf sso, ended = ended })
+                (Decode.field "providers" (Decode.list Decode.string))
+                (Decode.oneOf [ Decode.field "sso" Decode.string, Decode.succeed "none" ])
+                (Decode.oneOf
+                    [ Decode.field "ended" Decode.string
+                        |> Decode.andThen
+                            (\ended ->
+                                case ended of
+                                    "expired" ->
+                                        Decode.succeed CodeExpired
+
+                                    _ ->
+                                        Decode.map Refusal (Decode.oneOf [ Decode.field "report" Decode.string, Decode.succeed "" ])
+                            )
+                    , Decode.succeed NotEnded
+                    ]
+                )
     in
     Live.listen "cloud.account" (\value -> toMsg (Result.withDefault Unconfigured (Decode.decodeValue standing value)))
 
@@ -197,6 +284,114 @@ waiting toMsg =
     Live.listen "cloud.waiting" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list call) value)))
 
 
+providerOf : String -> Maybe Provider
+providerOf word =
+    case word of
+        "github" ->
+            Just GitHub
+
+        "google" ->
+            Just Google
+
+        "apple" ->
+            Just Apple
+
+        "microsoft" ->
+            Just Microsoft
+
+        _ ->
+            Nothing
+
+
+workOf : String -> Work
+workOf word =
+    case word of
+        "offered" ->
+            WorkSignIn
+
+        _ ->
+            NoWorkSignIn
+
+
+viaOf : String -> Via
+viaOf word =
+    case ( word, providerOf word ) of
+        ( _, Just provider ) ->
+            With provider
+
+        ( "sso", Nothing ) ->
+            AtWork
+
+        _ ->
+            ByName
+
+
+started : Encode.Value -> Task Problem Started
+started way =
+    let
+        answer =
+            Decode.field "kind" Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        if kind == "cloud.signing_in" then
+                            Decode.field "payload" (Decode.map2 Started (Decode.field "code" Decode.string) (Decode.field "left" Decode.int))
+
+                        else
+                            Decode.fail kind
+                    )
+    in
+    Elm.Kernel.Agent.call "cloud.sign_in" (Encode.object [ ( "kind", Encode.string "cloud.sign_in" ), ( "payload", Encode.object [ ( "way", way ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.andThen
+            (\answered ->
+                case Decode.decodeValue (Decode.index 0 answer) answered of
+                    Ok done ->
+                        Agent.succeed done
+
+                    Err _ ->
+                        Agent.fail (Failed "no sign-in started")
+            )
+
+
+signInWith : Provider -> Task Problem Started
+signInWith provider =
+    let
+        word =
+            case provider of
+                GitHub ->
+                    "github"
+
+                Google ->
+                    "google"
+
+                Apple ->
+                    "apple"
+
+                Microsoft ->
+                    "microsoft"
+    in
+    started (Encode.list identity [ Encode.string "with", Encode.object [ ( "provider", Encode.string word ) ] ])
+
+
+signInAtWork : String -> Task Problem Started
+signInAtWork email =
+    started (Encode.list identity [ Encode.string "at_work", Encode.object [ ( "email", Encode.string (String.trim email) ) ] ])
+
+
+stopSigningIn : Task Problem ()
+stopSigningIn =
+    Elm.Kernel.Agent.call "cloud.sign_in_stop" (Encode.object [ ( "kind", Encode.string "cloud.sign_in_stop" ), ( "payload", Encode.object [] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+openSignInAgain : Task Problem ()
+openSignInAgain =
+    Elm.Kernel.Agent.call "cloud.sign_in_reopen" (Encode.object [ ( "kind", Encode.string "cloud.sign_in_reopen" ), ( "payload", Encode.object [] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
 signIn : String -> Task Problem { name : String, device : String, naming : Naming }
 signIn name =
     let
@@ -216,7 +411,7 @@ signIn name =
                             Decode.fail kind
                     )
     in
-    Elm.Kernel.Agent.call "cloud.sign_in" (Encode.object [ ( "kind", Encode.string "cloud.sign_in" ), ( "payload", Encode.object [ ( "name", Encode.string name ) ] ) ])
+    Elm.Kernel.Agent.call "cloud.sign_in" (Encode.object [ ( "kind", Encode.string "cloud.sign_in" ), ( "payload", Encode.object [ ( "way", Encode.list identity [ Encode.string "by_name", Encode.object [ ( "name", Encode.string name ) ] ] ) ] ) ])
         |> Agent.mapErr problem
         |> Agent.andThen
             (\answer ->
@@ -249,8 +444,20 @@ problem said =
         "cloud_unconfigured" ->
             NoServer
 
-        "cloud_one_account_only" ->
-            OneAccountOnly
+        "cloud_local_off" ->
+            LocalOff
+
+        "cloud_provider_off" ->
+            ProviderOff
+
+        "cloud_no_sso" ->
+            NoCompanySignIn
+
+        "cloud_email_invalid" ->
+            NotAnEmail
+
+        "cloud_not_signing_in" ->
+            NotSigningIn
 
         "cloud_signed_out" ->
             NotSignedIn

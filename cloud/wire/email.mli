@@ -1,5 +1,4 @@
-(** A work email address as a person types it: one [@], a local part and a domain with a dot, at most 254 bytes. The
-    domain is kept in lower case. *)
+(** A work email address: one [@], a local part, and a lower-case domain with a dot. *)
 
 type t
 

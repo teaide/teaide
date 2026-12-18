@@ -1,5 +1,4 @@
-(** HTTPS to a provider, over libcurl off the main thread: a GET, or a POST of a form. Each gives up after 20 seconds.
-    Redirects are not followed. *)
+(** HTTPS to a provider over libcurl off the main thread; no redirects, 20 seconds at most. *)
 
 (** What a server answered; header names are lower case. *)
 type response = { status : int; headers : (string * string) list; body : string }

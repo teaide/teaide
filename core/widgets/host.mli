@@ -25,13 +25,16 @@ type local = Local_offered | No_local
 (** How this computer's last sign-in in the browser ended, when it did not sign in. *)
 type ended = Not_ended | Expired | Failed of string
 
-(** The ways the cloud server offers, as last read; none read yet is an empty list. *)
+(** The ways the cloud server offers, as last read. *)
 type offered = { providers : string list; sso : sso; local : local }
+
+(** Whether the ways the cloud server offers have been read yet. *)
+type offer = Unread | Offered of offered
 
 (** Where this computer stands with the person's TeaIDE account, as [Cloud.account] tells it. *)
 type account =
   | No_cloud
-  | Signed_out of { offered : offered; ended : ended }
+  | Signed_out of { offer : offer; ended : ended }
   | Signing_in of { code : string; way : string; until : float }  (** A sign-in waits for the browser. *)
   | Signed_in of { name : string; device : string; via : string }
 

@@ -13,6 +13,7 @@ type claims = {
   name : string option;
   tenant : string option;
   object_id : string option;
+  username : string option;
   others : (string * Yojson.Safe.t) list;
 }
 
@@ -40,11 +41,10 @@ type wire = {
   name : string option; [@option]
   tid : string option; [@option]
   oid : string option; [@option]
+  preferred_username : string option; [@option]
 }
 [@@deriving of_json]
 
-let named = [ "iss"; "aud"; "azp"; "exp"; "nonce"; "sub"; "email"; "email_verified"; "name"; "tid"; "oid" ]
-let skew = 300.
 
 let verify expected token =
   let ( let* ) = Result.bind in
@@ -73,7 +73,7 @@ let verify expected token =
     | Some (Audience.Audiences audiences), Some party when List.mem expected.audience audiences && String.equal party expected.audience -> Ok ()
     | Some _, _ | None, _ -> failed Wrong_audience
   in
-  let* () = match wire.exp with Some exp when exp +. skew > expected.now -> Ok () | Some _ | None -> failed Expired in
+  let* () = match wire.exp with Some exp when exp +. 300. > expected.now -> Ok () | Some _ | None -> failed Expired in
   let* () =
     match wire.nonce with Some nonce when expected.nonce <> "" && Eqaf.equal nonce expected.nonce -> Ok () | Some _ | None -> failed Wrong_nonce
   in
@@ -90,5 +90,6 @@ let verify expected token =
       name = wire.name;
       tenant = wire.tid;
       object_id = wire.oid;
-      others = List.filter (fun (key, _) -> not (List.mem key named)) (Option.value ~default:[] (Derived.Object.fields (Jwt.claims jwt)));
+      username = wire.preferred_username;
+      others = List.filter (fun (key, _) -> not (List.mem key [ "iss"; "aud"; "azp"; "exp"; "nonce"; "sub"; "email"; "email_verified"; "name"; "tid"; "oid"; "preferred_username" ])) (Option.value ~default:[] (Derived.Object.fields (Jwt.claims jwt)));
     }

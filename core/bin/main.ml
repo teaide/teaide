@@ -246,18 +246,18 @@ let () =
                     until;
                   }
             | Signed_out _, (Idle | Ended _ as attempt) ->
-                let offered =
-                  Option.fold
-                    ~none:{ Widgets.Host.providers = []; sso = No_sso; local = No_local }
-                    ~some:(fun (offer : Cloud_wire.Pending.offer) : Widgets.Host.offered ->
-                      {
-                        providers = List.map Cloud_wire.Provider.to_string offer.providers;
-                        sso = (match offer.at_work with Sso_offered -> Sso_offered | No_sso -> No_sso);
-                        local = (match offer.local with Local_offered -> Local_offered | No_local -> No_local);
-                      })
+                let offer =
+                  Option.fold ~none:Widgets.Host.Unread
+                    ~some:(fun (offer : Cloud_wire.Pending.offer) ->
+                      Widgets.Host.Offered
+                        {
+                          providers = List.map Cloud_wire.Provider.to_string offer.providers;
+                          sso = (match offer.at_work with Sso_offered -> Sso_offered | No_sso -> No_sso);
+                          local = (match offer.local with Local_offered -> Local_offered | No_local -> No_local);
+                        })
                     (Cloud.Account.offer account)
                 in
-                Signed_out { offered; ended = (match attempt with Ended Expired -> Expired | Ended (Failed report) -> Failed report | Idle | Pending _ -> Not_ended) }
+                Signed_out { offer; ended = (match attempt with Ended Expired -> Expired | Ended (Failed report) -> Failed report | Idle | Pending _ -> Not_ended) }
             | Signed_in credentials, _ ->
                 Signed_in
                   {

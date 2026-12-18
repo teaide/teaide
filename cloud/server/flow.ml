@@ -33,9 +33,8 @@ let discovered issuer =
       | Error (`Fetch report) -> Error (issuer ^ ": " ^ report))
     (Openid.Fetch.fetch (Get { url = Openid.Discovery.url ~issuer; headers = [ "Accept: application/json" ] }))
 
-let with_query url pairs = url ^ (match String.contains url '?' with true -> "&" | false -> "?") ^ Openid.Fetch.form pairs
-
 let authorize config way target (sent : Sign_ins.sent) =
+  let with_query url pairs = url ^ (match String.contains url '?' with true -> "&" | false -> "?") ^ Openid.Fetch.form pairs in
   let redirect = Config.callback config way in
   let pkce = [ ("code_challenge", Openid.Pkce.challenge sent.pkce); ("code_challenge_method", "S256") ] in
   let oidc url (client : Config.client) extra =
@@ -57,12 +56,12 @@ let authorize config way target (sent : Sign_ins.sent) =
            @ pkce))
   | Company company -> Lwt_result.map (fun (found : Openid.Discovery.t) -> oidc found.authorization company.client []) (discovered company.issuer)
 
-let named text =
-  let trimmed = String.trim text in
-  let rec cut at = match at <= 64 && (at = String.length trimmed || Char.code trimmed.[at] land 0xc0 <> 0x80) with true -> at | false -> cut (at - 1) in
-  Cloud_wire.Name.of_string (String.sub trimmed 0 (cut (min 64 (String.length trimmed))))
-
 let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
+  let named text =
+    let trimmed = String.trim text in
+    let rec cut at = match at <= 64 && (at = String.length trimmed || Char.code trimmed.[at] land 0xc0 <> 0x80) with true -> at | false -> cut (at - 1) in
+    Cloud_wire.Name.of_string (String.sub trimmed 0 (cut (min 64 (String.length trimmed))))
+  in
   let ( let* ) = Lwt_result.bind in
   let redirect = Config.callback config way in
   let traded url form =
@@ -131,7 +130,7 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
       let* tenant = Lwt.return (subject (Option.value ~default:"" claims.tenant)) in
       let* user = Lwt.return (subject (Option.value ~default:"" claims.object_id)) in
       Lwt.return_ok
-        (Cloud_wire.Identity.Microsoft { tenant; user }, name_of [ claims.name; claims.email; Option.bind (List.assoc_opt "preferred_username" claims.others) (function `String said -> Some said | _ -> None) ])
+        (Cloud_wire.Identity.Microsoft { tenant; user }, name_of [ claims.name; claims.email; claims.username ])
   | Provider (Apple apple) ->
       let secret =
         Openid.Jwt.es256 apple.key ~kid:apple.key_id

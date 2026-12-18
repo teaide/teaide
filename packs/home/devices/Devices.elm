@@ -1,7 +1,8 @@
 module Devices exposing (main)
 
-{-| Your devices (board L, People.dc.html): the sheet the name in Home's top line opens. Signed out it signs this
-computer in by name, starting with the owner's name; signed in it lists this computer, the account's other devices and the phones paired here, says
+{-| Your devices (board L, People.dc.html): the sheet the name in Home's top line opens. Signed out it offers the
+providers the cloud offers and a company's sign-in by work email, and while the person finishes in the browser it shows
+the code the sign-in page shows; signed in it lists this computer, the account's other devices and the phones paired here, says
 how a phone reaches this computer, lets the person allow phones on this Wi-Fi (after a sheet that asks) or turn
 that off, and offers a one-time code to add one. A factory widget: it uses only the public `Cloud` and `Phone`
 modules and the rights in its app.json.
@@ -41,6 +42,11 @@ type Note
     | Noted String
 
 
+type Step
+    = Choosing
+    | AtWork
+
+
 type Pane
     = Plain
     | Ways
@@ -57,8 +63,8 @@ type alias Model =
     { standing : Standing
     , devices : List Cloud.Device
     , reach : Phone.Reachable
-    , owner : String
     , entry : Entry
+    , step : Step
     , code : Code
     , asking : Asking
     , note : Note
@@ -73,10 +79,15 @@ type Msg
     | GotDevices (List Cloud.Device)
     | GotReach Phone.Reachable
     | GotWaiting (List Cloud.Waiting)
-    | GotOwner String
     | Typed String
-    | SignIn String
-    | SignedIn (Result Cloud.Problem { name : String, device : String, naming : Cloud.Naming })
+    | SignInWith Cloud.Provider
+    | Choose Step
+    | SignInAtWork String
+    | Started (Result Cloud.Problem Cloud.Started)
+    | Cancel
+    | Cancelled (Result Cloud.Problem ())
+    | Reopen
+    | Reopened (Result Cloud.Problem ())
     | SignOut
     | SignedOut (Result Cloud.Problem ())
     | Ask String
@@ -98,10 +109,10 @@ type Msg
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, owner = "", entry = Untouched, code = NoCode, asking = NotAsking, note = Quiet, pane = Plain, pending = [], waiting = [] }, Cmd.none )
+        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, entry = Untouched, step = Choosing, code = NoCode, asking = NotAsking, note = Quiet, pane = Plain, pending = [], waiting = [] }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Cloud.waiting GotWaiting, Cloud.owner GotOwner, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Cloud.waiting GotWaiting, Phone.reach GotReach ]
         }
 
 
@@ -113,8 +124,28 @@ update msg model =
                 Cloud.NoServer ->
                     "No TeaIDE cloud is set for this computer. Start TeaIDE with TEAIDE_CLOUD set to its address."
 
-                Cloud.OneAccountOnly ->
-                    "This cloud already has its one account, under another name. Sign in with that name."
+                Cloud.LocalOff ->
+                    "This TeaIDE cloud takes no sign-in by name."
+
+                Cloud.ProviderOff ->
+                    "This TeaIDE cloud no longer offers that way to sign in."
+
+                Cloud.NoCompanySignIn ->
+                    "No company sign-in is set up for "
+                        ++ (case String.split "@" (typed model.entry) of
+                                [ _, domain ] ->
+                                    domain
+
+                                _ ->
+                                    "that address"
+                           )
+                        ++ ". Ask your company’s admin to set SSO up, or go back and continue with another way."
+
+                Cloud.NotAnEmail ->
+                    "Type your work email, like gleb@company.com."
+
+                Cloud.NotSigningIn ->
+                    "No sign-in waits for the browser any more."
 
                 Cloud.NotSignedIn ->
                     "This computer is not signed in to TeaIDE."
@@ -198,31 +229,41 @@ update msg model =
         GotWaiting waiting ->
             ( { model | waiting = waiting }, Cmd.none )
 
-        GotOwner owner ->
-            ( { model | owner = owner }, Cmd.none )
+        Typed text ->
+            ( { model | entry = Written text }, Cmd.none )
 
-        Typed name ->
-            ( { model | entry = Written name }, Cmd.none )
+        SignInWith provider ->
+            sending SigningIn (\sent -> ( sent, Live.attempt Started (Cloud.signInWith provider) ))
 
-        SignIn typed ->
-            sending SigningIn (\sent -> ( { sent | entry = Written typed }, Live.attempt SignedIn (Cloud.signIn (String.trim typed)) ))
+        Choose step ->
+            ( { model | step = step, note = Quiet }, Cmd.none )
 
-        SignedIn (Ok signed) ->
-            ( { model
-                | pending = settled SigningIn
-                , note =
-                    case signed.naming of
-                        Cloud.AsAsked ->
-                            Quiet
+        SignInAtWork email ->
+            sending SigningIn (\sent -> ( { sent | entry = Written email }, Live.attempt Started (Cloud.signInAtWork email) ))
 
-                        Cloud.Beside held ->
-                            Noted (held ++ " already had this computer’s name, so this computer is " ++ signed.device ++ " now. " ++ held ++ " stays in the list: revoke it if it was this computer before.")
-              }
-            , Cmd.none
-            )
+        Started (Ok _) ->
+            ( { model | pending = settled SigningIn, step = Choosing }, Cmd.none )
 
-        SignedIn (Err problem) ->
+        Started (Err problem) ->
             ( { model | pending = settled SigningIn, note = Told (said problem) }, Cmd.none )
+
+        Cancel ->
+            ( { model | note = Quiet }, Live.attempt Cancelled Cloud.stopSigningIn )
+
+        Cancelled (Ok ()) ->
+            ( model, Cmd.none )
+
+        Cancelled (Err problem) ->
+            ( { model | note = Told (said problem) }, Cmd.none )
+
+        Reopen ->
+            ( { model | note = Quiet }, Live.attempt Reopened Cloud.openSignInAgain )
+
+        Reopened (Ok ()) ->
+            ( model, Cmd.none )
+
+        Reopened (Err problem) ->
+            ( { model | note = Told (said problem) }, Cmd.none )
 
         SignOut ->
             sending SigningOut (\sent -> ( { sent | code = NoCode }, Live.attempt SignedOut Cloud.signOut ))
@@ -332,41 +373,89 @@ view model =
             else
                 doing
 
-        signIn =
-            [ Widget.lede "One person for now: you. Your computer and your phone sign in as you and find each other."
-            , Widget.entryField
-                { label = "Your name"
-                , helper = "A local sign-in for testing: no password and no other people. GitHub, Apple and Google come next."
-                , start = model.owner
-                , onInput = Typed
-                , onSubmit = SignIn
-                }
-            , Widget.presses
-                [ { label =
-                        if sent SigningIn then
-                            "Signing in…"
+        named provider =
+            case provider of
+                Cloud.GitHub ->
+                    { brand = Widget.GitHubBrand, label = "Continue with GitHub", onPress = SignInWith provider }
 
-                        else
-                            "Sign in"
-                  , weight = Widget.Leading
-                  , onPress =
-                        SignIn
-                            (case model.entry of
-                                Untouched ->
-                                    model.owner
+                Cloud.Google ->
+                    { brand = Widget.GoogleBrand, label = "Continue with Google", onPress = SignInWith provider }
 
-                                Written typed ->
-                                    typed
-                            )
-                  }
-                ]
-            ]
-                ++ (if sent SigningIn then
-                        [ Widget.lede (progress SigningIn "Signing in…") ]
+                Cloud.Apple ->
+                    { brand = Widget.AppleBrand, label = "Continue with Apple", onPress = SignInWith provider }
 
-                    else
-                        []
-                   )
+                Cloud.Microsoft ->
+                    { brand = Widget.MicrosoftBrand, label = "Continue with Microsoft", onPress = SignInWith provider }
+
+        waits =
+            if sent SigningIn then
+                [ Widget.lede (progress SigningIn "Opening the sign-in page…") ]
+
+            else
+                []
+
+        ended offer =
+            case offer.ended of
+                Cloud.NotEnded ->
+                    []
+
+                Cloud.CodeExpired ->
+                    [ Widget.obstacle { title = "The sign-in ran out of time.", text = "Its code works for 15 minutes. Start again.", presses = [] } ]
+
+                Cloud.Refusal why ->
+                    [ Widget.obstacle { title = "The sign-in did not finish.", text = why, presses = [] } ]
+
+        signIn offer =
+            case ( model.step, offer.atWork ) of
+                ( AtWork, Cloud.WorkSignIn ) ->
+                    { heading = "Sign in with SSO"
+                    , body =
+                        [ Widget.lede "Your company’s sign-in opens in the browser: Okta, Microsoft Entra, Google Workspace or another SAML or OIDC provider."
+                        , Widget.entryField
+                            { label = "Work email"
+                            , helper = "Your company’s admin sets SSO up once for its domain."
+                            , start = typed model.entry
+                            , onInput = Typed
+                            , onSubmit = SignInAtWork
+                            }
+                        , Widget.actions
+                            [ { label = "Back", weight = Widget.Plain, onPress = Choose Choosing }
+                            , { label = "Continue", weight = Widget.Leading, onPress = SignInAtWork (typed model.entry) }
+                            ]
+                        ]
+                            ++ waits
+                            ++ noted
+                    }
+
+                _ ->
+                    { heading = "Sign in to TeaIDE"
+                    , body =
+                        Widget.lede "Your Mac and your iPhone sign in as you and find each other from any network. People you invite know it’s you."
+                            :: (case offer.providers of
+                                    [] ->
+                                        []
+
+                                    providers ->
+                                        [ Widget.ways { title = Widget.Untitled, ways = List.map named providers } ]
+                               )
+                            ++ (case offer.atWork of
+                                    Cloud.WorkSignIn ->
+                                        [ Widget.ways { title = Widget.Titled "At work", ways = [ { brand = Widget.WorkBrand, label = "Continue with SSO", onPress = Choose AtWork } ] } ]
+
+                                    Cloud.NoWorkSignIn ->
+                                        []
+                               )
+                            ++ (case ( offer.providers, offer.atWork ) of
+                                    ( [], Cloud.NoWorkSignIn ) ->
+                                        [ Widget.obstacle { title = "This TeaIDE cloud offers no way to sign in yet.", text = "Its operator sets the providers up in its config file (docs/cloud.md).", presses = [] } ]
+
+                                    _ ->
+                                        [ Widget.helper "TeaIDE gets your name, email and picture only, never your repositories or files." ]
+                               )
+                            ++ ended offer
+                            ++ waits
+                            ++ noted
+                    }
     in
     case model.standing of
         Unknown ->
@@ -385,8 +474,37 @@ view model =
                     ]
                 }
 
-        Known Cloud.SignedOut ->
-            Widget.sheet { opener = Widget.OpenedByWords "Sign in", heading = "Sign in to TeaIDE", body = signIn ++ noted }
+        Known Cloud.Reaching ->
+            Widget.sheet
+                { opener = Widget.OpenedByWords "Sign in"
+                , heading = "Sign in to TeaIDE"
+                , body =
+                    [ Widget.lede "Your Mac and your iPhone sign in as you and find each other from any network. People you invite know it’s you."
+                    , Widget.obstacle { title = "The TeaIDE cloud isn’t answering yet.", text = "The ways to sign in show here as soon as it answers.", presses = [] }
+                    ]
+                }
+
+        Known (Cloud.SignedOut offer) ->
+            let
+                shown =
+                    signIn offer
+            in
+            Widget.sheet { opener = Widget.OpenedByWords "Sign in", heading = shown.heading, body = shown.body }
+
+        Known (Cloud.SigningIn signing) ->
+            Widget.sheet
+                { opener = Widget.OpenedByWords "Sign in"
+                , heading = "Finish in your browser"
+                , body =
+                    [ Widget.lede "The sign-in page opened in your browser. Check that it shows this code, then sign in there. This sheet closes by itself."
+                    , Widget.oneTimeCode { code = signing.code, helper = "It works for 15 minutes." }
+                    , Widget.actions
+                        [ { label = "Cancel", weight = Widget.Plain, onPress = Cancel }
+                        , { label = "Open the page again", weight = Widget.Bordered, onPress = Reopen }
+                        ]
+                    ]
+                        ++ noted
+                }
 
         Known (Cloud.SignedIn account) ->
             let
@@ -453,6 +571,26 @@ view model =
 
                         ( _, True ) ->
                             Widget.Listed { lead = Widget.LeadIcon icon, title = device.name, detail = progress (Revoking device.id) "Revoking…", presses = [ { label = "Revoking…", weight = Widget.Risky, onPress = Revoke device } ] }
+
+                via how =
+                    case how of
+                        Cloud.With Cloud.GitHub ->
+                            "GitHub"
+
+                        Cloud.With Cloud.Google ->
+                            "Google"
+
+                        Cloud.With Cloud.Apple ->
+                            "Apple"
+
+                        Cloud.With Cloud.Microsoft ->
+                            "Microsoft"
+
+                        Cloud.AtWork ->
+                            "SSO"
+
+                        Cloud.ByName ->
+                            "a local sign-in"
 
                 signedOn =
                     if List.any (\device -> device.kind == Cloud.ThisDevice && device.form == Cloud.Mac) model.devices then
@@ -644,7 +782,7 @@ view model =
                                     Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = progress SigningOut "Signing out…", presses = [ { label = "Signing out…", weight = Widget.Quiet, onPress = SignOut } ] }
 
                                   else
-                                    Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = "Signed in on " ++ signedOn ++ " · local sign-in", presses = [ { label = "Sign out", weight = Widget.Quiet, onPress = SignOut } ] }
+                                    Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = "Signed in with " ++ via account.via ++ " · " ++ signedOn, presses = [ { label = "Sign out", weight = Widget.Quiet, onPress = SignOut } ] }
                                 ]
                                 :: Widget.lede
                                     (if List.any (\device -> device.form == Cloud.Phone) model.devices then
@@ -658,3 +796,13 @@ view model =
                                 :: adding
                                 ++ noted
                         }
+
+
+typed : Entry -> String
+typed entry =
+    case entry of
+        Untouched ->
+            ""
+
+        Written text ->
+            text

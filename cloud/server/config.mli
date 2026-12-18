@@ -1,6 +1,4 @@
-(** Where the server's sign-in clients come from: a JSON file the operator writes ([--config] or
-    [TEAIDE_CLOUD_CONFIG]), never the repository. docs/cloud.md, "Configuring sign-in", shows it. Every URL is HTTPS,
-    or plain HTTP to this machine's loopback for a fake provider in tests. *)
+(** The server's sign-in clients, read from the operator's JSON file (docs/cloud.md, "Configuring sign-in"). *)
 
 (** A client registered with a provider: its id and its secret. *)
 type client = { id : string; secret : string }

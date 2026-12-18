@@ -12,7 +12,6 @@ type t = entry Pages.t
 
 let empty = Pages.empty
 let digest secret = Digestif.SHA256.(to_raw_string (digest_string secret))
-let fresh_word random = String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq (random 16))))
 
 let start t ~now ~random way =
   let page = Page.fresh random and poll = Cloud_wire.Pending.Poll.fresh random in
@@ -32,7 +31,8 @@ let send t ~now ~random page =
       match entry.pending.step with
       | Signed _ | Failed _ -> Error (`Problem Cloud_wire.Problem.Sign_in_unknown)
       | Shown | Sent _ ->
-          let sent = { state = fresh_word random; nonce = fresh_word random; pkce = Openid.Pkce.fresh random } in
+          let fresh () = String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq (random 16)))) in
+          let sent = { state = fresh (); nonce = fresh (); pkce = Openid.Pkce.fresh random } in
           let pending = { entry.pending with step = Sent sent } in
           Ok (Pages.add (Page.to_string page) { entry with pending } t, pending, sent))
 
