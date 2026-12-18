@@ -19,6 +19,7 @@ import Code
 import Composer
 import Conversation
 import Debugging
+import Desk
 import Devices
 import Dict exposing (Dict)
 import External
@@ -447,6 +448,7 @@ type alias Model =
     , thread : Maybe Conversation.Thread
     , threads : Threads.Panel
     , chats : Chats.Model
+    , desk : Desk.Model
     , shareArrival : Maybe String
     , shareOpening : Maybe { call : String, chat : String, project : String }
     , chatOpening : Maybe { call : String, session : Protocol.SessionRef }
@@ -539,6 +541,8 @@ type Msg
     | FromCode Code.Msg
     | FromStart Start.Event
     | FromChats Chats.Event
+    | FromDesk Desk.Msg
+    | ClosedFile String
     | FromBrowser Browsing.Msg
     | FromModels Ui.ModelSettings.Event
     | QuickModel
@@ -954,7 +958,7 @@ main =
                         session =
                             known.start
                     in
-                    ( { known | start = { session | showing = Start.Showing ("tab:" ++ key), recent = ("tab:" ++ key) :: List.filter (\other -> other /= "tab:" ++ key) session.recent } }, issued )
+                    ( { known | desk = Desk.landed (deviceOf known) known.desk, start = { session | showing = Start.Showing ("tab:" ++ key), recent = ("tab:" ++ key) :: List.filter (\other -> other /= "tab:" ++ key) session.recent } }, issued )
 
                 _ ->
                     ( known, issued )
@@ -1019,6 +1023,7 @@ main =
                   , thread = Nothing
                   , threads = Threads.empty
                   , chats = Chats.empty
+                  , desk = Desk.empty
                   , browsing = Browsing.empty
                   , shareArrival = if String.isEmpty (flag "shareChat" "") then Nothing else Just (flag "shareChat" "")
                   , shareOpening = Nothing
@@ -1289,6 +1294,37 @@ update msg model =
 
         FromSocket (Received (Replied (Protocol.BrowserCopied copied))) ->
             ( model, browser (Encode.object [ ( "action", Encode.string "page-text" ), ( "text", Encode.string copied.text ) ]) )
+
+        FromDesk event ->
+            ( { model | desk = Desk.update event model.desk }, Cmd.none )
+
+        ClosedFile path ->
+            let
+                code =
+                    Code.closed path model.code
+
+                session =
+                    model.start
+
+                key =
+                    Maybe.withDefault "view:explorer" (Maybe.map (\next -> "tab:" ++ next) (Code.activePath code))
+            in
+            ( { model
+                | code = code
+                , desk = Desk.closed path model.desk
+                , start =
+                    { session
+                        | showing =
+                            if session.showing == Start.Showing ("tab:" ++ path) then
+                                Start.Showing key
+
+                            else
+                                session.showing
+                        , recent = List.filter (\other -> other /= "tab:" ++ path) session.recent
+                    }
+              }
+            , Cmd.none
+            )
 
         FromChats event ->
             case event of
@@ -5842,6 +5878,57 @@ packView model toasting =
                                     , problems = counts
                                     }
 
+                                desked =
+                                    case model.start.showing of
+                                        Start.Showing "view:explorer" ->
+                                            Just (Code.activePath model.code)
+
+                                        Start.Showing key ->
+                                            if String.startsWith "tab:" key && List.member (String.dropLeft 4 key) (Code.openPaths model.code) then
+                                                Just (Just (String.dropLeft 4 key))
+
+                                            else
+                                                Nothing
+
+                                        Start.Home ->
+                                            Nothing
+
+                                deskContext shown =
+                                    { place =
+                                        Maybe.andThen
+                                            (\here ->
+                                                if String.isEmpty here.name then
+                                                    Nothing
+
+                                                else
+                                                    Just
+                                                        { project = here.name
+                                                        , branch = Maybe.withDefault "" (List.head (List.filterMap (\fact -> if fact.id == "branch" then Just fact.text else Nothing) desktop.status))
+                                                        , tone = Ui.Chat.tone { project = Maybe.withDefault here.project (Maybe.map .this model.chats.projects), name = here.name, path = here.path, checkout = Ui.Chat.MainFolder Nothing }
+                                                        }
+                                            )
+                                            model.hosts.here
+                                    , open = Code.openPaths model.code
+                                    , shown = shown
+                                    , recent =
+                                        List.filterMap
+                                            (\key ->
+                                                if String.startsWith "tab:" key && not (List.any (\kind -> String.startsWith kind key) [ "tab:doc:", "tab:head:", "tab:index:", "tab:commit:" ]) then
+                                                    Just (String.dropLeft 4 key)
+
+                                                else
+                                                    Nothing
+                                            )
+                                            model.start.recent
+                                    , device = deviceOf model
+                                    , problems = docked.problems
+                                    , wrap = FromDesk
+                                    , onOpen = \path -> OpenFile path Nothing Nothing
+                                    , onClose = ClosedFile
+                                    , onSay = \said -> Pressing (Summon said)
+                                    , onPlace = Pressing (Summon "")
+                                    }
+
                                 surfaceOf key =
                                     if String.startsWith "agent:" key then
                                         Just "view:agent"
@@ -5983,25 +6070,30 @@ packView model toasting =
                                                     Start.Showing key ->
                                                         Just
                                                             { key = key
-                                                            , surface = surfaceOf key
+                                                            , surface =
+                                                                Maybe.withDefault (surfaceOf key) (Maybe.map (\_ -> Nothing) desked)
+                                                            , hosted =
+                                                                Maybe.withDefault [] (Maybe.map (\shown -> Desk.hosted (deskContext shown) model.desk) desked)
                                                             , title =
                                                                 let
                                                                     usual =
-                                                                        case ( key, Chats.surfaceWidth model.chats, deviceOf model ) of
-                                                                            ( "view:threads", Just Ui.Editor.Beside, Surface.Desk ) ->
-                                                                                "Chats"
-
-                                                                            ( "view:threads", Just _, _ ) ->
-                                                                                "Editor"
-
-                                                                            ( "tab:doc:store", _, _ ) ->
-                                                                                "IDE Store"
-
-                                                                            ( "view:browser", _, _ ) ->
-                                                                                "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
-
-                                                                            _ ->
-                                                                                Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key))
+                                                                        Maybe.withDefault
+                                                                            (case ( key, Chats.surfaceWidth model.chats, deviceOf model ) of
+                                                                                ( "view:threads", Just Ui.Editor.Beside, Surface.Desk ) ->
+                                                                                    "Chats"
+    
+                                                                                ( "view:threads", Just _, _ ) ->
+                                                                                    "Editor"
+    
+                                                                                ( "tab:doc:store", _, _ ) ->
+                                                                                    "IDE Store"
+    
+                                                                                ( "view:browser", _, _ ) ->
+                                                                                    "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
+    
+                                                                                _ ->
+                                                                                    Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key)))
+                                                                            (Maybe.map (\_ -> "Editor") desked)
                                                                 in
                                                                 case ( key, model.admission ) of
                                                                     ( "view:threads", Invited { invitation } _ ) ->
@@ -6052,7 +6144,8 @@ packView model toasting =
                                                     _ ->
                                                         Nothing
                                             , chats =
-                                                if showing == Start.Showing "tab:doc:store" then
+                                                Maybe.withDefault
+                                                    (if showing == Start.Showing "tab:doc:store" then
                                                     [ Html.map FromStore (Html.Split.view Store.skeleton Store.appView model.store) ]
 
                                                 else if showing == Start.Showing "view:threads" then
@@ -6258,7 +6351,8 @@ packView model toasting =
                                                     ]
 
                                                 else
-                                                    []
+                                                    [])
+                                                    (Maybe.map (\shown -> [ Desk.view (deskContext shown) model.desk ]) desked)
                                             , working =
                                                 List.length
                                                     (List.filter
