@@ -1350,7 +1350,11 @@ let build (t : t) name modules ceiling ~path ~config =
     Lwt.return_error Protocol.Name_taken
   else
     let sources = libraries (List.map snd modules) @ modules in
-    match (ceiling (List.map snd sources), Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ]) with
+    match
+      ( ceiling (List.map snd sources),
+        try Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ]
+        with Diagnostic.Failure.Found found -> Error (Diagnostic.Failure.show found) )
+    with
     | Error failure, _ -> Lwt.return_error failure
     | Ok _, Error report -> Lwt.return_error (Protocol.Compile_failed { report })
     | Ok manifest, Ok modules -> (
