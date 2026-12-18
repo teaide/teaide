@@ -1,0 +1,26 @@
+{
+  "name": "notion",
+  "title": "Notion",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "notion": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "notion",
+    "url": "https://mcp.notion.com/mcp",
+    "sign_in": "oauth"
+  },
+  "entries": [
+    "NotionApp"
+  ]
+}

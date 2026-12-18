@@ -1,0 +1,14 @@
+{
+  "summary": "Merge requests, issues, work items, pipelines and repository search on gitlab.com, as you. Built on the MCP server GitLab runs at gitlab.com.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "code",
+    "merge-requests",
+    "issues",
+    "ci",
+    "mcp"
+  ],
+  "screenshots": []
+}

@@ -1,0 +1,26 @@
+{
+  "name": "atlassian",
+  "title": "Jira and Confluence",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "atlassian": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "atlassian",
+    "url": "https://mcp.atlassian.com/v2/mcp",
+    "sign_in": "oauth"
+  },
+  "entries": [
+    "AtlassianApp"
+  ]
+}

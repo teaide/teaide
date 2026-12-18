@@ -1,0 +1,13 @@
+{
+  "summary": "Find, create and update Linear issues, projects and comments, as you. Built on Linear's official MCP server at mcp.linear.app.",
+  "category": "productivity",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "issues",
+    "projects",
+    "tasks",
+    "mcp"
+  ],
+  "screenshots": []
+}

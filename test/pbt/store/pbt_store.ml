@@ -93,18 +93,29 @@ let app_of ((kinds, modules, calls, files, commands, hosts), server) =
   | Ok app -> (
       match server with
       | None -> app
-      | Some ((registry, package), version, reach, browser, files) -> (
+      | Some server -> (
           let declared =
-            `Assoc
-              [
-                ("name", `String "probe");
-                (registry, `String package);
-                ("version", `String version);
-                ("args", `List []);
-                ("network", match reach with `Nowhere -> `String "none" | `Anywhere -> `String "any" | `Only hosts -> `Assoc [ ("hosts", `List (List.map (fun host -> `String host) hosts)) ]);
-                ("browser", `String (match browser with `Browser -> "headless" | `No_browser -> "none"));
-                ("files", `String (match files with `Data -> "data" | `No_files -> "none"));
-              ]
+            match server with
+            | `Local ((registry, package), version, reach, browser, files, (secrets, uses)) ->
+                `Assoc
+                  [
+                    ("name", `String "probe");
+                    (registry, `String package);
+                    ("version", `String version);
+                    ("args", `List []);
+                    ("secrets", `List (List.map (fun secret -> `String secret) secrets));
+                    ("uses", `List (List.map (fun path -> `String path) uses));
+                    ("network", match reach with `Nowhere -> `String "none" | `Anywhere -> `String "any" | `Only hosts -> `Assoc [ ("hosts", `List (List.map (fun host -> `String host) hosts)) ]);
+                    ("browser", `String (match browser with `Browser -> "headless" | `No_browser -> "none"));
+                    ("files", `String (match files with `Data -> "data" | `No_files -> "none"));
+                  ]
+            | `Remote (host, path, sign_in) ->
+                `Assoc
+                  [
+                    ("name", `String "probe");
+                    ("url", `String ("https://" ^ host ^ path));
+                    ("sign_in", match sign_in with `Oauth -> `String "oauth" | `Anonymous -> `String "none" | `Token variable -> `Assoc [ ("token", `String variable) ]);
+                  ]
           in
           match Yojson.Safe.from_string (Apps.App.print app) with
           | `Assoc fields -> Result.fold ~ok:Fun.id ~error:(fun (`App error) -> failwith (Apps.App.explained error)) (Apps.App.parse (Yojson.Safe.to_string (`Assoc (fields @ [ ("server", declared) ]))))
@@ -140,10 +151,14 @@ let atoms ((kinds, modules, calls, files, commands, hosts), server) =
   @ (match commands with Apps.App.No_commands -> [] | Commands -> [ `Commands ])
   @ List.map (fun host -> `Host host) hosts
   @ Option.fold ~none:[]
-      ~some:(fun (program, _, reach, browser, files) ->
-        (`Program program :: (match reach with `Nowhere -> [] | `Anywhere -> [ `Reach_anywhere ] | `Only hosts -> List.map (fun host -> `Reach host) hosts))
-        @ (match browser with `Browser -> [ `Browser ] | `No_browser -> [])
-        @ match files with `Data -> [ `Server_files ] | `No_files -> [])
+      ~some:(function
+        | `Local (program, _, reach, browser, files, (secrets, uses)) ->
+            (`Program program :: (match reach with `Nowhere -> [] | `Anywhere -> [ `Reach_anywhere ] | `Only hosts -> List.map (fun host -> `Reach host) hosts))
+            @ List.map (fun secret -> `Secret secret) secrets
+            @ List.map (fun path -> `Uses path) uses
+            @ (match browser with `Browser -> [ `Browser ] | `No_browser -> [])
+            @ (match files with `Data -> [ `Server_files ] | `No_files -> [])
+        | `Remote (host, _, sign_in) -> `Remote host :: (match sign_in with `Oauth -> [ `Signs_in host ] | `Token variable -> [ `Secret variable ] | `Anonymous -> []))
       server
 
 let expected before after =
@@ -167,7 +182,11 @@ let expected before after =
          | `Reach host -> Some (Reach host)
          | `Reach_anywhere -> Some Reach_anywhere
          | `Browser -> Some Browser
-         | `Server_files -> Some Server_files)
+         | `Server_files -> Some Server_files
+         | `Secret variable -> Some (Secret variable)
+         | `Uses path -> Some (Uses path)
+         | `Remote host -> Some (Remote host)
+         | `Signs_in host -> Some (Signs_in host))
        gained)
 
 let () =
@@ -187,7 +206,7 @@ let () =
           | verdict -> failwith (release.file ^ " is not verified: " ^ Store.Verdict.said verdict));
           let source =
             match Apps.App.Name.to_string entry.name with
-            | ("snake" | "playwright" | "library-docs" | "web-reader" | "world-clock") as name -> Filename.concat examples ("apps/" ^ name)
+            | name when Sys.file_exists (Filename.concat examples ("apps/" ^ name)) -> Filename.concat examples ("apps/" ^ name)
             | "agents-at-work" -> Filename.concat root "apps/panel"
             | "plasma" -> Filename.concat root "apps/canvas"
             | "recipes" -> Filename.concat root "apps/server"
@@ -200,7 +219,23 @@ let () =
           | Ok repacked when Result.fold ~error:(fun _ -> false) ~ok:(fun sealed -> String.equal (Store.Package.to_bytes sealed) bytes) (Store.Package.signed example_key repacked) -> ()
           | Ok _ | Error _ -> failwith (release.file ^ " is stale: run examples/store/build.sh"))
         index.entries;
-      print_endline (Printf.sprintf "the example store reads, verifies and is fresh: %d apps" (List.length index.entries)));
+      print_endline (Printf.sprintf "the example store reads, verifies and is fresh: %d apps" (List.length index.entries));
+      let replayed =
+        List.filter_map
+          (fun name ->
+            let folder = Filename.concat examples ("apps/" ^ name) in
+            let replay = Filename.concat folder "tests/replay.json" in
+            match (Sys.file_exists replay, Apps.App.parse (read (Filename.concat folder "app.json"))) with
+            | false, _ -> None
+            | true, Error (`App error) -> failwith (name ^ ": " ^ Apps.App.explained error)
+            | true, Ok app -> (
+                let modules = List.map (fun entry -> (entry, read (Filename.concat folder (entry ^ ".elm")))) (fst app.entries :: snd app.entries) in
+                match Result.map (fun replay -> Lwt_main.run (Widgets.Replay.run modules replay)) (Widgets.Replay.parse (read replay)) with
+                | Ok (Ok ()) -> Some name
+                | Ok (Error (`Replay failure)) | Error (`Replay failure) -> failwith (name ^ ": " ^ Widgets.Replay.explained failure)))
+          (List.sort compare (Array.to_list (Sys.readdir (Filename.concat examples "apps"))))
+      in
+      print_endline (Printf.sprintf "the example store's apps with a replay build and replay: %d" (List.length replayed)));
   List.iter
     (fun (words, wanted) ->
       match Store.Asked.read ~listed:[ "snake"; "catch"; "plasma" ] words with
@@ -323,24 +358,36 @@ let () =
           | Error (`Index error), _, _ -> Test.fail_reportf "the index does not read: %s" (Store.Index.explained error)
           | Ok _, Ok _, _ -> Test.fail_reportf "byte %d changed and the index still read" at
           | Ok _, Error _, _ -> Test.fail_report "the index read under another store's key");
-      Test.make ~name:"an update asks again exactly when its rights grow, its server's included (a new program, reach, browser or files; \
-           a version bump or hosts within any site are not growth), listing exactly the new rights" ~count:(Pbt.count 1000)
+      Test.make ~name:"an update asks again exactly when its rights grow, its server's included (a new program, reach, browser, files, \
+           secret, sign-in folder, remote host or browser sign-in; a version bump, another path on the same host or hosts within any site \
+           are not growth), listing exactly the new rights" ~count:(Pbt.count 1000)
         Gen.(
+          let subset items = map (fun picks -> List.filteri (fun index _ -> List.nth picks index) items) (list_size (return (List.length items)) bool) in
           let server =
             option
-              (map
-                 (fun ((program, version), (reach, browser, files)) -> (program, version, reach, browser, files))
-                 (pair
-                    (pair (oneof_list [ ("npm", "@playwright/mcp"); ("pypi", "mcp-server-time") ]) (oneof_list [ "0.0.86"; "0.0.87"; "2026.12.5" ]))
-                    (triple
-                       (oneof
-                          [
-                            return `Nowhere;
-                            return `Anywhere;
-                            map (fun hosts -> `Only (List.sort_uniq compare hosts)) (list_size (int_range 1 2) (oneof_list [ "context7.com"; "api.example.com" ]));
-                          ])
-                       (oneof_list [ `Browser; `No_browser ])
-                       (oneof_list [ `Data; `No_files ]))))
+              (oneof
+                 [
+                   map
+                     (fun ((program, version), (reach, browser, files), named) -> `Local (program, version, reach, browser, files, named))
+                     (triple
+                        (pair (oneof_list [ ("npm", "@playwright/mcp"); ("pypi", "mcp-server-time") ]) (oneof_list [ "0.0.86"; "0.0.87"; "2026.12.5" ]))
+                        (triple
+                           (oneof
+                              [
+                                return `Nowhere;
+                                return `Anywhere;
+                                map (fun hosts -> `Only (List.sort_uniq compare hosts)) (list_size (int_range 1 2) (oneof_list [ "context7.com"; "api.example.com" ]));
+                              ])
+                           (oneof_list [ `Browser; `No_browser ])
+                           (oneof_list [ `Data; `No_files ]))
+                        (pair (subset [ "GITHUB_TOKEN"; "PGPASSWORD" ]) (subset [ "~/.aws"; "~/.kube/config" ])));
+                   map
+                     (fun (host, path, sign_in) -> `Remote (host, path, sign_in))
+                     (triple
+                        (oneof_list [ "mcp.linear.app"; "mcp.notion.com" ])
+                        (oneof_list [ "/mcp"; "/v2/mcp" ])
+                        (oneof_list [ `Oauth; `Anonymous; `Token "GITHUB_TOKEN"; `Token "LINEAR_TOKEN" ]));
+                 ])
           in
           pair (pair rights_gen server) (pair rights_gen server))
         (fun (before, after) ->

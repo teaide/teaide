@@ -1,0 +1,14 @@
+{
+  "summary": "Jira issues and Confluence pages in your Atlassian sites: search, read, create and update, as you. Built on Atlassian's official Rovo MCP server at mcp.atlassian.com.",
+  "category": "productivity",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "jira",
+    "confluence",
+    "issues",
+    "docs",
+    "mcp"
+  ],
+  "screenshots": []
+}

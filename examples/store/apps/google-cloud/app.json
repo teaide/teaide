@@ -1,0 +1,36 @@
+{
+  "name": "google-cloud",
+  "title": "Google Cloud",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "gcloud": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "gcloud",
+    "npm": "@google-cloud/gcloud-mcp",
+    "version": "0.5.3",
+    "uses": [
+      "~/.config/gcloud"
+    ],
+    "network": {
+      "hosts": [
+        "*.googleapis.com"
+      ]
+    },
+    "browser": "none",
+    "files": "none"
+  },
+  "entries": [
+    "GoogleCloudApp"
+  ]
+}

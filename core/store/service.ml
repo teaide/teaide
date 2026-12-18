@@ -30,8 +30,25 @@ let served t (installed : Installed.t) =
       let folder = Filename.concat (Storage.folder (Storage.of_app ~config:t.config installed.app.name)) "server" in
       let rec made path = match Sys.file_exists path with true -> () | false -> made (Filename.dirname path); Unix.mkdir path 0o755 in
       made folder;
-      let command, args = Apps.App.Server.command server in
-      Integration.Hub.bring hub { name = Apps.App.Name.to_string server.name; title = installed.app.title; command; args; folder }
+      let transport, needs =
+        match server.program with
+        | Local local ->
+            let version = Apps.App.Version.to_string local.version in
+            let command, args =
+              match local.registry with
+              | Npm -> ("npx", ("-y" :: (local.package ^ "@" ^ version) :: local.args))
+              | Pypi -> ("uvx", (local.package ^ "==" ^ version) :: local.args)
+            in
+            ( Integration.Config.Stdio { command; args; env = List.map (fun variable -> (variable, [ Integration.Config.Secret variable ])) local.secrets },
+              local.secrets )
+        | Remote remote -> (
+            match remote.sign_in with
+            | Oauth -> (Integration.Config.Http { url = remote.url; credential = Oauth Registered }, [])
+            | Token variable -> (Http { url = remote.url; credential = Kept variable }, [ variable ])
+            | Anonymous -> (Http { url = remote.url; credential = Anonymous }, []))
+      in
+      Integration.Hub.bring hub
+        { name = Apps.App.Name.to_string server.name; title = installed.app.title; transport; needs; folder; keeps = Installed.secrets ~config:t.config installed.app.name }
   | (Consented _ | Unasked), _, _ -> ()
 
 let proposed t (proposal : Proposal.t) =
@@ -272,7 +289,10 @@ let host t hub =
                      {
                        server =
                          Option.map
-                           (fun (server : Apps.App.Server.t) -> server.package ^ " " ^ Apps.App.Version.to_string server.version)
+                           (fun (server : Apps.App.Server.t) ->
+                             match server.program with
+                             | Local local -> local.package ^ " " ^ Apps.App.Version.to_string local.version
+                             | Remote remote -> remote.url)
                            (Option.bind (Result.to_option package) (fun package -> (Package.app package).server));
                        rights = entry.rights;
                        key = Key.Public.to_string entry.key;

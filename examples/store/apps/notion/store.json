@@ -1,0 +1,13 @@
+{
+  "summary": "Search, read and write the Notion pages and databases you can open, as you. Built on Notion's official MCP server at mcp.notion.com.",
+  "category": "docs",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "docs",
+    "wiki",
+    "notes",
+    "mcp"
+  ],
+  "screenshots": []
+}

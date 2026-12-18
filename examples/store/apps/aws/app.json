@@ -1,0 +1,40 @@
+{
+  "name": "aws",
+  "title": "AWS",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "aws": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "aws",
+    "pypi": "mcp-proxy-for-aws",
+    "version": "2.0.1",
+    "args": [
+      "https://aws-mcp.us-east-1.api.aws/mcp"
+    ],
+    "uses": [
+      "~/.aws"
+    ],
+    "network": {
+      "hosts": [
+        "aws-mcp.us-east-1.api.aws",
+        "*.amazonaws.com"
+      ]
+    },
+    "browser": "none",
+    "files": "none"
+  },
+  "entries": [
+    "AwsApp"
+  ]
+}

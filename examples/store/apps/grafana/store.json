@@ -1,0 +1,14 @@
+{
+  "summary": "Dashboards, Prometheus and Loki queries, alerts and incidents from your own Grafana, as you. Built on Grafana's official MCP server (mcp-grafana, Apache-2.0), which runs on this machine.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "dashboards",
+    "monitoring",
+    "prometheus",
+    "loki",
+    "mcp"
+  ],
+  "screenshots": []
+}

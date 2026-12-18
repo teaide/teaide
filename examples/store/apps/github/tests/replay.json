@@ -1,0 +1,11 @@
+{
+  "entry": "GitHubApp",
+  "steps": [
+    {
+      "shows": "GitHub"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

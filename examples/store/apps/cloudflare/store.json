@@ -1,0 +1,14 @@
+{
+  "summary": "Workers, R2, KV, DNS and the rest of the Cloudflare API in your accounts, as you. Built on Cloudflare's official MCP server at mcp.cloudflare.com.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "workers",
+    "dns",
+    "r2",
+    "cdn",
+    "mcp"
+  ],
+  "screenshots": []
+}

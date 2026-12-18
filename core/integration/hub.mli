@@ -29,6 +29,7 @@ type error =
   | `Http of Http.error
   | `Oauth of Oauth.error
   | `Keychain of Keychain.error
+  | `Vault of Vault.error
   | `Openapi of Openapi.error
   | `Yaml of Yaml.error
   | `Hub of problem ]
@@ -141,9 +142,9 @@ val host :
   served list ->
   (unit, [> `Hub of problem ]) result
 
-(** A server an installed app brings: the integration it serves as, its title, its program and arguments, and the
-    folder it starts in. *)
-type brought = { name : string; title : string; command : string; args : string list; folder : string }
+(** A server an installed app brings: the integration it serves as, its title, how it is reached, the secrets it
+    needs, the folder it starts in and the folder its secrets are kept in. *)
+type brought = { name : string; title : string; transport : Config.transport; needs : string list; folder : string; keeps : string }
 
 val bring : t -> brought -> unit
 val withdraw : t -> string -> unit

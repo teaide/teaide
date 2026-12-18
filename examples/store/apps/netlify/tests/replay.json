@@ -1,0 +1,11 @@
+{
+  "entry": "NetlifyApp",
+  "steps": [
+    {
+      "shows": "Netlify"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

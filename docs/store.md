@@ -107,8 +107,9 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   Then only those stores are read, the person's list is ignored, and the Store screen says "Pinned by your
   organisation". This is how an organisation keeps a private store and blocks the public one.
 - **The example store** is `examples/store/`:
-  - the six example apps, plus Snake (`examples/store/apps/snake`) and the four MCP apps below, packed, signed and
-    published with the test key `examples/store/keys/example.key`;
+  - the six example apps, plus Snake (`examples/store/apps/snake`), the four MCP apps below and the vendors'
+    integrations (`docs/store-catalog.md`), packed, signed and published with the test key
+    `examples/store/keys/example.key`;
   - `index.json` and `packages/`, built by `examples/store/build.sh`.
 
   The test key is public and for tests only. `test/pbt/store` fails when the store is stale.
@@ -116,7 +117,8 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
 ## MCP apps
 
 An app may bring one MCP server, declared in `app.json` as `server`. The consent card lists the server with the
-app's other rights. Once the person allows it, the hub runs the server as the app's integration.
+app's other rights. Once the person allows it, the hub runs the server as the app's integration. The server is either
+a package that runs on this machine or a server its vendor runs, reached over MCP's Streamable HTTP.
 
 ```json
 "server": {
@@ -125,38 +127,60 @@ app's other rights. Once the person allows it, the hub runs the server as the ap
   "args": [ "--headless", "--isolated", "--output-dir", "output" ],
   "network": "any", "browser": "headless", "files": "data"
 }
+"server": { "name": "linear", "url": "https://mcp.linear.app/mcp", "sign_in": "oauth" }
+"server": { "name": "github", "url": "https://api.githubcopilot.com/mcp/", "sign_in": { "token": "GITHUB_PERSONAL_ACCESS_TOKEN" } }
+"server": { "name": "grafana", "pypi": "mcp-grafana", "version": "2.7.0", "secrets": [ "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN" ], "network": "any" }
+"server": { "name": "kubernetes", "npm": "kubernetes-mcp-server", "version": "0.2.0", "uses": [ "~/.kube/config" ], "network": "any" }
 ```
 
-- **The manifest.** `Apps.App.Server` parses it once:
-  - exactly one of `npm` or `pypi`, with a valid package name;
+- **The manifest.** `Apps.App.Server` parses it once into `Local` or `Remote`:
+  - a local server has exactly one of `npm` or `pypi`, with a valid package name;
   - an exact `x.y.z` version, so no ranges, tags or `latest`;
   - `args` as non-empty strings;
+  - `secrets`: distinct variable names (`A-Z`, digits, `_`) the person gives once; each is set in the server's
+    environment under its own name;
+  - `uses`: distinct folders of the person's own sign-in it reads, under `~/` with no `.` or `..`, such as `~/.aws`;
   - `network` as `"none"`, `"any"` or `{"hosts": [...]}`;
   - `browser` as `"none"` or `"headless"`;
   - `files` as `"none"` or `"data"`.
+  - A remote server has only `name`, `url` (https, no user, no fragment) and `sign_in`: `"oauth"` (OAuth 2.1 with
+    PKCE and dynamic client registration, as the MCP authorization spec asks), `{"token": "VARIABLE"}` (a token the
+    person gives, sent as a bearer) or `"none"`. A package field on a remote server, or `sign_in` on a local one, is
+    refused.
 
   Unknown keys are refused. The server's `name` is the integration it serves as. Its Elm module is the name in
   CamelCase, such as `Playwright`, `Context7`, `Web` or `Timezones`. The app's `rights.modules` names that
   integration too.
-- **How it runs.** It runs as `npx -y package@version …` or `uvx package==version …`, from the app's data folder
-  `<config>/apps/<name>/data/server`. Nothing is vendored.
+- **How it runs.** A local server runs as `npx -y package@version …` or `uvx package==version …`, from the app's data
+  folder `<config>/apps/<name>/data/server`. Nothing is vendored. A remote one is reached at its `url`; with `oauth`
+  the integration waits for the person's sign-in (Integrations → Connect) and refreshes its tokens.
+  - **Secrets stay in the app's folder.** What the person gives (`secrets`, a sign-in token) and the OAuth tokens are
+    kept in `<config>/apps/<name>/secrets/`, one 0600 file per secret in a 0700 folder (`Integration.Vault`), not in
+    the Keychain and never in our cloud. The folder is not bound into the app's handle, so its widget cannot read
+    it; Remove deletes it, whether or not the data is kept. A variable set in the environment is used first. The hub
+    blanks these values from what it reports (`Hub.secrets`).
   - It starts when the install is allowed, and at start for every installed app whose grant is consented.
   - `Integration.Hub.bring` adds it as an entry of origin `Brought`. `withdraw` stops it on Remove and puts back a
     project integration of the same name, if there is one.
   - TeaIDE does not sandbox the program yet, and the card says so.
 - **The card.** `Apps.App.lines` adds these lines:
   - "Use NAME, the server it brings: what you do in the app runs it without asking again";
-  - "Runs PACKAGE VERSION from REGISTRY on this machine, as you: TeaIDE does not sandbox it yet";
+  - "Runs PACKAGE VERSION from REGISTRY on this machine, as you: TeaIDE does not sandbox it yet", or "Connects to
+    URL, a server its vendor runs, as you";
   - the server's network, browser and files;
+  - "Asks you once for VARIABLE, kept in the app's own folder on this machine and given only to its server";
+  - "Its server uses your own sign-in on this machine: ~/.aws";
+  - "You sign in to HOST in your browser; its tokens stay in the app's own folder on this machine";
   - "Agents may call its NAME tools too; their changes still ask you".
 - **Growth.** `Store.Growth` counts these as rights:
   - a new program (registry and package);
   - a host or any site;
   - a browser;
-  - the data folder.
+  - the data folder;
+  - a secret it asks for, one of the person's sign-in folders, a vendor's host it connects to, and signing in there.
 
-  A version bump of the same package is not growth. A host the old version could already reach as "any site" is not
-  growth either. The property in `test/pbt/store` covers both.
+  A version bump of the same package is not growth, and neither is another path on the same vendor host. A host the
+  old version could already reach as "any site" is not growth either. The property in `test/pbt/store` covers these.
 - **Consent for its calls.** An installed app whose card named its server has the provenance
   `Consent.Serving name`.
   - A call to that integration, made from the person's own input with a plain question, answers as the person. The
@@ -176,6 +200,11 @@ app's other rights. Once the person allows it, the hub runs the server as the ap
   - **Web reader** (`mcp-server-fetch` 2026.12.5, browser, network any): reads a page as Markdown.
   - **World clock** (`mcp-server-time` 2026.12.5, productivity, no network): the time in kept zones, and a time
     carried between them.
+  - **The vendors' integrations** (GitHub, GitLab, Linear, Jira and Confluence, Notion, Sentry, Datadog, Grafana,
+    Netlify, Cloudflare, AWS, Google Cloud, Azure, Postgres, Supabase, Stripe, Kubernetes): each brings its vendor's
+    official MCP server; `docs/store-catalog.md` lists each one's server, licence, version, sign-in and rights, and
+    the ones left out and why. Their view says what the app brings and how to sign in; agents in any chat use the
+    tools.
 
 ## The Store screen
 

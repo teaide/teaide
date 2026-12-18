@@ -1,0 +1,11 @@
+{
+  "entry": "PostgresApp",
+  "steps": [
+    {
+      "shows": "Postgres"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

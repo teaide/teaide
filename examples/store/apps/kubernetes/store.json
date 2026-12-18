@@ -1,0 +1,13 @@
+{
+  "summary": "Pods, deployments, logs, events and Helm releases in your clusters, as you. Built on the Kubernetes MCP server from the containers project (kubernetes-mcp-server, Apache-2.0), which runs on this machine with your own kubeconfig.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "kubernetes",
+    "containers",
+    "kubectl",
+    "mcp"
+  ],
+  "screenshots": []
+}

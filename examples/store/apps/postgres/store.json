@@ -1,0 +1,13 @@
+{
+  "summary": "Query your Postgres database, list its tables and explain slow queries. Built on Google's MCP Toolbox for Databases (@toolbox-sdk/server, Apache-2.0) with its Postgres tools, which runs on this machine.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "database",
+    "sql",
+    "postgres",
+    "mcp"
+  ],
+  "screenshots": []
+}

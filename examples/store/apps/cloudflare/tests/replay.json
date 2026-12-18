@@ -1,0 +1,11 @@
+{
+  "entry": "CloudflareApp",
+  "steps": [
+    {
+      "shows": "Cloudflare"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

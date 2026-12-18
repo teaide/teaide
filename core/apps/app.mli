@@ -43,7 +43,8 @@ module Scheme_name : sig
 end
 
 (** The MCP server an app brings (docs/store.md, "MCP apps"): a package pinned to one version, started like a
-    project's integration from the app's own data folder, and what that program reaches, as its consent card says. *)
+    project's integration from the app's own data folder, or a server its vendor runs, reached at an https address;
+    and what it reaches, as its consent card says. *)
 module Server : sig
   type registry = Npm | Pypi
 
@@ -55,21 +56,33 @@ module Server : sig
   (** Where the server's program keeps files: nowhere, or the app's own data folder. *)
   type files = No_server_files | Own_data
 
-  type t = private {
-    name : Name.t;  (** The integration it serves as; its module is the name in CamelCase. *)
+  (** A program from a registry that runs on this machine as the person. *)
+  type local = {
     registry : registry;
     package : string;  (** Such as [@playwright/mcp] or [mcp-server-time]. *)
     version : Version.t;  (** The one version it runs. *)
     args : string list;
+    secrets : string list;  (** Variables the person gives once, set in its environment and kept in the app's own folder. *)
+    uses : string list;  (** The person's own sign-in folders it reads, such as [~/.aws]. *)
     network : reach;
     browser : browser;
     files : files;
   }
 
-  val registry_name : registry -> string
+  (** How a remote server knows the person. *)
+  type sign_in =
+    | Oauth  (** They sign in in the browser (OAuth 2.1 with PKCE); the tokens stay in the app's own folder. *)
+    | Token of string  (** A token they give once, asked for as this variable and sent as a bearer. *)
+    | Anonymous
 
-  (** The program and its arguments: [npx -y package@version …] or [uvx package==version …]. *)
-  val command : t -> string * string list
+  (** A server its vendor runs, reached over MCP's Streamable HTTP. *)
+  type remote = { url : string; host : string; sign_in : sign_in }
+
+  type program = Local of local | Remote of remote
+
+  type t = private { name : Name.t;  (** The integration it serves as; its module is the name in CamelCase. *) program : program }
+
+  val registry_name : registry -> string
 end
 
 (** Why an [app.json] was refused. *)

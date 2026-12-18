@@ -1,0 +1,26 @@
+{
+  "name": "stripe",
+  "title": "Stripe",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "stripe": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "stripe",
+    "url": "https://mcp.stripe.com",
+    "sign_in": "oauth"
+  },
+  "entries": [
+    "StripeApp"
+  ]
+}

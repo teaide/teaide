@@ -1,0 +1,13 @@
+{
+  "summary": "Your Supabase projects: tables, SQL, migrations, logs, edge functions and branches, as you. Built on Supabase's official MCP server at mcp.supabase.com.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "database",
+    "postgres",
+    "backend",
+    "mcp"
+  ],
+  "screenshots": []
+}

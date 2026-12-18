@@ -5,6 +5,7 @@ type credential =
   | Anonymous
   | Bearer of string  (** [Authorization: Bearer] with this token. *)
   | Unset of string  (** A bearer token from this variable, which is set nowhere: the server is tried without it. *)
+  | Kept of string  (** A bearer token the person gave as this variable, read from where its secrets are kept when it connects. *)
   | Oauth of Oauth.client
 
 (** The secret an OpenAPI integration sends, and the variable teagent reads it from. *)

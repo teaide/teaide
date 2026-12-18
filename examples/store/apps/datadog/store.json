@@ -1,0 +1,14 @@
+{
+  "summary": "Logs, metrics, monitors, traces and incidents from your Datadog organisation on the US1 site, as you. Built on Datadog's official MCP server.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "monitoring",
+    "logs",
+    "metrics",
+    "apm",
+    "mcp"
+  ],
+  "screenshots": []
+}

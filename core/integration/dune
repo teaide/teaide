@@ -24,4 +24,4 @@
   teagent.value)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) client config form http hub keychain mcp_host oauth openapi refusal surface yaml))))
+   ((pps jsonkit.ppx) client config form http hub keychain mcp_host oauth openapi refusal surface vault yaml))))

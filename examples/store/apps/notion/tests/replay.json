@@ -1,0 +1,11 @@
+{
+  "entry": "NotionApp",
+  "steps": [
+    {
+      "shows": "Notion"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

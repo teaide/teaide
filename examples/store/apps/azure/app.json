@@ -1,0 +1,43 @@
+{
+  "name": "azure",
+  "title": "Azure",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "azure": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "azure",
+    "npm": "@azure/mcp",
+    "version": "3.0.3",
+    "args": [
+      "server",
+      "start"
+    ],
+    "uses": [
+      "~/.azure"
+    ],
+    "network": {
+      "hosts": [
+        "*.azure.com",
+        "*.azure.net",
+        "*.windows.net",
+        "login.microsoftonline.com"
+      ]
+    },
+    "browser": "none",
+    "files": "none"
+  },
+  "entries": [
+    "AzureApp"
+  ]
+}

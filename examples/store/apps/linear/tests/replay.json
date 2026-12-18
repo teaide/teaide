@@ -1,0 +1,11 @@
+{
+  "entry": "LinearApp",
+  "steps": [
+    {
+      "shows": "Linear"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}
