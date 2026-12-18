@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landing hero: an IDE you make by asking</title>
+<link rel="stylesheet" href="./fonts.css">
+<link rel="stylesheet" href="./icons.css">
+<style>
+:root{--page:#0b0b0b;--bg:#161616;--l1:#262626;--l2:#393939;--line:#393939;--line1:#525252;--field:#6f6f6f;--text:#f4f4f4;--sec:#c6c6c6;--help:#a8a8a8;--primary:#0f62fe;--magenta:#ff7eb6;--ok:#42be65;
+--sans:'IBM Plex Sans',system-ui,-apple-system,sans-serif;--mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;--ease:cubic-bezier(.2,0,.2,1)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans);overflow-x:hidden}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.nav{height:64px;display:flex;align-items:center;gap:28px;width:min(1200px,calc(100% - 48px));margin:0 auto;font-size:14px}
+.logo{display:flex;gap:10px;align-items:center;font-size:18px;font-weight:500;margin-right:12px}
+.logo i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#0f62fe,#ff7eb6)}
+.nav a{color:var(--sec);text-decoration:none}
+.btn{all:unset;box-sizing:border-box;cursor:pointer;height:48px;padding:0 22px;display:inline-flex;align-items:center;font:500 16px var(--sans);white-space:nowrap;background:var(--primary);color:#fff}
+.btn:hover{background:#0050e6}
+.btn.sm{height:40px;font-size:14px;padding:0 16px;margin-left:auto}
+.hero{text-align:center;padding:48px 24px 0}
+.hero h1{margin:0;font:500 62px/1.04 var(--sans);letter-spacing:-.025em}
+.hero p{margin:16px auto 28px;max-width:600px;font-size:19px;line-height:28px;color:var(--sec)}
+.hero small{display:block;margin-top:14px;color:var(--help);font-size:13px}
+.hero small a{color:var(--sec)}
+.tabs{display:flex;justify-content:center;gap:8px;margin:36px auto 16px;padding:0 16px;flex-wrap:wrap}
+.tab{all:unset;cursor:pointer;position:relative;overflow:hidden;display:flex;gap:10px;align-items:center;height:40px;padding:0 16px;border:1px solid var(--line1);border-radius:20px;color:var(--help);font-size:14px;transition:color .2s,border-color .2s,background .2s;flex:none}
+.tab b{width:20px;height:20px;border-radius:50%;border:1px solid currentColor;display:grid;place-items:center;font:600 11px/1 var(--sans)}
+.tab.on{color:var(--text);border-color:#6f6f6f;background:#1a1a1a}
+.tab .bar{position:absolute;left:0;bottom:0;height:2px;width:0;background:var(--text)}
+.tab.on .bar{animation:fill var(--d) linear forwards}
+@keyframes fill{to{width:100%}}
+.stage{position:relative;width:min(1200px,calc(100% - 48px));margin:0 auto 120px}
+.glow{position:absolute;left:8%;right:8%;top:-80px;height:480px;background:radial-gradient(50% 50% at 50% 50%,rgba(15,98,254,.2),rgba(255,126,182,.06) 50%,transparent 72%);pointer-events:none}
+.cap{margin:18px auto 0;text-align:center;color:var(--sec);font-size:15px;min-height:48px;max-width:760px;padding:0 12px}
+.cap b{color:var(--text);font-weight:500}
+
+/* the TeaIDE window, sizes from boards F, M and G */
+.win{position:relative;border:1px solid rgba(255,255,255,.1);border-radius:12px;overflow:hidden;box-shadow:0 40px 90px -30px rgba(0,0,0,.9);background:var(--bg)}
+.chrome{height:32px;display:flex;align-items:center;gap:8px;padding:0 12px;background:#121212;border-bottom:1px solid #222;color:var(--help);font-size:12px}
+.chrome i{width:11px;height:11px;border-radius:50%;background:#3a3a3a}
+.chrome em{font-style:normal;margin:0 auto}
+.screen{position:relative;height:760px;overflow:hidden;font:14px/20px var(--sans)}
+.home{position:absolute;inset:0;transition:transform .5s var(--ease),opacity .4s,filter .4s}
+.home.behind{transform:scale(.94);opacity:.35;filter:blur(2px)}
+.hometop{position:absolute;top:16px;left:28px;right:20px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#8d8d8d}
+.gb{font-size:13px;color:var(--sec);padding:6px 12px;border:1px solid var(--line1);border-radius:8px;margin-left:6px}
+.prompt{position:absolute;top:80px;left:48px;right:48px}
+.field{height:48px;display:flex;align-items:center;padding:0 16px;background:var(--l1);border-bottom:1px solid var(--field);color:var(--help);font-size:16px;white-space:nowrap;overflow:hidden}
+.field.typed{color:var(--text)}
+.caret{display:inline-block;width:1px;height:20px;background:var(--text);margin-left:1px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.w{position:absolute;background:var(--l1);border-radius:16px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;min-width:0;overflow:hidden;transition:left .55s var(--ease),top .55s var(--ease),width .55s var(--ease),height .55s var(--ease),opacity .35s,transform .45s var(--ease),box-shadow .4s}
+.w.gone{opacity:0;transform:scale(.92);pointer-events:none}
+.w.born{box-shadow:0 0 0 2px #78a9ff,0 0 44px -4px rgba(69,137,255,.6)}
+.w small{color:var(--help);font-size:12px}
+.w strong{font-size:14px;font-weight:600}
+.wait{border-top:2px solid var(--magenta);justify-content:flex-start;gap:6px}
+.wait-head{display:flex;justify-content:space-between;align-items:center}
+.wait-head strong{font-size:16px}
+.count{min-width:24px;height:24px;padding:0 8px;border-radius:12px;background:var(--magenta);color:#161616;font:600 13px/24px var(--sans);text-align:center}
+.wrow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 8px;margin:0 -8px;border-bottom:1px solid var(--line);border-radius:6px;transition:background .2s,max-height .4s,padding .4s,opacity .3s;max-height:48px;overflow:hidden}
+.wrow:last-child{border-bottom:0}
+.wrow .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wrow .m{color:var(--help);font-size:12px;white-space:nowrap}
+.wrow.hover{background:#333}
+.wrow.out{max-height:0;padding-block:0;opacity:0;border:0}
+.ea{background:var(--primary);color:#fff;font-size:12px;line-height:24px;padding:0 10px;display:inline-block;transition:transform .12s,filter .12s}
+.ea.press{transform:scale(.92);filter:brightness(1.3)}
+.mark{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;font:600 10px/1 var(--sans);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.12)}
+.srcs{display:flex;gap:6px;align-items:center;color:var(--help);font-size:12px;margin-top:auto;white-space:nowrap;overflow:hidden}
+.srcs .mark{width:16px;height:16px;border-radius:4px;font-size:7px;flex:none}
+.made{color:#a6c8ff}
+.w .dn-st,.w .mk-st{display:flex;flex-direction:column;justify-content:space-between;height:100%;gap:6px}
+.w .mk-st{display:none}.w.making .mk-st{display:flex}.w.making .dn-st{display:none}
+.w.making{background:#1f2633;box-shadow:inset 0 0 0 1px #4589ff}
+.prog{height:4px;border-radius:2px;background:#393939;overflow:hidden}.prog i{display:block;height:100%;width:8%;background:#4589ff;transition:width .9s var(--ease)}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.6);z-index:8;opacity:0;pointer-events:none;transition:opacity .25s}
+.scrim.on{opacity:1}
+.sheet{position:absolute;left:50%;top:50%;transform:translate(-50%,-46%);width:min(560px,calc(100% - 24px));padding:24px;background:#262626;border-radius:18px;box-shadow:0 24px 64px rgba(0,0,0,.55);transition:transform .24s cubic-bezier(0,0,.38,.9)}
+.scrim.on .sheet{transform:translate(-50%,-50%)}
+.sheet .need{margin:0 0 4px;font-size:12px;line-height:16px;color:#ff7eb6}
+.sheet h2{margin:0 0 8px;font-size:20px;line-height:28px;font-weight:400}
+.sheet p.d{margin:0 0 12px;color:var(--sec)}
+.uses{display:flex;flex-direction:column;gap:8px;margin:0 0 4px}
+.uses div{display:flex;gap:10px;align-items:center;color:var(--sec)}
+.sheet .bt{display:flex;justify-content:flex-end;gap:8px;margin-top:24px;flex-wrap:wrap}
+.sheet .bt span{height:40px;padding:0 16px;display:inline-flex;align-items:center;font-size:14px}
+.sheet .bt .sec{background:#393939}.sheet .bt .gho{color:#78a9ff}.sheet .bt .pri{background:var(--primary);transition:transform .12s,filter .12s}
+.sheet .bt .pri.press{transform:scale(.94);filter:brightness(1.3)}
+.ec{width:min(960px,calc(100% - 32px));margin:24px auto 0;display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.ec h3{margin:0 0 8px;font-size:12px;font-weight:500;color:var(--help);text-transform:uppercase;letter-spacing:.06em;display:flex;gap:8px;align-items:center}
+.ec .card{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 16px;background:var(--l1);border-bottom:1px solid #525252}
+.ec .card .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ec .card .s{color:var(--help);font-size:12px}
+.pill{font-size:12px;line-height:20px;padding:0 8px;border-radius:10px;white-space:nowrap}
+.p-err{background:#3a0c10;color:#ff8389}.p-run{background:#0b2350;color:#a6c8ff}.p-ok{background:#0e2a16;color:#6fdc8c}
+.ec .lede{grid-column:1/-1;margin:0;color:var(--sec)}
+.ec .lede b{color:var(--text);font-weight:400;font-size:20px;display:block;margin-bottom:4px}
+.w.tapped{transform:scale(.96)}
+.ec-h{flex:none;display:flex;justify-content:space-between;gap:12px;white-space:nowrap;overflow:hidden}
+.ec-b{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:end}
+.ec-b small b{color:var(--text);font-weight:600}
+.bars{display:flex;align-items:flex-end;gap:3px;height:44px;margin-bottom:6px}
+.bars i{flex:1;background:#525252;border-radius:1px;min-height:2px}
+.bars i.hot{background:var(--magenta)}
+.runs{display:grid;grid-template-columns:repeat(14,1fr);gap:3px;margin-bottom:6px}
+.runs i{height:22px;border-radius:2px;background:#24a148}
+.runs i.bad{background:#fa4d56}
+.eye{flex-direction:row;align-items:center;gap:20px;justify-content:flex-start}
+.eye-bg{position:absolute;inset:-40%;background:radial-gradient(40% 40% at 30% 50%,rgba(8,189,186,.35),transparent 70%),radial-gradient(45% 45% at 75% 40%,rgba(69,137,255,.3),transparent 70%);animation:drift 9s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate(8%,-6%) rotate(12deg)}}
+.breath{position:relative;flex:none;width:72px;height:72px;display:grid;place-items:center}
+.breath i{width:72px;height:72px;border-radius:50%;background:radial-gradient(circle,#9ef0f0 0,#08bdba 55%,rgba(8,189,186,0) 72%);animation:breathe 4s ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:scale(.55);opacity:.7}50%{transform:scale(1);opacity:1}}
+.eye-t{position:relative;display:flex;flex-direction:column;gap:4px;min-width:0}
+.eye .big{font-size:18px;line-height:24px;font-weight:500}
+.rchat{position:relative;display:flex;flex-direction:column;min-height:0}
+.rchat .thread{flex:1;justify-content:flex-end;overflow:hidden;padding:16px 0}
+.where{color:var(--help);font-size:12px}
+.av.ag{border-radius:6px}
+.lane{display:flex;gap:8px;align-items:center;margin-top:6px;color:var(--help);font-size:12px}
+.lanes-done .lane{display:none}
+.thread .note.on{display:flex}
+.note{gap:10px;align-items:flex-start;padding:10px 12px;background:#1f2633;border-left:2px solid #4589ff;font-size:13px;color:var(--sec)}
+.note b{color:var(--text);font-weight:600}
+.note.pool{background:#13261a;border-left-color:#42be65}
+.coin{flex:none;width:24px;height:24px;border-radius:50%;background:#42be65;color:#0e2a16;display:grid;place-items:center;font:700 13px/1 var(--sans)}
+.composer{position:relative;border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:12px;align-items:center;color:var(--help)}
+.tochip{padding:4px 10px;border:1px solid #525252;border-radius:14px;font-size:13px;color:var(--text);white-space:nowrap;transition:background .2s}
+.tochip.open{background:#393939}
+.picker{position:absolute;left:16px;bottom:56px;width:min(360px,calc(100% - 32px));background:#262626;border:1px solid #393939;box-shadow:0 16px 40px rgba(0,0,0,.5);padding:6px 0;opacity:0;transform:translateY(6px);pointer-events:none;transition:opacity .2s,transform .2s}
+.picker.on{opacity:1;transform:none}
+.pk{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:center;padding:8px 12px}
+.pk b{display:block;font-weight:600;color:var(--text)}.pk small{color:var(--help);font-size:12px}
+.pk:first-child{background:#333}
+.poolchip{white-space:nowrap;font-size:12px;color:#6fdc8c;border:1px solid #24a148;border-radius:12px;padding:2px 8px;animation:pop .45s cubic-bezier(.2,0,.2,1.4) both}
+.cursor{position:absolute;left:0;top:0;z-index:20;pointer-events:none;transition:transform .55s cubic-bezier(.3,0,.2,1),opacity .3s;transform:translate(600px,700px);filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))}
+.cursor::after{content:"";position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;background:rgba(255,255,255,.35);transform:scale(0);opacity:0}
+.cursor.click::after{animation:ripple .45s ease-out}
+@keyframes ripple{0%{transform:scale(.2);opacity:1}100%{transform:scale(1.4);opacity:0}}
+.you.on{display:block}
+.composer .ph.typed{color:var(--text)}
+.acts .a{transition:transform .12s,filter .12s}.acts .a.press{transform:scale(.94);filter:brightness(1.3)}
+.runs i{transition:background .4s}
+.room{display:grid;grid-template-columns:1fr 0fr;height:100%;transition:grid-template-columns .55s var(--ease)}
+.room.split{grid-template-columns:440px 1fr}
+.rchat{min-width:0;overflow:hidden;border-right:1px solid var(--line)}
+.room.split .thread{width:calc(100% - 32px)}
+.rdiff{min-width:0;overflow:hidden}
+.dhead{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 16px;border-bottom:1px solid var(--line);font-size:13px;white-space:nowrap;gap:16px}
+.dhead b{font:600 13px var(--mono)}.dhead .files{color:var(--help);overflow:hidden;text-overflow:ellipsis}.dhead u{text-decoration:none;color:#78a9ff}
+.dcode{padding:8px 0}
+.dl{display:grid;grid-template-columns:52px 1fr;font:13px/22px var(--mono);white-space:pre;color:var(--sec)}
+.dl>span:first-child{color:#6f6f6f;text-align:right;padding-right:14px}
+.dl.a{background:rgba(66,190,101,.12);color:#c6f0d2}.dl.d{background:rgba(250,77,86,.12);color:#ffd7d9}
+.dl.here{box-shadow:inset 3px 0 0 #8a3ffc}
+.cmt{margin:6px 16px 6px 52px;padding:10px 12px;display:grid;grid-template-columns:24px 1fr;gap:10px;background:var(--l1);border-left:2px solid #8a3ffc;font-size:13px;color:var(--sec)}
+.dcode .cmt.on{display:grid}
+.cmt b{color:var(--text);margin-right:6px}.cmt code{font:12px var(--mono);color:var(--text)}
+.av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:600 11px/1 var(--sans);color:#fff;flex:none}
+.sys{align-self:center;color:var(--help);font-size:12px;gap:8px;align-items:center}
+.thread .sys.on{display:flex}
+.sys .av{width:20px;height:20px;font-size:10px}
+.msg{grid-template-columns:28px 1fr;gap:10px;color:var(--sec)}
+.thread .msg.on{display:grid}
+.msg b{color:var(--text);margin-right:8px}
+.avs{display:inline-flex;align-items:center;gap:12px}
+.avs .stack{display:inline-flex}
+.avs .stack .av{box-shadow:0 0 0 2px var(--bg)}
+.avs .stack .av+.av{margin-left:-6px}
+.avs .av.in{animation:pop .45s cubic-bezier(.2,0,.2,1.4) both}
+.changed b.press{background:#393939;border-radius:4px}
+.store{width:min(880px,calc(100% - 32px));margin:20px auto 0;display:flex;flex-direction:column;gap:12px}
+.seek{display:flex;gap:10px;align-items:center;color:var(--sec);font-size:13px;padding:10px 14px;background:#1f2633;border-left:2px solid #4589ff}
+.res{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 16px;background:var(--l1);transition:box-shadow .3s,background .3s}
+.res .ai{width:56px;height:56px;border-radius:14px;display:grid;place-items:center;font:600 18px/1 var(--sans);color:#fff}
+.res .nm{font-size:16px}.res .ds{color:var(--help);font-size:13px}
+.res .get{padding:8px 18px;border-radius:16px;background:#393939;font-size:13px;transition:transform .12s,background .2s}
+.res.pick{box-shadow:inset 0 0 0 2px #78a9ff;background:#2a2f38}
+.res.pick .get{background:var(--primary)}
+.res .get.press{transform:scale(.9)}
+.why{color:var(--sec);font-size:13px;padding:0 4px}
+.decide{justify-content:flex-start;gap:10px;background:#2b2b2b;box-shadow:0 0 0 1px #6f6f6f}
+.decide .q{font-size:18px;line-height:24px}
+.mini{font:12px/20px var(--mono);border-radius:6px;overflow:hidden}.mini div{padding:0 8px;white-space:pre;overflow:hidden;text-overflow:ellipsis}.mini .d{background:rgba(250,77,86,.14);color:#ffd7d9}.mini .a{background:rgba(66,190,101,.14);color:#c6f0d2}
+.decide .acts{display:flex;gap:8px;margin-top:auto}
+.decide .acts span{padding:10px 16px;font-size:14px;background:var(--l2)}
+.decide .acts span.a{background:var(--primary)}
+.dots{position:absolute;bottom:136px;left:0;right:0;display:flex;justify-content:center;gap:16px}
+.dots i{width:8px;height:8px;border-radius:50%;background:#525252}.dots i.on{background:var(--text)}
+.dock{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:12px;padding:12px 16px;background:#1e1e1e;border:1px solid var(--line);border-radius:20px}
+.ic{display:flex;flex-direction:column;align-items:center;gap:6px;width:72px;font-size:12px;color:var(--sec)}
+.sq{width:48px;height:48px;border-radius:14px;background:var(--l1);border:1px solid var(--line);display:grid;place-items:center;position:relative}
+.sq .chat-icon{width:22px;height:22px}
+.ic.new{animation:pop .5s cubic-bezier(.2,0,.2,1.4) both}
+@keyframes pop{from{transform:scale(.3);opacity:0}}
+/* an app, full screen, square corners */
+.app{position:absolute;inset:0;background:var(--bg);transform-origin:0 0;transition:transform .5s var(--ease),border-radius .5s var(--ease),opacity .25s;overflow:hidden;z-index:5}
+.app.closed{opacity:0;pointer-events:none}
+.appbar{height:48px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 16px;border-bottom:1px solid var(--line)}
+.appbar .l{display:flex;gap:16px;align-items:center;color:var(--sec);font-size:14px}
+.appbar .l .home-btn{display:inline-flex;gap:8px;align-items:center;padding:4px 8px;margin-left:-8px;border-radius:4px;transition:background .15s}
+.appbar .l .home-btn.press{background:#393939}
+.appbar .c{font-weight:600}
+.appbar .r{justify-self:end;color:var(--sec);font-size:13px}
+.view{display:none;height:calc(100% - 48px)}
+.view.on{display:block}
+.thead{text-align:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.thead strong{display:block}
+.thead small{color:#be95ff;font-size:12px;display:inline-flex;gap:6px;align-items:center}
+.thread{width:min(720px,calc(100% - 32px));margin:0 auto;padding:24px 0;display:flex;flex-direction:column;gap:16px}
+.you{align-self:flex-end;max-width:80%;background:var(--l2);border-radius:12px;padding:12px 16px}
+.att{margin-top:8px;display:grid;grid-template-columns:24px 1fr;gap:12px;padding:12px;background:var(--l1);border-radius:8px}
+.att .meta{color:var(--help);font-size:12px}
+.att code{display:block;white-space:pre-wrap;font:12px/18px var(--mono);color:var(--sec)}
+.live{color:var(--help);font-size:12px;display:flex;gap:8px;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:#4589ff;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.later{display:none}
+.later.on{display:block;animation:rise .3s var(--ease) both}
+.live.later.on,.changed.later.on{display:flex}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+.changed{justify-content:space-between;align-items:center;padding:10px 12px;border-left:2px solid #393939;font:13px/20px var(--mono);color:var(--sec)}
+.changed b{font-family:var(--sans);font-weight:400;color:#78a9ff}
+.plus{color:#6fdc8c}.minus{color:#ff8389}
+.k{color:#78a9ff}.s{color:#a7f0ba}
+@media (max-width:760px){
+  .bars{height:30px}.runs i{height:16px}.ec-b{gap:14px}
+  .cursor svg{display:none}.cursor{width:0;height:0}.cursor::before{content:"";position:absolute;left:-13px;top:-13px;width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.28);box-shadow:0 0 0 1px rgba(255,255,255,.5)}
+  .poolchip .wide,.appbar .l span:nth-child(2),.appbar .c{display:none}.appbar{grid-template-columns:auto 1fr}.avs{gap:8px}
+  .room.split{grid-template-columns:0 1fr}.rchat{border:0}.dl{font-size:12px;grid-template-columns:36px 1fr}.dl>span:first-child{padding-right:8px}.cmt{margin-left:16px}.dhead .files{display:none}
+  .ec{grid-template-columns:1fr;gap:16px}.sheet{padding:20px}.sheet h2{font-size:18px;line-height:24px}
+  .nav a{display:none}
+  .hero{padding-top:28px}.hero h1{font-size:40px}.hero p{font-size:17px;line-height:25px}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
+  .stage{width:calc(100% - 24px)}
+  .screen{height:700px}
+  .hometop{left:16px;right:12px}.gb.me{display:none}
+  .prompt{left:16px;right:16px;top:60px}
+  .field{font-size:15px}
+  .dots{bottom:112px}
+  .dock{gap:2px;padding:10px 6px;bottom:16px}.ic{width:52px;font-size:10px}.sq{width:40px;height:40px}.sq .chat-icon{width:20px;height:20px}
+  .w{padding:14px}
+  .decide .q{font-size:16px;line-height:22px}
+}
+@media (prefers-reduced-motion:reduce){.w,.home,.app,.wrow{transition:none}.later.on{animation:none}.dot,.caret,.ic.new{animation:none}.tab.on .bar{animation:none;width:100%}}
+</style>
+</head>
+<body data-preview-icons>
+<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#">Product</a><a href="#">Rooms</a><a href="#">Store</a><a href="#">Pricing</a><button class="btn sm">Download</button></nav>
+<header class="hero">
+  <h1>An IDE you make by asking.</h1>
+  <p>Your team and everyone’s agents in one chat, the diff a tap away, and widgets for the rest. Ask for anything you’re missing.</p>
+  <button class="btn">Download for Mac</button>
+  <small>Also for <a href="#">Linux</a> · Free · Works with Claude Code, Codex and any model · Your repo stays on your machine</small>
+</header>
+<div class="tabs" id="tabs" role="tablist" aria-label="How TeaIDE works"></div>
+<div class="stage">
+  <div class="glow"></div>
+  <div class="win" role="img" aria-label="TeaIDE. The editor closes to Home, a screen of widgets with a dock. A new widget is made from a sentence. An error in Waiting for you opens a chat with an agent, which fixes it; back on Home the agent asks to accept.">
+    <div class="chrome"><i></i><i></i><i></i><em>TeaIDE</em></div>
+    <div class="screen" id="screen">
+      <div class="home" id="home">
+        <div class="hometop"><span class="icon-label"><span class="chat-icon chat-icon--worktree"></span> sqlgg · main</span><span><span class="gb me">Gleb</span><span class="gb">Edit home</span></span></div>
+        <div class="prompt"><div class="field" id="field">Tell an agent what to do…</div></div>
+        <div class="w wait" id="t-wait">
+          <div class="wait-head"><strong>Waiting for you</strong><span class="count" id="count">6</span></div>
+          <div>
+            <div class="wrow" id="r-se"><span class="mark" style="background:#6929c4">Se</span><span class="t">TypeError: cannot read “columns” of undefined in parse_cte</span><span class="m" id="r-se-m">3 min</span></div>
+            <div class="wrow"><span class="mark" style="background:#393939">GH</span><span class="t">Checks failed on #482 “Fix CTE with UNION”: 2 of 14</span><span class="m">6 min</span></div>
+            <div class="wrow"><span class="mark" style="background:#393939">GH</span><span class="t">Asya asked you to review #479 “Generate TypeScript types”</span><span class="m">20 min</span></div>
+            <div class="wrow"><span class="mark" style="background:#4589ff">Li</span><span class="t">SQL-214 Nullable columns in fixtures was assigned to you</span><span class="m">1 h</span></div>
+            <div class="wrow"><span class="mark" style="background:#8a3ffc">Dd</span><span class="t">p95 latency on /api/query above 800 ms</span><span class="m">2 h</span></div>
+          </div>
+          <div class="srcs"><span class="mark" style="background:#6929c4">Se</span><span class="mark" style="background:#393939">GH</span><span class="mark" style="background:#4589ff">Li</span><span class="mark" style="background:#8a3ffc">Dd</span><span class="mark" style="background:#635bff">St</span><span>Sentry, GitHub, Linear, Datadog, Stripe</span></div>
+        </div>
+        <div class="w" id="t-agent"><small>Agents</small><strong>Claude · Window functions</strong><small>With Asya and Codex · on Asya’s key</small></div>
+        <div class="w decide gone" id="t-decide"><small>Claude · needs you</small><div class="q">Fix ready: TypeError in parse_cte</div><div class="mini"><div class="d">-  let cols = columns query in</div><div class="a">+  let body = parse_union query in</div><div class="a">+  let cols = columns (first_branch body) in</div></div><div style="color:var(--sec)">A new test from the event’s query. All 214 tests pass, and the event no longer reproduces.</div><div class="acts"><span class="a" id="accept">Accept</span><span>Review</span></div></div>
+        <div class="w" id="t-changes"><small>Changes</small><strong>3 files to review</strong><small>sqlgg · window-fns</small></div>
+        <div class="w" id="t-deploys"><small>Deploys</small><strong>web · 14:20 · passed</strong><small>Netlify</small></div>
+        <div class="w" id="t-focus"><small>Focus</small><strong>42 min</strong><small>Eye Break in 8 min</small></div>
+        <div class="w gone" id="t-errs"><div class="mk-st"><small>Errors and CI</small><strong class="icon-label"><span class="dot"></span>Claude is making it</strong><small id="mkstep">Reading what Sentry and GitHub offer</small><div class="prog"><i id="mkprog"></i></div></div><div class="dn-st"><div class="ec-h"><small>Errors and CI</small><small class="made">Made just now · Sentry + GitHub Actions</small></div>
+            <div class="ec-b"><div><div class="bars" id="bars"></div><small id="errline"><b>15 errors today</b> · TypeError in parse_cte</small></div><div><div class="runs" id="runs"></div><small id="ciline"><b>main failing</b> · 2 of 14 tests</small></div></div></div></div>
+        <div class="w eye gone" id="t-eye"><div class="eye-bg"></div><div class="breath"><i></i></div><div class="eye-t"><small>Eye Rest · from Store</small><strong class="big">Look at something 6 m away</strong><small id="eyecount">20 s · then back to work</small></div></div>
+        <div class="dots"><i class="on"></i><i></i></div>
+        <nav class="dock" id="dock">
+          <div class="ic" id="d-chats"><span class="sq"><span class="chat-icon chat-icon--chat"></span></span>Chats</div>
+          <div class="ic" id="d-editor"><span class="sq"><span class="chat-icon chat-icon--editor"></span></span>Editor</div>
+          <div class="ic"><span class="sq"><span class="chat-icon chat-icon--terminal"></span></span>Terminal</div>
+          <div class="ic" id="d-store"><span class="sq"><span class="chat-icon chat-icon--store"></span></span>Store</div>
+        </nav>
+      </div>
+      <div class="scrim" id="scrim"><section class="sheet" role="dialog" aria-label="Consent">
+        <p class="need">▲ Needs you · 1 of 1</p>
+        <h2 id="sh-t"></h2>
+        <p class="d" id="sh-d"></p>
+        <div class="uses" id="sh-u"></div>
+        <div class="bt"><span class="gho">Always for this widget</span><span class="sec">Deny</span><span class="pri" id="allow">Allow once</span></div>
+      </section></div>
+      <div class="cursor" id="cursor" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 22 22"><path d="M3 2l14 8.2-6.1 1.3 3.6 6.9-2.6 1.3-3.5-6.9L3.9 17z" fill="#fff" stroke="#161616" stroke-width="1.2" stroke-linejoin="round"/></svg></div>
+      <div class="app closed" id="app">
+        <div class="appbar"><div class="l"><span class="home-btn" id="homebtn"><span class="chat-icon chat-icon--home"></span> Home</span><span>⌥Tab</span></div><div class="c" id="apptitle">Editor</div><div class="r" id="appright"></div></div>
+        <div class="view" id="v-room"><div class="room" id="room">
+          <div class="rchat">
+            <div class="thead"><strong>Window functions in SELECT</strong><small><span class="chat-icon chat-icon--worktree"></span> sqlgg · window-fns</small></div>
+            <div class="thread">
+              <div class="you later" id="r0a">Add window functions to SELECT: OVER, PARTITION BY, ORDER BY and frames.</div>
+              <div class="msg later" id="r0b"><span class="av ag" style="background:#d97757">Cl</span><div><b>Claude</b><span class="where">your Mac · you pay</span><br>I’ll take the parser in lib/syntax.ml.<div class="lane" id="lane1"><span class="dot"></span>editing lib/syntax.ml</div></div></div>
+              <div class="sys later" id="r1"><span class="av" style="background:#8a3ffc">A</span>Asya joined the chat</div>
+              <div class="msg later" id="r2"><span class="av" style="background:#8a3ffc">A</span><div><b>Asya</b>I’ll bring Codex for the tests, so they don’t wait for the parser.</div></div>
+              <div class="note later" id="r3"><span class="av ag" style="background:#10a37f">Cx</span><div><b>Asya brought Codex.</b> It thinks on Asya’s laptop, with her login, and Asya pays for it.</div></div>
+              <div class="msg later" id="r4"><span class="av ag" style="background:#10a37f">Cx</span><div><b>Codex</b><span class="where">Asya’s laptop · Asya pays</span><br>Writing test/window.sql: 12 cases for ROWS and RANGE.<div class="lane" id="lane2"><span class="dot"></span>writing test/window.sql</div></div></div>
+              <div class="msg later" id="r5"><span class="av" style="background:#8a3ffc">A</span><div><b>Asya</b>Your Claude is near your limit. Put it on my key for this chat, up to $10.</div></div>
+              <div class="note pool later" id="r6"><span class="coin">$</span><div><b>Pool: Asya added $10.</b> Claude now runs on Asya’s Anthropic key until $10, then back on yours. Spent here: you $3.20 · Asya $0.40.</div></div>
+              <div class="later" id="r7">Done: 3 files changed, and all 221 tests pass, Codex’s 12 new ones too.</div>
+              <div class="changed later" id="r8"><span>Changed 3 files · <span class="plus">+86</span> <span class="minus">−4</span></span><b id="opendiff">Open the diff</b></div>
+              <div class="later" id="r9">Asya is right: a bare ROWS now ends at CURRENT ROW, as in Postgres. Codex added a test for it.</div>
+            </div>
+            <div class="composer"><span class="tochip" id="tochip">To: Claude ▾</span><span class="ph" id="compose">Message the room…</span>
+              <div class="picker" id="picker">
+                <div class="pk"><span class="av ag" style="background:#d97757">Cl</span><div><b>Claude</b><small>thinks on your Mac · you pay</small></div></div>
+                <div class="pk"><span class="av ag" style="background:#10a37f">Cx</span><div><b>Codex</b><small>thinks on Asya’s laptop · Asya pays</small></div></div>
+                <div class="pk"><span class="av" style="background:#525252">∗</span><div><b>Everyone here</b><small>goes to whoever holds what it touches</small></div></div>
+              </div>
+            </div>
+          </div>
+          <div class="rdiff">
+            <div class="dhead"><span><b>lib/syntax.ml</b> <span class="plus">+41</span> <span class="minus">−2</span></span><span class="files">3 files · <u>lib/types.ml</u> · <u>test/window.sql</u></span></div>
+            <div class="dcode">
+<div class="dl"><span>212</span><span>  <span class="k">and</span> parse_select t =</span></div>
+<div class="dl d"><span>213</span><span>-   <span class="k">let</span> fields = select_list t <span class="k">in</span></span></div>
+<div class="dl a"><span>213</span><span>+   <span class="k">let</span> fields = select_list ~over:parse_over t <span class="k">in</span></span></div>
+<div class="dl"><span>214</span><span></span></div>
+<div class="dl a"><span>215</span><span>+ <span class="k">and</span> parse_over t =</span></div>
+<div class="dl a"><span>216</span><span>+   expect t <span class="s">"OVER"</span>;</span></div>
+<div class="dl a"><span>217</span><span>+   parens window_spec t</span></div>
+<div class="dl a"><span>218</span><span>+</span></div>
+<div class="dl a"><span>219</span><span>+ <span class="k">and</span> frame_clause t =</span></div>
+<div class="dl a"><span>220</span><span>+   <span class="k">match</span> keyword_opt t [<span class="s">"ROWS"</span>; <span class="s">"RANGE"</span>] <span class="k">with</span></span></div>
+<div class="dl a"><span>221</span><span>+   | None -> Default_frame</span></div>
+<div class="dl a" id="dline"><span>222</span><span>+   | Some unit -> Frame (unit, frame_bounds t)</span></div>
+<div class="cmt later" id="cmt"><span class="av" style="background:#8a3ffc">A</span><div><b>Asya</b> on line 222: a bare <code>ROWS</code> has no end here. Postgres ends it at CURRENT ROW.</div></div>
+<div class="dl"><span>223</span><span></span></div>
+            </div>
+          </div>
+        </div></div>
+        <div class="view" id="v-errs"><div class="ec">
+          <p class="lede"><b>Errors and CI</b>New Sentry errors and failing CI for sqlgg, side by side. Made from your words a minute ago.</p>
+          <div><h3><span class="mark" style="background:#6929c4;width:16px;height:16px;border-radius:4px;font-size:7px">Se</span>Sentry</h3>
+            <div class="card"><span class="mark" style="background:#6929c4">Se</span><div style="min-width:0"><div class="t">TypeError in parse_cte</div><div class="s">12 events · 3 min ago</div></div><span class="pill p-err">New</span></div>
+            <div class="card"><span class="mark" style="background:#6929c4">Se</span><div style="min-width:0"><div class="t">Timeout in /api/query</div><div class="s">3 events · 40 min ago</div></div><span class="pill p-err">New</span></div>
+          </div>
+          <div><h3><span class="mark" style="background:#393939;width:16px;height:16px;border-radius:4px;font-size:7px">GH</span>CI</h3>
+            <div class="card"><span class="mark" style="background:#393939">GH</span><div style="min-width:0"><div class="t">main · test (OCaml 5.4)</div><div class="s">2 of 14 failed · 6 min ago</div></div><span class="pill p-err">Failed</span></div>
+            <div class="card"><span class="mark" style="background:#393939">GH</span><div style="min-width:0"><div class="t">#479 · build</div><div class="s">started 1 min ago</div></div><span class="pill p-run">Running</span></div>
+            <div class="card"><span class="mark" style="background:#393939">GH</span><div style="min-width:0"><div class="t">#471 · test</div><div class="s">12 min ago</div></div><span class="pill p-ok">Passed</span></div>
+          </div>
+        </div></div>
+        <div class="view" id="v-store"><div class="store">
+          <div class="seek"><span class="dot"></span><span id="seekt">Claude is looking in Store for “rest my eyes”</span></div>
+          <div class="res" id="res1"><span class="ai" style="background:#08bdba">Er</span><div><div class="nm">Eye Rest</div><div class="ds">20-20-20 breaks with a breathing guide · works offline</div></div><span class="get" id="get1">Get</span></div>
+          <div class="res"><span class="ai" style="background:#8a3ffc">Bl</span><div><div class="nm">Blink</div><div class="ds">Reminds you to blink · needs your camera</div></div><span class="get">Get</span></div>
+          <div class="res"><span class="ai" style="background:#ff832b">Wa</span><div><div class="nm">Warm Screen</div><div class="ds">Shifts colours warmer after sunset</div></div><span class="get">Get</span></div>
+          <div class="why later" id="why">Claude: Eye Rest needs no camera, no network and no files, only a timer. Getting it for you.</div>
+        </div></div>
+        <div class="view" id="v-chat">
+          <div class="thead"><strong>Fix TypeError in parse_cte</strong><small><span class="chat-icon chat-icon--worktree"></span> sqlgg · fix-parse-cte</small></div>
+          <div class="thread">
+            <div class="you">Fix this.<div class="att"><span class="mark" style="background:#6929c4">Se</span><div><div>Sentry · TypeError: cannot read “columns” of undefined in parse_cte</div><div class="meta">12 events · release 0.9.3 · from Waiting for you</div><code>lib/syntax.ml:418 parse_cte
+lib/syntax.ml:233 parse_select</code></div></div></div>
+            <div class="later" id="c1">The CTE’s columns are read before its UNION branches are parsed, so a CTE over a UNION has none yet. I’ll reproduce it with a test from the event’s query, then fix the order.</div>
+            <div class="live later" id="c2"><span class="dot"></span><span id="c2t">Claude · Writing test/cte_union.sql · turn 1</span></div>
+            <div class="later" id="c3">Fixed. The columns now come from the first branch, after the UNION is parsed. The new test failed before the fix and passes now, with the other 213.</div>
+            <div class="changed later" id="c4"><span>Changed 2 files · <span class="plus">+14</span> <span class="minus">−1</span></span><b>Review</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p class="cap" id="cap"></p>
+</div>
+<script>
+(() => {
+const BEATS = [
+  { tab: 'Team chat', ms: 7800, cap: '<b>It starts in a chat.</b> You and Claude on a branch, and Asya joins to work on it with you.' },
+  { tab: 'Their agents', ms: 11500, cap: '<b>People bring their own agents.</b> Asya’s Codex thinks on her laptop and she pays for it. Short on budget? She puts your Claude on her key, up to $10.' },
+  { tab: 'The diff', ms: 7500, cap: '<b>One tap from the chat to its diff.</b> Asya comments on a line, and the agents answer in the same chat.' },
+  { tab: 'Home', ms: 4200, cap: '<b>Every app closes to Home: your widgets and a dock.</b> The chat keeps going as a live tile.' },
+  { tab: 'New widget', ms: 11000, cap: '<b>Missing something? Say it.</b> An agent writes the widget, asks before it reads anything, and it lands on Home as a real app.' },
+  { tab: 'Tired eyes', ms: 10500, cap: '<b>Or it finds one in Store.</b> “My eyes hurt” is enough: the agent picks an app, tells you why, and asks before installing.' },
+  { tab: 'Hand off', ms: 13500, cap: '<b>An error lands in Waiting for you.</b> One tap starts a chat with the event. The fix comes back to Home, you accept, and your new widget shows main green again.' },
+];
+const $ = (id) => document.getElementById(id);
+const tabs = $('tabs'), screen = $('screen'), home = $('home'), app = $('app'), field = $('field');
+tabs.innerHTML = BEATS.map((b, i) => `<button class="tab" role="tab" data-i="${i}" style="--d:${b.ms}ms"><b>${i + 1}</b>${b.tab}<span class="bar"></span></button>`).join('');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const phone = matchMedia('(max-width: 760px)');
+let timers = [];
+const later = (ms, f) => timers.push(setTimeout(f, reduce ? 0 : ms));
+const DESK = [
+  { wait: [0, 0, 2, 2], agent: [2, 0], changes: [3, 0], deploys: [2, 1], focus: [3, 1], errs: [2, 1, 2, 1, 'gone'], eye: [0, 2, 2, 1, 'gone'], decide: [2, 0, 2, 2, 'gone'] },
+  { wait: [0, 0, 2, 2], agent: [2, 0], changes: [3, 0], errs: [2, 1, 2, 1], deploys: [2, 2], focus: [3, 2], eye: [0, 2, 2, 1, 'gone'], decide: [2, 0, 2, 2, 'gone'] },
+  { wait: [0, 0, 2, 2], agent: [2, 0], changes: [3, 0], errs: [2, 1, 2, 1], deploys: [2, 2], focus: [3, 2], eye: [0, 2, 2, 1], decide: [2, 0, 2, 2, 'gone'] },
+  { wait: [0, 0, 2, 2], agent: [2, 0, 2, 2, 'gone'], decide: [2, 0, 2, 2], changes: [3, 2, 1, 1, 'gone'], errs: [2, 2, 2, 1], deploys: [3, 2, 1, 1, 'gone'], focus: [3, 2, 1, 1, 'gone'], eye: [0, 2, 2, 1] },
+  { wait: [0, 0, 2, 2], agent: [2, 0], changes: [3, 0], errs: [2, 1, 2, 1], deploys: [2, 2], focus: [3, 2], eye: [0, 2, 2, 1], decide: [2, 0, 2, 2, 'gone'] },
+];
+const PHONE = [
+  { wait: [0, 0, 2, 2], agent: [0, 2], changes: [1, 2], deploys: [1, 3, 1, 1, 'gone'], focus: [1, 3, 1, 1, 'gone'], errs: [0, 2, 2, 1, 'gone'], eye: [0, 2, 2, 1, 'gone'], decide: [0, 0, 2, 2, 'gone'] },
+  { wait: [0, 0, 2, 2], agent: [0, 2, 1, 1, 'gone'], changes: [1, 2, 1, 1, 'gone'], errs: [0, 2, 2, 1], deploys: [1, 3, 1, 1, 'gone'], focus: [1, 3, 1, 1, 'gone'], eye: [0, 2, 2, 1, 'gone'], decide: [0, 0, 2, 2, 'gone'] },
+  { wait: [0, 0, 2, 2], agent: [0, 2, 1, 1, 'gone'], changes: [1, 2, 1, 1, 'gone'], errs: [0, 2, 2, 1, 'gone'], deploys: [1, 3, 1, 1, 'gone'], focus: [1, 3, 1, 1, 'gone'], eye: [0, 2, 2, 1], decide: [0, 0, 2, 2, 'gone'] },
+  { wait: [0, 0, 2, 2, 'gone'], agent: [0, 0, 2, 2, 'gone'], decide: [0, 0, 2, 2], changes: [1, 2, 1, 1, 'gone'], errs: [0, 2, 2, 1, 'gone'], deploys: [1, 3, 1, 1, 'gone'], focus: [1, 3, 1, 1, 'gone'], eye: [0, 2, 2, 1] },
+  { wait: [0, 0, 2, 2], agent: [0, 2, 1, 1, 'gone'], changes: [1, 2, 1, 1, 'gone'], errs: [0, 2, 2, 1], deploys: [1, 3, 1, 1, 'gone'], focus: [1, 3, 1, 1, 'gone'], eye: [0, 2, 2, 1, 'gone'], decide: [0, 0, 2, 2, 'gone'] },
+];
+const grid = () => {
+  const p = phone.matches, W = screen.clientWidth, side = p ? 16 : 48, gap = p ? 12 : 16, cols = p ? 2 : 4;
+  const cell = (W - 2 * side - gap * (cols - 1)) / cols;
+  return { side, gap, cell, top: p ? 124 : 176, row: p ? 128 : 132 };
+};
+const place = (layout) => {
+  const g = grid();
+  Object.entries(layout).forEach(([id, [c, r, cs = 1, rs = 1, gone]]) => {
+    const el = $('t-' + id);
+    el.style.left = (g.side + c * (g.cell + g.gap)) + 'px';
+    el.style.top = (g.top + r * (g.row + g.gap)) + 'px';
+    el.style.width = (cs * g.cell + (cs - 1) * g.gap) + 'px';
+    el.style.height = (rs * g.row + (rs - 1) * g.gap) + 'px';
+    el.classList.toggle('gone', gone === 'gone');
+  });
+};
+const rectIn = (el) => { const s = screen.getBoundingClientRect(), r = el.getBoundingClientRect(); return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height }; };
+const shrinkTo = (el) => { const r = rectIn(el), W = screen.clientWidth, H = screen.clientHeight; app.style.transform = `translate(${r.x}px,${r.y}px) scale(${r.w / W},${r.h / H})`; app.style.borderRadius = '48px'; };
+const setView = (view, title, right) => { ['v-room', 'v-chat', 'v-errs', 'v-store'].forEach((v) => $(v).classList.toggle('on', v === view)); $('apptitle').textContent = title; $('appright').innerHTML = right; };
+const openApp = (from) => {
+  app.style.transition = 'none'; shrinkTo(from); app.classList.remove('closed'); void app.offsetWidth;
+  app.style.transition = ''; app.style.transform = 'none'; app.style.borderRadius = '0'; home.classList.add('behind');
+};
+const aim = (el, dx = 0.5, dy = 0.55) => { if (!el) return; const q = rectIn(el); $('cursor').style.transform = `translate(${q.x + q.w * dx}px,${q.y + q.h * dy}px)`; };
+const click = () => { const c = $('cursor'); c.classList.remove('click'); void c.offsetWidth; c.classList.add('click'); };
+const closeApp = (to) => { aim($('homebtn')); later(560, () => { click(); $('homebtn').classList.add('press'); }); later(760, () => { $('homebtn').classList.remove('press'); shrinkTo(to); home.classList.remove('behind'); later(420, () => app.classList.add('closed')); }); };
+const appInstant = () => { app.style.transition = 'none'; app.style.transform = 'none'; app.style.borderRadius = '0'; app.classList.remove('closed'); home.classList.add('behind'); void app.offsetWidth; app.style.transition = ''; };
+const type = (text, then) => {
+  field.classList.add('typed'); field.textContent = '';
+  if (reduce) { field.textContent = text; return then(); }
+  [...text].forEach((ch, k) => later(30 * k, () => { field.innerHTML = text.slice(0, k + 1) + '<span class="caret"></span>'; }));
+  later(30 * text.length + 400, then);
+};
+const reset = () => {
+  field.classList.remove('typed'); field.textContent = 'Tell an agent what to do…';
+  $('t-errs').classList.remove('born', 'making', 'tapped'); $('scrim').classList.remove('on'); $('allow').classList.remove('press'); $('mkprog').style.width = '8%'; $('t-eye').classList.remove('born'); $('res1').classList.remove('pick'); $('get1').classList.remove('press'); $('why').classList.remove('on'); $('seekt').textContent = 'Claude is looking in Store for “rest my eyes”'; $('count').textContent = '6';
+  $('r-se').classList.remove('hover', 'out'); $('r-se-m').textContent = '3 min';
+  ['c1', 'c2', 'c3', 'c4'].forEach((c) => $(c).classList.remove('on'));
+  $('c2t').textContent = 'Claude · Writing test/cte_union.sql · turn 1';
+  ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9', 'cmt'].forEach((c) => $(c).classList.remove('on')); $('room').classList.remove('lanes-done'); ['r0a', 'r0b'].forEach((c) => $(c).classList.remove('on')); $('compose').classList.remove('typed'); $('compose').textContent = 'Message the room…'; $('accept').classList.remove('press'); $('errline').innerHTML = '<b>15 errors today</b> · TypeError in parse_cte'; $('ciline').innerHTML = '<b>main failing</b> · 2 of 14 tests'; paint(); $('t-agent').querySelector('strong').textContent = 'Claude · Window functions'; $('t-agent').lastElementChild.textContent = 'With Asya and Codex · on Asya’s key'; $('picker').classList.remove('on'); $('tochip').classList.remove('open'); $('room').classList.remove('split'); $('dline').classList.remove('here'); $('opendiff').classList.remove('press');
+  [...$('dock').querySelectorAll('.added')].forEach((n) => n.remove());
+  app.classList.add('closed'); home.classList.remove('behind');
+};
+const SHEETS = {
+  errs: ['Allow Errors and CI to read Sentry and GitHub?', 'The widget Claude just made reads with your own sign-ins. It can’t change anything.', [['#6929c4', 'Se', 'Sentry · new issues in sqlgg'], ['#393939', 'GH', 'GitHub · Actions runs on main and open pull requests']], 'Allow once'],
+  eye: ['Add Eye Rest to Home?', 'Claude picked it in Store. It works offline and reads nothing.', [['#08bdba', 'Er', 'A timer and one notification every 20 minutes'], ['#393939', '—', 'No network, no files, no camera']], 'Add'],
+};
+const sheet = (k) => { const [t, d, u, a] = SHEETS[k]; $('sh-t').textContent = t; $('sh-d').textContent = d; $('sh-u').innerHTML = u.map(([c, m, x]) => `<div><span class="mark" style="background:${c}">${m}</span>${x}</div>`).join(''); $('allow').textContent = a; $('scrim').classList.add('on'); };
+const paint = () => {
+  $('bars').innerHTML = [3, 2, 4, 2, 1, 3, 2, 2, 5, 3, 2, 1, 2, 3, 2, 4, 3, 2, 6, 9, 14, 18, 15, 12].map((h, k) => `<i class="${k > 18 ? 'hot' : ''}" style="height:${h * 2.4}px"></i>`).join('');
+  $('runs').innerHTML = Array.from({ length: 14 }, (_, k) => `<i class="${k === 9 || k === 12 ? 'bad' : ''}"></i>`).join('');
+};
+let eyeTimer;
+const eyeCount = () => { clearInterval(eyeTimer); let n = 20; $('eyecount').textContent = '20 s · then back to work'; eyeTimer = setInterval(() => { n = n > 1 ? n - 1 : 20; $('eyecount').textContent = `${n} s · then back to work`; }, 1000); };
+const dockIcon = (id, color, mk, label, anim) => $('dock').insertAdjacentHTML('beforeend', `<div class="ic added ${anim ? 'new' : ''}" id="${id}"><span class="sq"><span class="mark" style="background:${color};width:28px;height:28px;border-radius:7px">${mk}</span></span>${label}</div>`);
+const newIcon = (anim) => dockIcon('d-errs', '#6929c4', 'EC', 'Errors', anim);
+const eyeIcon = (anim) => dockIcon('d-eye', '#08bdba', 'Er', 'Eye Rest', anim);
+const people = (n, anim, pool) => `<span class="avs">${pool ? '<span class="poolchip">Pool $10<span class="wide"> from Asya</span></span>' : ''}<span class="stack"><span class="av" style="background:#0f62fe">G</span><span class="av ag" style="background:#d97757">Cl</span>${n > 0 ? `<span class="av ${anim === 1 ? 'in' : ''}" style="background:#8a3ffc">A</span>` : ''}${n > 1 ? `<span class="av ag ${anim === 2 ? 'in' : ''}" style="background:#10a37f">Cx</span>` : ''}</span>Share</span>`;
+const reveal = (...ids) => ids.forEach((c) => $(c).classList.add('on'));
+const show = (i) => {
+  timers.forEach(clearTimeout); timers = [];
+  const L = phone.matches ? PHONE : DESK;
+  [...tabs.children].forEach((t, k) => { t.classList.remove('on'); void t.offsetWidth; t.classList.toggle('on', k === i); t.setAttribute('aria-selected', k === i); });
+  const on = tabs.children[i]; tabs.scrollLeft = on.offsetLeft - (tabs.clientWidth - on.offsetWidth) / 2;
+  $('cap').innerHTML = BEATS[i].cap;
+  reset();
+  const upTo = (n) => reveal('r0a', 'r0b', ...['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8', 'r9'].slice(0, n));
+  if (i === 0) {
+    place(L[0]); setView('v-room', 'Chats', people(0)); appInstant();
+    const words = 'Add window functions to SELECT: OVER, PARTITION BY, ORDER BY and frames.';
+    later(60, () => aim($('compose'), 0.2));
+    later(500, () => { click(); $('compose').classList.add('typed'); $('compose').textContent = ''; });
+    [...words].forEach((ch, k) => later(600 + 22 * k, () => { $('compose').textContent = words.slice(0, k + 1); }));
+    later(700 + 22 * words.length, () => { $('compose').classList.remove('typed'); $('compose').textContent = 'Message the room…'; reveal('r0a'); });
+    later(1400 + 22 * words.length, () => reveal('r0b'));
+    later(2700 + 22 * words.length, () => { reveal('r1'); $('appright').innerHTML = people(1, 1); });
+    later(4000 + 22 * words.length, () => reveal('r2'));
+  }
+  if (i === 1) {
+    place(L[0]); setView('v-room', 'Chats', people(1)); appInstant(); upTo(2);
+    later(900, () => { reveal('r3'); $('appright').innerHTML = people(2, 2); });
+    later(2100, () => reveal('r4'));
+    later(2900, () => aim($('tochip')));
+    later(3500, () => { click(); $('tochip').classList.add('open'); $('picker').classList.add('on'); });
+    later(5600, () => { $('tochip').classList.remove('open'); $('picker').classList.remove('on'); aim($('compose'), 0.6, 1.6); });
+    later(6000, () => reveal('r5'));
+    later(7400, () => { reveal('r6'); $('appright').innerHTML = people(2, 0, true); });
+    later(9300, () => { $('room').classList.add('lanes-done'); reveal('r7', 'r8'); });
+  }
+  if (i === 2) {
+    place(L[0]); setView('v-room', 'Chats', people(2, 0, true)); appInstant(); upTo(8); $('room').classList.add('lanes-done');
+    later(80, () => aim($('opendiff')));
+    later(700, () => { click(); $('opendiff').classList.add('press'); });
+    later(900, () => { $('opendiff').classList.remove('press'); $('room').classList.add('split'); });
+    later(2600, () => $('dline').classList.add('here'));
+    later(3100, () => reveal('cmt'));
+    later(5000, () => reveal('r9'));
+  }
+  if (i === 3) {
+    place(L[0]); setView('v-room', 'Chats', people(2, 0, true)); appInstant(); upTo(9); $('room').classList.add('split', 'lanes-done');
+    later(1200, () => closeApp($('t-agent')));
+  }
+  if (i === 4) {
+    place(L[0]);
+    aim(field, 0.08); later(450, click);
+    type('Make a widget with new Sentry errors and failing CI', () => {
+      field.classList.remove('typed'); field.textContent = 'Tell an agent what to do…';
+      $('t-errs').classList.add('making'); $('mkstep').textContent = 'Reading what Sentry and GitHub offer'; place(L[1]);
+      later(150, () => { $('mkprog').style.width = '30%'; });
+      later(1100, () => { $('mkstep').textContent = 'Writing ErrorsAndCI.elm'; $('mkprog').style.width = '62%'; });
+      later(2100, () => { $('mkstep').textContent = 'It compiles · asking you'; $('mkprog').style.width = '88%'; });
+      later(2600, () => sheet('errs'));
+      later(3400, () => aim($('allow')));
+      later(4000, () => { click(); $('allow').classList.add('press'); });
+      later(4250, () => { $('scrim').classList.remove('on'); $('mkprog').style.width = '100%'; });
+      later(4700, () => { $('t-errs').classList.remove('making'); $('t-errs').classList.add('born'); newIcon(true); });
+      later(5700, () => aim($('t-errs')));
+      later(6400, () => { click(); $('t-errs').classList.add('tapped'); });
+      later(6600, () => { $('t-errs').classList.remove('tapped', 'born'); setView('v-errs', 'Errors and CI', ''); openApp($('t-errs')); });
+    });
+  }
+  if (i === 6) {
+    place(L[2]); newIcon(false); eyeIcon(false); setView('v-chat', 'Chats', people(0));
+    later(500, () => { $('r-se').classList.add('hover'); $('r-se-m').innerHTML = '<span class="ea" id="ea">Ask an agent</span>'; });
+    later(620, () => aim($('ea')));
+    later(1300, () => { click(); $('ea') && $('ea').classList.add('press'); });
+    later(1550, () => openApp($('t-wait')));
+    later(2400, () => $('c1').classList.add('on'));
+    later(3000, () => $('c2').classList.add('on'));
+    later(4200, () => { $('c2t').textContent = 'Claude · Running the tests · turn 3'; });
+    later(5100, () => { $('c2').classList.remove('on'); $('c3').classList.add('on'); $('c4').classList.add('on'); });
+    later(7000, () => closeApp($('t-agent')));
+    later(7700, () => { place(L[3]); $('r-se').classList.add('out'); $('count').textContent = '5'; });
+    later(8900, () => aim($('accept')));
+    later(9600, () => { click(); $('accept').classList.add('press'); });
+    later(9900, () => { $('t-agent').querySelector('strong').textContent = 'Claude · Fix merged'; $('t-agent').lastElementChild.textContent = 'TypeError in parse_cte · 2 min ago'; place(L[4]); });
+    later(10500, () => { const runs = $('runs'); runs.firstElementChild.remove(); runs.insertAdjacentHTML('beforeend', '<i style="background:#42be65;box-shadow:0 0 12px #42be65"></i>'); [...runs.children].forEach((x) => x.classList.remove('bad')); const bars = $('bars'); bars.firstElementChild.remove(); bars.insertAdjacentHTML('beforeend', '<i style="height:2px"></i>'); aim($('t-wait'), 0.85, 0.4); $('ciline').innerHTML = '<b>main passing</b> · 14 of 14 tests'; $('errline').innerHTML = '<b>0 new errors</b> · TypeError resolved'; $('t-errs').classList.add('born'); });
+  }
+  if (i === 5) {
+    place(L[1]); newIcon(false);
+    aim(field, 0.08); later(450, click);
+    type('My eyes hurt. Find something in Store to rest them', () => {
+      field.classList.remove('typed'); field.textContent = 'Tell an agent what to do…';
+      setView('v-store', 'Store', ''); openApp($('d-store'));
+      later(1500, () => { $('res1').classList.add('pick'); $('seekt').textContent = 'Claude found 3 apps for “rest my eyes”'; });
+      later(2100, () => $('why').classList.add('on'));
+      later(2600, () => aim($('get1')));
+      later(3300, () => { click(); $('get1').classList.add('press'); });
+      later(3500, () => sheet('eye'));
+      later(4100, () => aim($('allow')));
+      later(4700, () => { click(); $('allow').classList.add('press'); });
+      later(4950, () => { $('scrim').classList.remove('on'); });
+      later(5300, () => { closeApp($('t-eye').classList.contains('gone') ? $('d-store') : $('t-eye')); });
+      later(5800, () => { place(L[2]); $('t-eye').classList.add('born'); eyeIcon(true); eyeCount(); });
+      later(7800, () => $('t-eye').classList.remove('born'));
+    });
+  }
+  if (i === 6) eyeCount();
+  if (!reduce) later(BEATS[i].ms, () => show((i + 1) % BEATS.length));
+};
+tabs.addEventListener('click', (e) => { const t = e.target.closest('.tab'); if (t) show(+t.dataset.i); });
+let lastW = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== lastW) { lastW = innerWidth; show(+(tabs.querySelector('.on')?.dataset.i || 0)); } });
+show(reduce ? 2 : 0);
+})();
+</script>
+</body>
+</html>
