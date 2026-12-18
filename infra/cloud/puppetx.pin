@@ -1,0 +1,3 @@
+# The puppetx commit the site is built with in CI (.github/workflows/cloud.yml, infra/cloud/build-puppetx.sh): master
+# with the readers' proofs, Host and Calendar. docs/dev.md, "The cloud, locally".
+commit 13b584b22163ab64848f7747b12851b6bf144bd4
