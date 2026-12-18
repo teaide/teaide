@@ -151,7 +151,8 @@ jobs:
       - name: Build puppetx (infra/cloud/build-puppetx.sh)
         run: |
           [ -d "$HOME/.opam" ] || opam init -y --bare --disable-sandboxing --no-setup
-          echo "OCAMLPATH=$(infra/cloud/build-puppetx.sh "$HOME/puppetx")" >> "$GITHUB_ENV"
+          library=$(infra/cloud/build-puppetx.sh "$HOME/puppetx")
+          echo "OCAMLPATH=$library" >> "$GITHUB_ENV"
           opam clean --all-switches --download-cache --switch-cleanup --logs
 
       - name: Save puppetx and its switch

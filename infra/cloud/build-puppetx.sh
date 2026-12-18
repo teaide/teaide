@@ -15,14 +15,14 @@ dir=$1
 switch=${PUPPETX_OPAM_SWITCH:-puppetx}
 commit=$(awk '$1 == "commit" { print $2; exit }' "$here/puppetx.pin")
 [ -n "$commit" ] || fail "infra/cloud/puppetx.pin names no commit"
-opam switch list -s | grep -qx "$switch" || opam switch create "$switch" ocaml-base-compiler.4.14.0 -y >&2
-opam install -y --switch="$switch" --assume-depexts dune.3.23.1 ppxlib.0.35.0 fpath.0.7.3 rocq-core.9.2.0 \
-  rocq-stdlib.9.2.0 >&2
 [ -d "$dir/.git" ] || git clone -q https://github.com/jongleb/puppetx.git "$dir"
 dir=$(cd "$dir" && pwd -P)
 git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$dir" fetch -q origin \
   || fail "cannot fetch github.com/jongleb/puppetx"
 git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null || fail "github.com/jongleb/puppetx has no commit $commit; push it"
+opam switch list -s | grep -qx "$switch" || opam switch create "$switch" ocaml-base-compiler.4.14.0 -y >&2
+opam install -y --switch="$switch" --assume-depexts dune.3.23.1 ppxlib.0.35.0 fpath.0.7.3 rocq-core.9.2.0 \
+  rocq-stdlib.9.2.0 >&2
 if [ "$(git -C "$dir" rev-parse HEAD)" != "$commit" ] || [ ! -d "$dir/_build/install/default/lib/puppetx" ]; then
   git -C "$dir" checkout -q --detach "$commit"
   echo "build-puppetx: building puppetx $commit in $dir" >&2

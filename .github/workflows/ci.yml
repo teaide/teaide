@@ -55,6 +55,12 @@ jobs:
       - name: dune build @default
         run: opam exec -- scripts/build.sh
 
+      # Ubuntu 24.04 keeps unprivileged user namespaces from setting up their network (AppArmor), so bubblewrap, which
+      # TeaIDE's sandbox runs commands in, fails with "loopback: Failed RTM_NEWADDR"; a person's Ubuntu 24.04 does too.
+      - name: Let bubblewrap make its namespaces
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       # macOS runners start with 256 open files (launchd's soft limit), which some property tests outgrow; git 2.5x
       # runs auto-maintenance detached after a commit, which drops a lock file into a test's project mid-snapshot.
       - name: dune build @runtest

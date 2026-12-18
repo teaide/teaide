@@ -307,7 +307,9 @@ Third-party actions are pinned by commit, and every job has only `contents: read
   keeps its screenshots when it fails. No live model and no other e2e suite runs in CI. `@runtest` runs with 65536 open
   files (a macOS runner starts with launchd's 256, which `test/pbt/layout/pbt_arrangement.ml` outgrows) and with git's
   auto-maintenance off (git 2.5x runs it detached after a commit, and its lock file lands in a test's project while
-  `test/pbt/maker` compares it).
+  `test/pbt/maker` compares it). On Linux the job lifts Ubuntu 24.04's AppArmor limit on unprivileged user namespaces
+  (`kernel.apparmor_restrict_unprivileged_userns=0`), without which bubblewrap, and so teagent's contained shell,
+  cannot start a command.
 - **Release** (`release.yml`), on a tag `v<VERSION>` or by hand: the tag must match `VERSION`, and `CHANGELOG.md` must
   have an entry for it (`scripts/release-notes.sh`), which becomes the release's notes. It builds the macOS app
   (`scripts/package-mac.sh`: the disk image and the zip), the `.deb` and the tarball natively on amd64 and arm64
