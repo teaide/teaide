@@ -1,0 +1,80 @@
+# The gates of CLAUDE.md on every push and pull request, on every platform TeaIDE ships for: Linux amd64, Linux arm64
+# and macOS on Apple silicon build everything (the shell with the pinned Dartea) and run @runtest. Linux amd64 also runs
+# test/e2e/workspace-home.mjs in headless Chrome, on replay agents: no live model. docs/release.md, "CI and releases".
+name: CI
+
+on:
+  push:
+    branches-ignore: [gh-pages]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Gates (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-amd64
+            runner: ubuntu-24.04
+            e2e: workspace-home
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            e2e: none
+          - platform: macos-arm64
+            runner: macos-15
+            e2e: none
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Submodules (teagent and its Dartea)
+        run: git submodule update --init --recursive vendor/teagent
+
+      - name: The demo project the e2e suite opens
+        if: matrix.e2e == 'workspace-home'
+        run: git submodule update --init demo/projects/taxonomy
+
+      - name: Set up
+        uses: ./.github/actions/setup
+
+      - name: dune build @default
+        run: opam exec -- scripts/build.sh
+
+      - name: dune build @runtest
+        run: opam exec -- dune build --root . @runtest
+
+      - name: e2e (workspace-home, replay agents)
+        if: matrix.e2e == 'workspace-home'
+        working-directory: test/e2e
+        run: |
+          npm ci --no-audit --no-fund
+          command -v google-chrome || npx playwright-core install --with-deps chrome
+          opam exec -- node workspace-home.mjs ../../_build/default "$RUNNER_TEMP/shots"
+
+      - name: The e2e screenshots
+        if: failure() && matrix.e2e == 'workspace-home'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workspace-home-shots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Trim dune's cache
+        if: always()
+        run: opam exec -- dune cache trim --size=3GB

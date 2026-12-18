@@ -1,0 +1,259 @@
+# The cloud server's deploy (docs/dev.md, "The cloud, locally", and docs/release.md, "CI and releases"): the arm64
+# server (scripts/package-cloud.sh), the puppetx site rendered (infra/cloud), then over SSH the numbered steps of
+# docs/dev.md: Puppet on the host, the binary installed, `puppet apply`, every library the binary links checked, the
+# unit restarted, and /sign-in/providers answering. By hand, and after a published release. Without the secrets
+# CLOUD_HOST and CLOUD_SSH_KEY it skips cleanly. The sign-in config.json never passes through here: the operator places
+# it on the host by hand (step 4), and `puppet apply` stops while it is missing.
+name: Cloud deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      certificates:
+        description: "acme: Caddy gets certificates for Release.cloud_host; internal: Caddy's own CA, for a host without a public name"
+        type: choice
+        options: [acme, internal]
+        default: acme
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+concurrency:
+  group: cloud-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    name: Is there a host
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      host: ${{ steps.gate.outputs.host }}
+    env:
+      CLOUD_HOST: ${{ secrets.CLOUD_HOST }}
+      CLOUD_SSH_KEY: ${{ secrets.CLOUD_SSH_KEY }}
+      CLOUD_OPERATOR_KEYS: ${{ vars.CLOUD_OPERATOR_KEYS }}
+    steps:
+      - name: The secrets
+        id: gate
+        run: |
+          if [ -z "$CLOUD_HOST" ] || [ -z "$CLOUD_SSH_KEY" ]; then
+            echo "::notice::No cloud host: the secrets CLOUD_HOST and CLOUD_SSH_KEY are not set, so nothing is deployed."
+            echo "Skipped: the secrets CLOUD_HOST and CLOUD_SSH_KEY are not set (docs/release.md, \"CI and releases\")." >> "$GITHUB_STEP_SUMMARY"
+            echo "host=missing" >> "$GITHUB_OUTPUT"
+          elif [ -z "$CLOUD_OPERATOR_KEYS" ]; then
+            echo "::error::The variable CLOUD_OPERATOR_KEYS is not set. The site makes the ubuntu account's authorized_keys exactly CI's key and these keys, so deploying without it would shut out the operator's own keys."
+            exit 1
+          else
+            echo "host=ready" >> "$GITHUB_OUTPUT"
+          fi
+
+  server:
+    name: The arm64 server
+    needs: gate
+    if: needs.gate.outputs.host == 'ready'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      host: ${{ steps.release.outputs.host }}
+      origin: ${{ steps.release.outputs.origin }}
+      port: ${{ steps.release.outputs.port }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Submodules (teagent and its Dartea)
+        run: git submodule update --init --recursive vendor/teagent
+
+      - name: Set up
+        uses: ./.github/actions/setup
+        with:
+          shell: programs-only
+
+      - name: scripts/package-cloud.sh
+        run: opam exec -- scripts/package-cloud.sh
+
+      - name: Where the cloud lives (Release)
+        id: release
+        run: |
+          opam exec -- dune build --root . release/main.exe
+          {
+            echo "host=$(_build/default/release/main.exe cloud-host)"
+            echo "origin=$(_build/default/release/main.exe cloud-origin)"
+            echo "port=$(_build/default/release/main.exe cloud-port)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Keep the server
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: teaide-cloud-linux-arm64
+          path: dist/teaide-cloud-linux-arm64
+          if-no-files-found: error
+          retention-days: 7
+
+  site:
+    name: The puppetx site
+    needs: gate
+    if: needs.gate.outputs.host == 'ready'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      OPAMYES: "1"
+      OPAMCOLOR: never
+      PUPPETX_OPAM_SWITCH: puppetx
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: opam and GMP
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q opam libgmp-dev bubblewrap m4 pkg-config
+
+      - name: Restore puppetx and its switch
+        id: puppetx-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.opam
+            ~/puppetx
+          key: puppetx-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/cloud/puppetx.pin', 'infra/cloud/build-puppetx.sh') }}
+
+      - name: Build puppetx (infra/cloud/build-puppetx.sh)
+        run: |
+          [ -d "$HOME/.opam" ] || opam init -y --bare --disable-sandboxing --no-setup
+          echo "OCAMLPATH=$(infra/cloud/build-puppetx.sh "$HOME/puppetx")" >> "$GITHUB_ENV"
+          opam clean --all-switches --download-cache --switch-cleanup --logs
+
+      - name: Save puppetx and its switch
+        if: steps.puppetx-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.opam
+            ~/puppetx
+          key: ${{ steps.puppetx-cache.outputs.cache-primary-key }}
+
+      - name: Render the site
+        env:
+          CLOUD_SSH_KEY: ${{ secrets.CLOUD_SSH_KEY }}
+          CLOUD_OPERATOR_KEYS: ${{ vars.CLOUD_OPERATOR_KEYS }}
+          CERTIFICATES: ${{ inputs.certificates || 'acme' }}
+        working-directory: infra/cloud
+        run: |
+          umask 077
+          printf '%s\n' "$CLOUD_SSH_KEY" > "$RUNNER_TEMP/deploy-key"
+          {
+            printf '%s\n' "$CLOUD_OPERATOR_KEYS"
+            ssh-keygen -y -f "$RUNNER_TEMP/deploy-key"
+          } > "$RUNNER_TEMP/operators.pub"
+          rm -f "$RUNNER_TEMP/deploy-key"
+          opam exec --switch="$PUPPETX_OPAM_SWITCH" -- dune build --root . ./site.exe
+          case "$CERTIFICATES" in
+            acme) ./_build/default/site.exe out --operator-key "$RUNNER_TEMP/operators.pub" ;;
+            internal) ./_build/default/site.exe out --operator-key "$RUNNER_TEMP/operators.pub" --internal-ca ;;
+            *) echo "::error::certificates is acme or internal, not $CERTIFICATES"; exit 1 ;;
+          esac
+
+      - name: Keep the site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloud-site
+          path: infra/cloud/out
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy to the host
+    needs: [gate, server, site]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CLOUD_HOST: ${{ secrets.CLOUD_HOST }}
+      CLOUD_KNOWN_HOSTS: ${{ vars.CLOUD_KNOWN_HOSTS }}
+      NAME: ${{ needs.server.outputs.host }}
+      ORIGIN: ${{ needs.server.outputs.origin }}
+      PORT: ${{ needs.server.outputs.port }}
+      CERTIFICATES: ${{ inputs.certificates || 'acme' }}
+    steps:
+      - name: The server and the site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/deploy
+
+      - name: SSH
+        env:
+          CLOUD_SSH_KEY: ${{ secrets.CLOUD_SSH_KEY }}
+        run: |
+          install -d -m 0700 "$HOME/.ssh"
+          umask 077
+          printf '%s\n' "$CLOUD_SSH_KEY" > "$HOME/.ssh/id_deploy"
+          if [ -n "$CLOUD_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$CLOUD_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+            checking=yes
+          else
+            echo "::warning::The variable CLOUD_KNOWN_HOSTS is not set: the host's key is taken on first sight. Set it to the host's known_hosts lines (ssh-keyscan HOST, checked by hand)."
+            checking=accept-new
+          fi
+          case "$CLOUD_HOST" in
+            *@*) user=${CLOUD_HOST%@*}; address=${CLOUD_HOST#*@} ;;
+            *) user=ubuntu; address=$CLOUD_HOST ;;
+          esac
+          printf 'Host cloud\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking %s\n  BatchMode yes\n  ConnectTimeout 20\n' \
+            "$address" "$user" "$checking" > "$HOME/.ssh/config"
+          [ "$(ssh cloud uname -m)" = aarch64 ] || { echo "::error::the host is not arm64; this deploys the arm64 server"; exit 1; }
+
+      - name: 2. Puppet on the host
+        run: ssh cloud 'command -v puppet >/dev/null || { sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q puppet; }'
+
+      - name: 3. The binary
+        run: |
+          scp "$RUNNER_TEMP/deploy/teaide-cloud-linux-arm64/teaide-cloud-linux-arm64" cloud:teaide-cloud-linux-arm64
+          ssh cloud 'sudo install -m 0755 teaide-cloud-linux-arm64 /usr/local/bin/teaide-cloud && rm teaide-cloud-linux-arm64'
+
+      - name: 5. puppet apply (the config.json of step 4 is placed by hand)
+        run: |
+          ssh cloud 'rm -rf site'
+          scp -r "$RUNNER_TEMP/deploy/cloud-site" cloud:site
+          ssh cloud 'sudo puppet apply --detailed-exitcodes --modulepath site/modules site/manifests/site.pp; code=$?; [ "$code" = 0 ] || [ "$code" = 2 ] || { echo "puppet apply failed ($code); while /etc/teaide-cloud/config.json is missing it stops at Exec[placed ...]: place it by hand (docs/dev.md, step 4)"; exit 1; }'
+
+      - name: Every library the server links is on the host
+        run: |
+          ssh cloud 'missing=$(ldd /usr/local/bin/teaide-cloud | grep "not found" || true); [ -z "$missing" ] || { echo "the host lacks libraries the server links (add their packages to infra/cloud/site.ml):"; echo "$missing"; exit 1; }'
+
+      - name: 6. Restart and check
+        run: |
+          ssh cloud 'sudo systemctl restart teaide-cloud'
+          ssh cloud 'for _ in $(seq 1 20); do curl -fsS "http://127.0.0.1:'"$PORT"'/sign-in/providers" && exit 0; sleep 1; done; sudo systemctl status teaide-cloud --no-pager; sudo journalctl -u teaide-cloud -n 50 --no-pager; exit 1'
+          case "$CERTIFICATES" in
+            acme) through_caddy='' ;;
+            *) through_caddy='-k' ;;
+          esac
+          # shellcheck disable=SC2029
+          ssh cloud "curl -fsS $through_caddy --resolve '$NAME:443:127.0.0.1' 'https://$NAME/sign-in/providers'"
+          if [ "$CERTIFICATES" = acme ]; then
+            curl -fsS --retry 5 --retry-delay 5 "$ORIGIN/sign-in/providers"
+          fi
+          echo "Deployed to the host; $ORIGIN/sign-in/providers answers." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Forget the key
+        if: always()
+        run: rm -f "$HOME/.ssh/id_deploy"
