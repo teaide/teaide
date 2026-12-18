@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TeaIDE
+GenericName=IDE
+Comment=An IDE where people review and agents write
+Exec=__EXEC__
+Icon=teaide
+Terminal=false
+Categories=Development;IDE;
+StartupNotify=false

@@ -1,0 +1,11 @@
+; Where TeaIDE lives on the internet, written once (Release.domain).
+
+(library
+ (name release)
+ (modules release)
+ (libraries str))
+
+(executable
+ (name main)
+ (modules main)
+ (libraries release))

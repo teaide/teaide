@@ -45,8 +45,10 @@ type app =
 type core = Of_project of string option | At of string
 type transport = Stdio | Http
 
+type page = Printed | In_window
+
 type t =
-  | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode }
+  | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode; page : page }
   | Daemon of daemon
   | Open of { folder : string option; host : string option; output : output }
   | Close of { project : string; host : string option }
@@ -92,7 +94,8 @@ let usage =
   String.concat "\n"
     [
       "usage: teaide <verb> [arguments] [--json]";
-      "  teaide [core] [FOLDER] [--shell DIR] [--packs DIR] [--safe]  one core in the foreground (--safe: the starter alone)";
+      "  teaide [core] [FOLDER] [--shell DIR] [--packs DIR] [--safe] [--window]  one core in the foreground (--safe: the starter alone)";
+      "  teaide                                      the start screen in a browser window (core --window)";
       "  teaide daemon start|stop [--keep-cores]|status|run|attach";
       "  teaide open [FOLDER] [--host H]               open a project, print its address";
       "  teaide close PROJECT [--host H]";
@@ -132,7 +135,7 @@ let usage =
 let parse arguments =
   let verbs =
     [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "bring"; "mcp"; "new"; "evidence"; "app"; "cloud"; "help" ] in
-  let switches = [ "http"; "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents"; "yes"; "keep-data"; "delete-data"; "relay" ] in
+  let switches = [ "window"; "http"; "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents"; "yes"; "keep-data"; "delete-data"; "relay" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
   let rec split verb (values, on, positional) = function
@@ -152,6 +155,7 @@ let parse arguments =
   in
   let verb, rest =
     match arguments with
+    | [] -> ("core", [ "--window" ])
     | first :: rest when List.mem first verbs -> (first, rest)
     | ("-h" | "--help") :: rest -> ("help", rest)
     | rest -> ("core", rest)
@@ -197,9 +201,17 @@ let parse arguments =
   match verb with
   | "help" -> Ok Help
   | "core" ->
-      let* () = allowed [ "shell"; "packs"; "safe" ] in
+      let* () = allowed [ "shell"; "packs"; "safe"; "window" ] in
       at_most_one (fun project ->
-          Ok (Core { project; shell = value "shell"; packs = value "packs"; mode = Option.value ~default:Protocol.Full_stack (List.find_map (function "safe" -> Some Protocol.Safe_stack | _ -> None) on) }))
+          Ok
+            (Core
+               {
+                 project;
+                 shell = value "shell";
+                 packs = value "packs";
+                 mode = Option.value ~default:Protocol.Full_stack (List.find_map (function "safe" -> Some Protocol.Safe_stack | _ -> None) on);
+                 page = (match List.mem "window" on with true -> In_window | false -> Printed);
+               }))
   | "daemon" -> (
       match positional with
       | [ "start" ] ->
@@ -496,8 +508,12 @@ let arguments t =
   in
   match t with
   | Help -> [ "help" ]
-  | Core { project; shell; packs; mode } ->
-      line "core" (given "shell" shell @ given "packs" packs @ match mode with Protocol.Safe_stack -> [ "--safe" ] | Full_stack -> []) (Option.to_list project)
+  | Core { project; shell; packs; mode; page } ->
+      line "core"
+        (given "shell" shell @ given "packs" packs
+        @ (match mode with Protocol.Safe_stack -> [ "--safe" ] | Full_stack -> [])
+        @ match page with In_window -> [ "--window" ] | Printed -> [])
+        (Option.to_list project)
   | Daemon Start -> [ "daemon"; "start" ]
   | Daemon (Stop End_cores) -> [ "daemon"; "stop" ]
   | Daemon (Stop Keep_cores) -> [ "daemon"; "stop"; "--keep-cores" ]

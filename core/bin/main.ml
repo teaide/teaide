@@ -29,7 +29,15 @@ let () =
         ("teaide: "
         ^ Yojson.Safe.to_string (match failure with `Cli error -> Node.Cli.json_of_error error | `Target error -> Node.Target.json_of_error error));
       exit (Verbs.code Usage)
-  | Ok (Core { project; shell; packs; mode }) -> (
+  | Ok (Core { project; shell; packs; mode; page }) -> (
+      let shown address =
+        match page with
+        | Node.Cli.Printed -> ()
+        | In_window ->
+            (match Node.Window.open_ address with
+            | Ok (App_window _ | Default_browser _) -> ()
+            | Error (`Window error) -> prerr_endline ("teaide: the page is not opened, " ^ Node.Window.explained error ^ "; open the address above in a browser"))
+      in
       let room, project =
         Option.fold
           ~none:(Node.Served.Launcher { started_in = Sys.getcwd () }, Node.Home.launcher (Node.Home.resolve ()))
@@ -73,6 +81,7 @@ let () =
                     (let at = Unix.localtime holder.since in
                      Printf.sprintf "%04d-%02d-%02d %02d:%02d" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min);
                   Printf.printf "TeaIDE: %s\n%!" address;
+                  shown address;
                   attached holder
               | Starting, Live later when later.pid = holder.pid ->
                   Unix.sleepf 0.2;
@@ -1099,6 +1108,7 @@ let () =
                  let address = started.url ^ match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "" in
                  Node.Lock.serving lock address;
                  Printf.printf "TeaIDE: %s\nlog: %d events\n%!" address (Log.last log);
+                 shown address;
                  Integration.Hub.serving hub ~origin:started.origin;
                  Cloud_verbs.serve account ~config:(Layers.Stack.config ()) ~origin:started.origin;
                  reached := started.reach;
