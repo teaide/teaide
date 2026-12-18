@@ -12,7 +12,7 @@
 #   TEAIDE_PREFIX         the folder the tarball goes into; on macOS, the folder that gets TeaIDE.app
 set -eu
 
-base=${TEAIDE_DOWNLOAD_BASE:-https://teaide.invalid/download/latest}
+base=${TEAIDE_DOWNLOAD_BASE:-@DOWNLOAD_BASE@}
 
 say() { printf 'teaide: %s\n' "$*"; }
 fail() { printf 'teaide: %s\n' "$*" >&2; exit 1; }

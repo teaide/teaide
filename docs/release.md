@@ -264,7 +264,7 @@ curl -fsSL <base>/install.sh | sh             # macOS, or Linux into your home f
 curl -fsSL <base>/install.sh | sudo sh        # Linux system-wide: the .deb through apt
 ```
 
-`scripts/install.sh` is POSIX sh (shellcheck-clean). It reads the release's `SHA256SUMS` from `$TEAIDE_DOWNLOAD_BASE`,
+`scripts/install.sh.in` is POSIX sh (shellcheck-clean); dune stamps it into `_build/default/scripts/install.sh` with the download base from `release/release.ml`, and `make app` and `make linux` copy it to `dist/install.sh`. The domain is written once there (`Release.domain`, `teaide.invalid` until it is bought); the cloud's machine, its sign-in callbacks and the landing take it from the same module. It reads the release's `SHA256SUMS` from `$TEAIDE_DOWNLOAD_BASE`,
 picks the file for this system from it, downloads it with curl (or wget), and installs nothing unless its checksum
 matches.
 

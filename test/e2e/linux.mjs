@@ -48,7 +48,7 @@ for (const { name: machine, arch } of machines) {
     machine,
     `set -e
      sudo dpkg --purge teaide >/dev/null 2>&1 || true
-     sudo env TEAIDE_DOWNLOAD_BASE="file://$1/dist" sh "$1/scripts/install.sh"
+     sudo env TEAIDE_DOWNLOAD_BASE="file://$1/dist" sh "$1/_build/default/scripts/install.sh"
      echo "version: $(teaide version)"
      echo "which: $(readlink -f "$(command -v teaide)")"
      echo "depends: $(dpkg-query -W -f '\${Depends}' teaide)"
@@ -66,7 +66,7 @@ for (const { name: machine, arch } of machines) {
     machine,
     `set -e
      export HOME=$(mktemp -d /tmp/teaide-person.XXXXXX)
-     TEAIDE_DOWNLOAD_BASE="file://$1/dist" sh "$1/scripts/install.sh"
+     TEAIDE_DOWNLOAD_BASE="file://$1/dist" sh "$1/_build/default/scripts/install.sh"
      echo "version: $("$HOME/.local/bin/teaide" version)"
      echo "desktop: $(grep '^Exec=' "$HOME/.local/share/applications/teaide.desktop")"
      echo "home: $HOME"`,
@@ -80,7 +80,7 @@ for (const { name: machine, arch } of machines) {
      copy=$(mktemp -d /tmp/teaide-tampered.XXXXXX)
      cp "$1/dist/SHA256SUMS" "$1/dist/teaide-$2-linux-${arch}.tar.gz" "$copy/"
      printf x >> "$copy/teaide-$2-linux-${arch}.tar.gz"
-     HOME=$(mktemp -d /tmp/teaide-person.XXXXXX) TEAIDE_DOWNLOAD_BASE="file://$copy" sh "$1/scripts/install.sh"`,
+     HOME=$(mktemp -d /tmp/teaide-person.XXXXXX) TEAIDE_DOWNLOAD_BASE="file://$copy" sh "$1/_build/default/scripts/install.sh"`,
   );
   check("a download that does not match SHA256SUMS installs nothing", tampered.status !== 0 && /does not match its checksum/.test(tampered.stderr), tampered.stderr.trim());
 

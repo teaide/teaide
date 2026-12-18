@@ -4,6 +4,7 @@
 
 app:
 	scripts/package-mac.sh
+	dune build scripts/install.sh && cp -f _build/default/scripts/install.sh dist/install.sh
 
 app-debug:
 	scripts/package-mac.sh --debug --no-dmg
@@ -14,6 +15,8 @@ app-smoke:
 # On Linux: this machine's processor. On a Mac: both processors in OrbStack machines.
 linux:
 	if [ "$$(uname -s)" = Linux ]; then scripts/package-linux.sh; else scripts/package-linux-orb.sh; fi
+	dune build scripts/install.sh && cp -f _build/default/scripts/install.sh dist/install.sh
 
 linux-smoke:
+	dune build scripts/install.sh
 	node test/e2e/linux.mjs
