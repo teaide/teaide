@@ -55,15 +55,14 @@ let sign_in db ~now ~random identity ~name =
   guarded (fun () ->
       let provider = Cloud_wire.Identity.provider identity and subject = Cloud_wire.Identity.subject identity in
       let found =
-        Option.fold
-          ~none:
-            (let account = { Cloud_wire.Account.id = Cloud_wire.Account.Id.fresh random; name } in
-             let id = Cloud_wire.Account.Id.to_string account.id in
-             ignore (Db.add_account db ~id ~name:(Cloud_wire.Name.to_string name) ~created:now);
-             ignore (Db.add_identity db ~provider ~subject ~account:id);
-             Ok account)
-          ~some:account_of_row
-          (Db.account_of_identity db ~provider ~subject)
+        match Db.account_of_identity db ~provider ~subject with
+        | Some row -> account_of_row row
+        | None ->
+            let account = { Cloud_wire.Account.id = Cloud_wire.Account.Id.fresh random; name } in
+            let id = Cloud_wire.Account.Id.to_string account.id in
+            ignore (Db.add_account db ~id ~name:(Cloud_wire.Name.to_string name) ~created:now);
+            ignore (Db.add_identity db ~provider ~subject ~account:id);
+            Ok account
       in
       Result.map
         (fun (account : Cloud_wire.Account.t) ->

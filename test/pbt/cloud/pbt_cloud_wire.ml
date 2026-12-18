@@ -52,7 +52,8 @@ let identity =
     ]
 
 let label = Gen.string_size ~gen:(Gen.oneof [ Gen.char_range 'a' 'z'; Gen.char_range '0' '9'; Gen.return '-' ]) (Gen.int_range 1 12)
-let email = Gen.map3 (fun local first last -> Option.get (Email.of_string (local ^ "@" ^ first ^ "." ^ last))) ascii label label
+let email =
+  Gen.map3 (fun local first last -> Option.get (Email.of_string (String.map (function '@' -> '.' | c -> c) local ^ "@" ^ first ^ "." ^ last))) ascii label label
 
 let way = Gen.oneof [ Gen.map (fun provider -> Pending.With provider) (Gen.oneof_list Provider.all); Gen.map (fun email -> Pending.At_work email) email ]
 let answer = Gen.map3 (fun (name, id) random via -> { Sign_in.account = { Account.id; name }; session = Session.fresh_account random; via }) (Gen.pair name (Gen.map Account.Id.fresh random)) random via

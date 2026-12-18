@@ -27,7 +27,7 @@ let target (config : Config.t) way =
 let discovered issuer =
   Lwt.map
     (function
-      | Ok ({ status = 200; body } : Openid.Fetch.response) ->
+      | Ok ({ status = 200; body; _ } : Openid.Fetch.response) ->
           Option.fold ~none:(Error ("the discovery document of " ^ issuer ^ " does not read")) ~some:Result.ok (Openid.Discovery.of_body body)
       | Ok { status; _ } -> Error (Printf.sprintf "%s answered its discovery with status %d" issuer status)
       | Error (`Fetch report) -> Error (issuer ^ ": " ^ report))
@@ -68,7 +68,7 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
   let traded url form =
     Lwt.map
       (function
-        | Ok ({ status; body } : Openid.Fetch.response) -> (
+        | Ok ({ status; body; _ } : Openid.Fetch.response) -> (
             match Derived.parsed token_answer_of_json body with
             | Ok answer when status = 200 && Option.is_none answer.error -> Ok answer
             | Ok { error = Some error; error_description; _ } -> Error ("the provider refused the code: " ^ error ^ Option.fold ~none:"" ~some:(fun said -> " (" ^ said ^ ")") error_description)
@@ -108,7 +108,7 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
       let* token = Lwt.return (Option.to_result ~none:"GitHub sent no access token" answer.access_token) in
       Lwt.map
         (function
-          | Ok ({ status = 200; body } : Openid.Fetch.response) -> (
+          | Ok ({ status = 200; body; _ } : Openid.Fetch.response) -> (
               match Derived.parsed github_user_of_json body with
               | Ok { id = Some user; login; name } when user > 0 -> Ok (Cloud_wire.Identity.Github { user }, name_of [ name; login ])
               | Ok _ | Error _ -> Error "GitHub's user does not read")

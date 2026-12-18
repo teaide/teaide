@@ -231,7 +231,7 @@ let () =
           let crew = ref (fun (_ : Team.Room.t) -> []) in
           let account =
             Cloud.Account.create ~config
-              ~server:(Option.bind (Sys.getenv_opt "TEAIDE_CLOUD") Cloud_wire.Origin.of_string)
+              ~server:(Cloud_wire.Origin.of_string (Option.value (Sys.getenv_opt "TEAIDE_CLOUD") ~default:Release.cloud_origin))
               ~device:(Cloud_verbs.this_computer ()) ~browse:Cloud_verbs.browse ~every:2.
               ~changed:(fun () -> !poke ())
           in

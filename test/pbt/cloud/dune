@@ -52,3 +52,18 @@
  (deps %{exe:../../../cloud/server/main.exe})
  (action
   (run %{test} %{exe:../../../cloud/server/main.exe})))
+
+(test
+ (name pbt_cloud_sign_ins)
+ (modules pbt_cloud_sign_ins)
+ (libraries pbt cloud_wire cloud_seal cloud_server qcheck-core))
+
+; Every provider's sign-in, offline: fake GitHub, Google, Microsoft, Apple and a company's OpenID provider on loopback,
+; the real server's handler, and the core's account following the code in a pretend browser.
+
+(test
+ (name fake_providers)
+ (modules fake_providers)
+ (libraries cloud cloud_wire cloud_seal cloud_server openid derived jsonkit dream re mirage-crypto-ec lwt lwt.unix unix yojson)
+ (preprocess
+  (pps jsonkit.ppx)))

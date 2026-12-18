@@ -72,6 +72,7 @@ let one_account =
                   accounts := (name, answer.account) :: !accounts;
                   if Option.is_none !owner then owner := Some (name, answer.account)
               | Some (account : Account.t), Ok answer -> expect "the same identity gets the same account" (Account.Id.equal account.id answer.account.id && answer.via = Via.Local)
+              | _, Error (`Store (Cloud_server.Store.Unavailable report)) -> expect ("a sign-in by name always signs in: " ^ report) false
               | _, Error _ -> expect "a sign-in by name always signs in" false)
           | Enrol name ->
               Option.iter

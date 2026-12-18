@@ -1,4 +1,4 @@
-type response = { status : int; body : string }
+type response = { status : int; headers : (string * string) list; body : string }
 type request = Get of { url : string; headers : string list } | Post of { url : string; headers : string list; form : (string * string) list }
 
 let form pairs =
@@ -13,7 +13,7 @@ let form pairs =
 let fetch request =
   Lwt_preemptive.detach
     (fun () ->
-      let handle = Curl.init () and received = Buffer.create 4096 in
+      let handle = Curl.init () and received = Buffer.create 4096 and lines = ref [] in
       Fun.protect
         ~finally:(fun () -> Curl.cleanup handle)
         (fun () ->
@@ -32,11 +32,17 @@ let fetch request =
                 Curl.set_post handle true;
                 Curl.set_postfields handle body;
                 Curl.set_postfieldsize handle (String.length body));
+            Curl.set_headerfunction handle (fun line ->
+                Option.iter
+                  (fun at ->
+                    lines := (String.lowercase_ascii (String.trim (String.sub line 0 at)), String.trim (String.sub line (at + 1) (String.length line - at - 1))) :: !lines)
+                  (String.index_opt line ':');
+                String.length line);
             Curl.set_writefunction handle (fun chunk ->
                 Buffer.add_string received chunk;
                 String.length chunk);
             Curl.perform handle
           with
-          | () -> Ok { status = Curl.get_responsecode handle; body = Buffer.contents received }
+          | () -> Ok { status = Curl.get_responsecode handle; headers = List.rev !lines; body = Buffer.contents received }
           | exception Curl.CurlException (_, _, reason) -> Error (`Fetch reason)))
     ()
