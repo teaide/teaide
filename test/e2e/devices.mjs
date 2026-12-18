@@ -383,7 +383,7 @@ check(
 );
 await sleep(1500);
 const asked = await cards();
-check("three presses ask on one card, with nothing more behind it", asked.length === 1 && /Devices asks: sign this computer in/.test(asked[0]) && !/\+\d+ more/.test(asked[0]), JSON.stringify(asked));
+check("three presses ask on one card, with nothing more behind it", asked.length === 1 && /Your devices asks: sign this computer in to your TeaIDE account/.test(asked[0]) && !/\+\d+ more/.test(asked[0]), JSON.stringify(asked));
 await shoot("foreign-signin-waiting-1440");
 await page.locator('[data-held^="consent:"] [data-answer="Allow once"]').first().click();
 check("answered once, the sheet becomes Your devices", await settled(() => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Your devices"));
@@ -405,7 +405,7 @@ await page.locator('.hs-row[data-row="iPad"] [data-press="Revoke"]').click();
 await page.locator('.hs-row-confirm [data-press="Revoke"]').click();
 check(
   "Revoke asks on a card, and the iPad's row says it waits for your answer",
-  await settled(() => [...document.querySelectorAll('[data-held^="consent:"]')].some((card) => /Devices asks: remove the device “iPad”/.test(card.textContent)) && /Waiting for your answer…/.test(document.querySelector('.hs-row[data-row="iPad"]')?.textContent ?? "")),
+  await settled(() => [...document.querySelectorAll('[data-held^="consent:"]')].some((card) => /Your devices asks: remove the device “iPad”/.test(card.textContent)) && /Waiting for your answer…/.test(document.querySelector('.hs-row[data-row="iPad"]')?.textContent ?? "")),
 );
 await shoot("foreign-revoke-waiting-1440");
 await page.locator('[data-held^="consent:"] [data-answer="Allow once"]').first().click();

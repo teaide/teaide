@@ -18,7 +18,11 @@ module Touched = struct
 end
 
 type held = { room : Room.t; ids : id list; touched : Touched.t list; title : string option; branch : string option }
-type reader = Owner | Guest | Held of held
+
+(** Whose a widget is: the owner's own sheet (Your devices, People with its fresh link), or one anyone in the project sees. *)
+type whose = Owners | Anyones
+
+type reader = Owner | Guest of (Protocol.widget_id -> whose) | Held of held
 
 (** Whether an event reaches a held guest. *)
 type reach = In | Out
@@ -202,7 +206,20 @@ let step held (body : Protocol.body) =
 let shown reader (event : Protocol.event) =
   match reader with
   | Owner -> (Owner, Some event)
-  | Guest -> (Guest, match event.body with Device_paired _ | Device_revoked _ -> None | _ -> Some event)
+  | Guest whose -> (
+      ( reader,
+        match event.body with
+        | Device_paired _ | Device_revoked _ -> None
+        | Widget_installed { widget; _ }
+        | Widget_failed { widget; _ }
+        | Widget_kept { widget; _ }
+        | Widget_waiting { widget; _ }
+        | Widget_dropped { widget; _ }
+        | Widget_live { widget; _ }
+        | Pack_installed { widget; _ }
+        | Consent_asked { asker = For_widget widget; _ } -> (
+            match whose widget with Owners -> None | Anyones -> Some event)
+        | _ -> Some event ))
   | Held held ->
       let held, reach = step held event.body in
       (Held held, match reach with In -> Some event | Out -> None)

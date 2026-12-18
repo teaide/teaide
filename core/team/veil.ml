@@ -135,7 +135,7 @@ let hidden t text = Chat.Redaction.hidden (t.found @ t.own) text
 
 let check t events (scope : Invite.Scope.t) =
   if Unix.gettimeofday () -. t.scanned > 30. then rescan t;
-  let reader : Sight.reader = match scope with Project -> Guest | Chat room -> Held (Sight.hold room) in
+  let reader : Sight.reader = match scope with Project -> Guest (fun _ -> Anyones) | Chat room -> Held (Sight.hold room) in
   let shown = List.rev (snd (List.fold_left (fun (reader, kept) event -> let reader, shown = Sight.shown reader event in (reader, Option.fold ~none:kept ~some:(fun event -> event :: kept) shown)) (reader, []) events)) in
   let files =
     match scope with

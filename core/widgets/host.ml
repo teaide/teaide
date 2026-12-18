@@ -239,6 +239,7 @@ type t = {
   session : Protocol.session_id;
   entries : (string, entry) Hashtbl.t;
   titles : (string, string) Hashtbl.t;  (** The title of each app's entry widget, as its app.json gives it. *)
+  reach : (string, Display.reach) Hashtbl.t;  (** Whether each widget's frames and log may reach others than the owner, from its last manifest. *)
   lock : Lwt_mutex.t;
   mutable refresh_rights : unit -> unit Lwt.t;  (** Apply newly granted app rights before delivering input. *)
   watchers : (int, string list) Hashtbl.t;  (** The sources each open [source.watch] follows, by a number of its own. *)
@@ -473,6 +474,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     thoughts = Thoughts.create ();
     entries = Hashtbl.create 8;
     titles = Hashtbl.create 8;
+    reach = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
     refresh_rights = (fun () -> Lwt.return_unit);
     watchers = Hashtbl.create 4;
@@ -1366,6 +1368,10 @@ let build (t : t) name modules ceiling ~path ~config =
     | Error failure, _ -> Lwt.return_error failure
     | Ok _, Error report -> Lwt.return_error (Protocol.Compile_failed { report })
     | Ok manifest, Ok modules -> (
+        Hashtbl.replace t.reach name
+          (match (Manifest.people manifest, Manifest.account manifest) with
+          | (No_people | See_people), No_account -> Display.Sent
+          | Invite_people, _ | _, (See_account | Sign_in_account) -> Display.Withheld);
         let program = Interp.load ~budget:(Each 5_000_000) ~space:(space t).widget modules in
         match Live.started program main with
         | Error error -> Lwt.return_error (failure error)
@@ -2376,13 +2382,7 @@ let sighted t (Protocol.Widget_id name) ~patience =
   in
   look ()
 
-let reaches t (Protocol.Widget_id name) =
-  match Option.map (fun entry -> entry.built) (Hashtbl.find_opt t.entries name) with
-  | Some (Running running) -> (
-      match (Manifest.people running.manifest, Manifest.account running.manifest) with
-      | (No_people | See_people), No_account -> Display.Sent
-      | Invite_people, _ | _, (See_account | Sign_in_account) -> Display.Withheld)
-  | Some (Waiting _ | Broken) | None -> Display.Sent
+let reaches t (Protocol.Widget_id name) = Option.value ~default:Display.Sent (Hashtbl.find_opt t.reach name)
 
 let checked (t : t) ~folder : Scaffold.state =
   let broken code report = Scaffold.Broken { code; report } in

@@ -1,6 +1,7 @@
 (** Which logged events reach a socket. The owner and the owner's phones get them all; anyone else in the project never
-    gets the owner's own devices (pairings and their revocations); a guest held to one chat gets only what belongs to
-    it. Every kind of event is classified by name: a kind added to the protocol does not compile until it is. *)
+    gets the owner's own devices (pairings and their revocations) nor the owner's own widgets; a guest held to one chat
+    gets only what belongs to it. Every kind of event is classified by name: a kind added to the protocol does not
+    compile until it is. *)
 
 (** Something of a chat, by its id. *)
 type id =
@@ -22,8 +23,11 @@ type held
 val hold : Room.t -> held
 val room : held -> Room.t
 
-(** Who reads the feed. *)
-type reader = Owner | Guest | Held of held
+(** Whose a widget is: the owner's own sheet (Your devices, People with its fresh link), or one anyone in the project sees. *)
+type whose = Owners | Anyones
+
+(** Who reads the feed; a guest never hears of the owner's own widgets, nor of their asks. *)
+type reader = Owner | Guest of (Protocol.widget_id -> whose) | Held of held
 
 val shown : reader -> Protocol.event -> reader * Protocol.event option
 (** What of the event reaches the reader, and the reader after it. *)

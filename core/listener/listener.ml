@@ -423,6 +423,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         | Member { entry = By_invite { scope = Project; _ } | Launch | By_sso _; _ } | Launch | Phone _ -> None
       in
       let sees : _ -> Team.Veil.reader = function Launch | Phone _ -> Owner | Member _ -> Guest in
+      let guest = Team.Sight.Guest (fun widget -> match commands.reaches widget with Withheld -> Owners | Sent -> Anyones) in
       let latest = Hashtbl.create 4 in
       let now room =
         let last = Log.last log in
@@ -1001,7 +1002,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         let reader seq =
           match (principal, chat) with
           | Member _, Some room -> Team.Sight.Held (Team.Sight.seen room (List.filteri (fun at _ -> at < seq) (Log.since log 0)))
-          | Member _, None -> Team.Sight.Guest
+          | Member _, None -> guest
           | (Launch | Phone _), _ -> Team.Sight.Owner
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
@@ -1173,7 +1174,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
               let reader =
                 match (principal, held principal) with
                 | Member _, Some room -> Team.Sight.Held (Team.Sight.seen room (List.filter (fun (event : Protocol.event) -> event.seq <= after) (Log.since log 0)))
-                | Member _, None -> Team.Sight.Guest
+                | Member _, None -> guest
                 | (Launch | Phone _), _ -> Team.Sight.Owner
               in
               let _, shown =
