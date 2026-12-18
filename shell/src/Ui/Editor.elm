@@ -1,6 +1,6 @@
-module Ui.Editor exposing (Acts(..), Bar(..), Cell, Kind(..), Looking(..), Option, Place, Rail, Width(..), change, diff, diffLine, empty, fileBar, fileView, group, head, hints, hit, hitFile, hunkHead, note, panel, rail, review, search, seg, splitRow, sub, surface, tab, treeFile, treeFolder, trust)
+module Ui.Editor exposing (Acts(..), Bar(..), Cell, Kind(..), Looking(..), Option, Place, Rail, Recent, Tab, Width(..), bottom, change, diff, diffLine, empty, fileBar, fileView, group, head, hints, hit, hitFile, hosted, hunkHead, note, opener, panel, rail, review, search, seg, splitRow, sub, surface, tabs, treeFile, treeFolder, trust)
 
-{-| The editor surface's components (board H4, `Editor.dc.html`): the surface beside a chat or full width with its header (the place, Full width, close), the rail (Files, Search, Changes), the side panel with the tree, the search and the changed files with Accept and Discard, the question whether to review a chat's edits or trust them, the review bar, the file bar with File | Diff, the unified or split diff with its hunks, the file at a line, and the key hints. Styled by the OS layer's sheet, `home.css`.
+{-| The editor surface's components (board H4, `Editor.dc.html`): the surface beside a chat, full width or opened from the dock, with its header (the place switcher, Full width, close), the rail (Files, Search, Changes, Problems, Terminal), the open files' tabs, the dock's start with Open a file and the recent files, a view hosted in a slot, the bottom panel, the side panel with the tree, the search and the changed files with Accept and Discard, the question whether to review a chat's edits or trust them, the review bar, the file bar with File | Diff, the unified or split diff with its hunks, the file at a line, and the key hints. Styled by the OS layer's sheet, `home.css`.
 -}
 
 import Html exposing (Html)
@@ -43,13 +43,26 @@ type alias Option msg =
     { label : String, looking : Looking, onPress : msg }
 
 
-{-| What a changed file offers here: Accept and Discard while undecided, Discard alone while the chat's edits are trusted, nothing while undecided with its buttons in the file bar (a phone), or nothing once decided.
+{-| What a file offers here: Accept and Discard while undecided, Discard alone while the chat's edits are trusted, nothing while undecided with its buttons in the file bar (a phone), nothing once decided, or nothing for a file no chat changed.
 -}
 type Acts msg
     = Deciding { accept : msg, discard : msg }
     | Discarding msg
     | Elsewhere
     | Decided
+    | Unchanged
+
+
+{-| An open file's tab: its name, what it shows besides the file (Diff), whether it is the one shown, and what picking and closing it do.
+-}
+type alias Tab msg =
+    { name : String, kind : Maybe String, looking : Looking, onPick : msg, onClose : msg }
+
+
+{-| A recently opened file on the dock's start: its path, its place, and what opening it does.
+-}
+type alias Recent msg =
+    { name : String, dir : String, place : Place, onOpen : msg }
 
 
 {-| What the review bar offers: Discard all and Accept all while files wait, nothing once every file is decided, or Review each while the chat's edits are trusted.
@@ -106,11 +119,20 @@ surface shown =
         (shown.head :: shown.rail :: Maybe.withDefault [] (Maybe.map List.singleton shown.side) ++ [ Html.div [ class "ed-col" ] shown.main ])
 
 
-head : { place : Place, toggle : Maybe (Html msg), full : Maybe { width : Width, onPress : msg }, onClose : msg } -> Html msg
+head : { place : Maybe Place, onPlace : msg, toggle : Maybe (Html msg), full : Maybe { width : Width, onPress : msg }, onClose : Maybe msg } -> Html msg
 head shown =
     Html.header [ class "ed-head" ]
-        ([ Html.span [ class "ed-place", attribute "data-workspace-tone" shown.place.tone, attribute "aria-label" ("Place: " ++ shown.place.project ++ " · " ++ shown.place.branch) ]
-            [ Ui.Os.glyph "branch", Html.span [ class "ed-place-name" ] [ Html.text shown.place.project ], Html.span [ class "ed-place-branch" ] [ Html.text shown.place.branch ] ]
+        ([ Html.button
+            (class "ed-place"
+                :: attribute "type" "button"
+                :: Html.Events.onClick shown.onPlace
+                :: Maybe.withDefault [ attribute "aria-label" "Choose a checkout: go to a file" ]
+                    (Maybe.map (\place -> [ attribute "data-workspace-tone" place.tone, attribute "aria-label" ("Place: " ++ place.project ++ " · " ++ place.branch ++ ". Go to a file") ]) shown.place)
+            )
+            (Maybe.withDefault [ Html.span [ class "ed-place-branch" ] [ Html.text "Choose a checkout" ] ]
+                (Maybe.map (\place -> [ Ui.Os.glyph "branch", Html.span [ class "ed-place-name" ] [ Html.text place.project ], Html.span [ class "ed-place-branch" ] [ Html.text place.branch ] ]) shown.place)
+                ++ [ Ui.Os.glyph "chevron--down" ]
+            )
          , Html.span [ class "ed-grow" ] []
          ]
             ++ Maybe.withDefault [] (Maybe.map (\toggle -> [ toggle ]) shown.toggle)
@@ -137,7 +159,7 @@ head shown =
                     )
                     shown.full
                 )
-            ++ [ Html.button [ class "ed-sq ed-icon", attribute "type" "button", attribute "aria-label" "Close the editor", Html.Events.onClick shown.onClose ] [ Ui.Os.glyph "close" ] ]
+            ++ Maybe.withDefault [] (Maybe.map (\onClose -> [ Html.button [ class "ed-sq ed-icon", attribute "type" "button", attribute "aria-label" "Close the editor", Html.Events.onClick onClose ] [ Ui.Os.glyph "close" ] ]) shown.onClose)
         )
 
 
@@ -153,7 +175,7 @@ rail items =
                     , attribute "aria-label" (item.label ++ Maybe.withDefault "" (Maybe.map (\count -> ", " ++ String.fromInt count ++ " to decide") item.badge) ++ " (" ++ item.keys ++ ")")
                     , Html.Events.onClick item.onPress
                     ]
-                    (Ui.Os.glyph (item.glyph ++ "/20") :: Maybe.withDefault [] (Maybe.map (\count -> [ Html.span [ class "ed-badge", attribute "aria-hidden" "true" ] [ Html.text (String.fromInt count) ] ]) item.badge))
+                    (Ui.Os.glyph item.glyph :: Maybe.withDefault [] (Maybe.map (\count -> [ Html.span [ class "ed-badge", attribute "aria-hidden" "true" ] [ Html.text (String.fromInt count) ] ]) item.badge))
             )
             items
         )
@@ -361,16 +383,22 @@ seg shown =
         (List.map (\option -> Html.button [ attribute "type" "button", attribute "aria-pressed" (looked option.looking), Html.Events.onClick option.onPress ] [ Html.text option.label ]) shown.options)
 
 
-tab : { name : String, kind : Maybe String, onClose : msg } -> Html msg
-tab shown =
+tabs : List (Tab msg) -> Html msg
+tabs open =
     Html.div [ class "ed-tabs", attribute "role" "tablist", attribute "aria-label" "Open files" ]
-        [ Html.div [ class "ed-tab", attribute "role" "tab", attribute "aria-selected" "true" ]
-            (Ui.Os.glyph "document"
-                :: Html.span [ class "ed-tab-name" ] [ Html.text shown.name ]
-                :: Maybe.withDefault [] (Maybe.map (\kind -> [ Html.span [ class "ed-tab-kind" ] [ Html.text kind ] ]) shown.kind)
-                ++ [ Html.button [ class "ed-tab-x", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.name), Html.Events.onClick shown.onClose ] [ Ui.Os.glyph "close" ] ]
+        (List.map
+            (\one ->
+                Html.div [ class "ed-tab", attribute "role" "tab", attribute "aria-selected" (looked one.looking) ]
+                    (Html.button [ class "ed-tab-pick", attribute "type" "button", Html.Events.onClick one.onPick ]
+                        (Ui.Os.glyph "document"
+                            :: Html.span [ class "ed-tab-name" ] [ Html.text one.name ]
+                            :: Maybe.withDefault [] (Maybe.map (\kind -> [ Html.span [ class "ed-tab-kind" ] [ Html.text kind ] ]) one.kind)
+                        )
+                        :: [ Html.button [ class "ed-tab-x", attribute "type" "button", attribute "aria-label" ("Close " ++ one.name), Html.Events.onClick one.onClose ] [ Ui.Os.glyph "close" ] ]
+                    )
             )
-        ]
+            open
+        )
 
 
 fileBar : { dir : String, name : String, counts : Maybe { added : Int, removed : Int }, layout : Maybe (Html msg), toggle : Maybe (Html msg), acts : Acts msg } -> Html msg
@@ -512,3 +540,58 @@ empty shown =
 hints : List String -> Html msg
 hints words =
     Html.footer [ class "ed-foot" ] (List.map (\word -> Html.span [] [ Html.text word ]) words)
+
+
+hosted : String -> Html msg
+hosted key =
+    Html.node "x-slot" [ attribute "surface" key, class "ed-slot" ] []
+
+
+opener : { said : String, helper : String, onSay : String -> msg, recent : List (Recent msg) } -> Html msg
+opener shown =
+    Html.div [ class "ed-start" ]
+        [ Html.div [ class "ed-start-col" ]
+            (Html.label [ class "ed-field" ]
+                [ Html.span [ class "ed-field-label" ] [ Html.text "Open a file" ]
+                , Html.input
+                    [ id "ed-say"
+                    , attribute "placeholder" "Say a file or project…"
+                    , attribute "autocomplete" "off"
+                    , property "value" (Json.Encode.string shown.said)
+                    , Html.Events.onInput shown.onSay
+                    ]
+                    []
+                , Html.span [ class "ed-field-helper" ] [ Html.text shown.helper ]
+                ]
+                :: (case shown.recent of
+                        [] ->
+                            []
+
+                        _ ->
+                            [ Html.h2 [] [ Html.text "Recent files" ]
+                            , Html.div [ class "ed-files" ]
+                                (List.map
+                                    (\one ->
+                                        Html.button [ class "ed-frow", attribute "type" "button", attribute "data-path" (one.dir ++ one.name), Html.Events.onClick one.onOpen ]
+                                            [ Ui.Os.glyph "document"
+                                            , Html.span [ class "ed-frow-nm" ] [ Html.span [] [ Html.text one.name ], Html.span [ class "ed-dir" ] [ Html.text one.dir ] ]
+                                            , Html.span [ class "ed-frow-where", attribute "data-workspace-tone" one.place.tone ] [ Ui.Os.glyph "folder", Html.text (one.place.project ++ " · " ++ one.place.branch) ]
+                                            ]
+                                    )
+                                    shown.recent
+                                )
+                            ]
+                   )
+            )
+        ]
+
+
+bottom : { title : String, onHide : msg, body : List (Html msg) } -> Html msg
+bottom shown =
+    Html.section [ class "ed-bottom", attribute "aria-label" shown.title ]
+        [ Html.div [ class "ed-panel-head" ]
+            [ Html.h2 [] [ Html.text shown.title ]
+            , Html.button [ class "ed-sq ed-icon", attribute "type" "button", attribute "aria-label" ("Hide " ++ shown.title), Html.Events.onClick shown.onHide ] [ Ui.Os.glyph "close" ]
+            ]
+        , Html.div [ class "ed-bottom-body" ] shown.body
+        ]

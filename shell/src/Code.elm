@@ -1,4 +1,4 @@
-module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, Shown(..), activeDocument, activePath, cursorLine, diagnoses, documentKeys, openPaths, answered, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, revealed, step, tabGroups, Groups, docked, tally, tiled, toggleBlame, toggleLayout, unopenable, update)
+module Code exposing (Against(..), Document, Effect(..), Grouping(..), Model, Msg, Order(..), Position, Shown(..), activeDocument, activePath, closed, cursorLine, diagnoses, documentKeys, openPaths, answered, empty, grouped, open, openChanges, openCommit, openDocument, opened, ordered, outline, paused, placed, refused, restore, revealed, step, tabGroups, Groups, docked, tally, tiled, toggleBlame, toggleLayout, unopenable, update)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -409,6 +409,59 @@ openPaths model =
                     Nothing
         )
         (List.concatMap (\group -> tabList group.tabs) (groupList model))
+
+
+closed : String -> Model -> Model
+closed path model =
+    case model.workbench of
+        Blank ->
+            model
+
+        Laid laid ->
+            let
+                kept tab =
+                    tab.path /= path || tab.showing /= AsText
+
+                left group =
+                    let
+                        (Tabs before now after) =
+                            group.tabs
+                    in
+                    if kept now then
+                        Just { group | tabs = Tabs (List.filter kept before) now (List.filter kept after) }
+
+                    else
+                        case ( List.filter kept after, List.reverse (List.filter kept before) ) of
+                            ( next :: rest, earlier ) ->
+                                Just { group | tabs = Tabs (List.reverse earlier) next rest }
+
+                            ( [], previous :: earlier ) ->
+                                Just { group | tabs = Tabs (List.reverse earlier) previous [] }
+
+                            ( [], [] ) ->
+                                Nothing
+
+                before =
+                    List.filterMap left laid.before
+
+                after =
+                    List.filterMap left laid.after
+            in
+            { model
+                | workbench =
+                    case ( left laid.focused, List.reverse before, after ) of
+                        ( Just focused, _, _ ) ->
+                            Laid { laid | before = before, focused = focused, after = after }
+
+                        ( Nothing, _, next :: rest ) ->
+                            Laid { laid | before = before, focused = next, after = rest }
+
+                        ( Nothing, previous :: earlier, [] ) ->
+                            Laid { laid | before = List.reverse earlier, focused = previous, after = [] }
+
+                        ( Nothing, [], [] ) ->
+                            Blank
+            }
 
 
 activePath : Model -> Maybe String

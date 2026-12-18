@@ -40,7 +40,7 @@ view :
         , draft : String
         , modelChip : String -> Html msg
         , commandsKey : String
-        , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
+        , app : Maybe { key : String, surface : Maybe String, hosted : List String, title : String, back : Maybe Start.Event }
         , chats : List (Html msg)
         , extras : List (Ui.Os.Barred msg)
         , working : Int
