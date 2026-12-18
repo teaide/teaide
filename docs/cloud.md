@@ -1,6 +1,6 @@
 # TeaIDE cloud
 
-Built 2026-12-12. This is the first piece of the network in [`network.md`](network.md) §11.5: rendezvous and a blind relay. It is for one person and their own devices, for example a Mac and an iPhone. It runs locally (`docs/dev.md`) and on an OrbStack Ubuntu machine through puppetx (`infra/cloud/`). Nothing is hosted yet.
+Built 2026-12-12. This is the first piece of the network in [`network.md`](network.md) §11.5: rendezvous and a blind relay. It is for one person and their own devices, for example a Mac and an iPhone. It runs locally (`docs/dev.md`) and on an Ubuntu machine through puppetx (`infra/cloud/`): Caddy terminating TLS in front of the server on loopback, the sign-in config placed by hand, a daily backup (`docs/dev.md`). Nothing is hosted yet.
 
 People sign in with GitHub, Google, Microsoft, Apple or their company's SSO, finishing in the browser (below). The shell's sheet is board L; the command line does the same:
 
@@ -135,7 +135,6 @@ A link never outlives its peer:
 3. **The phone's browser through the cloud.** The page itself does the end-to-end handshake with WebCrypto (X25519, HKDF and ChaCha20-Poly1305, or AES-GCM where Safari lacks ChaCha). The phone then needs no `teaide` install, and the cloud sees only sealed frames. For this, the codecs move to Elm or to `cloud/wire` built with Melange.
 4. **iroh** for hole punching and QUIC, with our relay as its fallback.
 5. **Ops:**
-   - Caddy in front of the hosted server, terminating TLS (the cores already speak it);
    - SQLite foreign keys (sqlgg cannot read `PRAGMA`, so the pragma has to be set outside the generated code);
    - hosting, after the maintainer says yes.
 

@@ -186,18 +186,36 @@ $B teaide cloud connect Mac [--relay]   # prints http://127.0.0.1:PORT: the Mac'
 ```
 `TEAIDE_CLOUD_LAN=<ip>` makes a core also offer its LAN address for direct connections; loopback is always offered. The SQL lives only in `cloud/server/sql/*.sql`. A dune rule runs `sqlgg` to generate `cloud_sql.ml`, and `test/pbt/cloud/no_raw_sql` fails if hand-written server code calls SQLite or holds SQL text. Tests: `dune build --root . @test/pbt/cloud/runtest` (codecs, the store with an account per identity, the pending sign-ins, every provider's sign-in against fakes, the hub, the channel), and `cd test/e2e && node cloud.mjs` (a server behind a TLS front with a throwaway CA, and two cores, relay then direct, a working `/ws`; it needs `openssl` on the PATH). `TEAIDE_CLOUD=http://127.0.0.1:8790` gives a core its server (`https://` for any host, `http://` only on this machine or the local network; `TEAIDE_CLOUD_CA=FILE` is the only root for an `https://` loopback server), so Home's Sign in and Your devices work; a local server offers providers only from a config file (`--config`, docs/cloud.md) and sign-in by name only with `--local-sign-in`. `node sign-in.mjs` drives the sign-in sheet against fake providers, `node devices.mjs` the rest (the devices, Add a device, Revoke, Sign out), and `@test/pbt/cloud/runtest` includes `pbt_cloud_account` (a revoked device leaves the list, another name gets an account of its own, sign-out forgets).
 
-The machine for the server is Puppet written with puppetx, in `infra/cloud/` (its own dune project, outside the teaide build). The domain and the port are written once, in `release/release.ml`; `infra/cloud/release` is a link to that folder, so the machine and the server read the same constants. It sets up a `teaide-cloud` system user, a `/var/lib/teaide-cloud` directory (0700), ufw with only 8790/tcp open, and a sandboxed systemd unit with `ReadWritePaths=/var/lib/teaide-cloud`. Render it with puppetx's switch (puppetx needs Rocq):
+The machine for the server is Puppet written with puppetx, in `infra/cloud/site.ml` (its own dune project, outside the teaide build). Where TeaIDE lives is written once, in `release/release.ml` (`Release.cloud_host`, `Release.cloud_origin`, `Release.cloud_port`); `infra/cloud/release` is a link to that folder, so the machine and the server read the same constants. The site, for a fresh Ubuntu 24.04 host (arm64 or amd64):
+
+- **Caddy** in front (`Caddy.server`): HTTPS for `Release.cloud_host` with certificates it gets and renews over ACME, port 80 redirected, HTTP/1.1 and HTTP/2, `reverse_proxy` to `127.0.0.1:Release.cloud_port` (WebSockets, so `/link`, pass through), and nosniff, DENY framing, a strict referrer and HSTS on every answer.
+- **The server** as the sandboxed systemd unit `teaide-cloud` (user `teaide-cloud`, `ReadWritePaths=/var/lib/teaide-cloud`): `/usr/local/bin/teaide-cloud --interface 127.0.0.1 --port Release.cloud_port --db /var/lib/teaide-cloud/cloud.sqlite --config /etc/teaide-cloud/config.json --base-url Release.cloud_origin`. It listens on loopback only.
+- **The sign-in config** `/etc/teaide-cloud/config.json` (docs/cloud.md) is never in the repository or in the rendered Puppet: the operator puts it on the machine by hand, and the site (`Placed.file`) makes it `teaide-cloud:teaide-cloud` 0600 and never touches its content. While it is missing, `puppet apply` fails on `Exec[placed /etc/teaide-cloud/config.json]` and the unit is not started.
+- **Backups**: the timer `teaide-cloud-backup.timer` runs `/usr/local/sbin/teaide-cloud-backup` daily (`Persistent=true`, up to 30 minutes late at random), which copies the database with sqlite3's `.backup` to `/var/backups/teaide-cloud/cloud-<Mon…Sun>.sqlite`: the last seven days, each day overwriting last week's.
+- **ufw** drops everything but 22, 80 and 443; **sshd** is hardened and lets in only the group `admins`, whose one member is the image's `ubuntu` account with the operator's key (puppetx's `No_lockout` policy refuses a site that would lock everyone out).
+
+Render it with puppetx's switch (puppetx needs Rocq); `out/` is ignored by git:
 ```
 cd infra/cloud
 eval $(opam env --switch=4.14.0 --set-switch)
 OCAMLPATH=$HOME/Home/puppetx/_build/install/default/lib dune build --root . ./site.exe
-./_build/default/site.exe out/       # writes out/manifests/site.pp
+./_build/default/site.exe out --operator-key ~/.ssh/id_ed25519.pub             # production: ACME certificates
+./_build/default/site.exe out --operator-key ~/.ssh/id_ed25519.pub --internal-ca   # a test machine without a public name: Caddy's own CA
 ```
-To run it on OrbStack (not automated yet):
-1. `orb create ubuntu teaide-cloud`.
-2. In the machine, install opam and the switch, then build `cloud/server/main.exe` and copy it to `/usr/local/bin/teaide-cloud`.
-3. `apt install puppet-agent` (or `puppet`), then `puppet apply --modulepath out/modules out/manifests/site.pp`.
-4. From the Mac: `teaide cloud login --name … --server http://teaide-cloud.orb.local:8790`.
+The server binary is built for Linux in the build machine of its processor (`teaide-build-arm64` for the Oracle Ampere host), from a copy of the checkout with `vendor/teagent` filled in, as `make linux` copies it:
+```
+orb -m teaide-build-arm64 sh -c 'rsync -a --delete --exclude=/_build --exclude=/dist --exclude=node_modules --exclude=.git --exclude=/demo/projects "$1/" ~/cloud-src/ && cd ~/cloud-src && eval "$(opam env --switch=teaide --set-switch)" && dune build --root . ./cloud/server/main.exe' sh "$PWD"
+orb -m teaide-build-arm64 cat /home/$USER/cloud-src/_build/default/cloud/server/main.exe > teaide-cloud-linux-arm64
+```
+Deploying, on a fresh host (`HOST` is `ubuntu@<address>`; on OrbStack use `orb -m MACHINE` and the Mac's paths instead of `scp`/`ssh`):
+1. The name: an A (and AAAA) record for `Release.cloud_host` pointing at the host; ports 80 and 443 open in the cloud's own network rules (Oracle: the subnet's security list), so ACME's challenge reaches Caddy. Oracle's Ubuntu images also carry iptables rules of their own (`/etc/iptables/rules.v4`) that reject all but 22: check 80 and 443 from outside after the first apply.
+2. `ssh HOST 'sudo apt-get update && sudo apt-get install -y puppet'` (Puppet 8 from Ubuntu).
+3. The binary: `scp teaide-cloud-linux-arm64 HOST:` then `ssh HOST 'sudo install -m 0755 teaide-cloud-linux-arm64 /usr/local/bin/teaide-cloud'`.
+4. The secret: `scp config.json HOST:` then `ssh HOST 'sudo install -D -m 0600 config.json /etc/teaide-cloud/config.json && rm config.json'`. Keep `config.json` (and Apple's `.p8`, placed the same way next to it) outside the repository.
+5. `scp -r out HOST:site` then `ssh HOST 'sudo puppet apply --modulepath site/modules site/manifests/site.pp'`. A second run changes nothing.
+6. Check: `curl https://cloud.<domain>/sign-in/providers` answers the providers in the config; `teaide cloud login --with github` signs in. A new binary is steps 3 and `sudo systemctl restart teaide-cloud`; a new config is step 4 and the same restart.
+
+Checked on a fresh OrbStack `ubuntu:noble` arm64 machine with `--internal-ca` (2026-12-18): without the config the run stops at the placed file and the unit stays off; with it the unit runs on 127.0.0.1 only, 8790 is unreachable from outside, Caddy answers `/sign-in/providers` over HTTPS with Caddy's root and redirects port 80, a core on Linux (libcurl, the system's roots with Caddy's root added, `/etc/hosts` pointing the name at the machine) signs in, links over `/link` through Caddy and serves `teaide cloud connect --relay`, the backup timer is listed and one run of `teaide-cloud-backup.service` leaves `cloud-Fri.sqlite` with the devices, and a second `puppet apply` changes nothing. In LXC containers such as OrbStack's, systemd disables the units' sandboxing; it takes effect on a VM such as Oracle's.
 
 ## Demo
 The demo comes in steps, each a real open-source project on a scratch copy with its own widgets and a recorded goal

@@ -10,3 +10,4 @@ shell/www/fonts/
 .claude/
 .teaide/
 !demo/projects/taxonomy-mocks/files/.teaide/
+/infra/cloud/out/
