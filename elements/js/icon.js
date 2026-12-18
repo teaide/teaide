@@ -140,7 +140,7 @@ import wPaintBrush16 from "@carbon/icons/es/paint-brush/16.js";
 import wServerProxy16 from "@carbon/icons/es/server--proxy/16.js";
 import wCursor116 from "@carbon/icons/es/cursor--1/16.js";
 import wTouch116 from "@carbon/icons/es/touch--1/16.js";
-import wHtml16 from "@carbon/icons/es/html/16.js";
+import wHtml16 from "@carbon/icons/es/HTML/16.js";
 import wColorPalette16 from "@carbon/icons/es/color-palette/16.js";
 import wCrop16 from "@carbon/icons/es/crop/16.js";
 import wChevronLeft16 from "@carbon/icons/es/chevron--left/16.js";
