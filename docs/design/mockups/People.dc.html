@@ -631,6 +631,7 @@ const G = {
   wifi: svg('<circle cx="16" cy="25" r="2"/><path d="M10.47,19.63l1.41,1.42a5.81,5.81,0,0,1,8.24,0l1.41-1.42a7.79,7.79,0,0,0-11.06,0Z"/><path d="M6.23,15.39,7.64,16.8a11.79,11.79,0,0,1,16.72,0l1.41-1.41a13.77,13.77,0,0,0-19.54,0Z"/><path d="M30,11.14a19.76,19.76,0,0,0-28,0l1.41,1.41a17.77,17.77,0,0,1,25.18,0Z"/>'),
   locked: svg('<path d="M24,14H22V8A6,6,0,0,0,10,8v6H8a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V16A2,2,0,0,0,24,14ZM12,8a4,4,0,0,1,8,0v6H12ZM24,28H8V16H24Z"/>'),
   cloud: svg('<path d="M16,7a7.66,7.66,0,0,1,1.51.15,8,8,0,0,1,6.35,6.34l.26,1.35,1.35.24a5.5,5.5,0,0,1-1,10.92H7.5a5.5,5.5,0,0,1-1-10.92l1.34-.24.26-1.35A8,8,0,0,1,16,7m0-2a10,10,0,0,0-9.83,8.12A7.5,7.5,0,0,0,7.49,28h17a7.5,7.5,0,0,0,1.32-14.88,10,10,0,0,0-7.94-7.94A10.27,10.27,0,0,0,16,5Z"/>'),
+  github: svg('<path d="M16,2a14,14,0,0,0-4.43,27.28c.7.13,1-.3,1-.67s0-1.21,0-2.38c-3.89.84-4.71-1.88-4.71-1.88A3.71,3.71,0,0,0,6.24,22.3c-1.27-.86.1-.85.1-.85A2.94,2.94,0,0,1,8.48,22.9a3,3,0,0,0,4.08,1.16,2.93,2.93,0,0,1,.88-1.87c-3.1-.36-6.37-1.56-6.37-6.92a5.4,5.4,0,0,1,1.44-3.76,5,5,0,0,1,.14-3.7s1.17-.38,3.85,1.43a13.3,13.3,0,0,1,7,0c2.67-1.81,3.84-1.43,3.84-1.43a5,5,0,0,1,.14,3.7,5.4,5.4,0,0,1,1.44,3.76c0,5.38-3.27,6.56-6.39,6.91a3.33,3.33,0,0,1,.95,2.59c0,1.87,0,3.38,0,3.84s.25.81,1,.67A14,14,0,0,0,16,2Z"/>'),
   copy: svg('<path d="M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2Z"/><path d="M4,18H2V4A2,2,0,0,1,4,2H18V4H4Z"/>'),
   warn: (c = 'w') => svg('<path d="M16,2C8.3,2,2,8.3,2,16s6.3,14,14,14s14-6.3,14-14C30,8.3,23.7,2,16,2z M14.9,8h2.2v11h-2.2V8z M16,25c-0.8,0-1.5-0.7-1.5-1.5S15.2,22,16,22c0.8,0,1.5,0.7,1.5,1.5S16.8,25,16,25z"/>', c),
   info: svg('<path d="M16,2A14,14,0,1,0,30,16,14,14,0,0,0,16,2Zm0,5a1.5,1.5,0,1,1-1.5,1.5A1.5,1.5,0,0,1,16,7Zm4,17.12H12V21.88h2.88V15.12H13V12.88h4.13v9H20Z"/>', 'i'),
@@ -711,7 +712,8 @@ const IPHONE = (how, when) => ({ name: 'iPhone', how, when });
 const STEPS = {
   home: () => ({ screen: 'home' }),
   chat: () => ({ screen: 'chat', phase: 'solo' }),
-  'account-out': () => ({ screen: 'home', sheet: 'account', signedOut: true }),
+  'account-out': () => ({ screen: 'home', sheet: 'account', signedOut: 'start' }),
+  'account-code': () => ({ screen: 'home', sheet: 'account', signedOut: 'code' }),
   account: () => ({ screen: 'home', sheet: 'account', reach: 'lan', code: 'none' }),
   'account-two': () => ({ screen: 'home', sheet: 'account', reach: 'lan', code: 'none', devices: [IPHONE('Home Wi-Fi', 'Added just now · notifications need HTTPS')] }),
   none: () => ({ screen: 'home', sheet: 'account', reach: 'none' }),
@@ -872,7 +874,7 @@ const RELAY_NOTE = '<b>Relay.</b> Tokens are spent so that one agent works until
 const TOOLS_NOTE = '<b>Shared tools and screen.</b> An MCP server shared into the room keeps running on the sharer\'s machine, so its secrets stay there; every member\'s agent gets it under the sharer\'s name, with See (read) or Use (call), and a call that changes something asks the sharer. Show my screen goes to the people only. Agents get a <span class="mono">screen</span> MCP server (<span class="mono">screen.frame</span>, <span class="mono">screen.describe</span>, <span class="mono">screen.pointer</span>) but read a frame only when someone asks and the sharer allows it.';
 const AGENTS_NOTE = '<b>Between agents: one primitive, an addressed request.</b> Asking Asya\'s Codex for a task, sending a fork to a person, a reviewer\'s note, merging into main: each is a request addressed to a person or an agent, carrying a task, context or a fork. It is answered <b>Accept</b>, <b>Decline</b> or <b>always</b> (from this person, in this room); a request to an agent goes to its owner, because it runs on her account and her machine. The work comes back as a <b>proposal and a summary</b>, checked against the room\'s head. Every agent has roles (Builder, Answerer, Reviewer, Tester) that its owner sets and the room\'s owner can only narrow. Its commits keep it as the author, with <span class="mono">TeaIDE-Agent</span> and <span class="mono">TeaIDE-For</span> trailers; the room\'s branch reaches main only by the repository owner\'s decision.';
 const TRY = [
-  ['Your devices, on the computer'], ['account-out', 'Home: Sign in'], ['account', 'Your devices'], ['account-two', 'Mac and iPhone'], ['chat', 'A chat: Share'], ['none', 'Not reachable'], ['lan', 'Allow the same Wi-Fi'], ['pair-lan', 'Pair over Wi-Fi'], ['pair-ts', 'Pair over Tailscale'], ['paired', 'Paired: iPhone'], ['revoke', 'Revoke'], ['pair-relay', 'Anywhere, the relay', 'later'],
+  ['Your devices, on the computer'], ['account-out', 'Home: Sign in'], ['account-code', 'The code for GitHub'], ['account', 'Your devices'], ['account-two', 'Mac and iPhone'], ['chat', 'A chat: Share'], ['none', 'Not reachable'], ['lan', 'Allow the same Wi-Fi'], ['pair-lan', 'Pair over Wi-Fi'], ['pair-ts', 'Pair over Tailscale'], ['paired', 'Paired: iPhone'], ['revoke', 'Revoke'], ['pair-relay', 'Anywhere, the relay', 'later'],
   ['Your devices, on the phone'], ['p-scan', 'Scan'], ['p-name', 'Name it, Pair'], ['p-home', 'Lands on Home'], ['p-chats', 'Chats'], ['p-push', 'Push'], ['p-decide', 'Tap: the card'], ['p-answered', 'Answered'], ['p-inbox', 'Decision inbox'], ['p-diff', 'Diff cards, split'], ['p-away', 'Out of reach'], ['p-revoked', 'Revoked'], ['p-unpaired', 'Not paired'],
   ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Gleb'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Gleb\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
@@ -881,7 +883,7 @@ const TRY = [
   ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Asya’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Gleb'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Asya watches, points'],
 ];
-const M1 = new Set(['account-out', 'account', 'account-two', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
+const M1 = new Set(['account', 'account-two', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
 const renderStrip = () => {
   const tries = TRY.map(([id, label, later]) => label === undefined ? `<span>${esc(id)}</span>`
     : `<button data-act="step" data-arg="${id}" aria-pressed="${S.step === id}" class="${M1.has(id) ? 'm1' : ''}">${esc(label)}${later ? ' <span class="tag later">later</span>' : ''}${M1.has(id) ? ' <span class="tag m1t">M1</span>' : ''}</button>`).join('');
@@ -1526,11 +1528,14 @@ const sheets = (st) => {
     <div class="actions">${btnAct('sec', 'Not now', 'close-sheet')}${btnAct('pri', 'Add', 'close-sheet')}</div></section>`;
   if (st.sheet === 'account') {
     const frame = (body) => `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Your devices"><span class="handle"></span><button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>${body}</section>`;
-    if (st.signedOut) return frame(`<div><h2>Sign in to TeaIDE</h2></div><p class="lede">One person for now: you. Your Mac and your iPhone sign in as you and find each other.</p>
-      <div class="field"><label>Your name</label><span class="input">Gleb</span><span class="helper">A local sign-in for testing: no password and no other people. GitHub, Apple and Google come next.</span></div>
-      <div>${btnAct('pri', 'Sign in', 'step', 'account')}</div>`);
+    if (st.signedOut === 'start') return frame(`<div><h2>Sign in to TeaIDE</h2></div><p class="lede">Your Mac and your iPhone sign in as you and find each other from any network. People you invite know it’s you.</p>
+      <div><button class="btn pri" data-act="step" data-arg="account-code">${G.github}Sign in with GitHub</button></div>
+      <p class="helper">TeaIDE sees your GitHub name and picture only, not your repositories.</p>`);
+    if (st.signedOut === 'code') return frame(`<div><h2>Sign in with GitHub</h2></div><p class="lede">Open GitHub and enter this code. TeaIDE signs you in as soon as you allow it.</p>
+      <div class="sec-block"><span class="pcode">WDJB-MJHT</span><span class="helper">Copied. It works for 15 minutes.</span></div>
+      <div class="actions">${btnAct('sec', 'Cancel', 'step', 'account-out')}<button class="btn pri" data-act="step" data-arg="account">Open github.com/login/device</button></div>`);
     return frame(`<div><h2>Your devices</h2></div>
-      <div class="sec-block"><div class="list"><div class="row">${av('gleb')}<span class="rt"><span>Gleb</span><small>Signed in on this Mac · local sign-in</small></span><span class="acts">${btnAct('gho sm', 'Sign out', 'step', 'account-out')}</span></div></div></div>
+      <div class="sec-block"><div class="list"><div class="row">${av('gleb')}<span class="rt"><span>Gleb</span><small>Signed in with GitHub · this Mac</small></span><span class="acts">${btnAct('gho sm', 'Sign out', 'step', 'account-out')}</span></div></div></div>
       ${phoneTab(st)}`);
   }
   if (st.sheet !== 'share') return '';
