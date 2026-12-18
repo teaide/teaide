@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M · Waiting for you: everything at hand, from every integration</title>
+<link rel="stylesheet" href="./fonts.css">
+<link rel="stylesheet" href="./icons.css">
+<style>
+:root{--bg:#161616;--l1:#262626;--l2:#393939;--line:#393939;--line1:#525252;--field:#6f6f6f;--text:#f4f4f4;--sec:#c6c6c6;--help:#a8a8a8;--accent:#4589ff;--primary:#0f62fe;--magenta:#ff7eb6;--err:#fa4d56;--warn:#f1c21b;--ok:#42be65}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0b0b;color:var(--text);font:14px/20px 'IBM Plex Sans',system-ui,sans-serif}
+button{font:inherit;color:inherit}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.top{padding:16px 24px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;border-bottom:1px solid var(--line)}
+.top h1{margin:0;font-size:16px;font-weight:600}
+.tag{font-size:12px;padding:2px 8px;border:1px solid var(--line1);color:var(--sec)}
+.widths{margin-left:auto;display:flex}
+.widths button{all:unset;cursor:pointer;padding:6px 14px;border:1px solid var(--line1);color:var(--sec)}
+.widths button[aria-pressed=true]{color:var(--text);border-color:var(--text)}
+.note{padding:12px 24px;color:var(--sec);max-width:1100px;font-size:14px;line-height:20px}
+.note b{color:var(--text)}
+.strip{padding:8px 24px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.strip span{color:var(--help);font-size:12px;margin-right:4px}
+.strip button{all:unset;cursor:pointer;padding:6px 12px;border:1px solid var(--line);color:var(--sec);font-size:13px}
+.strip button[aria-current=true]{color:var(--text);border-color:var(--accent)}
+.stage{display:flex;justify-content:center;padding:0 0 48px}
+.frame{position:relative;width:1440px;height:900px;background:var(--bg);overflow:hidden}
+.phone .frame{width:390px;height:844px;border-radius:44px;outline:10px solid #000}
+/* OS layer: rounded */
+.hometop{position:absolute;top:16px;left:28px;right:20px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#8d8d8d}
+.gb{all:unset;cursor:pointer;font-size:13px;color:var(--sec);padding:6px 12px;border:1px solid var(--line1);border-radius:8px}
+.prompt{position:absolute;top:80px;left:50%;transform:translateX(-50%);width:min(1104px,calc(100% - 48px))}
+.field{height:48px;display:flex;align-items:center;padding:0 16px;background:var(--l1);border-bottom:1px solid var(--field);color:var(--help);font-size:16px}
+.field.typed{color:var(--text)}
+.caret{display:inline-block;width:1px;height:20px;background:var(--text);margin-left:1px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.grid{position:absolute;top:176px;left:50%;transform:translateX(-50%);width:min(1104px,calc(100% - 48px));display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:132px;gap:16px}
+.w{all:unset;cursor:pointer;background:var(--l1);border-radius:16px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.w:hover{background:#2e2e2e}
+.w small{color:var(--help);font-size:12px}
+.w strong{font-size:14px;font-weight:600}
+.wait{grid-column:span 2;grid-row:span 2;cursor:pointer;border-top:2px solid var(--magenta)}
+.wait-head{display:flex;justify-content:space-between;align-items:baseline}
+.wait-head strong{font-size:16px}
+.count{color:var(--magenta);font-weight:600}
+.wrow{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.wrow:last-child{border-bottom:0}
+.wrow .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wrow .m{color:var(--help);font-size:12px;white-space:nowrap}
+.srcs{display:flex;gap:6px;align-items:center;color:var(--help);font-size:12px}
+.changed{color:var(--sec);font-size:12px}
+.changed a{color:#78a9ff;text-decoration:none;margin-left:8px}
+.mark{width:24px;height:24px;display:grid;place-items:center;font:600 12px/1 'IBM Plex Sans',sans-serif;color:#fff;flex:none}
+.mark.lg{width:32px;height:32px;font-size:14px}
+.k-sentry{background:#6929c4}.k-github{background:#393939;outline:1px solid #6f6f6f}.k-linear{background:#4589ff}.k-datadog{background:#8a3ffc}.k-stripe{background:#635bff}.k-grafana{background:#ff832b}
+.dock{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);display:flex;gap:12px;padding:12px 16px;background:#1e1e1e;border:1px solid var(--line);border-radius:20px}
+.ic{display:flex;flex-direction:column;align-items:center;gap:6px;width:72px;font-size:12px;color:var(--sec)}
+.sq{width:48px;height:48px;border-radius:14px;background:var(--l1);border:1px solid var(--line);display:grid;place-items:center;position:relative}
+.badge{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;background:var(--magenta);color:#161616;font:600 12px/20px 'IBM Plex Sans';text-align:center;padding:0 6px}
+/* App: square corners */
+.appbar{height:48px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+.appbar .l{display:flex;gap:16px;align-items:center;color:var(--sec);font-size:14px}
+.appbar .c{font-weight:600}
+.appbar .r{justify-self:end;color:var(--sec);font-size:13px}
+.feed{width:min(960px,calc(100% - 32px));margin:24px auto 0}
+.feed h2{margin:0 0 4px;font-size:20px;font-weight:400}
+.feed .lede{color:var(--sec);margin:0 0 16px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.chip{all:unset;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line1);color:var(--sec);font-size:13px}
+.chip[aria-pressed=true]{background:var(--text);color:#161616;border-color:var(--text)}
+.day{color:var(--help);font-size:12px;margin:16px 0 8px}
+.card{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px;background:var(--l1);border-bottom:1px solid var(--line1)}
+.card.new{box-shadow:inset 3px 0 0 var(--magenta)}
+.card .src{color:var(--sec);font-size:12px}
+.card .title{font-size:14px;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .meta{color:var(--help);font-size:12px}
+.acts{display:flex;gap:8px;align-items:center}
+.pri{all:unset;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;background:var(--primary);color:#fff;font-size:14px;white-space:nowrap}
+.ter{all:unset;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;border:1px solid #78a9ff;color:#78a9ff;font-size:14px;white-space:nowrap}
+.ter:hover{background:#78a9ff;color:#161616}
+.pri.lg{height:48px;padding:0 16px}
+.gho{all:unset;cursor:pointer;height:32px;padding:0 12px;display:inline-flex;align-items:center;color:#78a9ff;font-size:14px;white-space:nowrap}
+.gho:hover{background:#333}
+.more{all:unset;cursor:pointer;width:32px;height:32px;display:grid;place-items:center;color:var(--sec)}
+.foot{color:var(--help);font-size:12px;margin-top:16px}
+/* Chat */
+.chat{display:grid;grid-template-rows:auto 1fr auto;height:calc(100% - 48px)}
+.thead{text-align:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.thead strong{display:block}
+.thead small{color:#be95ff;font-size:12px}
+.thread{width:min(720px,calc(100% - 32px));margin:0 auto;padding:24px 0;display:flex;flex-direction:column;gap:16px}
+.you{align-self:flex-end;max-width:80%;background:var(--l2);border-radius:12px;padding:12px 16px}
+.att{margin-top:8px;display:grid;grid-template-columns:24px 1fr;gap:12px;padding:12px;background:var(--l1);border-left:3px solid #6929c4}
+.att .meta{color:var(--help);font-size:12px}
+.att code{font:12px/18px 'IBM Plex Mono',monospace;color:var(--sec)}
+.agent{color:var(--text)}
+.live{color:var(--help);font-size:12px;display:flex;gap:8px;align-items:center}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.composer{width:min(720px,calc(100% - 32px));margin:0 auto 16px;height:48px;background:var(--l1);border-bottom:1px solid var(--field);display:flex;align-items:center;padding:0 16px;color:var(--help)}
+/* Phone */
+.status{height:44px;display:flex;justify-content:space-between;align-items:center;padding:0 28px;font-size:14px;font-weight:600}
+.lock{text-align:center;margin-top:40px}
+.lock .time{font-size:80px;line-height:88px;font-weight:300}
+.lock .date{color:var(--sec)}
+.push{margin:40px 12px 0;background:rgba(57,57,57,.92);border-radius:20px;padding:14px;display:grid;grid-template-columns:32px 1fr;gap:12px;cursor:pointer}
+.push .h{display:flex;justify-content:space-between;color:var(--sec);font-size:12px}
+.push .acts{margin-top:10px;gap:8px}
+.push .pri,.push .gho{height:36px;border-radius:10px}
+.push .gho{background:#4c4c4c;color:var(--text)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--l1);border-radius:20px 20px 0 0;padding:12px 20px 32px}
+.handle{width:40px;height:4px;border-radius:2px;background:var(--line1);margin:0 auto 16px}
+.sheet .src{color:var(--sec);font-size:12px}
+.sheet h3{margin:4px 0;font-size:20px;font-weight:400;line-height:28px}
+.sheet .meta{color:var(--help);font-size:12px;margin-bottom:12px}
+.stack{display:grid;gap:8px;margin-top:16px}
+.stack .pri,.stack .sec2{height:48px;justify-content:flex-start;padding:0 16px}
+.sec2{all:unset;cursor:pointer;display:flex;align-items:center;background:#6f6f6f;color:#fff;font-size:14px}
+.pcode{font:12px/18px 'IBM Plex Mono',monospace;color:var(--sec);background:var(--bg);padding:12px;white-space:pre-wrap}
+@media (prefers-reduced-motion:reduce){.caret{animation:none}}
+</style>
+</head>
+<body>
+<div class="top"><h1>M · Waiting for you: everything at hand</h1><span class="tag">Approved · 18 Dec</span>
+<div class="widths"><button id="w1440" aria-pressed="true">1440</button><button id="w390" aria-pressed="false">390</button></div></div>
+<p class="note"><b>No reason to leave TeaIDE.</b> Every integration the person connected (Store: Sentry, GitHub, Linear, Datadog, Stripe, Grafana…) feeds one place. On Home it is the <b>Waiting for you</b> tile: what needs the person, newest first, across all sources. Each item has <b>Ask an agent</b>: a chat starts with the item attached (the error and its stack, the failing check and its log, the issue), so one tap turns a notification into work. The tile is a widget like any other: <b>words change it</b> ("add Grafana alerts, drop Stripe"), and Undo takes it back. On the phone each item arrives as a push with the same two choices. Items come only from what the person signed in to, with their own tokens; nothing goes through our cloud.</p>
+<div class="strip" id="strip"></div>
+<div class="stage" id="stage"><div class="frame" id="frame"></div></div>
+<script>
+(() => {
+const q = new URLSearchParams(location.search);
+const ITEMS = [
+  { k: 'sentry', m: 'S', src: 'Sentry · sqlgg-web', title: 'TypeError: cannot read “columns” of undefined in parse_cte', meta: '12 events in the last hour · first seen 14:02', when: '3 min', fresh: true },
+  { k: 'github', m: 'G', src: 'GitHub · ygrek/sqlgg', title: 'Checks failed on #482 “Fix CTE with UNION”: 2 of 14', meta: 'test (ocaml 5.2) and test (ocaml 4.14) · your pull request', when: '6 min', fresh: true },
+  { k: 'github', m: 'G', src: 'GitHub · ygrek/sqlgg', title: 'Asya asked you to review #479 “Generate TypeScript types”', meta: '+312 −48 · 9 files', when: '20 min' },
+  { k: 'linear', m: 'L', src: 'Linear · SQL', title: 'SQL-214 Nullable columns in fixtures was assigned to you', meta: 'Priority: high · cycle 12', when: '1 h' },
+  { k: 'datadog', m: 'D', src: 'Datadog · api', title: 'Monitor “p95 latency over 800 ms” triggered', meta: 'api.example.com · for 14 min', when: '2 h' },
+  { k: 'stripe', m: 'S', src: 'Stripe · test mode', title: '3 payments failed: card declined', meta: 'invoice.payment_failed · since 09:40', when: '4 h' },
+];
+const GRAFANA = { k: 'grafana', m: 'G', src: 'Grafana · prod', title: 'Alert “disk over 90 %” firing on db-1', meta: 'since 12:10', when: '1 h' };
+const STEPS = [
+  ['home', 'Home: Waiting for you'], ['feed', 'Open it: every source'], ['ask', 'Ask an agent'], ['words', 'Change it by words'],
+  ['words-done', 'Changed, with Undo'], ['p-push', 'Phone: a push'], ['p-card', 'Phone: tap it'],
+];
+let device = q.get('device') === 'phone' ? 'phone' : 'desktop';
+let step = q.get('s') || 'home';
+const mark = (it, lg) => `<span class="mark ${lg ? 'lg ' : ''}k-${it.k}" aria-hidden="true">${it.m}</span>`;
+const icon = (n) => `<span class="chat-icon chat-icon--${n}" aria-hidden="true"></span>`;
+const items = () => step === 'words-done' ? [ITEMS[0], ITEMS[1], GRAFANA, ITEMS[2], ITEMS[3], ITEMS[4]] : ITEMS;
+const srcNames = () => step === 'words-done' ? 'Sentry, GitHub, Grafana, Linear, Datadog' : 'Sentry, GitHub, Linear, Datadog, Stripe';
+const go = (s) => { step = s; if (s.startsWith('p-')) device = 'phone'; render(); };
+const dock = (badge) => `<nav class="dock" aria-label="Dock">${[['chat', 'Chats'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['store', 'Store']].map(([g, l]) => `<div class="ic"><span class="sq">${icon(g)}${badge && g === 'chat' ? '<span class="badge">1</span>' : ''}</span>${l}</div>`).join('')}</nav>`;
+const home = () => {
+  const typed = step === 'words';
+  const rows = items().slice(0, 4).map((it) => `<div class="wrow">${mark(it)}<span class="t">${it.title}</span><span class="m">${it.when}</span></div>`).join('');
+  return `<div class="hometop"><span class="icon-label">${icon('worktree')} sqlgg · main</span><span><button class="gb">Gleb</button> <button class="gb">Edit home</button></span></div>
+  <div class="prompt"><div class="field ${typed ? 'typed' : ''}">${typed ? 'add Grafana alerts to Waiting for you, drop Stripe<span class="caret"></span>' : 'Tell an agent what to do…'}</div></div>
+  <div class="grid">
+    <button class="w wait" data-go="feed" aria-label="Waiting for you, ${items().length} items"><div class="wait-head"><strong>Waiting for you</strong><span class="count">${items().length}</span></div>
+      <div>${rows}</div>
+      <div class="srcs">${step === 'words-done' ? '<span class="changed">Changed by your words: added Grafana, dropped Stripe<a href="?s=home">Undo</a></span>' : `From ${srcNames()} · <span>+${items().length - 4} more</span>`}</div></button>
+    <div class="w"><small>Agents</small><strong>Claude · Fix CTE with UNION</strong><small>Running tests · turn 4</small></div>
+    <div class="w"><small>Changes</small><strong>3 files to review</strong><small>sqlgg · fix-cte</small></div>
+    <div class="w"><small>Deploys</small><strong>web · 14:20 · passed</strong><small>Netlify</small></div>
+    <div class="w"><small>Focus</small><strong>42 min</strong><small>Eye Break in 8 min</small></div>
+  </div>${dock(false)}`;
+};
+const appbar = (title, right = '') => `<div class="appbar"><div class="l"><span class="icon-label">${icon('home')} Home</span><span>⌥Tab</span></div><div class="c">${title}</div><div class="r">${right}</div></div>`;
+const feed = () => {
+  const counts = {}; ITEMS.forEach((it) => { counts[it.k] = (counts[it.k] || 0) + 1; });
+  const names = { sentry: 'Sentry', github: 'GitHub', linear: 'Linear', datadog: 'Datadog', stripe: 'Stripe' };
+  const chips = `<div class="chips" role="group" aria-label="Sources"><button class="chip" aria-pressed="true">All ${ITEMS.length}</button>${Object.keys(counts).map((k) => `<button class="chip" aria-pressed="false">${names[k]} ${counts[k]}</button>`).join('')}</div>`;
+  const card = (it, i) => `<article class="card ${it.fresh ? 'new' : ''}">${mark(it, true)}<div style="min-width:0"><div class="src">${it.src} · ${it.when}</div><div class="title">${it.title}</div><div class="meta">${it.meta}</div></div>
+    <div class="acts"><button class="${i === 0 ? 'pri' : 'ter'}" ${i === 0 ? 'data-go="ask"' : ''}>Ask an agent</button><button class="gho">Open</button><button class="more" aria-label="Later or mute">⋯</button></div></article>`;
+  return `${appbar('Waiting for you', 'Commands ⌘K')}<section class="feed"><h2>Waiting for you</h2><p class="lede">What needs you from the services you connected, newest first.</p>${chips}
+    <div class="day">Today</div>${ITEMS.map(card).join('')}
+    <p class="foot">From your own sign-ins: Sentry, GitHub, Linear, Datadog and Stripe (test mode). Connect more in Store. ⋯ on an item: Later, or Mute this kind.</p></section>`;
+};
+const ask = () => `${appbar('Chats', 'Share')}<div class="chat"><div class="thead"><strong>Fix TypeError in parse_cte</strong><small>${icon('worktree')} sqlgg · fix-parse-cte</small></div>
+  <div class="thread"><div class="you">Fix this.<div class="att"><span class="mark k-sentry">S</span><div><div>Sentry · TypeError: cannot read “columns” of undefined in parse_cte</div><div class="meta">12 events · release 0.9.3 · from Waiting for you</div><code>lib/syntax.ml:418 parse_cte\nlib/syntax.ml:233 parse_select</code></div></div></div>
+  <div class="agent">The CTE’s columns are read before its UNION branches are parsed, so a CTE over a UNION has none yet. I’ll reproduce it with a test from the event’s query, then fix the order.</div>
+  <div class="live"><span class="dot"></span>Claude · Writing test/cte_union.sql · turn 1 · 9 s</div></div>
+  <div class="composer">Message sqlgg…</div></div>`;
+const phonePush = () => `<div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="lock"><div class="time">9:41</div><div class="date">Friday, 18 December</div></div>
+  <div class="push" data-go="p-card">${mark(ITEMS[0], true)}<div><div class="h"><span>TeaIDE · Sentry</span><span>now</span></div><div>New error in sqlgg-web</div><div style="color:var(--sec)">TypeError in parse_cte · 12 events</div>
+  <div class="acts"><button class="pri" data-go="p-card">Ask an agent</button><button class="gho">Later</button></div></div></div>`;
+const phoneCard = () => `<div class="status"><span>9:41</span><span>●●● ▮</span></div>
+  <div style="padding:8px 20px;color:var(--sec)">Waiting for you · ${ITEMS.length}</div>
+  ${ITEMS.slice(1, 4).map((it) => `<div style="display:grid;grid-template-columns:24px 1fr;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line)">${mark(it)}<div><div style="font-size:12px;color:var(--sec)">${it.src}</div><div>${it.title}</div></div></div>`).join('')}
+  <section class="sheet" role="dialog" aria-label="Sentry error"><div class="handle"></div><div class="src">Sentry · sqlgg-web · 3 min</div><h3>TypeError: cannot read “columns” of undefined in parse_cte</h3><div class="meta">12 events in the last hour</div>
+  <div class="pcode">lib/syntax.ml:418 parse_cte
+lib/syntax.ml:233 parse_select</div>
+  <div class="stack"><button class="pri">Ask an agent</button><button class="sec2">Open on the Mac</button><button class="sec2">Later</button></div></section>`;
+const desktopPhoneOf = { home, feed, ask, words: home, 'words-done': home };
+const render = () => {
+  document.body.classList.toggle('phone', device === 'phone');
+  document.getElementById('w1440').setAttribute('aria-pressed', device !== 'phone');
+  document.getElementById('w390').setAttribute('aria-pressed', device === 'phone');
+  document.getElementById('strip').innerHTML = '<span>Try</span>' + STEPS.map(([id, l]) => `<button data-go="${id}" aria-current="${id === step}">${l}</button>`).join('');
+  const f = document.getElementById('frame');
+  if (step === 'p-push') f.innerHTML = phonePush();
+  else if (step === 'p-card') f.innerHTML = phoneCard();
+  else if (device === 'phone') f.innerHTML = phoneOf();
+  else f.innerHTML = desktopPhoneOf[step]();
+};
+const phoneOf = () => {
+  if (step === 'feed') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div>${feed().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
+  if (step === 'ask') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div>${ask().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
+  const rows = items().slice(0, 3).map((it) => `<div class="wrow">${mark(it)}<span class="t">${it.title}</span><span class="m">${it.when}</span></div>`).join('');
+  return `<div class="status"><span>9:41</span><span>●●● ▮</span></div>
+  <div style="padding:8px 16px"><div class="field ${step === 'words' ? 'typed' : ''}" style="font-size:14px">${step === 'words' ? 'add Grafana alerts, drop Stripe<span class="caret"></span>' : 'Tell an agent what to do…'}</div></div>
+  <div style="padding:8px 16px"><button class="w wait" data-go="feed" style="width:100%"><div class="wait-head"><strong>Waiting for you</strong><span class="count">${items().length}</span></div><div>${rows}</div>
+  <div class="srcs">${step === 'words-done' ? '<span class="changed">Added Grafana, dropped Stripe<a href="?s=home&device=phone">Undo</a></span>' : `+${items().length - 3} more`}</div></button></div>`;
+};
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-go]'); if (t) { e.preventDefault(); go(t.dataset.go); return; }
+  if (e.target.id === 'w1440') { device = 'desktop'; if (step.startsWith('p-')) step = 'home'; render(); }
+  if (e.target.id === 'w390') { device = 'phone'; render(); }
+});
+render();
+})();
+</script>
+</body>
+</html>
