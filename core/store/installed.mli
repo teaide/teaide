@@ -1,5 +1,6 @@
 (** The apps installed for the person (docs/store.md, "Install, update, uninstall"): each in
-    [<config>/apps/<name>/], its files in [app/], its data in [data/] ({!Storage}) and what was installed in
+    [<config>/apps/<name>/], its files in [app/], its data in [data/] ({!Storage}), its server's secrets in [secrets/]
+    and what was installed in
     [install.json]: the version, the content hash, the seal's verdict, where it came from, and the rights the person
     agreed to. The widget host loads every [app/] folder like any app. *)
 
@@ -25,6 +26,10 @@ type error =
 
 (** The folder an installed app's files are loaded from. *)
 val code : config:string -> Apps.App.Name.t -> string
+
+(** The folder an installed app's secrets are kept in, one file per secret, readable only by the person: beside its
+    data, never bound into its handle, and removed with the app. *)
+val secrets : config:string -> Apps.App.Name.t -> string
 
 (** Every [app/] folder under [<config>/apps]. *)
 val folders : config:string -> string list

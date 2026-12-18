@@ -27,6 +27,7 @@ end
 
 let place ~config name = List.fold_left Filename.concat config [ "apps"; Apps.App.Name.to_string name ]
 let code ~config name = Filename.concat (place ~config name) "app"
+let secrets ~config name = Filename.concat (place ~config name) "secrets"
 
 let named ~config =
   match Sys.readdir (Filename.concat config "apps") with
@@ -115,6 +116,7 @@ let remove ~config t data =
     | Delete_data -> Disk.removed folder
     | Keep_data ->
         Disk.removed (code ~config t.app.name);
+        Disk.removed (secrets ~config t.app.name);
         Sys.remove (Filename.concat folder "install.json")
   with
   | () -> Ok ()

@@ -1,6 +1,6 @@
 open Jsonkit.Primitives
 
-type credential = Anonymous | Bearer of string | Unset of string | Oauth of Oauth.client
+type credential = Anonymous | Bearer of string | Unset of string | Kept of string | Oauth of Oauth.client
 type token = { variable : string; value : string }
 type piece = Text of string | Secret of string
 

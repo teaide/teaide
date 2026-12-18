@@ -1,0 +1,13 @@
+{
+  "summary": "Ask about and work with your AWS accounts through AWS's official MCP server, signed with your own AWS credentials on this machine. Built on AWS's MCP proxy (mcp-proxy-for-aws, Apache-2.0); your keys never leave this machine.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "cloud",
+    "aws",
+    "infrastructure",
+    "mcp"
+  ],
+  "screenshots": []
+}

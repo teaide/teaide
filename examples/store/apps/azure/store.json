@@ -1,0 +1,13 @@
+{
+  "summary": "Storage, Cosmos DB, Key Vault, monitoring and more in your Azure subscriptions, as you. Built on Microsoft's Azure MCP Server (@azure/mcp, MIT), which runs on this machine with your own Azure sign-in.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "cloud",
+    "azure",
+    "infrastructure",
+    "mcp"
+  ],
+  "screenshots": []
+}

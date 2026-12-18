@@ -1,0 +1,13 @@
+{
+  "summary": "Your Netlify sites, deploys, environment variables and forms, as you. Built on Netlify's official MCP server at mcp.netlify.com.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "deploy",
+    "hosting",
+    "sites",
+    "mcp"
+  ],
+  "screenshots": []
+}

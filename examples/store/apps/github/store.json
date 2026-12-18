@@ -1,0 +1,14 @@
+{
+  "summary": "Issues, pull requests, reviews, Actions runs and code search in your repositories, as you. Built on GitHub's official MCP server, which GitHub runs at api.githubcopilot.com; you give it a personal access token of your own.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "code",
+    "issues",
+    "pull-requests",
+    "actions",
+    "mcp"
+  ],
+  "screenshots": []
+}

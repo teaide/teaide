@@ -1,0 +1,11 @@
+{
+  "entry": "StripeApp",
+  "steps": [
+    {
+      "shows": "Stripe"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

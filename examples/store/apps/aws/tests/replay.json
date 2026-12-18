@@ -1,0 +1,11 @@
+{
+  "entry": "AwsApp",
+  "steps": [
+    {
+      "shows": "AWS"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "entry": "GoogleCloudApp",
+  "steps": [
+    {
+      "shows": "Google Cloud"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

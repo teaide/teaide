@@ -1,0 +1,11 @@
+{
+  "entry": "DatadogApp",
+  "steps": [
+    {
+      "shows": "Datadog"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

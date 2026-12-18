@@ -1,0 +1,26 @@
+{
+  "name": "netlify",
+  "title": "Netlify",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "netlify": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "netlify",
+    "url": "https://mcp.netlify.com/mcp",
+    "sign_in": "oauth"
+  },
+  "entries": [
+    "NetlifyApp"
+  ]
+}

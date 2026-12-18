@@ -1,0 +1,26 @@
+{
+  "name": "linear",
+  "title": "Linear",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "linear": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "linear",
+    "url": "https://mcp.linear.app/mcp",
+    "sign_in": "oauth"
+  },
+  "entries": [
+    "LinearApp"
+  ]
+}

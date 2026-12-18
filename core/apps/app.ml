@@ -157,11 +157,20 @@ module Wire = struct
     pypi : Derived.Foreign.t option; [@option] [@drop_default]
     version : Derived.Foreign.t option; [@option] [@drop_default]
     args : Derived.Foreign.t option; [@option] [@drop_default]
+    secrets : Derived.Foreign.t option; [@option] [@drop_default]
+    uses : Derived.Foreign.t option; [@option] [@drop_default]
     network : Derived.Foreign.t option; [@option] [@drop_default]
     browser : Derived.Foreign.t option; [@option] [@drop_default]
     files : Derived.Foreign.t option; [@option] [@drop_default]
+    url : Derived.Foreign.t option; [@option] [@drop_default]
+    sign_in : Derived.Foreign.t option; [@option] [@drop_default]
   }
   [@@deriving of_json]
+
+  (** A remote server's sign-in by a token the person gives, named by its variable. *)
+  type token = { token : Derived.Foreign.t option [@option] [@drop_default] } [@@deriving of_json] [@@disallow_extra_fields]
+
+  type token_written = { token : string } [@@deriving to_json]
 
   (** A host list as a section writes it. *)
   type listed = { hosts : string list } [@@deriving to_json]
@@ -187,11 +196,15 @@ module Wire = struct
     pypi : string option; [@option] [@drop_default]
     version : string;
     args : string list option; [@option] [@drop_default]
+    secrets : string list option; [@option] [@drop_default]
+    uses : string list option; [@option] [@drop_default]
     network : Derived.Foreign.t;
     browser : string;
     files : string;
   }
   [@@deriving to_json]
+
+  type remote_written = { name : string; url : string; sign_in : Derived.Foreign.t } [@@deriving to_json]
 
   type rights_written = {
     modules : string Derived.Keyed.t;
@@ -439,115 +452,184 @@ module Server = struct
   type browser = No_browser | Headless_browser
   type files = No_server_files | Own_data
 
-  type t = {
-    name : Name.t;
+  type local = {
     registry : registry;
     package : string;
     version : Version.t;
     args : string list;
+    secrets : string list;
+    uses : string list;
     network : reach;
     browser : browser;
     files : files;
   }
 
-  let registry_name = function Npm -> "npm" | Pypi -> "pypi"
+  type sign_in = Oauth | Token of string | Anonymous
+  type remote = { url : string; host : string; sign_in : sign_in }
+  type program = Local of local | Remote of remote
+  type t = { name : Name.t; program : program }
 
-  let command t =
-    match t.registry with
-    | Npm -> ("npx", [ "-y"; t.package ^ "@" ^ Version.to_string t.version ] @ t.args)
-    | Pypi -> ("uvx", [ t.package ^ "==" ^ Version.to_string t.version ] @ t.args)
+  let registry_name = function Npm -> "npm" | Pypi -> "pypi"
 
   let of_json json =
     let ( let* ) = Result.bind in
-    let* (server : Wire.server) = shaped "server" [ "name"; "npm"; "pypi"; "version"; "args"; "network"; "browser"; "files" ] Wire.server_of_json json in
+    let* (server : Wire.server) =
+      shaped "server" [ "name"; "npm"; "pypi"; "version"; "args"; "secrets"; "uses"; "network"; "browser"; "files"; "url"; "sign_in" ] Wire.server_of_json json
+    in
     let text field expected parsed = function
       | Some value -> Option.fold ~none:(misshaped field expected) ~some:Result.ok (Option.bind (text_of value) parsed)
       | None -> Error (`App (Missing field))
     in
-    let packaged registry text =
-      let scoped, bare =
-        match (String.starts_with ~prefix:"@" text, String.index_opt text '/') with
-        | true, Some slash -> (Some (String.sub text 1 (slash - 1)), String.sub text (slash + 1) (String.length text - slash - 1))
-        | true, None | false, _ -> (None, text)
-      in
-      let word allowed part = part <> "" && (match part.[0] with 'a' .. 'z' | '0' .. '9' -> true | _ -> false) && String.for_all allowed part in
-      let npm = function 'a' .. 'z' | '0' .. '9' | '-' | '.' | '_' -> true | _ -> false in
-      let pypi = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '.' | '_' -> true | _ -> false in
-      match (registry, scoped, String.length text <= 214) with
-      | Npm, Some scope, true when word npm scope && word npm bare -> Some (Npm, text)
-      | Npm, None, true when word npm bare -> Some (Npm, text)
-      | Pypi, None, true when word pypi (String.lowercase_ascii bare) -> Some (Pypi, text)
-      | (Npm | Pypi), _, _ -> None
-    in
-    let* name = text "server.name" "lowercase words joined by hyphens, such as playwright" Name.of_string server.name in
-    let* registry, package =
-      match (server.npm, server.pypi) with
-      | Some npm, None -> text "server.npm" "an npm package such as @playwright/mcp" (packaged Npm) (Some npm)
-      | None, Some pypi -> text "server.pypi" "a PyPI package such as mcp-server-time" (packaged Pypi) (Some pypi)
-      | Some _, Some _ -> misshaped "server" "one package: npm or pypi, not both"
-      | None, None -> Error (`App (Missing "server.npm"))
-    in
-    let* version = text "server.version" "the exact version it runs, major.minor.patch, such as 0.0.86" Version.of_string server.version in
-    let* args =
+    let listed field expected parsed =
       Option.fold ~none:(Ok [])
-        ~some:(fun args ->
-          Option.fold ~none:(misshaped "server.args" "a list of arguments")
+        ~some:(fun given ->
+          Option.fold ~none:(misshaped field expected)
             ~some:(fun items ->
               List.fold_right
                 (fun item kept ->
                   Result.bind kept (fun kept ->
-                      match text_of item with
-                      | Some arg when arg <> "" && not (String.contains arg '\000') -> Ok (arg :: kept)
-                      | _ -> misshaped "server.args" "a list of arguments"))
+                      Option.fold ~none:(misshaped field expected) ~some:(fun item -> Ok (item :: kept)) (Option.bind (text_of item) parsed)))
                 items (Ok []))
-            (items_of args))
-        server.args
+            (items_of given))
     in
-    let* network =
-      match Option.map (fun network -> (text_of network, Derived.Foreign.read Wire.hosts_of_json network)) server.network with
-      | None | Some (Some "none", _) -> Ok Nowhere
-      | Some (Some "any", _) -> Ok Anywhere
-      | Some (None, Ok { hosts = Some hosts }) -> (
-          match Option.map (List.map text_of) (items_of hosts) with
-          | Some (_ :: _ as given) -> (
-              let hosts = List.filter_map (function Some host when host_name host -> Some host | _ -> None) given in
-              match (List.compare_lengths hosts given, hosts) with
-              | 0, first :: rest -> Result.map (fun () -> Only (first, rest)) (once "server.network.hosts" Fun.id (first :: rest))
-              | _ -> misshaped "server.network.hosts" "host names such as context7.com")
-          | Some [] | None -> misshaped "server.network" "none, any, or {\"hosts\": [...]}")
-      | Some _ -> misshaped "server.network" "none, any, or {\"hosts\": [...]}"
+    let variable text =
+      match (String.length text, String.length text <= 64) with
+      | 0, _ | _, false -> None
+      | _, true -> (
+          match (text.[0], String.for_all (function 'A' .. 'Z' | '0' .. '9' | '_' -> true | _ -> false) text) with
+          | 'A' .. 'Z', true -> Some text
+          | _ -> None)
     in
-    let* browser =
-      match Option.map text_of server.browser with
-      | None | Some (Some "none") -> Ok No_browser
-      | Some (Some "headless") -> Ok Headless_browser
-      | Some _ -> misshaped "server.browser" "none or headless"
-    in
-    let* files =
-      match Option.map text_of server.files with
-      | None | Some (Some "none") -> Ok No_server_files
-      | Some (Some "data") -> Ok Own_data
-      | Some _ -> misshaped "server.files" "none or data"
-    in
-    Ok { name; registry; package; version; args; network; browser; files }
+    let* name = text "server.name" "lowercase words joined by hyphens, such as playwright" Name.of_string server.name in
+    match server.url with
+    | Some url -> (
+        let addressed text =
+          Option.bind
+            (match String.starts_with ~prefix:"https://" text with true -> Some (String.sub text 8 (String.length text - 8)) | false -> None)
+            (fun rest ->
+              let host = List.hd (String.split_on_char '/' (List.hd (String.split_on_char '?' rest))) in
+              match
+                ( String.length text <= 2000,
+                  host_name host && not (String.contains host '*'),
+                  String.exists (function '#' | '@' | ' ' | '\000' | '\n' | '\r' | '\t' -> true | _ -> false) text )
+              with
+              | true, true, false -> Some (text, host)
+              | _ -> None)
+        in
+        match List.filter_map Fun.id [ server.npm; server.pypi; server.version; server.args; server.secrets; server.uses; server.network; server.browser; server.files ] with
+        | _ :: _ -> misshaped "server" "a remote server with only name, url and sign_in, or a package with no url"
+        | [] ->
+            let* url, host = text "server.url" "an https address such as https://mcp.linear.app/mcp" addressed (Some url) in
+            let* sign_in =
+              match Option.map (fun given -> (text_of given, Derived.Foreign.read Wire.token_of_json given)) server.sign_in with
+              | None -> Error (`App (Missing "server.sign_in"))
+              | Some (Some "oauth", _) -> Ok Oauth
+              | Some (Some "none", _) -> Ok Anonymous
+              | Some (None, Ok { token = Some token }) ->
+                  text "server.sign_in.token" "a variable such as GITHUB_PERSONAL_ACCESS_TOKEN" (fun text -> Option.map (fun variable -> Token variable) (variable text)) (Some token)
+              | Some _ -> misshaped "server.sign_in" "oauth, none, or {\"token\": \"VARIABLE\"}"
+            in
+            Ok { name; program = Remote { url; host; sign_in } })
+    | None ->
+        let packaged registry text =
+          let scoped, bare =
+            match (String.starts_with ~prefix:"@" text, String.index_opt text '/') with
+            | true, Some slash -> (Some (String.sub text 1 (slash - 1)), String.sub text (slash + 1) (String.length text - slash - 1))
+            | true, None | false, _ -> (None, text)
+          in
+          let word allowed part = part <> "" && (match part.[0] with 'a' .. 'z' | '0' .. '9' -> true | _ -> false) && String.for_all allowed part in
+          let npm = function 'a' .. 'z' | '0' .. '9' | '-' | '.' | '_' -> true | _ -> false in
+          let pypi = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '.' | '_' -> true | _ -> false in
+          match (registry, scoped, String.length text <= 214) with
+          | Npm, Some scope, true when word npm scope && word npm bare -> Some (Npm, text)
+          | Npm, None, true when word npm bare -> Some (Npm, text)
+          | Pypi, None, true when word pypi (String.lowercase_ascii bare) -> Some (Pypi, text)
+          | (Npm | Pypi), _, _ -> None
+        in
+        let* registry, package =
+          match (server.npm, server.pypi, server.sign_in) with
+          | _, _, Some _ -> misshaped "server.sign_in" "only on a remote server, one with a url"
+          | Some npm, None, None -> text "server.npm" "an npm package such as @playwright/mcp" (packaged Npm) (Some npm)
+          | None, Some pypi, None -> text "server.pypi" "a PyPI package such as mcp-server-time" (packaged Pypi) (Some pypi)
+          | Some _, Some _, None -> misshaped "server" "one package: npm or pypi, not both"
+          | None, None, None -> Error (`App (Missing "server.npm"))
+        in
+        let* version = text "server.version" "the exact version it runs, major.minor.patch, such as 0.0.86" Version.of_string server.version in
+        let* args = listed "server.args" "a list of arguments" (fun arg -> match arg <> "" && not (String.contains arg '\000') with true -> Some arg | false -> None) server.args in
+        let* secrets = listed "server.secrets" "a list of variables such as NETLIFY_PERSONAL_ACCESS_TOKEN" variable server.secrets in
+        let* () = once "server.secrets" Fun.id secrets in
+        let* uses =
+          listed "server.uses" "a list of your own folders such as ~/.aws"
+            (fun path ->
+              match (String.starts_with ~prefix:"~/" path, String.split_on_char '/' (String.sub path 2 (max 0 (String.length path - 2)))) with
+              | true, (_ :: _ as parts)
+                when List.for_all (fun part -> part <> "" && part <> "." && part <> ".." && not (String.exists (function '\\' | '\000' | '\n' | '~' -> true | _ -> false) part)) parts ->
+                  Some path
+              | _ -> None)
+            server.uses
+        in
+        let* () = once "server.uses" Fun.id uses in
+        let* network =
+          match Option.map (fun network -> (text_of network, Derived.Foreign.read Wire.hosts_of_json network)) server.network with
+          | None | Some (Some "none", _) -> Ok Nowhere
+          | Some (Some "any", _) -> Ok Anywhere
+          | Some (None, Ok { hosts = Some hosts }) -> (
+              match Option.map (List.map text_of) (items_of hosts) with
+              | Some (_ :: _ as given) -> (
+                  let hosts = List.filter_map (function Some host when host_name host -> Some host | _ -> None) given in
+                  match (List.compare_lengths hosts given, hosts) with
+                  | 0, first :: rest -> Result.map (fun () -> Only (first, rest)) (once "server.network.hosts" Fun.id (first :: rest))
+                  | _ -> misshaped "server.network.hosts" "host names such as context7.com")
+              | Some [] | None -> misshaped "server.network" "none, any, or {\"hosts\": [...]}")
+          | Some _ -> misshaped "server.network" "none, any, or {\"hosts\": [...]}"
+        in
+        let* browser =
+          match Option.map text_of server.browser with
+          | None | Some (Some "none") -> Ok No_browser
+          | Some (Some "headless") -> Ok Headless_browser
+          | Some _ -> misshaped "server.browser" "none or headless"
+        in
+        let* files =
+          match Option.map text_of server.files with
+          | None | Some (Some "none") -> Ok No_server_files
+          | Some (Some "data") -> Ok Own_data
+          | Some _ -> misshaped "server.files" "none or data"
+        in
+        Ok { name; program = Local { registry; package; version; args; secrets; uses; network; browser; files } }
 
   let to_json t =
-    (Wire.server_written_to_json
-       {
-         name = Name.to_string t.name;
-         npm = (match t.registry with Npm -> Some t.package | Pypi -> None);
-         pypi = (match t.registry with Pypi -> Some t.package | Npm -> None);
-         version = Version.to_string t.version;
-         args = (match t.args with [] -> None | args -> Some args);
-         network =
-           Foreign
-             (match t.network with
-             | Nowhere -> Jsonkit.Primitives.string_to_json "none"
-             | Anywhere -> Jsonkit.Primitives.string_to_json "any"
-             | Only (first, rest) -> Wire.listed_to_json { hosts = first :: rest });
-         browser = (match t.browser with No_browser -> "none" | Headless_browser -> "headless");
-         files = (match t.files with No_server_files -> "none" | Own_data -> "data");
-       }
+    ((match t.program with
+     | Local local ->
+        Wire.server_written_to_json
+           {
+             name = Name.to_string t.name;
+             npm = (match local.registry with Npm -> Some local.package | Pypi -> None);
+             pypi = (match local.registry with Pypi -> Some local.package | Npm -> None);
+             version = Version.to_string local.version;
+             args = (match local.args with [] -> None | args -> Some args);
+             secrets = (match local.secrets with [] -> None | secrets -> Some secrets);
+             uses = (match local.uses with [] -> None | uses -> Some uses);
+             network =
+               Foreign
+                 (match local.network with
+                 | Nowhere -> Jsonkit.Primitives.string_to_json "none"
+                 | Anywhere -> Jsonkit.Primitives.string_to_json "any"
+                 | Only (first, rest) -> Wire.listed_to_json { hosts = first :: rest });
+             browser = (match local.browser with No_browser -> "none" | Headless_browser -> "headless");
+             files = (match local.files with No_server_files -> "none" | Own_data -> "data");
+           }
+     | Remote remote ->
+        Wire.remote_written_to_json
+           {
+             name = Name.to_string t.name;
+             url = remote.url;
+             sign_in =
+               Foreign
+                 (match remote.sign_in with
+                 | Oauth -> Jsonkit.Primitives.string_to_json "oauth"
+                 | Anonymous -> Jsonkit.Primitives.string_to_json "none"
+                 | Token variable -> Wire.token_written_to_json { token = variable });
+           })
       :> Yojson.Safe.t)
 end
 
@@ -847,16 +929,28 @@ let lines t =
         ])
   @ Option.fold ~none:[]
       ~some:(fun (server : Server.t) ->
-        [
-          "Runs " ^ server.package ^ " " ^ Version.to_string server.version ^ " from " ^ Server.registry_name server.registry
-          ^ " on this machine, as you: TeaIDE does not sandbox it yet";
-          (match server.network with
-          | Nowhere -> "Its server's network: none"
-          | Anywhere -> "Its server's network: any site"
-          | Only (first, rest) -> "Its server's network: " ^ String.concat ", " (first :: rest));
-        ]
-        @ (match server.browser with No_browser -> [] | Headless_browser -> [ "Its server drives a headless browser with a fresh profile" ])
-        @ (match server.files with No_server_files -> [] | Own_data -> [ "Its server keeps files in the app's own data folder" ])
+        let asked variable = "Asks you once for " ^ variable ^ ", kept in the app's own folder on this machine and given only to its server" in
+        (match server.program with
+        | Local local ->
+            [
+              "Runs " ^ local.package ^ " " ^ Version.to_string local.version ^ " from " ^ Server.registry_name local.registry
+              ^ " on this machine, as you: TeaIDE does not sandbox it yet";
+              (match local.network with
+              | Nowhere -> "Its server's network: none"
+              | Anywhere -> "Its server's network: any site"
+              | Only (first, rest) -> "Its server's network: " ^ String.concat ", " (first :: rest));
+            ]
+            @ List.map asked local.secrets
+            @ List.map (fun path -> "Its server uses your own sign-in on this machine: " ^ path) local.uses
+            @ (match local.browser with No_browser -> [] | Headless_browser -> [ "Its server drives a headless browser with a fresh profile" ])
+            @ (match local.files with No_server_files -> [] | Own_data -> [ "Its server keeps files in the app's own data folder" ])
+        | Remote remote ->
+            ("Connects to " ^ remote.url ^ ", a server its vendor runs, as you")
+            ::
+            (match remote.sign_in with
+            | Oauth -> [ "You sign in to " ^ remote.host ^ " in your browser; its tokens stay in the app's own folder on this machine" ]
+            | Token variable -> [ asked variable ]
+            | Anonymous -> []))
         @ [ "Agents may call its " ^ Name.to_string server.name ^ " tools too; their changes still ask you" ])
       t.server
   @ Bar.lines t.bar @ Chat.lines t.chat

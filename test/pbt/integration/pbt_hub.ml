@@ -187,4 +187,71 @@ let slack_typed =
         [ "slack_read_channel"; "slack_read_thread"; "slack_search_channels"; "slack_search_users"; "slack_send_message" ]
       && List.exists (function Device.Hosted hosted -> hosted.name = "Slack" && String.length hosted.source > 0 | _ -> false) (Integration.Hub.devices hub))
 
-let () = Pbt.run [ isolation; secrets_stay_with_their_server; restarted; kept; slack_typed ]
+let vault =
+  Test.make ~name:"a folder vault gives back each account's last secret, keeps each in a file of its own only this user reads, and nothing outside the folder"
+    ~count:(Pbt.count 200)
+    Gen.(list_size (int_range 1 8) (pair (oneof [ oneof_list [ "secret:GITHUB_TOKEN"; "oauth:https://mcp.linear.app/mcp"; "../x"; "a/b"; "" ]; string_size (int_range 0 12) ]) (string_size (int_range 0 40))))
+    (fun writes ->
+      let root = Filename.temp_dir "teaide-pbt-vault-" "" in
+      let folder = Filename.concat root "secrets" in
+      let vault = Integration.Vault.Folder folder in
+      let stored = List.for_all (fun (account, secret) -> Result.is_ok (Lwt_main.run (Integration.Vault.store vault account secret))) writes in
+      let last = List.fold_left (fun kept (account, secret) -> (account, secret) :: List.remove_assoc account kept) [] writes in
+      let files = Sys.readdir folder in
+      stored
+      && List.for_all (fun (account, secret) -> Lwt_main.run (Integration.Vault.find vault account) = Ok (Some secret)) last
+      && Array.length files = List.length last
+      && Array.for_all (fun name -> (Unix.stat (Filename.concat folder name)).st_perm = 0o600) files
+      && (Unix.stat folder).st_perm = 0o700
+      && Array.to_list (Sys.readdir root) = [ "secrets" ]
+      || Test.fail_reportf "%d files for %d accounts" (Array.length files) (List.length last))
+
+let brought_secret =
+  Test.make ~name:"an app's server, local or remote, asks for its secret; one kept lands in that app's folder, not the Keychain, and \
+       starts only that server with it" ~count:1 Gen.unit (fun () ->
+      let need = Printf.sprintf "TEAIDE_PBT_BROUGHT_%d" (Random.bits ()) in
+      let dir = project [] in
+      let hub = Integration.Hub.start ~project:dir ~path:[] in
+      let app name =
+        let folder = Filename.temp_dir ("teaide-pbt-app-" ^ name) "" in
+        Integration.Hub.bring hub
+          {
+            name;
+            title = name;
+            transport = Stdio { command = "/bin/sh"; args = [ "-c"; Printf.sprintf "env > kept.env; exec %s workspace" mcp ]; env = [ (need, [ Integration.Config.Secret need ]) ] };
+            needs = [ need ];
+            folder;
+            keeps = Filename.concat folder "secrets";
+          };
+        folder
+      in
+      let mine = app "mine" in
+      let theirs = app "theirs" in
+      let remote = Filename.temp_dir "teaide-pbt-app-remote" "" in
+      Integration.Hub.bring hub
+        {
+          name = "remote";
+          title = "remote";
+          transport = Http { url = "https://127.0.0.1:9/mcp"; credential = Kept need };
+          needs = [ need ];
+          folder = remote;
+          keeps = Filename.concat remote "secrets";
+        };
+      settled hub ~until:(fun links -> List.for_all (fun name -> Option.map tag (List.assoc_opt name links) = Some "needs_secrets") [ "mine"; "theirs"; "remote" ]);
+      let asked = List.map (fun name -> Option.map tag (List.assoc_opt name (links hub))) [ "mine"; "theirs"; "remote" ] in
+      let stored = Lwt_main.run (Integration.Hub.keep_secret hub ~integration:"mine" ~variable:need "brought-value-1234") in
+      settled hub ~until:(fun links -> Option.map tag (List.assoc_opt "mine" links) = Some "ready");
+      let env = match In_channel.with_open_bin (Filename.concat mine "kept.env") In_channel.input_all with text -> String.split_on_char '\n' text | exception Sys_error _ -> [] in
+      let keychain = Lwt_main.run (Integration.Keychain.find ("secret:" ^ need)) in
+      let secrets = Lwt_main.run (Integration.Hub.secrets hub) in
+      (asked = [ Some "needs_secrets"; Some "needs_secrets"; Some "needs_secrets" ]
+      && Result.is_ok stored
+      && List.mem (need ^ "=brought-value-1234") env
+      && keychain = Ok None
+      && Array.length (Sys.readdir (Filename.concat mine "secrets")) = 1
+      && (not (Sys.file_exists (Filename.concat theirs "secrets")))
+      && Option.map tag (List.assoc_opt "theirs" (links hub)) = Some "needs_secrets"
+      && List.mem "brought-value-1234" secrets)
+      || Test.fail_reportf "stored %b, env %b, keychain %b" (Result.is_ok stored) (List.mem (need ^ "=brought-value-1234") env) (keychain = Ok None))
+
+let () = Pbt.run [ isolation; secrets_stay_with_their_server; restarted; kept; slack_typed; vault; brought_secret ]

@@ -1,0 +1,14 @@
+{
+  "summary": "Run gcloud for your Google Cloud projects, as you. Built on Google Cloud's gcloud MCP server (@google-cloud/gcloud-mcp, Apache-2.0), which runs on this machine with your own gcloud sign-in.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "cloud",
+    "gcp",
+    "gcloud",
+    "infrastructure",
+    "mcp"
+  ],
+  "screenshots": []
+}

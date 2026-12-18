@@ -1,0 +1,13 @@
+{
+  "summary": "Errors, issues, events and releases from your Sentry organisations, with stack traces next to your code, as you. Built on Sentry's official MCP server at mcp.sentry.dev.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "errors",
+    "monitoring",
+    "issues",
+    "mcp"
+  ],
+  "screenshots": []
+}

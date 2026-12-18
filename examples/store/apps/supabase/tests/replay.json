@@ -1,0 +1,11 @@
+{
+  "entry": "SupabaseApp",
+  "steps": [
+    {
+      "shows": "Supabase"
+    },
+    {
+      "shows": "Then ask in any chat"
+    }
+  ]
+}

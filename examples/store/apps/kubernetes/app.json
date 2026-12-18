@@ -1,0 +1,32 @@
+{
+  "name": "kubernetes",
+  "title": "Kubernetes",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "kubernetes": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "kubernetes",
+    "npm": "kubernetes-mcp-server",
+    "version": "0.2.0",
+    "uses": [
+      "~/.kube/config"
+    ],
+    "network": "any",
+    "browser": "none",
+    "files": "none"
+  },
+  "entries": [
+    "KubernetesApp"
+  ]
+}
