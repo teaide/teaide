@@ -100,6 +100,10 @@ let of_events first rest =
           match event.change with
           | Bound (Answered_in { place; _ }) -> Native_session.Continuing place
           | Bound (Fork_of place) -> Branching place
+          | Turn { turn = Moved _; _ } -> (
+              match next with
+              | Native_session.Continuing ({ runtime = Codex; _ } as place) -> Native_session.Branching place
+              | _ -> next)
           | Turn _ | Forked _ | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ -> next)
         Native_session.Opening events;
     answered_in = List.filter_map (fun (event : Event.t) -> match event.change with Bound (Answered_in { place; reply }) -> Some (reply, place) | _ -> None) events;
