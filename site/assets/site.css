@@ -1,0 +1,126 @@
+/* IBM Plex, self-hosted (SIL OFL 1.1, fonts/OFL.txt) */
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/IBMPlexSans-Regular-Latin1.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/IBMPlexSans-Medium-Latin1.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/IBMPlexMono-Regular-Latin1.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/IBMPlexMono-Medium-Latin1.woff2") format("woff2"); }
+
+/* the logo: the app's own icon */
+.logo-mark { width: 28px; height: 28px; display: block; flex: none; }
+.nav__logo { gap: var(--s-3); }
+
+/* the install command with its copy button */
+.install { display: flex; align-items: stretch; margin-top: var(--s-6); border: 1px solid var(--line); background: var(--p-surface); max-width: 100%; }
+.install__cmd { flex: 1 1 auto; min-width: 0; padding: 12px var(--s-4); font: 400 14px/20px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.install__copy { flex: none; min-width: 72px; min-height: 44px; padding: 0 var(--s-4); border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--ink); font: 500 14px/20px var(--font-text); cursor: pointer; }
+.install__copy:hover { background: color-mix(in oklab, var(--ink) 8%, transparent); }
+.install__copy:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+.hero__text .install + .btn-row { margin-top: var(--s-5); }
+.hero__proof { margin-top: var(--s-5); font-size: var(--t-small); color: var(--muted); }
+
+/* a real screenshot as the window: one radius, a 1px line */
+.shot-win { border: 1px solid #393939; border-radius: var(--r-md); overflow: hidden; background: #161616; box-shadow: 0 24px 48px -24px rgb(0 0 0 / .6); }
+.shot-win img { display: block; width: 100%; height: auto; max-width: none; }
+.hero__art > .ly-piece--main { height: calc(100% - var(--s-8) + 2px); }
+.hero__art > .ly-piece--main img { height: 100%; object-fit: cover; object-position: 0 0; }
+
+/* the small card over the hero window: a decision card as the app draws it */
+.hero__art > .ly-piece--note { left: var(--s-6); bottom: var(--s-6); width: 320px; z-index: 2; }
+.ask { background: #262626; border: 1px solid #525252; border-left: 3px solid var(--p-accent); padding: var(--s-4); color: var(--ink); font: 400 14px/20px var(--font-text); box-shadow: 0 16px 32px -16px rgb(0 0 0 / .7); }
+.ask__row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-2); }
+.ask__row b { font-weight: 500; }
+.ask__chip { flex: none; font: 500 13px/16px var(--font-text); padding: 2px 8px; background: #0e6027; color: #a7f0ba; }
+.ask__line { padding: 6px 0; border-top: 1px solid #393939; color: var(--muted); font-size: 13px; }
+.ask code, .points code { font: 400 13px/18px var(--font-mono); color: var(--ink); }
+@media (max-width: 1023px) { .hero__art > .ly-piece--note { left: var(--s-4); bottom: var(--s-4); width: 290px; } }
+
+/* the product window across the wrap: one screen per tab */
+.app-shot { margin-top: var(--s-7); border: 1px solid #393939; overflow: hidden; position: relative; min-height: 0; background: #161616; }
+.app-shot__screen { position: absolute; inset: 0; }
+.app-shot__screen[hidden] { display: none; }
+.app-shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; max-width: none; }
+.product__tabs { margin-top: var(--s-5); }
+/* Carbon's low-contrast selection (DESIGN.md section 10): never an inverse block */
+.product__tabs .tab[aria-selected="true"] { background: var(--p-surface); color: var(--ink); border-color: var(--line); box-shadow: inset 0 -2px 0 var(--p-accent); }
+.product__tabs .m-tab-ind { background: var(--p-surface); border: 1px solid var(--line); box-shadow: inset 0 -2px 0 var(--p-accent); }
+.tab { min-height: 44px; }
+
+/* plain point lists */
+.points { list-style: none; margin: var(--s-6) 0 0; padding: 0; }
+.points li { position: relative; padding: var(--s-3) 0 var(--s-3) var(--s-6); border-top: 1px solid var(--line); font-size: var(--t-body); line-height: 1.5; }
+.points li::before { content: ""; position: absolute; left: 0; top: calc(var(--s-3) + 9px); width: 8px; height: 8px; background: var(--p-accent); }
+.ground-inverse .points li::before { background: var(--p-inv-accent); }
+.room__text > .t-lead, #phone .t-lead, #apps .t-lead { margin-top: var(--s-5); }
+.room__text > .t-small { margin-top: var(--s-5); }
+.room__frame { min-height: 560px; }
+
+/* diagram frames */
+.room__frame, .models__frame { display: grid; place-items: center; padding: var(--s-6); background: var(--p-surface); }
+.ground-inverse .room__frame { background: #ffffff; border: 1px solid #e0e0e0; }
+.models__frame { margin-top: var(--s-7); min-height: 440px; }
+.room__frame .dg, .models__frame .dg { width: 100%; }
+
+/* two phones in the phone frame, cut by its bottom */
+.phones { display: flex; justify-content: center; align-items: flex-start; gap: var(--s-6); padding-top: var(--s-7); aspect-ratio: 5 / 4; background: var(--p-surface); overflow: hidden; }
+.phone { flex: 0 0 38%; border: 1px solid #525252; border-radius: 28px; overflow: hidden; background: #161616; box-shadow: 0 24px 48px -24px rgb(0 0 0 / .7); }
+.phone img { display: block; width: 100%; height: auto; max-width: none; }
+.phone--b { margin-top: var(--s-8); }
+
+.shot-frame { background: var(--p-surface); }
+.shot-frame .shot-win { --ax: 56px; --ay: 56px; width: 760px; }
+
+/* pricing */
+.draft-tag { display: inline-block; vertical-align: middle; margin-left: var(--s-3); padding: 2px 8px; font: 500 13px/16px var(--font-text); letter-spacing: 0; background: #8e6a00; color: #fff8e1; margin: 0 var(--s-2) 0 0; }
+.plan__price { font: var(--display-weight) 28px/36px var(--font-display); margin: var(--s-5) 0 0; }
+.card--plan .points { margin-bottom: var(--s-6); }
+
+/* downloads */
+.downloads .rows__name small { display: block; font-weight: 400; color: var(--muted); font-size: var(--t-small); }
+.downloads .rows__value { display: flex; flex-wrap: wrap; gap: var(--s-4); justify-content: flex-end; }
+
+/* the lit ground (footer statement): Carbon g10, the button Carbon's primary */
+html[data-ground] { --ground-bg: #f4f4f4; --ground-surface: #ffffff; --ground-ink: #161616; --ground-muted: #525252; --ground-accent: #0f62fe; }
+.footer--statement { --action: #0f62fe; --action-ink: #ffffff; }
+:not(.grid) > h2 + .t-lead { margin-top: var(--s-5); }
+.plan__price { font-size: var(--t-stat); line-height: 1.2; }
+
+@media (max-width: 639px) {
+  .hero__text .install { display: none; }
+  .hero__text .btn-row { margin-top: var(--s-6); }
+  .install__cmd { font-size: 13px; }
+  .downloads .rows__value { justify-content: flex-start; }
+  .phones { gap: var(--s-4); padding-top: var(--s-6); }
+  .phone { flex-basis: 44%; border-radius: 20px; }
+}
+#screen-home img { object-fit: contain; object-position: 50% 50%; }
+/* the install script in a terminal */
+.term { border: 1px solid var(--line); background: #0b0b0b; }
+.term__body { min-height: 340px; }
+.term__note { color: var(--muted); }
+.install__sums { margin-top: var(--s-4); }
+#install .downloads { margin-top: var(--s-6); }
+.term__bar { display: flex; align-items: center; justify-content: space-between; padding-left: var(--s-4); border-bottom: 1px solid var(--line); font: 400 13px/16px var(--font-text); color: var(--muted); }
+.term__bar .install__copy { border-left: 1px solid var(--line); }
+.term__body { margin: 0; padding: var(--s-4); font: 400 14px/22px var(--font-mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term__body code { font: inherit; }
+.term__prompt { color: var(--muted); }
+.term__out { color: var(--muted); }
+.downloads li { display: flex; align-items: center; gap: var(--s-4); }
+.downloads li > .ic { flex: none; width: 24px; object-fit: contain; }
+.downloads li > .rows__name { flex: 1 1 auto; }
+.signin { display: flex; gap: var(--s-4); margin-top: var(--s-3); }
+.signin .ic { width: 24px; height: 24px; object-fit: contain; }
+.close__word { line-height: 1; }
+.room__frame { min-height: 560px; }
+@media (min-width: 1024px) { .app-shot { margin-bottom: var(--s-9); } }
+@media (max-width: 639px) { .term__body { min-height: 0; } .room__frame { min-height: 420px; } }
+/* pricing as a comparison table */
+.cmp { width: 100%; table-layout: fixed; margin-top: var(--s-7); border-collapse: collapse; }
+.cmp th, .cmp td { padding: var(--s-3) 0; text-align: left; vertical-align: middle; font-weight: 400; }
+.cmp tbody th, .cmp tbody td { border-top: 1px solid var(--line); }
+.cmp thead th { width: 27%; vertical-align: bottom; padding-bottom: var(--s-4); font: var(--display-weight) var(--t-card)/1.3 var(--font-display); }
+.cmp__price { display: block; color: var(--muted); font: 400 var(--t-small)/1.5 var(--font-text); }
+.cmp__yes { display: inline-block; width: 10px; height: 10px; background: var(--p-accent); }
+.cmp__no { color: var(--muted); }
+.cmp .signin { margin-top: var(--s-2); }
+.cmp__go { margin-top: var(--s-5); }
+@media (max-width: 639px) { .cmp thead th { width: 76px; } .cmp tbody th { padding-right: var(--s-3); } }

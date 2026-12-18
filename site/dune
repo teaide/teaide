@@ -1,0 +1,18 @@
+; The landing page: index.html.in with the domain, the download base and the version stamped in from Release
+; (release/release.ml) and VERSION. The served site is _build/default/site.
+
+(rule
+ (target index.html)
+ (deps index.html.in ../VERSION)
+ (action
+  (with-stdout-to
+   %{target}
+   (pipe-stdout
+    (run %{exe:../release/main.exe} stamp index.html.in)
+    (run sed -e "s/@VERSION@/%{read-lines:../VERSION}/g")))))
+
+(alias
+ (name default)
+ (deps
+  index.html
+  (source_tree assets)))
