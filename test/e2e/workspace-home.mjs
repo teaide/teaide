@@ -271,6 +271,7 @@ await page.locator(".hs-appbar-live").click();
 check("the agents at work open from the app bar with Stop, in the banner's place", await settled(() => !!document.querySelector(".hs-agents .hs-stop") && !document.querySelector(".hs-banner"), null, 5000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
 await page.locator(".hs-appbar-live").click();
 check("folding them brings the banner back", await settled(() => !document.querySelector(".hs-agents") && !!document.querySelector(".hs-banner"), null, 5000));
+const deferredConsent = await page.locator(".hs-banner").getAttribute("data-held");
 await page.locator(".hs-banner .hs-aside").click();
 check("Not now puts the consent aside: the banner leaves and nothing replaces it", await settled(() => !document.querySelector(".hs-banner"), null, 5000));
 
@@ -287,6 +288,10 @@ check(
   await settled(() => document.querySelectorAll(".ch-thread .ch-you").length >= 2 && !document.querySelector('.ch-thread [data-steps="done"]'), null, 20000),
   await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(0, 300) ?? "none"),
 );
+check("a deferred agent permission stays reviewable in its own thread instead of Working", await settled((key) => {
+  const card = document.querySelector(`.ch-thread [data-decision="${key}"]`);
+  return card?.innerText.includes("Review") && !document.querySelector('.ch-thread [data-steps="doing"]');
+}, deferredConsent, 5000));
 await page.evaluate(() => {
   window.teaideDoing = [];
   new MutationObserver(() => {

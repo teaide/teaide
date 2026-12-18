@@ -36,7 +36,7 @@ view :
         , face : String -> Mosaic.Size -> Start.Face msg
         , activity : String -> Maybe Activity
         , decisions : List Decision
-        , place : String
+        , place : Maybe String
         , draft : String
         , modelChip : String -> Html msg
         , commandsKey : String
@@ -980,6 +980,7 @@ view config drawn =
         home =
             Ui.Os.top
                 { place = drawn.place
+                , extras = extrasOpen session.extra
                 , mode = mode
                 , onEdit =
                     event
@@ -1070,70 +1071,74 @@ view config drawn =
                 , title = app.title
                 , bar =
                     Maybe.withDefault
-                        (Ui.Os.Owned
-                            { extras = extrasOpen session.extra
-                            , onBack = Maybe.map event app.back
-                            , switchKey = drawn.switchKey
-                            , commandsKey = drawn.commandsKey
-                            , onCommands = event Start.Commands
-                            , working =
-                                case steered of
-                                    [] ->
-                                        Nothing
+                        (if app.key == "tab:doc:store" then
+                            Ui.Os.HomeOnly { onHome = event Start.WentHome, extras = extrasOpen session.extra }
 
-                                    _ :: _ ->
-                                        Just
-                                            { label =
-                                                case drawn.working of
-                                                    0 ->
-                                                        case List.length steered of
-                                                            1 ->
-                                                                "1 agent"
+                         else
+                            Ui.Os.Owned
+                                { extras = extrasOpen session.extra
+                                , onBack = Maybe.map event app.back
+                                , switchKey = drawn.switchKey
+                                , commandsKey = drawn.commandsKey
+                                , onCommands = event Start.Commands
+                                , working =
+                                    case steered of
+                                        [] ->
+                                            Nothing
 
-                                                            many ->
-                                                                String.fromInt many ++ " agents"
+                                        _ :: _ ->
+                                            Just
+                                                { label =
+                                                    case drawn.working of
+                                                        0 ->
+                                                            case List.length steered of
+                                                                1 ->
+                                                                    "1 agent"
 
-                                                    1 ->
-                                                        "1 agent working"
+                                                                many ->
+                                                                    String.fromInt many ++ " agents"
 
-                                                    many ->
-                                                        String.fromInt many ++ " agents working"
-                                            , agents =
-                                                case session.island of
-                                                    Start.Folded ->
-                                                        Ui.Os.Tucked
+                                                        1 ->
+                                                            "1 agent working"
 
-                                                    Start.Unfolded ->
-                                                        Ui.Os.Shown
-                                            , onAgents =
-                                                event
-                                                    (Start.Islanded
-                                                        (case session.island of
-                                                            Start.Folded ->
-                                                                Start.Unfolded
+                                                        many ->
+                                                            String.fromInt many ++ " agents working"
+                                                , agents =
+                                                    case session.island of
+                                                        Start.Folded ->
+                                                            Ui.Os.Tucked
 
-                                                            Start.Unfolded ->
-                                                                Start.Folded
+                                                        Start.Unfolded ->
+                                                            Ui.Os.Shown
+                                                , onAgents =
+                                                    event
+                                                        (Start.Islanded
+                                                            (case session.island of
+                                                                Start.Folded ->
+                                                                    Start.Unfolded
+
+                                                                Start.Unfolded ->
+                                                                    Start.Folded
+                                                            )
                                                         )
-                                                    )
-                                            }
-                            , share =
-                                Maybe.andThen
-                                    (\_ ->
-                                        Maybe.map
-                                            (\_ ->
-                                                { people = present
-                                                , onShare = shareOn Start.PeopleTab
-                                                , onAdd = shareOn (Start.AgentsTab Start.Adding)
                                                 }
-                                            )
-                                            drawn.people.sheet
-                                    )
-                                    chatting
-                            , history = drawn.history
-                            , onHome = event Start.WentHome
-                            , onSwitch = event (Start.Switched 1)
-                            }
+                                , share =
+                                    Maybe.andThen
+                                        (\_ ->
+                                            Maybe.map
+                                                (\_ ->
+                                                    { people = present
+                                                    , onShare = shareOn Start.PeopleTab
+                                                    , onAdd = shareOn (Start.AgentsTab Start.Adding)
+                                                    }
+                                                )
+                                                drawn.people.sheet
+                                        )
+                                        chatting
+                                , history = drawn.history
+                                , onHome = event Start.WentHome
+                                , onSwitch = event (Start.Switched 1)
+                                }
                         )
                         (Maybe.map (\guest -> Ui.Os.Visited { whose = guest.whose, people = present, onBring = shareOn (Start.AgentsTab Start.Adding), onLeave = guest.onLeave }) drawn.guest)
                 }

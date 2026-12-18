@@ -200,6 +200,8 @@ try {
   }
   console.log("Share creates links in the moved chat’s project and keeps the source window, draft and attachments.");
   const general = join(env.TEAIDE_HOME, "launcher");
+  const ignored = execFileSync("git", ["-C", general, "check-ignore", "--", ".teaide/log/events.jsonl", ".teaide/telemetry/sample.jsonl", ".teaide/core.lock", "note.txt"], { encoding: "utf8" });
+  assert.deepEqual(ignored.trim().split("\n"), [".teaide/log/events.jsonl", ".teaide/telemetry/sample.jsonl", ".teaide/core.lock"]);
   const events = logged(general);
   assert.equal(events.filter(event => event.kind === "workspace.suggested").length, 1);
   assert.ok(events.some(event => event.kind === "agent.acted" && event.payload.action[0] === "looked" && event.payload.action[1].found.includes(target)));

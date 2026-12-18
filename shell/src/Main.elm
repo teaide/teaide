@@ -77,9 +77,6 @@ port inbound : (Decode.Value -> msg) -> Sub msg
 port outbound : Encode.Value -> Cmd msg
 
 
-port reconnect : () -> Cmd msg
-
-
 port browser : Encode.Value -> Cmd msg
 
 
@@ -291,7 +288,8 @@ type Maker
 
 
 type Socket
-    = Opened
+    = ReadyToConnect
+    | Opened
     | Dropped
     | Received Inbound
     | Displayed (List Board.Frame)
@@ -1005,11 +1003,7 @@ main =
                   , pushAsked = PushUnasked
                   , asides = []
                   , pins = Pin.empty
-                  , code =
-                        if openedApp == Just "tab:doc:store" then
-                            Code.openDocument "store" Code.empty
-                        else
-                            Code.empty
+                  , code = Code.empty
                   , local = Widget.untouched
                   , typing = Typing.empty
                   , catalog = Encode.list identity []
@@ -1123,6 +1117,9 @@ main =
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
+        FromSocket ReadyToConnect ->
+            ( model, browser (Phone.connect (Phone.Launch model.session)) )
+
         FromSocket Opened ->
             ( { model | connection = Live, browsing = Tuple.first (Browsing.resumed model.browsing) }
             , Cmd.batch
@@ -1136,18 +1133,13 @@ update msg model =
                     :: [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = sources model })
                 , send (EditorFocused { path = Code.activePath model.code })
-                , case ( model.room, model.start.showing ) of
-                    ( InProject, Start.Showing "tab:doc:store" ) ->
+                , case model.start.showing of
+                    Start.Showing "tab:doc:store" ->
                         Cmd.batch (List.map send (Tuple.second (Store.opened Store.Browse model.store)))
 
                     _ ->
                         Cmd.none
-                , case model.room of
-                    InProject ->
-                        send (Arrange.attach { device = model.viewer, form = model.form })
-
-                    InLauncher ->
-                        Cmd.none
+                , send (Arrange.attach { device = model.viewer, form = model.form })
                 , Cmd.batch (List.map (send << toBrowser model) (Tuple.second (Browsing.resumed model.browsing)))
                    ]
                 )
@@ -1731,7 +1723,7 @@ update msg model =
                     ( { model | connection = Lost }, Cmd.none )
 
                 _ ->
-                    ( { model | connection = Lost }, reconnect () )
+                    ( { model | connection = Lost }, browser (Phone.connect (Phone.Retry model.session)) )
 
         GuestJoined ->
             case model.admission of
@@ -2019,7 +2011,7 @@ update msg model =
                                 Viewing portal ->
                                     case portal.file of
                                         Loading ->
-                                            ( notice (severity reply.problem) (problemText (ownerName model) reply.problem)
+                                            ( problemNotice reply.problem
                                                 { model
                                                     | overlay =
                                                         Viewing
@@ -2046,10 +2038,10 @@ update msg model =
                                             )
 
                                         _ ->
-                                            ( notice (severity reply.problem) (problemText (ownerName model) reply.problem) model, Cmd.none )
+                                            ( problemNotice reply.problem model, Cmd.none )
 
                                 _ ->
-                                    ( notice (severity reply.problem) (problemText (ownerName model) reply.problem) model, Cmd.none )
+                                    ( problemNotice reply.problem model, Cmd.none )
 
         FromSocket (Received (Replied (ConversationStarted started))) ->
             case model.overlay of
@@ -2670,11 +2662,10 @@ update msg model =
                     ( { model | code = code }, Cmd.none )
 
                 ( Just code, _ ) ->
-                    ( notice (severity refused.problem) (problemText (ownerName model) refused.problem) { model | code = code }, Cmd.none )
+                    ( problemNotice refused.problem { model | code = code }, Cmd.none )
 
                 ( Nothing, _ ) ->
-                    ( notice (severity refused.problem)
-                        (problemText (ownerName model) refused.problem)
+                    ( problemNotice refused.problem
                         { model
                             | overlay = Maybe.withDefault model.overlay (Maybe.map Searching (Maybe.andThen (Palette.refused refused.call) (searching model)))
                             , pins = Maybe.withDefault model.pins (Pin.refused refused.call model.pins)
@@ -2936,12 +2927,30 @@ update msg model =
         ProjectShareUnavailable ->
             ( notice Caution "TeaIDE could not open Share for the chat’s project." model, Cmd.none )
 
+        Heard Phone.Offline ->
+            ( model, browser (Phone.connect Phone.CheckAgain) )
+
+        Heard (Phone.PairLink code) ->
+            case model.session of
+                Phone.Unpaired _ ->
+                    ( model, browser (Encode.object [ ( "action", Encode.string "offer-pair" ), ( "code", Encode.string code ) ]) )
+
+                _ ->
+                    ( model, Cmd.none )
+
         Heard (Phone.Standing session) ->
             let
                 viewer =
                     Phone.viewer session model.viewer
             in
-            ( { model | session = session, viewer = viewer }, Cmd.none )
+            ( { model | session = session, viewer = viewer }
+            , case session of
+                Phone.Paired _ ->
+                    browser (Phone.connect Phone.CredentialAccepted)
+
+                _ ->
+                    Cmd.none
+            )
 
         Heard (Phone.PairRefused problem) ->
             case model.session of
@@ -4001,7 +4010,7 @@ update msg model =
             in
             case order of
                 Just (Store.OpenApp opens) ->
-                    Tuple.mapSecond (\opening -> Cmd.batch [ sent, opening ]) (acted (Widget.OpenRef (Widget.HostedRef opens)) { model | store = store })
+                    Tuple.mapSecond (\opening -> Cmd.batch [ sent, opening ]) (startEvent (Start.Opened ("tab:doc:widget:" ++ opens)) { model | store = store })
 
                 Nothing ->
                     ( { model | store = store }, sent )
@@ -5840,7 +5849,7 @@ packView model toasting =
                                     else if String.startsWith "integration:" key then
                                         Just "view:integrations"
 
-                                    else if key == "view:threads" || key == "view:browser" then
+                                    else if key == "view:threads" || key == "view:browser" || key == "tab:doc:store" then
                                         Nothing
 
                                     else if String.startsWith "view:" key || String.startsWith "tab:" key then
@@ -5985,6 +5994,9 @@ packView model toasting =
                                                                             ( "view:threads", Just _, _ ) ->
                                                                                 "Editor"
 
+                                                                            ( "tab:doc:store", _, _ ) ->
+                                                                                "IDE Store"
+
                                                                             ( "view:browser", _, _ ) ->
                                                                                 "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
 
@@ -6040,7 +6052,10 @@ packView model toasting =
                                                     _ ->
                                                         Nothing
                                             , chats =
-                                                if showing == Start.Showing "view:threads" then
+                                                if showing == Start.Showing "tab:doc:store" then
+                                                    [ Html.map FromStore (Html.Split.view Store.skeleton Store.appView model.store) ]
+
+                                                else if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
                                                         { chats = model.chats
                                                         , you = Maybe.withDefault { name = Maybe.withDefault "" (Maybe.map .name model.me), colour = Ui.Os.Gray } model.start.here.you
@@ -6114,7 +6129,38 @@ packView model toasting =
                                                         , modelPicker = Ui.ModelSettings.picker FromModels model.models
                                                         , home = List.concatMap (Springboard.tiles >> List.map .key) (Chrome.home layout model.arranged).pages
                                                         , inChats =
-                                                            { cards =
+                                                            { permissions =
+                                                            List.filterMap
+                                                                (\pending ->
+                                                                    case pending of
+                                                                        Board.Permission consent ->
+                                                                            case consent.asker of
+                                                                                Protocol.ForAgent asker ->
+                                                                                    let
+                                                                                        key =
+                                                                                            Protocol.consentIdToString consent.id
+                                                                                    in
+                                                                                    Maybe.map
+                                                                                        (\agent ->
+                                                                                            { goal = agent.goal
+                                                                                            , card =
+                                                                                                Ui.Chat.Decision
+                                                                                                    { id = "consent:" ++ key
+                                                                                                    , question = Maybe.withDefault (agent.title ++ " needs permission.") consent.said
+                                                                                                    , choices = [ { label = "Review", onPress = Clicked (Notices.OnConsent key) } ]
+                                                                                                    }
+                                                                                            }
+                                                                                        )
+                                                                                        (Dict.get (Protocol.agentIdToString asker) model.board.agents)
+
+                                                                                _ ->
+                                                                                    Nothing
+
+                                                                        _ ->
+                                                                            Nothing
+                                                                )
+                                                                (Board.queue model.board)
+                                                        , cards =
                                                                 List.filterMap
                                                                     (\appearing ->
                                                                         case appearing.place of
@@ -7116,7 +7162,16 @@ paletteContext model =
 
 storeShown : ( Store.Model, List Protocol.Command ) -> Model -> ( Model, Cmd Msg )
 storeShown ( store, commands ) model =
-    ( { model | code = Code.openDocument "store" model.code, store = store }, Cmd.batch (List.map send commands) )
+    let
+        start =
+            model.start
+
+        key =
+            "tab:doc:store"
+    in
+    ( { model | store = store, start = { start | showing = Start.Showing key, recent = key :: List.filter ((/=) key) start.recent }, modelLink = Nothing }
+    , Cmd.batch (List.map send commands)
+    )
 
 
 storeAnswered : ( Store.Model, List Protocol.Command ) -> Model -> ( Model, Cmd Msg )
@@ -7149,50 +7204,64 @@ notice severity text model =
     { model | toasts = List.take 3 ({ number = model.told, severity = severity, text = text } :: model.toasts), told = model.told + 1 }
 
 
-severity : Protocol.Problem -> Severity
-severity problem =
-    case problem of
-        Protocol.DiffSettled _ ->
-            Caution
+problemNotice : Protocol.Problem -> Model -> Model
+problemNotice problem model =
+    let
+        shown : Maybe Severity
+        shown =
+            case problem of
+                Protocol.DiffSettled _ ->
+                    Just Caution
 
-        Protocol.DecisionSettled _ ->
-            Caution
+                Protocol.DecisionSettled _ ->
+                    Just Caution
 
-        Protocol.NoChanges _ ->
-            Caution
+                Protocol.NoChanges _ ->
+                    Just Caution
 
-        Protocol.FileChanged _ ->
-            Caution
+                Protocol.FileChanged _ ->
+                    Just Caution
 
-        Protocol.VersionConflict _ ->
-            Caution
+                Protocol.VersionConflict _ ->
+                    Just Caution
 
-        Protocol.DiffOutdated _ ->
-            Caution
+                Protocol.DiffOutdated _ ->
+                    Just Caution
 
-        Protocol.RouterNotConnected ->
-            Caution
+                Protocol.RouterNotConnected ->
+                    Nothing
 
-        Protocol.ModelNotConfigured _ ->
-            Caution
+                Protocol.FrameUnsendable _ ->
+                    Nothing
 
-        Protocol.WidgetExists _ ->
-            Caution
+                Protocol.CommandNotJson _ ->
+                    Nothing
 
-        Protocol.PathOutside _ ->
-            Caution
+                Protocol.CommandUnreadable _ ->
+                    Nothing
 
-        Protocol.FileMissing _ ->
-            Caution
+                Protocol.ModelNotConfigured _ ->
+                    Just Caution
 
-        Protocol.FileBinary _ ->
-            Caution
+                Protocol.WidgetExists _ ->
+                    Just Caution
 
-        Protocol.FileTooLarge _ ->
-            Caution
+                Protocol.PathOutside _ ->
+                    Just Caution
 
-        _ ->
-            Fault
+                Protocol.FileMissing _ ->
+                    Just Caution
+
+                Protocol.FileBinary _ ->
+                    Just Caution
+
+                Protocol.FileTooLarge _ ->
+                    Just Caution
+
+                _ ->
+                    Just Fault
+    in
+    Maybe.withDefault model (Maybe.map (\kind -> notice kind (problemText (ownerName model) problem) model) shown)
 
 
 ownerName : Model -> String
@@ -8145,12 +8214,27 @@ subscriptions model =
                )
             :: Browser.Events.onKeyDown
                 (Decode.oneOf
-                    [ case model.room of
-                        InLauncher ->
+                    [ case model.start.extra of
+                        Just _ ->
+                            Decode.field "key" Decode.string
+                                |> Decode.andThen
+                                    (\key ->
+                                        case key of
+                                            "Escape" ->
+                                                Decode.succeed (FromStart (Start.Barred Nothing))
+
+                                            _ ->
+                                                Decode.fail key
+                                    )
+
+                        Nothing ->
+                            Decode.fail "no bar widget open"
+                    , case ( model.room, model.start.showing ) of
+                        ( InLauncher, Start.Home ) ->
                             launcherKeys
 
-                        InProject ->
-                            Decode.fail "a project"
+                        _ ->
+                            Decode.fail "outside launcher home"
                     , Decode.map Pressing
                         (hotkey model.keyboard model.overlay
                             (\chord ->
@@ -8388,6 +8472,9 @@ frame =
         |> Decode.andThen
             (\constructor ->
                 case constructor of
+                    "ready" ->
+                        Decode.succeed ReadyToConnect
+
                     "open" ->
                         Decode.succeed Opened
 
@@ -9153,16 +9240,7 @@ workbench model =
         ( WholeShell, Phone.Checking, _ ) ->
             Ui.Os.connecting "Connecting to TeaIDE…"
 
-        ( WholeShell, _, InLauncher ) ->
-            let
-                tiles =
-                    List.map
-                        (\( key, title, glyph ) -> { key = key, title = title, glyph = glyph, here = Ui.Os.Elsewhere, needs = Nothing, onOpen = FromHome (Home.LaunchApp title) })
-                        [ ( "view:threads", "Chats", "chat" ), ( "view:explorer", "Editor", "code" ), ( "view:agents", "Review", "compare" ), ( "view:terminal", "Terminal", "terminal" ), ( "tab:doc:store", "Store", "shopping--bag" ) ]
-            in
-            Ui.Os.launcher (Html.map FromHome (Home.workspacePrompt model.home)) tiles (toasting :: overlays)
-
-        ( WholeShell, _, InProject ) ->
+        ( WholeShell, _, _ ) ->
             Html.div
                 [ class "app"
                 , Html.Events.on "teaide-ask"

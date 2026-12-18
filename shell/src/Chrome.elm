@@ -781,8 +781,8 @@ view handlers parts arrangement layout desktop =
                 Widget.Screen screen ->
                     lifted screen.body
 
-                Widget.Stack Widget.Column ((Widget.PaneBar actions) :: _) ->
-                    ( actions, Widget.afterFirst widget )
+                Widget.Stack Widget.Column ((Widget.PaneBar _) :: _) ->
+                    ( [], widget )
 
                 Widget.Stack Widget.Column ((Widget.PageHeader header) :: rest) ->
                     ( []
@@ -1036,11 +1036,12 @@ view handlers parts arrangement layout desktop =
                         , activity = found.activity
                         , decisions = found.decisions
                         , place =
-                            String.join " · "
-                                (List.filterMap identity
-                                    [ found.project
-                                    , List.head (List.filterMap (\fact -> if fact.id == "branch" then Just fact.text else Nothing) desktop.status)
-                                    ]
+                                (Maybe.map
+                                    (\project ->
+                                        String.join " · "
+                                            (project :: List.filterMap (\fact -> if fact.id == "branch" then Just fact.text else Nothing) desktop.status |> List.take 2)
+                                    )
+                                    found.project
                                 )
                         , draft = found.draft
                         , modelChip = found.modelChip

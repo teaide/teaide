@@ -96,7 +96,7 @@ let () =
           Option.iter (fun owner -> Lwt.async (fun () -> Lwt.map (fun () -> exit 0) (Node.Lifetime.ended owner))) (Node.Lifetime.given ());
           Result.iter_error
             (fun (`Local_state report) -> prerr_endline ("teaide: .teaide/.gitignore is not written: " ^ report))
-            (match room with Node.Served.Project -> Node.Local_state.keep_out_of_git ~project | Launcher _ -> Ok ());
+            (Node.Local_state.keep_out_of_git ~project);
           let root_dir = project in
           let session = Protocol.Session_id (Printf.sprintf "s_%x" (int_of_float (Unix.time ()))) in
           Option.iter

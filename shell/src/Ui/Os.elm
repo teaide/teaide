@@ -364,7 +364,8 @@ type alias Present =
 {-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work, Share and Add an agent; for a guest, whose TeaIDE and project it is, who is here, Bring your agent and Leave.
 -}
 type Bar msg
-    = Owned { extras : List (Extra msg), switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
+    = HomeOnly { onHome : msg, extras : List (Extra msg) }
+    | Owned { extras : List (Extra msg), switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
     | Visited { whose : String, people : List Face, onBring : msg, onLeave : msg }
 
 
@@ -715,49 +716,59 @@ extraTone item =
             " hs-extra-asks"
 
 
-extraButton : Extra msg -> Html msg
-extraButton shown =
-    Html.span
-        [ class "hs-extra"
-        , Html.Events.on "keydown"
-            (Json.Decode.andThen
-                (\key ->
-                    case ( key, shown.look ) of
-                        ( "Escape", Shown ) ->
-                            Json.Decode.succeed shown.onPress
+barWidgets : List (Extra msg) -> List (Html msg)
+barWidgets extras =
+    let
+        extraButton : Extra msg -> Html msg
+        extraButton shown =
+            Html.span
+                [ class "hs-extra"
+                , Html.Events.on "keydown"
+                    (Json.Decode.andThen
+                        (\key ->
+                            case ( key, shown.look ) of
+                                ( "Escape", Shown ) ->
+                                    Json.Decode.succeed shown.onPress
 
-                        _ ->
-                            Json.Decode.fail key
-                )
-                (Json.Decode.field "key" Json.Decode.string)
-            )
-        ]
-        [ Html.button
-            [ class ("hs-extra-item" ++ extraTone shown.app)
-            , attribute "type" "button"
-            , attribute "aria-label" shown.app.title
-            , attribute "aria-expanded"
-                (case shown.look of
+                                _ ->
+                                    Json.Decode.fail key
+                        )
+                        (Json.Decode.field "key" Json.Decode.string)
+                    )
+                ]
+                [ Html.button
+                    [ class ("hs-extra-item" ++ extraTone shown.app)
+                    , attribute "type" "button"
+                    , attribute "aria-label" shown.app.title
+                    , attribute "aria-expanded"
+                        (case shown.look of
+                            Tucked ->
+                                "false"
+
+                            Shown ->
+                                "true"
+                        )
+                    , attribute "data-extra" shown.app.key
+                    , tapped shown.onPress
+                    ]
+                    [ Html.text (shown.app.glyph ++ " "), Html.span [] (reading shown.app) ]
+                , case shown.look of
                     Tucked ->
-                        "false"
+                        Html.text ""
 
                     Shown ->
-                        "true"
-                )
-            , attribute "data-extra" shown.app.key
-            , tapped shown.onPress
-            ]
-            [ Html.text (shown.app.glyph ++ " "), Html.span [] (reading shown.app) ]
-        , case shown.look of
-            Tucked ->
-                Html.text ""
+                        Html.div []
+                            [ Html.button [ class "hs-extra-veil", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.app.title), attribute "tabindex" "-1", tapped shown.onPress ] []
+                            , Html.section [ class "hs-extra-pop", attribute "role" "dialog", attribute "aria-label" shown.app.title ] (extraCard shown.app)
+                            ]
+                ]
+    in
+    case extras of
+        [] ->
+            []
 
-            Shown ->
-                Html.div []
-                    [ Html.button [ class "hs-extra-veil", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.app.title), attribute "tabindex" "-1", tapped shown.onPress ] []
-                    , Html.section [ class "hs-extra-pop", attribute "role" "dialog", attribute "aria-label" shown.app.title ] (extraCard shown.app)
-                    ]
-        ]
+        _ ->
+            [ Html.span [ class "hs-extras", attribute "role" "group", attribute "aria-label" "Widgets in the bar" ] (List.map extraButton extras) ]
 
 
 banner : Notice msg -> Behind msg -> Html msg
@@ -902,14 +913,17 @@ tapped message =
     Html.Events.custom "click" (Json.Decode.succeed { message = message, stopPropagation = True, preventDefault = True })
 
 
-top : { place : String, mode : Mode, onEdit : msg, aside : List (Html msg) } -> Html msg
+top : { extras : List (Extra msg), place : Maybe String, mode : Mode, onEdit : msg, aside : List (Html msg) } -> Html msg
 top bar =
     Html.div [ class "hs-top" ]
-        [ Html.span [ class "hs-place" ] [ Html.text bar.place ]
+        [ Html.span [ class "hs-place" ]
+            (Maybe.withDefault [] (Maybe.map (\place -> [ glyph "branch", Html.text place ]) bar.place))
         , Html.span [ class "hs-top-end" ]
-            (bar.aside
+            (barWidgets bar.extras
+                ++ bar.aside
                 ++ [ Html.button [ class "hs-edit", attribute "type" "button", attribute "data-edit-home" "", Html.Events.onClick bar.onEdit ]
-                        [ Html.text
+                        [ glyph "edit"
+                        , Html.text
                             (case bar.mode of
                                 Editing ->
                                     "Done"
@@ -1703,6 +1717,18 @@ appBar drawn =
                 [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text glyph ] ]
     in
     case drawn.bar of
+        HomeOnly bar ->
+            Html.header [ class "hs-appbar", attribute "data-app" drawn.key ]
+                [ Html.span [ class "hs-appbar-lead" ]
+                    [ Html.button [ class "hs-bar-button hs-app-back", attribute "type" "button", attribute "aria-label" "Home", attribute "data-start-home" "", Html.Events.onClick bar.onHome ]
+                        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "apps"), attribute "aria-hidden" "true" ] []
+                        , Html.text "Home"
+                        ]
+                    ]
+                , Html.h1 [ class "hs-appbar-title" ] [ Html.text drawn.title ]
+                , Html.span [ class "hs-appbar-trail" ] (barWidgets bar.extras)
+                ]
+
         Visited visited ->
             Html.header [ class "hs-appbar", attribute "data-app" drawn.key ]
                 [ Html.span [ class "hs-appbar-lead" ] [ Html.span [ class "hs-appbar-host", attribute "data-host" "" ] [ Html.text visited.whose ] ]
@@ -1733,13 +1759,7 @@ appBar drawn =
                             )
                             bar.share
                         )
-                        ++ (case bar.extras of
-                                [] ->
-                                    []
-
-                                extras ->
-                                    [ Html.span [ class "hs-extras", attribute "role" "group", attribute "aria-label" "Widgets in the bar" ] (List.map extraButton extras) ]
-                           )
+                        ++ barWidgets bar.extras
                         ++ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
                             [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
                         :: Maybe.withDefault []

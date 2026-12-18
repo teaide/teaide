@@ -2176,7 +2176,7 @@ composer field =
 
 unopened : String -> Protocol.UnopenedCause -> String
 unopened project cause =
-    project
+    (Maybe.withDefault project << List.head << List.filter (\part -> part /= "" && part /= ".git") << List.reverse << String.split "/") project
         ++ " didn’t open: "
         ++ (case cause of
                 Protocol.CoreStopped ->

@@ -2176,7 +2176,7 @@ view :
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
-        , inChats : { cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
+        , inChats : { permissions : List { goal : Protocol.GoalId, card : Ui.Chat.Turn msg }, cards : List (Ui.Chat.Turn msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg), pinned : { pin : Int, words : String, crop : Maybe String } -> Maybe (Html msg) }
         }
     -> List (Html msg)
 view event drawn =
@@ -2457,7 +2457,15 @@ view event drawn =
         thisName =
             Maybe.withDefault "this project" (Maybe.map .name (List.head (List.filter (\project -> project.key == projects.this) projects.listed)))
 
-        standing state =
+        permissions project goal =
+            case routeOf model project of
+                InWindow ->
+                    List.filterMap (\request -> if Just request.goal == goal then Just request.card else Nothing) drawn.inChats.permissions
+
+                InProject _ ->
+                    []
+
+        standing project state =
             case state of
                 ChatNeedsYou _ ->
                     Ui.Chat.NeedsYou
@@ -2468,8 +2476,13 @@ view event drawn =
                 ChatNeedsCapability _ ->
                     Ui.Chat.NeedsYou
 
-                ChatWorking _ ->
-                    Ui.Chat.Working
+                ChatWorking working ->
+                    case permissions project working.goal of
+                        [] ->
+                            Ui.Chat.Working
+
+                        _ ->
+                            Ui.Chat.NeedsYou
 
                 ChatDone ->
                     Ui.Chat.Idle
@@ -2955,7 +2968,7 @@ view event drawn =
                           }
                     ]
 
-        stood state =
+        stood project state =
             case state of
                 ChatNeedsYou asked ->
                     let
@@ -2998,7 +3011,12 @@ view event drawn =
                     ]
 
                 ChatWorking working ->
-                    [ Ui.Chat.Doing (Maybe.withDefault "Preparing the request" working.step) ]
+                    case permissions project working.goal of
+                        [] ->
+                            [ Ui.Chat.Doing (Maybe.withDefault "Preparing the request" working.step) ]
+
+                        cards ->
+                            cards
 
                 ChatDone ->
                     []
@@ -3230,7 +3248,7 @@ view event drawn =
                                                 List.map (\work -> Ui.Chat.Doing (agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step)) room.working
 
                                             _ ->
-                                                stood thread.state
+                                                stood shown.project thread.state
                                         )
                                         shown.saying
                                 )
@@ -3667,7 +3685,7 @@ view event drawn =
                                 chat =
                                     { project = Maybe.withDefault projects.this (Maybe.map .project row.place), session = row.session }
                             in
-                            { key = chatKey chat, title = row.title, standing = standing row.state, place = placeOf row.place, mark = markOf drawn.chosen row, viewers = viewersOf (chatKey chat), onPick = event (Picked chat) }
+                            { key = chatKey chat, title = row.title, standing = standing chat.project row.state, place = placeOf row.place, mark = markOf drawn.chosen row, viewers = viewersOf (chatKey chat), onPick = event (Picked chat) }
                     in
                     List.filterMap
                         (\project ->

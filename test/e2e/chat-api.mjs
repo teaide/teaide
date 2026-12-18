@@ -183,6 +183,10 @@ try {
   check("In 5 min takes the card away", await card.waitFor({ state: "detached", timeout: 10000 }).then(() => true, () => false));
 
   await page.locator("[data-start-home]").click();
+  await page.locator(".hs-top [data-extra=EyeBreak]").waitFor();
+  await page.locator('.hs-dock [data-dock="tab:doc:store"]').click();
+  await page.locator('.hs-appbar[data-app="tab:doc:store"] [data-extra=EyeBreak]').waitFor();
+  await page.locator("[data-start-home]").click();
   await page.locator('.hs-dock [data-dock="view:explorer"]').click();
   await phone.locator(".hs-indicator").click();
   const banner = page.locator(".hs-extra-banner");
