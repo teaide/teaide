@@ -11,11 +11,16 @@ let digest secret = Digestif.SHA256.to_hex (Digestif.SHA256.digest_string secret
 let refused problem = Error (`Store (Refused problem))
 let corrupt what = Error (`Store (Unavailable ("a stored " ^ what ^ " does not read back")))
 
-let guarded run =
-  match run () with
-  | result -> result
-  | exception (Sqlgg_sqlite3.Oops report | Sqlite3.Error report | Sqlite3.SqliteError report | Sqlite3.InternalError report) ->
-      Error (`Store (Unavailable report))
+let guarded operation run =
+  Observe.stored operation (fun span ->
+      let result =
+        match run () with
+        | result -> result
+        | exception (Sqlgg_sqlite3.Oops report | Sqlite3.Error report | Sqlite3.SqliteError report | Sqlite3.InternalError report) ->
+            Error (`Store (Unavailable report))
+      in
+      ignore (Telemetry.Span.outcome span Fun.id (match result with Error (`Store (Unavailable _)) -> Error "store_unavailable" | Ok _ | Error _ -> Ok ()));
+      result)
 
 let account_of_row (id, name) =
   match (Cloud_wire.Account.Id.of_string id, Cloud_wire.Name.of_string name) with
@@ -39,7 +44,7 @@ let open_ path =
   | exception Sqlite3.Error report -> Error (`Store (Unavailable report))
   | db ->
       Sqlite3.busy_timeout db 2000;
-      guarded (fun () ->
+      guarded "open" (fun () ->
           List.iter
             (fun create -> ignore (create db))
             [ Db.create_account; Db.create_accounts; Db.create_identities; Db.create_account_sessions; Db.create_devices; Db.create_challenges; Db.create_device_sessions ];
@@ -52,7 +57,7 @@ let open_ path =
 let close db = ignore (Sqlite3.db_close db)
 
 let sign_in db ~now ~random identity ~name =
-  guarded (fun () ->
+  guarded "sign_in" (fun () ->
       let provider = Cloud_wire.Identity.provider identity and subject = Cloud_wire.Identity.subject identity in
       let found =
         match Db.account_of_identity db ~provider ~subject with
@@ -76,7 +81,7 @@ let sign_in db ~now ~random identity ~name =
         found)
 
 let principal db ~now bearer =
-  guarded (fun () ->
+  guarded "principal" (fun () ->
       match bearer with
       | Cloud_wire.Session.Account session ->
           Option.fold ~none:(refused Cloud_wire.Problem.Unauthenticated)
@@ -91,7 +96,7 @@ let principal db ~now bearer =
             (Db.device_of_session db ~digest:(digest (Cloud_wire.Session.secret session)) ~now))
 
 let enrol db ~now ~random (account : Cloud_wire.Account.t) (asked : Cloud_wire.Enrol.t) =
-  guarded (fun () ->
+  guarded "enrol" (fun () ->
       let owner = Cloud_wire.Account.Id.to_string account.id in
       let encode octets = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet octets in
       let sign_key = encode (Cloud_wire.Public_key.Sign.to_octets asked.sign) in
@@ -111,14 +116,14 @@ let enrol db ~now ~random (account : Cloud_wire.Account.t) (asked : Cloud_wire.E
           Ok device)
 
 let devices db account =
-  guarded (fun () ->
+  guarded "devices" (fun () ->
       List.fold_right
         (fun row rest -> Result.bind rest (fun rest -> Result.map (fun device -> device :: rest) row))
         (Db.List.live_devices db ~account:(Cloud_wire.Account.Id.to_string account) device_of_row)
         (Ok []))
 
 let revoke db ~now account device =
-  guarded (fun () ->
+  guarded "revoke" (fun () ->
       let id = Cloud_wire.Device.Id.to_string device in
       match Int64.to_int (Db.revoke_device db ~revoked:(Some now) ~id ~account:(Cloud_wire.Account.Id.to_string account)).affected_rows with
       | 0 -> refused Cloud_wire.Problem.Device_unknown
@@ -134,7 +139,7 @@ let live db device =
   | Some (_, name, sign_key, box_key, kind, None) -> device_of_row ~id:(Cloud_wire.Device.Id.to_string device) ~name ~sign_key ~box_key ~kind
 
 let challenge db ~now ~random device =
-  guarded (fun () ->
+  guarded "challenge" (fun () ->
       Result.map
         (fun (_ : Cloud_wire.Device.t) ->
           ignore (Db.forget_expired db ~now);
@@ -148,7 +153,7 @@ let challenge db ~now ~random device =
         (live db device))
 
 let prove db ~now ~random (proof : Cloud_wire.Proof.t) =
-  guarded (fun () ->
+  guarded "prove" (fun () ->
       Result.bind (live db proof.device) (fun (device : Cloud_wire.Device.t) ->
           let taken =
             Db.take_challenge db ~digest:(digest (Cloud_wire.Challenge.octets proof.challenge)) ~device:(Cloud_wire.Device.Id.to_string device.id) ~now

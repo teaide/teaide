@@ -1,30 +1,6 @@
 open Jsonkit.Primitives
 open Lwt.Syntax
 
-(** What the fake provider remembers of one code it handed out. *)
-type issued = { client : string; redirect : string; challenge : string; nonce : string option; provider : string }
-
-type grant = { code : string; state : string } [@@deriving to_json]
-type tokens = { access_token : string; id_token : string option [@option] } [@@deriving to_json]
-type refusal = { error : string } [@@deriving to_json]
-type github_user = { id : int; login : string; name : string } [@@deriving to_json]
-type discovery = { issuer : string; authorization_endpoint : string; token_endpoint : string } [@@deriving to_json]
-
-type id_claims = {
-  iss : string;
-  sub : string;
-  aud : string;
-  exp : int;
-  iat : int;
-  nonce : string;
-  email : string;
-  name : string option; [@option]
-  tid : string option; [@option]
-  oid : string option; [@option]
-}
-[@@deriving to_json]
-
-type apple_secret = { iss : string; sub : string; aud : string } [@@deriving of_json]
 type apple_name = { firstName : string; lastName : string } [@@deriving to_json]
 type apple_user = { name : apple_name } [@@deriving to_json]
 
@@ -48,104 +24,15 @@ let () =
   let fake = Printf.sprintf "http://127.0.0.1:%d" fake_port and base = Printf.sprintf "http://127.0.0.1:%d" cloud_port in
   let scratch = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-sign-in-%d" (Unix.getpid ())) in
   Sys.mkdir scratch 0o700;
-  let generated () =
-    let rec tried () = match Mirage_crypto_ec.P256.Dsa.priv_of_octets (Cloud_seal.Entropy.octets 32) with Ok key -> key | Error _ -> tried () in
-    let key = tried () in
-    (key, Mirage_crypto_ec.P256.Dsa.pub_of_priv key)
+  let blank = { Fake_idp.user = 0; login = ""; name = ""; subject = ""; email = ""; tenant = ""; object_id = ""; access = "x" } in
+  let person = function
+    | "github" -> { blank with user = 4242; login = "octo"; name = "Octo Cat"; access = "github-token" }
+    | "google" -> { blank with subject = "g-118"; name = "Gina Google"; email = "gina@gmail.test" }
+    | "microsoft" -> { blank with subject = "pairwise"; tenant = "tenant-7"; object_id = "object-9"; name = "Mika Microsoft"; email = "mika@outlook.test" }
+    | "apple" -> { blank with subject = "001234.apple"; email = "relay@privaterelay.test" }
+    | _ -> { blank with subject = "acme-77"; name = "Ada Acme"; email = "ada@acme.test" }
   in
-  let apple_key, apple_public = generated () in
-  let provider_key, _ = generated () in
-  let key_file = Filename.concat scratch "AuthKey_KEY1.p8" in
-  Out_channel.with_open_bin key_file (fun channel -> output_string channel (Openid.P8.to_pem apple_key));
-  let config_file = Filename.concat scratch "cloud.json" in
-  let client name = Printf.sprintf {|{"client_id": "%s-id", "client_secret": "%s-secret", "authorize_url": "%s/%s/authorize", "token_url": "%s/%s/token"|} name name fake name fake name in
-  Out_channel.with_open_bin config_file (fun channel ->
-      output_string channel
-        (String.concat "\n"
-           [
-             "{";
-             Printf.sprintf {|  "github": %s, "api_url": "%s/github"},|} (client "github") fake;
-             Printf.sprintf {|  "google": %s, "issuer": "%s/google"},|} (client "google") fake;
-             Printf.sprintf {|  "microsoft": %s, "issuer": "%s/{tenantid}/v2.0"},|} (client "microsoft") fake;
-             Printf.sprintf
-               {|  "apple": {"client_id": "apple-id", "team_id": "TEAM1", "key_id": "KEY1", "private_key_file": "%s", "authorize_url": "%s/apple/authorize", "token_url": "%s/apple/token", "issuer": "%s/apple"},|}
-               key_file fake fake fake;
-             Printf.sprintf {|  "sso": [{"domain": "acme.test", "issuer": "%s/acme", "client_id": "acme-id", "client_secret": "acme-secret"}]|} fake;
-             "}";
-           ]));
-  let config = Result.get_ok (Cloud_server.Config.read ~path:config_file ~base ~local:No_local) in
-  let issued = Hashtbl.create 8 in
-  let fresh () = String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq (Cloud_seal.Entropy.octets 16)))) in
-  let json value = Dream.json (Yojson.Basic.to_string value) in
-  let refuse error = Dream.json ~status:`Bad_Request (Yojson.Basic.to_string (refusal_to_json { error })) in
-  let authorize request =
-    let query name = Option.value ~default:"" (Dream.query request name) in
-    let code = fresh () in
-    Hashtbl.replace issued code
-      { client = query "client_id"; redirect = query "redirect_uri"; challenge = query "code_challenge"; nonce = Dream.query request "nonce"; provider = Dream.param request "provider" };
-    json (grant_to_json { code; state = query "state" })
-  in
-  let token request =
-    let* form = Dream.form ~csrf:false request in
-    let fields = match form with `Ok fields -> fields | _ -> [] in
-    let field name = Option.value ~default:"" (List.assoc_opt name fields) in
-    let provider = Dream.param request "provider" in
-    let now = int_of_float (Unix.gettimeofday ()) in
-    let secret_holds (found : issued) =
-      match provider with
-      | "apple" ->
-          Result.fold ~error:(fun _ -> false)
-            ~ok:(fun (secret : apple_secret) -> String.equal secret.iss "TEAM1" && String.equal secret.sub found.client && String.equal secret.aud (fake ^ "/apple"))
-            (Result.bind (Openid.Jwt.decode (field "client_secret")) (fun jwt ->
-                 Result.bind (Openid.Jwt.es256_verified apple_public jwt) (fun jwt -> Derived.read apple_secret_of_json (Openid.Jwt.claims jwt))))
-      | _ -> String.equal (field "client_secret") (provider ^ "-secret")
-    in
-    match Hashtbl.find_opt issued (field "code") with
-    | None -> refuse "invalid_grant"
-    | Some found -> (
-        Hashtbl.remove issued (field "code");
-        match
-          ( String.equal found.provider provider && String.equal (field "client_id") found.client && String.equal (field "redirect_uri") found.redirect,
-            secret_holds found,
-            Openid.Pkce.answers ~challenge:found.challenge (field "code_verifier") )
-        with
-        | false, _, _ -> refuse "invalid_grant"
-        | true, false, _ -> refuse "invalid_client"
-        | true, true, None -> refuse "invalid_grant"
-        | true, true, Some _ -> (
-            let claims ~iss ~sub ?name ?tid ?oid email =
-              (id_claims_to_json { iss; sub; aud = found.client; exp = now + 600; iat = now; nonce = Option.value ~default:"" found.nonce; email; name; tid; oid } :> Yojson.Safe.t)
-            in
-            let signed = Openid.Jwt.hs256 ~secret:(provider ^ "-secret") in
-            match provider with
-            | "github" -> json (tokens_to_json { access_token = "github-token"; id_token = None })
-            | "google" -> json (tokens_to_json { access_token = "x"; id_token = Some (signed (claims ~iss:(fake ^ "/google") ~sub:"g-118" ~name:"Gina Google" "gina@gmail.test")) })
-            | "microsoft" ->
-                json
-                  (tokens_to_json
-                     {
-                       access_token = "x";
-                       id_token = Some (signed (claims ~iss:(fake ^ "/tenant-7/v2.0") ~sub:"pairwise" ~tid:"tenant-7" ~oid:"object-9" ~name:"Mika Microsoft" "mika@outlook.test"));
-                     })
-            | "apple" ->
-                json
-                  (tokens_to_json
-                     { access_token = "x"; id_token = Some (Openid.Jwt.es256 provider_key ~kid:"apple" (claims ~iss:(fake ^ "/apple") ~sub:"001234.apple" "relay@privaterelay.test")) })
-            | _ -> json (tokens_to_json { access_token = "x"; id_token = Some (signed (claims ~iss:(fake ^ "/acme") ~sub:"acme-77" ~name:"Ada Acme" "ada@acme.test")) })))
-  in
-  let fake_routes =
-    Dream.router
-      [
-        Dream.get "/:provider/authorize" authorize;
-        Dream.post "/:provider/token" token;
-        Dream.get "/github/user" (fun request ->
-            match Dream.header request "Authorization" with
-            | Some "Bearer github-token" -> json (github_user_to_json { id = 4242; login = "octo"; name = "Octo Cat" })
-            | _ -> Dream.json ~status:`Unauthorized "{}");
-        Dream.get "/acme/.well-known/openid-configuration" (fun _ ->
-            json (discovery_to_json { issuer = fake ^ "/acme"; authorization_endpoint = fake ^ "/acme/authorize"; token_endpoint = fake ^ "/acme/token" }));
-      ]
-  in
+  let { Fake_idp.config; routes = fake_routes; _ } = Fake_idp.make ~scratch ~base ~fake ~secret:(fun provider -> provider ^ "-secret") ~person in
   let store = Result.get_ok (Cloud_server.Store.open_ (Filename.concat scratch "cloud.sqlite")) in
   let stop, stopping = Lwt.wait () in
   let browsed = Lwt_mvar.create_empty () in

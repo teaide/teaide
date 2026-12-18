@@ -1,7 +1,7 @@
 open Puppetx
 
 module Profile = struct
-  let cloud ~certificates ~operator =
+  let cloud ~certificates ~operator ~telemetry =
     let%klass cloud =
       let name = "teaide-cloud" in
       let loopback = {%host|127.0.0.1|} in
@@ -19,70 +19,88 @@ module Profile = struct
       let owned path = file path ~ensure:`Directory ~mode:{%mode|rwx------|} ~owner:name ~group:name ~require:[ account ] in
       let data_dir = owned data in
       let config = Placed.file ~owner:account config_path in
-      [
-        packages [ "ca-certificates"; "libev4t64"; "libcurl4t64"; "libsqlite3-0"; "sqlite3" ];
-        admins;
-        Admins.accounts ~group:admins [ ("ubuntu", [ operator ]) ];
-        Ssh.server ~allow_groups:[ admins ] ();
-        Firewall.ufw [ `Tcp 22; `Tcp 80; `Tcp 443 ];
-        account;
-        data_dir;
-        owned backups;
-        file settings ~ensure:`Directory ~mode:{%mode|rwxr-x---|} ~owner:"root" ~group:name ~require:[ account ];
-        config;
-        Systemd.service name ~description:"TeaIDE cloud: accounts, devices, presence and an end-to-end encrypted relay"
-          ~user:account
-          ~command:
-            [
-              "/usr/local/bin/teaide-cloud";
-              "--interface";
-              Host.to_string loopback;
-              "--port";
-              string_of_int Release.cloud_port;
-              "--db";
-              Path.to_string database;
-              "--config";
-              Path.to_string config_path;
-              "--base-url";
-              Release.cloud_origin;
-            ]
-          ~writable:[ data ] ~subscribe:[ data_dir; config ];
-        Caddy.server
+      let otlp, otlp_flag, subscribed =
+        match telemetry with
+        | `No_telemetry -> (Resources.[], [], Deps.[ data_dir; config ])
+        | `Otlp_settings ->
+            let path = Path.(settings / "telemetry.env") in
+            let placed = Placed.file ~owner:account path in
+            (Resources.[ placed ], [ "--telemetry"; Path.to_string path ], Deps.[ data_dir; config; placed ])
+      in
+      Resources.concat
+        [
           [
-            Caddy.site ~certificates
-              ~headers:[ `No_sniff; `No_framing; `Strict_referrer; `Strict_transport 31536000 ]
-              (Host.v Release.cloud_host)
-              (`Proxy (loopback, Release.cloud_port));
+            packages [ "ca-certificates"; "libev4t64"; "libcurl4t64"; "libsqlite3-0"; "sqlite3" ];
+            admins;
+            Admins.accounts ~group:admins [ ("ubuntu", [ operator ]) ];
+            Ssh.server ~allow_groups:[ admins ] ();
+            Firewall.ufw [ `Tcp 22; `Tcp 80; `Tcp 443 ];
+            account;
+            data_dir;
+            owned backups;
+            file settings ~ensure:`Directory ~mode:{%mode|rwxr-x---|} ~owner:"root" ~group:name ~require:[ account ];
+            config;
           ];
-        file backup_path ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root"
-          ~ensure:
-            (`Content
-               (Printf.sprintf
-                  "#!/bin/sh\n\
-                   set -eu\n\
-                   /usr/bin/sqlite3 %s \".backup '%s'\"\n\
-                   mv %s \"%s/cloud-$(date +%%a).sqlite\"\n"
-                  (Path.to_string database) (Path.to_string partial) (Path.to_string partial)
-                  (Path.to_string backups)));
-        Systemd.timer (name ^ "-backup") ~description:"TeaIDE cloud: a copy of the database for each day of the week"
-          ~user:account ~command:[ Path.to_string backup_path ] ~calendar:{%calendar|daily|} ~writable:[ data; backups ]
-          ~randomized_delay_seconds:1800;
-      ]
+          otlp;
+          [
+            Systemd.service name ~description:"TeaIDE cloud: accounts, devices, presence and an end-to-end encrypted relay"
+              ~user:account
+              ~command:
+                ([
+                   "/usr/local/bin/teaide-cloud";
+                   "--interface";
+                   Host.to_string loopback;
+                   "--port";
+                   string_of_int Release.cloud_port;
+                   "--db";
+                   Path.to_string database;
+                   "--config";
+                   Path.to_string config_path;
+                   "--base-url";
+                   Release.cloud_origin;
+                ]
+                @ otlp_flag)
+              ~writable:[ data ] ~subscribe:subscribed;
+            Caddy.server
+              [
+                Caddy.site ~certificates
+                  ~headers:[ `No_sniff; `No_framing; `Strict_referrer; `Strict_transport 31536000 ]
+                  (Host.v Release.cloud_host)
+                  (`Proxy (loopback, Release.cloud_port));
+              ];
+            file backup_path ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root"
+              ~ensure:
+                (`Content
+                   (Printf.sprintf
+                      "#!/bin/sh\n\
+                       set -eu\n\
+                       /usr/bin/sqlite3 %s \".backup '%s'\"\n\
+                       mv %s \"%s/cloud-$(date +%%a).sqlite\"\n"
+                      (Path.to_string database) (Path.to_string partial) (Path.to_string partial)
+                      (Path.to_string backups)));
+            Systemd.timer (name ^ "-backup") ~description:"TeaIDE cloud: a copy of the database for each day of the week"
+              ~user:account ~command:[ Path.to_string backup_path ] ~calendar:{%calendar|daily|} ~writable:[ data; backups ]
+              ~randomized_delay_seconds:1800;
+          ];
+        ]
     in
     cloud
 end
 
 let () =
   let usage =
-    "site OUT --operator-key FILE [--internal-ca]: writes the cloud machine's Puppet to OUT (docs/dev.md)"
+    "site OUT --operator-key FILE [--internal-ca] [--telemetry]: writes the cloud machine's Puppet to OUT (docs/dev.md)"
   in
-  let out = ref None and key = ref None and certificates = ref `Acme in
+  let out = ref None and key = ref None and certificates = ref `Acme and telemetry = ref `No_telemetry in
   Arg.parse
     [
       ("--operator-key", Arg.String (fun path -> key := Some path), "FILE  the SSH public key of the ubuntu account");
       ( "--internal-ca",
         Arg.Unit (fun () -> certificates := `Internal),
         " Caddy's own CA instead of ACME, for a test machine without a public name" );
+      ( "--telemetry",
+        Arg.Unit (fun () -> telemetry := `Otlp_settings),
+        " the server exports OTLP with the settings in /etc/teaide-cloud/telemetry.env, placed by hand (docs/observability.md)" );
     ]
     (fun dir -> out := Some dir)
     usage;
@@ -95,7 +113,7 @@ let () =
   in
   match (!out, Option.map operator !key) with
   | Some dir, Some (Ok operator) -> (
-      match Site.make [ default_node [ Profile.cloud ~certificates:!certificates ~operator ] ] with
+      match Site.make [ default_node [ Profile.cloud ~certificates:!certificates ~operator ~telemetry:!telemetry ] ] with
       | Ok site -> Site.write ~dir site
       | Error (`Site e) ->
           prerr_endline (Site.describe e);

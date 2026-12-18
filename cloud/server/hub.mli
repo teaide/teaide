@@ -14,3 +14,4 @@ val join : t -> Member.t -> t * link * action list
 val hear : t -> now:float -> link -> Cloud_wire.Link.Up.t -> t * action list
 val leave : t -> link -> t * action list
 val revoked : t -> Cloud_wire.Device.Id.t -> t * action list
+val streams : t -> int
