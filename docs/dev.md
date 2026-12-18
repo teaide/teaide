@@ -194,7 +194,7 @@ The machine for the server is Puppet written with puppetx, in `infra/cloud/site.
 - **Backups**: the timer `teaide-cloud-backup.timer` runs `/usr/local/sbin/teaide-cloud-backup` daily (`Persistent=true`, up to 30 minutes late at random), which copies the database with sqlite3's `.backup` to `/var/backups/teaide-cloud/cloud-<Mon…Sun>.sqlite`: the last seven days, each day overwriting last week's.
 - **ufw** drops everything but 22, 80 and 443; **sshd** is hardened and lets in only the group `admins`, whose one member is the image's `ubuntu` account with the operator's key (puppetx's `No_lockout` policy refuses a site that would lock everyone out).
 
-Render it with puppetx's switch (puppetx needs Rocq); `out/` is ignored by git:
+Render it with puppetx's switch (puppetx needs Rocq); `out/` is ignored by git. The site needs puppetx's `Host` and `Calendar` (its branch `prove-caddy-timers-placed` until that is merged): `Release.cloud_host` goes through `Host.v`, puppetx's proven DNS-name parser, when the site is rendered, and the loopback address and the backup calendar are literals checked at compile time (`{%host|127.0.0.1|}`, `{%calendar|daily|}`):
 ```
 cd infra/cloud
 eval $(opam env --switch=4.14.0 --set-switch)
