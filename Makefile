@@ -1,5 +1,6 @@
-# TeaIDE.app and its disk image for macOS on Apple silicon (docs/release.md). Everything else builds with dune.
-.PHONY: app app-debug app-smoke
+# The releases (docs/release.md): TeaIDE.app and its disk image for macOS on Apple silicon, and the Linux tarballs and
+# .debs. Everything else builds with dune.
+.PHONY: app app-debug app-smoke linux linux-smoke
 
 app:
 	scripts/package-mac.sh
@@ -9,3 +10,10 @@ app-debug:
 
 app-smoke:
 	node test/e2e/app.mjs
+
+# On Linux: this machine's processor. On a Mac: both processors in OrbStack machines.
+linux:
+	if [ "$$(uname -s)" = Linux ]; then scripts/package-linux.sh; else scripts/package-linux-orb.sh; fi
+
+linux-smoke:
+	node test/e2e/linux.mjs

@@ -78,8 +78,12 @@ type core = Of_project of string option | At of string
 (** How [teaide mcp] serves: MCP over its own stdio, or the core's streamable HTTP endpoint printed to give a client. *)
 type transport = Stdio | Http
 
+(** Where [teaide core] gives its page: its address printed, or also opened in a browser window ([--window], and a bare
+    [teaide]). *)
+type page = Printed | In_window
+
 type t =
-  | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode }
+  | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode; page : page }
       (** One core in the foreground, as before the daemon; [packs] is a folder of workspace packs besides the project's own;
           [--safe] runs the workspace program's starter alone. *)
   | Daemon of daemon

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Linux.** A `.deb` for Ubuntu 24.04 and a tarball for other distributions, on x86_64 and arm64 (`make linux`,
+  `docs/release.md`). `teaide` opens the start screen in Chrome's or Chromium's app window, else the default browser.
+- **One install script** for macOS and Linux (`curl -fsSL <base>/install.sh | sh`), checking every download against
+  the release's `SHA256SUMS`. The Mac build adds a zip of the app for it.
+
 ## 0.1.0 · 2026-11-29
 
 The first release: an IDE where agents write the code and people review it, as `TeaIDE.app` for macOS on Apple
