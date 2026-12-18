@@ -1,6 +1,7 @@
 #!/bin/sh
 # Sets up a machine to build TeaIDE: the system's C libraries and tools, opam, and an OCaml 5.4 switch named
-# $TEAIDE_OPAM_SWITCH (teaide by default) with the packages in packaging/opam-packages, the maintainer's test54 versions.
+# $TEAIDE_OPAM_SWITCH (teaide by default) with the packages in packaging/opam-packages, the maintainer's test54 versions,
+# and packaging/opam-overlay, the opam repository of our patched releases.
 # Ubuntu 24.04 (an OrbStack build machine, a CI runner; apt through sudo, opam from packaging/install-opam.sh) or
 # macOS (a CI runner; Homebrew). It runs as the person who builds and may run again: what is there already is kept.
 set -eu
@@ -22,6 +23,8 @@ case "$(uname -s)" in
 esac
 [ -d "${OPAMROOT:-$HOME/.opam}" ] || opam init -y --bare --disable-sandboxing --no-setup
 opam switch list -s | grep -qx "$switch" || opam switch create "$switch" ocaml-base-compiler.5.4.0 -y
+opam repository remove teaide-overlay --all -y >/dev/null 2>&1 || true
+opam repository add teaide-overlay "$here/opam-overlay" --switch="$switch" --this-switch -y
 # shellcheck disable=SC2046
 opam install -y --switch="$switch" --assume-depexts $(grep -v '^#' "$here/opam-packages")
 echo "build-machine: ready (opam switch $switch)"

@@ -32,42 +32,44 @@ let () =
   Unix.bind receiver (ADDR_INET (Unix.inet_addr_loopback, 0));
   Unix.listen receiver 16;
   let rec accepting () =
-    let client, _ = Unix.accept receiver in
-    ignore
-      (Thread.create
-         (fun client ->
-           let input = Unix.in_channel_of_descr client and output = Unix.out_channel_of_descr client in
-           let rec requests () =
-             let first = input_line input in
-             let path = match String.split_on_char ' ' first with _ :: path :: _ -> path | _ -> "" in
-             let rec headers (length, continue) =
-               match String.trim (input_line input) with
-               | "" -> (length, continue)
-               | line -> (
-                   match String.index_opt line ':' with
-                   | None -> headers (length, continue)
-                   | Some at -> (
-                       let value = String.trim (String.sub line (at + 1) (String.length line - at - 1)) in
-                       match String.lowercase_ascii (String.sub line 0 at) with
-                       | "content-length" -> headers (int_of_string value, continue)
-                       | "expect" -> headers (length, `Continue)
-                       | _ -> headers (length, continue)))
-             in
-             let length, continue = headers (0, `Straight) in
-             (match continue with
-             | `Continue ->
-                 output_string output "HTTP/1.1 100 Continue\r\n\r\n";
-                 flush output
-             | `Straight -> ());
-             let body = really_input_string input length in
-             Mutex.protect guard (fun () -> received := (path, body) :: !received);
-             output_string output "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n";
-             flush output;
-             requests ()
-           in
-           (try requests () with End_of_file | Sys_error _ | Failure _ -> ());
-           try Unix.close client with Unix.Unix_error _ -> ())
-         client);
+    (match Unix.accept receiver with
+    | exception Unix.Unix_error (EINTR, _, _) -> ()
+    | client, _ ->
+        ignore
+          (Thread.create
+             (fun client ->
+               let input = Unix.in_channel_of_descr client and output = Unix.out_channel_of_descr client in
+               let rec requests () =
+                 let first = input_line input in
+                 let path = match String.split_on_char ' ' first with _ :: path :: _ -> path | _ -> "" in
+                 let rec headers (length, continue) =
+                   match String.trim (input_line input) with
+                   | "" -> (length, continue)
+                   | line -> (
+                       match String.index_opt line ':' with
+                       | None -> headers (length, continue)
+                       | Some at -> (
+                           let value = String.trim (String.sub line (at + 1) (String.length line - at - 1)) in
+                           match String.lowercase_ascii (String.sub line 0 at) with
+                           | "content-length" -> headers (int_of_string value, continue)
+                           | "expect" -> headers (length, `Continue)
+                           | _ -> headers (length, continue)))
+                 in
+                 let length, continue = headers (0, `Straight) in
+                 (match continue with
+                 | `Continue ->
+                     output_string output "HTTP/1.1 100 Continue\r\n\r\n";
+                     flush output
+                 | `Straight -> ());
+                 let body = really_input_string input length in
+                 Mutex.protect guard (fun () -> received := (path, body) :: !received);
+                 output_string output "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n";
+                 flush output;
+                 requests ()
+               in
+               (try requests () with End_of_file | Sys_error _ | Failure _ -> ());
+               try Unix.close client with Unix.Unix_error _ -> ())
+             client));
     accepting ()
   in
   ignore (Thread.create accepting ());
@@ -216,16 +218,34 @@ let () =
       let+ () = Cloud.Socket.close server_socket in
       frames
     in
+    let rec listening port tries =
+      let socket = Lwt_unix.socket PF_INET SOCK_STREAM 0 in
+      let* reached =
+        Lwt.catch
+          (fun () -> Lwt.map Result.ok (Lwt_unix.connect socket (ADDR_INET (Unix.inet_addr_loopback, port))))
+          (fun _ -> Lwt.return (Error (Printf.sprintf "nothing listened on port %d" port)))
+      in
+      let* () = Lwt_unix.close socket in
+      match (reached, tries) with
+      | Ok (), _ | Error _, 0 -> Lwt.return reached
+      | Error _, _ ->
+          let* () = Lwt_unix.sleep 0.01 in
+          listening port (tries - 1)
+    in
     let run () =
-      let* _ = fetched (Get { url = base ^ "/sign-in/providers"; headers = [ Printf.sprintf "traceparent: 00-%s-%s-01" case.trace "00f067aa0ba902b7" ] }) in
-      let* signed = browsed case.provider ~answered:(match case.provider with "sso" -> "sso" | other -> other) in
-      let* refused = browsed crossed ~answered:case.provider in
-      match (signed, refused) with
-      | None, _ -> Lwt.return (Error "the sign-in did not finish")
-      | Some _, Some _ -> Lwt.return (Error "a sign-in answered at another provider's address went through")
-      | Some answer, None ->
-          let+ frames = linked answer in
-          if frames = case.frames then Ok () else Error "the relay did not carry the frames"
+      let* cloud = listening cloud_port 500 and* provider = listening fake_port 500 in
+      match Result.bind cloud (fun () -> provider) with
+      | Error report -> Lwt.return (Error report)
+      | Ok () -> (
+          let* _ = fetched (Get { url = base ^ "/sign-in/providers"; headers = [ Printf.sprintf "traceparent: 00-%s-%s-01" case.trace "00f067aa0ba902b7" ] }) in
+          let* signed = browsed case.provider ~answered:(match case.provider with "sso" -> "sso" | other -> other) in
+          let* refused = browsed crossed ~answered:case.provider in
+          match (signed, refused) with
+          | None, _ -> Lwt.return (Error "the sign-in did not finish")
+          | Some _, Some _ -> Lwt.return (Error "a sign-in answered at another provider's address went through")
+          | Some answer, None ->
+              let+ frames = linked answer in
+              if frames = case.frames then Ok () else Error "the relay did not carry the frames")
     in
     let finished =
       Lwt_main.run
