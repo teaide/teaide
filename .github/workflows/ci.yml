@@ -55,8 +55,18 @@ jobs:
       - name: dune build @default
         run: opam exec -- scripts/build.sh
 
+      # macOS runners start with 256 open files (launchd's soft limit), which some property tests outgrow; git 2.5x
+      # runs auto-maintenance detached after a commit, which drops a lock file into a test's project mid-snapshot.
       - name: dune build @runtest
-        run: opam exec -- dune build --root . @runtest
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: maintenance.auto
+          GIT_CONFIG_VALUE_0: "false"
+          GIT_CONFIG_KEY_1: gc.auto
+          GIT_CONFIG_VALUE_1: "0"
+        run: |
+          ulimit -n 65536 || ulimit -n 10240
+          opam exec -- dune build --root . @runtest
 
       - name: e2e (workspace-home, replay agents)
         if: matrix.e2e == 'workspace-home'

@@ -2,11 +2,20 @@
 # server (scripts/package-cloud.sh), the puppetx site rendered (infra/cloud), then over SSH the numbered steps of
 # docs/dev.md: Puppet on the host, the binary installed, `puppet apply`, every library the binary links checked, the
 # unit restarted, and /sign-in/providers answering. By hand, and after a published release. Without the secrets
-# CLOUD_HOST and CLOUD_SSH_KEY it skips cleanly. The sign-in config.json never passes through here: the operator places
-# it on the host by hand (step 4), and `puppet apply` stops while it is missing.
+# CLOUD_HOST and CLOUD_SSH_KEY it skips cleanly. A push that changes the server's machinery only checks it: the server
+# and the site are built (with a throwaway key), nothing is deployed. The sign-in config.json never passes through
+# here: the operator places it on the host by hand (step 4), and `puppet apply` stops while it is missing.
 name: Cloud deploy
 
 on:
+  push:
+    paths:
+      - .github/workflows/cloud.yml
+      - .github/actions/setup/**
+      - infra/cloud/**
+      - release/**
+      - scripts/package-cloud.sh
+      - packaging/opam-packages
   workflow_dispatch:
     inputs:
       certificates:
@@ -19,7 +28,7 @@ on:
     types: [completed]
 
 concurrency:
-  group: cloud-deploy
+  group: cloud-${{ github.event_name == 'push' && github.ref || 'deploy' }}
   cancel-in-progress: false
 
 permissions:
@@ -28,13 +37,13 @@ permissions:
 jobs:
   gate:
     name: Is there a host
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      host: ${{ steps.gate.outputs.host }}
+      mode: ${{ steps.gate.outputs.mode }}
     env:
       CLOUD_HOST: ${{ secrets.CLOUD_HOST }}
       CLOUD_SSH_KEY: ${{ secrets.CLOUD_SSH_KEY }}
@@ -43,21 +52,24 @@ jobs:
       - name: The secrets
         id: gate
         run: |
-          if [ -z "$CLOUD_HOST" ] || [ -z "$CLOUD_SSH_KEY" ]; then
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "A push: the server and the site are built, nothing is deployed." >> "$GITHUB_STEP_SUMMARY"
+            echo "mode=check" >> "$GITHUB_OUTPUT"
+          elif [ -z "$CLOUD_HOST" ] || [ -z "$CLOUD_SSH_KEY" ]; then
             echo "::notice::No cloud host: the secrets CLOUD_HOST and CLOUD_SSH_KEY are not set, so nothing is deployed."
             echo "Skipped: the secrets CLOUD_HOST and CLOUD_SSH_KEY are not set (docs/release.md, \"CI and releases\")." >> "$GITHUB_STEP_SUMMARY"
-            echo "host=missing" >> "$GITHUB_OUTPUT"
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
           elif [ -z "$CLOUD_OPERATOR_KEYS" ]; then
             echo "::error::The variable CLOUD_OPERATOR_KEYS is not set. The site makes the ubuntu account's authorized_keys exactly CI's key and these keys, so deploying without it would shut out the operator's own keys."
             exit 1
           else
-            echo "host=ready" >> "$GITHUB_OUTPUT"
+            echo "mode=deploy" >> "$GITHUB_OUTPUT"
           fi
 
   server:
     name: The arm64 server
     needs: gate
-    if: needs.gate.outputs.host == 'ready'
+    if: needs.gate.outputs.mode == 'deploy' || needs.gate.outputs.mode == 'check'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     permissions:
@@ -105,7 +117,7 @@ jobs:
   site:
     name: The puppetx site
     needs: gate
-    if: needs.gate.outputs.host == 'ready'
+    if: needs.gate.outputs.mode == 'deploy' || needs.gate.outputs.mode == 'check'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -124,7 +136,8 @@ jobs:
       - name: opam and GMP
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q opam libgmp-dev bubblewrap m4 pkg-config
+          sudo apt-get install -y -q libgmp-dev bubblewrap m4 pkg-config
+          sh packaging/install-opam.sh
 
       - name: Restore puppetx and its switch
         id: puppetx-cache
@@ -133,7 +146,7 @@ jobs:
           path: |
             ~/.opam
             ~/puppetx
-          key: puppetx-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/cloud/puppetx.pin', 'infra/cloud/build-puppetx.sh') }}
+          key: puppetx-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/cloud/puppetx.pin', 'infra/cloud/build-puppetx.sh') }}
 
       - name: Build puppetx (infra/cloud/build-puppetx.sh)
         run: |
@@ -152,18 +165,27 @@ jobs:
 
       - name: Render the site
         env:
+          MODE: ${{ needs.gate.outputs.mode }}
           CLOUD_SSH_KEY: ${{ secrets.CLOUD_SSH_KEY }}
           CLOUD_OPERATOR_KEYS: ${{ vars.CLOUD_OPERATOR_KEYS }}
           CERTIFICATES: ${{ inputs.certificates || 'acme' }}
         working-directory: infra/cloud
         run: |
           umask 077
-          printf '%s\n' "$CLOUD_SSH_KEY" > "$RUNNER_TEMP/deploy-key"
-          {
-            printf '%s\n' "$CLOUD_OPERATOR_KEYS"
-            ssh-keygen -y -f "$RUNNER_TEMP/deploy-key"
-          } > "$RUNNER_TEMP/operators.pub"
-          rm -f "$RUNNER_TEMP/deploy-key"
+          case "$MODE" in
+            deploy)
+              printf '%s\n' "$CLOUD_SSH_KEY" > "$RUNNER_TEMP/deploy-key"
+              {
+                printf '%s\n' "$CLOUD_OPERATOR_KEYS"
+                ssh-keygen -y -f "$RUNNER_TEMP/deploy-key"
+              } > "$RUNNER_TEMP/operators.pub"
+              rm -f "$RUNNER_TEMP/deploy-key"
+              ;;
+            check)
+              ssh-keygen -q -t ed25519 -N '' -C check -f "$RUNNER_TEMP/throwaway"
+              cp "$RUNNER_TEMP/throwaway.pub" "$RUNNER_TEMP/operators.pub"
+              ;;
+          esac
           opam exec --switch="$PUPPETX_OPAM_SWITCH" -- dune build --root . ./site.exe
           case "$CERTIFICATES" in
             acme) ./_build/default/site.exe out --operator-key "$RUNNER_TEMP/operators.pub" ;;
@@ -182,6 +204,7 @@ jobs:
   deploy:
     name: Deploy to the host
     needs: [gate, server, site]
+    if: needs.gate.outputs.mode == 'deploy'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

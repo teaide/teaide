@@ -1,8 +1,8 @@
 #!/bin/sh
 # Sets up a machine to build TeaIDE: the system's C libraries and tools, opam, and an OCaml 5.4 switch named
 # $TEAIDE_OPAM_SWITCH (teaide by default) with the packages in packaging/opam-packages, the maintainer's test54 versions.
-# Ubuntu 24.04 (an OrbStack build machine, a CI runner; apt through sudo) or macOS (a CI runner; Homebrew). It runs as
-# the person who builds and may run again: what is there already is kept.
+# Ubuntu 24.04 (an OrbStack build machine, a CI runner; apt through sudo, opam from packaging/install-opam.sh) or
+# macOS (a CI runner; Homebrew). It runs as the person who builds and may run again: what is there already is kept.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd -P)
 switch=${TEAIDE_OPAM_SWITCH:-teaide}
@@ -10,8 +10,9 @@ case "$(uname -s)" in
   Linux)
     export DEBIAN_FRONTEND=noninteractive
     sudo apt-get update -q
-    sudo apt-get install -y -q build-essential git curl unzip rsync bubblewrap m4 pkg-config opam dpkg-dev file \
+    sudo apt-get install -y -q build-essential git curl unzip rsync bubblewrap m4 pkg-config dpkg-dev file \
       shellcheck libcurl4-openssl-dev libsqlite3-dev libgmp-dev libev-dev libssl-dev zlib1g-dev
+    sh "$here/install-opam.sh"
     ;;
   Darwin)
     command -v brew >/dev/null || { echo "build-machine: Homebrew is missing" >&2; exit 1; }

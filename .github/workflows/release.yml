@@ -2,12 +2,26 @@
 # Developer ID and notarised once those secrets exist), the Linux .deb and tarball for amd64 and arm64, the cloud server
 # for both, SHA256SUMS over all of them and install.sh, published as a GitHub Release whose notes are CHANGELOG.md's
 # entry for VERSION. Run by hand (workflow_dispatch) it builds the same files as an artifact and publishes only when
-# run on a tag with mode "publish"; from a branch it is always a dry run.
+# run on a tag with mode "publish"; from a branch, and on a push to a branch that changes how releases are built, it
+# is always a dry run.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+    branches: ["**"]
+    paths:
+      - .github/workflows/release.yml
+      - .github/actions/setup/**
+      - scripts/build.sh
+      - scripts/build-dartea.sh
+      - scripts/package-mac.sh
+      - scripts/package-linux.sh
+      - scripts/package-cloud.sh
+      - scripts/release-notes.sh
+      - scripts/install.sh.in
+      - packaging/**
+      - VERSION
   workflow_dispatch:
     inputs:
       mode:

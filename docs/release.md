@@ -294,8 +294,9 @@ same `dist/` (each run rewrites `SHA256SUMS` over all of them) and remove older 
 ## CI and releases
 
 GitHub Actions run three workflows in `.github/workflows/`. Every job sets itself up through
-`.github/actions/setup`: `packaging/build-machine.sh` (apt or Homebrew, opam, the switch `test54` with
-`packaging/opam-packages`), and for the shell Node.js 24 and the pinned Dartea built by `scripts/build-dartea.sh`. The
+`.github/actions/setup`: `packaging/build-machine.sh` (apt or Homebrew; on Linux opam 2.6.1's release binary from
+`packaging/install-opam.sh`, since Ubuntu's opam 2.1 takes most of an hour to solve and build the switch; the switch
+`test54` with `packaging/opam-packages`), and for the shell Node.js 24 and the pinned Dartea built by `scripts/build-dartea.sh`. The
 opam switch, the Dartea checkout and dune's cache are kept with `actions/cache`, keyed on `packaging/opam-packages` and
 `shell/dartea.pin`, so a new pin or package version rebuilds them once. Steps run in the switch through `opam exec --`.
 Third-party actions are pinned by commit, and every job has only `contents: read` but the release's publishing job.
@@ -303,14 +304,19 @@ Third-party actions are pinned by commit, and every job has only `contents: read
 - **CI** (`ci.yml`), on every push and pull request: Linux amd64 (`ubuntu-24.04`), Linux arm64 (`ubuntu-24.04-arm`) and
   macOS on Apple silicon (`macos-15`) each run `scripts/build.sh` (`dune build @default` with the shell) and
   `dune build @runtest`. Linux amd64 also runs `test/e2e/workspace-home.mjs` in headless Chrome on replay agents, and
-  keeps its screenshots when it fails. No live model and no other e2e suite runs in CI.
+  keeps its screenshots when it fails. No live model and no other e2e suite runs in CI. `@runtest` runs with 65536 open
+  files (a macOS runner starts with launchd's 256, which `test/pbt/layout/pbt_arrangement.ml` outgrows) and with git's
+  auto-maintenance off (git 2.5x runs it detached after a commit, and its lock file lands in a test's project while
+  `test/pbt/maker` compares it).
 - **Release** (`release.yml`), on a tag `v<VERSION>` or by hand: the tag must match `VERSION`, and `CHANGELOG.md` must
   have an entry for it (`scripts/release-notes.sh`), which becomes the release's notes. It builds the macOS app
   (`scripts/package-mac.sh`: the disk image and the zip), the `.deb` and the tarball natively on amd64 and arm64
   (`scripts/package-linux.sh`), the cloud server for both (`scripts/package-cloud.sh`: `teaide-cloud-linux-amd64` and
   `-arm64`) and `install.sh`, writes `SHA256SUMS` over all of them, and creates the GitHub Release. Run by hand from a
   branch, or on a tag with the mode `dry-run`, it builds everything and keeps it as the run's artifact
-  `release-<VERSION>-dry-run` without publishing: `gh workflow run release.yml --ref BRANCH`.
+  `release-<VERSION>-dry-run` without publishing: `gh workflow run release.yml --ref BRANCH`. A push to any branch that
+  changes how releases are built (the workflow, the setup, `scripts/build*.sh`, `scripts/package-*.sh`, `packaging/`,
+  `VERSION`) runs the same dry run, so a broken package shows before a tag does.
 - **Cloud deploy** (`cloud.yml`), by hand (with `certificates`: `acme`, or `internal` for a host without a public name)
   and after a release published from a tag: the arm64 server, the puppetx site rendered with puppetx at
   `infra/cloud/puppetx.pin` (`infra/cloud/build-puppetx.sh`, Rocq included, cached), then over SSH the steps of
@@ -318,7 +324,8 @@ Third-party actions are pinned by commit, and every job has only `contents: read
   has every library the server links, a restart, and `/sign-in/providers` asked on loopback, through Caddy on the host,
   and for `acme` at `Release.cloud_origin` from outside. The sign-in `config.json` never passes through CI; it stays
   placed by hand (step 4), and `puppet apply` stops while it is missing. Without `CLOUD_HOST` and `CLOUD_SSH_KEY` the
-  workflow skips with a notice.
+  workflow skips with a notice. A push that changes `infra/cloud/`, `release/`, `scripts/package-cloud.sh` or the
+  workflow only checks: it builds the server and renders the site with a throwaway key, and deploys nothing.
 
 Secrets and variables (Settings, Secrets and variables, Actions); none is needed for CI or an ad hoc signed release:
 
@@ -339,7 +346,8 @@ To cut a release:
 
 1. Change `VERSION`, move `CHANGELOG.md`'s Unreleased entries under `## <VERSION> · <date>`, merge to `main` with
    CI green.
-2. Optionally `gh workflow run release.yml --ref main` and look at the dry run's artifact.
+2. Optionally `gh workflow run release.yml --ref main` and look at the dry run's artifact (GitHub offers a workflow
+   to run by hand only once it is on the default branch).
 3. `git tag v<VERSION> && git push origin v<VERSION>`. The release workflow publishes the GitHub Release; the cloud
    deploy follows when its secrets are set.
 
