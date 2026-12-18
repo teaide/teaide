@@ -258,10 +258,11 @@ type alias Behind msg =
     { count : Int, onMore : msg }
 
 
-{-| Where a prompt stands: in the top bar (wide) or on the first page (phone).
+{-| Where a prompt stands: alone on page 1, over the widgets of page 1, or over the widgets of a later page.
 -}
 type Where
     = OnTop
+    | OverWidgets
     | OnWidgets Int
 
 
@@ -1305,13 +1306,17 @@ prompt where_ field =
                 OnTop ->
                     "top"
 
+                OverWidgets ->
+                    "top"
+
                 OnWidgets index ->
                     "widgets-" ++ String.fromInt index
     in
     Html.div [ class
         (case where_ of
+            OnTop -> "hs-prompt hs-prompt-top"
+            OverWidgets -> "hs-prompt hs-widget-prompt"
             OnWidgets _ -> "hs-prompt hs-widget-prompt"
-            _ -> "hs-prompt hs-prompt-" ++ named
         ) ]
         [ Html.label [ class "hs-sr", attribute "for" ("hs-ask-" ++ named) ] [ Html.text "Ask TeaIDE" ]
         , Html.input
@@ -1508,8 +1513,8 @@ widgets page =
     in
     Html.section
         [ class "hs-page hs-widgets"
-        , attribute "aria-label" ("Page " ++ String.fromInt (page.index + 2))
-        , attribute "data-page" (String.fromInt (page.index + 1))
+        , attribute "aria-label" ("Page " ++ String.fromInt (page.index + 1))
+        , attribute "data-page" (String.fromInt page.index)
         , attribute "style"
             (String.join ";" (List.map (\columns ->
                 let

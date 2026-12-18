@@ -2,17 +2,38 @@
    builds a page only within its cells, agrees with the core's page (Layout.Frame.Page), flows widgets onto full pages,
    draws a page on two, three or four columns with every widget once, inside and apart, shows a page on a phone on
    screens of two columns that never go past three rows, and applies a person's home edits (Chrome.home): the widgets
-   taken off are gone, the ones put on are there once, and no page goes over its cells. *)
+   taken off are gone, the ones put on are there once, and no page goes over its cells. Page 1 is a page of its own or
+   the first screen of widgets: the page shown is always one the strip has, a turn comes back as itself, and when page 1
+   comes or goes the person stays on the same screen. *)
 open QCheck2
 
 let mosaic = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
 let springboard = In_channel.with_open_bin Sys.argv.(2) In_channel.input_all
 
 let harness =
-  {elm|module Harness exposing (drawn, editedOf, pageOf, pagedOf, pocketedOf, wholeOf)
+  {elm|module Harness exposing (drawn, editedOf, pageOf, pagedOf, pocketedOf, shownOf, turnedOf, wholeOf)
 
 import Mosaic
-import Springboard exposing (Columns(..), Screen(..))
+import Springboard exposing (Columns(..), Opening(..), Screen(..))
+
+
+opened : Int -> Opening
+opened code =
+    if code == 0 then
+        OwnPage
+
+    else
+        FirstScreen
+
+
+turnedOf : Int -> Int -> Int
+turnedOf code index =
+    Springboard.turned (opened code) index
+
+
+shownOf : Int -> Int -> Int -> Int
+shownOf code count kept =
+    Springboard.shown (opened code) count kept
 
 
 sized : Int -> Mosaic.Size
@@ -72,7 +93,7 @@ wholeOf codes =
 
 let program, entries =
   let entry name = { Value.module_name = "Harness"; name } in
-  let names = [ "pageOf"; "pagedOf"; "editedOf"; "drawn"; "pocketedOf"; "wholeOf" ] in
+  let names = [ "pageOf"; "pagedOf"; "editedOf"; "drawn"; "pocketedOf"; "wholeOf"; "turnedOf"; "shownOf" ] in
   match Lang.compile_modules Lang.Calls.pure [ ("Mosaic", mosaic); ("Springboard", springboard); ("Harness", harness) ] ~entries:(List.map entry names) with
   | Error report -> failwith report
   | Ok modules ->
@@ -105,6 +126,14 @@ let edits =
       (list_size (int_range 0 8) (int_range 0 15))
       (list_size (int_range 0 8) (pair (option (int_range 0 15)) (int_range 0 3))))
 
+let number value = Value.V_number (float_of_int value)
+let whole = function `Int value -> value | `Float value -> int_of_float value | other -> failwith (Yojson.Safe.to_string other)
+let turned opening index = whole (called "turnedOf" [ number opening; number index ])
+let shown opening count kept = whole (called "shownOf" [ number opening; number count; number kept ])
+let own_page = 0
+let first_screen = 1
+let strip = Gen.(pair (int_range 0 12) (int_range (-3) 20))
+let print_strip = Print.(pair int int)
 let print_edits = Print.(triple (list int) (list int) (list (pair (option int) int)))
 
 let () =
@@ -209,4 +238,20 @@ let () =
           && List.for_all (fun screen -> screen <> [] && List.for_all (fun (_, x, y, width, height) -> x >= 0 && y >= 0 && x + width <= 2 && y + height <= 3) screen) pocketed
           && List.length pocketed >= pages
           && List.length (screens "wholeOf") = pages);
+      Test.make ~name:"page 1 and the screens: the page shown is one the strip has, and a turn to any page comes back as itself"
+        ~count:(Pbt.count 200) ~print:print_strip strip (fun (count, kept) ->
+          List.for_all
+            (fun (opening, pages) ->
+              pages = 0
+              || (let at = shown opening count kept in
+                  at >= 0 && at < pages && List.for_all (fun index -> shown opening count (turned opening index) = index) (List.init pages Fun.id)))
+            [ (own_page, count + 1); (first_screen, count) ]);
+      Test.make ~name:"when page 1 comes or goes, the person stays on page 1 or on the same screen of widgets"
+        ~count:(Pbt.count 200) ~print:print_strip strip (fun (count, _) ->
+          List.for_all
+            (fun index -> shown own_page count (turned first_screen index) = if index = 0 then 0 else index + 1)
+            (List.init count Fun.id)
+          && List.for_all
+               (fun index -> shown first_screen count (turned own_page index) = max 0 (index - 1))
+               (List.init (count + 1) Fun.id));
     ]
