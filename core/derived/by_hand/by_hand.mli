@@ -1,6 +1,6 @@
 (** The ratchet of JSON that is written or taken apart by hand where [[@@deriving json]] should do it: counted per file, it may only fall. *)
 
-(** Objects built in a file, and fields taken from JSON by their name. *)
+(** JSON values built by hand in a file (any Yojson constructor, or a coercion to a Yojson type), and JSON taken apart by hand (a Yojson constructor in a pattern, or a field read by its name). *)
 type count = { built : int; taken : int }
 
 (** The count of each file that has any, the file named from the repository's root. *)
