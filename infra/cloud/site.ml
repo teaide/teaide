@@ -1,7 +1,5 @@
 open Puppetx
 
-let port = 8790
-
 module Profile = struct
   let%klass cloud =
     let account =
@@ -14,7 +12,7 @@ module Profile = struct
     in
     [
       packages [ "ca-certificates"; "libsqlite3-0" ];
-      Firewall.ufw [ `Tcp port ];
+      Firewall.ufw [ `Tcp Release.cloud_port ];
       account;
       data;
       Systemd.service "teaide-cloud" ~description:"TeaIDE cloud v0: devices, presence and an end-to-end encrypted relay"
@@ -25,12 +23,12 @@ module Profile = struct
             "--interface";
             "0.0.0.0";
             "--port";
-            string_of_int port;
+            string_of_int Release.cloud_port;
             "--db";
             "/var/lib/teaide-cloud/cloud.sqlite";
           ]
         ~writable:[ {%path|/var/lib/teaide-cloud|} ]
-        ~listens:[ `Tcp port ] ~subscribe:[ data ];
+        ~listens:[ `Tcp Release.cloud_port ] ~subscribe:[ data ];
     ]
 end
 

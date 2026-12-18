@@ -1,6 +1,7 @@
 let domain = "teaide.invalid"
 let download_base = "https://" ^ domain ^ "/download/latest"
 let cloud_origin = "https://cloud." ^ domain
+let cloud_port = 8790
 
 let stamped template =
   List.fold_left

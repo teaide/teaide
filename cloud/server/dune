@@ -27,4 +27,4 @@
  (public_name teaide-cloud)
  (package teaide)
  (modules main)
- (libraries cloud_server cloud_wire dream logs lwt lwt.unix unix))
+ (libraries cloud_server cloud_wire release dream logs lwt lwt.unix unix))

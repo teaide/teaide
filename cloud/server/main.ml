@@ -1,8 +1,8 @@
 let () =
-  let port = ref 8790 and interface = ref "127.0.0.1" and database = ref "teaide-cloud.sqlite" and idle = ref 60. in
+  let port = ref Release.cloud_port and interface = ref "127.0.0.1" and database = ref "teaide-cloud.sqlite" and idle = ref 60. in
   Arg.parse
     [
-      ("--port", Arg.Set_int port, "PORT  where to listen (8790)");
+      ("--port", Arg.Set_int port, Printf.sprintf "PORT  where to listen (%d)" Release.cloud_port);
       ("--interface", Arg.Set_string interface, "ADDRESS  which interface to listen on (127.0.0.1)");
       ("--db", Arg.Set_string database, "FILE  the SQLite database (teaide-cloud.sqlite)");
       ("--idle", Arg.Set_float idle, "SECONDS  drop a /link that has sent nothing for this long (60; a core speaks every 20)");
