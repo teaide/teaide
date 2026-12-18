@@ -69,7 +69,7 @@ cp "$built/integrations/teaide_mcp.exe" "$contents/Helpers/teaide-mcp"
 cp -RL "$built/shell/www" "$contents/Resources/www"
 cp -RL "$built/packs" "$contents/Resources/packs"
 cp -RL "$built/skills" "$contents/Resources/skills"
-rm -f "$contents/Resources/packs/dune" "$contents/Resources/skills/dune" "$contents/Resources/www/dune"
+find "$contents/Resources" -name dune -type f -delete
 cp "$root/packaging/macos/AppIcon.icns" "$contents/Resources/AppIcon.icns"
 cp "$root/THIRD_PARTY_NOTICES.md" "$contents/Resources/THIRD_PARTY_NOTICES.md"
 cp "$root/VERSION" "$contents/Resources/VERSION"

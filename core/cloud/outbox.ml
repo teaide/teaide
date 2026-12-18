@@ -1,5 +1,7 @@
 type push = Queued | Full
 
+let per_stream = 64
+
 type t = {
   mutable own : Cloud_wire.Link.Up.t list;  (** The link's own messages, newest first. *)
   streams : (string, Cloud_wire.Link.Up.t Queue.t) Hashtbl.t;  (** Each stream with something waiting, oldest first. *)
@@ -12,7 +14,7 @@ let push t (message : Cloud_wire.Link.Up.t) =
   let onto stream limit =
     let key = Cloud_wire.Stream.Id.to_string stream in
     match (Hashtbl.find_opt t.streams key, limit) with
-    | Some waiting, `Frames when Queue.length waiting >= 8 -> Full
+    | Some waiting, `Frames when Queue.length waiting >= per_stream -> Full
     | Some waiting, (`Frames | `Last) ->
         Queue.push message waiting;
         Queued
