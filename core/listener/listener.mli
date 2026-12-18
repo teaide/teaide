@@ -74,7 +74,9 @@ type push_key = { key : string; note : string option }
 
 (** This computer's TeaIDE account, as the owner's socket and the widgets they press drive it (docs/cloud.md). *)
 type cloud = {
-  sign_in : string -> (Protocol.reply, Protocol.problem) result Lwt.t;  (** By name; answers [cloud.signed_in]. *)
+  sign_in : Protocol.cloud_way -> (Protocol.reply, Protocol.problem) result Lwt.t;  (** Answers [cloud.signing_in], or [cloud.signed_in] by name. *)
+  stop : unit -> (unit, Protocol.problem) result;
+  reopen : unit -> (unit, Protocol.problem) result Lwt.t;
   sign_out : unit -> (unit, Protocol.problem) result Lwt.t;
   revoke : string -> (unit, Protocol.problem) result Lwt.t;  (** A device of the account by its id. *)
 }

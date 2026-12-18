@@ -100,7 +100,13 @@ let cli =
        let server = map (fun port -> Option.get (Cloud_wire.Origin.of_string (Printf.sprintf "http://127.0.0.1:%d" port))) (int_range 1 65535) in
        oneof
          [
-           map3 (fun name server device -> Node.Cli.Cloud (Login { name; server; device })) cloud_name server (option cloud_name);
+           map3 (fun name server device -> Node.Cli.Cloud (Login { login = By_name name; server; device })) cloud_name server (option cloud_name);
+           map3
+             (fun provider server device -> Node.Cli.Cloud (Login { login = In_browser (With provider); server; device }))
+             (oneof_list Cloud_wire.Provider.all) server (option cloud_name);
+           map2
+             (fun user server -> Node.Cli.Cloud (Login { login = In_browser (At_work (Option.get (Cloud_wire.Email.of_string (user ^ "@acme.com")))); server; device = None }))
+             (string_size ~gen:(char_range 'a' 'z') (int_range 1 8)) server;
            map (fun output -> Node.Cli.Cloud (Devices output)) output;
            map (fun device -> Node.Cli.Cloud (Revoke { device })) cloud_name;
            map2 (fun device route -> Node.Cli.Cloud (Connect { device; route })) cloud_name (oneof_list Node.Cli.[ Direct_first; Relay_only ]);

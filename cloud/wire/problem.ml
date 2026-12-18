@@ -1,7 +1,12 @@
 open Jsonkit.Primitives
 
 type t =
-  | One_account_only
+  | Local_off
+  | Provider_off of Provider.t
+  | No_sso of string
+  | Sign_in_unknown
+  | Sign_in_expired
+  | Sign_in_failed of string
   | Unauthenticated
   | Device_unknown
   | Device_revoked
@@ -15,7 +20,12 @@ type t =
   | Malformed of Decode.error
 
 let code = function
-  | One_account_only -> "one_account_only"
+  | Local_off -> "local_off"
+  | Provider_off _ -> "provider_off"
+  | No_sso _ -> "no_sso"
+  | Sign_in_unknown -> "sign_in_unknown"
+  | Sign_in_expired -> "sign_in_expired"
+  | Sign_in_failed _ -> "sign_in_failed"
   | Unauthenticated -> "unauthenticated"
   | Device_unknown -> "device_unknown"
   | Device_revoked -> "device_revoked"
@@ -35,14 +45,20 @@ type wire = {
   device : string option; [@option] [@drop_default]
   stream : string option; [@option] [@drop_default]
   malformed : Derived.Foreign.t option; [@option] [@drop_default]
+  provider : string option; [@option] [@drop_default]
+  domain : string option; [@option] [@drop_default]
+  report : string option; [@option] [@drop_default]
 }
 [@@deriving to_json]
 
 let to_json t =
-  let details = { code = code t; name = None; retry_after = None; device = None; stream = None; malformed = None } in
+  let details = { code = code t; name = None; retry_after = None; device = None; stream = None; malformed = None; provider = None; domain = None; report = None } in
   let wire =
     match t with
-    | One_account_only | Unauthenticated | Device_unknown | Device_revoked | Challenge_unknown | Signature_invalid -> details
+    | Local_off | Sign_in_unknown | Sign_in_expired | Unauthenticated | Device_unknown | Device_revoked | Challenge_unknown | Signature_invalid -> details
+    | Provider_off provider -> { details with provider = Some (Provider.to_string provider) }
+    | No_sso domain -> { details with domain = Some domain }
+    | Sign_in_failed report -> { details with report = Some report }
     | Device_name_taken name -> { details with name = Some (Name.to_string name) }
     | Rate_limited { retry_after } -> { details with retry_after = Some retry_after }
     | Peer_offline device -> { details with device = Some (Device.Id.to_string device) }
@@ -53,7 +69,14 @@ let to_json t =
 
 let of_json json =
   Result.bind (Decode.string "code" json) (function
-    | "one_account_only" -> Ok One_account_only
+    | "local_off" -> Ok Local_off
+    | "provider_off" ->
+        Result.bind (Decode.string "provider" json) (fun word ->
+            Option.fold ~none:(Error (`Cloud_wire { Decode.at = "provider"; expected = "a provider" })) ~some:(fun provider -> Ok (Provider_off provider)) (Provider.of_string word))
+    | "no_sso" -> Result.map (fun domain -> No_sso domain) (Decode.string "domain" json)
+    | "sign_in_unknown" -> Ok Sign_in_unknown
+    | "sign_in_expired" -> Ok Sign_in_expired
+    | "sign_in_failed" -> Result.map (fun report -> Sign_in_failed report) (Decode.string "report" json)
     | "unauthenticated" -> Ok Unauthenticated
     | "device_unknown" -> Ok Device_unknown
     | "device_revoked" -> Ok Device_revoked

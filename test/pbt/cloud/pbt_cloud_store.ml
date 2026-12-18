@@ -18,7 +18,7 @@ type enrolled = { device : Device.t; keys : Cloud_seal.Keys.t; mutable standing 
 and standing = Live | Revoked
 
 let one_account =
-  Test.make ~name:"the server keeps one account; only its live devices are listed, sign in and keep sessions" ~count:(Pbt.count 60)
+  Test.make ~name:"each identity keeps one account of its own; only the first account's live devices are listed, sign in and keep sessions" ~count:(Pbt.count 60)
     ~print:(fun steps ->
       let show =
         function
@@ -43,7 +43,7 @@ let one_account =
       let path = Filename.temp_file "teaide-cloud-store" ".sqlite" in
       let store = Result.get_ok (Cloud_server.Store.open_ path) in
       let now = ref 1_000_000. in
-      let owner = ref None and enrolled = ref [] in
+      let owner = ref None and accounts = ref [] and enrolled = ref [] in
       let failed = ref [] in
       let expect label holds = match holds with true -> () | false -> failed := label :: !failed in
       let refused problem = function Error (`Store (Cloud_server.Store.Refused found)) -> Problem.code found = Problem.code problem | Ok _ | Error _ -> false in
@@ -64,12 +64,15 @@ let one_account =
         (fun step ->
           match step with
           | Sign_in name -> (
-              let signed = Cloud_server.Store.sign_in store ~now:!now ~random:Cloud_seal.Entropy.octets (Identity.Dev (Option.get (Name.of_string name))) in
-              match (!owner, signed) with
-              | None, Ok answer -> owner := Some (name, answer.account)
-              | Some (first, (account : Account.t)), Ok answer -> expect "the same person gets the same account" (first = name && Account.Id.equal account.id answer.account.id)
-              | Some (first, _), (Error _ as refusal) -> expect "only another name is refused, as one_account_only" (first <> name && refused One_account_only refusal)
-              | None, Error _ -> expect "the first sign-in creates the account" false)
+              let named = Option.get (Name.of_string name) in
+              let signed = Cloud_server.Store.sign_in store ~now:!now ~random:Cloud_seal.Entropy.octets (Identity.Dev named) ~name:named in
+              match (List.assoc_opt name !accounts, signed) with
+              | None, Ok answer ->
+                  expect "a new identity gets a new account" (List.for_all (fun (_, (other : Account.t)) -> not (Account.Id.equal other.id answer.account.id)) !accounts);
+                  accounts := (name, answer.account) :: !accounts;
+                  if Option.is_none !owner then owner := Some (name, answer.account)
+              | Some (account : Account.t), Ok answer -> expect "the same identity gets the same account" (Account.Id.equal account.id answer.account.id && answer.via = Via.Local)
+              | _, Error _ -> expect "a sign-in by name always signs in" false)
           | Enrol name ->
               Option.iter
                 (fun (_, account) ->
@@ -126,7 +129,7 @@ let one_account =
             (fun (session, expires) ->
               match (entry.standing, Cloud_server.Store.principal store ~now:!now (Session.Device session)) with
               | Live, Ok (Member member) ->
-                  expect "a session names its device and the one account"
+                  expect "a session names its device and its account"
                     (Device.Id.equal member.device.id entry.device.id
                     && Option.fold ~none:false ~some:(fun (_, (account : Account.t)) -> Account.Id.equal account.id member.account) !owner)
               | Live, refusal -> expect "only an expired session lapses" (!now >= expires && refused Unauthenticated refusal)
@@ -145,7 +148,7 @@ let one_device_per_key =
       let path = Filename.temp_file "teaide-cloud-store" ".sqlite" in
       let store = Result.get_ok (Cloud_server.Store.open_ path) in
       let random = Cloud_seal.Entropy.octets in
-      let account = (Result.get_ok (Cloud_server.Store.sign_in store ~now:1. ~random (Identity.Dev (Option.get (Name.of_string "Gleb"))))).account in
+      let account = (Result.get_ok (Cloud_server.Store.sign_in store ~now:1. ~random (Identity.Dev (Option.get (Name.of_string "Gleb"))) ~name:(Option.get (Name.of_string "Gleb")))).account in
       let keys = Array.init 3 (fun _ -> Cloud_seal.Keys.generate ()) in
       let sign nth = Public_key.Sign.to_octets (Cloud_seal.Keys.sign_key keys.(nth)) in
       let answers =
@@ -188,7 +191,7 @@ let kind_survives =
       Cloud_server.Store.close (Result.get_ok (Cloud_server.Store.open_ path));
       let store = Result.get_ok (Cloud_server.Store.open_ path) in
       let random = Cloud_seal.Entropy.octets in
-      let account = (Result.get_ok (Cloud_server.Store.sign_in store ~now:1. ~random (Identity.Dev (Option.get (Name.of_string "Gleb"))))).account in
+      let account = (Result.get_ok (Cloud_server.Store.sign_in store ~now:1. ~random (Identity.Dev (Option.get (Name.of_string "Gleb"))) ~name:(Option.get (Name.of_string "Gleb")))).account in
       let keys = Array.init 3 (fun _ -> Cloud_seal.Keys.generate ()) and names = [| "Mac"; "iPhone"; "iPad" |] in
       let recorded = Array.make 3 None in
       let answered =
@@ -215,4 +218,32 @@ let kind_survives =
                (List.find_opt (fun nth -> String.equal (Public_key.Sign.to_octets device.sign) (Public_key.Sign.to_octets (Cloud_seal.Keys.sign_key keys.(nth)))) [ 0; 1; 2 ]))
            live)
 
-let () = Pbt.run [ one_account; one_device_per_key; kind_survives ]
+let carried =
+  Test.make ~name:"a v0 database's one account moves into accounts: the same name signs in to it again, with its devices" ~count:(Pbt.count 10)
+    Gen.(oneof_list [ "Gleb"; "Anna"; "Mallory" ])
+    (fun other ->
+      let path = Filename.temp_file "teaide-cloud-store" ".sqlite" in
+      let before = Sqlite3.db_open path in
+      let made =
+        List.map (Sqlite3.exec before)
+          [
+            "CREATE TABLE account (slot INTEGER PRIMARY KEY CHECK (slot = 1), id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, created REAL NOT NULL)";
+            "CREATE TABLE identities (provider TEXT NOT NULL, subject TEXT NOT NULL, account TEXT NOT NULL, PRIMARY KEY (provider, subject))";
+            "INSERT INTO account VALUES (1, 'a_0123456789abcdef0123456789abcdef', 'Gleb', 1.0)";
+            "INSERT INTO identities VALUES ('dev', 'Gleb', 'a_0123456789abcdef0123456789abcdef')";
+          ]
+      in
+      ignore (Sqlite3.db_close before);
+      let store = Result.get_ok (Cloud_server.Store.open_ path) in
+      let sign name = Cloud_server.Store.sign_in store ~now:2. ~random:Cloud_seal.Entropy.octets (Identity.Dev (Option.get (Name.of_string name))) ~name:(Option.get (Name.of_string name)) in
+      let gleb = sign "Gleb" and someone = sign other in
+      Cloud_server.Store.close store;
+      Sys.remove path;
+      List.for_all (fun rc -> rc = Sqlite3.Rc.OK) made
+      && (match (gleb, someone) with
+         | Ok gleb, Ok someone ->
+             Account.Id.to_string gleb.account.id = "a_0123456789abcdef0123456789abcdef"
+             && Account.Id.equal gleb.account.id someone.account.id = (other = "Gleb")
+         | _ -> false))
+
+let () = Pbt.run [ one_account; one_device_per_key; kind_survives; carried ]

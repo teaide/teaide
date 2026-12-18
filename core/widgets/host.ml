@@ -56,7 +56,17 @@ type countdown = { named : string; from : float }
 type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
 type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; by : string }
 type paired = { device : Protocol.device_id; name : string }
-type account = No_cloud | Signed_out | Signed_in of { name : string; device : string }
+type sso = Sso_offered | No_sso
+
+type local = Local_offered | No_local
+type ended = Not_ended | Expired | Failed of string
+type offered = { providers : string list; sso : sso; local : local }
+
+type account =
+  | No_cloud
+  | Signed_out of { offered : offered; ended : ended }
+  | Signing_in of { code : string; way : string; until : float }
+  | Signed_in of { name : string; device : string; via : string }
 type here = This_device | Elsewhere
 type wifi = Wifi_on of string | Wifi_off of string | Wifi_unavailable of string
 
@@ -82,10 +92,24 @@ module Fed = struct
 
   type reach = { reach : string; origin : string; wifi : wifi } [@@deriving to_json]
 
-  type account_state = Unconfigured [@name "unconfigured"] | Signed_out [@name "signed_out"] | Signed_in [@name "signed_in"]
+  type account_state = Unconfigured [@name "unconfigured"] | Signed_out [@name "signed_out"] | Signing_in [@name "signing_in"] | Signed_in [@name "signed_in"]
   [@@deriving to_json] [@@compact_variants]
 
-  type account = { state : account_state; name : string option; [@option] [@drop_default] device : string option [@option] [@drop_default] }
+  (** This computer's standing with the cloud: who is signed in, or the ways to sign in and how the last try ended, or the code of the one under way. *)
+  type account = {
+    state : account_state;
+    name : string option; [@option] [@drop_default]
+    device : string option; [@option] [@drop_default]
+    via : string option; [@option] [@drop_default]
+    providers : string list option; [@option] [@drop_default]
+    sso : string option; [@option] [@drop_default]
+    local : string option; [@option] [@drop_default]
+    ended : string option; [@option] [@drop_default]
+    report : string option; [@option] [@drop_default]
+    code : string option; [@option] [@drop_default]
+    way : string option; [@option] [@drop_default]
+    until : int option; [@option] [@drop_default]
+  }
   [@@deriving to_json]
 
   type owner = { name : string } [@@deriving to_json]
@@ -350,6 +374,8 @@ let hosted =
         ~calls:
           [
             ("cloud.sign_in", Value.Irreversible { question = "sign this computer in to your TeaIDE account"; declined = Value.V_string "declined" });
+            ("cloud.sign_in_stop", Value.Irreversible { question = "stop signing this computer in to your TeaIDE account"; declined = Value.V_string "declined" });
+            ("cloud.sign_in_reopen", Value.Irreversible { question = "open the TeaIDE sign-in page in the browser again"; declined = Value.V_string "declined" });
             ("cloud.sign_out", Value.Irreversible { question = "sign this computer out of your TeaIDE account"; declined = Value.V_string "declined" });
             ("cloud.revoke", Value.Irreversible { question = "remove a device from your TeaIDE account"; declined = Value.V_string "declined" });
           ];
@@ -569,8 +595,10 @@ let rows t =
 let bus (t : t) name manifest = { rows = rows t; host = t; audience = Nobody; widget = Protocol.Widget_id name; manifest }
 
 let cloud_question = function
-  | `Sign_in name -> "sign this computer in to your TeaIDE account as " ^ name
+  | `Sign_in how -> "sign this computer in to your TeaIDE account " ^ how
   | `Sign_out -> "sign this computer out of your TeaIDE account; it leaves your devices"
+  | `Stop -> "stop signing this computer in to your TeaIDE account"
+  | `Reopen -> "open the TeaIDE sign-in page in the browser again"
   | `Revoke (_, name) -> "remove the device “" ^ name ^ "” from your TeaIDE account; it stops working at once"
   | `Unpair (_, name) -> "unpair the device “" ^ name ^ "”; its open sessions close"
 
@@ -625,10 +653,23 @@ let data bus source =
         }
   | _ when source = "cloud.account" ->
       fed Fed.account_to_json
-        (match bus.host.workspace.account () with
-        | No_cloud -> { state = Unconfigured; name = None; device = None }
-        | Signed_out -> { state = Signed_out; name = None; device = None }
-        | Signed_in { name; device } -> { state = Signed_in; name = Some name; device = Some device })
+        (let none : Fed.account =
+           { state = Unconfigured; name = None; device = None; via = None; providers = None; sso = None; local = None; ended = None; report = None; code = None; way = None; until = None }
+         in
+         match bus.host.workspace.account () with
+         | No_cloud -> none
+         | Signed_out { offered; ended } ->
+             {
+               none with
+               state = Signed_out;
+               providers = Some offered.providers;
+               sso = Some (match offered.sso with Sso_offered -> "offered" | No_sso -> "none");
+               local = Some (match offered.local with Local_offered -> "offered" | No_local -> "none");
+               ended = (match ended with Not_ended -> None | Expired -> Some "expired" | Failed _ -> Some "failed");
+               report = (match ended with Failed report -> Some report | Not_ended | Expired -> None);
+             }
+         | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (int_of_float (until *. 1000.)) }
+         | Signed_in { name; device; via } -> { none with state = Signed_in; name = Some name; device = Some device; via = Some via })
   | _ when source = "cloud.owner" -> fed Fed.owner_to_json { name = bus.host.workspace.owner () }
   | _ when source = "cloud.devices" ->
       fed (Jsonkit.Primitives.list_to_json Fed.device_to_json)
@@ -674,6 +715,7 @@ let data bus source =
                  | Some `Sign_out -> Some ({ call = Sign_out; device = None } : Fed.waiting)
                  | Some (`Revoke (device, _) | `Unpair (device, _)) -> Some { call = Revoke; device = Some device }
                  | None when String.starts_with ~prefix:(cloud_question (`Sign_in "")) question -> Some { call = Sign_in; device = None }
+                 | None when String.equal (cloud_question `Stop) question -> Some { call = Sign_in; device = None }
                  | None -> None)
              | _ -> None)
            (snd !(bus.host.questions)))
@@ -1018,7 +1060,11 @@ let ran bus program task =
                                ~some:(fun (paired : paired) -> paired.name)
                                (List.find_opt (fun ({ device = Protocol.Device_id paired; _ } : paired) -> String.equal paired device) (bus.host.workspace.paired ())) )))
                | `Command (Push_test { device = Device_id device }) -> asked ("send a test notification to the device " ^ device)
-               | `Command (Cloud_sign_in { name }) -> asked (cloud_question (`Sign_in name))
+               | `Command (Cloud_sign_in { way = Cloud_with { provider } }) -> asked (cloud_question (`Sign_in ("with " ^ provider)))
+               | `Command (Cloud_sign_in { way = Cloud_at_work { email } }) -> asked (cloud_question (`Sign_in ("with the company sign-in of " ^ email)))
+               | `Command (Cloud_sign_in { way = Cloud_by_name { name } }) -> asked (cloud_question (`Sign_in ("as " ^ name)))
+               | `Command Cloud_sign_in_stop -> asked (cloud_question `Stop)
+               | `Command Cloud_sign_in_reopen -> asked (cloud_question `Reopen)
                | `Command Cloud_sign_out -> asked (cloud_question `Sign_out)
                | `Command (Cloud_revoke { device }) ->
                    asked

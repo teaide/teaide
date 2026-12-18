@@ -19,7 +19,8 @@ let () =
     let port = free_port () in
     let store = Result.get_ok (Cloud_server.Store.open_ (Filename.temp_file "teaide-cloud-account" ".sqlite")) in
     let stop, stopping = Lwt.wait () in
-    let server = Dream.serve ~interface:"127.0.0.1" ~port ~stop (Cloud_server.Service.handler store { rate = 1048576.; burst = 1048576. } ~idle:60.) in
+    let config = Cloud_server.Config.bare ~base:(Printf.sprintf "http://127.0.0.1:%d" port) ~local:Local_offered in
+    let server = Dream.serve ~interface:"127.0.0.1" ~port ~stop (Cloud_server.Service.handler store config { rate = 1048576.; burst = 1048576. } ~idle:60.) in
     let origin = Option.get (Cloud_wire.Origin.of_string (Printf.sprintf "http://127.0.0.1:%d" port)) in
     Lwt_main.run
       (let open Lwt.Syntax in
@@ -29,7 +30,7 @@ let () =
        let+ () = server in
        held)
   in
-  let account origin device = Cloud.Account.create ~config:(folder ()) ~server:(Some origin) ~device:(named device) ~changed:ignore in
+  let account origin device = Cloud.Account.create ~config:(folder ()) ~server:(Some origin) ~device:(named device) ~browse:(fun _ -> Lwt.return_unit) ~every:0.1 ~changed:ignore in
   let ids account = List.map (fun (device : Cloud_wire.Device.t) -> Cloud_wire.Device.Id.to_string device.id) (Cloud.Account.devices account) in
   Pbt.run
     [
@@ -56,17 +57,16 @@ let () =
                 && (not (List.mem gone (ids mac)))
                 && List.mem own (ids mac)
                 && List.for_all (fun kept -> kept = gone || List.mem kept (ids mac)) enrolled)));
-      Test.make ~name:"another name is refused as one_account_only; the same name signs in" ~count:(Pbt.count 4)
+      Test.make ~name:"another name signs in to an account of its own; the same name to the same account" ~count:(Pbt.count 4)
         Gen.(pair (oneof_list [ "Gleb"; "Anna" ]) (oneof_list [ "Gleb"; "Anna" ]))
         (fun (first, second) ->
           served (fun origin ->
               let open Lwt.Syntax in
-              let* _ = Cloud.Account.sign_in (account origin "Mac") (named first) in
+              let* one = Cloud.Account.sign_in (account origin "Mac") (named first) in
               let+ again = Cloud.Account.sign_in (account origin "iPad") (named second) in
-              match (again, first = second) with
-              | Ok _, true -> true
-              | Error (`Client (Cloud.Client.Refused Cloud_wire.Problem.One_account_only)), false -> true
-              | Ok _, false | Error _, (true | false) -> false));
+              match (one, again) with
+              | Ok one, Ok again -> Cloud_wire.Account.Id.equal one.credentials.account.id again.credentials.account.id = (first = second)
+              | _ -> false));
       Test.make ~name:"signing in again with fresh keys under a taken name enrols beside the device that has it, which stays listed"
         ~count:(Pbt.count 4) Gen.(int_range 1 3)
         (fun again ->
@@ -75,7 +75,7 @@ let () =
               let* first = Cloud.Client.login ~config:(folder ()) ~server:origin ~name:(named "Gleb") ~device:(named "gleb-mac") in
               let old = (Result.get_ok first).credentials.device in
               let* later = Lwt_list.map_s (fun _ -> Cloud.Client.login ~config:(folder ()) ~server:origin ~name:(named "Gleb") ~device:(named "gleb-mac")) (List.init again Fun.id) in
-              let fresh = Cloud.Account.create ~config:(folder ()) ~server:(Some origin) ~device:(named "gleb-mac") ~changed:ignore in
+              let fresh = Cloud.Account.create ~config:(folder ()) ~server:(Some origin) ~device:(named "gleb-mac") ~browse:(fun _ -> Lwt.return_unit) ~every:0.1 ~changed:ignore in
               let+ signed = Cloud.Account.sign_in fresh (named "Gleb") in
               let names = List.map (fun (device : Cloud_wire.Device.t) -> Cloud_wire.Name.to_string device.name) (Cloud.Account.devices fresh) in
               List.for_all
@@ -93,7 +93,7 @@ let () =
           served (fun origin ->
               let open Lwt.Syntax in
               let config = folder () in
-              let mac = Cloud.Account.create ~config ~server:(Some origin) ~device:(named "gleb-mac") ~changed:ignore in
+              let mac = Cloud.Account.create ~config ~server:(Some origin) ~device:(named "gleb-mac") ~browse:(fun _ -> Lwt.return_unit) ~every:0.1 ~changed:ignore in
               let* _ = Cloud.Client.login ~config:(folder ()) ~server:origin ~name:(named "Gleb") ~device:(named "iPhone") in
               let* at_once = Lwt_list.map_p (fun _ -> Cloud.Account.sign_in mac (named "Gleb")) (List.init together Fun.id) in
               let+ one_by_one = Lwt_list.map_s (fun _ -> Cloud.Account.sign_in mac (named "Gleb")) (List.init after Fun.id) in
@@ -120,14 +120,14 @@ let () =
           served (fun origin ->
               let open Lwt.Syntax in
               let config = folder () in
-              let mac = Cloud.Account.create ~config ~server:(Some origin) ~device:(named "Mac") ~changed:ignore in
+              let mac = Cloud.Account.create ~config ~server:(Some origin) ~device:(named "Mac") ~browse:(fun _ -> Lwt.return_unit) ~every:0.1 ~changed:ignore in
               let* _ = Cloud.Account.sign_in mac (named "Gleb") in
               let* out = Cloud.Account.sign_out mac in
               let phone = account origin "iPhone" in
               let+ _ = Cloud.Account.sign_in phone (named "Gleb") in
               Result.is_ok out
               && (match Cloud.Account.standing mac with Signed_out _ -> true | Unconfigured | Signed_in _ -> false)
-              && (match Cloud.Account.standing (Cloud.Account.create ~config ~server:None ~device:(named "Mac") ~changed:ignore) with
+              && (match Cloud.Account.standing (Cloud.Account.create ~config ~server:None ~device:(named "Mac") ~browse:(fun _ -> Lwt.return_unit) ~every:0.1 ~changed:ignore) with
                  | Unconfigured -> true
                  | Signed_out _ | Signed_in _ -> false)
               && List.length (ids phone) = 1));

@@ -1,23 +1,23 @@
--- @add_account
-INSERT INTO account (slot, id, name, created) VALUES (1, @id, @name, @created);
+-- @carry_v0_account
+INSERT OR IGNORE INTO accounts (id, name, created) SELECT id, name, created FROM account;
 
--- @the_account
-SELECT id, name FROM account WHERE slot = 1;
+-- @add_account
+INSERT INTO accounts (id, name, created) VALUES (@id, @name, @created);
 
 -- @add_identity
 INSERT INTO identities (provider, subject, account) VALUES (@provider, @subject, @account);
 
 -- @account_of_identity
-SELECT account.id, account.name
-FROM identities JOIN account ON account.id = identities.account
+SELECT accounts.id, accounts.name
+FROM identities JOIN accounts ON accounts.id = identities.account
 WHERE identities.provider = @provider AND identities.subject = @subject LIMIT 1;
 
 -- @add_account_session
 INSERT INTO account_sessions (digest, account, expires) VALUES (@digest, @account, @expires);
 
 -- @account_of_session
-SELECT account.id, account.name
-FROM account_sessions JOIN account ON account.id = account_sessions.account
+SELECT accounts.id, accounts.name
+FROM account_sessions JOIN accounts ON accounts.id = account_sessions.account
 WHERE account_sessions.digest = @digest AND account_sessions.expires > @now LIMIT 1;
 
 -- @add_device

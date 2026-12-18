@@ -72,7 +72,9 @@ type commands = {
 type push_key = { key : string; note : string option }
 
 type cloud = {
-  sign_in : string -> (Protocol.reply, Protocol.problem) result Lwt.t;
+  sign_in : Protocol.cloud_way -> (Protocol.reply, Protocol.problem) result Lwt.t;
+  stop : unit -> (unit, Protocol.problem) result;
+  reopen : unit -> (unit, Protocol.problem) result Lwt.t;
   sign_out : unit -> (unit, Protocol.problem) result Lwt.t;
   revoke : string -> (unit, Protocol.problem) result Lwt.t;
 }
@@ -758,9 +760,11 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                     (match state with Typing_in { item } -> Some item | Typing_stopped -> None))
                 collab;
               Lwt.return_ok []
-          | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
-          | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
-          | Protocol.Cloud_sign_in { name }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in name))
+          | (Protocol.Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
+          | (Protocol.Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
+          | Protocol.Cloud_sign_in { way }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in way))
+          | Protocol.Cloud_sign_in_stop, Launch, Some cloud -> Lwt.return (Result.map (fun () -> []) (cloud.stop ()))
+          | Protocol.Cloud_sign_in_reopen, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.reopen ()))
           | Protocol.Cloud_sign_out, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.sign_out ()))
           | Protocol.Cloud_revoke { device }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.revoke device))
           | Protocol.Push_test { device }, _, _ -> (

@@ -1,7 +1,9 @@
 open Lwt.Syntax
 
 type standing = Unconfigured | Signed_out of Cloud_wire.Origin.t | Signed_in of Credentials.t
-type error = No_server | Not_signed_in | Unknown_device of string
+type error = No_server | Not_signed_in | Not_signing_in | Unknown_device of string
+type ended = Expired | Failed of string
+type attempt = Idle | Pending of { way : Cloud_wire.Pending.way; started : Cloud_wire.Pending.started; until : float } | Ended of ended
 
 (** Whether this core is served over the cloud: not yet known, known with no link up, or linked. *)
 type serving = Unserved | Served of { core : Cloud_wire.Origin.t; say : string -> unit; link : Link.t option }
@@ -10,13 +12,19 @@ type t = {
   config : string;
   server : Cloud_wire.Origin.t option;
   device : Cloud_wire.Name.t;
+  browse : string -> unit Lwt.t;
+  every : float;
   changed : unit -> unit;
   mutable listed : Cloud_wire.Device.t list;
   mutable serving : serving;
+  mutable offered : Cloud_wire.Pending.offer option;
+  mutable attempt : attempt;
+  mutable round : int;
   signing : Lwt_mutex.t;
 }
 
-let create ~config ~server ~device ~changed = { config; server; device; changed; listed = []; serving = Unserved; signing = Lwt_mutex.create () }
+let create ~config ~server ~device ~browse ~every ~changed =
+  { config; server; device; browse; every; changed; listed = []; serving = Unserved; offered = None; attempt = Idle; round = 0; signing = Lwt_mutex.create () }
 
 let standing t =
   match Credentials.read ~config:t.config with
@@ -64,6 +72,76 @@ let sign_in t name =
           t.changed ();
           Lwt.return signed)
 
+let offer t = t.offered
+let attempt t = t.attempt
+
+let begin_ t way =
+  match standing t with
+  | Unconfigured -> Lwt.return_error (`Account No_server)
+  | Signed_out server | Signed_in { server; _ } ->
+      let+ started = Client.start server way in
+      Result.map
+        (fun (started : Cloud_wire.Pending.started) ->
+          t.round <- t.round + 1;
+          let mine = t.round and until = Unix.gettimeofday () +. float_of_int started.left in
+          t.attempt <- Pending { way; started; until };
+          t.changed ();
+          let ended why =
+            t.attempt <- Ended why;
+            t.changed ();
+            Lwt.return_unit
+          in
+          let rec follow () =
+            let* () = Lwt_unix.sleep t.every in
+            match (t.round = mine, t.attempt) with
+            | false, _ | true, (Idle | Ended _) -> Lwt.return_unit
+            | true, Pending _ when Unix.gettimeofday () > until -> ended Expired
+            | true, Pending _ -> (
+                let* polled = Client.poll server started.poll in
+                match (t.round = mine, polled) with
+                | false, _ -> Lwt.return_unit
+                | true, Ok Waiting -> follow ()
+                | true, Ok (Signed answer) -> (
+                    let* enrolled =
+                      Lwt_mutex.with_lock t.signing (fun () ->
+                          let* signed = Client.enrol ~config:t.config ~server answer ~device:t.device in
+                          let* () = Result.fold ~ok:(fun (login : Client.login) -> read t login.credentials) ~error:(fun _ -> Lwt.return_unit) signed in
+                          let* () = unlinked t in
+                          linked t;
+                          Lwt.return signed)
+                    in
+                    match enrolled with
+                    | Ok _ ->
+                        t.attempt <- Idle;
+                        t.changed ();
+                        Lwt.return_unit
+                    | Error (`Client failure) -> ended (Failed (Yojson.Safe.to_string (Client.json_of_error failure)))
+                    | Error (`Credentials failure) -> ended (Failed (Yojson.Safe.to_string (Credentials.json_of_error failure))))
+                | true, Error (`Client (Client.Refused Cloud_wire.Problem.Sign_in_expired)) -> ended Expired
+                | true, Error (`Client (Client.Refused (Cloud_wire.Problem.Sign_in_failed report))) -> ended (Failed report)
+                | true, Error (`Client (Client.Refused Cloud_wire.Problem.Sign_in_unknown)) -> ended (Failed "the TeaIDE cloud no longer knows this sign-in")
+                | true, Error (`Client (Client.Refused _ | Unreachable _ | Garbled _)) -> follow ())
+          in
+          Lwt.async (fun () -> Lwt.catch (fun () -> t.browse started.page) (fun _ -> Lwt.return_unit));
+          Lwt.async follow;
+          started)
+        started
+
+let stop t =
+  match (t.attempt, standing t) with
+  | Pending { started; _ }, (Signed_out server | Signed_in { server; _ }) ->
+      t.round <- t.round + 1;
+      t.attempt <- Idle;
+      t.changed ();
+      Lwt.async (fun () -> Lwt.map ignore (Client.cancel server started.poll));
+      Ok ()
+  | Pending _, Unconfigured | (Idle | Ended _), _ -> Error (`Account Not_signing_in)
+
+let reopen t =
+  match t.attempt with
+  | Pending { started; _ } -> Lwt.map Result.ok (t.browse started.page)
+  | Idle | Ended _ -> Lwt.return_error (`Account Not_signing_in)
+
 let sign_out t =
   match standing t with
   | Unconfigured | Signed_out _ -> Lwt.return_error (`Account Not_signed_in)
@@ -86,6 +164,18 @@ let revoke t device =
       Lwt.return (Result.map (fun _ -> ()) revoked)
 
 let rec watch t ~every =
-  let* () = match standing t with Signed_in credentials -> read t credentials | Unconfigured | Signed_out _ -> Lwt.return_unit in
+  let* () =
+    match standing t with
+    | Signed_in credentials -> read t credentials
+    | Unconfigured -> Lwt.return_unit
+    | Signed_out server ->
+        let+ offered = Client.offer server in
+        Result.iter
+          (fun offered ->
+            let fresh = t.offered <> Some offered in
+            t.offered <- Some offered;
+            match fresh with true -> t.changed () | false -> ())
+          offered
+  in
   let* () = Lwt_unix.sleep every in
   watch t ~every

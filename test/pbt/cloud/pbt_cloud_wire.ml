@@ -24,7 +24,10 @@ let peer = Gen.map3 (fun device origin candidates -> { Peer.device; origin; cand
 let problem =
   Gen.oneof
     [
-      Gen.oneof_list Problem.[ One_account_only; Unauthenticated; Device_unknown; Device_revoked; Challenge_unknown; Signature_invalid ];
+      Gen.oneof_list Problem.[ Local_off; Sign_in_unknown; Sign_in_expired; Unauthenticated; Device_unknown; Device_revoked; Challenge_unknown; Signature_invalid ];
+      Gen.map (fun provider -> Problem.Provider_off provider) (Gen.oneof_list Provider.all);
+      Gen.map (fun domain -> Problem.No_sso domain) Pbt.utf8;
+      Gen.map (fun report -> Problem.Sign_in_failed report) Pbt.utf8;
       Gen.map (fun name -> Problem.Device_name_taken name) name;
       Gen.map (fun seconds -> Problem.Rate_limited { retry_after = float_of_int seconds /. 8. }) (Gen.int_range 0 10000);
       Gen.map (fun device -> Problem.Peer_offline device) device_id;
@@ -32,6 +35,27 @@ let problem =
       Gen.map (fun stream -> Problem.Stream_taken stream) stream_id;
       Gen.map2 (fun at expected -> Problem.Malformed { at; expected }) Pbt.utf8 Pbt.utf8;
     ]
+
+let via = Gen.oneof [ Gen.map (fun provider -> Via.With provider) (Gen.oneof_list Provider.all); Gen.oneof_list Via.[ At_work; Local ] ]
+let ascii = Gen.string_size ~gen:(Gen.char_range '!' '~') (Gen.int_range 1 40)
+let subject = Gen.map (fun text -> Option.get (Identity.Subject.of_string text)) ascii
+
+let identity =
+  Gen.oneof
+    [
+      Gen.map (fun user -> Identity.Github { user }) (Gen.int_range 1 max_int);
+      Gen.map (fun user -> Identity.Google user) subject;
+      Gen.map2 (fun tenant user -> Identity.Microsoft { tenant; user }) subject subject;
+      Gen.map (fun user -> Identity.Apple user) subject;
+      Gen.map2 (fun issuer user -> Identity.Work { issuer; user }) subject subject;
+      Gen.map (fun name -> Identity.Dev name) name;
+    ]
+
+let label = Gen.string_size ~gen:(Gen.oneof [ Gen.char_range 'a' 'z'; Gen.char_range '0' '9'; Gen.return '-' ]) (Gen.int_range 1 12)
+let email = Gen.map3 (fun local first last -> Option.get (Email.of_string (local ^ "@" ^ first ^ "." ^ last))) ascii label label
+
+let way = Gen.oneof [ Gen.map (fun provider -> Pending.With provider) (Gen.oneof_list Provider.all); Gen.map (fun email -> Pending.At_work email) email ]
+let answer = Gen.map3 (fun (name, id) random via -> { Sign_in.account = { Account.id; name }; session = Session.fresh_account random; via }) (Gen.pair name (Gen.map Account.Id.fresh random)) random via
 
 let data = Gen.string_size ~gen:Gen.char (Gen.int_range 0 300)
 
@@ -84,7 +108,8 @@ let garbage =
   Test.make ~name:"any JSON either decodes or gives a typed error, never an exception" ~count:(Pbt.count 500) ~print:Yojson.Safe.to_string Pbt.json (fun json ->
       let settled = function Ok _ | Error (`Cloud_wire (_ : Decode.error)) -> true in
       settled (Link.Up.batch_of_json json) && settled (Link.Down.of_json json) && settled (Problem.of_json json) && settled (Peer.of_json json)
-      && settled (Proof.of_json json) && settled (Sign_in.answer_of_json json))
+      && settled (Proof.of_json json) && settled (Sign_in.answer_of_json json)
+      && settled (Pending.way_of_json json) && settled (Pending.started_of_json json) && settled (Pending.polled_of_json json) && settled (Pending.offer_of_json json))
 
 let () =
   Pbt.run
@@ -94,9 +119,49 @@ let () =
       round_trip "a problem" problem Problem.to_json Problem.of_json;
       round_trip "a batch of link messages up" (Gen.list_size (Gen.int_range 0 6) up) Link.Up.batch_to_json Link.Up.batch_of_json;
       round_trip "a link message down" down Link.Down.to_json Link.Down.of_json;
-      round_trip "a sign-in"
-        (Gen.map3 (fun name id random -> { Sign_in.account = { Account.id; name }; session = Session.fresh_account random }) name (Gen.map Account.Id.fresh random) random)
-        Sign_in.answer_to_json Sign_in.answer_of_json;
+      round_trip "a sign-in" answer Sign_in.answer_to_json Sign_in.answer_of_json;
+      round_trip "a way to sign in" way Pending.way_to_json Pending.way_of_json;
+      round_trip "a started sign-in"
+        (Gen.map3 (fun code poll left -> { Pending.code = User_code.fresh code; page = "https://cloud.example.com/sign-in/in_00"; poll = Pending.Poll.fresh poll; left }) random random (Gen.int_range 0 900))
+        Pending.started_to_json Pending.started_of_json;
+      round_trip "a poll" (Gen.map Pending.Poll.fresh random) Pending.poll_to_json Pending.poll_of_json;
+      round_trip "what a poll finds" (Gen.oneof [ Gen.return Pending.Waiting; Gen.map (fun answer -> Pending.Signed answer) answer ]) Pending.polled_to_json Pending.polled_of_json;
+      round_trip "the ways a server offers"
+        (Gen.map3
+           (fun providers at_work local -> { Pending.providers = List.filter (fun provider -> List.mem provider providers) Provider.all; at_work; local })
+           (Gen.list_size (Gen.int_range 0 4) (Gen.oneof_list Provider.all))
+           (Gen.oneof_list Pending.[ Sso_offered; No_sso ])
+           (Gen.oneof_list Pending.[ Local_offered; No_local ]))
+        Pending.offer_to_json Pending.offer_of_json;
+      Test.make ~name:"an identity reads back from the store's provider and subject as itself" ~count:(Pbt.count 300) identity (fun identity ->
+          Option.fold ~none:false
+            ~some:(fun back -> Identity.provider back = Identity.provider identity && Identity.subject back = Identity.subject identity && Identity.via back = Identity.via identity)
+            (Identity.of_parts ~provider:(Identity.provider identity) ~subject:(Identity.subject identity)));
+      Test.make ~name:"two different identities never share the store's key" ~count:(Pbt.count 300) (Gen.pair identity identity) (fun (one, other) ->
+          (Identity.provider one, Identity.subject one) <> (Identity.provider other, Identity.subject other) || one = other);
+      Test.make ~name:"a fresh code is XXXX-XXXX in Crockford's base32 and reads back as itself, in lower case, without its dash, and with I, L and O for 1, 1 and 0"
+        ~count:(Pbt.count 500) ~print:(fun random -> User_code.to_string (User_code.fresh random)) random (fun random ->
+          let code = User_code.fresh random in
+          let shown = User_code.to_string code in
+          let same text = Option.fold ~none:false ~some:(User_code.equal code) (User_code.of_string text) in
+          String.length shown = 9 && shown.[4] = '-'
+          && String.for_all (fun c -> c = '-' || String.contains "0123456789ABCDEFGHJKMNPQRSTVWXYZ" c) shown
+          && same shown && same (String.lowercase_ascii shown)
+          && same (String.concat "" (String.split_on_char '-' shown))
+          && same (String.map (function '1' -> 'I' | '0' -> 'o' | c -> c) shown));
+      Test.make ~name:"a code that is not 8 symbols of the alphabet never reads" ~count:(Pbt.count 500) ~print:(Printf.sprintf "%S") Pbt.utf8 (fun text ->
+          Option.fold ~none:true ~some:(fun code -> String.length (String.concat "" (String.split_on_char '-' (String.trim text))) = 8 && String.length (User_code.to_string code) = 9) (User_code.of_string text));
+      Test.make ~name:"an email reads only with one @ and a dotted domain, kept in lower case" ~count:(Pbt.count 300) ~print:Print.(option string)
+        (Gen.map
+           (fun (local, first, last) -> Option.map Email.to_string (Email.of_string (String.map (function '@' -> '.' | c -> c) local ^ "@" ^ first ^ "." ^ last)))
+           (Gen.triple ascii label label))
+        (fun shown ->
+          Option.fold ~none:true
+            ~some:(fun shown ->
+              Option.fold ~none:false
+                ~some:(fun email -> Email.to_string email = shown && String.contains (Email.domain email) '.' && Email.domain email = String.lowercase_ascii (Email.domain email))
+                (Email.of_string shown))
+            shown);
       round_trip "a proof"
         (Gen.map3 (fun device challenge signature -> { Proof.device; challenge = Challenge.fresh challenge; signature }) device_id random (octets 64))
         Proof.to_json Proof.of_json;

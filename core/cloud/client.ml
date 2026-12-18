@@ -19,6 +19,11 @@ let call server ~path ?authorization request read =
 
 let sign_in server name = call server ~path:"/signin" (Post (Cloud_wire.Sign_in.to_json { name })) Cloud_wire.Sign_in.answer_of_json
 
+let offer server = call server ~path:"/sign-in/providers" Get Cloud_wire.Pending.offer_of_json
+let start server way = call server ~path:"/sign-in/start" (Post (Cloud_wire.Pending.way_to_json way)) Cloud_wire.Pending.started_of_json
+let poll server handle = call server ~path:"/sign-in/poll" (Post (Cloud_wire.Pending.poll_to_json handle)) Cloud_wire.Pending.polled_of_json
+let cancel server handle = call server ~path:"/sign-in/cancel" (Post (Cloud_wire.Pending.poll_to_json handle)) (fun _ -> Ok ())
+
 let devices server session =
   call server ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization session) Get Cloud_wire.Device.list_of_json
 
@@ -51,11 +56,10 @@ let session (credentials : Credentials.t) =
 type naming = As_asked | Beside of Cloud_wire.Device.t
 type login = { credentials : Credentials.t; naming : naming }
 
-let login ~config ~server ~name ~device =
-  let* signed = sign_in server name in
-  match (signed, Credentials.read ~config) with
-  | Error failure, _ | _, Error failure -> Lwt.return_error failure
-  | Ok { account; session }, Ok standing -> (
+let enrol ~config ~server ({ account; session; via } : Cloud_wire.Sign_in.answer) ~device =
+  match Credentials.read ~config with
+  | Error failure -> Lwt.return_error failure
+  | Ok standing -> (
       let* live = devices server session in
       let listed = Result.value ~default:[] live in
       let keys =
@@ -88,8 +92,10 @@ let login ~config ~server ~name ~device =
       in
       Lwt.return
         (Result.bind enrolled (fun (device, naming) ->
-             let credentials = { Credentials.server; account; session; device; keys } in
+             let credentials = { Credentials.server; account; session; device; keys; via } in
              Result.map (fun () -> { credentials; naming }) (Credentials.write ~config credentials))))
+
+let login ~config ~server ~name ~device = Lwt_result.bind (sign_in server name) (fun answer -> enrol ~config ~server answer ~device)
 
 type refusal = { code : string; problem : Derived.Foreign.t } [@@deriving to_json]
 

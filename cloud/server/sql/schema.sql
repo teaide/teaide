@@ -1,4 +1,4 @@
--- The one account this server serves: the slot check makes a second row impossible.
+-- The one account a v0 server served. Kept only so that its row moves into accounts when such a database opens.
 CREATE TABLE IF NOT EXISTS account (
   slot INTEGER PRIMARY KEY CHECK (slot = 1),
   id TEXT NOT NULL UNIQUE,
@@ -6,13 +6,20 @@ CREATE TABLE IF NOT EXISTS account (
   created REAL NOT NULL
 );
 
--- How the person signs in: (dev, name) now; GitHub, Apple and Google later.
+-- The people this server serves: one account per identity.
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created REAL NOT NULL
+);
+
+-- How each person signs in: (github, user id), (google, sub), (microsoft, tid oid), (apple, sub), (sso, issuer sub), or (dev, name) for the local sign-in.
 CREATE TABLE IF NOT EXISTS identities (
   provider TEXT NOT NULL,
   subject TEXT NOT NULL,
   account TEXT NOT NULL,
   PRIMARY KEY (provider, subject),
-  FOREIGN KEY (account) REFERENCES account (id)
+  FOREIGN KEY (account) REFERENCES accounts (id)
 );
 
 -- Account sessions, kept as SHA-256 digests only.
@@ -20,7 +27,7 @@ CREATE TABLE IF NOT EXISTS account_sessions (
   digest TEXT PRIMARY KEY,
   account TEXT NOT NULL,
   expires REAL NOT NULL,
-  FOREIGN KEY (account) REFERENCES account (id)
+  FOREIGN KEY (account) REFERENCES accounts (id)
 );
 
 -- The account's cores, by the public halves of their keys.
@@ -32,7 +39,7 @@ CREATE TABLE IF NOT EXISTS devices (
   box_key TEXT NOT NULL,
   enrolled REAL NOT NULL,
   revoked REAL,
-  FOREIGN KEY (account) REFERENCES account (id)
+  FOREIGN KEY (account) REFERENCES accounts (id)
 );
 
 -- What each device is, phone or computer, as its enrolment said; NULL for a device enrolled before kinds were recorded.

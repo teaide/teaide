@@ -12,7 +12,7 @@ type principal = Owner of Cloud_wire.Account.t | Member of Member.t
 
 val open_ : string -> (t, [> `Store of error ]) result
 val close : t -> unit
-val sign_in : t -> now:float -> random:(int -> string) -> Cloud_wire.Identity.t -> (Cloud_wire.Sign_in.answer, [> `Store of error ]) result
+val sign_in : t -> now:float -> random:(int -> string) -> Cloud_wire.Identity.t -> name:Cloud_wire.Name.t -> (Cloud_wire.Sign_in.answer, [> `Store of error ]) result
 val principal : t -> now:float -> Cloud_wire.Session.bearer -> (principal, [> `Store of error ]) result
 val enrol : t -> now:float -> random:(int -> string) -> Cloud_wire.Account.t -> Cloud_wire.Enrol.t -> (Cloud_wire.Device.t, [> `Store of error ]) result
 val devices : t -> Cloud_wire.Account.Id.t -> (Cloud_wire.Device.t list, [> `Store of error ]) result

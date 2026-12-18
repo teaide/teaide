@@ -410,6 +410,15 @@ let protocol =
         { name = "access_answer"; cases = [ named "allow" "allow_access" []; named "deny" "deny_access" [] ] };
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
         { name = "wifi_switch"; cases = [ named "on" "wifi_on" []; named "off" "wifi_off" [] ] };
+        {
+          name = "cloud_way";
+          cases =
+            [
+              named "with" "cloud_with" [ field "provider" String ];
+              named "at_work" "cloud_at_work" [ field "email" String ];
+              named "by_name" "cloud_by_name" [ field "name" String ];
+            ];
+        };
         { name = "typing_state"; cases = [ named "typing" "typing_in" [ field "item" String ]; named "stopped" "typing_stopped" [] ] };
         { name = "invite_scope"; cases = [ named "project" "scope_project" []; named "chat" "scope_chat" [ field "chat" String ] ] };
         {
@@ -1121,7 +1130,11 @@ let protocol =
               case "wifi_unavailable" [ field "report" String ];
               case "wifi_unsaved" [ field "path" String; field "report" String ];
               case "cloud_unconfigured" [];
-              case "cloud_one_account_only" [];
+              case "cloud_local_off" [];
+              case "cloud_provider_off" [ field "provider" String ];
+              case "cloud_no_sso" [ field "domain" String ];
+              case "cloud_email_invalid" [ field "email" String ];
+              case "cloud_not_signing_in" [];
               case "cloud_signed_out" [];
               case "cloud_unreachable" [ field "report" String ];
               case "cloud_refused" [ field "code" String ];
@@ -2192,7 +2205,13 @@ let protocol =
         { kind = "push.subscribe"; about = "Subscribe this device to push notifications."; fields = [ field "subscription" Json ] };
         { kind = "push.unsubscribe"; about = "Unsubscribe a device's push endpoint."; fields = [ field "endpoint" String ] };
         { kind = "push.test"; about = "Send a test push notification to a paired device."; fields = [ field "device" (Id "device") ] };
-        { kind = "cloud.sign_in"; about = "Sign this computer in to the person's TeaIDE account."; fields = [ field "name" String ] };
+        {
+          kind = "cloud.sign_in";
+          about = "Sign this computer in to the person's TeaIDE account: with a provider or their company's sign-in, finished in the browser, or by name on a server that allows that.";
+          fields = [ field "way" (Variant "cloud_way") ];
+        };
+        { kind = "cloud.sign_in_stop"; about = "Stop the sign-in that waits for the browser."; fields = [] };
+        { kind = "cloud.sign_in_reopen"; about = "Open the browser's sign-in page again."; fields = [] };
         { kind = "cloud.sign_out"; about = "Sign this computer out of the TeaIDE account."; fields = [] };
         { kind = "cloud.revoke"; about = "Remove a device from the TeaIDE account."; fields = [ field "device" String ] };
         { kind = "source.watch"; about = "Watch these data sources; their values come back as they change."; fields = [ field "sources" (List String) ] };
@@ -2370,6 +2389,7 @@ let protocol =
             ];
         };
         { kind = "cloud.signed_in"; fields = [ field "name" String; field "device" String; field "beside" (Option String) ] };
+        { kind = "cloud.signing_in"; fields = [ field "code" String; field "left" Int ] };
         { kind = "source.changed"; fields = [ field "source" String; field "value" Json ] };
         { kind = "auto.viewed"; fields = [ field "call" String; field "tree" Json ] };
         {
