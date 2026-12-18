@@ -11,5 +11,68 @@
   ],
   "screenshots": [
     "shots/start.jpg"
-  ]
+  ],
+  "page": {
+    "promise": "Any web page as clean text, without its scripts or ads.",
+    "by": "the reference Fetch MCP server",
+    "screens": [
+      {
+        "caption": "Read · nextjs.org/blog",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "Next.js 15",
+            "under": "Published Oct 21"
+          },
+          {
+            "tone": "gray",
+            "title": "Composable caching",
+            "under": "Published Sep 30"
+          },
+          {
+            "tone": "gray",
+            "title": "Turbopack for development",
+            "under": "Published Aug 12"
+          },
+          {
+            "tone": "gray",
+            "title": "React Compiler",
+            "under": "Published Jul 2"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "What does this page say about pricing?",
+        "reach": "reads",
+        "from": "the page"
+      },
+      {
+        "ask": "Summarise the changelog at this address",
+        "reach": "reads"
+      },
+      {
+        "ask": "Compare these two articles",
+        "reach": "reads"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Reads, never runs",
+        "says": "Pages come back as text; their scripts never run."
+      },
+      {
+        "title": "No sign-in",
+        "says": "It reads public pages only."
+      },
+      {
+        "title": "Agents read it too",
+        "says": "Any chat can read a page through it."
+      }
+    ],
+    "reach": [
+      "Read any public web page as Markdown"
+    ]
+  }
 }

@@ -1,6 +1,6 @@
 module GitLabApp exposing (main)
 
-{-| GitLab: what the app brings and how to start; agents in any chat use its tools.
+{-| GitLab: merge requests, pipelines and issues on gitlab.com, without leaving TeaIDE. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "GitLab"
-        [ Widget.markdown "Merge requests, issues, work items, pipelines and repository search on gitlab.com, as you. Built on the MCP server GitLab runs at gitlab.com."
-        , Widget.markdown "Sign in once: open Integrations, find GitLab and press Connect. You sign in on gitlab.com as yourself; the tokens stay in this app's own folder on this machine. Your group's owner may have to allow MCP access first."
-        , Widget.markdown "Then ask in any chat, for example: *why did the last pipeline on main fail?* Agents' changes through it still ask you."
+        [ Widget.markdown "Merge requests, pipelines and issues on gitlab.com, without leaving TeaIDE."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]

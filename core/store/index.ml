@@ -29,12 +29,13 @@ type entry = {
   licence : string;
   icon : string option;
   screenshots : string list;
+  page : Page.t option;
   releases : release * release list;
   chain : string;
 }
 
 type t = { store : string; key : Key.Public.t; entries : entry list; head : string; signature : Key.Signature.t }
-type listing = { summary : string; category : Category.t; tags : string list; licence : string; icon : string option; screenshots : string list }
+type listing = { summary : string; category : Category.t; tags : string list; licence : string; icon : string option; screenshots : string list; page : Page.t option }
 
 type error =
   | Not_json of string
@@ -68,6 +69,7 @@ module Wire = struct
     licence : string;
     icon : string option; [@option]
     screenshots : string list;
+    page : Page.t option; [@option] [@drop_default]
   }
   [@@deriving to_json]
 
@@ -84,6 +86,7 @@ module Wire = struct
     licence : string;
     icon : string option; [@option]
     screenshots : string list;
+    page : Page.t option; [@option] [@drop_default]
     releases : release list;
     chain : string;
   }
@@ -104,6 +107,7 @@ module Wire = struct
       icon : string option; [@option]
       tags : string list option; [@option]
       category : Derived.Foreign.t option; [@option] [@drop_default]
+      page : Derived.Foreign.t option; [@option] [@drop_default]
     }
     [@@deriving of_json]
   end
@@ -132,6 +136,7 @@ let chained (entry : entry) =
                 licence = entry.licence;
                 icon = entry.icon;
                 screenshots = entry.screenshots;
+                page = entry.page;
               })))
     (List.rev (fst entry.releases :: snd entry.releases))
 
@@ -162,6 +167,7 @@ let print t =
                  licence = entry.licence;
                  icon = entry.icon;
                  screenshots = entry.screenshots;
+                 page = entry.page;
                  releases = List.map release_json (fst entry.releases :: snd entry.releases);
                  chain = entry.chain;
                })
@@ -203,6 +209,7 @@ let read ~trusted text =
         licence = entry.licence;
         icon = entry.icon;
         screenshots = entry.screenshots;
+        page = entry.page;
         releases;
         chain = entry.chain;
       }
@@ -227,7 +234,7 @@ let listing package =
   | None -> unlisted "the package has no store.json"
   | Some text -> (
       match Derived.parsed Wire.Listed.of_json text with
-      | Ok { summary = Some summary; licence = Some licence; screenshots; icon; tags; category } -> (
+      | Ok { summary = Some summary; licence = Some licence; screenshots; icon; tags; category; page } -> (
           let screenshots = Option.value ~default:[] screenshots in
           let kinds = (Package.app package).kinds in
           let category =
@@ -236,10 +243,15 @@ let listing package =
             | Some (Ok text) -> Option.to_result ~none:(`Index (Unlisted ("store.json's category " ^ text ^ " is not one of " ^ String.concat ", " (List.map Category.to_string Category.all)))) (Category.of_string text)
             | Some (Error _) -> unlisted "store.json's category is not text"
           in
-          match (category, List.find_opt (fun shot -> not (List.mem_assoc shot (Package.files package))) (Option.to_list icon @ screenshots)) with
-          | Error error, _ -> Error error
-          | Ok _, Some missing -> unlisted ("store.json names " ^ missing ^ ", which the package does not hold")
-          | Ok category, None -> Ok { summary; category; licence; tags = Option.value ~default:[] tags; icon; screenshots })
+          let page =
+            Option.fold ~none:(Ok None)
+              ~some:(fun page -> Result.map_error (fun (`Page why) -> `Index (Unlisted ("store.json's page: " ^ why))) (Result.map Option.some (Page.read (Derived.Foreign.given page))))
+              page
+          in
+          match (category, page, List.find_opt (fun shot -> not (List.mem_assoc shot (Package.files package))) (Option.to_list icon @ screenshots)) with
+          | Error error, _, _ | _, Error error, _ -> Error error
+          | Ok _, Ok _, Some missing -> unlisted ("store.json names " ^ missing ^ ", which the package does not hold")
+          | Ok category, Ok page, None -> Ok { summary; category; licence; tags = Option.value ~default:[] tags; icon; screenshots; page })
       | Ok _ -> unlisted "store.json needs a summary and a licence"
       | Error _ -> (
           match Yojson.Safe.from_string text with
@@ -278,6 +290,7 @@ let published secret ~store existing package ~file ~icon ~screenshots =
       licence = listed.licence;
       icon;
       screenshots;
+      page = listed.page;
       releases;
       chain = "";
     }

@@ -276,8 +276,76 @@ let () =
        | Some (Some _) | Some None | None -> failwith (Printf.sprintf "%s in the store has the wrong can or where" id))
      [ ("snake", [ "open"; "update"; "remove" ], Self.Catalogue.Open "installed, 1.0.0"); ("catch", [ "install" ], Closed) ]);
   print_endline "the self map resolves an app in the store";
+  let page_words = Gen.(map (fun (first, rest) -> String.make 1 first ^ rest) (pair (char_range 'A' 'Z') (string_size ~gen:(char_range 'a' 'z') (int_range 0 12)))) in
+  let page_wire =
+    Gen.(
+      let row =
+        map
+          (fun (tone, title, under, right) ->
+            `Assoc
+              ([ ("tone", `String tone); ("title", `String title) ]
+              @ Option.fold ~none:[] ~some:(fun under -> [ ("under", `String under) ]) under
+              @ match right with `Pill word -> [ ("pill", `String word) ] | `Note word -> [ ("note", `String word) ] | `Bare -> []))
+          (quad (oneof_list [ "green"; "red"; "blue"; "purple"; "gray" ]) page_words (option page_words)
+             (oneof [ map (fun word -> `Pill word) page_words; map (fun word -> `Note word) page_words; pure `Bare ]))
+      in
+      let ask =
+        map
+          (fun (words, reach) ->
+            `Assoc
+              (("ask", `String words)
+              :: (match reach with `Reads -> [ ("reach", `String "reads") ] | `From from -> [ ("reach", `String "reads"); ("from", `String from) ] | `Writes -> [ ("reach", `String "writes") ])))
+          (pair page_words (oneof [ pure `Reads; pure `Writes; map (fun from -> `From from) page_words ]))
+      in
+      let fact = map (fun (title, says) -> `Assoc [ ("title", `String title); ("says", `String says) ]) (pair page_words page_words) in
+      let field = map (fun (secret, label, placeholder) -> `Assoc [ ("secret", `String secret); ("label", `String label); ("placeholder", `String placeholder) ]) (triple page_words page_words page_words) in
+      let connect =
+        oneof
+          [
+            map (fun (site, path) -> `Assoc [ ("token", `Assoc [ ("site", `String site); ("link", `String ("https://" ^ site ^ "/" ^ path)); ("placeholder", `String "tok_…") ]) ]) (pair page_words page_words);
+            map (fun fields -> `Assoc [ ("fields", `List fields) ]) (list_size (int_range 1 4) field);
+            map (fun how -> `Assoc [ ("own", `String how) ]) page_words;
+          ]
+      in
+      map
+        (fun ((promise, by, screens, asks), (facts, reach, feeds, joined)) ->
+          `Assoc
+            ([
+               ("promise", `String promise);
+               ("by", `String by);
+               ("screens", `List (List.map (fun (caption, rows) -> `Assoc [ ("caption", `String caption); ("rows", `List rows) ]) screens));
+               ("asks", `List asks);
+               ("facts", `List facts);
+               ("reach", `List (List.map (fun line -> `String line) reach));
+             ]
+            @ Option.fold ~none:[] ~some:(fun feeds -> [ ("feeds", `String feeds) ]) feeds
+            @ Option.fold ~none:[] ~some:(fun joined -> [ ("connect", joined) ]) joined))
+        (pair
+           (quad page_words page_words (list_size (int_range 0 2) (pair page_words (list_size (int_range 0 5) row))) (list_size (return 3) ask))
+           (quad (list_size (return 3) fact) (list_size (int_range 0 4) page_words) (option page_words) (option connect))))
+  in
   Pbt.run
     [
+      Test.make ~name:"a Store page reads from store.json's words and writes back the same words" ~count:(Pbt.count 300) page_wire (fun wire ->
+          match Store.Page.read wire with
+          | Error (`Page why) -> Test.fail_reportf "a good page is refused: %s" why
+          | Ok page -> Yojson.Basic.equal (Store.Page.to_json page) (Yojson.Safe.to_basic wire) && Store.Page.read (Store.Page.to_json page :> Yojson.Safe.t) = Ok page);
+      Test.make ~name:"a Store page with other than three asks or facts, blank words, a pill and a note on one row, a token link not over https, or two ways to connect is refused"
+        ~count:(Pbt.count 300)
+        Gen.(pair page_wire (int_range 0 5))
+        (fun (wire, broken) ->
+          let fields = match wire with `Assoc fields -> fields | _ -> [] in
+          let set key value = `Assoc ((key, value) :: List.remove_assoc key fields) in
+          let spoiled =
+            match broken with
+            | 0 -> set "asks" (match List.assoc "asks" fields with `List (first :: _) -> `List [ first ] | other -> other)
+            | 1 -> set "facts" (match List.assoc "facts" fields with `List facts -> `List (facts @ facts) | other -> other)
+            | 2 -> set "promise" (`String "  ")
+            | 3 -> set "screens" (`List [ `Assoc [ ("caption", `String "Shot"); ("rows", `List [ `Assoc [ ("tone", `String "red"); ("title", `String "Row"); ("pill", `String "Failed"); ("note", `String "2 s") ] ]) ] ])
+            | 4 -> set "connect" (`Assoc [ ("token", `Assoc [ ("site", `String "example.com"); ("link", `String "http://example.com/new"); ("placeholder", `String "") ]) ])
+            | _ -> set "connect" (`Assoc [ ("own", `String "Sign in with its CLI."); ("fields", `List []) ])
+          in
+          match Store.Page.read spoiled with Error (`Page _) -> true | Ok _ -> Test.fail_reportf "a broken page (%d) reads" broken);
       Test.make ~name:"the bundled store only fills absent settings and never trusts external packages" ~count:24
         Gen.(pair (oneof_list [ "workspace/settings.json"; "org/settings.json"; "org/policy.json" ]) (oneof_list [ `Absent; `Empty ]))
         (fun (path, setting) ->

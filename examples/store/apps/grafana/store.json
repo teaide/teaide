@@ -10,5 +10,114 @@
     "loki",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Dashboards, alerts and queries from your own Grafana.",
+    "by": "Grafana’s official MCP server",
+    "screens": [
+      {
+        "caption": "Alert rules",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "API error budget burn",
+            "under": "SLOs · firing for 12 min",
+            "pill": "Firing"
+          },
+          {
+            "tone": "purple",
+            "title": "Postgres replication lag",
+            "under": "Databases · pending",
+            "pill": "Pending"
+          },
+          {
+            "tone": "green",
+            "title": "Node memory pressure",
+            "under": "Kubernetes · normal",
+            "pill": "Normal"
+          },
+          {
+            "tone": "green",
+            "title": "Certificate expiry",
+            "under": "Edge · normal",
+            "pill": "Normal"
+          }
+        ]
+      },
+      {
+        "caption": "Dashboards",
+        "rows": [
+          {
+            "tone": "gray",
+            "title": "API overview",
+            "under": "Services"
+          },
+          {
+            "tone": "gray",
+            "title": "Postgres",
+            "under": "Databases"
+          },
+          {
+            "tone": "gray",
+            "title": "Kubernetes cluster",
+            "under": "Kubernetes"
+          },
+          {
+            "tone": "gray",
+            "title": "Web vitals",
+            "under": "Frontend"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which alerts are firing?",
+        "reach": "reads"
+      },
+      {
+        "ask": "What does the API overview show for the last hour?",
+        "reach": "reads",
+        "from": "the dashboard’s queries"
+      },
+      {
+        "ask": "Silence the replication alert for an hour",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your Grafana, this Mac",
+        "says": "Its address and token stay in this app’s own folder."
+      },
+      {
+        "title": "Read-only by default",
+        "says": "Silences wait for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Firing alerts arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your dashboards, folders and data sources",
+      "Run Prometheus and Loki queries",
+      "Create silences, each after your OK"
+    ],
+    "feeds": "Alerts that start firing",
+    "connect": {
+      "fields": [
+        {
+          "secret": "GRAFANA_URL",
+          "label": "Your Grafana’s address",
+          "placeholder": "https://grafana.example.com"
+        },
+        {
+          "secret": "GRAFANA_SERVICE_ACCOUNT_TOKEN",
+          "label": "A service account token",
+          "placeholder": "glsa_…"
+        }
+      ]
+    }
+  }
 }

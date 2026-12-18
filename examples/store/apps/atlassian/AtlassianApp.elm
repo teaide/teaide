@@ -1,6 +1,6 @@
 module AtlassianApp exposing (main)
 
-{-| Jira and Confluence: what the app brings and how to start; agents in any chat use its tools.
+{-| Jira and Confluence: jira issues and Confluence pages, searchable and writable from any chat. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "Jira and Confluence"
-        [ Widget.markdown "Jira issues and Confluence pages in your Atlassian sites: search, read, create and update, as you. Built on Atlassian's official Rovo MCP server at mcp.atlassian.com."
-        , Widget.markdown "Sign in once: open Integrations, find Jira and Confluence and press Connect. You sign in on atlassian.com as yourself; the tokens stay in this app's own folder on this machine. Your organisation's admin may have to allow it in Atlassian's domain controls."
-        , Widget.markdown "Then ask in any chat, for example: *summarise the open bugs in the PAY project* Agents' changes through it still ask you."
+        [ Widget.markdown "Jira issues and Confluence pages, searchable and writable from any chat."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]

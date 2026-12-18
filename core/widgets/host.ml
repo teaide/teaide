@@ -1382,7 +1382,7 @@ let build (t : t) name modules ceiling ~path ~config =
                    (Live.listening live)
                  |> List.sort_uniq compare
                in
-               append t (Widget_installed { widget = Widget_id name; title = name; source = String.concat ", " sources; path; config });
+               append t (Widget_installed { widget = Widget_id name; title = Option.value ~default:name (Hashtbl.find_opt t.titles name); source = String.concat ", " sources; path; config });
                let* live, fed, _ = listened t name manifest program live [] in
                let* drawn = Lwt.return (drew t name manifest live None) in
                Lwt.return_ok { program; manifest; live; fed; view = Current drawn }))

@@ -1661,8 +1661,13 @@ update msg model =
                 ( { model | board = Board.placed changed.value model.board }, Cmd.none )
 
             else if changed.source == "integrations" then
+                let
+                    ( store, commands ) =
+                        Store.linked changed.value model.store
+                in
                 ( { model
                     | catalog = changed.value
+                    , store = store
                     , tools =
                         case model.overlay of
                             Searching _ ->
@@ -1671,7 +1676,7 @@ update msg model =
                             _ ->
                                 model.tools
                   }
-                , Cmd.none
+                , Cmd.batch (List.map send commands)
                 )
 
             else if changed.source == Debugging.stateSource then
@@ -4040,19 +4045,7 @@ update msg model =
             storeShown (Store.opened showing model.store) model
 
         FromStore sub ->
-            let
-                ( store, commands, order ) =
-                    Store.update sub model.store
-
-                sent =
-                    Cmd.batch (List.map send commands)
-            in
-            case order of
-                Just (Store.OpenApp opens) ->
-                    Tuple.mapSecond (\opening -> Cmd.batch [ sent, opening ]) (startEvent (Start.Opened ("tab:doc:widget:" ++ opens)) { model | store = store })
-
-                Nothing ->
-                    ( { model | store = store }, sent )
+            storeAnswered (Store.update sub model.store) model
 
         Revealed widget ->
             ( { model | revealed = widget :: List.filter (\seen -> seen /= widget) model.revealed }, Cmd.none )
@@ -5932,7 +5925,25 @@ packView model toasting =
                                     , onPlace = Pressing (Summon "")
                                     }
 
+                                storeWindow key =
+                                    if String.startsWith "tab:doc:widget:" key then
+                                        Store.window (String.dropLeft 15 key) model.store
+
+                                    else
+                                        Nothing
+
+                                shownWindow =
+                                    case model.start.showing of
+                                        Start.Showing key ->
+                                            storeWindow key
+
+                                        Start.Home ->
+                                            Nothing
+
                                 surfaceOf key =
+                                    Maybe.withDefault (surfaceElse key) (Maybe.map (\_ -> Nothing) (storeWindow key))
+
+                                surfaceElse key =
                                     if String.startsWith "agent:" key then
                                         Just "view:agent"
 
@@ -5941,6 +5952,7 @@ packView model toasting =
 
                                     else if key == "view:threads" || key == "view:browser" || key == "tab:doc:store" then
                                         Nothing
+
 
                                     else if String.startsWith "view:" key || String.startsWith "tab:" key then
                                         Just key
@@ -6095,7 +6107,7 @@ packView model toasting =
                                                                                     "Browser" ++ Maybe.withDefault "" (Maybe.map (\frame -> " · " ++ frame) (Browsing.address model.browsing))
     
                                                                                 _ ->
-                                                                                    Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key)))
+                                                                                    Maybe.withDefault (Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key))) (Maybe.map .title (storeWindow key)))
                                                                             (Maybe.map (\_ -> "Editor") desked)
                                                                 in
                                                                 case ( key, model.admission ) of
@@ -6355,7 +6367,7 @@ packView model toasting =
 
                                                 else
                                                     [])
-                                                    (Maybe.map (\shown -> [ Desk.view (deskContext shown) model.desk ]) desked)
+                                                    (Maybe.withDefault (Maybe.map (\shown -> [ Html.map FromStore shown.body ]) shownWindow) (Maybe.map (\shown -> Just [ Desk.view (deskContext shown) model.desk ]) desked))
                                             , working =
                                                 List.length
                                                     (List.filter
@@ -7270,9 +7282,25 @@ storeShown ( store, commands ) model =
     )
 
 
-storeAnswered : ( Store.Model, List Protocol.Command ) -> Model -> ( Model, Cmd Msg )
-storeAnswered ( store, commands ) model =
-    ( { model | store = store }, Cmd.batch (List.map send commands) )
+storeAnswered : ( Store.Model, List Protocol.Command, Maybe Store.Order ) -> Model -> ( Model, Cmd Msg )
+storeAnswered ( store, commands, order ) model =
+    let
+        sent =
+            Cmd.batch (List.map send commands)
+    in
+    case order of
+        Just (Store.OpenApp opens) ->
+            Tuple.mapSecond (\opening -> Cmd.batch [ sent, opening ]) (startEvent (Start.Opened ("tab:doc:widget:" ++ opens)) { model | store = store })
+
+        Just (Store.AskAgent words) ->
+            let
+                ( drafted, drafting ) =
+                    update (Drafted words) { model | store = store }
+            in
+            Tuple.mapSecond (\asking -> Cmd.batch [ sent, drafting, asking ]) (update Submitted { drafted | composer = Composer.setMode GoalMode drafted.composer })
+
+        Nothing ->
+            ( { model | store = store }, sent )
 
 
 hostsDid : ( Hosts.Model, List Protocol.Command, Maybe Hosts.Order ) -> Model -> ( Model, Cmd Msg )

@@ -1,6 +1,6 @@
 module StripeApp exposing (main)
 
-{-| Stripe: what the app brings and how to start; agents in any chat use its tools.
+{-| Stripe: payments, customers and invoices in your Stripe account, asked in plain words. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "Stripe"
-        [ Widget.markdown "Customers, products, prices, payment links and invoices in your Stripe account, as you. Built on Stripe's official MCP server at mcp.stripe.com. Choose a sandbox (test mode) when you sign in to try it safely."
-        , Widget.markdown "Sign in once: open Integrations, find Stripe and press Connect. You sign in on stripe.com as yourself; the tokens stay in this app's own folder on this machine. Pick a sandbox on Stripe's consent page to stay in test mode."
-        , Widget.markdown "Then ask in any chat, for example: *create a test product called Pro at 20 dollars a month* Agents' changes through it still ask you."
+        [ Widget.markdown "Payments, customers and invoices in your Stripe account, asked in plain words."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]

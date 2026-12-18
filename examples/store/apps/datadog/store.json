@@ -10,5 +10,100 @@
     "apm",
     "mcp"
   ],
-  "screenshots": []
+  "screenshots": [],
+  "page": {
+    "promise": "Monitors, logs and traces from Datadog, with an agent to read them.",
+    "by": "Datadog’s official MCP server",
+    "screens": [
+      {
+        "caption": "Monitors in alert",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "High p95 latency on api-web",
+            "under": "service:api-web · 2.4 s over 1 s",
+            "pill": "Alert"
+          },
+          {
+            "tone": "red",
+            "title": "Error rate above 2% on checkout",
+            "under": "service:checkout · 3.1 %",
+            "pill": "Alert"
+          },
+          {
+            "tone": "purple",
+            "title": "Disk usage on db-primary",
+            "under": "host:db-primary · 81 %",
+            "pill": "Warn"
+          },
+          {
+            "tone": "green",
+            "title": "Queue depth on worker",
+            "under": "service:worker · 12",
+            "pill": "OK"
+          }
+        ]
+      },
+      {
+        "caption": "Logs · status:error · last hour",
+        "rows": [
+          {
+            "tone": "red",
+            "title": "checkout: card declined by issuer",
+            "note": "124"
+          },
+          {
+            "tone": "red",
+            "title": "api-web: timeout calling posts-db",
+            "note": "37"
+          },
+          {
+            "tone": "purple",
+            "title": "worker: retrying job 8812",
+            "note": "12"
+          },
+          {
+            "tone": "gray",
+            "title": "auth: token refresh failed",
+            "note": "4"
+          }
+        ]
+      }
+    ],
+    "asks": [
+      {
+        "ask": "Which monitors are alerting right now?",
+        "reach": "reads"
+      },
+      {
+        "ask": "Why is checkout failing?",
+        "reach": "reads",
+        "from": "the last hour of logs"
+      },
+      {
+        "ask": "Mute the disk monitor until tomorrow",
+        "reach": "writes"
+      }
+    ],
+    "facts": [
+      {
+        "title": "Your sign-in, this Mac",
+        "says": "Datadog signs you in. The token it gives stays on this Mac."
+      },
+      {
+        "title": "Read-only by default",
+        "says": "Muting a monitor or opening an incident waits for your OK."
+      },
+      {
+        "title": "Feeds Waiting for you",
+        "says": "Monitors going into alert arrive as they happen."
+      }
+    ],
+    "reach": [
+      "Read your monitors, dashboards and incidents",
+      "Read logs, metrics and traces",
+      "Mute monitors and open incidents, each after your OK"
+    ],
+    "feeds": "Monitors that start alerting"
+  }
 }

@@ -1,6 +1,6 @@
 module LinearApp exposing (main)
 
-{-| Linear: what the app brings and how to start; agents in any chat use its tools.
+{-| Linear: your Linear issues and cycles, next to the code that closes them. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "Linear"
-        [ Widget.markdown "Find, create and update Linear issues, projects and comments, as you. Built on Linear's official MCP server at mcp.linear.app."
-        , Widget.markdown "Sign in once: open Integrations, find Linear and press Connect. You sign in on linear.app as yourself; the tokens stay in this app's own folder on this machine."
-        , Widget.markdown "Then ask in any chat, for example: *what is assigned to me this cycle?* Agents' changes through it still ask you."
+        [ Widget.markdown "Your Linear issues and cycles, next to the code that closes them."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]

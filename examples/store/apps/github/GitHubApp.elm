@@ -1,26 +1,86 @@
 module GitHubApp exposing (main)
 
-{-| GitHub: what the app brings and how to start; agents in any chat use its tools.
+{-| GitHub: its pull requests first, then everything else of the repository, through GitHub's official MCP server.
 -}
 
+import Agent
+import Git
+import GitHubKit
+import Github
 import Live
-import Widget exposing (Widget)
+import Widget
 
 
-main : Live.Program () () (Widget ())
+main : Live.Program GitHubKit.Model GitHubKit.Msg (Widget.Widget GitHubKit.Msg)
 main =
-    Live.program
-        { init = ( (), Cmd.none )
-        , update = \_ model -> ( model, Cmd.none )
-        , view = \_ -> view
-        , subscriptions = \_ -> Sub.none
+    GitHubKit.program
+        { start = GitHubKit.PullList
+        , scope = GitHubKit.Alone "Pull requests"
+        , calls =
+            { github =
+                \tool ->
+                    case tool of
+                        "add_issue_comment" ->
+                            Github.addIssueComment
+
+                        "issue_write" ->
+                            Github.issueWrite
+
+                        "pull_request_review_write" ->
+                            Github.pullRequestReviewWrite
+
+                        "add_comment_to_pending_review" ->
+                            Github.addCommentToPendingReview
+
+                        "add_reply_to_pull_request_comment" ->
+                            Github.addReplyToPullRequestComment
+
+                        "merge_pull_request" ->
+                            Github.mergePullRequest
+
+                        _ ->
+                            \_ -> Agent.fail ("unknown_tool " ++ tool)
+            , watch =
+                \tool ->
+                    case tool of
+                        "get_me" ->
+                            Github.getMeFeed
+
+                        "search_repositories" ->
+                            Github.searchRepositoriesFeed
+
+                        "list_branches" ->
+                            Github.listBranchesFeed
+
+                        "list_label" ->
+                            Github.listLabelFeed
+
+                        "list_repository_collaborators" ->
+                            Github.listRepositoryCollaboratorsFeed
+
+                        "list_pull_requests" ->
+                            Github.listPullRequestsFeed
+
+                        "search_pull_requests" ->
+                            Github.searchPullRequestsFeed
+
+                        "pull_request_read" ->
+                            Github.pullRequestReadFeed
+
+                        _ ->
+                            \_ _ -> Sub.none
+            , git = \tool _ -> Agent.fail ("unknown_tool " ++ tool)
+            , gitWatch =
+                \tool ->
+                    case tool of
+                        "git_remotes" ->
+                            Git.gitRemotesFeed
+
+                        "git_status" ->
+                            Git.gitStatusFeed
+
+                        _ ->
+                            \_ _ -> Sub.none
+            , open = \_ -> Agent.fail "unknown_tool open"
+            }
         }
-
-
-view : Widget ()
-view =
-    Widget.panel "GitHub"
-        [ Widget.markdown "Issues, pull requests, reviews, Actions runs and code search in your repositories, as you. Built on GitHub's official MCP server, which GitHub runs at api.githubcopilot.com; you give it a personal access token of your own."
-        , Widget.markdown "Give it a token once: create a fine-grained personal access token on github.com (Settings, Developer settings) with the repositories and permissions you want, then set GITHUB_PERSONAL_ACCESS_TOKEN in Integrations. It is kept in this app's own folder on this machine."
-        , Widget.markdown "Then ask in any chat, for example: *what pull requests are waiting for my review?* Agents' changes through it still ask you."
-        ]

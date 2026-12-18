@@ -1,6 +1,6 @@
 module NetlifyApp exposing (main)
 
-{-| Netlify: what the app brings and how to start; agents in any chat use its tools.
+{-| Netlify: your Netlify sites and deploys, and an agent to ship them. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "Netlify"
-        [ Widget.markdown "Your Netlify sites, deploys, environment variables and forms, as you. Built on Netlify's official MCP server at mcp.netlify.com."
-        , Widget.markdown "Sign in once: open Integrations, find Netlify and press Connect. You sign in on netlify.com as yourself; the tokens stay in this app's own folder on this machine."
-        , Widget.markdown "Then ask in any chat, for example: *did the last deploy of the docs site succeed?* Agents' changes through it still ask you."
+        [ Widget.markdown "Your Netlify sites and deploys, and an agent to ship them."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]

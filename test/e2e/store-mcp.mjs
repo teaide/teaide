@@ -1,12 +1,12 @@
 // MCP apps from the IDE Store (docs/store.md, "MCP apps") on a scratch clone of demo/projects/taxonomy, in the Home
 // workspace, with a scratch config folder and a copy of the example store. At 1440 and at 390: the Store lists the MCP
-// apps with their category, icon and summary; Playwright's page lists the server it brings; Install raises its consent
+// apps with their category, icon and summary; Playwright's page sells it (board N); Install raises its consent
 // card with exactly its rights (the pinned @playwright/mcp, any site, a headless browser, its own data folder); Allow
 // installs it and starts its server as the playwright integration; Open shows the app full screen; a check written in
 // it (open the local page, click Sign in, see Welcome back) runs against a static page this test serves on 127.0.0.1
 // and passes with its screenshot and accessibility snapshot, with no card for the person's own run; a check that looks
 // for missing text fails at its step. At 1440 the other MCP apps (Library docs, Web reader, World clock) install and
-// open; World clock shows the times its offline server tells. Then GitHub installs and opens with no token kept, and
+// open under their titles; World clock shows the times its offline server tells. Then GitHub installs and opens on Connect with no token kept, and
 // Linear's card asks to connect to mcp.linear.app and sign in there, and is not allowed. No internet: the page is local,
 // @playwright/mcp comes from npx's cache, and no other server is asked anything (GitHub waits for its token).
 // Usage: node store-mcp.mjs [build dir] [shots dir]; MCP_WIDTHS=1440 runs one width.
@@ -125,12 +125,16 @@ const journey = async (width) => {
   await shoot("mcp-store");
 
   await page.locator('#store .store-row[data-app="playwright"] .store-row-main').click();
-  const paged = await settled(() => document.querySelector('#store-page[data-app="playwright"] .store-rights') !== null);
+  const paged = await settled(() => document.querySelector('#store-page[data-app="playwright"] .ap-hero') !== null);
   const facts = await page.evaluate(() => ({
-    rights: [...document.querySelectorAll("#store-page .store-rights li")].map((item) => item.innerText.trim()),
+    asks: document.querySelectorAll("#store-page .ap-ask").length,
     text: document.querySelector("#store-page")?.innerText.replace(/\s+/g, " ") ?? "",
   }));
-  check(`${at} Playwright's page lists the server it brings and its rights`, paged && /@playwright\/mcp 0\.0\.86/.test(facts.text) && facts.rights.some((line) => /any site/.test(line)), JSON.stringify(facts).slice(0, 600));
+  check(
+    `${at} Playwright's page sells it in one line, verified as Microsoft's official server, with three asks`,
+    paged && /Open any page in a browser, and check it works, step by step\./.test(facts.text) && /✓ Verified · Microsoft’s official Playwright MCP server/.test(facts.text) && facts.asks === 3,
+    JSON.stringify(facts).slice(0, 600),
+  );
   await shoot("mcp-page");
 
   await page.locator('#store-page [data-store="install"]').click();
@@ -214,9 +218,9 @@ const journey = async (width) => {
 
   if (!phone) {
     for (const [name, entry, drawn] of [
-      ["library-docs", "LibraryDocs", "Library docs"],
-      ["web-reader", "WebReader", "Web reader"],
-      ["world-clock", "WorldClock", "Europe/London\\s+20\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d"],
+      ["library-docs", "Library docs", "Library docs"],
+      ["web-reader", "Web reader", "Web reader"],
+      ["world-clock", "World clock", "Europe/London\\s+20\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d"],
     ]) {
       await storeOpen();
       await page.locator(`#store .store-row[data-app="${name}"] .store-row-main`).click();
@@ -252,18 +256,16 @@ const journey = async (width) => {
       "Asks you once for GITHUB_PERSONAL_ACCESS_TOKEN, kept in the app's own folder on this machine and given only to its server",
     ];
     check(
-      `${at} GitHub's page names its remote server, and Install asks to connect there with a token of yours`,
-      /api\.githubcopilot\.com\/mcp\//.test(github.text) && !!github.card && githubLines.every((line) => github.card.payload.call[1].rights.includes(line)),
+      `${at} GitHub's page sells it, and Install asks to connect to its vendor's server with a token of yours`,
+      /Pull requests, reviews, Actions and issues, without leaving TeaIDE\./.test(github.text) && !!github.card && githubLines.every((line) => github.card.payload.call[1].rights.includes(line)),
       JSON.stringify(github.card?.payload?.call?.[1].rights ?? github.text).slice(0, 600),
     );
     await reviewInstall(github.card.payload.consent);
     await confirmInstall();
     const githubIn = await until(() => events().find((event) => event.kind === "app.installed" && event.payload.app === "github"));
-    await settled(() => document.querySelector('#store-page [data-store="open"]') !== null, null, 30000);
-    await page.locator('#store-page [data-store="open"]').click();
-    const githubShown = await settled(() => /GITHUB_PERSONAL_ACCESS_TOKEN/.test(document.body.innerText) && /Then ask in any chat/.test(document.body.innerText), null, 60000);
+    const githubShown = await settled(() => /Connect GitHub/.test(document.querySelector("#ap-connect-page")?.innerText ?? "") && !/GITHUB_PERSONAL_ACCESS_TOKEN/.test(document.body.innerText), null, 60000);
     await shoot("mcp-github");
-    check(`${at} GitHub installs and opens, saying how to give it a token; nothing is kept for it yet`, !!githubIn && githubShown && !existsSync(join(config, "apps/github/secrets")), await page.evaluate(() => document.body.innerText.slice(0, 300)));
+    check(`${at} GitHub installs and opens straight on Connect, in plain words; nothing is kept for it yet`, !!githubIn && githubShown && !existsSync(join(config, "apps/github/secrets")), await page.evaluate(() => document.body.innerText.slice(0, 300)));
     const linear = await integration("linear");
     check(
       `${at} Linear's Install asks to connect to its vendor's server and sign in there, and installs nothing before Allow`,

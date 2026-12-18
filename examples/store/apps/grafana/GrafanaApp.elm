@@ -1,6 +1,6 @@
 module GrafanaApp exposing (main)
 
-{-| Grafana: what the app brings and how to start; agents in any chat use its tools.
+{-| Grafana: dashboards, alerts and queries from your own Grafana. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "Grafana"
-        [ Widget.markdown "Dashboards, Prometheus and Loki queries, alerts and incidents from your own Grafana, as you. Built on Grafana's official MCP server (mcp-grafana, Apache-2.0), which runs on this machine."
-        , Widget.markdown "Give it two things once in Integrations: GRAFANA_URL, your Grafana's address, and GRAFANA_SERVICE_ACCOUNT_TOKEN, a service account token you create in Grafana. Both are kept in this app's own folder on this machine."
-        , Widget.markdown "Then ask in any chat, for example: *show the p95 latency panel from the API dashboard for the last hour* Agents' changes through it still ask you."
+        [ Widget.markdown "Dashboards, alerts and queries from your own Grafana."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]

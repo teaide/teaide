@@ -1,6 +1,6 @@
 module NotionApp exposing (main)
 
-{-| Notion: what the app brings and how to start; agents in any chat use its tools.
+{-| Notion: your Notion pages and databases, read and written from any chat. Its page, connecting and first screen are the Store's; agents in any chat use its tools.
 -}
 
 import Live
@@ -20,7 +20,6 @@ main =
 view : Widget ()
 view =
     Widget.panel "Notion"
-        [ Widget.markdown "Search, read and write the Notion pages and databases you can open, as you. Built on Notion's official MCP server at mcp.notion.com."
-        , Widget.markdown "Sign in once: open Integrations, find Notion and press Connect. You sign in on notion.so as yourself; the tokens stay in this app's own folder on this machine."
-        , Widget.markdown "Then ask in any chat, for example: *find our onboarding page and list its open questions* Agents' changes through it still ask you."
+        [ Widget.markdown "Your Notion pages and databases, read and written from any chat."
+        , Widget.markdown "Ask about it in any chat. Agents' changes through it still ask you."
         ]
