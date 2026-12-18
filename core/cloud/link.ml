@@ -68,15 +68,16 @@ let known t device =
   let fresh = Option.bind t.directory (fun (at, devices) -> match Unix.gettimeofday () -. at < 10. with true -> Some devices | false -> None) in
   let+ devices =
     Option.fold
-      ~none:
-        (let+ listed = Client.devices t.credentials.server t.credentials.session in
-         Result.fold
-           ~ok:(fun devices ->
-             t.directory <- Some (Unix.gettimeofday (), devices);
-             devices)
-           ~error:(fun (`Client _) -> [])
-           listed)
-      ~some:Lwt.return fresh
+      ~none:(fun () ->
+        let+ listed = Client.devices t.credentials.server t.credentials.session in
+        Result.fold
+          ~ok:(fun devices ->
+            t.directory <- Some (Unix.gettimeofday (), devices);
+            devices)
+          ~error:(fun (`Client _) -> [])
+          listed)
+      ~some:(fun devices () -> Lwt.return devices)
+      fresh ()
   in
   List.find_opt (fun (found : Cloud_wire.Device.t) -> Cloud_wire.Device.Id.equal found.id device) devices
 
@@ -123,12 +124,15 @@ let start credentials role ~say =
         say ("cloud: refused a connection: " ^ Tunnel.describe failure);
         carrier.close ()
     | Ok ((peer : Cloud_wire.Device.t), channel) -> (
-        let* connected = Http.connect core in
-        match connected with
-        | Error (`Http _) -> carrier.close ()
-        | Ok socket ->
-            say (Printf.sprintf "cloud: %s opened this core (%s)" (Cloud_wire.Name.to_string peer.name) path);
-            Tunnel.pump channel carrier socket)
+        match (core : Cloud_wire.Origin.t) with
+        | Secure _ -> carrier.close ()
+        | Plain { host; port } -> (
+            let* connected = Line.tcp ~host ~port in
+            match connected with
+            | Error (`Line _) -> carrier.close ()
+            | Ok socket ->
+                say (Printf.sprintf "cloud: %s opened this core (%s)" (Cloud_wire.Name.to_string peer.name) path);
+                Tunnel.pump channel carrier socket))
   in
   let listen core reach host =
     let listener = Lwt_unix.socket (Unix.domain_of_sockaddr (Unix.ADDR_INET (host, 0))) Unix.SOCK_STREAM 0 in

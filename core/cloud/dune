@@ -1,4 +1,5 @@
 (library
  (name cloud)
- (libraries derived jsonkit cloud_wire cloud_seal node yojson re base64 lwt lwt.unix unix)
+ (libraries derived jsonkit cloud_wire cloud_seal node yojson re base64 lwt lwt.unix unix threads.posix curl)
+ (foreign_stubs (language c) (names tls_stubs))
  (preprocess (per_module ((pps jsonkit.ppx) client credentials http tunnel))))

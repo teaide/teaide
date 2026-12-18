@@ -112,9 +112,80 @@ let garbage =
       && settled (Proof.of_json json) && settled (Sign_in.answer_of_json json)
       && settled (Pending.way_of_json json) && settled (Pending.started_of_json json) && settled (Pending.polled_of_json json) && settled (Pending.offer_of_json json))
 
+let origins =
+  let letter = Gen.char_range 'a' 'z' in
+  let label = Gen.map2 (fun first rest -> String.make 1 first ^ rest) letter (Gen.string_size ~gen:(Gen.oneof [ letter; Gen.char_range '0' '9'; Gen.return '-' ]) (Gen.int_range 0 10)) in
+  let octet = Gen.int_range 0 255 in
+  let quad first second = Gen.map3 (fun a b (c, d) -> Printf.sprintf "%d.%d.%d.%d" a b c d) first second (Gen.pair octet octet) in
+  let host =
+    Gen.oneof
+      [
+        Gen.map (fun host -> (host, Origin.Loopback)) (Gen.oneof [ quad (Gen.return 127) octet; Gen.return "localhost"; Gen.map (fun name -> name ^ ".localhost") label ]);
+        Gen.map
+          (fun host -> (host, Origin.Local_network))
+          (Gen.oneof
+             [
+               quad (Gen.return 10) octet;
+               quad (Gen.return 192) (Gen.return 168);
+               quad (Gen.return 172) (Gen.int_range 16 31);
+               quad (Gen.return 100) (Gen.int_range 64 127);
+               quad (Gen.return 169) (Gen.return 254);
+               label;
+               Gen.map2 ( ^ ) label (Gen.oneof_list [ ".local"; ".internal"; ".lan"; ".home.arpa"; ".orb.local" ]);
+             ]);
+        Gen.map
+          (fun host -> (host, Origin.Internet))
+          (Gen.oneof
+             [
+               quad (Gen.oneof_list [ 1; 8; 9; 11; 45; 99; 101; 126; 128; 168; 171; 173; 191; 193; 203; 223 ]) octet;
+               quad (Gen.return 172) (Gen.oneof_list [ 0; 15; 32; 255 ]);
+               quad (Gen.return 192) (Gen.oneof_list [ 0; 167; 169 ]);
+               Gen.map3 (fun name domain top -> String.concat "." [ name; domain; top ]) label label (Gen.oneof_list [ "com"; "dev"; "io"; "net"; "invalid" ]);
+             ]);
+      ]
+  in
+  let shown = Gen.map3 (fun (host, place) port loud -> (host, place, port, match loud with true -> String.uppercase_ascii host | false -> host)) host (Gen.option (Gen.int_range 1 65535)) Gen.bool in
+  let print (host, _, port, written) = Printf.sprintf "%s (%s) port %s" written host (Option.fold ~none:"none" ~some:string_of_int port) in
+  let text scheme (_, _, port, written) = scheme ^ written ^ Option.fold ~none:"" ~some:(Printf.sprintf ":%d") port in
+  let again origin = Option.fold ~none:false ~some:(fun back -> back = origin) (Origin.of_string (Origin.to_string origin)) in
+  [
+    Test.make ~name:"an https origin reads to its host in lower case, its port (443 when none) and where the host is, and prints as text that reads back the same"
+      ~count:(Pbt.count 500) ~print shown (fun ((host, place, port, _) as shown) ->
+        match Origin.of_string (text "https://" shown) with
+        | Some (Secure secure as origin) -> secure.host = host && secure.port = Option.value port ~default:443 && secure.place = place && again origin
+        | Some (Plain _) | None -> false);
+    Test.make ~name:"plain http reads only for a host on this machine or the local network, and never for one on the internet" ~count:(Pbt.count 500) ~print shown
+      (fun ((host, place, port, _) as shown) ->
+        match (Origin.of_string (text "http://" shown), place) with
+        | Some (Plain plain as origin), (Loopback | Local_network) -> plain.host = host && plain.port = Option.value port ~default:80 && again origin
+        | None, Internet -> true
+        | Some (Plain _ | Secure _), _ | None, (Loopback | Local_network) -> false);
+    Test.make ~name:"an IPv4 address with an octet out of range, with a leading zero or with three parts never reads" ~count:(Pbt.count 300)
+      ~print:(fun (scheme, host) -> scheme ^ host)
+      (Gen.pair (Gen.oneof_list [ "http://"; "https://" ])
+         (Gen.map3
+            (fun a b written -> match written with `Wide -> Printf.sprintf "%d.%d.0.1" a (b + 256) | `Padded -> Printf.sprintf "%d.0%d.0.1" a b | `Short -> Printf.sprintf "%d.%d.1" a b)
+            (Gen.oneof_list [ 1; 10; 127; 192 ]) octet
+            (Gen.oneof_list [ `Wide; `Padded; `Short ])))
+      (fun (scheme, host) -> Option.is_none (Origin.of_string (scheme ^ host)));
+    Test.make ~name:"any text reads to nothing or to an origin that prints and reads back the same, and plain http never to a host on the internet" ~count:(Pbt.count 500)
+      ~print:(Printf.sprintf "%S")
+      (Gen.map2 ( ^ ) (Gen.oneof_list [ ""; "http://"; "https://"; "http://127.0.0.1"; "https://cloud.example.com" ]) Pbt.utf8)
+      (fun text ->
+        Option.fold ~none:true
+          ~some:(fun origin ->
+            again origin
+            &&
+            match origin with
+            | Origin.Secure _ -> true
+            | Plain _ -> (
+                match Origin.of_string ("https://" ^ Origin.authority origin) with Some (Secure { place = Loopback | Local_network; _ }) -> true | Some (Secure { place = Internet; _ } | Plain _) | None -> false))
+          (Origin.of_string text));
+  ]
+
 let () =
   Pbt.run
-    [
+    ([
       round_trip "a device" device Device.to_json Device.of_json;
       round_trip "a peer" peer Peer.to_json Peer.of_json;
       round_trip "a problem" problem Problem.to_json Problem.of_json;
@@ -171,3 +242,4 @@ let () =
       names;
       garbage;
     ]
+    @ origins)
