@@ -1040,70 +1040,183 @@ if (HEADS[hq]) {
   document.body.insertAdjacentHTML('beforeend', `<nav class="hpick" aria-label="Headline candidates"><span>Headline</span>${Object.keys(HEADS).map((n) => `<a href="?h=${n}" class="${n === hq ? 'on' : ''}">${n}</a>`).join('')}</nav>`);
 }
 const laneHop = (c) => {
-  const ctx = c.getContext('2d'), playable = c.dataset.hop === 'play';
-  let W = 0, H = 0, lane = 1, px = 1, jump = 0, obs = [], speed, dist, gap, score, mode = 'auto', running = false, last = 0, seen = false, raf = 0, rnd = 11;
+  const ctx = c.getContext('2d'), playable = c.dataset.hop === 'play', D = 6, ZF = 46;
+  let W = 0, H = 0, hy = 0, yb = 0, LW = 0, lane = 1, px = 1, jump = 0, squash = 0, obs = [], parts = [], trail = [], speed = 0, dist = 0, gap = 0, score = 0, coins = 0, t = 0, shake = 0, hint = 1;
+  let mode = 'auto', running = false, last = 0, raf = 0, rnd = 11, city = null;
   const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
-  const laneW = () => W / 3, lx = (l) => laneW() * (l + 0.5), py = () => H * 0.8, ps = () => Math.min(laneW() * 0.42, 22);
-  const restart = () => { lane = 1; px = 1; jump = 0; obs = []; speed = H * 0.55; dist = 0; gap = H * 0.35; score = 0; };
+  const sc = (z) => D / (D + Math.max(z, -D * 0.6));
+  const bob = () => (mode === 'over' ? 0 : Math.sin(t * 9) * 0.6);
+  const Y = (z) => hy + (yb - hy) * sc(z) + bob();
+  const camX = () => (px - 1) * LW * 0.35;
+  const X = (l, z) => W / 2 + ((l - 1) * LW - camX()) * sc(z);
+  const fog = (z) => Math.max(0, Math.min(1, 1.3 - z / ZF));
+  const restart = () => { lane = 1; px = 1; jump = 0; squash = 0; obs = []; parts = []; trail = []; speed = 13; dist = 0; gap = 10; score = 0; coins = 0; shake = 0; };
+  const layer = (n, hmin, hmax, lit) => Array.from({ length: n }, (_, k) => ({ x: -0.3 + (k / n) * 1.6 + rand() * 0.03, w: 0.03 + rand() * 0.05, h: hmin + rand() * (hmax - hmin), lit: lit ? Array.from({ length: 3 }, () => [rand(), rand()]) : [] }));
+  const size = () => {
+    const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    if (!w || (w * d === c.width && h * d === c.height && W)) return;
+    c.width = w * d; c.height = h * d; ctx.setTransform(d, 0, 0, d, 0, 0);
+    const first = !W; W = w; H = h; hy = H * 0.4; yb = H * 0.96; LW = Math.min(W * 0.31, H * 0.95);
+    if (first) { city = [layer(26, 0.05, 0.16, false), layer(22, 0.03, 0.11, true)]; restart(); }
+  };
+  const burst = (x, y, col, n, power) => { for (let k = 0; k < n; k++) { const a = rand() * Math.PI * 2, v = power * (0.4 + rand()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - power * 0.6, life: 1, col }); } };
   const spawn = () => {
-    const shut = rand() < 0.5 ? 1 : 2, lanes = [0, 1, 2].sort(() => rand() - 0.5);
-    lanes.slice(0, shut).forEach((l) => obs.push({ l, y: -H * 0.9, len: H * (0.45 + rand() * 0.4), k: 'train' }));
-    if (rand() < 0.45) obs.push({ l: lanes[2], y: -H * 0.3, len: 7, k: 'bar' });
+    const lanes = [0, 1, 2].sort(() => rand() - 0.5), shut = rand() < 0.55 ? 1 : 2;
+    lanes.slice(0, shut).forEach((l) => obs.push({ l, z: ZF + rand() * 4, len: 7 + rand() * 7, k: 'train' }));
+    const open = lanes[2];
+    if (rand() < 0.4) obs.push({ l: open, z: ZF, k: 'bar' });
+    else for (let i = 0; i < 4; i++) obs.push({ l: open, z: ZF + 2 + i * 1.6, k: 'coin' });
   };
-  const size = () => { const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (w && (w * d !== c.width || h * d !== c.height)) { c.width = w * d; c.height = h * d; ctx.setTransform(d, 0, 0, d, 0, 0); const first = !W; W = w; H = h; if (first) restart(); } };
-  const blocked = (l, ahead) => obs.some((o) => o.l === l && o.k === 'train' && o.y + o.len > py() - ahead && o.y < py() + ps());
+  const blocked = (l, ahead) => obs.some((o) => o.l === l && o.k === 'train' && o.z < ahead && o.z + o.len > -0.5);
   const think = () => {
-    if (blocked(lane, H * 0.45)) { const free = [lane - 1, lane + 1, lane - 2, lane + 2].filter((l) => l >= 0 && l < 3 && Math.abs(l - lane) === 1 && !blocked(l, H * 0.5)); if (free.length) lane = free[0]; }
-    if (!jump && obs.some((o) => o.l === lane && o.k === 'bar' && o.y > py() - H * 0.16 && o.y < py())) jump = 1;
+    if (blocked(lane, 14)) { const free = [lane - 1, lane + 1].filter((l) => l >= 0 && l < 3 && !blocked(l, 16)); if (free.length) setLane(free[0]); }
+    if (!jump && obs.some((o) => o.l === lane && o.k === 'bar' && o.z > 0.6 && o.z < 3)) jump = 0.001;
   };
-  const hit = () => Math.abs(px - lane) < 0.3 && obs.some((o) => o.l === lane && o.y + o.len > py() - ps() / 2 && o.y < py() + ps() / 2 && (o.k === 'train' || !jump));
+  const setLane = (l) => { if (l !== lane) { lane = l; squash = 1; } };
+  const crash = () => { shake = 0.45; burst(X(px, 1), Y(1) - LW * 0.15 * sc(1), '#ff7eb6', 26, LW * 0.05); burst(X(px, 1), Y(1) - LW * 0.15 * sc(1), '#f4f4f4', 12, LW * 0.04); mode = mode === 'play' ? 'over' : 'auto-crash'; };
   const step = (dt) => {
+    t += dt;
+    parts.forEach((p) => { p.x += p.vx * dt * 6; p.y += p.vy * dt * 6; p.vy += LW * 0.04 * dt * 6; p.life -= dt * 1.6; }); parts = parts.filter((p) => p.life > 0);
+    if (shake > 0) { shake -= dt; if (shake <= 0 && mode === 'auto-crash') { mode = 'auto'; restart(); } }
+    hint += ((mode === 'play' ? 0 : 1) - hint) * Math.min(1, dt * 4);
+    if (mode === 'over' || mode === 'auto-crash') return;
     if (mode === 'auto') think();
-    px += (lane - px) * Math.min(1, dt * 14);
-    if (jump) { jump += dt * 1.9; if (jump >= 2) jump = 0; }
-    speed = Math.min(speed + dt * H * 0.02, H * 1.3);
-    obs.forEach((o) => { o.y += speed * dt; }); obs = obs.filter((o) => o.y < H + 10);
-    dist += speed * dt; score += dt * 10;
-    if (dist > gap) { dist = 0; gap = H * (0.55 + rand() * 0.35); spawn(); }
-    if (hit()) { if (mode === 'play') mode = 'over'; else restart(); }
+    px += (lane - px) * Math.min(1, dt * 11); squash = Math.max(0, squash - dt * 4);
+    if (jump) { jump += dt * 1.7; if (jump >= 1) { jump = 0; squash = 0.8; } }
+    speed = Math.min(speed + dt * 0.35, 26);
+    const dz = speed * dt;
+    obs.forEach((o) => { o.z -= dz; }); obs = obs.filter((o) => o.z + (o.len || 0) > -3 && !o.got);
+    dist += dz; score += dz * 0.5;
+    if ((gap -= dz) <= 0) { gap = 13 + rand() * 9; spawn(); }
+    trail.unshift(X(px, 1)); trail.length = Math.min(trail.length, 9);
+    const near = Math.abs(px - lane) < 0.35;
+    obs.forEach((o) => {
+      if (o.l !== lane || !near) return;
+      if (o.k === 'coin' && Math.abs(o.z - 1) < 0.7) { o.got = true; coins++; score += 10; burst(X(o.l, 1), Y(1) - LW * 0.3 * sc(1), '#f1c21b', 10, LW * 0.03); }
+      if (o.k === 'bar' && Math.abs(o.z - 1) < 0.35 && !(jump > 0.12 && jump < 0.88)) crash();
+      if (o.k === 'train' && o.z < 1.3 && o.z + o.len > 0.6) crash();
+    });
+  };
+  const quad = (a, b, cc, d, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.lineTo(...cc); ctx.lineTo(...d); ctx.closePath(); ctx.fill(); };
+  const sky = () => {
+    const g = ctx.createLinearGradient(0, 0, 0, hy); g.addColorStop(0, '#050a16'); g.addColorStop(0.6, '#0e1d42'); g.addColorStop(1, '#6b3550');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, hy + 1);
+    const sun = ctx.createRadialGradient(W / 2, hy, 0, W / 2, hy, W * 0.45); sun.addColorStop(0, 'rgba(255,150,120,.55)'); sun.addColorStop(0.25, 'rgba(255,126,182,.2)'); sun.addColorStop(1, 'rgba(255,126,182,0)');
+    ctx.fillStyle = sun; ctx.fillRect(0, 0, W, hy + 1);
+    ctx.fillStyle = 'rgba(255,190,150,.85)'; ctx.beginPath(); ctx.arc(W / 2 - camX() * 0.02, hy, H * 0.07, Math.PI, 0); ctx.fill();
+    city.forEach((ly, k) => {
+      const off = -camX() * (k ? 0.14 : 0.06) - (t * (k ? 3 : 1.2)) % 1;
+      ctx.fillStyle = k ? '#0a1226' : '#16203e';
+      ly.forEach((b) => { const x = b.x * W + off, h = b.h * H * 1.6; ctx.fillRect(x, hy - h, b.w * W, h + 1); });
+      if (k) { ctx.fillStyle = 'rgba(255,208,138,.7)'; ly.forEach((b) => b.lit.forEach(([u, v]) => { const h = b.h * H * 1.6; ctx.fillRect(b.x * W + off + u * b.w * W * 0.8, hy - h + 3 + v * (h - 6), 1.5, 1.5); })); }
+    });
+  };
+  const ground = () => {
+    const g = ctx.createLinearGradient(0, hy, 0, H); g.addColorStop(0, '#0d1428'); g.addColorStop(1, '#05080f'); ctx.fillStyle = g; ctx.fillRect(0, hy, W, H - hy);
+    [0, 1, 2].forEach((l) => quad([X(l - 0.42, 0), Y(0)], [X(l + 0.42, 0), Y(0)], [X(l + 0.42, ZF), Y(ZF)], [X(l - 0.42, ZF), Y(ZF)], '#111a30'));
+    const sp = 1.4;
+    for (let z = sp - (dist % sp); z < ZF; z += sp) {
+      ctx.strokeStyle = `rgba(70,86,120,${(fog(z) * 0.9).toFixed(3)})`; ctx.lineWidth = Math.max(0.6, 3.2 * sc(z));
+      ctx.beginPath(); [0, 1, 2].forEach((l) => { ctx.moveTo(X(l - 0.36, z), Y(z)); ctx.lineTo(X(l + 0.36, z), Y(z)); }); ctx.stroke();
+    }
+    ctx.strokeStyle = '#8da2c9'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); [0, 1, 2].forEach((l) => [-0.26, 0.26].forEach((o) => { ctx.moveTo(X(l + o, -1), Y(-1)); ctx.lineTo(X(l + o, ZF), Y(ZF)); })); ctx.stroke();
+    const haze = ctx.createLinearGradient(0, hy, 0, hy + (yb - hy) * 0.25); haze.addColorStop(0, 'rgba(107,53,80,.55)'); haze.addColorStop(1, 'rgba(107,53,80,0)'); ctx.fillStyle = haze; ctx.fillRect(0, hy, W, (yb - hy) * 0.25);
+  };
+  const train = (o) => {
+    const z0 = Math.max(o.z, -0.4), z1 = Math.min(o.z + o.len, ZF + 8), tw = LW * 0.64, th = LW * 0.62, s0 = sc(z0), s1 = sc(z1);
+    const fx = X(o.l, z0), fy = Y(z0), sw = tw * s0, sh = th * s0, bx = X(o.l, z1), by = Y(z1), bw = tw * s1, bh = th * s1;
+    ctx.globalAlpha = fog(z0);
+    ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(fx, fy, sw * 0.62, sh * 0.07, 0, 0, Math.PI * 2); ctx.fill();
+    const side = fx > W / 2 + 2 ? -1 : fx < W / 2 - 2 ? 1 : 0;
+    if (side) {
+      const e0 = fx + side * sw / 2, e1 = bx + side * bw / 2;
+      quad([e0, fy], [e0, fy - sh * 0.86], [e1, by - bh * 0.86], [e1, by], '#0043ce');
+      for (let z = z0 + 1.2; z < z1 - 1; z += 1.5) { const a = sc(z), b = sc(z + 0.8), xa = X(o.l, z) + side * tw * a / 2, xb = X(o.l, z + 0.8) + side * tw * b / 2; quad([xa, Y(z) - th * a * 0.68], [xb, Y(z + 0.8) - th * b * 0.68], [xb, Y(z + 0.8) - th * b * 0.42], [xa, Y(z) - th * a * 0.42], 'rgba(255,208,138,.85)'); }
+    }
+    quad([fx - sw * 0.42, fy - sh], [fx + sw * 0.42, fy - sh], [bx + bw * 0.42, by - bh], [bx - bw * 0.42, by - bh], '#4589ff');
+    const g = ctx.createLinearGradient(0, fy - sh, 0, fy); g.addColorStop(0, '#4589ff'); g.addColorStop(1, '#0f62fe');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(fx - sw / 2, fy - sh, sw, sh, [sw * 0.34, sw * 0.34, sw * 0.06, sw * 0.06]); ctx.fill();
+    ctx.fillStyle = '#002d9c'; ctx.fillRect(fx - sw / 2, fy - sh * 0.16, sw, sh * 0.16);
+    ctx.fillStyle = '#ffd08a'; ctx.beginPath(); ctx.roundRect(fx - sw * 0.33, fy - sh * 0.82, sw * 0.66, sh * 0.28, sw * 0.1); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(fx - sw * 0.28, fy - sh * 0.78, sw * 0.18, sh * 0.05);
+    const hl = ctx.createRadialGradient(fx, fy - sh * 0.36, 0, fx, fy - sh * 0.36, sw * 0.32); hl.addColorStop(0, 'rgba(255,255,240,.95)'); hl.addColorStop(0.25, 'rgba(255,250,220,.5)'); hl.addColorStop(1, 'rgba(255,250,220,0)');
+    ctx.fillStyle = hl; ctx.beginPath(); ctx.arc(fx, fy - sh * 0.36, sw * 0.32, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = fog(z0) * 0.12; quad([fx - sw * 0.12, fy - sh * 0.2], [fx + sw * 0.12, fy - sh * 0.2], [X(o.l + 0.4, z0 - 4), Y(z0 - 4)], [X(o.l - 0.4, z0 - 4), Y(z0 - 4)], '#fff8d8');
+    ctx.globalAlpha = 1;
+  };
+  const bar = (o) => {
+    const s = sc(o.z), x = X(o.l, o.z), y = Y(o.z), w = LW * 0.74 * s, h = LW * 0.13 * s, top = y - LW * 0.26 * s, n = 6;
+    ctx.globalAlpha = fog(o.z);
+    ctx.fillStyle = '#c6c6c6'; ctx.fillRect(x - w * 0.42, top, w * 0.05, y - top); ctx.fillRect(x + w * 0.37, top, w * 0.05, y - top);
+    for (let k = 0; k < n; k++) { ctx.fillStyle = k % 2 ? '#f4f4f4' : '#ff7eb6'; ctx.fillRect(x - w / 2 + (w / n) * k, top, w / n + 0.5, h); }
+    ctx.globalAlpha = 1;
+  };
+  const coin = (o) => {
+    const s = sc(o.z), x = X(o.l, o.z), y = Y(o.z) - LW * 0.3 * s + Math.sin(t * 5 + o.z) * 2 * s, r = LW * 0.075 * s;
+    ctx.globalAlpha = fog(o.z);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3); g.addColorStop(0, 'rgba(241,194,27,.55)'); g.addColorStop(1, 'rgba(241,194,27,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f1c21b'; ctx.beginPath(); ctx.ellipse(x, y, r * (0.3 + 0.7 * Math.abs(Math.cos(t * 3 + o.z))), r, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  };
+  const runner = () => {
+    const s = sc(1), x = X(px, 1), base = Y(1), lift = jump ? Math.sin(jump * Math.PI) * LW * 0.5 * s : 0;
+    const stretchX = 1 + squash * 0.22 + (jump && jump < 0.2 ? -0.12 : 0), stretchY = 1 / stretchX;
+    const w = LW * 0.2 * s * stretchX, h = LW * 0.32 * s * stretchY, y = base - lift - (jump ? 0 : Math.abs(Math.sin(t * 13)) * 2 * s);
+    ctx.fillStyle = `rgba(0,0,0,${(0.5 - lift / (LW * s) * 0.6).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(x, base, w * 0.75, w * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+    trail.forEach((tx, k) => { if (!k) return; ctx.fillStyle = `rgba(8,189,186,${(0.28 * (1 - k / trail.length)).toFixed(3)})`; ctx.beginPath(); ctx.roundRect(tx - w * 0.35, y - h * 0.7 + k * h * 0.14, w * 0.7, h * 0.6, w * 0.35); ctx.fill(); });
+    const glow = ctx.createRadialGradient(x, y - h / 2, 0, x, y - h / 2, w * 2.2); glow.addColorStop(0, 'rgba(8,189,186,.45)'); glow.addColorStop(1, 'rgba(8,189,186,0)');
+    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y - h / 2, w * 2.2, 0, Math.PI * 2); ctx.fill();
+    const body = ctx.createLinearGradient(x - w / 2, y - h, x + w / 2, y); body.addColorStop(0, '#c8fafa'); body.addColorStop(0.5, '#3ddbd9'); body.addColorStop(1, '#007d79');
+    ctx.fillStyle = body; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, w / 2); ctx.fill();
+    ctx.fillStyle = 'rgba(5,10,22,.85)'; ctx.beginPath(); ctx.roundRect(x - w * 0.32, y - h * 0.78, w * 0.64, h * 0.18, h * 0.09); ctx.fill();
+    ctx.fillStyle = '#9ef0f0'; ctx.fillRect(x - w * 0.2, y - h * 0.72, w * 0.12, h * 0.06); ctx.fillRect(x + w * 0.08, y - h * 0.72, w * 0.12, h * 0.06);
+  };
+  const pill = (text, x, y, align, a, coin) => {
+    const fs = W < 240 ? 10 : 12, h = fs * 2, pad = fs * 0.8, ic = coin ? fs * 0.9 : 0;
+    ctx.font = `600 ${fs}px "IBM Plex Mono", monospace`; const tw = ctx.measureText(text).width + pad * 2 + ic, left = align === 'right' ? x - tw : x - tw / 2;
+    ctx.globalAlpha = a; ctx.fillStyle = 'rgba(5,10,22,.72)'; ctx.beginPath(); ctx.roundRect(left, y, tw, h, h / 2); ctx.fill();
+    if (coin) { ctx.fillStyle = '#f1c21b'; ctx.beginPath(); ctx.arc(left + pad + fs * 0.3, y + h / 2, fs * 0.3, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#f4f4f4'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, left + pad + ic, y + h / 2 + 1); ctx.globalAlpha = 1;
   };
   const draw = () => {
-    ctx.fillStyle = '#0b1020'; ctx.fillRect(0, 0, W, H);
-    ctx.strokeStyle = 'rgba(255,255,255,.1)'; ctx.lineWidth = 1; ctx.setLineDash([10, 12]); ctx.lineDashOffset = -(score * 6) % 22;
-    [1, 2].forEach((k) => { ctx.beginPath(); ctx.moveTo(laneW() * k, 0); ctx.lineTo(laneW() * k, H); ctx.stroke(); }); ctx.setLineDash([]);
-    obs.forEach((o) => {
-      const w = laneW() * 0.64, x = lx(o.l) - w / 2;
-      if (o.k === 'bar') { ctx.fillStyle = '#ff7eb6'; ctx.fillRect(x, o.y, w, o.len); return; }
-      ctx.fillStyle = '#0f62fe'; ctx.beginPath(); ctx.roundRect(x, o.y, w, o.len, 4); ctx.fill();
-      ctx.fillStyle = '#a6c8ff'; for (let y = o.y + 8; y < o.y + o.len - 8; y += 14) ctx.fillRect(x + w * 0.2, y, w * 0.6, 5);
-    });
-    const s = ps() * (1 + 0.35 * Math.sin(Math.min(jump, 2) * Math.PI / 2)), x = laneW() * (px + 0.5);
-    if (jump) { ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.ellipse(x, py() + ps() * 0.7, ps() * 0.5, ps() * 0.18, 0, 0, 7); ctx.fill(); }
-    ctx.fillStyle = '#08bdba'; ctx.beginPath(); ctx.roundRect(x - s / 2, py() - s / 2, s, s, s * 0.28); ctx.fill();
-    ctx.fillStyle = '#f4f4f4'; ctx.font = '600 12px "IBM Plex Mono", monospace'; ctx.textAlign = 'right'; ctx.fillText(String(Math.floor(score)), W - 10, H - 10);
-    if (playable && mode !== 'play') { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(11,16,32,.72)'; ctx.fillRect(0, H / 2 - 18, W, 36); ctx.fillStyle = '#f4f4f4'; ctx.font = '500 13px "IBM Plex Sans", sans-serif'; ctx.fillText(mode === 'over' ? `${Math.floor(score)} · tap to play again` : 'Tap to play · ← → and ↑', W / 2, H / 2 + 5); }
+    ctx.save();
+    if (shake > 0) ctx.translate((rand() - 0.5) * 8 * shake, (rand() - 0.5) * 8 * shake);
+    sky(); ground();
+    const near = obs.filter((o) => !o.got).sort((a, b) => b.z - a.z);
+    const drawOne = (o) => (o.k === 'train' ? train(o) : o.k === 'bar' ? bar(o) : coin(o));
+    near.filter((o) => o.z > 1).forEach(drawOne);
+    if (mode !== 'over' || shake > 0) runner();
+    near.filter((o) => o.z <= 1).forEach(drawOne);
+    parts.forEach((p) => { ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.col; ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3); }); ctx.globalAlpha = 1;
+    ctx.restore();
+    pill(String(Math.floor(score)), W - 10, 10, 'right', 1, 'coin');
+    if (playable && hint > 0.02) pill(mode === 'over' ? `${Math.floor(score)} · tap to play again` : 'Tap to play · ← → ↑', W / 2, Math.max(36, hy - 30), 'center', hint);
   };
-  const frame = (now) => { raf = 0; size(); if (!W) return; const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now; if (mode !== 'over') step(dt); draw(); if (running) raf = requestAnimationFrame(frame); };
-  const run = (on) => { running = on && !reduce; if (running && !raf) { last = 0; raf = requestAnimationFrame(frame); } };
-  const still = () => { size(); if (!W) return; restart(); obs = [{ l: 0, y: H * 0.1, len: H * 0.5, k: 'train' }, { l: 2, y: H * 0.45, len: H * 0.3, k: 'train' }, { l: 1, y: H * 0.55, len: 7, k: 'bar' }]; score = 128; draw(); };
-  if (reduce) { requestAnimationFrame(still); addEventListener('resize', still); }
-  new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(seen); }).observe(c);
+  const frame = (now) => { raf = 0; size(); if (!W) return; const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now; step(dt); draw(); if (running) raf = requestAnimationFrame(frame); };
+  const run = (on) => { running = on && (!reduce || mode === 'play'); if (running && !raf) { last = 0; raf = requestAnimationFrame(frame); } };
+  const still = () => { size(); if (!W) return; restart(); t = 0.3; obs = [{ l: 0, z: 9, len: 12, k: 'train' }, { l: 2, z: 18, len: 9, k: 'train' }, { l: 1, z: 6, k: 'bar' }, { l: 1, z: 13, k: 'coin' }, { l: 1, z: 14.6, k: 'coin' }, { l: 1, z: 16.2, k: 'coin' }]; score = 128; draw(); };
+  if (reduce) { requestAnimationFrame(still); addEventListener('resize', () => { if (mode !== 'play') still(); }); }
+  new IntersectionObserver(([e]) => run(e.isIntersecting)).observe(c);
   if (!playable) return;
-  const play = () => { if (mode !== 'play') { restart(); mode = 'play'; if (reduce) { running = true; raf = requestAnimationFrame(frame); } } };
-  const move = (d) => { if (mode !== 'play') return play(); lane = Math.max(0, Math.min(2, lane + d)); };
+  const play = () => { if (mode !== 'play') { restart(); mode = 'play'; run(true); } };
+  const move = (d) => { if (mode !== 'play') return play(); setLane(Math.max(0, Math.min(2, lane + d))); };
+  const hop = () => { if (mode !== 'play') play(); else if (!jump) jump = 0.001; };
   c.addEventListener('keydown', (e) => {
-    const k = e.key;
-    if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); move(k === 'ArrowLeft' ? -1 : 1); }
-    else if (k === 'ArrowUp' || k === ' ' || k === 'Enter') { e.preventDefault(); if (mode !== 'play') play(); else if (!jump) jump = 1; }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); move(e.key === 'ArrowLeft' ? -1 : 1); }
+    else if (e.key === 'ArrowUp' || e.key === ' ' || e.key === 'Enter') { e.preventDefault(); hop(); }
   });
   let down = null;
   c.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; c.focus({ preventScroll: true }); });
   c.addEventListener('pointerup', (e) => {
     if (!down) return; const dx = e.clientX - down[0], dy = e.clientY - down[1]; down = null;
     if (mode !== 'play') return play();
-    if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? -1 : 1); else if (dy < -18 && !jump) jump = 1; else if (Math.abs(dx) < 8 && Math.abs(dy) < 8) { const l = Math.floor((e.clientX - c.getBoundingClientRect().left) / laneW()); move(Math.sign(l - lane)); }
+    if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy)) move(dx < 0 ? -1 : 1);
+    else if (dy < -18) hop();
+    else if (Math.abs(dx) < 8 && Math.abs(dy) < 8) { const r = c.getBoundingClientRect(), u = (e.clientX - r.left) / r.width; if (u < 0.33) move(-1); else if (u > 0.67) move(1); else hop(); }
   });
-  c.addEventListener('blur', () => { if (mode === 'play') mode = 'over'; if (reduce) running = false; });
+  c.addEventListener('blur', () => { if (mode === 'play') { mode = 'over'; hint = 1; } if (reduce) running = false; });
 };
 document.querySelectorAll('canvas.hop').forEach(laneHop);
 const ASKS = [
