@@ -1,5 +1,5 @@
 (library
  (name maker)
  (public_name teaide.maker)
- (libraries derived jsonkit protocol model skills telemetry design studio widgets tuning brief edits servers yojson lwt lwt.unix unix teagent.session teagent.driver teagent.os teagent.handler teagent.tools teagent.device teagent.agent)
+ (libraries elm_source derived jsonkit protocol model skills telemetry design studio widgets tuning brief edits servers yojson lwt lwt.unix unix teagent.session teagent.driver teagent.os teagent.handler teagent.tools teagent.device teagent.agent)
  (preprocess (pps jsonkit.ppx)))

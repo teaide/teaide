@@ -121,7 +121,7 @@ core/machines/known.ml 0 2
 core/machines/known_hosts.ml 1 4
 core/machines/registry.ml 14 1
 core/machines/ssh_config.ml 15 3
-core/maker/maker.ml 20 5
+core/maker/maker.ml 18 5
 core/mcp/api/call.ml 1 0
 core/mcp/api/listen.ml 0 1
 core/mcp/api/said.ml 0 5
