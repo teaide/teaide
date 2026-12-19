@@ -295,6 +295,13 @@ let runtime model =
   | Claude _ -> Some Native_session.Claude_code
   | Command _ | Anthropic _ | Openai _ | Replay _ | Absent -> None
 
+let backing model =
+  match model.provider with
+  | Claude _ -> Backing.claude ()
+  | Codex _ -> Backing.codex ()
+  | Command _ -> Backing.Plan Program
+  | Anthropic _ | Openai _ | Replay _ | Absent -> Backing.api
+
 let chat_transport model = Option.fold ~none:Hosted ~some:(fun _ -> Native) (runtime model)
 
 let named t chosen =

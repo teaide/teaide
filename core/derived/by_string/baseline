@@ -26,7 +26,7 @@ core/bin/mcp_verb.ml 8 2
 core/bin/seen.ml 3 2
 core/bin/verbs.ml 44 1
 core/brief/brief.ml 8 14
-core/bringing/guest.ml 3 2
+core/bringing/guest.ml 1 2
 core/brought/placement.ml 3 0
 core/browse/cdp.ml 1 1
 core/browse/page.ml 32 6

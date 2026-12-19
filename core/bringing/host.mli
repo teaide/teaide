@@ -1,5 +1,5 @@
 (** The room owner's side of the agents people bring (board L). A guest's own core links to this one with her invite
-    ({!Link}); the room's rule and her rights and terms decide what her agent may do ({!Brought.Rights}); once brought
+    ({!Link}); an agent her offer says runs on her plan takes no requests from others, whatever her terms ({!Backing}); the room's rule and her rights and terms decide what her agent may do ({!Brought.Rights}); once brought
     it is a room agent in its own lane whose owner is she, its turns think on her device and every MCP message of
     its runtime is answered here by that lane's server, call by call, in her lane only. Running code asks whom the
     rights name, requests from others go to her by her terms, and what it spends counts against her cap. *)

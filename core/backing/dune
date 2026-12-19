@@ -1,0 +1,5 @@
+(library
+ (name backing)
+ (public_name teaide.backing)
+ (libraries derived jsonkit yojson)
+ (preprocess (pps jsonkit.ppx ppx_enumerate ppx_string_conv)))
