@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 · 2026-12-20
 
+- **Your phone from any network.** Open app.teaide.dev on your phone, sign in with the GitHub account your Mac uses, pick your Mac and type the code it shows under Waiting for you, once. Everything between the phone and the Mac is sealed end to end through TeaIDE's cloud, which cannot read it (`docs/cloud.md`).
+- **The disk image opens as an installer window**: drag TeaIDE to Applications.
+- **Homebrew, .rpm and the AUR** beside the .deb (`docs/release.md`, "Other Unixes").
 - **Linux.** A `.deb` for Ubuntu 24.04 and a tarball for other distributions, on x86_64 and arm64 (`make linux`,
   `docs/release.md`). `teaide` opens the start screen in Chrome's or Chromium's app window, else the default browser.
 - **One install script** for macOS and Linux (`curl -fsSL <base>/install.sh | sh`), checking every download against
