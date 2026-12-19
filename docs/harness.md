@@ -142,23 +142,23 @@ Read on 2026-12-13.
 | One-chat scope | — | — | — | `Team.Sight`, `Team.Asks` (built); the guest's agent's MCP server is narrowed to the chat's lane and files | R-T189 to widen mid-turn |
 | Replay for tests | — | — | — | Each adapter records its wire (both directions, JSONL) to a tape; fake runtimes play it (`test/e2e/fake-models.mjs` already fakes Codex); the tool side replays from teagent's journal; tests set `CLAUDE_CONFIG_DIR` and `CODEX_HOME` to scratch folders | none |
 
-## 4. Head on Asya's machine, hands on Gleb's
+## 4. Head on Asya's machine, hands on Greg's
 
-The scene from board L: Gleb owns sqlgg. Asya joins the chat from her phone or laptop, brings her Codex, and pays for it.
+The scene from board L: Greg owns sqlgg. Asya joins the chat from her phone or laptop, brings her Codex, and pays for it.
 
 1. **Asya's TeaIDE starts her runtime on her machine.** Example: `codex app-server` with `thread/start { cwd: <empty scratch>, sandbox: "read-only", approvalPolicy: "on-request", config.mcp_servers.teaide = teaide-mcp room <room> <lane> }`. Her login, her model, her rate limits. Her TeaIDE meters the turn and reports the usage to the room under her name.
 2. **Codex calls a tool.** For example `teaide__edit {path: "lib/syntax.ml", …}`. `teaide-mcp room` carries the JSON-RPC line into her core.
-3. **Her core forwards the call**, unread, over the room's channel to Gleb's core. The channel is the cloud relay's sealed stream, or a direct link (`docs/cloud.md`). Asya's core never resolves a path: the call is data for Gleb's core.
-4. **Gleb's core performs it.** The MCP server for that agent runs under a child job of the room (`agent codex (Asya), lane fix-cte/asya-codex`). The job's OS is the lane's worktree, narrowed to the chat's scope. `Surface.called` reads the call, and the lane's teagent handler performs it. On the way:
+3. **Her core forwards the call**, unread, over the room's channel to Greg's core. The channel is the cloud relay's sealed stream, or a direct link (`docs/cloud.md`). Asya's core never resolves a path: the call is data for Greg's core.
+4. **Greg's core performs it.** The MCP server for that agent runs under a child job of the room (`agent codex (Asya), lane fix-cte/asya-codex`). The job's OS is the lane's worktree, narrowed to the chat's scope. `Surface.called` reads the call, and the lane's teagent handler performs it. On the way:
    - the job checks the lease;
-   - consent: a question goes to Gleb's card, never to Asya's runtime;
+   - consent: a question goes to Greg's card, never to Asya's runtime;
    - the journal writes the event;
    - the edit lands in the lane's overlay.
    
    At the end of the turn the overlay becomes a checkpoint commit.
 5. **The result goes back** the same way, as the `tools/call` result. Codex never learns where the disk is.
 
-A **fork** happens in the runtime, where the session lives: `thread/fork` on Asya's machine for her Codex, `--fork-session` on Gleb's for his Claude. The harness forks the code to match: a new lane at the checkpoint of the forked turn. It also writes the `Forked` event in the chat journal.
+A **fork** happens in the runtime, where the session lives: `thread/fork` on Asya's machine for her Codex, `--fork-session` on Greg's for his Claude. The harness forks the code to match: a new lane at the checkpoint of the forked turn. It also writes the `Forked` event in the chat journal.
 
 Why MCP and not the runtime's own tools, or ACP's `fs/*` and `terminal/*`:
 - MCP is the one channel every runtime has.
@@ -297,5 +297,5 @@ Built 2026-12-14, after a live room where Claude, a native lane agent, could not
 - **Limits of the stopgap.** Only programs that honour `HTTP(S)_PROXY` reach a granted host (npm, pip, curl, git over https, opam); ssh, raw TCP and programs that ignore the proxy have no network at all. A blocked run runs twice. teagent sets `npm_config_ignore_scripts=true` in the sandbox, so install scripts do not run. R-T193 asks teagent to ask the host in flight instead.
 - **Dev servers.** A lane's `Terminal.startProcess` (`terminal__start_process`) asks the owner on a card ("Codex wants to start a program that can reach the network and keeps running until someone stops it", then the command), writes the turn's staged edits into the lane first, and starts the process through the terminal integration with `cwd` set to the lane, so it outlives the call and the turn, runs as the person (outside the sandbox, with the network), and is listed by `terminal.list_processes` with its `cwd`. The call waits up to three minutes for the first local address the output announces (`Served.address`, shared with the terminal's own `url`, `pbt_web`) and answers `{name, state, url, output}`. The chat shows it as `action.served`: "npm start keeps running in this lane at http://localhost:3000/." with Stop, which calls `terminal.stop_process`; the agent's own `terminal__stop_process` ends only what was started in its lane. Installs belong in the same command: `Lane.run` runs in a sandboxed copy whose git-ignored files (node_modules) are not kept.
 - **The person never goes to a terminal.** Each lane turn's briefing says so: do it with TeaIDE's tools, and when a yes is needed, call the tool and TeaIDE asks on a card. It also names the sandbox's limits, `Terminal.startProcess` for servers, and `Capabilities.request` then `BrowserTools.open` to show a page.
-- **Tests.** `pbt_web`: a host grant never matches another host, in TeaIDE's report reading or in teagent's own `Tools.aimed`; a server's line yields its local address and only a local one. e2e `browser.mjs`: the chat becomes a room with the fake Codex (a native runtime that keeps its process and MCP host across turns) in Gleb's lane; on its second turn it asks for the browser and opens a local docs page after the card; its `lane__run` of curl to a local "registry" is blocked, raises the network card, and after Allow once gets the package; it starts a dev server that keeps running, opens the URL it printed, and the chat's Stop ends it.
+- **Tests.** `pbt_web`: a host grant never matches another host, in TeaIDE's report reading or in teagent's own `Tools.aimed`; a server's line yields its local address and only a local one. e2e `browser.mjs`: the chat becomes a room with the fake Codex (a native runtime that keeps its process and MCP host across turns) in Greg's lane; on its second turn it asks for the browser and opens a local docs page after the card; its `lane__run` of curl to a local "registry" is blocked, raises the network card, and after Allow once gets the package; it starts a dev server that keeps running, opens the URL it printed, and the chat's Stop ends it.
 - **Brought agents** list `capabilities__*` and `browsertools__*` but not `terminal__*`: the terminal's reads would show a guest the owner's terminals. A guest's agent asks the owner for a server through the chat for now.

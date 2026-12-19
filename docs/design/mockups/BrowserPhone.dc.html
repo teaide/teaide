@@ -68,7 +68,7 @@ body{margin:0;background:#161616}
 <header style="position:absolute;top:54px;left:0;right:0;height:48px;display:flex;align-items:center;gap:4px;padding:0 8px;box-sizing:border-box;border-bottom:1px solid #262626">
 <button class="btn" style="font-size:15px;color:#78a9ff" onClick="{{ noop }}">‹ Chats</button>
 <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center"><span style="font-size:14px;font-weight:500;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Check the posts admin</span><span style="font-size:11px;color:{{ stateColor }}">{{ stateWord }}</span></span>
-<span style="width:72px;display:flex;justify-content:flex-end;gap:4px"><sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span class="av" role="img" aria-label="Gleb" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></sc-if></span>
+<span style="width:72px;display:flex;justify-content:flex-end;gap:4px"><sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span class="av" role="img" aria-label="Greg" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></sc-if></span>
 </header>
 <div data-feed="1" style="position:absolute;top:102px;left:0;right:0;bottom:100px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end">
 <div style="padding:12px 16px;display:flex;flex-direction:column">
@@ -133,7 +133,7 @@ body{margin:0;background:#161616}
 <header style="height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid #262626">
 <button class="btn" style="font-size:15px;color:#78a9ff" onClick="{{ toThread }}">‹ Chat</button>
 <span style="flex:1;text-align:center;font-size:14px;font-weight:500">Playwright</span>
-<span style="width:72px;display:flex;justify-content:flex-end;gap:4px"><sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span class="av" role="img" aria-label="Gleb" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></sc-if></span>
+<span style="width:72px;display:flex;justify-content:flex-end;gap:4px"><sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span class="av" role="img" aria-label="Greg" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></sc-if></span>
 </header>
 <div style="height:52px;flex:none;display:flex;align-items:center;gap:2px;padding:0 4px">
 <button class="nav" aria-label="Back" onClick="{{ touch }}">‹</button><button class="nav" aria-label="Reload" onClick="{{ touch }}">⟳</button>
@@ -231,8 +231,8 @@ body{margin:0;background:#161616}
 </nav>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
-const INK = { gleb: '#be95ff', anna: '#3ddbd9' };
-const WHO = { gleb: 'Gleb', anna: 'Asya' };
+const INK = { greg: '#be95ff', anna: '#3ddbd9' };
+const WHO = { greg: 'Greg', anna: 'Asya' };
 const K = 0.381;
 const T = {
   form: { r: [56, 40, 848, 376], tag: 'form "New post"', sel: 'form.post-editor', crumb: 'form', path: ['form'] },
@@ -260,7 +260,7 @@ const ANSWER = {
   publish: 'Pin 1 is button.publish on /admin/posts/new. Nothing disables it, so an empty Title still posts and the server answers 422. It\'s rendered in components/post-editor.tsx:42; the change is disabled={!title} there.',
   title: 'Asya, pin 2 is input#title. Its maxlength is 120 and nothing on the page says so. Helper text under it, "Up to 120 characters", would.'
 };
-const P1 = { n: 1, who: 'gleb', target: { id: 'publish' }, words: 'This shouldn\'t be clickable while the title is empty.', parts: ALL, status: 'answered' };
+const P1 = { n: 1, who: 'greg', target: { id: 'publish' }, words: 'This shouldn\'t be clickable while the title is empty.', parts: ALL, status: 'answered' };
 const P2 = { n: 2, who: 'anna', target: { id: 'title' }, words: 'Say how long a title can be.', parts: ALL, status: 'answered' };
 const BASE = { view: 'app', phase: 'done', step: 5, driver: 'agent', touched: '', page: 'new', pick: 'off', press: null, band: null, target: null, chips: ALL, draft: '', pins: [], room: false, other: null, tab: 'steps', preset: '' };
 const PRESETS = {
@@ -268,7 +268,7 @@ const PRESETS = {
   band: { pick: 'on', band: [640, 24, 280, 76] },
   picked: { pick: 'pinned', target: { id: 'publish' } },
   sent: { view: 'thread', pins: [P1] },
-  two: { room: true, pins: [P1, P2], other: { who: 'gleb', hover: 'save', at: [690, 56] }, tab: 'pins' }
+  two: { room: true, pins: [P1, P2], other: { who: 'greg', hover: 'save', at: [690, 56] }, tab: 'pins' }
 };
 const rectOf = (t) => t.id ? T[t.id].r : t.region;
 const selOf = (t) => t.id ? T[t.id].sel : 'region ' + t.region[2] + ' × ' + t.region[3];
@@ -340,7 +340,7 @@ class Component extends DCLogic {
     this.setState(s.pick === 'off' ? { pick: 'on', page: s.page || 'new', press: null, band: null } : { pick: 'off', press: null, band: null, target: null, draft: '' });
   }
   send() {
-    const s = this.state, n = s.pins.reduce((m, p) => Math.max(m, p.n), 0) + 1, me = s.room ? 'anna' : 'gleb';
+    const s = this.state, n = s.pins.reduce((m, p) => Math.max(m, p.n), 0) + 1, me = s.room ? 'anna' : 'greg';
     const pin = { n, who: me, target: s.target, words: (s.draft || '').trim(), parts: s.chips.slice(), status: 'reading' };
     this.setState({ pins: s.pins.concat([pin]), pick: 'off', target: null, draft: '', tab: 'pins' });
     setTimeout(() => this.setState({ pins: this.state.pins.map((p) => p.n === n ? Object.assign({}, p, { status: 'answered' }) : p) }), 1600);
@@ -360,7 +360,7 @@ class Component extends DCLogic {
     const glyph = (i) => i < at || s.phase === 'done' ? ['✓', '#42be65', '#c6c6c6'] : i === at ? (youDrive ? ['‖', '#f1c21b', '#f4f4f4'] : ['◐', '#78a9ff', '#f4f4f4']) : ['○', '#6f6f6f', '#6f6f6f'];
     const all = steps.map((st, i) => ({ text: st[0], glyph: glyph(i)[0], color: glyph(i)[1], textColor: glyph(i)[2] }));
     if (s.touched) all.splice(at, 0, { text: 'You: ' + s.touched, glyph: '●', color: '#f1c21b', textColor: '#f4f4f4' });
-    const newPage = s.page === 'new', picking = s.pick !== 'off', me = s.room ? 'anna' : 'gleb';
+    const newPage = s.page === 'new', picking = s.pick !== 'off', me = s.room ? 'anna' : 'greg';
     const open = s.pins.filter((p) => p.status !== 'resolved');
     const nextN = s.pins.reduce((m, p) => Math.max(m, p.n), 0) + 1;
     const resolve = (n) => () => set({ pins: s.pins.map((p) => p.n === n ? Object.assign({}, p, { status: 'resolved' }) : p) });

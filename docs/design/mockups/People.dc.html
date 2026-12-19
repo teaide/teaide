@@ -690,15 +690,15 @@ const sbarIcons = '<span style="display:flex;gap:6px;align-items:center"><svg wi
 
 /* People and agents in the room. Agents are participants with their own marks and colours. */
 const P = {
-  gleb: { name: 'Gleb', ink: 'purple', pr: 'his' },
+  greg: { name: 'Greg', ink: 'purple', pr: 'his' },
   max: { name: 'Max', ink: 'amber', pr: 'his' },
   anna: { name: 'Asya', ink: 'teal', pr: 'her' },
-  claude: { name: 'Claude', ink: 'cyan', model: 'claude', own: 'gleb' },
+  claude: { name: 'Claude', ink: 'cyan', model: 'claude', own: 'greg' },
   codex: { name: 'Codex', ink: 'green', model: 'openai', own: 'anna' },
 };
 const an = (id) => `${P[id].name} (${P[P[id].own].name})`;
 const agentOf = (person) => Object.keys(P).find((id) => P[id].own === person);
-const otherOf = (person) => person === 'gleb' ? 'anna' : 'gleb';
+const otherOf = (person) => person === 'greg' ? 'anna' : 'greg';
 const tiredAv = (id, st, cls = '') => {
   if (!at(st, 'driving')) return av(id, cls, 'agent');
   const t = (st.sync === 'relay' ? { claude: 80, codex: 34 } : { claude: 72, codex: 31 })[id];
@@ -708,7 +708,7 @@ const tiredAv = (id, st, cls = '') => {
 const AROLES = [['builder', 'Builder', 'Takes plan tasks and writes code.'], ['answerer', 'Answerer', 'Answers questions in the room and never edits. Questions asked without @ go to it.'],
   ['reviewer', 'Reviewer', 'Checks every checkpoint of another agent before it merges: a cross-check.'], ['tester', 'Tester', 'Runs the tests and writes new ones for others’ work.']];
 const FORK_SUMMARY = 'The CTE schema comes from every branch of UNION, INTERSECT and EXCEPT now; 216 tests pass. Left: EXCEPT with a NULL column still fails (cte_except). Start at check_arity in lib/syntax.ml.';
-const fkBranch = (st) => st.fk === 'open' ? `fix-cte/${st.as}-fork` : 'fix-cte/gleb-fork';
+const fkBranch = (st) => st.fk === 'open' ? `fix-cte/${st.as}-fork` : 'fix-cte/greg-fork';
 const av = (id, cls = '', btn = '') => {
   const p = P[id];
   const face = p.model ? `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-${p.model}"/></svg>` : p.name[0];
@@ -736,14 +736,14 @@ const qr = (seed) => {
 
 const PROJECTS = { sqlgg: { ink: 'purple', path: '~/Work/sqlgg' }, teaide: { ink: 'teal', path: '~/Home/teaide' }, puppetx: { ink: 'amber', path: '~/Work/puppetx' } };
 const CHAT = { title: 'Fix CTE with UNION', project: 'sqlgg', branch: 'fix-cte' };
-const ORIGIN = { tailscale: 'gleb-mac.tailnet.ts.net', lan: '192.168.1.20:7777' };
+const ORIGIN = { tailscale: 'greg-mac.tailnet.ts.net', lan: '192.168.1.20:7777' };
 const CODES = ['7KQ2-M9XD', 'H3VR-6TWB', 'Q8ZC-2NFK'];
 
 /* ---------- the state ---------- */
 const BASE = () => ({
   device: q.get('device') === 'phone' ? 'phone' : 'desktop',
   entry: 'share', othersEntry: false, scope: q.get('scope') || 'c', othersScope: false,
-  as: q.get('as') === 'anna' ? 'anna' : 'gleb',
+  as: q.get('as') === 'anna' ? 'anna' : 'greg',
   screen: 'chat', phase: 'solo', sheet: null, tab: 'people', reach: 'none', ways: false,
   code: 'live', codeIx: 0, codeStart: Date.now(), devices: [], revoking: null,
   invite: 'form', role: 'drive', lasts: '1 day', copied: false, links: [],
@@ -797,46 +797,46 @@ const STEPS = {
   comment: () => ({ phase: 'comment', surface: 'changes' }),
   consent: () => ({ phase: 'consent' }),
   pushed: () => ({ phase: 'pushed' }),
-  reassign: () => ({ phase: 'pushed', sheet: 'reassign', as: 'gleb' }),
+  reassign: () => ({ phase: 'pushed', sheet: 'reassign', as: 'greg' }),
   driving: () => ({ phase: 'driving' }),
-  lanes: () => ({ phase: 'driving', surface: 'changes', lane: 'codex', as: 'gleb' }),
+  lanes: () => ({ phase: 'driving', surface: 'changes', lane: 'codex', as: 'greg' }),
   offline: () => ({ phase: 'offline', as: 'anna' }),
   log: () => ({ phase: 'driving', surface: 'log' }),
-  follow: () => ({ phase: 'models', surface: 'follow', as: 'gleb' }),
-  'credit-out': () => ({ phase: 'driving', credit: 'out', as: 'gleb' }),
+  follow: () => ({ phase: 'models', surface: 'follow', as: 'greg' }),
+  'credit-out': () => ({ phase: 'driving', credit: 'out', as: 'greg' }),
   'credit-ask': () => ({ phase: 'driving', credit: 'ask', as: 'anna' }),
-  'credit-confirm': () => ({ phase: 'driving', credit: 'confirm', as: 'gleb' }),
+  'credit-confirm': () => ({ phase: 'driving', credit: 'confirm', as: 'greg' }),
   'credit-on': () => ({ phase: 'driving', credit: 'on' }),
   'credit-spend': () => ({ phase: 'driving', credit: 'on', surface: 'log' }),
-  'credit-back': () => ({ phase: 'driving', credit: 'back', as: 'gleb' }),
-  pool: () => ({ phase: 'driving', credit: 'on', sheet: 'share', tab: 'pool', as: 'gleb' }),
-  agents: () => ({ phase: 'driving', sheet: 'share', tab: 'agents', as: 'gleb' }),
-  'agents-add': () => ({ phase: 'viewing', sheet: 'share', tab: 'agents', adding: true, as: 'gleb' }),
-  mention: () => ({ phase: 'viewing', mention: true, as: 'gleb' }),
+  'credit-back': () => ({ phase: 'driving', credit: 'back', as: 'greg' }),
+  pool: () => ({ phase: 'driving', credit: 'on', sheet: 'share', tab: 'pool', as: 'greg' }),
+  agents: () => ({ phase: 'driving', sheet: 'share', tab: 'agents', as: 'greg' }),
+  'agents-add': () => ({ phase: 'viewing', sheet: 'share', tab: 'agents', adding: true, as: 'greg' }),
+  mention: () => ({ phase: 'viewing', mention: true, as: 'greg' }),
   to: () => ({ phase: 'driving', as: 'anna' }),
   'to-pick': () => ({ phase: 'driving', toPick: true, as: 'anna' }),
   'agents-bring': () => ({ phase: 'models', sheet: 'share', tab: 'agents', as: 'anna' }),
-  'widget-share': () => ({ phase: 'models', sheet: 'wshare', as: 'gleb' }),
+  'widget-share': () => ({ phase: 'models', sheet: 'wshare', as: 'greg' }),
   widgets: () => ({ phase: 'models', widgets: true }),
   'widget-together': () => ({ phase: 'models', widgets: true, surface: 'wtogether' }),
   'widget-drop': () => ({ phase: 'models', widgets: true, sheet: 'drop', as: 'anna' }),
-  sync: () => ({ phase: 'driving', sync: 'conflict', as: 'gleb' }),
-  attempts: () => ({ phase: 'driving', plan: 'attempts', surface: 'compare', as: 'gleb' }),
-  'fork-menu': () => ({ phase: 'driving', menu: true, as: 'gleb' }),
-  fork: () => ({ phase: 'driving', forked: true, as: 'gleb' }),
+  sync: () => ({ phase: 'driving', sync: 'conflict', as: 'greg' }),
+  attempts: () => ({ phase: 'driving', plan: 'attempts', surface: 'compare', as: 'greg' }),
+  'fork-menu': () => ({ phase: 'driving', menu: true, as: 'greg' }),
+  fork: () => ({ phase: 'driving', forked: true, as: 'greg' }),
   'fork-back': () => ({ phase: 'driving', sync: 'forkback', as: 'anna' }),
   'fork-compare': () => ({ phase: 'driving', sync: 'forkback', surface: 'compare' }),
-  relay: () => ({ phase: 'driving', sync: 'relay', as: 'gleb' }),
-  rooms: () => ({ phase: 'driving', sheet: 'rooms', as: 'gleb' }),
+  relay: () => ({ phase: 'driving', sync: 'relay', as: 'greg' }),
+  rooms: () => ({ phase: 'driving', sheet: 'rooms', as: 'greg' }),
   breakout: () => ({ phase: 'driving', sheet: 'breakout', as: 'anna' }),
-  'breakout-back': () => ({ phase: 'driving', sync: 'breakout', as: 'gleb' }),
-  widen: () => ({ phase: 'driving', sheet: 'rooms', widen: true, as: 'gleb' }),
-  subset: () => ({ phase: 'driving', sync: 'subset', as: 'gleb' }),
-  mcp: () => ({ phase: 'driving', sheet: 'share', tab: 'tools', as: 'gleb' }),
-  'mcp-use': () => ({ phase: 'driving', sync: 'mcp', as: 'gleb' }),
-  'screen-ask': () => ({ phase: 'driving', sheet: 'screen', as: 'gleb' }),
-  screen: () => ({ phase: 'driving', sync: 'screen', showing: true, as: 'gleb' }),
-  'screen-looked': () => ({ phase: 'driving', sync: 'looked', showing: true, as: 'gleb' }),
+  'breakout-back': () => ({ phase: 'driving', sync: 'breakout', as: 'greg' }),
+  widen: () => ({ phase: 'driving', sheet: 'rooms', widen: true, as: 'greg' }),
+  subset: () => ({ phase: 'driving', sync: 'subset', as: 'greg' }),
+  mcp: () => ({ phase: 'driving', sheet: 'share', tab: 'tools', as: 'greg' }),
+  'mcp-use': () => ({ phase: 'driving', sync: 'mcp', as: 'greg' }),
+  'screen-ask': () => ({ phase: 'driving', sheet: 'screen', as: 'greg' }),
+  screen: () => ({ phase: 'driving', sync: 'screen', showing: true, as: 'greg' }),
+  'screen-looked': () => ({ phase: 'driving', sync: 'looked', showing: true, as: 'greg' }),
   'screen-full': () => ({ phase: 'driving', sync: 'screen', showing: true, surface: 'screen', as: 'anna' }),
   'agent-roles': () => ({ phase: 'driving', sync: 'roles', sheet: 'agent', agent: 'codex' }),
   reviewer: () => ({ phase: 'driving', sync: 'review' }),
@@ -863,42 +863,42 @@ const keep = (s) => ({ device: s.device, entry: s.entry, othersEntry: s.othersEn
 const go = (step) => {
   const k = keep(S);
   S = Object.assign(BASE(), k, { step }, STEPS[step]());
-  if (!['guest-name', 'guest-in', 'guest-ended', 'offline', 'reassign', 'follow'].includes(step) && !TOGETHER.includes(step)) S.as = 'gleb';
+  if (!['guest-name', 'guest-in', 'guest-ended', 'offline', 'reassign', 'follow'].includes(step) && !TOGETHER.includes(step)) S.as = 'greg';
   render();
 };
 const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'agents', 'agents-bring', 'agents-add', 'mention', 'to', 'to-pick', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
 
-/* ---------- the scene: Gleb at 1440, Asya on a phone, one sqlgg chat ---------- */
+/* ---------- the scene: Greg at 1440, Asya on a phone, one sqlgg chat ---------- */
 const SCENE = [
-  { cap: '<b>Gleb works alone.</b> Single-player: no people, no presence, only Share in the bar.', g: { phase: 'solo' }, a: { screen: 'p', p: 'msg' } },
-  { cap: '<b>Gleb invites Asya to this chat,</b> to drive the agents. TeaIDE finds a token in the chat and hides it from her.', g: { phase: 'solo', sheet: 'share', tab: 'people', reach: 'tailscale', invite: 'form' }, a: { screen: 'p', p: 'msg' } },
+  { cap: '<b>Greg works alone.</b> Single-player: no people, no presence, only Share in the bar.', g: { phase: 'solo' }, a: { screen: 'p', p: 'msg' } },
+  { cap: '<b>Greg invites Asya to this chat,</b> to drive the agents. TeaIDE finds a token in the chat and hides it from her.', g: { phase: 'solo', sheet: 'share', tab: 'people', reach: 'tailscale', invite: 'form' }, a: { screen: 'p', p: 'msg' } },
   { cap: '<b>He copies the link.</b> Asya opens it on her phone and gives her name.', g: { phase: 'solo', sheet: 'share', tab: 'people', reach: 'tailscale', invite: 'link', links: ['anna'], copied: true }, a: { screen: 'guest-name' } },
-  { cap: '<b>Asya is in the room.</b> Her avatar shows in Gleb\'s bar; she sees exactly this chat, nothing else.', g: { phase: 'viewing' }, a: { phase: 'viewing' } },
-  { cap: '<b>Gleb asks for a test; Claude works.</b> Asya writes meanwhile: her message queues for Claude\'s next step, under her name.', g: { phase: 'queued' }, a: { phase: 'queued' } },
-  { cap: '<b>Claude answers Asya</b> at its next step, by name, and edits for her: it runs on Gleb\'s API key.', g: { phase: 'reply' }, a: { phase: 'reply' } },
+  { cap: '<b>Asya is in the room.</b> Her avatar shows in Greg\'s bar; she sees exactly this chat, nothing else.', g: { phase: 'viewing' }, a: { phase: 'viewing' } },
+  { cap: '<b>Greg asks for a test; Claude works.</b> Asya writes meanwhile: her message queues for Claude\'s next step, under her name.', g: { phase: 'queued' }, a: { phase: 'queued' } },
+  { cap: '<b>Claude answers Asya</b> at its next step, by name, and edits for her: it runs on Greg\'s API key.', g: { phase: 'reply' }, a: { phase: 'reply' } },
   { cap: '<b>Asya brings Codex</b> on her API key, under its own mark and colour; it reviews first. Two vendors, two people, one room.', g: { phase: 'models' }, a: { phase: 'models' } },
   { cap: '<b>Asya comments on a line</b> in the phone\'s diff card. It goes to the agent as her instruction.', g: { phase: 'models', surface: 'changes' }, a: { screen: 'p', p: 'adiff' } },
-  { cap: '<b>Claude does what Asya asked;</b> Gleb sees the hunk linked to her comment.', g: { phase: 'comment', surface: 'changes' }, a: { phase: 'comment' } },
-  { cap: '<b>Asya asks to push.</b> The decision is addressed to Gleb: he gets the buttons, Asya sees "Waiting for Gleb". One object, every device.', g: { phase: 'consent' }, a: { phase: 'consent' } },
-  { cap: '<b>Gleb allows.</b> The push line names who allowed it. No receipt.', g: { phase: 'pushed' }, a: { phase: 'pushed' } },
-  { cap: '<b>Gleb gives the tests to Asya\'s Codex.</b> Reassign a task: its claim moves (lease 6 → 7), and Codex\'s lane starts at checkpoint 7, on Asya\'s MacBook with her key.', g: { phase: 'pushed', sheet: 'reassign' }, a: { phase: 'pushed' } },
-  { cap: '<b>Two agents at once.</b> Claude works task 1 in Gleb\'s lane, Codex task 2 in Asya\'s. Codex asks Claude in the thread; each checkpoint merges into fix-cte once the tests pass, and the other lane rebases at once.', g: { phase: 'driving' }, a: { phase: 'driving' } },
+  { cap: '<b>Claude does what Asya asked;</b> Greg sees the hunk linked to her comment.', g: { phase: 'comment', surface: 'changes' }, a: { phase: 'comment' } },
+  { cap: '<b>Asya asks to push.</b> The decision is addressed to Greg: he gets the buttons, Asya sees "Waiting for Greg". One object, every device.', g: { phase: 'consent' }, a: { phase: 'consent' } },
+  { cap: '<b>Greg allows.</b> The push line names who allowed it. No receipt.', g: { phase: 'pushed' }, a: { phase: 'pushed' } },
+  { cap: '<b>Greg gives the tests to Asya\'s Codex.</b> Reassign a task: its claim moves (lease 6 → 7), and Codex\'s lane starts at checkpoint 7, on Asya\'s MacBook with her key.', g: { phase: 'pushed', sheet: 'reassign' }, a: { phase: 'pushed' } },
+  { cap: '<b>Two agents at once.</b> Claude works task 1 in Greg\'s lane, Codex task 2 in Asya\'s. Codex asks Claude in the thread; each checkpoint merges into fix-cte once the tests pass, and the other lane rebases at once.', g: { phase: 'driving' }, a: { phase: 'driving' } },
   { cap: '<b>Changes, by lane.</b> All is the room\'s head; a lane chip shows an agent\'s work before it merges. Every hunk names its agent, owner and turn.', g: { phase: 'driving', surface: 'changes', lane: 'codex' }, a: { phase: 'driving', surface: 'changes', lane: 'codex' } },
   { cap: '<b>A reviewer checks.</b> Asya gave Codex the Reviewer role too: it checks Claude\'s checkpoint 9 before it merges and leaves 1 note inline, with Fix it for Claude.', g: { phase: 'driving', sync: 'review' }, a: { phase: 'driving', sync: 'review' }, note: 'agents' },
-  { cap: '<b>Gleb asks Asya\'s Codex</b> for property tests. Codex runs on her key and her machine, so the request is addressed to her: about 40k tokens, Accept, Decline or always from Gleb. Accepted, it becomes a plan task and comes back as a proposal.', g: { phase: 'driving', sync: 'ask' }, a: { phase: 'driving', sync: 'ask' }, note: 'agents' },
-  { cap: '<b>Gleb sends Asya a fork</b> at message 14: the history, a summary Claude wrote and Gleb can edit, the head checkpoint and the open files. A private chat appears in Asya\'s TeaIDE.', g: { phase: 'driving', sheet: 'forksend' }, a: { phase: 'driving', sync: 'fkin' }, note: 'agents' },
+  { cap: '<b>Greg asks Asya\'s Codex</b> for property tests. Codex runs on her key and her machine, so the request is addressed to her: about 40k tokens, Accept, Decline or always from Greg. Accepted, it becomes a plan task and comes back as a proposal.', g: { phase: 'driving', sync: 'ask' }, a: { phase: 'driving', sync: 'ask' }, note: 'agents' },
+  { cap: '<b>Greg sends Asya a fork</b> at message 14: the history, a summary Claude wrote and Greg can edit, the head checkpoint and the open files. A private chat appears in Asya\'s TeaIDE.', g: { phase: 'driving', sheet: 'forksend' }, a: { phase: 'driving', sync: 'fkin' }, note: 'agents' },
   { cap: '<b>Asya brings it back.</b> She worked alone with Codex in her own lane; the room gets a proposal and a summary, checked with merge-tree.', g: { phase: 'driving', sync: 'fkback' }, a: { phase: 'driving', sync: 'fkback' }, note: 'agents' },
-  { cap: '<b>Gleb\'s Claude runs out of credit</b> mid-turn. One plain line, the same on both screens; Gleb gets two ways on.', g: { phase: 'driving', credit: 'out' }, a: { phase: 'driving', credit: 'out' } },
-  { cap: '<b>Gleb asks Asya to continue on her key.</b> The choice is hers: her API key would pay, and her Claude would see this chat.', g: { phase: 'driving', credit: 'ask' }, a: { phase: 'driving', credit: 'ask' } },
-  { cap: '<b>Asya says yes; Gleb confirms</b> what her Claude will see.', g: { phase: 'driving', credit: 'confirm' }, a: { phase: 'driving', credit: 'confirm' } },
-  { cap: '<b>Claude · Asya\'s key.</b> Every turn says who pays. Tools and edits still run on Gleb\'s computer; Asya\'s TeaIDE makes the model calls with her key.', g: { phase: 'driving', credit: 'on' }, a: { phase: 'driving', credit: 'on' } },
-  { cap: '<b>Gleb closes his laptop.</b> Claude\'s lane waits for it; Codex goes on in Asya\'s lane. Nothing is lost.', g: { lid: true }, a: { phase: 'offline', credit: 'on' } },
-  { cap: '<b>Gleb\'s laptop wakes</b> with older work in Claude\'s lane. The lane rebases onto the head; one overlap is left for an agent to merge.', g: { phase: 'driving', sync: 'conflict' }, a: { phase: 'driving', sync: 'conflict' } },
-  { cap: '<b>Asya starts a Tests breakout with Codex:</b> a private sub-room with the history so far and a branch of its own. Gleb sees nothing of it.', g: { phase: 'driving' }, a: { phase: 'driving', sheet: 'breakout' } },
+  { cap: '<b>Greg\'s Claude runs out of credit</b> mid-turn. One plain line, the same on both screens; Greg gets two ways on.', g: { phase: 'driving', credit: 'out' }, a: { phase: 'driving', credit: 'out' } },
+  { cap: '<b>Greg asks Asya to continue on her key.</b> The choice is hers: her API key would pay, and her Claude would see this chat.', g: { phase: 'driving', credit: 'ask' }, a: { phase: 'driving', credit: 'ask' } },
+  { cap: '<b>Asya says yes; Greg confirms</b> what her Claude will see.', g: { phase: 'driving', credit: 'confirm' }, a: { phase: 'driving', credit: 'confirm' } },
+  { cap: '<b>Claude · Asya\'s key.</b> Every turn says who pays. Tools and edits still run on Greg\'s computer; Asya\'s TeaIDE makes the model calls with her key.', g: { phase: 'driving', credit: 'on' }, a: { phase: 'driving', credit: 'on' } },
+  { cap: '<b>Greg closes his laptop.</b> Claude\'s lane waits for it; Codex goes on in Asya\'s lane. Nothing is lost.', g: { lid: true }, a: { phase: 'offline', credit: 'on' } },
+  { cap: '<b>Greg\'s laptop wakes</b> with older work in Claude\'s lane. The lane rebases onto the head; one overlap is left for an agent to merge.', g: { phase: 'driving', sync: 'conflict' }, a: { phase: 'driving', sync: 'conflict' } },
+  { cap: '<b>Asya starts a Tests breakout with Codex:</b> a private sub-room with the history so far and a branch of its own. Greg sees nothing of it.', g: { phase: 'driving' }, a: { phase: 'driving', sheet: 'breakout' } },
   { cap: '<b>The breakout comes back</b> as a summary and a proposal, checked with merge-tree: 2 files, merges cleanly.', g: { phase: 'driving', sync: 'breakout' }, a: { phase: 'driving', sync: 'breakout' } },
   { cap: '<b>Two attempts at one task.</b> Claude and Codex each try task 1 their own way, blind to each other; Compare puts tests, lines, cost and time side by side.', g: { phase: 'driving', plan: 'attempts', surface: 'compare' }, a: { phase: 'driving', plan: 'attempts' } },
   { cap: '<b>Relay at 80%.</b> Claude gets tired, checkpoints its lane and writes a handover note; Codex takes the same task on Asya\'s key.', g: { phase: 'driving', sync: 'relay' }, a: { phase: 'driving', sync: 'relay' } },
-  { cap: '<b>Gleb shows his screen</b> to the people. Asked about a button, Claude looks only once Gleb allows it. Asya watches full screen and points.', g: { phase: 'driving', sync: 'screen', showing: true }, a: { phase: 'driving', sync: 'screen', showing: true, surface: 'screen' } },
+  { cap: '<b>Greg shows his screen</b> to the people. Asked about a button, Claude looks only once Greg allows it. Asya watches full screen and points.', g: { phase: 'driving', sync: 'screen', showing: true }, a: { phase: 'driving', sync: 'screen', showing: true, surface: 'screen' } },
   { cap: '<b>Next time, chip in.</b> A pool for the room: each person puts in an API key with a daily cap, and the turns are shared across sqlgg\'s chats.', g: { phase: 'driving', credit: 'on', sheet: 'share', tab: 'pool' }, a: { phase: 'driving', credit: 'on', sheet: 'share', tab: 'pool' } },
 ];
 let timer = null;
@@ -919,7 +919,7 @@ const SCOPE = {
 };
 const REACH_NOTE = '<b>Reach, honestly.</b> Today a phone reaches this computer on the same Wi-Fi (<span class="mono">TEAIDE_LAN</span>, plain HTTP, off by default, turned on by consent; needs a runtime switch, today it is set at start) or over Tailscale Serve (<span class="mono">TEAIDE_ORIGIN</span>, HTTPS). Invite links need Tailscale: the Wi-Fi listener admits only phones. From anywhere: the phone app at app.teaide.dev reaches this Mac through TeaIDE\'s cloud, sealed end to end <span class="tag await">awaiting approval</span> (the group "Your phone from anywhere").';
 const WEB_NOTE = '<b>Your phone from anywhere (awaiting approval, 19 Dec).</b> The phone app is a web page at <span class="mono">app.teaide.dev</span>, over HTTPS, installable. It signs in to TeaIDE\'s cloud with GitHub (Google later), lists the Macs signed in as you with their presence, and reaches the one you pick through the cloud, sealed end to end: the cloud passes frames on and never reads them. Signed in as you is never enough: a Mac admits a phone only after it types the code that Mac shows under Waiting for you (once, 5 minutes; five wrong codes stop every code). The Mac revokes a phone in Your devices; the phone forgets a Mac or signs out in This phone (its avatar on Home). On iPhone, the Home Screen app keeps its own sign-in, so Safari asks to add it first. Offline and version words follow <span class="mono">offline.html</span>. At 1440 the Mac is on the left, the phone on the right; <b>A computer opens it</b> is what a desktop browser sees at app.teaide.dev.';
-const ROLES_NOTE = '<b>Roles are data, one each.</b> Owner (Gleb). <b>Watch</b> = viewer, guest. <b>Comment</b> = commenter, member. <b>Drive the agents</b> = driver, builder. <b>Run and approve</b> = approver. Everyone\'s agents work at once, each on its own tasks; words for a busy agent queue under the writer\'s name. Decisions go to a named person and are the audit log. Claude and Codex join as participants with their own marks.';
+const ROLES_NOTE = '<b>Roles are data, one each.</b> Owner (Greg). <b>Watch</b> = viewer, guest. <b>Comment</b> = commenter, member. <b>Drive the agents</b> = driver, builder. <b>Run and approve</b> = approver. Everyone\'s agents work at once, each on its own tasks; words for a busy agent queue under the writer\'s name. Decisions go to a named person and are the audit log. Claude and Codex join as participants with their own marks.';
 const MONEY_NOTE = '<b>Who pays, honestly.</b> When a model runs out, another person\'s API key can carry the chat only if both agree: the payer, for her key, and the owner, for what her model sees. The payer\'s key never leaves her device; her TeaIDE makes the calls, and tools still run where the chat runs. <b>Pools</b> use API keys or an organisation\'s billing. A personal subscription login (a Claude or ChatGPT plan) answers only its owner (decisions.md, 2026-12-19): sharing it breaks the provider\'s terms, so in a room it takes turns only from its owner, can\'t carry another person\'s chat, and in the pool shows "Answers only you" and can\'t be added.';
 const WIDGETS_NOTE = '<b>Widgets in a room.</b> Share puts a widget into the room as a live card (board K\'s teal card) and in the header\'s tray. It still runs on the sharer\'s machine, with the sharer\'s rights. Rights are one of three: <b>See</b> (the live view), <b>Use</b> (press its buttons), <b>Copy</b> (install the program in their own TeaIDE: IDE AirDrop; the receiver gets the app.json consent card). Making a widget together is a shared session: both see the Elm program run live and either can edit it (collaboration.md).';
 const SYNC_NOTES = [
@@ -939,10 +939,10 @@ const TRY = [
   ['w-connecting', 'Connecting'], ['w-home', 'Connected: notifications?'], ['w-push-os', 'iOS asks'], ['w-push-off', 'Notifications off'], ['w-offline', 'Your Mac went offline'], ['w-back', 'Back'], ['w-old', 'The Mac is older'], ['w-new', 'The app is older'],
   ['w-this', 'This phone'], ['w-forget', 'Forget this Mac'], ['w-signout', 'Sign out'], ['w-revoked', 'The Mac revokes it'],
   ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
-  ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Gleb'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Gleb\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
-  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s key'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Asya’s key'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['to', 'To: her Codex'], ['to-pick', 'Pick who answers'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
+  ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Greg'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Greg\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
+  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s key'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Greg confirms'], ['credit-on', 'Claude · Asya’s key'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['to', 'To: her Codex'], ['to-pick', 'Pick who answers'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
   ['Rooms in rooms'], ['rooms', 'The room map'], ['breakout', 'Start a breakout'], ['breakout-back', 'A breakout comes back'], ['widen', 'Widen'], ['subset', 'A message to a subset'],
-  ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Asya’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Gleb'],
+  ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Asya’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Greg'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Asya watches, points'],
 ];
 const M1 = new Set(['account-out', 'account-sso', 'account-code', 'account', 'account-two', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
@@ -950,7 +950,7 @@ const renderStrip = () => {
   const tries = TRY.map(([id, label, later]) => label === undefined || label === 'await' ? `<span>${esc(id)}${label ? ' <span class="tag await">awaiting approval</span>' : ''}</span>`
     : `<button data-act="step" data-arg="${id}" aria-pressed="${S.step === id}" class="${M1.has(id) ? 'm1' : ''}">${esc(label)}${later === 'await' ? ' <span class="tag await">awaiting approval</span>' : later ? ' <span class="tag later">later</span>' : ''}${M1.has(id) ? ' <span class="tag m1t">M1</span>' : ''}</button>`).join('');
   const seeAs = TOGETHER.includes(S.step) || S.step === 'follow'
-    ? `<span>See it as</span><button data-act="as" data-arg="gleb" aria-pressed="${S.as === 'gleb'}">Gleb, owner</button><button data-act="as" data-arg="anna" aria-pressed="${S.as === 'anna'}">Asya, driver</button>` : '';
+    ? `<span>See it as</span><button data-act="as" data-arg="greg" aria-pressed="${S.as === 'greg'}">Greg, owner</button><button data-act="as" data-arg="anna" aria-pressed="${S.as === 'anna'}">Asya, driver</button>` : '';
   const st0 = S.step;
   const paras = [`<p class="${S.entry === 'share' ? 'on' : ''}">${ENTRY.share.text}</p>`, `<p class="on">${SCOPE[S.scope].text}</p>`, `<p>${ROLES_NOTE}</p>`, `<p>${REACH_NOTE}</p>`,
     ...(st0 === 'scene' || st0.startsWith('credit') || st0 === 'pool' ? [`<p class="on">${MONEY_NOTE}</p>`] : []),
@@ -990,7 +990,7 @@ const PH = ['solo', 'viewing', 'typing', 'queued', 'reply', 'models', 'comment',
 const at = (st, ph) => PH.indexOf(st.phase) >= PH.indexOf(ph);
 const shared = (st) => !st.forked && !['solo', 'ask', 'answered'].includes(st.phase);
 const working = (st) => ['queued', 'driving', 'answered'].includes(st.phase);
-const inRoom = (st) => !shared(st) ? ['gleb'] : at(st, 'models') ? ['gleb', 'anna', 'claude', 'codex'] : ['gleb', 'anna', 'claude'];
+const inRoom = (st) => !shared(st) ? ['greg'] : at(st, 'models') ? ['greg', 'anna', 'claude', 'codex'] : ['greg', 'anna', 'claude'];
 
 const items = (st) => {
   if (st.fk === 'open') {
@@ -1003,24 +1003,24 @@ const items = (st) => {
       { k: 'act', who: mine, verb: 'Ran', p: 'dune test', tail: '— 218 passed in 9 s' }, { k: 'forkchoice' }];
   }
   if (st.forked) return [...items(Object.assign({}, st, { forked: false, phase: 'pushed' })), { k: 'forkline' },
-    { k: 'you', who: 'gleb', text: 'Try another way: unify the schemas of all the branches.' },
+    { k: 'you', who: 'greg', text: 'Try another way: unify the schemas of all the branches.' },
     { k: 'say', who: 'claude', text: 'Trying Schema.unify across the branches, in this fork only.' },
     { k: 'act', who: 'claude', verb: 'Edited', p: 'lib/syntax.ml', plus: 7, minus: 2 }, { k: 'act', who: 'claude', verb: 'Ran', p: 'dune test', tail: '— 216 passed in 9 s' }, { k: 'forkchoice' }];
   const I = [
-    { k: 'you', who: 'gleb', text: 'WITH t AS (SELECT 1 UNION SELECT 2) fails with “no schema”. Fix it.', id: 'm1' },
+    { k: 'you', who: 'greg', text: 'WITH t AS (SELECT 1 UNION SELECT 2) fails with “no schema”. Fix it.', id: 'm1' },
     { k: 'say', who: 'claude', text: 'The schema of a CTE comes from the first branch of the UNION only. I’ll make the branches agree.' },
     { k: 'fold', who: 'claude', text: 'Read 1 file, edited 1 file, ran 2 commands' },
     { k: 'say', who: 'claude', text: 'Fixed. A CTE over a UNION takes its columns from the first branch now, and the build passes.' },
   ];
   if (st.phase === 'ask' || st.phase === 'answered') {
-    I.push({ k: 'you', who: 'gleb', text: 'Add a test for it.' }, { k: 'fold', who: 'claude', text: 'Edited 1 file, ran 1 command' },
+    I.push({ k: 'you', who: 'greg', text: 'Add a test for it.' }, { k: 'fold', who: 'claude', text: 'Edited 1 file, ran 1 command' },
       { k: 'say', who: 'claude', text: 'The test passes. INTERSECT has the same bug.' });
     if (st.phase === 'ask') I.push({ k: 'ask' });
-    else I.push({ k: 'q', text: 'Fix INTERSECT the same way?' }, { k: 'you', who: 'gleb', text: 'Yes, fix it' }, { k: 'say', who: 'claude', text: 'Fixing INTERSECT the same way.' }, { k: 'live', text: 'Editing lib/syntax.ml' });
+    else I.push({ k: 'q', text: 'Fix INTERSECT the same way?' }, { k: 'you', who: 'greg', text: 'Yes, fix it' }, { k: 'say', who: 'claude', text: 'Fixing INTERSECT the same way.' }, { k: 'live', text: 'Editing lib/syntax.ml' });
     return I;
   }
   if (!at(st, 'queued')) return I;
-  I.push({ k: 'you', who: 'gleb', text: 'Add a test for it.' }, { k: 'say', who: 'claude', text: 'Adding a case to test/cte_union.sql.' },
+  I.push({ k: 'you', who: 'greg', text: 'Add a test for it.' }, { k: 'say', who: 'claude', text: 'Adding a case to test/cte_union.sql.' },
     { k: 'act', who: 'claude', verb: 'Edited', p: 'test/cte_union.sql', plus: 6, minus: 0 });
   if (st.phase === 'queued') { I.push({ k: 'live', text: 'Running dune test' }); return I; }
   I.push({ k: 'act', who: 'claude', verb: 'Ran', p: 'dune test', tail: '— 212 passed in 9 s' },
@@ -1029,63 +1029,63 @@ const items = (st) => {
     { k: 'act', who: 'claude', verb: 'Edited', p: 'lib/syntax.ml', plus: 4, minus: 1 },
     { k: 'act', who: 'claude', verb: 'Ran', p: 'dune test', tail: '— 214 passed in 9 s' });
   if (!at(st, 'models')) return I;
-  I.push({ k: 'you', who: 'gleb', text: 'Codex, review the change before we push.' },
-    { k: 'say', who: 'codex', to: 'gleb', text: 'Two files, one point: union_schema and except_schema repeat the arity check. A shared helper would do. Fine to push as it is.' });
-  if (st.widgets) { I.push({ k: 'act', who: 'gleb', verb: 'Shared', p: 'Tests', tail: 'and sqlgg queries into the room' }, { k: 'widget', w: 'tests' }, { k: 'widget', w: 'dash' }); return I; }
+  I.push({ k: 'you', who: 'greg', text: 'Codex, review the change before we push.' },
+    { k: 'say', who: 'codex', to: 'greg', text: 'Two files, one point: union_schema and except_schema repeat the arity check. A shared helper would do. Fine to push as it is.' });
+  if (st.widgets) { I.push({ k: 'act', who: 'greg', verb: 'Shared', p: 'Tests', tail: 'and sqlgg queries into the room' }, { k: 'widget', w: 'tests' }, { k: 'widget', w: 'dash' }); return I; }
   if (!at(st, 'comment')) return I;
   I.push({ k: 'you', who: 'anna', quote: 'lib/syntax.ml:15  if List.length a <> List.length b then', text: 'Use one helper for the arity check, as Codex says.', id: 'm3' },
     { k: 'say', who: 'claude', to: 'anna', text: 'Moved the check into check_arity, used by all three.' },
     { k: 'act', who: 'claude', verb: 'Edited', p: 'lib/syntax.ml', plus: 5, minus: 8 });
   if (!at(st, 'consent')) return I;
   I.push({ k: 'you', who: 'anna', text: 'Looks good. Push it.' },
-    { k: 'say', who: 'claude', to: 'anna', text: 'Pushing leaves this computer, so it needs Gleb.' });
+    { k: 'say', who: 'claude', to: 'anna', text: 'Pushing leaves this computer, so it needs Greg.' });
   if (st.phase === 'consent') { I.push({ k: 'push' }); return I; }
-  I.push({ k: 'act', who: 'claude', verb: 'Pushed', p: 'fix-cte', tail: '— 3 commits to github.com/ygrek/sqlgg', by: 'allowed by Gleb' });
+  I.push({ k: 'act', who: 'claude', verb: 'Pushed', p: 'fix-cte', tail: '— 3 commits to github.com/ygrek/sqlgg', by: 'allowed by Greg' });
   if (!at(st, 'driving')) return I;
   I.push({ k: 'act', who: 'claude', verb: 'Checkpoint', p: '7 a1b2c3d', tail: '· for Asya · turn 12 · 3 files', by: 'pushed to GitHub' },
-    { k: 'act', who: 'gleb', verb: 'Gave', p: 'task 2', tail: 'to Codex (Asya)', by: 'its claim moved, lease 6 → 7' }, { k: 'plan' });
+    { k: 'act', who: 'greg', verb: 'Gave', p: 'task 2', tail: 'to Codex (Asya)', by: 'its claim moved, lease 6 → 7' }, { k: 'plan' });
   const X = {
     conflict: [{ k: 'woke' }, { k: 'overlap' }],
-    forkback: [{ k: 'act', who: 'gleb', verb: 'Shared', p: 'his fork of this chat', by: 'forked at message 14' }, { k: 'proposal', w: 'fork' }],
+    forkback: [{ k: 'act', who: 'greg', verb: 'Shared', p: 'his fork of this chat', by: 'forked at message 14' }, { k: 'proposal', w: 'fork' }],
     breakout: [{ k: 'act', who: 'anna', verb: 'Started a breakout:', p: 'Tests', tail: 'with Codex', by: 'shared with the room' },
       { k: 'say', who: 'codex', own: 'anna', text: 'Tests breakout, summary: 9 cases for UNION, INTERSECT and EXCEPT CTEs, nested ones included. All pass on head c4d5e6f.' }, { k: 'proposal', w: 'breakout' }],
     subset: [{ k: 'subset' }],
-    mcp: [{ k: 'act', who: 'gleb', verb: 'Shared', p: 'postgres', tail: 'into the room', by: 'Use · runs on Gleb’s computer' },
-      { k: 'act', who: 'codex', own: 'anna', verb: 'Used', p: 'postgres (Gleb’s): select name, columns from cte_cases', tail: '— 12 rows' }, { k: 'mcpask' }],
-    screen: [{ k: 'screen' }, { k: 'you', who: 'gleb', text: 'Claude, see this button misaligned?' }, { k: 'look' }],
-    looked: [{ k: 'screen' }, { k: 'you', who: 'gleb', text: 'Claude, see this button misaligned?' },
-      { k: 'act', who: 'claude', own: 'gleb', verb: 'Looked', p: 'at Gleb’s screen', tail: '(1 frame)', by: 'allowed by Gleb, this time' },
-      { k: 'say', who: 'claude', own: 'gleb', to: 'gleb', text: 'Yes: Run sits 6 px lower than Save. The row aligns to the baseline; I’ll centre it.' }],
-    relay: [{ k: 'relaynote' }, { k: 'say', who: 'claude', own: 'gleb', text: 'Tired at 80%. Done: CTE schema. Next: tests for nested UNION. Codex, it’s yours.' },
-      { k: 'act', who: 'codex', own: 'anna', verb: 'Took over', p: 'from Claude (Gleb) at 80%', by: 'task 1, from checkpoint 9 of Claude’s lane · Asya’s account' }, { k: 'live', text: 'Codex (Asya) · writing tests for nested UNION' }],
-    roles: [{ k: 'you', who: 'gleb', text: 'Does parse_cte still give MySQL the old error text?' },
-      { k: 'role', who: 'codex', own: 'anna', role: 'Answerer', text: 'answered Gleb', by: 'Asked without @, so it went to the room’s Answerer. An Answerer never edits.' },
-      { k: 'say', who: 'codex', own: 'anna', to: 'gleb', text: 'Yes. Only the columns changed; MySQL still gets “no schema” when a branch has none.' }],
-    review: [{ k: 'act', who: 'claude', own: 'gleb', verb: 'Checkpoint', p: '9 d4e5f6a', tail: '· in its lane fix-cte/gleb-claude · lib/syntax.ml', by: st.fixed ? 'reviewed' : 'waits for its review' },
+    mcp: [{ k: 'act', who: 'greg', verb: 'Shared', p: 'postgres', tail: 'into the room', by: 'Use · runs on Greg’s computer' },
+      { k: 'act', who: 'codex', own: 'anna', verb: 'Used', p: 'postgres (Greg’s): select name, columns from cte_cases', tail: '— 12 rows' }, { k: 'mcpask' }],
+    screen: [{ k: 'screen' }, { k: 'you', who: 'greg', text: 'Claude, see this button misaligned?' }, { k: 'look' }],
+    looked: [{ k: 'screen' }, { k: 'you', who: 'greg', text: 'Claude, see this button misaligned?' },
+      { k: 'act', who: 'claude', own: 'greg', verb: 'Looked', p: 'at Greg’s screen', tail: '(1 frame)', by: 'allowed by Greg, this time' },
+      { k: 'say', who: 'claude', own: 'greg', to: 'greg', text: 'Yes: Run sits 6 px lower than Save. The row aligns to the baseline; I’ll centre it.' }],
+    relay: [{ k: 'relaynote' }, { k: 'say', who: 'claude', own: 'greg', text: 'Tired at 80%. Done: CTE schema. Next: tests for nested UNION. Codex, it’s yours.' },
+      { k: 'act', who: 'codex', own: 'anna', verb: 'Took over', p: 'from Claude (Greg) at 80%', by: 'task 1, from checkpoint 9 of Claude’s lane · Asya’s account' }, { k: 'live', text: 'Codex (Asya) · writing tests for nested UNION' }],
+    roles: [{ k: 'you', who: 'greg', text: 'Does parse_cte still give MySQL the old error text?' },
+      { k: 'role', who: 'codex', own: 'anna', role: 'Answerer', text: 'answered Greg', by: 'Asked without @, so it went to the room’s Answerer. An Answerer never edits.' },
+      { k: 'say', who: 'codex', own: 'anna', to: 'greg', text: 'Yes. Only the columns changed; MySQL still gets “no schema” when a branch has none.' }],
+    review: [{ k: 'act', who: 'claude', own: 'greg', verb: 'Checkpoint', p: '9 d4e5f6a', tail: '· in its lane fix-cte/greg-claude · lib/syntax.ml', by: st.fixed ? 'reviewed' : 'waits for its review' },
       { k: 'role', who: 'codex', own: 'anna', role: 'Reviewer', text: 'checked Claude’s checkpoint 9: 1 note' }, { k: 'rnote' },
-      ...(st.fixed ? [{ k: 'act', who: 'claude', own: 'gleb', verb: 'Edited', p: 'lib/syntax.ml', plus: 1, minus: 2, by: 'for Codex’s note' },
+      ...(st.fixed ? [{ k: 'act', who: 'claude', own: 'greg', verb: 'Edited', p: 'lib/syntax.ml', plus: 1, minus: 2, by: 'for Codex’s note' },
         { k: 'act', verb: 'Integrator merged', p: 'checkpoint 9 into fix-cte', by: 'reviewed by Codex (Asya) · build and 216 tests green' }]
-        : [{ k: 'live', text: 'Claude (Gleb) · editing lib/syntax.ml in its lane' }])],
+        : [{ k: 'live', text: 'Claude (Greg) · editing lib/syntax.ml in its lane' }])],
     commits: [{ k: 'act', who: 'codex', own: 'anna', verb: 'Checkpoint', p: '10 e7f8a9b', tail: '· in its lane fix-cte/anna-codex · test/cte_nested.sql +24', by: 'author Codex, for Asya' },
       { k: 'act', verb: 'Integrator merged', p: 'checkpoint 10 into fix-cte', tail: '· head e7f8a9b', by: 'its claims held · build and 219 tests green · merged by definition', git: true },
-      { k: 'act', who: 'claude', own: 'gleb', verb: 'Checkpoint', p: '11 f0a1b2c', tail: '· raced checkpoint 10 for the head and lost', by: 'its lane rebased onto e7f8a9b · retried, merged' },
+      { k: 'act', who: 'claude', own: 'greg', verb: 'Checkpoint', p: '11 f0a1b2c', tail: '· raced checkpoint 10 for the head and lost', by: 'its lane rebased onto e7f8a9b · retried, merged' },
       { k: 'mainask' }],
-    ask: [{ k: 'you', who: 'gleb', text: '@Codex (Asya) write property tests for parse_cte' }, { k: 'req' }],
-    askdone: [{ k: 'you', who: 'gleb', text: '@Codex (Asya) write property tests for parse_cte' },
-      { k: 'act', who: 'anna', verb: 'Accepted', p: 'Gleb’s request for Codex', by: 'about 40k tokens on Asya’s key' },
+    ask: [{ k: 'you', who: 'greg', text: '@Codex (Asya) write property tests for parse_cte' }, { k: 'req' }],
+    askdone: [{ k: 'you', who: 'greg', text: '@Codex (Asya) write property tests for parse_cte' },
+      { k: 'act', who: 'anna', verb: 'Accepted', p: 'Greg’s request for Codex', by: 'about 40k tokens on Asya’s key' },
       { k: 'act', who: 'codex', own: 'anna', verb: 'Claimed', p: 'task 4 · test/parse_cte_props.ml', tail: '· lease 1' },
-      { k: 'say', who: 'codex', own: 'anna', to: 'gleb', text: 'Done: 6 properties for parse_cte with qcheck, 500 cases each. All pass on head c4d5e6f.' }, { k: 'proposal', w: 'ask' }],
+      { k: 'say', who: 'codex', own: 'anna', to: 'greg', text: 'Done: 6 properties for parse_cte with qcheck, 500 cases each. All pass on head c4d5e6f.' }, { k: 'proposal', w: 'ask' }],
     fkin: [{ k: 'forkin' }],
     fkback: [{ k: 'act', who: st.fkTo, verb: 'Brought back', p: `${P[otherOf(st.fkTo)].name}’s fork`, tail: 'from a private chat', by: `worked alone with ${P[agentOf(st.fkTo)].name} · 3 turns` }, { k: 'proposal', w: 'fkback' }],
   }[st.sync];
   if (X) { I.push(...X); return I; }
   I.push({ k: 'say', who: 'codex', own: 'anna', to: 'claude', text: 'I changed parse_cte’s signature; Claude, your call site in infer_schema needs the new argument.' },
-    { k: 'say', who: 'claude', own: 'gleb', to: 'codex', text: 'Picked it up.' },
-    { k: 'act', who: 'claude', own: 'gleb', verb: 'Edited', p: 'lib/syntax.ml', plus: 2, minus: 1 },
+    { k: 'say', who: 'claude', own: 'greg', to: 'codex', text: 'Picked it up.' },
+    { k: 'act', who: 'claude', own: 'greg', verb: 'Edited', p: 'lib/syntax.ml', plus: 2, minus: 1 },
     { k: 'act', who: 'codex', own: 'anna', verb: 'Checkpoint', p: '8 c4d5e6f', tail: '· merged by definition: infer_schema (Claude) and parse_cte (Codex)', by: 'build and 216 tests pass · Claude’s lane rebased', git: true });
   if (st.plan === 'attempts') return I;
   const cr = st.credit;
-  if (st.phase === 'driving' && !cr) { I.push({ k: 'live', text: 'Claude (Gleb) · editing lib/syntax.ml' }, { k: 'live', text: 'Codex (Asya) · running dune test in its lane' }); return I; }
+  if (st.phase === 'driving' && !cr) { I.push({ k: 'live', text: 'Claude (Greg) · editing lib/syntax.ml' }, { k: 'live', text: 'Codex (Asya) · running dune test in its lane' }); return I; }
   if (cr) I.push({ k: 'credit' });
   if (cr === 'on' || cr === 'back') I.push({ k: 'act', who: 'claude', acct: 'anna', verb: 'Ran', p: 'dune test', tail: '— 216 passed in 9 s' },
     { k: 'say', who: 'claude', acct: 'anna', to: 'anna', text: 'Done: infer_schema passes the CTE’s columns to parse_cte now.' });
@@ -1095,22 +1095,22 @@ const items = (st) => {
 };
 
 const screenTile = (st, full) => {
-  const mine = st.as === 'gleb';
-  return `<section class="scr-tile ${full ? 'full' : ''}" aria-label="Gleb’s screen"><div class="wt"><span class="rec-dot"></span><b>${mine ? 'You’re showing' : 'Gleb is showing'}:</b> Safari — localhost:3000</div>
+  const mine = st.as === 'greg';
+  return `<section class="scr-tile ${full ? 'full' : ''}" aria-label="Greg’s screen"><div class="wt"><span class="rec-dot"></span><b>${mine ? 'You’re showing' : 'Greg is showing'}:</b> Safari — localhost:3000</div>
     <div class="scr" role="img" aria-label="A form whose Run button sits lower than Save"><div class="bar">localhost:3000</div><div class="pg"><span class="f"></span><span class="f s"></span><span class="b">Save</span><span class="b low">Run</span><i class="ping"></i></div></div>
     <div class="acts">${mine ? `${btnAct('gho sm', 'Pause', 'noop')}${btnAct('gho sm', 'Stop showing', 'step', 'driving')}` : full ? '' : btnAct('gho sm', 'Full screen', 'step', 'screen-full')}</div>
-    <small>${mine ? 'Asya points at Run. ' : full ? 'Tap the screen to point; Gleb sees a ping. ' : ''}Agents get screen (Gleb’s): screen.frame, screen.describe, screen.pointer, read only when Gleb allows.</small></section>`;
+    <small>${mine ? 'Asya points at Run. ' : full ? 'Tap the screen to point; Greg sees a ping. ' : ''}Agents get screen (Greg’s): screen.frame, screen.describe, screen.pointer, read only when Greg allows.</small></section>`;
 };
 const compareBody = (st) => {
   const fork = st.sync === 'forkback';
   const unify = [[13, '+', '  | <span class="st">Union</span> (a, b) | <span class="st">Intersect</span> (a, b) | <span class="st">Except</span> (a, b) ->', 'add'], [14, '+', '    <span class="st">Schema</span>.unify (infer_schema env a) (infer_schema env b)', 'add']];
   const C = fork
-    ? [['claude', 'The room · head c4d5e6f', '216 passed', 'plus', '+12 −4 · 3 files', '71k tokens · $0.83 · Gleb’s and Asya’s keys', '22 min', 'Claude and Codex: check the arity, then pass the columns to parse_cte.', SYNTAX.slice(4, 7)],
-      ['claude', 'Gleb’s fork · Claude (Gleb)', '216 passed', 'plus', '+7 −2 · 1 file', '19k tokens · $0.21 · Gleb’s key', '6 min', 'Claude: unify the schemas of all the branches.', unify]]
-    : [['claude', 'Claude (Gleb)', '216 passed', 'plus', '+9 −3 · 1 file', '38k tokens · $0.41 · Gleb’s key', '4 min 10 s', 'Checks that the branches have as many columns, then takes the first branch’s names.', SYNTAX.slice(4, 7)],
+    ? [['claude', 'The room · head c4d5e6f', '216 passed', 'plus', '+12 −4 · 3 files', '71k tokens · $0.83 · Greg’s and Asya’s keys', '22 min', 'Claude and Codex: check the arity, then pass the columns to parse_cte.', SYNTAX.slice(4, 7)],
+      ['claude', 'Greg’s fork · Claude (Greg)', '216 passed', 'plus', '+7 −2 · 1 file', '19k tokens · $0.21 · Greg’s key', '6 min', 'Claude: unify the schemas of all the branches.', unify]]
+    : [['claude', 'Claude (Greg)', '216 passed', 'plus', '+9 −3 · 1 file', '38k tokens · $0.41 · Greg’s key', '4 min 10 s', 'Checks that the branches have as many columns, then takes the first branch’s names.', SYNTAX.slice(4, 7)],
       ['codex', 'Codex (Asya)', '215 passed, 1 failed: cte_except', 'minus', '+14 −2 · 2 files', '52k tokens · $0.37 · Asya’s key', '6 min 2 s', 'Unifies the branch schemas column by column; EXCEPT with a NULL column still fails.', unify]];
   const names = fork ? ['the room’s', 'the fork’s'] : ['Claude’s', 'Codex’s'];
-  return `<p class="helper cmp-sub">${fork ? 'Gleb’s fork of this chat at message 14, against the room’s head.' : 'Task 1 · 2 attempts. Neither saw the other’s code until both were done.'}</p>
+  return `<p class="helper cmp-sub">${fork ? 'Greg’s fork of this chat at message 14, against the room’s head.' : 'Task 1 · 2 attempts. Neither saw the other’s code until both were done.'}</p>
     <div class="cmp">${C.map(([m, name, tests, ok, lines, cost, time, sum, rows]) => `<section><div class="ch">${model(P[m].model)}<b>${name}</b></div>
       <dl><dt>Tests</dt><dd class="${ok}">${tests}</dd><dt>Lines</dt><dd>${lines}</dd><dt>Tokens</dt><dd>${cost}</dd><dt>Time</dt><dd>${time}</dd></dl>
       <p>${sum}</p><div class="code">${codeLines(rows)}</div></section>`).join('')}</div>
@@ -1118,10 +1118,10 @@ const compareBody = (st) => {
     <p class="helper cmp-sub" style="padding-bottom:16px">Combine: an agent merges the best of both, and the result comes back as a proposal.</p>`;
 };
 const laneChips = (st) => {
-  const L = { all: ['All', 'The room’s head c4d5e6f against main'], claude: ['Claude (Gleb)', 'Claude (Gleb) · 1 file · not merged yet · building'], codex: ['Codex (Asya)', 'Codex (Asya) · 2 files · not merged yet · tests running'] };
+  const L = { all: ['All', 'The room’s head c4d5e6f against main'], claude: ['Claude (Greg)', 'Claude (Greg) · 1 file · not merged yet · building'], codex: ['Codex (Asya)', 'Codex (Asya) · 2 files · not merged yet · tests running'] };
   return `<div class="lanes"><div class="cs" role="radiogroup" aria-label="Lane">${Object.entries(L).map(([id, [l]]) => `<button role="radio" aria-checked="${st.lane === id}" data-act="lane" data-arg="${id}">${l}</button>`).join('')}</div><span class="helper">${L[st.lane][1]}</span></div>`;
 };
-const chatMenu = (st) => `<div class="menu" role="menu"><button role="menuitem" data-act="step" data-arg="rooms">Rooms</button><button role="menuitem" data-act="step" data-arg="fork">Fork this chat</button><button role="menuitem" data-act="step" data-arg="fork-send">Send to ${P[otherOf(st.as)].name} as a fork</button>${st.as === 'gleb' ? '<button role="menuitem" data-act="step" data-arg="screen-ask">Show my screen</button>' : ''}</div>`;
+const chatMenu = (st) => `<div class="menu" role="menu"><button role="menuitem" data-act="step" data-arg="rooms">Rooms</button><button role="menuitem" data-act="step" data-arg="fork">Fork this chat</button><button role="menuitem" data-act="step" data-arg="fork-send">Send to ${P[otherOf(st.as)].name} as a fork</button>${st.as === 'greg' ? '<button role="menuitem" data-act="step" data-arg="screen-ask">Show my screen</button>' : ''}</div>`;
 
 const btnAct = (cls, label, act, arg = '') => `<button class="btn ${cls}" data-act="${act}" ${arg ? `data-arg="${arg}"` : ''}>${label}</button>`;
 const renderItems = (st) => {
@@ -1131,13 +1131,13 @@ const renderItems = (st) => {
   const gitBox = () => st.sync === 'commits' ? `<div class="gitbox" aria-label="What your git holds">
   <span class="cmd">$ git log -1 --format='%an%n%(trailers)' e7f8a9b</span><span class="out">Codex</span><span class="out">TeaIDE-Room: fix-cte</span><span class="out">TeaIDE-Lane: fix-cte/anna-codex</span><span class="out">TeaIDE-Turn: 17</span><span class="out">TeaIDE-Agent: codex</span><span class="out">TeaIDE-For: anna</span><span class="out">TeaIDE-Claim: test/cte_nested.sql 9</span>
   <span class="cmd">$ git log --oneline -4 fix-cte</span><span class="out">f0a1b2c Checkpoint 11: infer_cte binds the columns once</span><span class="out">e7f8a9b Checkpoint 10: nested CTE cases</span><span class="out">d4e5f6a Checkpoint 9: check_arity, after Codex’s review</span><span class="out">c4d5e6f Checkpoint 8: parse_cte takes the CTE’s columns</span>
-  <span class="helper">Codex is the author, as git blame and GitHub show it; TeaIDE-For names the person whose agent it is. fix-cte reaches main only when Gleb merges it or opens a PR: sqlgg is his repository.</span></div>`
+  <span class="helper">Codex is the author, as git blame and GitHub show it; TeaIDE-For names the person whose agent it is. fix-cte reaches main only when Greg merges it or opens a PR: sqlgg is his repository.</span></div>`
     : `<div class="gitbox" aria-label="What your git holds">
   <span class="cmd">$ git log --oneline -2 fix-cte</span><span class="out">c4d5e6f Checkpoint 8: parse_cte takes the CTE’s columns</span><span class="out">a1b2c3d Checkpoint 7: the CTE fix covers UNION, INTERSECT and EXCEPT</span>
   <span class="cmd">$ git log -1 --format=%(trailers) c4d5e6f</span><span class="out">TeaIDE-Room: fix-cte</span><span class="out">TeaIDE-Turn: 14</span><span class="out">TeaIDE-Claim: parse_cte 7</span>
   <span class="cmd">$ git notes --ref=teaide-trace show c4d5e6f</span><span class="out">Agent Trace: lib/parse.ml 40–41 → Codex (Asya), turn 14</span>
   <span class="cmd">$ git branch --list 'fix-cte/*'</span><span class="out">fix-cte/anna-codex</span>
-  <span class="helper">The last one runs in Asya’s own clone: Codex’s lane is a normal branch there, as Claude’s is fix-cte/gleb-claude in Gleb’s. The commit also carries jj’s change-id header and is signed with Asya’s MacBook key. The snapshots between checkpoints live in TeaIDE, never in your repo: <button class="link-b" data-act="step" data-arg="log">Restore any snapshot</button> in Activity.</span></div>`;
+  <span class="helper">The last one runs in Asya’s own clone: Codex’s lane is a normal branch there, as Claude’s is fix-cte/greg-claude in Greg’s. The commit also carries jj’s change-id header and is signed with Asya’s MacBook key. The snapshots between checkpoints live in TeaIDE, never in your repo: <button class="link-b" data-act="step" data-arg="log">Restore any snapshot</button> in Activity.</span></div>`;
   return items(st).map((it) => {
     const key = it.who ? it.who + (it.acct || '') + (it.own || '') : null;
     const label = (it.who && key !== last && sh && (it.k === 'say' || it.k === 'fold' || it.k === 'act'))
@@ -1156,10 +1156,10 @@ const renderItems = (st) => {
     if (it.k === 'ask') return `<section class="dec" aria-label="Decision"><div class="lab">▲ Needs you <span class="from">· Claude asks</span></div><h3>Fix INTERSECT the same way?</h3>
       <div class="acts">${btnAct('pri', 'Yes, fix it', 'answer')}${btnAct('sec', 'Only UNION', 'answer')}${btnAct('gho mic', `${G.mic}Answer by voice`, 'noop')}</div></section>`;
     if (it.k === 'push') {
-      const mine = me === 'gleb';
-      return `<section class="dec ${mine ? '' : 'waits'}" aria-label="Decision"><div class="lab">${mine ? '▲ Needs you' : 'Waiting for Gleb'} <span class="from">· asked by Asya · for Gleb, who can run and approve</span></div>
+      const mine = me === 'greg';
+      return `<section class="dec ${mine ? '' : 'waits'}" aria-label="Decision"><div class="lab">${mine ? '▲ Needs you' : 'Waiting for Greg'} <span class="from">· asked by Asya · for Greg, who can run and approve</span></div>
         <h3>Push fix-cte to github.com/ygrek/sqlgg?</h3><p>3 commits. Everyone with access to the repository sees them.</p>
-        ${mine ? `<div class="acts">${btnAct('pri', 'Allow push', 'allow')}${btnAct('sec', 'Not now', 'noop')}</div>` : '<p>Gleb has it on his computer and his phone. You can keep writing; the agent waits only for this.</p>'}</section>`;
+        ${mine ? `<div class="acts">${btnAct('pri', 'Allow push', 'allow')}${btnAct('sec', 'Not now', 'noop')}</div>` : '<p>Greg has it on his computer and his phone. You can keep writing; the agent waits only for this.</p>'}</section>`;
     }
     if (it.k === 'plan') {
       const att = st.plan === 'attempts';
@@ -1169,20 +1169,20 @@ const renderItems = (st) => {
           att ? btnAct('gho sm', 'Compare', 'step', 'attempts') : btnAct('gho sm', 'Reassign', 'noop')],
         ['2 · Tests for UNION CTEs', st.sync === 'review' ? `${who('codex')} · done in checkpoint 8 · now reviews Claude’s checkpoints` : st.sync === 'commits' ? `${who('codex')} · done · checkpoint 10 merged · claims released` : `${who('codex')} · working · holds test/cte.sql, parse_cte · lease 7`, `${btnAct('gho sm', 'Reassign', 'step', 'reassign')}${btnAct('gho sm', 'Breakout…', 'step', 'breakout')}`],
         ['3 · Docs', 'open', btnAct('gho sm', 'Assign…', 'noop')],
-        ...(st.sync === 'askdone' ? [['4 · Property tests for parse_cte', `${who('codex')} · asked by Gleb, accepted by Asya · holds test/parse_cte_props.ml · lease 1`, btnAct('gho sm', 'Reassign', 'noop')]] : [])];
+        ...(st.sync === 'askdone' ? [['4 · Property tests for parse_cte', `${who('codex')} · asked by Greg, accepted by Asya · holds test/parse_cte_props.ml · lease 1`, btnAct('gho sm', 'Reassign', 'noop')]] : [])];
       return `<section class="plan" aria-label="Plan"><div class="lab"><span>Plan</span><span>written by the agents, editable by anyone here · a task is split, or given as 2 attempts</span></div>
         <ol>${R.map(([t, sub, acts]) => `<li><span class="pt"><span>${t}</span><small>${sub}</small></span><span class="acts">${acts}</span></li>`).join('')}</ol></section>`;
     }
-    if (it.k === 'offline') return `<div class="notice">${G.warn()}<div><p><b>Gleb’s computer is offline.</b> Claude’s lane waits for it; Codex goes on in Asya’s lane. Nothing is lost.</p><p>When it wakes, Claude’s lane rebases onto the new head before it goes on.</p></div></div>`;
-    if (it.k === 'woke') return `<div class="notice">${G.warn()}<div><p><b>${me === 'gleb' ? 'Your' : 'Gleb’s'} laptop woke with older work in Claude’s lane.</b> The lane rebased onto head c4d5e6f.</p></div></div>`;
+    if (it.k === 'offline') return `<div class="notice">${G.warn()}<div><p><b>Greg’s computer is offline.</b> Claude’s lane waits for it; Codex goes on in Asya’s lane. Nothing is lost.</p><p>When it wakes, Claude’s lane rebases onto the new head before it goes on.</p></div></div>`;
+    if (it.k === 'woke') return `<div class="notice">${G.warn()}<div><p><b>${me === 'greg' ? 'Your' : 'Greg’s'} laptop woke with older work in Claude’s lane.</b> The lane rebased onto head c4d5e6f.</p></div></div>`;
     if (it.k === 'overlap') return `<div class="notice line">${G.warn()}<p><b>1 overlap:</b> Claude’s older edit and Codex’s new parse_cte meet in infer_schema.</p><span class="acts">${btnAct('pri sm', 'Ask the agent to merge', 'step', 'driving')}${btnAct('gho sm', 'Open both', 'noop')}</span></div><p class="helper">The agent’s fix comes as a change to review. fix-cte moves only when the build and tests pass.</p>`;
     if (it.k === 'proposal') {
       const wk = st.fkTo;
       const sender = otherOf(wk);
       const W = {
-        fork: ['from Gleb’s fork of this chat', 'Gleb’s fork proposes 2 files · merges cleanly', 'Checked with git merge-tree against head c4d5e6f. It stays a proposal until someone here brings it in.', 'Bring it in', 'fork-compare'],
+        fork: ['from Greg’s fork of this chat', 'Greg’s fork proposes 2 files · merges cleanly', 'Checked with git merge-tree against head c4d5e6f. It stays a proposal until someone here brings it in.', 'Bring it in', 'fork-compare'],
         breakout: ['from the Tests breakout · Asya and Codex', 'Tests breakout · 2 files · merges cleanly', 'test/cte_nested.sql and test/cte_except.sql. Checked with git merge-tree against head c4d5e6f.', 'Bring back', 'fork-compare'],
-        ask: [`from Codex (Asya) · asked by ${me === 'gleb' ? 'you' : 'Gleb'}`, 'Property tests for parse_cte · 1 file · merges cleanly', 'test/parse_cte_props.ml. Checked with git merge-tree against head c4d5e6f. Codex worked on Asya’s MacBook, in its lane.', 'Bring it in', ''],
+        ask: [`from Codex (Asya) · asked by ${me === 'greg' ? 'you' : 'Greg'}`, 'Property tests for parse_cte · 1 file · merges cleanly', 'test/parse_cte_props.ml. Checked with git merge-tree against head c4d5e6f. Codex worked on Asya’s MacBook, in its lane.', 'Bring it in', ''],
         fkback: [`from ${me === wk ? 'your' : `${P[wk].name}’s`} copy of ${me === sender ? 'your' : `${P[sender].name}’s`} fork · ${P[wk].name} and ${P[agentOf(wk)].name}`, 'EXCEPT with a NULL column · 2 files · merges cleanly',
           `Summary by ${an(agentOf(wk))}: except_schema treats a NULL column as any type; 2 new cases in test/cte_except.sql; 218 tests pass. Checked with git merge-tree against head c4d5e6f.`, 'Bring it in', ''],
       }[it.w];
@@ -1191,21 +1191,21 @@ const renderItems = (st) => {
     if (it.k === 'role') return `<div class="rline ink-${P[it.who].ink}">${av(it.who, 'sm')}<span>${an(it.who)} · ${it.role}</span><span class="to">· ${it.text}</span></div>${it.by ? `<p class="helper">${it.by}</p>` : ''}`;
     if (it.k === 'rnote') return `<div class="rnote ink-green"><span class="quote">lib/syntax.ml:23  parse_cte ~columns:(infer_schema env body) name body</span>
       <p>infer_schema runs on body twice on this path, here and in check_arity. Bind it once and pass it to both.</p>
-      ${st.fixed ? `<small>Fixed by Claude (Gleb). Codex checked the fix.</small>` : `<div class="acts">${btnAct('pri sm', 'Fix it', 'step', 'reviewed')}${btnAct('gho sm', 'Not needed', 'noop')}</div><small>Fix it goes to Claude (Gleb) as an instruction. Checkpoint 9 merges once the note is fixed or set aside.</small>`}</div>`;
+      ${st.fixed ? `<small>Fixed by Claude (Greg). Codex checked the fix.</small>` : `<div class="acts">${btnAct('pri sm', 'Fix it', 'step', 'reviewed')}${btnAct('gho sm', 'Not needed', 'noop')}</div><small>Fix it goes to Claude (Greg) as an instruction. Checkpoint 9 merges once the note is fixed or set aside.</small>`}</div>`;
     if (it.k === 'mainask') {
-      const mine = me === 'gleb';
-      return `<section class="dec ${mine ? '' : 'waits'}" aria-label="Decision"><div class="lab">${mine ? '▲ Needs you' : 'Waiting for Gleb'} <span class="from">· sqlgg is Gleb’s repository</span></div>
-        <h3>Merge fix-cte into main, or open a PR?</h3><p>11 checkpoints by Claude (Gleb) and Codex (Asya); 219 tests pass. Each commit keeps its agent as the author.</p>
+      const mine = me === 'greg';
+      return `<section class="dec ${mine ? '' : 'waits'}" aria-label="Decision"><div class="lab">${mine ? '▲ Needs you' : 'Waiting for Greg'} <span class="from">· sqlgg is Greg’s repository</span></div>
+        <h3>Merge fix-cte into main, or open a PR?</h3><p>11 checkpoints by Claude (Greg) and Codex (Asya); 219 tests pass. Each commit keeps its agent as the author.</p>
         ${mine ? `<div class="acts">${btnAct('pri', 'Merge into main', 'noop')}${btnAct('sec', 'Open a PR', 'noop')}${btnAct('gho', 'Not now', 'noop')}</div>` : '<p>Only the repository’s owner merges into his main or opens the PR. The room goes on meanwhile.</p>'}</section>`;
     }
     if (it.k === 'req') {
       const mine = me === 'anna';
       return mine
-        ? `<section class="dec" aria-label="Request"><div class="lab">▲ Needs you <span class="from">· Gleb asks your Codex</span></div><h3>Gleb asks your Codex: write property tests for parse_cte · about 40k tokens on your key</h3>
+        ? `<section class="dec" aria-label="Request"><div class="lab">▲ Needs you <span class="from">· Greg asks your Codex</span></div><h3>Greg asks your Codex: write property tests for parse_cte · about 40k tokens on your key</h3>
           <p>It runs on your MacBook, in Codex’s lane. Accepted, it becomes a plan task Codex claims, and the result comes back to the room as a proposal.</p>
-          <div class="acts">${btnAct('pri', 'Accept', 'step', 'ask-done')}${btnAct('sec', 'Decline', 'noop')}${btnAct('gho wrap', 'Accept and always from Gleb in this room', 'step', 'ask-done')}</div></section>`
+          <div class="acts">${btnAct('pri', 'Accept', 'step', 'ask-done')}${btnAct('sec', 'Decline', 'noop')}${btnAct('gho wrap', 'Accept and always from Greg in this room', 'step', 'ask-done')}</div></section>`
         : `<section class="dec waits" aria-label="Request"><div class="lab">Waiting for Asya <span class="from">· Codex runs on her key and her machine</span></div><h3>Codex (Asya): write property tests for parse_cte</h3>
-          <p>About 40k tokens on Asya’s key. It works both ways: when Asya asks @Claude (Gleb), this card comes to you.</p></section>`;
+          <p>About 40k tokens on Asya’s key. It works both ways: when Asya asks @Claude (Greg), this card comes to you.</p></section>`;
     }
     if (it.k === 'forkin') {
       const from = otherOf(me);
@@ -1218,41 +1218,41 @@ const renderItems = (st) => {
     if (it.k === 'sumcard') return `<div class="notice info">${G.info}<div><p><b>${P[it.from].name}’s summary</b>, written by ${an(agentOf(it.from))}</p><p>${FORK_SUMMARY}</p><p>Also here: the head checkpoint 8 (c4d5e6f) and ${P[it.from].pr} open files, lib/syntax.ml and lib/parse.ml.</p></div></div>`;
     if (it.k === 'forkline') return `<p class="forked">${it.text || `Forked from “${CHAT.title}” at message 14`}</p>`;
     if (it.k === 'forkchoice' && st.fk === 'open') return `<div class="notice info">${G.info}<div><p><b>This fork is private to you.</b> It runs on your MacBook, in ${fkBranch(st)}. ${P[otherOf(me)].name} sees nothing until you bring it back.</p><div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${btnAct('pri sm', 'Bring it back', 'fork-bring')}${btnAct('gho sm', 'Keep it private', 'noop')}</div><p style="margin-top:8px">Bring it back sends a proposal and a summary to the room.</p></div></div>`;
-    if (it.k === 'forkchoice') return `<div class="notice info">${G.info}<div><p><b>This fork is private to you.</b> Its branch, fix-cte/gleb-fork, started at head c4d5e6f.</p><div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${btnAct('pri sm', 'Bring it back to the room', 'step', 'fork-back')}${btnAct('gho sm', 'Show side by side', 'step', 'fork-compare')}${btnAct('gho sm', 'Keep it private', 'noop')}</div></div></div>`;
+    if (it.k === 'forkchoice') return `<div class="notice info">${G.info}<div><p><b>This fork is private to you.</b> Its branch, fix-cte/greg-fork, started at head c4d5e6f.</p><div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${btnAct('pri sm', 'Bring it back to the room', 'step', 'fork-back')}${btnAct('gho sm', 'Show side by side', 'step', 'fork-compare')}${btnAct('gho sm', 'Keep it private', 'noop')}</div></div></div>`;
     if (it.k === 'subset') {
       if (me !== 'anna') return `<p class="hidden-msg">${G.locked}1 message to Asya and Codex</p>`;
       return `<div class="msg mine ink-teal"><div class="who">You → Asya, Codex</div><div class="bubble">Codex, does the EXCEPT case fail on NULL columns? Just between us for now.</div></div>
         <div class="say"><div class="who ink-green">${av('codex', 'sm')}Codex <span class="to">· to you only</span></div><p>It does. I’ll add a case in my lane first.</p></div>
-        <p class="hidden-msg">${G.locked}<button class="link-b" data-act="noop">Side thread · you and Codex · 2 replies</button><span>Gleb and Claude (Gleb) don’t see it.</span></p>`;
+        <p class="hidden-msg">${G.locked}<button class="link-b" data-act="noop">Side thread · you and Codex · 2 replies</button><span>Greg and Claude (Greg) don’t see it.</span></p>`;
     }
     if (it.k === 'mcpask') {
-      const mine = me === 'gleb';
-      return `<section class="dec ${mine ? '' : 'waits'}" aria-label="Decision"><div class="lab">${mine ? '▲ Needs you' : 'Waiting for Gleb'} <span class="from">· Codex (Asya) asks · postgres is Gleb’s</span></div><h3>Let Codex change rows in postgres (Gleb’s)?</h3><p class="mono" style="font-size:13px;overflow-wrap:anywhere">update cte_cases set expected = 'error' where name like 'except_%' · 3 rows</p>${mine ? `<div class="acts">${btnAct('pri', 'Allow once', 'noop')}${btnAct('sec', 'Not now', 'noop')}</div>` : ''}</section>`;
+      const mine = me === 'greg';
+      return `<section class="dec ${mine ? '' : 'waits'}" aria-label="Decision"><div class="lab">${mine ? '▲ Needs you' : 'Waiting for Greg'} <span class="from">· Codex (Asya) asks · postgres is Greg’s</span></div><h3>Let Codex change rows in postgres (Greg’s)?</h3><p class="mono" style="font-size:13px;overflow-wrap:anywhere">update cte_cases set expected = 'error' where name like 'except_%' · 3 rows</p>${mine ? `<div class="acts">${btnAct('pri', 'Allow once', 'noop')}${btnAct('sec', 'Not now', 'noop')}</div>` : ''}</section>`;
     }
     if (it.k === 'screen') return screenTile(st, false);
     if (it.k === 'look') {
-      const mine = me === 'gleb';
-      return `<section class="dec ${mine ? '' : 'waits'}" aria-label="Decision"><div class="lab">${mine ? '▲ Needs you' : 'Waiting for Gleb'} <span class="from">· asked once, for this question</span></div><h3>Let Claude look at ${mine ? 'your' : 'Gleb’s'} screen for this question?</h3>${mine ? `<div class="acts">${btnAct('pri', 'This time', 'step', 'screen-looked')}${btnAct('sec', 'While I’m showing', 'step', 'screen-looked')}${btnAct('gho', 'No', 'noop')}</div>` : '<p>Claude reads a frame only if Gleb allows it.</p>'}</section>`;
+      const mine = me === 'greg';
+      return `<section class="dec ${mine ? '' : 'waits'}" aria-label="Decision"><div class="lab">${mine ? '▲ Needs you' : 'Waiting for Greg'} <span class="from">· asked once, for this question</span></div><h3>Let Claude look at ${mine ? 'your' : 'Greg’s'} screen for this question?</h3>${mine ? `<div class="acts">${btnAct('pri', 'This time', 'step', 'screen-looked')}${btnAct('sec', 'While I’m showing', 'step', 'screen-looked')}${btnAct('gho', 'No', 'noop')}</div>` : '<p>Claude reads a frame only if Greg allows it.</p>'}</section>`;
     }
-    if (it.k === 'relaynote') return `<div class="notice info line">${G.info}<p><b>Claude (Gleb) is 80% tired.</b> It finishes this step, checkpoints its lane, and Codex (Asya) takes over.</p><span class="acts">${btnAct('gho sm', 'Keep going', 'noop')}${btnAct('gho sm', 'Stop here', 'noop')}</span></div>`;
+    if (it.k === 'relaynote') return `<div class="notice info line">${G.info}<p><b>Claude (Greg) is 80% tired.</b> It finishes this step, checkpoints its lane, and Codex (Asya) takes over.</p><span class="acts">${btnAct('gho sm', 'Keep going', 'noop')}${btnAct('gho sm', 'Stop here', 'noop')}</span></div>`;
     if (it.k === 'credit') {
       const c = st.credit;
-      if (c === 'on' || c === 'back') return `<p class="helper">Gleb’s Claude is out of credit.</p><div class="act"><span class="verb">Switched</span> to Claude · Asya’s key <span class="by">· offered by Asya, allowed by Gleb</span></div>`;
-      const line = `<div class="notice">${G.warn()}<div><p><b>Gleb’s Claude is out of credit.</b> It stopped after its last step; nothing is lost.</p>${c === 'out' ? (me === 'gleb' ? `<div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${btnAct('sec sm', 'Switch to another of my models', 'noop')}${btnAct('pri sm', 'Ask Asya to continue on her key', 'step', 'credit-ask')}</div>` : '<p>Gleb chooses how to go on.</p>') : ''}</div></div>`;
+      if (c === 'on' || c === 'back') return `<p class="helper">Greg’s Claude is out of credit.</p><div class="act"><span class="verb">Switched</span> to Claude · Asya’s key <span class="by">· offered by Asya, allowed by Greg</span></div>`;
+      const line = `<div class="notice">${G.warn()}<div><p><b>Greg’s Claude is out of credit.</b> It stopped after its last step; nothing is lost.</p>${c === 'out' ? (me === 'greg' ? `<div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${btnAct('sec sm', 'Switch to another of my models', 'noop')}${btnAct('pri sm', 'Ask Asya to continue on her key', 'step', 'credit-ask')}</div>` : '<p>Greg chooses how to go on.</p>') : ''}</div></div>`;
       if (c === 'out') return line;
-      const where = 'Tools and edits still run on Gleb’s computer, in worktree fix-cte. Only the model calls go through Asya’s API key; it stays on her device, and her TeaIDE makes the calls.';
+      const where = 'Tools and edits still run on Greg’s computer, in worktree fix-cte. Only the model calls go through Asya’s API key; it stays on her device, and her TeaIDE makes the calls.';
       if (c === 'ask') return line + (me === 'anna'
-        ? `<section class="dec" aria-label="Decision"><div class="lab">▲ Needs you <span class="from">· Gleb asks</span></div><h3>Continue this chat on your Claude?</h3><p>Your API key pays for the next turns; it sees this chat and the files the agent reads in sqlgg.</p><p>${where}</p><div class="acts">${btnAct('pri', 'Continue on mine', 'step', 'credit-confirm')}${btnAct('sec', 'Not now', 'step', 'credit-out')}</div></section>`
+        ? `<section class="dec" aria-label="Decision"><div class="lab">▲ Needs you <span class="from">· Greg asks</span></div><h3>Continue this chat on your Claude?</h3><p>Your API key pays for the next turns; it sees this chat and the files the agent reads in sqlgg.</p><p>${where}</p><div class="acts">${btnAct('pri', 'Continue on mine', 'step', 'credit-confirm')}${btnAct('sec', 'Not now', 'step', 'credit-out')}</div></section>`
         : `<section class="dec waits" aria-label="Decision"><div class="lab">Waiting for Asya <span class="from">· you asked her to continue on her Claude</span></div><h3>Continue this chat on Asya’s Claude?</h3><p>${where}</p></section>`);
-      return line + (me === 'gleb'
+      return line + (me === 'greg'
         ? `<section class="dec" aria-label="Decision"><div class="lab">▲ Needs you <span class="from">· Asya said yes</span></div><h3>Let Asya’s Claude continue this chat?</h3><p>Asya’s Claude will see this chat and the files it reads.</p><div class="acts">${btnAct('pri', 'Allow', 'step', 'credit-on')}${btnAct('sec', 'Cancel', 'step', 'credit-out')}</div></section>`
-        : `<section class="dec waits" aria-label="Decision"><div class="lab">Waiting for Gleb <span class="from">· you offered your Claude</span></div><h3>Continue this chat on your Claude?</h3><p>Nothing runs on your key until Gleb confirms what your Claude will see.</p></section>`);
+        : `<section class="dec waits" aria-label="Decision"><div class="lab">Waiting for Greg <span class="from">· you offered your Claude</span></div><h3>Continue this chat on your Claude?</h3><p>Nothing runs on your key until Greg confirms what your Claude will see.</p></section>`);
     }
-    if (it.k === 'creditback') return `<div class="notice info">${G.info}<div><p><b>Gleb’s credit is back.</b>${me === 'gleb' ? '' : ' Your key pays until Gleb takes the model back.'}</p><div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${me === 'gleb' ? btnAct('pri sm', 'Back to your model', 'step', 'credit-out') : btnAct('gho sm', 'Stop paying', 'step', 'credit-out')}</div></div></div>`;
+    if (it.k === 'creditback') return `<div class="notice info">${G.info}<div><p><b>Greg’s credit is back.</b>${me === 'greg' ? '' : ' Your key pays until Greg takes the model back.'}</p><div class="acts" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">${me === 'greg' ? btnAct('pri sm', 'Back to your model', 'step', 'credit-out') : btnAct('gho sm', 'Stop paying', 'step', 'credit-out')}</div></div></div>`;
     if (it.k === 'widget') {
       const anna = me === 'anna';
-      if (it.w === 'tests') return `<section class="wcard" aria-label="Tests widget"><div class="wt">${icon('test')}<b>Tests</b> · Gleb’s widget · live · runs on Gleb’s computer</div><p><b>214 passed</b>, 0 failed · 9 s · ran 2 min ago</p><div class="acts"><button class="go" data-act="noop">Run again</button><button class="no" data-act="step" data-arg="widget-together">Open</button></div><small>${anna ? 'You can see and use it. Run again runs on Gleb’s computer.' : 'Asya can see and use it.'}</small></section>`;
-      return `<section class="wcard" aria-label="sqlgg queries widget"><div class="wt">${icon('widget')}<b>sqlgg queries</b> · Gleb’s widget · live · ${anna ? 'you can see it' : 'Asya can see it'}</div><div class="q mono"><span>select_user</span><span>2 ms</span><span>list_orders</span><span>14 ms</span><span>cte_union · new</span><span>3 ms</span></div></section>`;
+      if (it.w === 'tests') return `<section class="wcard" aria-label="Tests widget"><div class="wt">${icon('test')}<b>Tests</b> · Greg’s widget · live · runs on Greg’s computer</div><p><b>214 passed</b>, 0 failed · 9 s · ran 2 min ago</p><div class="acts"><button class="go" data-act="noop">Run again</button><button class="no" data-act="step" data-arg="widget-together">Open</button></div><small>${anna ? 'You can see and use it. Run again runs on Greg’s computer.' : 'Asya can see and use it.'}</small></section>`;
+      return `<section class="wcard" aria-label="sqlgg queries widget"><div class="wt">${icon('widget')}<b>sqlgg queries</b> · Greg’s widget · live · ${anna ? 'you can see it' : 'Asya can see it'}</div><div class="q mono"><span>select_user</span><span>2 ms</span><span>list_orders</span><span>14 ms</span><span>cte_union · new</span><span>3 ms</span></div></section>`;
     }
     return '';
   }).join('');
@@ -1263,33 +1263,33 @@ const queueBox = (st) => {
   const me = st.as;
   const row = (ink, who, text, first) => `<li class="ink-${ink}"><b>${who}</b><span class="qt">${text}</span><span class="qa">${first ? '' : `<button class="qi" aria-label="Move up"><svg viewBox="0 0 32 32" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M16 4 6 14l1.41 1.41L15 7.83V28h2V7.83l7.59 7.58L26 14z"/></svg></button>`}<button class="link-b" data-act="step" data-arg="reply">Send now</button><button class="qi" aria-label="Remove">${icon('close')}</button></span></li>`;
   return `<section class="queue" aria-label="Message queue"><div class="qh"><h4>Queued · 2</h4><span class="qn">Anyone here can reorder, send now or remove</span></div>
-    <ol>${row('teal', me === 'anna' ? 'You' : 'Asya', 'Does INTERSECT break the same way?', true)}${row('purple', me === 'anna' ? 'Gleb' : 'You', 'Then add a test for both.', false)}</ol></section>`;
+    <ol>${row('teal', me === 'anna' ? 'You' : 'Asya', 'Does INTERSECT break the same way?', true)}${row('purple', me === 'anna' ? 'Greg' : 'You', 'Then add a test for both.', false)}</ol></section>`;
 };
 const composer = (st) => {
   const me = st.as;
   const halted = ['out', 'ask', 'confirm'].includes(st.credit) || st.sync === 'conflict' || st.forked;
-  const stop = !halted && ((working(st) && me === 'gleb') || at(st, 'driving'));
+  const stop = !halted && ((working(st) && me === 'greg') || at(st, 'driving'));
   const paid = st.credit === 'on' || st.credit === 'back';
-  const mrow = paid ? `<div class="mrow">${model('claude')}<span class="mt"><b>Claude · <span class="acct ink-teal">Asya’s key</span></b> · tools run on Gleb’s computer</span>${me === 'gleb' ? btnAct('gho sm', 'Back to my model', 'step', 'credit-out') : btnAct('gho sm', 'Stop paying', 'step', 'credit-out')}</div>` : '';
+  const mrow = paid ? `<div class="mrow">${model('claude')}<span class="mt"><b>Claude · <span class="acct ink-teal">Asya’s key</span></b> · tools run on Greg’s computer</span>${me === 'greg' ? btnAct('gho sm', 'Back to my model', 'step', 'credit-out') : btnAct('gho sm', 'Stop paying', 'step', 'credit-out')}</div>` : '';
   const draft = st.phase === 'typing' && me === 'anna';
   const two = at(st, 'models');
   const toWho = me === 'anna' ? 'codex' : 'claude';
   const toName = me === 'anna' ? 'Codex · yours' : 'Claude';
-  const typingLine = st.phase === 'typing' && me === 'gleb' ? `<div class="typing">${av('anna', 'sm')}Asya is typing…</div>` : '';
-  const guestLine = st.guest || (me === 'anna' && shared(st)) ? `<div class="under">You can drive the agents. Gleb answers anything that runs code or leaves Gleb’s computer.</div>` : '';
+  const typingLine = st.phase === 'typing' && me === 'greg' ? `<div class="typing">${av('anna', 'sm')}Asya is typing…</div>` : '';
+  const guestLine = st.guest || (me === 'anna' && shared(st)) ? `<div class="under">You can drive the agents. Greg answers anything that runs code or leaves Greg’s computer.</div>` : '';
   return `<div class="compose">${typingLine}${queueBox(st)}
-    ${st.mention ? `<div class="mention" role="listbox" aria-label="Call someone">${[['claude', 'Claude', 'in this chat · Gleb’s lane'], ['codex', 'Codex', 'on this Mac · add it to the chat'], ['anna', 'Asya', 'here now']].map(([who, n, d], i) => `<button role="option" aria-selected="${i === 1}" class="ink-${P[who].ink}">${av(who, 'sm')}<span class="rt"><span>${n}</span><small>${d}</small></span></button>`).join('')}</div>` : ''}
-    ${st.toPick ? `<div class="mention" role="listbox" aria-label="Who answers">${[['codex', 'Codex · yours', 'thinks on your MacBook · you pay'], ['claude', 'Claude · Gleb’s', 'Gleb’s lane · Gleb’s key'], ['', 'Everyone here', 'the agents share it by the plan']].map(([who, n, d], i) => `<button role="option" aria-selected="${i === 0}" ${who ? `class="ink-${P[who].ink}"` : ''}>${who ? av(who, 'sm') : `<span class="av sm all"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M31 30h-2v-3a3 3 0 0 0-3-3h-4a3 3 0 0 0-3 3v3h-2v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5zM24 12a3 3 0 1 1-3 3 3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5 5 5 0 0 0-5-5zM15 22h-2v-3a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v3H1v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5zM8 4a3 3 0 1 1-3 3 3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5 5 5 0 0 0-5-5z"/></svg></span>`}<span class="rt"><span>${n}</span><small>${d}</small></span></button>`).join('')}</div>` : ''}
+    ${st.mention ? `<div class="mention" role="listbox" aria-label="Call someone">${[['claude', 'Claude', 'in this chat · Greg’s lane'], ['codex', 'Codex', 'on this Mac · add it to the chat'], ['anna', 'Asya', 'here now']].map(([who, n, d], i) => `<button role="option" aria-selected="${i === 1}" class="ink-${P[who].ink}">${av(who, 'sm')}<span class="rt"><span>${n}</span><small>${d}</small></span></button>`).join('')}</div>` : ''}
+    ${st.toPick ? `<div class="mention" role="listbox" aria-label="Who answers">${[['codex', 'Codex · yours', 'thinks on your MacBook · you pay'], ['claude', 'Claude · Greg’s', 'Greg’s lane · Greg’s key'], ['', 'Everyone here', 'the agents share it by the plan']].map(([who, n, d], i) => `<button role="option" aria-selected="${i === 0}" ${who ? `class="ink-${P[who].ink}"` : ''}>${who ? av(who, 'sm') : `<span class="av sm all"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M31 30h-2v-3a3 3 0 0 0-3-3h-4a3 3 0 0 0-3 3v3h-2v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5zM24 12a3 3 0 1 1-3 3 3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5 5 5 0 0 0-5-5zM15 22h-2v-3a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v3H1v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5zM8 4a3 3 0 1 1-3 3 3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5 5 5 0 0 0-5-5z"/></svg></span>`}<span class="rt"><span>${n}</span><small>${d}</small></span></button>`).join('')}</div>` : ''}
     <div class="box">${two ? `<button class="to${st.toPick ? ' open' : ''}" data-act="step" data-arg="${st.toPick ? 'to' : 'to-pick'}" aria-haspopup="listbox" aria-expanded="${!!st.toPick}" aria-label="Who answers: ${toName}">${av(toWho, 'sm')}<span>${toName}</span>${G.down}</button>` : ''}${draft ? '<span class="draft">Does INTERSECT break the same w<i class="caret"></i></span>' : st.mention ? '<span class="draft">@Co<i class="caret"></i></span>' : `<span>${two ? `Message ${toName.split(' ·')[0]}…` : me === 'anna' ? 'Message the agents…' : 'Message sqlgg…'}</span>`}
     ${stop ? '<button class="send stop" aria-label="Stop"><i></i></button>' : `<button class="send" aria-label="Send">${icon('send')}</button>`}</div>${mrow}${guestLine}</div>`;
 };
 const hereLine = (st) => {
   const menu = st.forked ? '' : `<button class="gb" data-act="menu" aria-label="Chat menu" aria-expanded="${st.menu}">${G.down}</button>`;
   if (!shared(st)) return menu && `<div class="here">${menu}</div>`;
-  const other = st.as === 'gleb' ? 'anna' : 'gleb';
-  const away = st.phase === 'offline' && other === 'gleb';
-  const word = away ? 'Gleb’s computer is offline' : `${P[other].name} is viewing`;
-  const people = inRoom(st).filter((id) => id !== st.as).map((id) => P[id].model ? tiredAv(id, st, 'sm') : av(id, `sm ${away && id === 'gleb' ? 'away' : ''}`, 'follow')).join('');
+  const other = st.as === 'greg' ? 'anna' : 'greg';
+  const away = st.phase === 'offline' && other === 'greg';
+  const word = away ? 'Greg’s computer is offline' : `${P[other].name} is viewing`;
+  const people = inRoom(st).filter((id) => id !== st.as).map((id) => P[id].model ? tiredAv(id, st, 'sm') : av(id, `sm ${away && id === 'greg' ? 'away' : ''}`, 'follow')).join('');
   return `<div class="here"><span class="people">${people}<button class="av add" data-act="step" data-arg="${st.as === 'anna' ? 'agents-bring' : 'agents-add'}" aria-label="${st.as === 'anna' ? 'Bring your agent' : 'Add an agent'}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M17 15V8h-2v7H8v2h7v7h2v-7h7v-2z"/></svg></button></span><span>${word}</span>${st.widgets ? btnAct('gho sm', `${icon('widget')}2 widgets`, 'step', 'widgets') : ''}${at(st, 'driving') ? btnAct('gho sm', 'Rooms', 'step', 'rooms') : ''}${btnAct('gho sm', `${G.activity}Activity`, 'step', st.credit ? 'credit-spend' : 'log')}${menu}</div>`;
 };
 
@@ -1302,14 +1302,14 @@ const appBar = (st, title) => {
     : st.entry === 'two' ? `<button class="gb" data-act="open-share" data-arg="phone" aria-label="Your phone">${G.mobile}</button><button class="gb line" data-act="open-share" data-arg="people">Invite</button>`
     : st.entry === 'words' ? ''
     : `<button class="gb line" data-act="open-share" data-arg="people">${G.share}Share</button>`;
-  const left = guest ? `<span class="host">Gleb’s TeaIDE · ${st.scope === 'c' ? 'one chat' : st.scope === 'b' ? 'sqlgg' : 'everything'}</span>`
+  const left = guest ? `<span class="host">Greg’s TeaIDE · ${st.scope === 'c' ? 'one chat' : st.scope === 'b' ? 'sqlgg' : 'everything'}</span>`
     : `<button class="gb" data-act="step" data-arg="home">${icon('home')}Home</button><button class="gb">${icon('switcher')}<span class="key">⌥Tab</span></button>`;
   return `<header class="appbar"><div class="side">${left}</div><strong class="title">${title}</strong>
     <div class="side end">${st.showing && !guest ? '<span class="showing"><span class="rec-dot"></span>Showing</span>' : ''}${people}${shareBtn}${guest ? '' : `<button class="gb">${icon('command')}<span class="key">⌘K</span></button>`}</div></header>`;
 };
 const sideList = (st) => {
   const only = st.as === 'anna' && st.scope === 'b';
-  const rows = (p, list) => `<div class="proj ink-${PROJECTS[p].ink}"><div class="proj-head">${icon('folder')}<b>${p}</b><span class="path">${PROJECTS[p].path}</span></div>${list.map(([t, w, on, m]) => `<button class="chat-row ${on ? 'on' : ''}">${model(m)}<span class="txt"><span>${esc(t)}</span><span class="where">${w}</span></span>${on && shared(st) ? `<span class="people">${av(st.as === 'gleb' ? 'anna' : 'gleb', 'sm')}</span>` : ''}</button>`).join('')}</div>`;
+  const rows = (p, list) => `<div class="proj ink-${PROJECTS[p].ink}"><div class="proj-head">${icon('folder')}<b>${p}</b><span class="path">${PROJECTS[p].path}</span></div>${list.map(([t, w, on, m]) => `<button class="chat-row ${on ? 'on' : ''}">${model(m)}<span class="txt"><span>${esc(t)}</span><span class="where">${w}</span></span>${on && shared(st) ? `<span class="people">${av(st.as === 'greg' ? 'anna' : 'greg', 'sm')}</span>` : ''}</button>`).join('')}</div>`;
   return `<nav class="side-list" aria-label="Chats"><h2>Chats</h2>
     ${rows('sqlgg', [[CHAT.title, 'worktree fix-cte', !st.forked, 'claude'], ...(st.forked ? [[`${CHAT.title} (${st.fk === 'open' ? `${P[otherOf(st.as)].name}’s fork` : 'fork'})`, `${fkBranch(st)} · private`, true, st.as === 'anna' ? 'openai' : 'claude']] : []), ['Generate TypeScript', 'worktree ts-gen', false, 'openai']])}
     ${only ? '' : rows('teaide', [['Port review into main', 'worktree port', false, 'claude']]) + rows('puppetx', [['Pin Node on the build hosts', 'worktree pin-node', false, 'openai']])}</nav>`;
@@ -1356,7 +1356,7 @@ const changesSurface = (st) => {
   const lanes = at(st, 'driving');
   const lane = lanes ? st.lane : 'all';
   const H = {
-    all: [{ agent: 'claude', from: 'gleb', turn: 1, msg: 'WITH t AS … Fix it.', rows: SYNTAX.slice(0, 4) },
+    all: [{ agent: 'claude', from: 'greg', turn: 1, msg: 'WITH t AS … Fix it.', rows: SYNTAX.slice(0, 4) },
       { agent: 'claude', from: 'anna', turn: after ? 12 : 4, msg: after ? 'Use one helper for the arity check' : 'Does INTERSECT break the same way?', rows: SYNTAX.slice(4, 12) },
       ...(lanes ? [{ agent: 'codex', turn: 14, rows: PARSE }] : [])],
     claude: [{ agent: 'claude', from: 'anna', turn: 13, rows: CLAUDE_LANE, wip: true }],
@@ -1368,7 +1368,7 @@ const changesSurface = (st) => {
     codex: [['test/cte_nested.sql', 'codex', 24, 0], ['test/cte_except.sql', 'codex', 7, 0]],
   }[lane];
   const sum = (i) => F.reduce((n, f) => n + f[i], 0);
-  const branch = { all: 'fix-cte', claude: 'fix-cte/gleb-claude', codex: 'fix-cte/anna-codex' }[lane];
+  const branch = { all: 'fix-cte', claude: 'fix-cte/greg-claude', codex: 'fix-cte/anna-codex' }[lane];
   const commenting = st.commenting && !after;
   return `<section class="surf"><div class="surf-head"><div class="t">${icon('review')}<b>Changes</b><small class="ink-purple">sqlgg · ${branch} · ${F.length} file${F.length === 1 ? '' : 's'} · +${sum(2)} −${sum(3)}</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div>
   <div class="surf-body">${lanes ? laneChips(st) : ''}<div class="files">${F.map(([f, a, plus, minus], i) => `<div class="frow ${i === 0 ? 'on' : ''}"><span class="p">${f}</span><span class="by">${an(a)}</span><span class="plus mono">+${plus}</span><span class="minus mono">−${minus}</span></div>`).join('')}</div>
@@ -1377,39 +1377,39 @@ const changesSurface = (st) => {
 };
 const followSurface = () => `<section class="surf ink-teal"><div class="surf-head"><div class="t">${av('anna', 'sm')}<b>Following Asya</b><small>lib/syntax.ml:19 · sqlgg · fix-cte</small></div>${btnAct('gho sm', 'Stop following', 'step', 'models')}</div>
   <div class="surf-body"><div class="code" style="padding-top:8px">${codeLines(SYNTAX.filter((r) => r[3] !== 'del').map(([n, , h]) => [n, ' ', h]), { caretAt: 8 })}</div></div></section>`;
-const togetherHead = () => `<div class="surf-head"><div class="t">${icon('widget')}<b>Making Tests · together</b><small>Gleb and Asya · Elm · runs live on Gleb’s computer</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div>`;
+const togetherHead = () => `<div class="surf-head"><div class="t">${icon('widget')}<b>Making Tests · together</b><small>Greg and Asya · Elm · runs live on Greg’s computer</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div>`;
 const togetherBody = () => {
-  const E = [[1, ' ', 'view : Model -> Html Msg'], [2, ' ', 'view model ='], [3, ' ', '    card <span class="sc">"Tests"</span>'], [4, ' ', '        [ summary model.passed model.failed<i class="caret ink-purple"><b>Gleb</b></i>'],
+  const E = [[1, ' ', 'view : Model -> Html Msg'], [2, ' ', 'view model ='], [3, ' ', '    card <span class="sc">"Tests"</span>'], [4, ' ', '        [ summary model.passed model.failed<i class="caret ink-purple"><b>Greg</b></i>'],
     [5, ' ', '        , button [ onClick RunAgain ] [ text <span class="sc">"Run again"</span> ]'], [6, '+', '        , failures model.failed<i class="caret ink-teal"><b>Asya</b></i>', 'add'], [7, ' ', '        ]']];
-  return `<div class="code" style="padding:20px 0 12px">${codeLines(E)}</div><div class="wlive"><h4>Live · the program as it runs now, for both of you</h4><section class="wcard"><div class="wt">${icon('test')}<b>Tests</b> · draft · runs on Gleb’s computer</div><p><b>214 passed</b>, 0 failed · 9 s</p><div class="acts"><button class="go" data-act="noop">Run again</button></div><small>No failures to list.</small></section><p class="helper">Either of you can edit; every save reloads it here. Share it into the room when it is done.</p></div>`;
+  return `<div class="code" style="padding:20px 0 12px">${codeLines(E)}</div><div class="wlive"><h4>Live · the program as it runs now, for both of you</h4><section class="wcard"><div class="wt">${icon('test')}<b>Tests</b> · draft · runs on Greg’s computer</div><p><b>214 passed</b>, 0 failed · 9 s</p><div class="acts"><button class="go" data-act="noop">Run again</button></div><small>No failures to list.</small></section><p class="helper">Either of you can edit; every save reloads it here. Share it into the room when it is done.</p></div>`;
 };
 const logSurface = (st) => {
-  const L = [['14:02', 'gleb', 'Asked “WITH t AS … Fix it.”', 'MacBook'], ['14:03', 'claude', 'Edited lib/syntax.ml +3 −1', 'for Gleb'], ['14:06', 'gleb', 'Invited Asya to this chat to drive', '1 secret hidden from her'],
+  const L = [['14:02', 'greg', 'Asked “WITH t AS … Fix it.”', 'MacBook'], ['14:03', 'claude', 'Edited lib/syntax.ml +3 −1', 'for Greg'], ['14:06', 'greg', 'Invited Asya to this chat to drive', '1 secret hidden from her'],
     ['14:06', 'anna', 'Joined', 'invite link · iPhone'], ['14:07', 'anna', 'Asked “Does INTERSECT break the same way?”', 'queued, delivered 14:08'], ['14:08', 'claude', 'Edited lib/syntax.ml +4 −1', 'for Asya'],
-    ['14:09', 'codex', 'Reviewed 2 files', 'for Gleb'], ['14:10', 'anna', 'Commented on lib/syntax.ml:15', 'sent to the agent'], ['14:11', 'anna', 'Asked to push fix-cte', 'needs Gleb'],
-    ['14:11', 'gleb', 'Allowed: push fix-cte', 'MacBook'], ['14:11', 'claude', 'Pushed fix-cte, 3 commits', 'allowed by Gleb'], ['14:12', 'claude', 'Checkpoint 7, 3 files', 'for Asya · turn 12 · a1b2c3d · pushed to GitHub'], ['14:12', 'gleb', 'Gave task 2 to Codex (Asya)', 'its claim on test/cte.sql, lease 6 → 7'], ['14:14', 'codex', 'Checkpoint 8 merged into fix-cte', 'c4d5e6f · by definition · 216 tests pass'],
-    ...(st.credit ? [['14:15', 'claude', 'Stopped: Gleb’s key is out of credit', 'Gleb’s key'], ['14:15', 'gleb', 'Asked Asya to continue on her Claude', 'MacBook'], ['14:16', 'anna', 'Offered her Claude for this chat', 'iPhone'], ['14:16', 'gleb', 'Allowed Asya’s Claude in this chat', 'MacBook'], ['14:17', 'claude', 'Ran dune test, 214 passed', 'Asya’s key']] : [])];
-  const spend = st.credit ? `<div class="spend">${av('gleb', 'sm')}<span>Gleb 41k</span>${av('anna', 'sm')}<span>Asya 12k</span><small>tokens in this chat today, by whose key paid</small></div>` : '';
+    ['14:09', 'codex', 'Reviewed 2 files', 'for Greg'], ['14:10', 'anna', 'Commented on lib/syntax.ml:15', 'sent to the agent'], ['14:11', 'anna', 'Asked to push fix-cte', 'needs Greg'],
+    ['14:11', 'greg', 'Allowed: push fix-cte', 'MacBook'], ['14:11', 'claude', 'Pushed fix-cte, 3 commits', 'allowed by Greg'], ['14:12', 'claude', 'Checkpoint 7, 3 files', 'for Asya · turn 12 · a1b2c3d · pushed to GitHub'], ['14:12', 'greg', 'Gave task 2 to Codex (Asya)', 'its claim on test/cte.sql, lease 6 → 7'], ['14:14', 'codex', 'Checkpoint 8 merged into fix-cte', 'c4d5e6f · by definition · 216 tests pass'],
+    ...(st.credit ? [['14:15', 'claude', 'Stopped: Greg’s key is out of credit', 'Greg’s key'], ['14:15', 'greg', 'Asked Asya to continue on her Claude', 'MacBook'], ['14:16', 'anna', 'Offered her Claude for this chat', 'iPhone'], ['14:16', 'greg', 'Allowed Asya’s Claude in this chat', 'MacBook'], ['14:17', 'claude', 'Ran dune test, 214 passed', 'Asya’s key']] : [])];
+  const spend = st.credit ? `<div class="spend">${av('greg', 'sm')}<span>Greg 41k</span>${av('anna', 'sm')}<span>Asya 12k</span><small>tokens in this chat today, by whose key paid</small></div>` : '';
   return `<section class="surf"><div class="surf-head"><div class="t">${G.activity}<b>Activity</b><small>who did what in this chat · people and agents</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div>
   <div class="surf-body" style="background:var(--bg)"><div class="log">${spend}${L.map(([t, w, what, sub]) => `<div class="lr"><time>${t}</time>${av(w, 'sm')}<span class="what"><b style="font-weight:600">${P[w].name}</b> ${esc(what)}<small>${esc(sub)}</small></span></div>`).join('')}<p class="helper note">Between checkpoints, TeaIDE keeps a snapshot after every agent write and save, outside your repo. <button class="link-b" data-act="noop">Restore any snapshot</button></p></div></div></section>`;
 };
 
 const renderHome = (st) => `<div class="home">
-  <div class="home-top"><span>sqlgg · fix-cte</span><span class="end">${st.entry === 'words' ? '' : st.signedOut ? '<button class="gb line" data-act="step" data-arg="account-out">Sign in</button>' : `<button class="gb line" data-act="open-account">${av(st.me || 'gleb')}${P[st.me || 'gleb'].name}</button>`}<button class="gb line">Edit home</button></span></div>
+  <div class="home-top"><span>sqlgg · fix-cte</span><span class="end">${st.entry === 'words' ? '' : st.signedOut ? '<button class="gb line" data-act="step" data-arg="account-out">Sign in</button>' : `<button class="gb line" data-act="open-account">${av(st.me || 'greg')}${P[st.me || 'greg'].name}</button>`}<button class="gb line">Edit home</button></span></div>
   <div class="prompt">Tell an agent what to do…</div>${st.wcard ? wCard(st) : ''}
   <div class="dots"><i class="on"></i><i></i></div>
   <nav class="dock" aria-label="Dock">${[['chat', 'Chats', 'chat'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['store', 'Store']].map(([g, l, a]) => `<button class="tile" ${a ? 'data-act="step" data-arg="chat"' : ''}><i>${icon(g)}</i>${l}</button>`).join('')}</nav>
   ${sheets(st)}</div>`;
 
 const renderDesk = (st) => {
-  if (st.lid) return `<div class="lid"><div><p style="font-size:20px;line-height:28px;color:var(--sec)">${P[st.me || 'gleb'].name} closed his laptop.</p><p>His TeaIDE sleeps with it.</p></div></div>`;
+  if (st.lid) return `<div class="lid"><div><p style="font-size:20px;line-height:28px;color:var(--sec)">${P[st.me || 'greg'].name} closed his laptop.</p><p>His TeaIDE sleeps with it.</p></div></div>`;
   if (st.screen === 'home') return renderHome(st);
   if (st.screen === 'guest-name') return guestName(st, false);
   if (st.screen === 'guest-ended') return guestEnded(false);
   const guest = st.as === 'anna';
   const surf = st.surface === 'changes' ? changesSurface(st) : st.surface === 'follow' ? followSurface() : st.surface === 'log' ? logSurface(st) : st.surface === 'wtogether' ? `<section class="surf ink-teal">${togetherHead()}<div class="surf-body">${togetherBody()}</div></section>`
-    : st.surface === 'compare' ? `<section class="surf"><div class="surf-head"><div class="t">${icon('review')}<b>Compare</b><small>${st.sync === 'forkback' ? 'the room and Gleb’s fork' : 'task 1 · 2 attempts'}</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div><div class="surf-body">${compareBody(st)}</div></section>`
-    : st.surface === 'screen' ? `<section class="surf"><div class="surf-head"><div class="t"><span class="rec-dot"></span><b>Gleb’s screen</b><small>Safari — localhost:3000</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div><div class="surf-body" style="padding:16px">${screenTile(st, true)}</div></section>` : '';
+    : st.surface === 'compare' ? `<section class="surf"><div class="surf-head"><div class="t">${icon('review')}<b>Compare</b><small>${st.sync === 'forkback' ? 'the room and Greg’s fork' : 'task 1 · 2 attempts'}</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div><div class="surf-body">${compareBody(st)}</div></section>`
+    : st.surface === 'screen' ? `<section class="surf"><div class="surf-head"><div class="t"><span class="rec-dot"></span><b>Greg’s screen</b><small>Safari — localhost:3000</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div><div class="surf-body" style="padding:16px">${screenTile(st, true)}</div></section>` : '';
   const list = !surf && !(guest && st.scope === 'c');
   const cls = surf ? 'surfaced' : list ? '' : 'solo';
   const title = guest && st.scope === 'c' ? CHAT.title : 'Chats';
@@ -1458,10 +1458,10 @@ const ROLES = [['watch', 'Watch', 'Sees the chat, the changes and who is here. W
   ['drive', 'Drive the agents', 'Writes, steers the agents and brings their own, which works in its own lane. Can’t allow what runs or leaves this computer.'], ['approve', 'Run and approve', 'Everything a driver does, and allows what runs or leaves this computer, and invites. Only for people you’d let use it.']];
 const peopleTab = (st) => {
   const W = SCOPE_WORDS[st.scope];
-  if (st.screen === 'home' && st.scope === 'c') return `<div class="sec-block"><h3>People here</h3><div class="list"><div class="row">${av('gleb')}<span class="rt"><span>Gleb (you)</span><small>Owner</small></span></div></div></div>
+  if (st.screen === 'home' && st.scope === 'c') return `<div class="sec-block"><h3>People here</h3><div class="list"><div class="row">${av('greg')}<span class="rt"><span>Greg (you)</span><small>Owner</small></span></div></div></div>
     <p class="lede">People join a chat. Open the chat and press Share.</p>`;
   const reachable = st.reach === 'tailscale' || st.reach === 'relay';
-  const here = `<div class="sec-block"><h3>Here now</h3><div class="inline-people"><span>${av('gleb')}Gleb (you) · owner</span><span>${av('claude')}Claude · agent</span></div></div>`;
+  const here = `<div class="sec-block"><h3>Here now</h3><div class="inline-people"><span>${av('greg')}Greg (you) · owner</span><span>${av('claude')}Claude · agent</span></div></div>`;
   const links = st.links.length ? `<div class="sec-block"><h3>Links that still let people in</h3><div class="list"><div class="row">${av('anna')}<span class="rt"><span>Asya · Drive the agents</span><small>${st.scope === 'c' ? 'This chat' : st.scope === 'b' ? 'sqlgg' : 'Everything'} · until Sun 13 Dec, 18:40</small></span><span class="acts">${btnAct('dgg sm', 'Revoke', 'step', 'guest-ended')}</span></div></div></div>` : '';
   const gate = reachable ? `<p class="helper">${st.reach === 'relay' ? 'The link opens anywhere.' : 'The link opens for people on your tailnet. Asya needs to be on it.'}</p>`
     : `<div class="notice info">${G.info}<div><p><b>People can’t open a link yet.</b> Links work over Tailscale. The Wi-Fi switch is for your own phones.</p></div></div>`;
@@ -1492,7 +1492,7 @@ const sheets = (st) => {
   if (st.sheet === 'reassign') return `<div class="scrim"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Reassign a task"><span class="handle"></span>
     <button class="close" data-act="step" data-arg="pushed" aria-label="Close">${icon('close')}</button>
     <div><p class="lab" style="color:var(--sec)">Plan · Fix CTE with UNION</p><h2>Give task 2 to Asya’s Codex?</h2></div>
-    <div class="field"><span class="lbl">2 · Tests for UNION CTEs</span><div class="cs" role="radiogroup"><button role="radio" aria-checked="false">Claude (Gleb)</button><button role="radio" aria-checked="true">Codex (Asya)</button></div><span class="helper">Claude keeps task 1. Both agents work at once, each in its own lane.</span></div>
+    <div class="field"><span class="lbl">2 · Tests for UNION CTEs</span><div class="cs" role="radiogroup"><button role="radio" aria-checked="false">Claude (Greg)</button><button role="radio" aria-checked="true">Codex (Asya)</button></div><span class="helper">Claude keeps task 1. Both agents work at once, each in its own lane.</span></div>
     <div class="sec-block"><h3>What goes with it</h3><div class="list">
       <div class="row">${icon('worktree')}<span class="rt"><span>Its claim · test/cte.sql · lease 6 → 7</span><small>Claude lets go of the file; only Codex changes it from now on.</small></span></div>
       <div class="row">${icon('worktree')}<span class="rt"><span>Codex’s lane · fix-cte/anna-codex</span><small>On Asya’s MacBook, with her key. Asya’s copy is at checkpoint 7 (a1b2c3d), checked before Codex starts.</small></span></div>
@@ -1508,13 +1508,13 @@ const sheets = (st) => {
     return `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Rooms"><span class="handle"></span>
     <button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>
     <div><p class="lab" style="color:var(--sec)">sqlgg · Fix CTE with UNION</p><h2>Rooms</h2></div>
-    <div class="rmap">${node('sqlgg · Fix CTE with UNION', ['gleb', 'anna', 'claude', 'codex'], 'fix-cte · head c4d5e6f · working · Bob comments')}
-      <div class="rkids">${node('Tests breakout · Asya + Codex', ['anna', 'codex'], 'fix-cte/tests · working', '<p class="inh">Inherits: Comment for Bob · Pool: Asya’s GPT only · cap 50k</p>')}${node('Parser spike · Gleb + Claude · private', ['gleb', 'claude'], 'fix-cte/parser-spike · done · merged back')}</div></div>
+    <div class="rmap">${node('sqlgg · Fix CTE with UNION', ['greg', 'anna', 'claude', 'codex'], 'fix-cte · head c4d5e6f · working · Bob comments')}
+      <div class="rkids">${node('Tests breakout · Asya + Codex', ['anna', 'codex'], 'fix-cte/tests · working', '<p class="inh">Inherits: Comment for Bob · Pool: Asya’s GPT only · cap 50k</p>')}${node('Parser spike · Greg + Claude · private', ['greg', 'claude'], 'fix-cte/parser-spike · done · merged back')}</div></div>
     <p class="helper"><span class="desk-only">Drag people and agents from one room to another.</span><span class="phone-only">Move… puts a person or agent in another room.</span> A sub-room gets members, rights, pool and budget from its parent and can only narrow them.</p>
     <div class="sec-block"><h3>Wider or narrower</h3><div class="list">${W.map(row).join('')}</div><p class="helper">Each one is a consent; there is no separate role system.</p></div></section>`;
   }
   if (st.sheet === 'breakout') {
-    const pick = [['anna', true, 'Asya (you)'], ['codex', true, 'Codex (Asya)'], ['gleb', false, 'Gleb'], ['claude', false, 'Claude (Gleb)']];
+    const pick = [['anna', true, 'Asya (you)'], ['codex', true, 'Codex (Asya)'], ['greg', false, 'Greg'], ['claude', false, 'Claude (Greg)']];
     return `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Start a breakout"><span class="handle"></span>
     <button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>
     <div><p class="lab" style="color:var(--sec)">From plan task 2 · Tests for UNION CTEs</p><h2>Start a breakout with…</h2></div>
@@ -1531,7 +1531,7 @@ const sheets = (st) => {
     <div><p class="lab">▲ Needs you · system</p><h2>Show your screen to this room?</h2></div>
     <div class="field"><span class="lbl">What to show</span><div class="radios">${[['Safari — localhost:3000', true], ['The whole screen', false]].map(([l, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span></span></button>`).join('')}</div></div>
     <p>Your screen goes to everyone in this room: Asya. Notifications and other windows are hidden, and you can pause at any time.</p>
-    <div class="list"><div class="row"><span class="rt"><span>Also let the agents look</span><small>Off: Claude (Gleb) and Codex (Asya) read a frame only when someone asks and you allow it.</small></span><span class="toggle" role="switch" aria-checked="false" aria-label="Also let the agents look"></span></div></div>
+    <div class="list"><div class="row"><span class="rt"><span>Also let the agents look</span><small>Off: Claude (Greg) and Codex (Asya) read a frame only when someone asks and you allow it.</small></span><span class="toggle" role="switch" aria-checked="false" aria-label="Also let the agents look"></span></div></div>
     <div class="actions">${btnAct('sec', 'Cancel', 'close-sheet')}${btnAct('pri', 'Show my screen', 'step', 'screen')}</div></section>`;
   if (st.sheet === 'agent') {
     const x = st.agent;
@@ -1541,10 +1541,10 @@ const sheets = (st) => {
     const narrowed = st.rnarrow[x] === 'reviewer';
     const names = AROLES.filter(([id]) => has.includes(id)).map(([, l]) => l);
     const roles = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || 'no role';
-    const room = st.as === 'gleb'
+    const room = st.as === 'greg'
       ? `<div class="radios">${[['all', `Every role ${mine ? 'you give' : `${P[o].name} gives`} it`], ['reviewer', 'Reviewer only']].map(([id, l]) => `<button class="radio" role="radio" aria-checked="${st.rnarrow[x] === id}" data-act="rnarrow" data-arg="${id}"><span class="dot"></span><span class="rt"><span>${l}</span></span></button>`).join('')}</div>
         <span class="helper">You own this room: you can narrow what ${mine ? 'you give' : `${P[o].name} gives`} ${P[x].name} here, never widen it.</span>`
-      : `<p class="lede">${narrowed ? 'Gleb, the room’s owner, narrowed it here.' : 'Gleb, the room’s owner, can narrow these here, never widen them.'}</p>`;
+      : `<p class="lede">${narrowed ? 'Greg, the room’s owner, narrowed it here.' : 'Greg, the room’s owner, can narrow these here, never widen them.'}</p>`;
     return `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="${an(x)}"><span class="handle"></span>
     <button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>
     <div><p class="lab" style="color:var(--sec)">Agent · ${CHAT.title}</p><h2 class="agh">${av(x, 'lg')}${an(x)}</h2></div>
@@ -1579,15 +1579,15 @@ const sheets = (st) => {
     <div class="field"><span class="lbl">What people can do with it</span><div class="cs" role="radiogroup">${R.map(([id, l]) => `<button role="radio" aria-checked="${st.wright === id}" data-act="wright" data-arg="${id}">${l}</button>`).join('')}</div><span class="helper">${R.find((r) => r[0] === st.wright)[2]}</span></div>
     <div class="actions">${btnAct('sec', 'Cancel', 'close-sheet')}${btnAct('pri', 'Share into the room', 'step', 'widgets')}</div></section>`;
   }
-  if (st.sheet === 'drop') return `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="A widget from Gleb"><span class="handle"></span>
+  if (st.sheet === 'drop') return `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="A widget from Greg"><span class="handle"></span>
     <button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>
-    <div><p class="lab" style="color:var(--sec)">Gleb sent you a widget</p><h2>Add Eye Break to your TeaIDE?</h2></div>
+    <div><p class="lab" style="color:var(--sec)">Greg sent you a widget</p><h2>Add Eye Break to your TeaIDE?</h2></div>
     <p class="lede">A copy of the program. It runs on your computer, with only what you allow here. The same card comes when you Copy a shared widget.</p>
     <div class="sec-block"><h3>Eye Break asks to</h3><div class="list">
       <div class="row"><span class="chk" role="img" aria-label="Allowed"></span><span class="rt"><span>Know when you’re in a chat and for how long</span><small>Not what you or the agents write</small></span></div>
       <div class="row"><span class="chk" role="img" aria-label="Allowed"></span><span class="rt"><span>Appear in your chats as a card</span></span></div>
       <div class="row"><span class="chk" role="img" aria-label="Allowed"></span><span class="rt"><span>Cover the screen for up to 20 seconds</span><small>Always with Skip; the agents keep working</small></span></div></div>
-      <p class="helper">From its app.json · eye-break 1.0 · made by Gleb</p></div>
+      <p class="helper">From its app.json · eye-break 1.0 · made by Greg</p></div>
     <div class="actions">${btnAct('sec', 'Not now', 'close-sheet')}${btnAct('pri', 'Add', 'close-sheet')}</div></section>`;
   if (st.sheet === 'account') {
     const frame = (body) => `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Your devices"><span class="handle"></span><button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>${body}</section>`;
@@ -1603,7 +1603,7 @@ const sheets = (st) => {
       <div class="sec-block"><span class="pcode">WDJB-MJHT</span><span class="helper">It works for 15 minutes.</span></div>
       <div class="actions">${btnAct('sec', 'Cancel', 'step', 'account-out')}${btnAct('ter', 'Open the page again', 'step', 'account')}</div>`);
     return frame(`<div><h2>Your devices</h2></div>
-      <div class="sec-block"><div class="list"><div class="row">${av(st.me || 'gleb')}<span class="rt"><span>${P[st.me || 'gleb'].name}</span><small>Signed in with GitHub · this Mac</small></span><span class="acts">${btnAct('gho sm', 'Sign out', 'step', 'account-out')}</span></div></div></div>
+      <div class="sec-block"><div class="list"><div class="row">${av(st.me || 'greg')}<span class="rt"><span>${P[st.me || 'greg'].name}</span><small>Signed in with GitHub · this Mac</small></span><span class="acts">${btnAct('gho sm', 'Sign out', 'step', 'account-out')}</span></div></div></div>
       ${phoneTab(st)}`);
   }
   if (st.sheet !== 'share') return '';
@@ -1613,9 +1613,9 @@ const sheets = (st) => {
   const poolTab = () => {
     const RULES = [['take', 'Take turns', 'Each model takes the next turn, in order.'], ['cheap', 'Cheapest first', 'The cheapest model with some cap left takes the turn.'], ['most', 'Most left', 'Whoever has the most of today’s cap left takes the turn.'], ['fill', 'Fill one, then the next', 'One model takes every turn until its cap, then the next.'], ['relay', 'Relay', 'The working agent hands over at 80% tired: it checkpoints its lane, writes a note, and the next in line takes the same task.']];
     const next = { take: 'ac', cheap: 'g', most: 'ag', fill: 'g', relay: 'ag' }[st.poolRule];
-    const M = [['g', 'gleb', 'claude', 'Claude Sonnet 5.5', 120, 200], ['ag', 'anna', 'openai', 'GPT-6.2 Astra', 40, 150], ['ac', 'anna', 'claude', 'Claude', 30, 100]];
+    const M = [['g', 'greg', 'claude', 'Claude Sonnet 5.5', 120, 200], ['ag', 'anna', 'openai', 'GPT-6.2 Astra', 40, 150], ['ac', 'anna', 'claude', 'Claude', 30, 100]];
     const rows = M.map(([id, who, m, name, used, cap]) => `<div class="row ink-${P[who].ink}">${av(who)}<span class="rt"><span>${P[who].name} · ${name}${id === next ? '<span class="nxt">next</span>' : ''}</span><span class="pbar" role="img" aria-label="${used}k of ${cap}k"><i style="width:${Math.round(used / cap * 100)}%"></i></span><small>${used}k of ${cap}k today · ${Math.round(used / cap * 100)}% tired · hands over at 80% · API key</small></span><span class="acts">${who === st.as ? `${btnAct('gho sm', 'Lower cap', 'noop')}${btnAct('dgg sm', 'Leave', 'noop')}` : ''}</span></div>`).join('');
-    const plan = guest ? '' : `<div class="row off">${av('gleb')}<span class="rt"><span>Gleb · Claude · Max plan</span><small>Answers only you, so it can’t pay for others.</small></span><span class="acts"><button class="btn gho sm" disabled>Add</button></span></div>`;
+    const plan = guest ? '' : `<div class="row off">${av('greg')}<span class="rt"><span>Greg · Claude · Max plan</span><small>Answers only you, so it can’t pay for others.</small></span><span class="acts"><button class="btn gho sm" disabled>Add</button></span></div>`;
     const R = RULES.find((r) => r[0] === st.poolRule);
     return `<p class="lede">People chip in API keys. Each turn goes to the next model in line, and its owner’s key pays.</p>
     <div class="field"><span class="lbl">Who takes the turn</span><div class="cs" role="radiogroup">${RULES.map(([id, l]) => `<button role="radio" aria-checked="${st.poolRule === id}" data-act="pool-rule" data-arg="${id}">${l}</button>`).join('')}</div><span class="helper">${R[2]}</span></div>
@@ -1625,25 +1625,25 @@ const sheets = (st) => {
   };
   const agentsTab = () => {
     const sw = (label, opts, on) => `<span class="cs" role="radiogroup" aria-label="${label}">${opts.map((o) => `<button role="radio" aria-checked="${o === on}">${o}</button>`).join('')}</span>`;
-    if (guest) return `<p class="lede">Bring your own agent into Gleb’s room. It thinks on this device, with your skills and your memory, and your API key pays. On a Claude or ChatGPT plan it answers only you. Its hands are in sqlgg on Gleb’s computer, in its own lane.</p>
+    if (guest) return `<p class="lede">Bring your own agent into Greg’s room. It thinks on this device, with your skills and your memory, and your API key pays. On a Claude or ChatGPT plan it answers only you. Its hands are in sqlgg on Greg’s computer, in its own lane.</p>
     <div class="sec-block"><h3>On this device</h3><div class="list">
       <div class="row ink-green">${av('codex')}<span class="rt"><span>Codex · your API key</span><small>Skills: sql-review, ocaml-style · AGENTS.md · memory stays here</small></span><span class="acts"><span class="nxt">chosen</span></span></div>
       <div class="row ink-teal">${av('claude')}<span class="rt"><span>Claude · not signed in on this device</span><small>Sign in to Claude Code here to bring it</small></span><span class="acts"><button class="btn gho sm" disabled>Bring</button></span></div></div></div>
-    <div class="sec-block"><h3>Gleb’s rules for this room</h3><div class="list">
-      <div class="row"><span class="rt"><span>Running code or leaving Gleb’s computer asks Gleb</span><small>Tests, scripts, a push</small></span></div>
+    <div class="sec-block"><h3>Greg’s rules for this room</h3><div class="list">
+      <div class="row"><span class="rt"><span>Running code or leaving Greg’s computer asks Greg</span><small>Tests, scripts, a push</small></span></div>
       <div class="row"><span class="rt"><span>sqlgg’s skills and AGENTS.md apply to your agent</span><small>From the repository</small></span></div></div></div>
     <div class="sec-block"><h3>Your rules for your agent</h3><div class="list">
       <div class="row"><span class="rt"><span>What it sees</span><small>Never more than you can see</small></span><span class="acts">${sw('What it sees', ['This chat', 'Every chat you see'], 'This chat')}</span></div>
       <div class="row"><span class="rt"><span>When it joins</span><small>A summary costs least; it reads any message it needs</small></span><span class="acts">${sw('When it joins', ['A summary', 'The whole chat', 'From now on'], 'A summary')}</span></div>
-      <div class="row"><span class="rt"><span>Requests from others</span><small>Gleb or Claude asking your agent for work; on a plan, Not taken</small></span><span class="acts">${sw('Requests', ['Ask me', 'Allowed', 'Not taken'], 'Ask me')}</span></div>
+      <div class="row"><span class="rt"><span>Requests from others</span><small>Greg or Claude asking your agent for work; on a plan, Not taken</small></span><span class="acts">${sw('Requests', ['Ask me', 'Allowed', 'Not taken'], 'Ask me')}</span></div>
       <div class="row"><span class="rt"><span>Your skills</span><small>sql-review, ocaml-style</small></span><span class="acts">${sw('Skills', ['Used, not shown', 'Shared in the room', 'Off'], 'Used, not shown')}</span></div>
       <div class="row"><span class="rt"><span>Spend on your key</span><small>It stops after the current call</small></span><span class="acts"><span class="input sm mono">50k today</span></span></div></div></div>
     <div class="actions">${btnAct('sec', 'Not now', 'close-sheet')}${btnAct('pri', 'Bring on these terms', 'step', 'models')}</div>
-    <p class="helper">Your login and keys never leave this device. Only the model’s tool calls go to Gleb’s computer, and their results come back. Pause or take your agent back at any time.</p>`;
-    const row = (who, agent, where, pays, lane, own) => `<div class="row ink-${P[agent].ink}">${av(agent)}<span class="rt"><span>${P[agent].name} · ${P[who].name}${who === 'gleb' ? ' (you)' : ''}</span><small>Thinks on ${where} · ${pays}’s key · ${lane} · ${own}</small></span><span class="acts">${btnAct('gho sm', 'Pause', 'noop')}${who === 'gleb' ? '' : btnAct('dgg sm', 'Remove', 'noop')}</span></div>`;
+    <p class="helper">Your login and keys never leave this device. Only the model’s tool calls go to Greg’s computer, and their results come back. Pause or take your agent back at any time.</p>`;
+    const row = (who, agent, where, pays, lane, own) => `<div class="row ink-${P[agent].ink}">${av(agent)}<span class="rt"><span>${P[agent].name} · ${P[who].name}${who === 'greg' ? ' (you)' : ''}</span><small>Thinks on ${where} · ${pays}’s key · ${lane} · ${own}</small></span><span class="acts">${btnAct('gho sm', 'Pause', 'noop')}${who === 'greg' ? '' : btnAct('dgg sm', 'Remove', 'noop')}</span></div>`;
     return `<p class="lede">Who answers in this room, where each agent thinks, and who pays. An agent always works in sqlgg here, in its own lane.</p>
-    <div class="field"><span class="lbl">Agents in this room</span><div class="radios">${[['The room’s agent only', 'Gleb’s Claude answers everyone, on Gleb’s API key.', false], ['People may bring their own', 'Each brought agent thinks on its owner’s device, with their skills and memory; its owner pays. On a plan it answers only its owner.', true]].map(([l, d, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span><small>${d}</small></span></button>`).join('')}</div></div>
-    <div class="sec-block"><h3>Here now</h3><div class="list">${row('gleb', 'claude', 'this Mac', 'Gleb', 'Gleb’s lane', 'room’s agent')}${st.adding ? '' : row('anna', 'codex', 'Asya’s MacBook', 'Asya', 'Asya’s lane', 'her skills: sql-review, ocaml-style')}</div>
+    <div class="field"><span class="lbl">Agents in this room</span><div class="radios">${[['The room’s agent only', 'Greg’s Claude answers everyone, on Greg’s API key.', false], ['People may bring their own', 'Each brought agent thinks on its owner’s device, with their skills and memory; its owner pays. On a plan it answers only its owner.', true]].map(([l, d, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span><small>${d}</small></span></button>`).join('')}</div></div>
+    <div class="sec-block"><h3>Here now</h3><div class="list">${row('greg', 'claude', 'this Mac', 'Greg', 'Greg’s lane', 'room’s agent')}${st.adding ? '' : row('anna', 'codex', 'Asya’s MacBook', 'Asya', 'Asya’s lane', 'her skills: sql-review, ocaml-style')}</div>
     ${st.adding ? `<h3>Add one of yours</h3><div class="list">
       <div class="row ink-green">${av('codex')}<span class="rt"><span>Codex · your ChatGPT login</span><small>On this Mac · its own lane · answers only you</small></span><span class="acts">${btnAct('pri sm', 'Add to this chat', 'step', 'driving')}</span></div>
       <div class="row"><span class="rt"><span>Qwen · not set up</span><small>Add a key or a local model in Settings → Models</small></span><span class="acts"><button class="btn gho sm" disabled>Add to this chat</button></span></div></div>
@@ -1657,7 +1657,7 @@ const sheets = (st) => {
   };
   const toolsTab = () => `<p class="lede">Share a tool server from this computer into the room. It keeps running here, so its secrets stay here.</p>
     <div class="sec-block"><h3>Your tool servers</h3><div class="list">
-      <div class="row">${icon('terminal')}<span class="rt"><span>postgres · sqlgg_dev</span><small>Agents here get it as postgres (Gleb’s)</small></span><span class="acts"><span class="cs" role="radiogroup" aria-label="What agents may do"><button role="radio" aria-checked="false">See</button><button role="radio" aria-checked="true">Use</button></span></span></div>
+      <div class="row">${icon('terminal')}<span class="rt"><span>postgres · sqlgg_dev</span><small>Agents here get it as postgres (Greg’s)</small></span><span class="acts"><span class="cs" role="radiogroup" aria-label="What agents may do"><button role="radio" aria-checked="false">See</button><button role="radio" aria-checked="true">Use</button></span></span></div>
       <div class="row">${icon('editor')}<span class="rt"><span>Playwright browser</span><small>Board I · not shared</small></span><span class="acts">${btnAct('gho sm', 'Share', 'noop')}</span></div>
       <div class="row">${icon('widget')}<span class="rt"><span>Figma</span><small>Not shared</small></span><span class="acts">${btnAct('gho sm', 'Share', 'noop')}</span></div></div>
       <p class="helper">See: agents may read. Use: they may call it too. A call that changes something asks you first.</p></div>
@@ -1668,13 +1668,13 @@ const sheets = (st) => {
 
 /* ---------- guest pages ---------- */
 const guestName = (st, narrow) => {
-  const H = { c: ['Gleb invited you to a chat', CHAT.title, 'sqlgg · fix-cte'], b: ['Gleb invited you to a project', 'sqlgg', '~/Work/sqlgg · its chats and files'], a: ['Gleb invited you', 'Gleb’s TeaIDE', 'Every project and chat in it'] }[st.scope];
+  const H = { c: ['Greg invited you to a chat', CHAT.title, 'sqlgg · fix-cte'], b: ['Greg invited you to a project', 'sqlgg', '~/Work/sqlgg · its chats and files'], a: ['Greg invited you', 'Greg’s TeaIDE', 'Every project and chat in it'] }[st.scope];
   return `${narrow ? '' : '<span class="mark">TeaIDE</span>'}<div class="page"><section class="card"><div><p class="lab">${H[0]}</p><h2>${H[1]}</h2><p class="ctx ink-purple" style="margin-top:4px">${st.scope === 'a' ? '' : icon('worktree')}<span>${H[2]}</span></p></div>
-    <p>You can drive the agents and see what they change. Gleb’s computer runs it all, and Gleb answers anything that runs code or leaves it.</p>
+    <p>You can drive the agents and see what they change. Greg’s computer runs it all, and Greg answers anything that runs code or leaves it.</p>
     <div class="field"><label>Your name</label><span class="input">Asya</span><span class="helper">Everyone in the ${st.scope === 'c' ? 'chat' : 'room'} sees this name.</span></div>
-    ${btnAct('pri', 'Join', 'step', 'guest-in')}<p class="helper">This link works until Sun 13 Dec, 18:40. Gleb can end it sooner.</p></section></div>`;
+    ${btnAct('pri', 'Join', 'step', 'guest-in')}<p class="helper">This link works until Sun 13 Dec, 18:40. Greg can end it sooner.</p></section></div>`;
 };
-const guestEnded = (narrow) => `${narrow ? '' : '<span class="mark">TeaIDE</span>'}<div class="page"><section class="card"><div><h2>This invite has ended</h2></div><p>Gleb ended it, or it ran out. Ask Gleb for a new link.</p></section></div>`;
+const guestEnded = (narrow) => `${narrow ? '' : '<span class="mark">TeaIDE</span>'}<div class="page"><section class="card"><div><h2>This invite has ended</h2></div><p>Greg ended it, or it ran out. Ask Greg for a new link.</p></section></div>`;
 
 /* ---------- the phone ---------- */
 const sbar = (time = '9:41') => `<div class="sbar" aria-hidden="true"><span>${time}</span>${sbarIcons}</div>`;
@@ -1689,16 +1689,16 @@ const nHead = (st) => {
 };
 const nPres = (st) => {
   if (!shared(st)) return '';
-  const other = st.as === 'gleb' ? 'anna' : 'gleb';
+  const other = st.as === 'greg' ? 'anna' : 'greg';
   const away = st.phase === 'offline';
   const agents = inRoom(st).filter((id) => P[id].model);
-  return `<div class="n-pres"><span>${away ? 'Gleb’s computer is offline' : st.phase === 'typing' && other === 'anna' ? 'Asya is typing…' : `${P[other].name} is viewing`}</span><span class="grow"></span><span class="people">${agents.map((id) => tiredAv(id, st, 'sm')).join('')}</span><span>${agents.map((id) => P[id].name).join(', ')}</span></div>`;
+  return `<div class="n-pres"><span>${away ? 'Greg’s computer is offline' : st.phase === 'typing' && other === 'anna' ? 'Asya is typing…' : `${P[other].name} is viewing`}</span><span class="grow"></span><span class="people">${agents.map((id) => tiredAv(id, st, 'sm')).join('')}</span><span>${agents.map((id) => P[id].name).join(', ')}</span></div>`;
 };
 const nThread = (st) => {
   if (st.surface === 'changes' || st.surface === 'follow') return nDiff(st, st.surface === 'follow');
-  if (st.surface === 'wtogether') return `${sbar()}<header class="n-head"><button class="nb" data-act="close-surface">${icon('back')}Chat</button><span class="t"><b>Making Tests</b><span class="ctx ink-teal"><span>Gleb and Asya, together</span></span></span></header><div class="feed" style="padding:0">${togetherBody()}</div>`;
-  if (st.surface === 'compare') return `${sbar()}<header class="n-head"><button class="nb" data-act="close-surface">${icon('back')}Chat</button><span class="t"><b>Compare</b><span class="ctx"><span>${st.sync === 'forkback' ? 'the room and Gleb’s fork' : 'task 1 · 2 attempts'}</span></span></span></header><div class="feed" style="padding:0">${compareBody(st)}</div>`;
-  if (st.surface === 'screen') return `${sbar()}<header class="n-head"><button class="nb" data-act="close-surface">${icon('back')}Chat</button><span class="t"><b>Gleb’s screen</b><span class="ctx"><span>Safari — localhost:3000</span></span></span></header><div class="feed">${screenTile(st, true)}</div><div class="compose"><div class="box"><span class="draft">Codex, what’s wrong here?</span><button class="send" aria-label="Send">${icon('send')}</button></div></div>`;
+  if (st.surface === 'wtogether') return `${sbar()}<header class="n-head"><button class="nb" data-act="close-surface">${icon('back')}Chat</button><span class="t"><b>Making Tests</b><span class="ctx ink-teal"><span>Greg and Asya, together</span></span></span></header><div class="feed" style="padding:0">${togetherBody()}</div>`;
+  if (st.surface === 'compare') return `${sbar()}<header class="n-head"><button class="nb" data-act="close-surface">${icon('back')}Chat</button><span class="t"><b>Compare</b><span class="ctx"><span>${st.sync === 'forkback' ? 'the room and Greg’s fork' : 'task 1 · 2 attempts'}</span></span></span></header><div class="feed" style="padding:0">${compareBody(st)}</div>`;
+  if (st.surface === 'screen') return `${sbar()}<header class="n-head"><button class="nb" data-act="close-surface">${icon('back')}Chat</button><span class="t"><b>Greg’s screen</b><span class="ctx"><span>Safari — localhost:3000</span></span></span></header><div class="feed">${screenTile(st, true)}</div><div class="compose"><div class="box"><span class="draft">Codex, what’s wrong here?</span><button class="send" aria-label="Send">${icon('send')}</button></div></div>`;
   if (st.surface === 'log') return `${sbar()}<header class="n-head"><button class="nb" data-act="close-surface">${icon('back')}Chat</button><span class="t"><b>Activity</b></span></header><div class="feed" style="padding:0">${logSurface(st).replace(/^[\s\S]*?<div class="log">/, '<div class="log">').replace(/<\/div><\/div><\/section>$/, '')}</div>`;
   return `${sbar()}${nHead(st)}${nPres(st)}<div class="feed" data-feed><div class="col">${renderItems(st)}</div></div>${composer(st)}${sheets(st)}`;
 };
@@ -1710,16 +1710,16 @@ const nDiff = (st, follow) => {
   const rows = SYNTAX.slice(4, 12).map(([n, sg, h, c]) => [n, sg, h, c]);
   const cards = {
     all: `<section class="dcard"><div class="fh">lib/syntax.ml <span class="plus">+${after ? 9 : 4}</span><span class="minus">−${after ? 9 : 1}</span></div>
-      <p class="why">Claude (Gleb) for Asya · turn ${after ? 12 : 4}: the branches of UNION, INTERSECT and EXCEPT must have as many columns. <button class="link-b" data-act="noop">Her message</button></p>
+      <p class="why">Claude (Greg) for Asya · turn ${after ? 12 : 4}: the branches of UNION, INTERSECT and EXCEPT must have as many columns. <button class="link-b" data-act="noop">Her message</button></p>
       <div class="code">${codeLines(rows, { commentAt: !follow && anna && !after ? 2 : -1, who: 'anna', caretAt: follow ? 6 : -1 })}</div>
       ${follow ? '' : `<div class="acts">${btnAct('ter', 'Looks good', 'noop')}${btnAct('gho', 'Ask why', 'noop')}</div>`}</section>
-    <section class="dcard"><div class="fh">test/cte_union.sql <span class="plus">+18</span><span class="minus">−0</span></div><p class="why">Claude (Gleb): one case each for UNION, INTERSECT and EXCEPT.</p></section>
+    <section class="dcard"><div class="fh">test/cte_union.sql <span class="plus">+18</span><span class="minus">−0</span></div><p class="why">Claude (Greg): one case each for UNION, INTERSECT and EXCEPT.</p></section>
     ${lanes ? `<section class="dcard"><div class="fh">lib/parse.ml <span class="plus">+1</span><span class="minus">−1</span></div><p class="why">Codex (Asya) · turn 14: parse_cte takes the columns.</p><div class="code">${codeLines(PARSE)}</div></section>` : ''}`,
-    claude: `<section class="dcard"><div class="fh">lib/syntax.ml <span class="plus">+1</span><span class="minus">−1</span></div><p class="why">Claude (Gleb) for Asya · turn 13 · not merged yet</p><div class="code">${codeLines(CLAUDE_LANE)}</div></section>`,
+    claude: `<section class="dcard"><div class="fh">lib/syntax.ml <span class="plus">+1</span><span class="minus">−1</span></div><p class="why">Claude (Greg) for Asya · turn 13 · not merged yet</p><div class="code">${codeLines(CLAUDE_LANE)}</div></section>`,
     codex: `<section class="dcard"><div class="fh">test/cte_nested.sql <span class="plus">+24</span><span class="minus">−0</span></div><p class="why">Codex (Asya) · turn 15 · not merged yet · tests running</p><div class="code">${codeLines(CODEX_LANE)}</div></section>
       <section class="dcard"><div class="fh">test/cte_except.sql <span class="plus">+7</span><span class="minus">−0</span></div><p class="why">Codex (Asya) · turn 15 · not merged yet</p></section>`,
   }[lane];
-  const branch = { all: 'fix-cte', claude: 'fix-cte/gleb-claude', codex: 'fix-cte/anna-codex' }[lane];
+  const branch = { all: 'fix-cte', claude: 'fix-cte/greg-claude', codex: 'fix-cte/anna-codex' }[lane];
   return `${sbar()}<header class="n-head"><button class="nb" data-act="close-surface">${icon('back')}Chat</button><span class="t"><b>${follow ? 'Following Asya' : 'Changes'}</b><span class="ctx ink-purple"><span>sqlgg · ${branch}</span></span></span></header>
   ${lanes ? laneChips(st) : ''}<div class="feed"><div class="col">${cards}</div></div>`;
 };
@@ -1732,9 +1732,9 @@ const renderPhoneFlow = (st) => {
   const p = st.p;
   if (p.startsWith('w-')) return renderWeb(st);
   if (p === 'msg') return `${sbar()}<div class="lock"><div class="time">9:41</div><div class="date">Saturday, 12 December</div>
-    <div class="notif"><span class="ap">M</span><span class="top"><span>MESSAGES</span><span>now</span></span><b>Gleb</b><span>Can you look at the CTE fix with me? I’ll send a link.</span></div></div>`;
+    <div class="notif"><span class="ap">M</span><span class="top"><span>MESSAGES</span><span>now</span></span><b>Greg</b><span>Can you look at the CTE fix with me? I’ll send a link.</span></div></div>`;
   if (p === 'scan') return `${sbar()}<div class="cam"><div class="vf"><div class="qr">${qr(17)}</div></div><button class="pill" data-act="pstep" data-arg="name">${G.locked}${ORIGIN.tailscale}</button></div>`;
-  if (p === 'name') return `${sbar()}<div class="page"><section class="card"><div><p class="lab">Pairing with Gleb’s MacBook · over Tailscale</p><h2>Pair this phone with TeaIDE</h2></div>
+  if (p === 'name') return `${sbar()}<div class="page"><section class="card"><div><p class="lab">Pairing with Greg’s MacBook · over Tailscale</p><h2>Pair this phone with TeaIDE</h2></div>
     <div class="field"><label>Pairing code</label><span class="input mono">${CODES[0]}</span></div>
     <div class="field"><label>Name of this phone</label><span class="input">iPhone</span><span class="helper">Shown on your computer, where you can revoke it.</span></div>
     <p class="helper">This phone gets a sign-in of its own, kept by the browser and never shown.</p>${btnAct('pri', 'Pair', 'pstep', 'home')}</section></div>`;
@@ -1745,8 +1745,8 @@ const renderPhoneFlow = (st) => {
     <div class="ind"></div>`;
   if (p === 'push') return `${sbar()}<div class="lock"><div class="time">9:41</div><div class="date">Saturday, 12 December</div>
     <button class="notif" data-act="pstep" data-arg="decide"><span class="ap">T</span><span class="top"><span>TEAIDE · sqlgg</span><span>now</span></span><b>Claude needs you</b><span>Fix INTERSECT the same way?</span></button></div>`;
-  if (p === 'decide') return nThread(Object.assign({}, st, { phase: 'ask', as: 'gleb' }));
-  if (p === 'answered') return nThread(Object.assign({}, st, { phase: 'answered', as: 'gleb' }));
+  if (p === 'decide') return nThread(Object.assign({}, st, { phase: 'ask', as: 'greg' }));
+  if (p === 'answered') return nThread(Object.assign({}, st, { phase: 'answered', as: 'greg' }));
   if (p === 'adiff') return nDiff(Object.assign({}, st, { phase: 'models', as: 'anna' }), false);
   if (p === 'inbox') return `${sbar()}<div class="inbox"><div class="ih"><span>▲ 3 need you</span><span style="color:var(--link)">2 agents working</span></div>
     <section class="dec"><div class="lab">▲ Needs you <span class="from">· sqlgg · asked by Asya</span></div><h3>Push fix-cte to github.com/ygrek/sqlgg?</h3><div class="acts">${btnAct('pri', 'Allow push', 'noop')}${btnAct('sec', 'Not now', 'noop')}</div></section>
@@ -1763,15 +1763,15 @@ const renderPhoneFlow = (st) => {
       <div class="acts">${btnAct('pri', 'Ask the agent to split it', 'noop')}${btnAct('ter', 'Continue on the computer', 'noop')}</div></section>
     <section class="dcard"><div class="fh">shell/www/home.css <span class="plus">+12</span><span class="minus">−2</span></div><p class="why">Claude: the rail’s badge for undecided files.</p></section>
     </div></div><div class="ind"></div>`;
-  if (p === 'away') return nPlain('Can’t reach Gleb’s MacBook', ['This phone reaches it only on the same Wi-Fi (Home Wi-Fi), and you’re on mobile data.', 'Join that Wi-Fi, or set up Tailscale on the computer to reach it from anywhere.'], btnAct('ter', 'Try again', 'noop'));
-  if (p === 'revoked') return nPlain('This phone was disconnected', ['Gleb’s MacBook revoked “iPhone”. Nothing on this phone reaches your TeaIDE now.', 'To use it again: on your computer, open Share › Your phone › Pair a phone, and scan the new code.'], btnAct('ter', 'Type a code', 'pstep', 'unpaired'));
+  if (p === 'away') return nPlain('Can’t reach Greg’s MacBook', ['This phone reaches it only on the same Wi-Fi (Home Wi-Fi), and you’re on mobile data.', 'Join that Wi-Fi, or set up Tailscale on the computer to reach it from anywhere.'], btnAct('ter', 'Try again', 'noop'));
+  if (p === 'revoked') return nPlain('This phone was disconnected', ['Greg’s MacBook revoked “iPhone”. Nothing on this phone reaches your TeaIDE now.', 'To use it again: on your computer, open Share › Your phone › Pair a phone, and scan the new code.'], btnAct('ter', 'Type a code', 'pstep', 'unpaired'));
   if (p === 'unpaired') return `${sbar()}<div class="pscreen"><h2>This phone isn’t paired with TeaIDE</h2><p>On your computer, open Share › Your phone › Pair a phone. Scan the QR code, or type the code here.</p>
     <div class="field"><label>Pairing code</label><span class="input mono" style="color:var(--help)">XXXX-XXXX</span></div>${btnAct('pri', 'Pair this phone', 'pstep', 'name')}</div>`;
   return '';
 };
 /* ---------- the phone app on the web: app.teaide.dev, awaiting approval ---------- */
 const APP = 'app.teaide.dev';
-const MAC = 'Max’s MacBook';
+const MAC = 'Greg’s MacBook';
 const laptop = svg('<path d="M28,26H4a2,2,0,0,1-2-2V22H4v2H28V22h2v2A2,2,0,0,1,28,26Z"/><path d="M25,20H7a2,2,0,0,1-2-2V7A2,2,0,0,1,7,5H25a2,2,0,0,1,2,2V18A2,2,0,0,1,25,20ZM7,7V18H25V7Z"/>');
 const more = svg('<circle cx="8" cy="16" r="2"/><circle cx="16" cy="16" r="2"/><circle cx="24" cy="16" r="2"/>');
 const chev = svg('<path d="M22 16 12 26l-1.4-1.4 8.6-8.6-8.6-8.6L12 6z"/>');
@@ -1905,10 +1905,10 @@ const render = () => {
   frame.className = `frame ${phone ? 'phone' : ''}`;
   if (S.step === 'scene') {
     const sc = SCENE[S.scene];
-    const g = Object.assign(BASE(), keep(S), { as: 'gleb', screen: 'chat' }, sc.g);
+    const g = Object.assign(BASE(), keep(S), { as: 'greg', screen: 'chat' }, sc.g);
     const a = Object.assign(BASE(), keep(S), { as: 'anna', screen: 'chat', scope: 'c', guest: true }, sc.a);
     frame.innerHTML = phone ? `<div class="dev">${renderNarrow(a)}</div>`
-      : `<div class="scene"><div class="sc-col"><span class="sc-who">Gleb · 1440, shown at 69%</span><div class="sc-desk"><div class="sc-desk-in">${renderDesk(g)}</div></div></div><div class="sc-col"><span class="sc-who">Asya · iPhone, 390</span><div class="dev">${renderNarrow(a)}</div></div></div>`;
+      : `<div class="scene"><div class="sc-col"><span class="sc-who">Greg · 1440, shown at 69%</span><div class="sc-desk"><div class="sc-desk-in">${renderDesk(g)}</div></div></div><div class="sc-col"><span class="sc-who">Asya · iPhone, 390</span><div class="dev">${renderNarrow(a)}</div></div></div>`;
     if (!phone) { const w = frame.clientWidth - 390 - 24 - 32; frame.style.setProperty('--k', Math.min(1, w / 1440).toFixed(3)); }
   } else if (phone) frame.innerHTML = `<div class="dev">${renderNarrow(S)}</div>`;
   else if (S.p === 'w-desk') frame.innerHTML = webDesk();
@@ -1973,7 +1973,7 @@ document.addEventListener('click', (e) => {
     rnarrow: () => { S.rnarrow[S.agent] = arg; render(); },
     'send-fork': () => { const to = otherOf(S.as); go('fork-in'); S.as = to; render(); },
     'fork-bring': () => { const wk = S.as; go('fork-return'); S.fkTo = wk; render(); },
-    follow: () => { if (arg === 'anna' && S.as === 'gleb' && shared(S)) { S.surface = 'follow'; render(); } },
+    follow: () => { if (arg === 'anna' && S.as === 'greg' && shared(S)) { S.surface = 'follow'; render(); } },
     noop: () => {},
   };
   (A[act] || A.noop)();

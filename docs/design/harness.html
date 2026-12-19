@@ -64,7 +64,7 @@ ol.flow > li { display: grid; grid-template-columns: 56px minmax(0, 360px) minma
 ol.flow > li::before { content: counter(step); font-size: 28px; line-height: 32px; font-weight: 300; color: var(--help); }
 .where { display: inline-block; font-size: 12px; line-height: 16px; padding: 2px 8px; border: 1px solid var(--line1); color: var(--sec); margin-bottom: 6px; }
 .where.asya { border-color: var(--native); color: var(--native); }
-.where.gleb { border-color: var(--ours); color: var(--link); }
+.where.greg { border-color: var(--ours); color: var(--link); }
 .where.wire { border-color: var(--wire); color: var(--wire); }
 .step { min-width: 0; }
 .step p { color: var(--sec); }
@@ -150,8 +150,8 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
 
 <section id="machines">
   <div class="wrap">
-    <h2><span class="n">1</span>Asya's head, Gleb's hands</h2>
-    <p class="intro">Gleb owns sqlgg. Asya joins the chat, brings her Codex and pays for it. Her runtime and model run on her machine, with her login. Every file, shell and git effect happens on Gleb's machine, in her agent's lane, under his consent. The only thing between them is the MCP stream, sealed in the room's channel.</p>
+    <h2><span class="n">1</span>Asya's head, Greg's hands</h2>
+    <p class="intro">Greg owns sqlgg. Asya joins the chat, brings her Codex and pays for it. Her runtime and model run on her machine, with her login. Every file, shell and git effect happens on Greg's machine, in her agent's lane, under his consent. The only thing between them is the MCP stream, sealed in the room's channel.</p>
     <div class="legend">
       <span><i class="sw native"></i>native runtime (theirs)</span>
       <span><i class="sw acp"></i>ACP</span>
@@ -192,12 +192,12 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
         <span class="arrow">← result</span>
       </div>
 
-      <div class="machine" aria-label="Gleb's machine">
-        <h3>Gleb's laptop <small>the owner · hands</small></h3>
+      <div class="machine" aria-label="Greg's machine">
+        <h3>Greg's laptop <small>the owner · hands</small></h3>
         <div class="box ours">
           <span class="k">ours · his TeaIDE core</span>
           <b>The room</b>
-          <p>People, roles, one-chat scope, the queue with authors, the plan with leases, the spend ledger, consent cards addressed to Gleb.</p>
+          <p>People, roles, one-chat scope, the queue with authors, the plan with leases, the spend ledger, consent cards addressed to Greg.</p>
         </div>
         <div class="pair">
           <div class="box kernel">
@@ -228,7 +228,7 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
 
 <section id="call">
   <div class="wrap">
-    <h2><span class="n">2</span>One tool call, from Asya's Codex to Gleb's disk and back</h2>
+    <h2><span class="n">2</span>One tool call, from Asya's Codex to Greg's disk and back</h2>
     <p class="intro">Green edges are code in the repo today. Blue edges are the design. Yellow edges are what crosses the wire.</p>
     <ol class="flow">
       <li>
@@ -277,7 +277,7 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
         <div class="step">
           <span class="where wire">the channel</span>
           <h3>Her core forwards it, sealed and unread</h3>
-          <p>The line becomes a frame on the room's stream. The relay is the one from Cloud v0: it sees bytes, never text. Asya's core never resolves a path, because the call is only data for Gleb's core.</p>
+          <p>The line becomes a frame on the room's stream. The relay is the one from Cloud v0: it sees bytes, never text. Asya's core never resolves a path, because the call is only data for Greg's core.</p>
         </div>
         <div class="codes">
           <figure class="code wire"><figcaption><span class="kind">design</span>a frame on <code>/link</code> (docs/cloud.md)</figcaption>
@@ -287,7 +287,7 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
       </li>
       <li>
         <div class="step">
-          <span class="where gleb">Gleb's machine</span>
+          <span class="where greg">Greg's machine</span>
           <h3>His core performs it through the agent's handler</h3>
           <p>This path is real for a local Codex today. Each MCP call is read into a surface entry and performed by the same handler a teagent program's <code>Call</code> reaches, so every gate applies once. For a room, the handler belongs to the lane's child job.</p>
         </div>
@@ -305,9 +305,9 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
       </li>
       <li>
         <div class="step">
-          <span class="where gleb">Gleb's machine</span>
+          <span class="where greg">Greg's machine</span>
           <h3>Lease, consent, journal, lane</h3>
-          <p>The job checks the claim on <code>check_arity</code>. An irreversible call asks Gleb on his card, never Asya's runtime. Today teagent's MCP server would ask its client by elicitation, which is why R-T192 lets the host answer. The edit lands in the lane's overlay and is journaled. The turn's checkpoint commits it with its trailers.</p>
+          <p>The job checks the claim on <code>check_arity</code>. An irreversible call asks Greg on his card, never Asya's runtime. Today teagent's MCP server would ask its client by elicitation, which is why R-T192 lets the host answer. The edit lands in the lane's overlay and is journaled. The turn's checkpoint commits it with its trailers.</p>
         </div>
         <div class="codes">
           <figure class="code real"><figcaption><span class="kind">today, to change</span><code>vendor/teagent/lib/mcp/mcp.ml:29-49</code></figcaption>
@@ -321,7 +321,7 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
           <figure class="code sketch"><figcaption><span class="kind">request</span>R-T192, <code>docs/requests.md</code></figcaption>
 <pre>Mcp.start (Job.os lane_job) handler
   ~job:lane_job            <span class="c">(* held, charged, killable *)</span>
-  ~person:card             <span class="c">(* Gleb's consent card *)</span>
+  ~person:card             <span class="c">(* Greg's consent card *)</span>
   ~settle:into_lane        <span class="c">(* changes → the lane's worktree *)</span>
   ~extra:surface ~send ~on</pre></figure>
         </div>
@@ -330,7 +330,7 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
         <div class="step">
           <span class="where wire">back</span>
           <h3>The result goes back the same way</h3>
-          <p>The <code>tools/call</code> result is sealed, relayed, unsealed and written to Codex's stdin. Codex never learns where the disk is. Asya's TeaIDE adds the turn's tokens to her line in the ledger. Gleb's job counted the tool steps.</p>
+          <p>The <code>tools/call</code> result is sealed, relayed, unsealed and written to Codex's stdin. Codex never learns where the disk is. Asya's TeaIDE adds the turn's tokens to her line in the ledger. Greg's job counted the tool steps.</p>
         </div>
         <div class="codes">
           <figure class="code wire"><figcaption><span class="kind">wire</span>back to Codex</figcaption>
@@ -355,7 +355,7 @@ footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
         <div class="branch">└─ fork after 14 → <span class="turn new">15′</span></div>
         <div class="rows">
           <div class="row"><b>Codex (Asya)</b><span><code>thread/fork { threadId, lastTurnId: "t14" }</code> on her app server: native, at a turn.</span></div>
-          <div class="row"><b>Claude (Gleb)</b><span><code>claude -p --resume &lt;id&gt; --fork-session</code>: native, at the tip. At a message: probe <code>resumeSessionAt</code>.</span></div>
+          <div class="row"><b>Claude (Greg)</b><span><code>claude -p --resume &lt;id&gt; --fork-session</code>: native, at the tip. At a message: probe <code>resumeSessionAt</code>.</span></div>
           <div class="row"><b>ACP agent</b><span><code>session/fork { sessionId, cursorId }</code>: RFD, unstable. Both adapters advertise <code>sessionCapabilities.fork</code>.</span></div>
           <div class="row"><b>Hosted model</b><span>teagent <code>Session.forked log ~replies:n</code> (R-T13), then <code>Session.solve ~resumed</code>.</span></div>
           <div class="row"><b>The code</b><span>A new lane, <code>git worktree add</code> at the checkpoint whose <code>TeaIDE-Turn</code> is 14. Ours.</span></div>

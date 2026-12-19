@@ -198,8 +198,8 @@ _build/default/cloud/server/main.exe --port 8790 --db $S/cloud.sqlite        # t
 
 export A="env TEAIDE_CONFIG=$S/mac/config TEAIDE_HOME=$S/mac/home"
 export B="env TEAIDE_CONFIG=$S/iphone/config TEAIDE_HOME=$S/iphone/home"
-$A teaide cloud login --name Gleb --server http://127.0.0.1:8790 --device Mac
-$B teaide cloud login --name Gleb --server http://127.0.0.1:8790 --device iPhone
+$A teaide cloud login --name Greg --server http://127.0.0.1:8790 --device Mac
+$B teaide cloud login --name Greg --server http://127.0.0.1:8790 --device iPhone
 $B teaide cloud devices
 $A teaide core $S/project               # prints its token; once signed in, a core keeps its link open
 $B teaide cloud connect Mac [--relay]   # prints http://127.0.0.1:PORT: the Mac's core; add ?token=… from A
