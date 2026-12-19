@@ -2,4 +2,4 @@
  (name collab)
  (public_name teaide.collab)
  (libraries derived jsonkit protocol log workspace yojson lwt lwt.unix unix digestif.c base64 eqaf)
- (preprocess (per_module ((pps jsonkit.ppx) person awareness room))))
+ (preprocess (per_module ((pps jsonkit.ppx) colour person awareness room))))

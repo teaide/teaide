@@ -58,7 +58,7 @@ core/code/symbol.ml 0 1 0
 core/code/symbols.ml 2 1 0
 core/code/tool.ml 1 0 1
 core/collab/awareness.ml 0 2 1
-core/collab/colour.ml 0 0 16
+core/collab/colour.ml 0 0 8
 core/collab/doc.ml 1 1 1
 core/collab/origin.ml 2 0 0
 core/collab/person.ml 0 0 2
@@ -76,10 +76,10 @@ core/derived/derived.ml 4 2 0
 core/design/browser.ml 3 3 1
 core/design/colour.ml 1 6 0
 core/design/critic.ml 5 2 0
-core/design/critique.ml 40 3 30
+core/design/critique.ml 40 3 8
 core/design/csv.ml 1 0 0
 core/design/scale.ml 0 5 0
-core/design/search.ml 7 2 6
+core/design/search.ml 1 2 0
 core/design/shot.ml 0 1 0
 core/design/styles.ml 1 0 0
 core/design/target.ml 4 6 0
@@ -193,9 +193,9 @@ core/self/directory.ml 0 2 0
 core/self/drawn.ml 13 0 0
 core/self/names.ml 1 5 0
 core/self/new_app.ml 28 1 0
-core/self/ref.ml 1 0 20
+core/self/ref.ml 1 0 0
 core/self/slice.ml 25 0 0
-core/self/summoning.ml 73 8 23
+core/self/summoning.ml 73 8 7
 core/served/served.ml 1 2 0
 core/servers/servers.ml 5 1 0
 core/sessions/command_line.ml 0 2 0
@@ -208,7 +208,7 @@ core/store/asked.ml 2 1 0
 core/store/catalog.ml 0 1 0
 core/store/first.ml 35 3 0
 core/store/growth.ml 1 0 12
-core/store/index.ml 2 0 10
+core/store/index.ml 2 0 4
 core/store/key.ml 0 0 2
 core/store/package.ml 2 1 5
 core/store/page.ml 0 2 0
@@ -233,7 +233,6 @@ core/team/handle.ml 2 3 0
 core/team/invite.ml 0 2 1
 core/team/member.ml 0 2 0
 core/team/policy.ml 0 1 0
-core/team/right.ml 0 0 8
 core/team/role.ml 0 0 4
 core/team/room.ml 3 0 0
 core/team/roster.ml 0 1 0
@@ -242,12 +241,12 @@ core/team/sight.ml 2 2 0
 core/team/sso.ml 1 0 0
 core/team/vault.ml 1 0 0
 core/team/veil.ml 0 8 1
-core/telemetry/telemetry.ml 6 4 13
+core/telemetry/telemetry.ml 6 4 7
 core/toolchain/toolchain.ml 13 6 0
 core/trust/trust.ml 7 3 0
 core/tuning/tuning.ml 1 0 0
 core/waiting/clock.ml 3 0 0
-core/waiting/readers.ml 17 2 15
+core/waiting/readers.ml 17 2 9
 core/web/web.ml 1 4 0
 core/widgets/aim.ml 2 1 4
 core/widgets/blueprint.ml 22 1 1

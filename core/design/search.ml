@@ -1,5 +1,15 @@
 module Domain = struct
-  type t = Style | Palette | Typography | Ux | Chart | Product | Stack of string
+  open Jsonkit.Primitives
+
+  type t =
+    | Style [@name "style"]
+    | Palette [@name "palette"]
+    | Typography [@name "typography"]
+    | Ux [@name "ux"]
+    | Chart [@name "chart"]
+    | Product [@name "product"]
+    | Stack of string [@name "stack"]
+  [@@deriving json] [@@compact_variants]
 
   let stacks =
     [ "react"; "nextjs"; "vue"; "svelte"; "astro"; "nuxtjs"; "nuxt-ui"; "angular"; "laravel"; "swiftui"; "react-native"; "flutter"; "jetpack-compose";
@@ -8,23 +18,12 @@ module Domain = struct
   let names = [ "style"; "palette"; "typography"; "ux"; "chart"; "product"; "stack" ]
 
   let of_string ~stack = function
-    | "style" -> Some Style
-    | "palette" -> Some Palette
-    | "typography" -> Some Typography
-    | "ux" -> Some Ux
-    | "chart" -> Some Chart
-    | "product" -> Some Product
     | "stack" -> Option.bind stack (fun stack -> if List.mem stack stacks then Some (Stack stack) else None)
-    | _ -> None
+    | word -> Derived.Word.read of_json word
 
   let to_string = function
-    | Style -> "style"
-    | Palette -> "palette"
-    | Typography -> "typography"
-    | Ux -> "ux"
-    | Chart -> "chart"
-    | Product -> "product"
     | Stack stack -> "stack " ^ stack
+    | (Style | Palette | Typography | Ux | Chart | Product) as domain -> Derived.Word.said to_json domain
 end
 
 let tokens text =

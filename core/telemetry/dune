@@ -3,6 +3,7 @@
  (public_name teaide.telemetry)
  (libraries
   derived
+  jsonkit
   trace.core
   opentelemetry
   opentelemetry.trace
@@ -18,4 +19,5 @@
   mtime.clock.os
   lwt
   threads.posix
-  unix))
+  unix)
+ (preprocess (pps jsonkit.ppx)))

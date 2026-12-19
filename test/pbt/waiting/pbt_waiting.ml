@@ -22,7 +22,7 @@ let item =
     map
       (fun (kind, key, at, title) : Protocol.waiting_item ->
         let source = source_of kind in
-        { key = Waiting.Readers.integration source ^ ":" ^ string_of_int key; kind; source; scope = "s"; title; meta = ""; at; link = ""; detail = [] })
+        { key = Protocol.waiting_source_name source ^ ":" ^ string_of_int key; kind; source; scope = "s"; title; meta = ""; at; link = ""; detail = [] })
       (quad (oneof_list kinds) (int_range 0 12) (oneof [ instant; oneof_list [ "2026-11-18T09:58:40Z"; "2026-11-18T09:58:41Z" ] ]) (oneof_list [ "a"; "b"; "c" ])))
 
 let items = Gen.(list_size (int_range 0 30) item)
@@ -50,7 +50,7 @@ let tests =
         view (Waiting.Feed.ordered (view once)) = view once
         && keys (view (Waiting.Feed.ordered (List.rev list))) = keys (view once));
     Test.make ~name:"gathered: an answer replaces its source, a failed read keeps it, an unread source stays as it was" ~count
-      ~print:(fun (kept, fresh, failed) -> print_items kept ^ " | " ^ print_items fresh ^ " | " ^ String.concat "," (List.map Waiting.Readers.integration failed))
+      ~print:(fun (kept, fresh, failed) -> print_items kept ^ " | " ^ print_items fresh ^ " | " ^ String.concat "," (List.map Protocol.waiting_source_name failed))
       Gen.(triple items items (list_size (int_range 0 3) (oneof_list sources)))
       (fun (kept, fresh, failed) ->
         let kept = Waiting.Feed.ordered kept in

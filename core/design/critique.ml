@@ -1,23 +1,27 @@
 type check =
-  | Contrast
-  | Hierarchy
-  | Spacing
-  | Type_scale
-  | Overflow
-  | States
-  | Density
-  | Inset
-  | Alignment
-  | Word_breaks
-  | Clipped_text
-  | Gaps
-  | Field_icons
-  | Accessibility
-  | Hand_made
-  | Repeated
-  | Behaviour
-  | Carbon
-type severity = Must_fix | Should_fix | Consider | Verify
+  | Contrast [@name "contrast"]
+  | Hierarchy [@name "hierarchy"]
+  | Spacing [@name "spacing"]
+  | Type_scale [@name "type_scale"]
+  | Overflow [@name "overflow"]
+  | States [@name "states"]
+  | Density [@name "density"]
+  | Inset [@name "inset"]
+  | Alignment [@name "alignment"]
+  | Word_breaks [@name "word_breaks"]
+  | Clipped_text [@name "clipped_text"]
+  | Gaps [@name "gaps"]
+  | Field_icons [@name "field_icons"]
+  | Accessibility [@name "accessibility"]
+  | Hand_made [@name "hand_made"]
+  | Repeated [@name "repeated"]
+  | Behaviour [@name "behaviour"]
+  | Carbon [@name "carbon"]
+[@@deriving json] [@@compact_variants]
+
+type severity = Must_fix [@name "must_fix"] | Should_fix [@name "should_fix"] | Consider [@name "consider"] | Verify [@name "verify"]
+[@@deriving json] [@@compact_variants]
+
 type finding = { check : check; severity : severity; summary : string; places : string list }
 
 (** What lies under a text: a colour, or an image whose colour the browser does not say. *)
@@ -88,27 +92,9 @@ type measured = {
 
 let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons; Accessibility; Hand_made; Repeated; Carbon ]
 
-let check_name = function
-  | Contrast -> "contrast"
-  | Hierarchy -> "hierarchy"
-  | Spacing -> "spacing"
-  | Type_scale -> "type_scale"
-  | Overflow -> "overflow"
-  | States -> "states"
-  | Density -> "density"
-  | Inset -> "inset"
-  | Alignment -> "alignment"
-  | Word_breaks -> "word_breaks"
-  | Clipped_text -> "clipped_text"
-  | Gaps -> "gaps"
-  | Field_icons -> "field_icons"
-  | Accessibility -> "accessibility"
-  | Hand_made -> "hand_made"
-  | Repeated -> "repeated"
-  | Behaviour -> "behaviour"
-  | Carbon -> "carbon"
+let check_name check = Derived.Word.said check_to_json check
 
-let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
+let severity_name severity = Derived.Word.said severity_to_json severity
 
 (** What the audit script answers, each field read only when it has its type. *)
 module Audit = struct

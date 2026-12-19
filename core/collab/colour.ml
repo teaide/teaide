@@ -1,19 +1,20 @@
-type t = Purple | Teal | Cyan | Magenta | Green | Blue | Red | Gray
+type t =
+  | Purple [@name "purple"]
+  | Teal [@name "teal"]
+  | Cyan [@name "cyan"]
+  | Magenta [@name "magenta"]
+  | Green [@name "green"]
+  | Blue [@name "blue"]
+  | Red [@name "red"]
+  | Gray [@name "gray"]
+[@@deriving json] [@@compact_variants]
 
 let palette = [| Purple; Teal; Cyan; Magenta; Green; Blue; Red; Gray |]
 let nth index = palette.(abs index mod Array.length palette)
 
-let to_string = function
-  | Purple -> "purple"
-  | Teal -> "teal"
-  | Cyan -> "cyan"
-  | Magenta -> "magenta"
-  | Green -> "green"
-  | Blue -> "blue"
-  | Red -> "red"
-  | Gray -> "gray"
+let to_string value = Derived.Word.said to_json value
 
-let of_string name = Array.find_opt (fun colour -> to_string colour = name) palette
+let of_string name = Derived.Word.read of_json name
 
 let hex = function
   | Purple -> "#be95ff"
