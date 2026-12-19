@@ -709,14 +709,14 @@ broughtHostDecoder =
         (Decode.field "state" broughtStateDecoder)
 
 type alias AgentOffer =
-    { runtime : BroughtRuntime, login : Maybe String, skills : List String, instructions : Maybe (List String) }
+    { runtime : BroughtRuntime, backing : BroughtBacking, skills : List String, instructions : Maybe (List String) }
 
 agentOfferDecoder : Decode.Decoder AgentOffer
 agentOfferDecoder =
     Decode.map4
-        (\runtime login skills instructions ->  { runtime = runtime, login = login, skills = skills, instructions = instructions })
+        (\runtime backing skills instructions ->  { runtime = runtime, backing = backing, skills = skills, instructions = instructions })
         (Decode.field "runtime" broughtRuntimeDecoder)
-        (Decode.oneOf [ Decode.field "login" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        (Decode.field "backing" broughtBackingDecoder)
         (Decode.field "skills" (Decode.list Decode.string))
         (Decode.oneOf [ Decode.field "instructions" (Decode.nullable (Decode.list Decode.string)), Decode.succeed Nothing ])
 
@@ -4613,6 +4613,34 @@ broughtStateDecoder =
                         Decode.fail ("unknown brought_state " ++ constructor)
             )
 
+type BroughtBacking
+    = BackingClaudePlan
+    | BackingChatgptPlan
+    | BackingProgramPlan
+    | BackingApiKey
+
+broughtBackingDecoder : Decode.Decoder BroughtBacking
+broughtBackingDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "claude_plan" ->
+                        Decode.succeed BackingClaudePlan
+
+                    "chatgpt_plan" ->
+                        Decode.succeed BackingChatgptPlan
+
+                    "program_plan" ->
+                        Decode.succeed BackingProgramPlan
+
+                    "api_key" ->
+                        Decode.succeed BackingApiKey
+
+                    _ ->
+                        Decode.fail ("unknown brought_backing " ++ constructor)
+            )
+
 type RoomRole
     = RoomBuilder
     | RoomAnswerer
@@ -5237,6 +5265,7 @@ type Problem
     | RoomRolesNotYours { agent : String, owner : String }
     | RoomOwnerOnly
     | RoomBringRefused { report : String }
+    | PlanOwnerOnly { report : String }
     | RoomHopsSpent { hops : Int }
     | WidgetRejectedEvent { widget : WidgetId, failure : WidgetFailure }
     | WidgetPathUnreadable { widget : WidgetId }
@@ -5582,6 +5611,13 @@ problemDecoder =
                         Decode.index 1
                             (Decode.map
                                 (\report -> RoomBringRefused { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
+
+                    "plan_owner_only" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> PlanOwnerOnly { report = report })
                                 (Decode.field "report" Decode.string)
                             )
 

@@ -344,7 +344,7 @@ The maintainer's question was whether a guest's agent should think on her own de
   - project skills on or off;
   - people's own skills allowed or not;
   - a spend cap.
-- **A login is never lent.** An agent on Asya's plan always runs on her device; paying together means API keys in Pool. Codex's terms forbid hosting a person's login elsewhere anyway.
+- **A login is never lent, and a plan answers only its owner** (decisions.md, 2026-12-19). An agent on Asya's Claude or ChatGPT plan is brought taking requests from her alone (Ask me and Allowed need an API key, or a gateway's or cloud provider's credential), and Gleb's own plan never answers a guest's words. Paying together means API keys in Pool.
 
 ## Who answers in a room (board L, `to` and `to-pick`, built 2026-12-14)
 

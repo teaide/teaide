@@ -67,6 +67,9 @@ val chat_transport : t -> chat_transport
 
 (** The runtime that keeps this provider's sessions, if it has one. *)
 val runtime : t -> Native_session.runtime option
+
+(** What pays for its turns, read where it runs: a plan answers only the person signed in to it. *)
+val backing : t -> Backing.t
 val actions : t -> Protocol.provider_action list
 
 (** The same provider on the model of this name: the API's model, or the command's [--model] (added for [claude]);

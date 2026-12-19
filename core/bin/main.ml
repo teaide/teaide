@@ -271,6 +271,17 @@ let () =
             | Signed_in credentials -> Cloud_wire.Name.to_string credentials.account.name
             | Unconfigured | Signed_out _ -> String.capitalize_ascii (Team.Door.owner door).profile.name
           in
+          let answering (by : Protocol.steerer option) session =
+            Result.map_error
+              (fun plan -> Protocol.Plan_owner_only { report = Backing.owner_only plan ~owner:(shown_owner ()) })
+              (Backing.answering
+                 (Result.fold ~ok:Model.backing ~error:(fun _ -> Model.backing Model.absent) (Model.read_for ~project:root_dir session))
+                 ~asker:
+                   (Option.fold ~none:`Owner
+                      ~some:(fun (by : Protocol.steerer) ->
+                        match String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) with true -> `Owner | false -> `Someone_else)
+                      by))
+          in
           let platform = Node.Bundle.Platform.local () in
           let enrolled () =
             match Cloud.Account.standing account with
@@ -466,7 +477,7 @@ let () =
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
-            (Roster.host log ~session ~project:root_dir ~skills agents converse ~owner ~members hub);
+            (Roster.host log ~session ~project:root_dir ~skills agents converse ~owner ~members ~answers:answering hub);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the design integration did not start: " ^ Yojson.Basic.to_string (Integration.Hub.error_to_json (`Hub problem))))
@@ -628,17 +639,20 @@ let () =
             @@ fun resolved ->
             let refused problem = reply (Protocol.Problem { problem }) in
             let answered posted = opened_chat ~reply posted in
+            let owned go = Result.fold ~ok:(fun (_ : Backing.answering) -> go ()) ~error:refused (answering (Some by) session) in
             let scope : Sessions.Words.scope =
               match (session : Protocol.session_ref option) with Some (Thread_session _) -> Conversation | None | Some (Goal_session _) -> Standalone
             in
             match (session, Sessions.Words.read ~scope text) with
-            | None, Question _ -> answered (Converse.ask converse ~author:writer ~context text)
+            | None, Question _ -> owned (fun () -> answered (Converse.ask converse ~author:writer ~context text))
             | None, (Setting _ | Addressed _ | Follow _) ->
-                input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
+                owned (fun () ->
+                    input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other))
             | Some (Thread_session { conversation } as session), _ -> (
                 match Rooms.heard rooms ~by ~chat:(room_chat conversation) ~said:(fun () -> Converse.said converse ~author:writer conversation text) ~addressed conversation text with
                 | Taken taken -> Lwt.bind taken (function Ok () -> opened session | Error problem -> refused problem)
                 | Not_a_room ->
+                owned @@ fun () ->
                 let steering () =
                   match delivery with
                   | None | Some Protocol.Send_now -> Converse.steer converse ~author:writer conversation text
@@ -653,7 +667,8 @@ let () =
                   match steering () with
                   | Some sent -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
                   | None -> answered (Converse.reply converse ~author:writer ~context conversation text)))
-            | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
+            | Some (Goal_session { goal = Goal_id key as goal } as session), _ ->
+                owned @@ fun () -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem
                 | Ok (Questioned { question; _ }) ->
@@ -792,7 +807,12 @@ let () =
                   Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
                     | Ok result -> reply (Protocol.Tool_answered { call; result })
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
-              input_submit = (fun ~by ~text ~reply -> input_submit ~context:[] ~by ~text ~reply);
+              input_submit =
+                (fun ~by ~text ~reply ->
+                  Result.fold
+                    ~ok:(fun (_ : Backing.answering) -> input_submit ~context:[] ~by ~text ~reply)
+                    ~error:(fun problem -> reply (Protocol.Problem { problem }))
+                    (answering (Some by) None));
               browser =
                 (fun ~by command ~reply ->
                   let answered answer = Lwt.bind answer (function Ok answer -> reply answer | Error problem -> reply (Protocol.Problem { problem })) in
@@ -825,9 +845,11 @@ let () =
               chat_say;
               chat_start =
                 (fun ~by ~conversation ~text ~reply ->
+                  Result.fold ~error:(fun problem -> reply (Protocol.Problem { problem })) ~ok:(fun (_ : Backing.answering) ->
                   Lwt.bind (Converse.started converse ~by ~context:[] conversation text) (function
                     | Ok _ -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
-                    | Error problem -> reply (Protocol.Problem { problem })));
+                    | Error problem -> reply (Protocol.Problem { problem })))
+                  (answering (Some by) (Some (Thread_session { conversation }))));
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
               chat_new =
                 (fun ~by ~text ~place ~attachments:uploads ~waiting:key ~reply ->
@@ -840,13 +862,15 @@ let () =
                           | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
                           | Ok (_, Here) -> Converse.release converse (released ~by ~reply))
                   in
+                  Result.fold ~error:(fun problem -> reply (Protocol.Problem { problem })) ~ok:(fun (_ : Backing.answering) ->
                   match key with
                   | None -> begin_ place text uploads
                   | Some key ->
                       Lwt.bind (Waiting.Service.attached waiting key) (function
                         | Error report -> reply (Protocol.Problem { problem = Protocol.Attachment_refused { name = key; report } })
                         | Ok (upload, words) ->
-                            begin_ (Protocol.New_in_project { folder = root_dir }) (match String.trim text with "" -> words | said -> said) (uploads @ [ upload ])));
+                            begin_ (Protocol.New_in_project { folder = root_dir }) (match String.trim text with "" -> words | said -> said) (uploads @ [ upload ])))
+                  (answering (Some by) None));
               chat_edits =
                 (fun ~session ~choice ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.edits_chosen converse session choice));

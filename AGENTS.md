@@ -30,6 +30,7 @@ These rules are for every coding agent (Codex, Claude Code, Cursor, Gemini) and 
 - Never comment functions. Only types, constructors, fields and modules get a comment: one short line.
 - Property-based tests (qcheck, fast-check) come with serious code. Test in proportion: e2e and live runs are costly, so keep them few.
 - All JSON goes through `[@@deriving json]` from jsonkit, read with `Derived.read`. No hand-written codecs: no `Yojson.Safe.Util`, no `` `Assoc `` built by hand. `@runtest` counts what is left per file (`core/derived/by_hand`), and the counts may only fall.
+- No code a ppx can write. Derive it instead: `equal`, `compare`, `show`, lists of every constructor and their index (`[@@deriving eq, ord, show, enum]`, `enumerate`), `[@@deriving variants, fields]`, and `[@@deriving string]` for a type without JSON. A type with JSON takes its words from jsonkit's `[@name]` (`Derived.word`), so each value has one spelling.
 - Everything a model sees (tool arguments, structured answers) takes its schema from `[@@deriving jsonschema]` on the same type that reads the answer.
 - JavaScript only as a thin adapter for Elm: ports, browser APIs and third-party libraries. Logic lives in OCaml (the core, or Melange in the browser) and in Elm. Hand-written JS may only shrink.
 - No keyword lists for reading people's words; use the existing readers.

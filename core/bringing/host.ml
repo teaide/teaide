@@ -8,12 +8,17 @@ end
 
 type offer = { device : string; email : string; offers : Protocol.agent_offer list }
 
+(** Who besides its owner may prompt a brought agent. *)
+type others =
+  | Owner_only of Backing.plan  (** It runs on her plan, which answers only her. *)
+  | On_her_key of { requests : Brought.Terms.requests; mutable always : string list  (** People she lets in without asking again. *) }
+
 type brought = {
   conversation : Protocol.conversation_id;
   key : string;
   rights : Brought.Rights.t;
+  others : others;
   name : string;  (** As the room says it: Asya’s Codex. *)
-  mutable always : string list;  (** People whose requests she lets in without asking again. *)
   mutable running : [ `Asks | `Lets ];  (** Whether she answered "always" to running code. *)
 }
 
@@ -90,16 +95,17 @@ let reach t guest (agent : brought) =
        (fun (party : Protocol.room_party) ->
          let from = match party with Party_person { by } when by.person <> guest.owner.person -> Some by.name | Party_person _ -> None | Party_agent { agent } -> Some agent in
          let let_in text =
-           match (from, agent.rights.requests) with
-           | None, _ | Some _, Requests_allowed -> Lwt.return_ok ()
-           | Some from, Not_taken -> Lwt.return_error (Printf.sprintf "%s’s agent takes no requests from others; %s asked." guest.owner.name from)
-           | Some from, Ask_me when List.mem from agent.always -> Lwt.return_ok ()
-           | Some from, Ask_me -> (
+           match (from, agent.others) with
+           | None, _ | Some _, On_her_key { requests = Requests_allowed; _ } -> Lwt.return_ok ()
+           | Some _, Owner_only plan -> Lwt.return_error (Backing.owner_only plan ~owner:guest.owner.name)
+           | Some from, On_her_key { requests = Not_taken; _ } -> Lwt.return_error (Printf.sprintf "%s’s agent takes no requests from others; %s asked." guest.owner.name from)
+           | Some from, On_her_key { requests = Ask_me; always } when List.mem from always -> Lwt.return_ok ()
+           | Some from, On_her_key ({ requests = Ask_me; _ } as keyed) -> (
                let+ answer = asked (Request { from; text }) in
                match answer with
                | Yes -> Ok ()
                | Always ->
-                   agent.always <- from :: agent.always;
+                   keyed.always <- from :: keyed.always;
                    Ok ()
                | No -> Error (Printf.sprintf "%s declined %s’s request." guest.owner.name from))
          in
@@ -256,9 +262,23 @@ let rule t ~(by : Protocol.steerer) conversation agents =
       append t (Room_agents_set { conversation; agents; by });
       Ok ()
 
-let bring t ~(by : Protocol.steerer) conversation runtime terms =
+let bring t ~(by : Protocol.steerer) conversation runtime (terms : Protocol.brought_terms) =
   let refused report = Protocol.Room_bring_refused { report } in
-  match (Hashtbl.find_opt t.guests by.person, Brought.Terms.of_protocol terms) with
+  let guest = Hashtbl.find_opt t.guests by.person in
+  let planned =
+    Option.bind guest (fun guest ->
+        Option.bind guest.offer (fun offer ->
+            Option.bind
+              (List.find_opt (fun (offered : Protocol.agent_offer) -> offered.runtime = runtime) offer.offers)
+              (fun (offered : Protocol.agent_offer) ->
+                match offered.backing with
+                | Backing_claude_plan -> Some Backing.Claude
+                | Backing_chatgpt_plan -> Some Chatgpt
+                | Backing_program_plan -> Some Program
+                | Backing_api_key -> None)))
+  in
+  let terms = Option.fold ~none:terms ~some:(fun _ -> { terms with requests = Requests_not_taken }) planned in
+  match (guest, Brought.Terms.of_protocol terms) with
   | None, _ -> Lwt.return_error (refused "Your TeaIDE is not linked to this room. Run teaide bring with your invite link on your own computer.")
   | Some _, None -> Lwt.return_error (refused "The spend on your account must be a positive number of tokens.")
   | Some guest, Some parsed -> (
@@ -294,7 +314,8 @@ let bring t ~(by : Protocol.steerer) conversation runtime terms =
               match joined with
               | Error problem -> Lwt.return_error problem
               | Ok key ->
-                  let agent = { conversation; key; rights; name = guest.owner.name ^ "’s " ^ name; always = []; running = `Asks } in
+                  let others = Option.fold ~none:(On_her_key { requests = rights.requests; always = [] }) ~some:(fun plan -> Owner_only plan) planned in
+                  let agent = { conversation; key; rights; others; name = guest.owner.name ^ "’s " ^ name; running = `Asks } in
                   guest.agent <- Some agent;
                   reach t guest agent;
                   let+ () = sent t guest (Granted { agent = key; lane = "teaide/lane/" ^ keyed conversation ^ "/" ^ key }) in

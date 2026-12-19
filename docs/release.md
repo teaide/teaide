@@ -350,6 +350,11 @@ turn private, a read-only fine-grained token as the secret `SUBMODULES_TOKEN` is
 
 To cut a release:
 
+0. Read again what the model providers allow, since they change it often: Claude Code's
+   [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) page and OpenAI's
+   [Sign in with ChatGPT Terms](https://openai.com/policies/sign-in-with-chatgpt-terms/). A person's Claude or ChatGPT
+   plan answers only that person; anything that answers other people runs on an API key or credits
+   (`docs/decisions.md`, "A plan answers only its owner"). Stop the release if a page now says otherwise.
 1. Change `VERSION`, move `CHANGELOG.md`'s Unreleased entries under `## <VERSION> · <date>`, merge to `main` with
    CI green.
 2. Optionally `gh workflow run release.yml --ref main` and look at the dry run's artifact (GitHub offers a workflow
