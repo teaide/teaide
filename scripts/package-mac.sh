@@ -111,7 +111,6 @@ if [ "$image" = yes ]; then
   cp -R "$app" "$files/TeaIDE.app"
   ln -s /Applications "$files/Applications"
   cp "$root/packaging/macos/dmg-background.tiff" "$files/.background/background.tiff"
-  cp "$root/packaging/macos/AppIcon.icns" "$files/.VolumeIcon.icns"
   cat > "$files/First launch.txt" <<EOF
 TeaIDE $version
 
@@ -127,14 +126,13 @@ TeaIDE uses this Mac's git (and, when you have them, claude, Chrome, opam and no
 The start screen says which of them it did not find.
 EOF
   # The window opened from the image, as its board draws it (docs/design/mockups/DmgWindow.dc.html): Finder lays it
-  # out in a writable copy and keeps the layout in the volume's .DS_Store. Finder needs a logged-in session, and the
-  # first run asks once whether this terminal may control Finder.
+  # out in a writable copy and keeps the layout in the volume's .DS_Store; the bounds add its 32 pt title bar. Finder
+  # needs a logged-in session, and the first run asks once whether this terminal may control Finder. The volume's
+  # icon goes in after Finder is done, since Finder drops a .VolumeIcon.icns it finds while laying out.
   writable="$stage/TeaIDE-rw.dmg"
   hdiutil create -quiet -volname "TeaIDE $version" -srcfolder "$files" -fs HFS+ -format UDRW \
     -size "$(( $(du -sm "$files" | awk '{print $1}') + 16 ))m" -ov "$writable"
   hdiutil attach -quiet -readwrite -noverify -noautoopen -mountpoint "$mount" "$writable"
-  SetFile -c icnC "$mount/.VolumeIcon.icns"
-  SetFile -a C "$mount"
   osascript - "$mount" <<'EOF' >/dev/null || fail "Finder did not lay out the disk image's window; allow this terminal to control Finder (System Settings › Privacy & Security › Automation) and run again"
 on run {mount}
   tell application "Finder"
@@ -145,7 +143,7 @@ on run {mount}
     set toolbar visible of theWindow to false
     set statusbar visible of theWindow to false
     set pathbar visible of theWindow to false
-    set bounds of theWindow to {200, 120, 200 + 680, 120 + 440}
+    set bounds of theWindow to {200, 120, 200 + 680, 120 + 32 + 440}
     set theOptions to icon view options of theWindow
     set arrangement of theOptions to not arranged
     set icon size of theOptions to 112
@@ -156,7 +154,7 @@ on run {mount}
     set background picture of theOptions to ((POSIX file (mount & "/.background/background.tiff")) as alias)
     set position of item "TeaIDE.app" of folder theDisk to {190, 168}
     set position of item "Applications" of folder theDisk to {490, 168}
-    set position of item "First launch.txt" of folder theDisk to {590, 352}
+    set position of item "First launch.txt" of folder theDisk to {590, 344}
     update theDisk without registering applications
     delay 1
     close theWindow
@@ -168,6 +166,9 @@ EOF
     [ "$waited" -lt 20 ] || fail "Finder did not write the disk image's .DS_Store"
     sleep 0.5; waited=$((waited + 1))
   done
+  cp "$root/packaging/macos/AppIcon.icns" "$mount/.VolumeIcon.icns"
+  SetFile -c icnC "$mount/.VolumeIcon.icns"
+  SetFile -a C "$mount"
   rm -rf "$mount/.fseventsd" "$mount/.Trashes"
   chmod -Rf go-w "$mount"
   sync

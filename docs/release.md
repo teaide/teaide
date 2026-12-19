@@ -41,7 +41,9 @@ Variants:
 
 The disk image opens as an installer window, drawn on the board `docs/design/mockups/DmgWindow.dc.html`: 680 × 440 pt,
 TeaIDE on the left and an Applications link on the right at 112 pt, an arrow between them, "Drag TeaIDE to
-Applications", the macOS 15 first-open path at the bottom beside `First launch.txt`, and TeaIDE's icon as the volume's.
+Applications", the macOS 15 first-open path at the bottom beside `First launch.txt`, and TeaIDE's icon as the volume's. Finder writes
+the icons' names black over a background picture in dark and light mode alike, so each name sits on a light pill drawn
+into the picture.
 `node packaging/macos/dmg-background.mjs` renders the board's background (`?s=background`) at 1x and 2x with headless
 Chrome and packs both into `packaging/macos/dmg-background.tiff` (`tiffutil -cathidpicheck`), which Finder shows on
 Retina screens at 2x; run it after changing the board. `package-mac.sh` makes a writable image, has Finder lay the window
