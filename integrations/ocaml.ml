@@ -109,15 +109,15 @@ let failure = function
       let described = Toolchain.json_of_error error in
       {
         Tool.code = Result.fold ~ok:(fun ({ code } : coded) -> code) ~error:(fun (`Derived _) -> "toolchain") (Derived.read coded_of_json described);
-        id = Yojson.Safe.to_basic described;
+        id = Tool.Described (Yojson.Safe.to_basic described);
         text = "The project's toolchain: " ^ Yojson.Safe.to_string described;
       }
   | `Ocaml (Unstartable { program; report }) ->
-      { Tool.code = "unstartable"; id = unstartable_to_json { program; report }; text = Printf.sprintf "Cannot start %s: %s" program report }
+      { Tool.code = "unstartable"; id = Tool.Described (unstartable_to_json { program; report }); text = Printf.sprintf "Cannot start %s: %s" program report }
   | `Ocaml (Refused { program; status; output }) ->
-      { Tool.code = "refused"; id = refused_to_json { program; status; output }; text = Printf.sprintf "%s exited with %d: %s" program status output }
+      { Tool.code = "refused"; id = Tool.Described (refused_to_json { program; status; output }); text = Printf.sprintf "%s exited with %d: %s" program status output }
   | `Ocaml No_dune_project ->
-      { Tool.code = "no_dune_project"; id = `Null; text = "Not an OCaml project: no dune-project here or in a folder of it, so dune does not run." }
+      { Tool.code = "no_dune_project"; id = Tool.Nothing; text = "Not an OCaml project: no dune-project here or in a folder of it, so dune does not run." }
 
 let ocaml () =
   let root = Sys.getcwd () in
@@ -388,7 +388,7 @@ let ocaml () =
       Reads Derived.nothing licenses_to_json (fun () ->
         let folder = Filename.concat (Option.value ~default:root (Sys.getenv_opt "OPAM_SWITCH_PREFIX")) ".opam-switch/packages" in
         match Sys.readdir folder with
-        | exception Sys_error report -> Error { Tool.code = "no_switch"; id = `String folder; text = "No opam switch metadata here: " ^ report }
+        | exception Sys_error report -> Error { Tool.code = "no_switch"; id = Tool.Named folder; text = "No opam switch metadata here: " ^ report }
         | entries ->
             let packages =
               List.filter_map

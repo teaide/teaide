@@ -447,21 +447,21 @@ let terminal () =
   let root = Sys.getcwd () in
   let seconds timeout = max 1 (min 3600 (Derived.Number.value ~default:60 timeout)) in
   let failure = function
-    | `Terminal Empty_command -> { Tool.code = "empty_command"; id = `Null; text = "Empty command" }
-    | `Terminal (Unknown_task name) -> { Tool.code = "unknown_task"; id = `String name; text = "No task " ^ name }
-    | `Terminal Empty_name -> { Tool.code = "empty_name"; id = `Null; text = "Empty process name" }
-    | `Terminal (Invalid_port port) -> { Tool.code = "invalid_port"; id = `Int port; text = "Invalid port" }
-    | `Terminal (Unknown_process name) -> { Tool.code = "unknown_process"; id = `String name; text = "No process " ^ name }
-    | `Terminal (Already_running name) -> { Tool.code = "already_running"; id = `String name; text = "Already running: " ^ name }
-    | `Terminal (Not_running name) -> { Tool.code = "not_running"; id = `String name; text = "Not running: " ^ name }
-    | `Terminal (Unknown_session id) -> { Tool.code = "unknown_session"; id = `String id; text = "No session " ^ id }
-    | `Terminal (Session_ended id) -> { Tool.code = "session_ended"; id = `String id; text = "Session ended: " ^ id }
-    | `Terminal (Unknown_directory path) -> { Tool.code = "unknown_directory"; id = `String path; text = "No directory " ^ path }
-    | `Terminal (Stream_unavailable error) -> { Tool.code = "stream_unavailable"; id = `Null; text = Unix.error_message error }
-    | `Session (Session.Unstartable error) -> { Tool.code = "unstartable"; id = `Null; text = Unix.error_message error }
-    | `Session Session.Not_running -> { Tool.code = "session_ended"; id = `Null; text = "Session ended" }
-    | `Session Session.Not_a_terminal -> { Tool.code = "not_a_terminal"; id = `Null; text = "No terminal to type into" }
-    | `Size given -> { Tool.code = "invalid_size"; id = Size.asked_to_json given; text = "Invalid terminal size" }
+    | `Terminal Empty_command -> { Tool.code = "empty_command"; id = Tool.Nothing; text = "Empty command" }
+    | `Terminal (Unknown_task name) -> { Tool.code = "unknown_task"; id = Tool.Named name; text = "No task " ^ name }
+    | `Terminal Empty_name -> { Tool.code = "empty_name"; id = Tool.Nothing; text = "Empty process name" }
+    | `Terminal (Invalid_port port) -> { Tool.code = "invalid_port"; id = Tool.Numbered port; text = "Invalid port" }
+    | `Terminal (Unknown_process name) -> { Tool.code = "unknown_process"; id = Tool.Named name; text = "No process " ^ name }
+    | `Terminal (Already_running name) -> { Tool.code = "already_running"; id = Tool.Named name; text = "Already running: " ^ name }
+    | `Terminal (Not_running name) -> { Tool.code = "not_running"; id = Tool.Named name; text = "Not running: " ^ name }
+    | `Terminal (Unknown_session id) -> { Tool.code = "unknown_session"; id = Tool.Named id; text = "No session " ^ id }
+    | `Terminal (Session_ended id) -> { Tool.code = "session_ended"; id = Tool.Named id; text = "Session ended: " ^ id }
+    | `Terminal (Unknown_directory path) -> { Tool.code = "unknown_directory"; id = Tool.Named path; text = "No directory " ^ path }
+    | `Terminal (Stream_unavailable error) -> { Tool.code = "stream_unavailable"; id = Tool.Nothing; text = Unix.error_message error }
+    | `Session (Session.Unstartable error) -> { Tool.code = "unstartable"; id = Tool.Nothing; text = Unix.error_message error }
+    | `Session Session.Not_running -> { Tool.code = "session_ended"; id = Tool.Nothing; text = "Session ended" }
+    | `Session Session.Not_a_terminal -> { Tool.code = "not_a_terminal"; id = Tool.Nothing; text = "No terminal to type into" }
+    | `Size given -> { Tool.code = "invalid_size"; id = Tool.Described (Size.asked_to_json given); text = "Invalid terminal size" }
   in
   let lock = Mutex.create () in
   let sessions = ref [] and processes = ref [] and count = ref 0 in

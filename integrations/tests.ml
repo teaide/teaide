@@ -220,13 +220,13 @@ let servers : (string * (unit -> Tool.t list)) list =
         let lock = Mutex.create () in
         let capacity = 50000 and kept = 50 in
         let failure = function
-          | `Tests (Unknown_run run) -> Tool.unknown "run" (`String run)
-          | `Tests (Unknown_test id) -> Tool.unknown "test" (`String id)
-          | `Tests (Nothing_to_run path) -> { Tool.code = "nothing_to_run"; id = `String path; text = "No tests under " ^ path }
-          | `Tests (Watch_unsupported suite) -> { Tool.code = "watch_unsupported"; id = `String suite; text = "Cannot watch " ^ suite }
-          | `Tests (Watch_needs_one_suite count) -> { Tool.code = "watch_needs_one_suite"; id = `Int count; text = "Watch one suite at a time" }
-          | `Tests (Not_running run) -> { Tool.code = "not_running"; id = `String run; text = "Not running: " ^ run }
-          | `Tests (No_coverage run) -> { Tool.code = "no_coverage"; id = `String run; text = "No coverage for " ^ run }
+          | `Tests (Unknown_run run) -> Tool.unknown "run" (`Named run)
+          | `Tests (Unknown_test id) -> Tool.unknown "test" (`Named id)
+          | `Tests (Nothing_to_run path) -> { Tool.code = "nothing_to_run"; id = Tool.Named path; text = "No tests under " ^ path }
+          | `Tests (Watch_unsupported suite) -> { Tool.code = "watch_unsupported"; id = Tool.Named suite; text = "Cannot watch " ^ suite }
+          | `Tests (Watch_needs_one_suite count) -> { Tool.code = "watch_needs_one_suite"; id = Tool.Numbered count; text = "Watch one suite at a time" }
+          | `Tests (Not_running run) -> { Tool.code = "not_running"; id = Tool.Named run; text = "Not running: " ^ run }
+          | `Tests (No_coverage run) -> { Tool.code = "no_coverage"; id = Tool.Named run; text = "No coverage for " ^ run }
         in
         let stamp time =
           let at = Unix.gmtime time in

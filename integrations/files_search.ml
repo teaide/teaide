@@ -65,11 +65,11 @@ type reach = Everywhere | Listed of target list
 let failure (error : error) =
   let code, id, text =
     match error with
-    | Empty_pattern -> ("empty_pattern", `Null, "The pattern is empty")
-    | Multiline_pattern -> ("multiline_pattern", `Null, "The pattern must fit on one line")
-    | Bad_regex bad -> ("bad_regex", bad_regex_to_json bad, "Not a regular expression: " ^ bad.pattern)
-    | Bad_glob glob -> ("bad_glob", `String glob, "Not a glob: " ^ glob)
-    | Selection_ambiguous path -> ("selection_ambiguous", `String path, "Give keep or skip for " ^ path ^ ", not both")
+    | Empty_pattern -> ("empty_pattern", Tool.Nothing, "The pattern is empty")
+    | Multiline_pattern -> ("multiline_pattern", Tool.Nothing, "The pattern must fit on one line")
+    | Bad_regex bad -> ("bad_regex", Tool.Described (bad_regex_to_json bad), "Not a regular expression: " ^ bad.pattern)
+    | Bad_glob glob -> ("bad_glob", Tool.Named glob, "Not a glob: " ^ glob)
+    | Selection_ambiguous path -> ("selection_ambiguous", Tool.Named path, "Give keep or skip for " ^ path ^ ", not both")
   in
   { Tool.code; id; text }
 

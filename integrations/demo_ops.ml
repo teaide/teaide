@@ -1013,17 +1013,17 @@ let vercel (world : World.Vercel.t) =
   in
   let teamed arguments =
     Option.fold ~none:(Ok team)
-      ~some:(fun given -> if given = team.team_id || given = team.slug then Ok team else Error (Tool.unknown "team" (`String given)))
+      ~some:(fun given -> if given = team.team_id || given = team.slug then Ok team else Error (Tool.unknown "team" (`Named given)))
       (By_fields.text arguments "teamId")
   in
   let project_named wanted =
-    Option.to_result ~none:(Tool.unknown "project" (`String wanted)) (List.find_opt (fun p -> p.project_id = wanted || p.name = wanted) world.projects)
+    Option.to_result ~none:(Tool.unknown "project" (`Named wanted)) (List.find_opt (fun p -> p.project_id = wanted || p.name = wanted) world.projects)
   in
   let project arguments key = Result.bind (teamed arguments) (fun _ -> Result.bind (By_fields.given arguments key) project_named) in
   let deployment arguments key =
     Result.bind (teamed arguments) (fun _ ->
         Result.bind (By_fields.given arguments key) (fun wanted ->
-            Option.to_result ~none:(Tool.unknown "deployment" (`String wanted))
+            Option.to_result ~none:(Tool.unknown "deployment" (`Named wanted))
               (List.find_opt (fun d -> d.id = wanted || url d = wanted || "https://" ^ url d = wanted) !deployments)))
   in
   let env_json p env =
@@ -1113,11 +1113,11 @@ let vercel (world : World.Vercel.t) =
     Result.bind (project arguments "projectId") (fun p ->
         Result.bind (deployment arguments "deploymentId") (fun d ->
             match (d.project = p.name, state d, way, d.target) with
-            | false, _, _, _ -> Error (Tool.unknown "deployment" (`String d.id))
+            | false, _, _, _ -> Error (Tool.unknown "deployment" (`Named d.id))
             | true, Ready, `Promote, _ | true, Ready, `Rollback, Production ->
                 Hashtbl.replace pointers p.name d.id;
                 Ok ((empty ()))
-            | true, _, _, _ -> Error { Tool.code = "not_promotable"; id = `String d.id; text = "Only a ready deployment can serve production" }))
+            | true, _, _, _ -> Error { Tool.code = "not_promotable"; id = Tool.Named d.id; text = "Only a ready deployment can serve production" }))
   in
   let team_field = By_fields.optional "teamId" `String "Team ID or slug" in
   [
@@ -1321,12 +1321,12 @@ let vercel (world : World.Vercel.t) =
               Result.bind (By_fields.given wanted "key") (fun key ->
                   Result.bind (By_fields.given wanted "value") (fun value ->
                       match targets_of wanted with
-                      | [] -> Error { Tool.code = "missing_argument"; id = `String "target"; text = "Missing argument target" }
+                      | [] -> Error { Tool.code = "missing_argument"; id = Tool.Named "target"; text = "Missing argument target" }
                       | targets ->
                           let present = Option.value ~default:[] (Hashtbl.find_opt envs p.name) in
                           let clashes env = env.key = key && List.exists (fun target -> List.mem target env.targets) targets in
                           if List.exists clashes present && By_fields.text arguments "upsert" <> Some "true" then
-                            Error { Tool.code = "env_exists"; id = `String key; text = "The variable already exists in that environment" }
+                            Error { Tool.code = "env_exists"; id = Tool.Named key; text = "The variable already exists in that environment" }
                           else
                             let secrecy = match By_fields.text wanted "type" with Some "sensitive" -> Sensitive | Some "plain" -> Plain | _ -> Encrypted in
                             let t = Unix.gmtime (Unix.time ()) in
@@ -1364,13 +1364,13 @@ let vercel (world : World.Vercel.t) =
               | Some id ->
                   Result.map
                     (fun source -> detail (redeploy source (target_or source)))
-                    (Option.to_result ~none:(Tool.unknown "deployment" (`String id)) (List.find_opt (fun d -> d.id = id) !deployments))
+                    (Option.to_result ~none:(Tool.unknown "deployment" (`Named id)) (List.find_opt (fun d -> d.id = id) !deployments))
               | None ->
                   Result.bind (By_fields.given wanted "name") (fun name ->
                       let branch = Option.value ~default:"main" (Option.bind (By_fields.field wanted "gitSource") (fun source -> By_fields.text source "ref")) in
                       Result.map
                         (fun source -> detail (redeploy source (target_or source)))
-                        (Option.to_result ~none:(Tool.unknown "branch" (`String branch))
+                        (Option.to_result ~none:(Tool.unknown "branch" (`Named branch))
                            (List.find_opt (fun d -> d.project = name && d.branch = branch) (List.sort (fun a b -> compare (stamp b) (stamp a)) !deployments))))));
     };
     {
@@ -1387,7 +1387,7 @@ let vercel (world : World.Vercel.t) =
                   Hashtbl.remove settling d.id;
                   deployments := List.map (fun other -> if other.id = d.id then canceled else other) !deployments;
                   Ok (detail canceled)
-              | Ready | Error | Canceled -> Error { Tool.code = "not_cancelable"; id = `String d.id; text = "Only a queued or building deployment can be canceled" }));
+              | Ready | Error | Canceled -> Error { Tool.code = "not_cancelable"; id = Tool.Named d.id; text = "Only a queued or building deployment can be canceled" }));
     };
     {
       name = "request_promote";
@@ -1466,12 +1466,12 @@ let kubernetes (world : World.Kubernetes.t) =
   in
   let find arguments =
     Result.bind (By_fields.given arguments "name") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "pod" (`String wanted))
+        Option.to_result ~none:(Tool.unknown "pod" (`Named wanted))
           (List.find_opt (fun pod -> pod.pod_name = wanted && in_namespace arguments pod.deployment) (all ())))
   in
   let named arguments =
     Result.bind (By_fields.given arguments "name") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "deployment" (`String wanted)) (List.find_opt (fun d -> d.name = wanted && in_namespace arguments d) world.deployments))
+        Option.to_result ~none:(Tool.unknown "deployment" (`Named wanted)) (List.find_opt (fun d -> d.name = wanted && in_namespace arguments d) world.deployments))
   in
   let app_row pod =
     (Wire.kube_resource_row_to_json {
@@ -1646,7 +1646,7 @@ let kubernetes (world : World.Kubernetes.t) =
     Result.bind (By_fields.given arguments "apiVersion") (fun api ->
         Result.map (fun kind -> (api, kind)) (By_fields.given arguments "kind"))
   in
-  let unsupported api kind = { Tool.code = "unsupported_resource"; id = `String (api ^ "/" ^ kind); text = "The demo cluster serves v1 Pod, v1 Namespace and apps/v1 Deployment" } in
+  let unsupported api kind = { Tool.code = "unsupported_resource"; id = Tool.Named (api ^ "/" ^ kind); text = "The demo cluster serves v1 Pod, v1 Namespace and apps/v1 Deployment" } in
   let namespace_field = By_fields.optional "namespace" `String "Namespace" in
   let deleted pod =
     let d = pod.deployment and i = pod.slot in
@@ -1874,7 +1874,7 @@ let kubernetes (world : World.Kubernetes.t) =
                         | None | Some `Null -> Ok ()
                         | _ ->
                             Result.bind (By_fields.given_number arguments "scale") (fun count ->
-                                if count < 0 || count > Array.length suffixes then Error { Tool.code = "out_of_range"; id = `Int count; text = "The demo cluster allows 0 to 8 replicas" }
+                                if count < 0 || count > Array.length suffixes then Error { Tool.code = "out_of_range"; id = Tool.Numbered count; text = "The demo cluster allows 0 to 8 replicas" }
                                 else Ok (Hashtbl.replace replicas d.name count))
                       in
                       Result.map
@@ -1903,7 +1903,7 @@ let kubernetes (world : World.Kubernetes.t) =
 let postgres (world : World.Postgres.t) =
   let open World.Postgres in
   let tables = ref world.tables in
-  let failure code id text = { Tool.code; id = `String id; text } in
+  let failure code id text = { Tool.code; id = Tool.Named id; text } in
   let named name = Option.to_result ~none:(failure "undefined_table" name ("relation \"" ^ name ^ "\" does not exist")) (List.find_opt (fun t -> t.table = name) !tables) in
   let tokens sql =
     let n = String.length sql in
@@ -2368,7 +2368,7 @@ let postgres (world : World.Postgres.t) =
 let aws (world : World.Aws.t) =
   let states = Hashtbl.of_seq (List.to_seq (List.map (fun id -> (id, "stopped")) world.stopped)) in
   let state id = Option.value ~default:"running" (Hashtbl.find_opt states id) in
-  let failure code id text = { Tool.code; id = `String id; text } in
+  let failure code id text = { Tool.code; id = Tool.Named id; text } in
   let instance (id, name, kind, zone, _) =
     (Wire.ec2_instance_to_json {
         instance_id = id;
@@ -2645,7 +2645,7 @@ let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
         last_purge = (Option.value ~default:"yesterday 18:12" (Hashtbl.find_opt purged name));
       } :> Yojson.Safe.t)
   in
-  let found name = Option.to_result ~none:(Tool.unknown "zone" (`String name)) (List.find_opt (fun (_, n, _, _, _) -> n = name) (first :: others)) in
+  let found name = Option.to_result ~none:(Tool.unknown "zone" (`Named name)) (List.find_opt (fun (_, n, _, _, _) -> n = name) (first :: others)) in
   [
     {
       By_fields.name = "zones_list";
@@ -2759,7 +2759,7 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
   in
   let found arguments =
     Result.bind (By_fields.given_number arguments "run_id") (fun id ->
-        Option.to_result ~none:(Tool.unknown "run" (`Int id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) runs))
+        Option.to_result ~none:(Tool.unknown "run" (`Numbered id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) runs))
   in
   [
     {
@@ -2795,7 +2795,7 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
       run =
         (fun arguments ->
           Result.bind (By_fields.given_number arguments "job_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "job" (`Int id))
+              Option.to_result ~none:(Tool.unknown "job" (`Numbered id))
                 (Option.map
                    (fun (_, _, name, _) ->
                      let lines =
@@ -2829,7 +2829,7 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
                       | _ -> ())
                     jobs;
                   Ok (run found)
-              | _ -> Error { Tool.code = "no_failed_jobs"; id = `Int id; text = Printf.sprintf "Run %d has no failed jobs" id }));
+              | _ -> Error { Tool.code = "no_failed_jobs"; id = Tool.Numbered id; text = Printf.sprintf "Run %d has no failed jobs" id }));
     };
   ]
 
@@ -2911,7 +2911,7 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
   let present () = List.filter (fun (id, _, _, _) -> not (Hashtbl.mem removed id)) containers in
   let found arguments =
     Result.bind (By_fields.given arguments "container_id") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "container" (`String wanted))
+        Option.to_result ~none:(Tool.unknown "container" (`Named wanted))
           (List.find_opt (fun (id, name, _, _) -> id = wanted || name = wanted || String.starts_with ~prefix:id wanted) (present ())))
   in
   let id_field = By_fields.required "container_id" `String "Container ID or name" in
@@ -2996,7 +2996,7 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
         (fun arguments ->
           Result.bind (found arguments) (fun ((id, name, _, _) as found) ->
               match (state id, By_fields.flag arguments "force" ~set:`Force ~unset:`Gentle) with
-              | `Up _, `Gentle -> Error { Tool.code = "container_running"; id = `String name; text = "Stop the container before removing it, or force the removal" }
+              | `Up _, `Gentle -> Error { Tool.code = "container_running"; id = Tool.Named name; text = "Stop the container before removing it, or force the removal" }
               | `Exited _, _ | `Up _, `Force ->
                   let last = described found in
                   Hashtbl.replace removed id ();

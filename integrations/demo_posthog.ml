@@ -89,7 +89,7 @@ let tools (world : World.Posthog.t) =
   in
   let insight wanted =
     Option.to_result
-      ~none:(failure "unknown_insight" (Insight_id.to_json wanted) "No such insight")
+      ~none:(failure "unknown_insight" (match wanted with Insight_id.Key key -> Tool.Named key | Number number -> Tool.Numbered number) "No such insight")
       (List.find_opt
          (fun (id, _, _, _, _) -> match wanted with Insight_id.Number n -> n = id | Key s -> s = string_of_int id || s = short id)
          world.insights)
@@ -104,10 +104,10 @@ let tools (world : World.Posthog.t) =
   in
   let changed (Derived.Number.Number id) wanted change =
     Result.bind
-      (Option.to_result ~none:(Tool.unknown "feature_flag" (`Int id)) (List.find_opt (fun ((flag : World.Posthog.flag), _) -> flag.id = id) !flags))
+      (Option.to_result ~none:(Tool.unknown "feature_flag" (`Numbered id)) (List.find_opt (fun ((flag : World.Posthog.flag), _) -> flag.id = id) !flags))
       (fun (flag, version) ->
         match wanted with
-        | Some given when given <> version -> Error (failure "version_conflict" (`Int id) "The flag changed since it was read (409): read it again")
+        | Some given when given <> version -> Error (failure "version_conflict" (Tool.Numbered id) "The flag changed since it was read (409): read it again")
         | Some _ | None ->
             Result.map
               (fun next ->
@@ -170,7 +170,7 @@ let tools (world : World.Posthog.t) =
     Tool.typed ~name:"feature-flag-set-release-condition-rollout" ~about:"Set what percentage of one release condition's audience a feature flag is served to."
       ~answer:flag_jsonschema Tool.Changes { schema = change_rollout_jsonschema; of_json = change_rollout_of_json } flag_to_json
       (fun ({ id; version; rollout_percentage = Derived.Number.Number percent; _ } : change_rollout) ->
-        if percent < 0 || percent > 100 then Error (failure "out_of_range" (`Int percent) "rollout_percentage must be between 0 and 100")
+        if percent < 0 || percent > 100 then Error (failure "out_of_range" (Tool.Numbered percent) "rollout_percentage must be between 0 and 100")
         else changed id version (fun flag -> Ok { flag with rollout = percent }));
   ]
 

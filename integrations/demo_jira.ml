@@ -215,7 +215,7 @@ let person name = (author_to_json (author name) :> Yojson.Safe.t)
 
 let at_site (atlassian : World.Atlassian.t) given =
   if List.mem given [ atlassian.cloud; atlassian.url; atlassian.name ^ ".atlassian.net" ] then Ok atlassian
-  else Error (Tool.unknown "site" (`String given))
+  else Error (Tool.unknown "site" (`Named given))
 
 let site atlassian arguments = Result.bind (By_fields.given arguments "cloudId") (at_site atlassian)
 
@@ -364,7 +364,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
   in
   let found arguments =
     Result.bind (By_fields.given arguments "issueIdOrKey") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "issue" (`String wanted))
+        Option.to_result ~none:(Tool.unknown "issue" (`Named wanted))
           (List.find_opt (fun issue -> String.uppercase_ascii wanted = issue.World.Jira.key || wanted = id issue) !issues))
   in
   let replaced (changed : World.Jira.issue) =
@@ -396,9 +396,9 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
             let wanted = Option.bind (Result.to_option (Derived.read Wire.Read.selection_of_json chosen)) (fun selected -> selected.account_id) in
             match List.find_opt (fun name -> Some (account name) = wanted || Some name = wanted) world.people with
             | Some name -> Ok { issue with assignee = Some name }
-            | None -> Error (Tool.unknown "user" (`String (Option.value ~default:"" wanted))))
+            | None -> Error (Tool.unknown "user" (`Named (Option.value ~default:"" wanted))))
         | "priority", chosen ->
-            Option.fold ~none:(failure "missing_argument" (`String "priority.name") "Missing priority name")
+            Option.fold ~none:(failure "missing_argument" (Tool.Named "priority.name") "Missing priority name")
               ~some:(fun priority -> Ok { issue with priority })
               (Option.bind (Result.to_option (Derived.read Wire.Read.selection_of_json chosen)) (fun selected -> selected.name))
         | "labels", (`List _ as labels) ->
@@ -414,12 +414,12 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
             in
             match Option.bind wanted sprint_of with
             | Some { state = World.Jira.Active | Future; id; _ } -> Ok { issue with sprint = Some id }
-            | Some { state = Closed; id; _ } -> failure "sprint_closed" (`Int id) "The sprint is closed"
-            | None -> Error (Tool.unknown "sprint" (`String (Yojson.Safe.to_string chosen))))
+            | Some { state = Closed; id; _ } -> failure "sprint_closed" (Tool.Numbered id) "The sprint is closed"
+            | None -> Error (Tool.unknown "sprint" (`Named (Yojson.Safe.to_string chosen))))
         | "customfield_10016", `Null -> Ok { issue with points = None }
         | "customfield_10016", `Int points -> Ok { issue with points = Some (int_of_float (float_of_int points)) }
         | "customfield_10016", `Float points -> Ok { issue with points = Some (int_of_float points) }
-        | field, _ -> failure "field_not_editable" (`String field) ("Field " ^ field ^ " cannot be set"))
+        | field, _ -> failure "field_not_editable" (Tool.Named field) ("Field " ^ field ^ " cannot be set"))
       (Ok issue) fields
   in
   let touched (issue : World.Jira.issue) = { issue with updated = now () } in
@@ -472,7 +472,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
               (fun error ->
                 {
                   Tool.code = "invalid_jql";
-                  id = `String jql;
+                  id = Tool.Named jql;
                   text = (match error with Jql.Unexpected token -> "The JQL query is not valid near " ^ token | Ended -> "The JQL query ends too early");
                 })
               (Jql.parse jql)
@@ -630,9 +630,9 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
                         | `Int id -> Some (string_of_int id)
                         | _ -> None)))
           in
-          let* transition = Option.to_result ~none:{ Tool.code = "missing_argument"; id = `String "transition.id"; text = "Missing transition id" } chosen in
+          let* transition = Option.to_result ~none:{ Tool.code = "missing_argument"; id = Tool.Named "transition.id"; text = "Missing transition id" } chosen in
           Option.fold
-            ~none:(Error (Tool.unknown "transition" (`String transition)))
+            ~none:(Error (Tool.unknown "transition" (`Named transition)))
             ~some:(fun (status : World.Jira.status) -> Ok (issue_json ~wanted:None (replaced (touched { issue with status = status.name }))))
             (List.find_opt (fun (status : World.Jira.status) -> status.id = transition && status.name <> issue.status) world.statuses));
     };
@@ -654,7 +654,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
           let* changed =
             match fields (argument (fun given -> given.fields) arguments) with
             | Some (Derived.Keyed.Keyed fields) -> edited issue (List.map (fun (name, value) -> (name, Derived.Foreign.given value)) fields)
-            | None -> Error { Tool.code = "missing_argument"; id = `String "fields"; text = "Missing argument fields" }
+            | None -> Error { Tool.code = "missing_argument"; id = Tool.Named "fields"; text = "Missing argument fields" }
           in
           Ok (issue_json ~wanted:None (replaced (touched changed))));
     };
@@ -680,7 +680,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
               ~none:(Ok (issue.comments @ [ { World.Jira.author = world.me; created = now (); body } ]))
               ~some:(fun wanted ->
                 if List.mem_assoc wanted numbered then Ok (List.map (fun (id, comment) -> if id = wanted then { comment with World.Jira.body } else comment) numbered)
-                else Error (Tool.unknown "comment" (`String wanted)))
+                else Error (Tool.unknown "comment" (`Named wanted)))
               (By_fields.text arguments "commentId")
           in
           let changed = replaced (touched { issue with comments }) in
@@ -705,7 +705,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
         (fun arguments ->
           let* _ = site atlassian arguments in
           let* project = By_fields.given arguments "projectKey" in
-          let* () = if String.uppercase_ascii project = project_key then Ok () else Error (Tool.unknown "project" (`String project)) in
+          let* () = if String.uppercase_ascii project = project_key then Ok () else Error (Tool.unknown "project" (`Named project)) in
           let* kind = By_fields.given arguments "issueTypeName" in
           let* summary = By_fields.given arguments "summary" in
           let first =

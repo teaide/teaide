@@ -92,7 +92,7 @@ let answer meth json =
       | "already_reacted" -> "That reaction is already there"
       | other -> Printf.sprintf "Slack refused %s: %s" meth other
     in
-    Error { Tool.code = "slack_" ^ error; id = `String meth; text }
+    Error { Tool.code = "slack_" ^ error; id = Tool.Named meth; text }
   in
   match given with
   | Some { ok = Some true; _ } -> Ok json
@@ -101,7 +101,7 @@ let answer meth json =
 
 let curl (Token token) : call =
  fun meth arguments ->
-  let unreachable report = Error { Tool.code = "slack_unreachable"; id = `String meth; text = "No answer from slack.com: " ^ report } in
+  let unreachable report = Error { Tool.code = "slack_unreachable"; id = Tool.Named meth; text = "No answer from slack.com: " ^ report } in
   let output, input, errors =
     Unix.open_process_args_full "curl"
       (Array.of_list
@@ -211,7 +211,7 @@ let tools (call : call) =
     Error
       {
         Tool.code = "slack_needs_user_token";
-        id = `String "search.messages";
+        id = Tool.Named "search.messages";
         text = "Slack search needs a user token (xoxp); a bot token cannot call search.messages. Read a channel with slack_read_channel instead";
       }
   in
@@ -305,7 +305,7 @@ let tools (call : call) =
                     (fun reply ->
                       match listed "messages" reply with
                       | parent :: replies -> Ok (Wire.thread_to_json { channel = summary room; messages = message parent :: List.map (threaded ts) replies } :> Yojson.Safe.t)
-                      | [] -> Error (Tool.unknown "message" (`String ts))))));
+                      | [] -> Error (Tool.unknown "message" (`Named ts))))));
     };
     {
       name = "slack_search_public";
@@ -396,7 +396,7 @@ let tools (call : call) =
         ];
       run =
         (fun _ ->
-          Error { Tool.code = "slack_no_drafts"; id = `String "drafts"; text = "Slack's Web API keeps no drafts for a bot; send the message or schedule it" });
+          Error { Tool.code = "slack_no_drafts"; id = Tool.Named "drafts"; text = "Slack's Web API keeps no drafts for a bot; send the message or schedule it" });
     };
     {
       name = "slack_schedule_message";

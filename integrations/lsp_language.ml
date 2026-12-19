@@ -38,10 +38,10 @@ let described ?language = function
   | Lacking { program; install } -> { language; tried = None; needs = Some program; install }
 
 let failure = function
-  | Unsuffixed path -> { Tool.code = "no_extension"; id = `String path; text = "No language for a file without an extension: " ^ path }
-  | Unserved extension -> { Tool.code = "unknown_extension"; id = `String extension; text = "No language server for " ^ extension ^ " files" }
+  | Unsuffixed path -> { Tool.code = "no_extension"; id = Tool.Named path; text = "No language for a file without an extension: " ^ path }
+  | Unserved extension -> { Tool.code = "unknown_extension"; id = Tool.Named extension; text = "No language server for " ^ extension ^ " files" }
   | Unavailable { language; absence } ->
-      let id = said_to_json (described ~language:(name language) absence) in
+      let id = Tool.Described (said_to_json (described ~language:(name language) absence)) in
       (match absence with
       | Missing { tried; install } ->
           {

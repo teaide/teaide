@@ -959,13 +959,13 @@ let tools ~root (world : World.Github.t) =
     | Some (`String s) -> int_of_string_opt s
     | _ -> None
   in
-  let required_number arguments key = Option.to_result ~none:(failure "missing_argument" (`String key) ("Missing argument " ^ key)) (number_of arguments key) in
+  let required_number arguments key = Option.to_result ~none:(failure "missing_argument" (Tool.Named key) ("Missing argument " ^ key)) (number_of arguments key) in
   let repository arguments =
     match (By_fields.text arguments "owner", By_fields.text arguments "repo") with
     | Some owner, Some repo when String.lowercase_ascii owner = String.lowercase_ascii owner_name && String.lowercase_ascii repo = String.lowercase_ascii repo_name -> Ok ()
-    | Some owner, Some repo -> Error (missing "repository" (`String (owner ^ "/" ^ repo)))
-    | None, _ -> Error (failure "missing_argument" (`String "owner") "Missing argument owner")
-    | _, None -> Error (failure "missing_argument" (`String "repo") "Missing argument repo")
+    | Some owner, Some repo -> Error (missing "repository" (Tool.Named (owner ^ "/" ^ repo)))
+    | None, _ -> Error (failure "missing_argument" (Tool.Named "owner") "Missing argument owner")
+    | _, None -> Error (failure "missing_argument" (Tool.Named "repo") "Missing argument repo")
   in
   let ( let* ) = Result.bind in
   let strings items = `List (List.map (fun item -> `String item) items) in
@@ -1122,7 +1122,7 @@ let tools ~root (world : World.Github.t) =
   let find_pull n = List.find_opt (fun (p : pull) -> p.number = n) !pulls in
   let pull_of arguments =
     let* n = required_number arguments "pullNumber" in
-    Option.to_result ~none:(missing "pull request" (`Int n)) (find_pull n)
+    Option.to_result ~none:(missing "pull request" (Tool.Numbered n)) (find_pull n)
   in
   let replace_issue (i : issue) = issues := List.map (fun (x : issue) -> if x.number = i.number then i else x) !issues in
   let replace_pull (p : pull) = pulls := List.map (fun (x : pull) -> if x.number = p.number then p else x) !pulls in
@@ -1681,7 +1681,7 @@ let tools ~root (world : World.Github.t) =
                    (List.map
                       (fun (_, kind, sha, size, file) -> entry_json (if kind = "tree" then "dir" else "file") file sha (Option.value ~default:0 size))
                       (Option.value ~default:[] (tree_entries reference path false))))
-          | _ -> Error (missing "file" (`String path)));
+          | _ -> Error (missing "file" (Tool.Named path)));
     };
     {
       name = "get_repository_tree";
@@ -1781,7 +1781,7 @@ let tools ~root (world : World.Github.t) =
               let files = List.map (fun filename : Wire.commit_file -> { filename; status = "modified" }) c.files in
               Ok (commit_json ~files c)
           | None ->
-              Option.to_result ~none:(missing "commit" (`String wanted))
+              Option.to_result ~none:(missing "commit" (Tool.Named wanted))
                 (Option.map (fun c -> commit_json ~files:[] c)
                    (List.find_opt (fun (c : commit) -> String.starts_with ~prefix:wanted c.sha) (local_commits None 200))));
     };
@@ -1800,7 +1800,7 @@ let tools ~root (world : World.Github.t) =
       run =
         (fun arguments ->
           let* () = repository arguments in
-          Option.to_result ~none:(missing "release" (`String "latest"))
+          Option.to_result ~none:(missing "release" (Tool.Named "latest"))
             (Option.map release_json (List.find_opt (fun (r : release) -> match r.publication with Published _ -> true | _ -> false) !releases)));
     };
     {
@@ -1812,7 +1812,7 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* () = repository arguments in
           let* tag = given arguments "tag" in
-          Option.to_result ~none:(missing "release" (`String tag)) (Option.map release_json (List.find_opt (fun (r : release) -> r.tag = tag) !releases)));
+          Option.to_result ~none:(missing "release" (Tool.Named tag)) (Option.map release_json (List.find_opt (fun (r : release) -> r.tag = tag) !releases)));
     };
     {
       name = "list_issues";
@@ -1864,7 +1864,7 @@ let tools ~root (world : World.Github.t) =
           let* meth = given arguments "method" in
           let* n = required_number arguments "issue_number" in
           let as_issue = Option.map (fun i -> `Issue i) (find_issue n) and as_pull = Option.map (fun p -> `Pull p) (find_pull n) in
-          let* found = Option.to_result ~none:(missing "issue" (`Int n)) (match as_issue with Some _ -> as_issue | None -> as_pull) in
+          let* found = Option.to_result ~none:(missing "issue" (Tool.Numbered n)) (match as_issue with Some _ -> as_issue | None -> as_pull) in
           match (meth, found) with
           | "get", `Issue i ->
               let references = List.filter_map find_pull i.closing in
@@ -1906,7 +1906,7 @@ let tools ~root (world : World.Github.t) =
                     total_count = (List.length labels);
                   } :> Yojson.Safe.t)
           | ("get_sub_issues" | "get_parent"), _ -> Ok (`List [])
-          | other, _ -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+          | other, _ -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "issue_write";
@@ -1980,8 +1980,8 @@ let tools ~root (world : World.Github.t) =
                       assignees = Option.value ~default:p.assignees (strings_of arguments "assignees");
                     };
                   answer n
-              | None, None -> Error (missing "issue" (`Int n)))
-          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+              | None, None -> Error (missing "issue" (Tool.Numbered n)))
+          | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "add_issue_comment";
@@ -2011,7 +2011,7 @@ let tools ~root (world : World.Github.t) =
                   id = (string_of_int c.id);
                   url = (Printf.sprintf "%s/pull/%d#issuecomment-%d" site n c.id);
                 } :> Yojson.Safe.t)
-          | None, None -> Error (missing "issue" (`Int n)));
+          | None, None -> Error (missing "issue" (Tool.Numbered n)));
     };
     {
       name = "search_issues";
@@ -2180,7 +2180,7 @@ let tools ~root (world : World.Github.t) =
               total_count = (List.length found);
               check_runs = Derived.Foreign.taken (`List found);
             } :> Yojson.Safe.t)
-          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+          | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "pull_request_review_write";
@@ -2202,8 +2202,8 @@ let tools ~root (world : World.Github.t) =
             | Some "APPROVE" -> Ok Approved
             | Some "REQUEST_CHANGES" -> Ok Changes_requested
             | Some "COMMENT" -> Ok Commented
-            | Some other -> Error (failure "invalid_event" (`String other) ("Unknown review event " ^ other))
-            | None -> Error (failure "missing_argument" (`String "event") "Missing argument event")
+            | Some other -> Error (failure "invalid_event" (Tool.Named other) ("Unknown review event " ^ other))
+            | None -> Error (failure "missing_argument" (Tool.Named "event") "Missing argument event")
           in
           let submit verdict body comments =
             let at = now () in
@@ -2227,13 +2227,13 @@ let tools ~root (world : World.Github.t) =
               replace_pull { p with threads = List.map (fun t -> if thread_id t = wanted then { t with resolution } else t) p.threads };
               Ok (respond ~thread_id:wanted (match resolution with Resolved -> "review thread resolved successfully" | Unresolved -> "review thread unresolved successfully"))
             end
-            else Error (missing "review thread" (`String wanted))
+            else Error (missing "review thread" (Tool.Named wanted))
           in
           match meth with
           | "create" -> (
               match text arguments "event" with
               | None ->
-                  if Hashtbl.mem pending p.number then Error (failure "pending_review_exists" (`Int p.number) "You already have a pending review on this pull request")
+                  if Hashtbl.mem pending p.number then Error (failure "pending_review_exists" (Tool.Numbered p.number) "You already have a pending review on this pull request")
                   else begin
                     Hashtbl.replace pending p.number (Option.value ~default:"" (text arguments "body"), []);
                     Ok (respond "pending pull request review created successfully")
@@ -2244,7 +2244,7 @@ let tools ~root (world : World.Github.t) =
                   submit verdict (Option.value ~default:"" (text arguments "body")) comments)
           | "submit_pending" -> (
               match Hashtbl.find_opt pending p.number with
-              | None -> Error (failure "no_pending_review" (`Int p.number) "No pending review to submit")
+              | None -> Error (failure "no_pending_review" (Tool.Numbered p.number) "No pending review to submit")
               | Some (started, comments) ->
                   let* verdict = verdict_of (text arguments "event") in
                   submit verdict (Option.value ~default:started (text arguments "body")) (List.rev comments))
@@ -2253,10 +2253,10 @@ let tools ~root (world : World.Github.t) =
                 Hashtbl.remove pending p.number;
                 Ok (respond "pending pull request review deleted successfully")
               end
-              else Error (failure "no_pending_review" (`Int p.number) "No pending review to delete")
+              else Error (failure "no_pending_review" (Tool.Numbered p.number) "No pending review to delete")
           | "resolve_thread" -> toggled Resolved
           | "unresolve_thread" -> toggled Unresolved
-          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+          | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "add_comment_to_pending_review";
@@ -2277,7 +2277,7 @@ let tools ~root (world : World.Github.t) =
           let* path = given arguments "path" in
           let* body = given arguments "body" in
           match Hashtbl.find_opt pending p.number with
-          | None -> Error (failure "no_pending_review" (`Int p.number) "No pending review: create one with pull_request_review_write first")
+          | None -> Error (failure "no_pending_review" (Tool.Numbered p.number) "No pending review: create one with pull_request_review_write first")
           | Some (started, comments) ->
               let side = match text arguments "side" with Some "LEFT" -> Left | _ -> Right in
               Hashtbl.replace pending p.number (started, (next () * 100, path, Option.value ~default:1 (number_of arguments "line"), side, body) :: comments);
@@ -2298,7 +2298,7 @@ let tools ~root (world : World.Github.t) =
           let* id = required_number arguments "commentId" in
           let* body = given arguments "body" in
           match List.find_opt (fun (p : pull) -> List.exists (fun (t : thread) -> List.exists (fun (c : comment) -> c.id = id) t.replies) p.threads) !pulls with
-          | None -> Error (missing "comment" (`Int id))
+          | None -> Error (missing "comment" (Tool.Numbered id))
           | Some p ->
               let c = new_comment world.me body in
               replace_pull { p with threads = List.map (fun (t : thread) -> if List.exists (fun (r : comment) -> r.id = id) t.replies then { t with replies = t.replies @ [ c ] } else t) p.threads };
@@ -2342,10 +2342,10 @@ let tools ~root (world : World.Github.t) =
                   merged = true;
                   message = "Pull Request successfully merged";
                 } :> Yojson.Safe.t)
-          | state -> Error (failure "not_mergeable" (Wire.unmergeable_to_json {
+          | state -> Error (failure "not_mergeable" (Tool.Described (Wire.unmergeable_to_json {
               pull_number = p.number;
               mergeable_state = state;
-            }) "Pull Request is not mergeable"));
+            })) "Pull Request is not mergeable"));
     };
     {
       name = "create_pull_request";
@@ -2364,8 +2364,8 @@ let tools ~root (world : World.Github.t) =
           let* head = given arguments "head" in
           let* base = given arguments "base" in
           if List.exists (fun (p : pull) -> p.head = head && pull_state p = "open") !pulls then
-            Error (failure "already_exists" (`String head) ("A pull request already exists for " ^ owner_name ^ ":" ^ head))
-          else if head = base then Error (failure "validation_failed" (`String head) "The head and base branches are the same")
+            Error (failure "already_exists" (Tool.Named head) ("A pull request already exists for " ^ owner_name ^ ":" ^ head))
+          else if head = base then Error (failure "validation_failed" (Tool.Named head) "The head and base branches are the same")
           else
             let number = 1 + List.fold_left (fun top (i : issue) -> max top i.number) (List.fold_left (fun top (p : pull) -> max top p.number) 0 !pulls) !issues in
             let local_files =
@@ -2564,8 +2564,8 @@ let tools ~root (world : World.Github.t) =
           let* meth = given arguments "method" in
           let resource = match Option.value ~default:`Null (By_fields.field arguments "resource_id") with `String s -> Some s | `Int n -> Some (string_of_int n) | _ -> None in
           let run_of_resource () =
-            let* id = Option.to_result ~none:(failure "missing_argument" (`String "resource_id") "Missing argument resource_id") (Option.bind resource int_of_string_opt) in
-            Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id)
+            let* id = Option.to_result ~none:(failure "missing_argument" (Tool.Named "resource_id") "Missing argument resource_id") (Option.bind resource int_of_string_opt) in
+            Option.to_result ~none:(missing "workflow run" (Tool.Numbered id)) (run_by id)
           in
           match meth with
           | "list_workflows" ->
@@ -2644,7 +2644,7 @@ let tools ~root (world : World.Github.t) =
                                 } :> Yojson.Safe.t))
                             kept));
                   } :> Yojson.Safe.t)
-          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+          | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "actions_get";
@@ -2661,11 +2661,11 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* () = repository arguments in
           let* meth = given arguments "method" in
-          let* resource = match Option.value ~default:`Null (By_fields.field arguments "resource_id") with `String s -> Ok s | `Int n -> Ok (string_of_int n) | _ -> Error (failure "missing_argument" (`String "resource_id") "Missing argument resource_id") in
+          let* resource = match Option.value ~default:`Null (By_fields.field arguments "resource_id") with `String s -> Ok s | `Int n -> Ok (string_of_int n) | _ -> Error (failure "missing_argument" (Tool.Named "resource_id") "Missing argument resource_id") in
           let id = Option.value ~default:0 (int_of_string_opt resource) in
           match meth with
           | "get_workflow" ->
-              Option.to_result ~none:(missing "workflow" (`String resource))
+              Option.to_result ~none:(missing "workflow" (Tool.Named resource))
                 (Option.map
                    (fun (w : workflow) -> (Wire.workflow_to_json {
                        id = w.id;
@@ -2674,10 +2674,10 @@ let tools ~root (world : World.Github.t) =
                        state = "active";
                      } :> Yojson.Safe.t))
                    (List.find_opt (fun (w : workflow) -> w.id = id || Filename.basename w.path = resource) world.workflows))
-          | "get_workflow_run" -> Option.to_result ~none:(missing "workflow run" (`Int id)) (Option.map run_json (run_by id))
-          | "get_workflow_job" -> Option.to_result ~none:(missing "job" (`Int id)) (Option.map job_json (List.find_opt (fun (j : job) -> j.id = id) !jobs))
+          | "get_workflow_run" -> Option.to_result ~none:(missing "workflow run" (Tool.Numbered id)) (Option.map run_json (run_by id))
+          | "get_workflow_job" -> Option.to_result ~none:(missing "job" (Tool.Numbered id)) (Option.map job_json (List.find_opt (fun (j : job) -> j.id = id) !jobs))
           | "get_workflow_run_usage" ->
-              let* r = Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id) in
+              let* r = Option.to_result ~none:(missing "workflow run" (Tool.Numbered id)) (run_by id) in
               let total = List.fold_left (fun t (j : job) -> if j.run = r.id then t + List.fold_left (fun s (st : step) -> s + st.seconds) 0 j.steps else t) 0 !jobs in
               Ok (Wire.run_cost_to_json {
                   billable = {
@@ -2689,7 +2689,7 @@ let tools ~root (world : World.Github.t) =
                   run_duration_ms = (total * 1000);
                 } :> Yojson.Safe.t)
           | "download_workflow_run_artifact" ->
-              Option.to_result ~none:(missing "artifact" (`Int id))
+              Option.to_result ~none:(missing "artifact" (Tool.Numbered id))
                 (Option.map
                    (fun (a : artifact) ->
                      (Wire.artifact_url_to_json {
@@ -2700,12 +2700,12 @@ let tools ~root (world : World.Github.t) =
                        } :> Yojson.Safe.t))
                    (List.find_opt (fun (a : artifact) -> a.id = id) world.artifacts))
           | "get_workflow_run_logs_url" ->
-              let* r = Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id) in
+              let* r = Option.to_result ~none:(missing "workflow run" (Tool.Numbered id)) (run_by id) in
               Ok (Wire.run_logs_to_json {
                   logs_url = (Printf.sprintf "%s/actions/runs/%d/logs" api r.id);
                   message = "Workflow run logs are available for download";
                 } :> Yojson.Safe.t)
-          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+          | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "actions_run_trigger";
@@ -2730,14 +2730,14 @@ let tools ~root (world : World.Github.t) =
             } :> Yojson.Safe.t) in
           let run_given () =
             let* id = required_number arguments "run_id" in
-            Option.to_result ~none:(missing "workflow run" (`Int id)) (run_by id)
+            Option.to_result ~none:(missing "workflow run" (Tool.Numbered id)) (run_by id)
           in
           match meth with
           | "run_workflow" ->
               let* wanted = given arguments "workflow_id" in
               let* reference = given arguments "ref" in
               let* w =
-                Option.to_result ~none:(missing "workflow" (`String wanted))
+                Option.to_result ~none:(missing "workflow" (Tool.Named wanted))
                   (List.find_opt (fun (w : workflow) -> string_of_int w.id = wanted || Filename.basename w.path = wanted || w.name = wanted) world.workflows)
               in
               let id = 4200 + next () in
@@ -2756,14 +2756,14 @@ let tools ~root (world : World.Github.t) =
               | Completed _ ->
                   rerun ~only_failed:false r;
                   operated r.id "Workflow run has been queued for re-run"
-              | Queued | In_progress -> Error (failure "not_rerunnable" (`Int r.id) "This workflow run cannot be re-run while it is running"))
+              | Queued | In_progress -> Error (failure "not_rerunnable" (Tool.Numbered r.id) "This workflow run cannot be re-run while it is running"))
           | "rerun_failed_jobs" ->
               let* r = run_given () in
               (match r.progress with
               | Completed (Failure | Cancelled) ->
                   rerun ~only_failed:true r;
                   operated r.id "Failed jobs have been queued for re-run"
-              | _ -> Error (failure "no_failed_jobs" (`Int r.id) "This workflow run has no failed jobs"))
+              | _ -> Error (failure "no_failed_jobs" (Tool.Numbered r.id) "This workflow run has no failed jobs"))
           | "cancel_workflow_run" ->
               let* r = run_given () in
               (match r.progress with
@@ -2777,11 +2777,11 @@ let tools ~root (world : World.Github.t) =
                         else job)
                       !jobs;
                   operated r.id "Workflow run has been cancelled"
-              | Completed _ -> Error (failure "not_cancellable" (`Int r.id) "Cannot cancel a workflow run that is completed"))
+              | Completed _ -> Error (failure "not_cancellable" (Tool.Numbered r.id) "Cannot cancel a workflow run that is completed"))
           | "delete_workflow_run_logs" ->
               let* r = run_given () in
               operated r.id "Workflow run logs have been deleted"
-          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+          | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "get_job_logs";
@@ -2823,7 +2823,7 @@ let tools ~root (world : World.Github.t) =
               } :> Yojson.Safe.t)
           in
           match (number_of arguments "job_id", flag arguments "failed_only" ~set:true ~unset:false, number_of arguments "run_id") with
-          | Some id, _, _ -> Option.to_result ~none:(missing "job" (`Int id)) (Option.map one (List.find_opt (fun (j : job) -> j.id = id) !jobs))
+          | Some id, _, _ -> Option.to_result ~none:(missing "job" (Tool.Numbered id)) (Option.map one (List.find_opt (fun (j : job) -> j.id = id) !jobs))
           | None, true, Some r ->
               let all = List.filter (fun (j : job) -> j.run = r) !jobs in
               let failed = List.filter (fun j -> match job_progress j with Completed Failure -> true | _ -> false) all in
@@ -2839,8 +2839,8 @@ let tools ~root (world : World.Github.t) =
                       urls = (not content);
                     };
                   } :> Yojson.Safe.t)
-          | None, true, None -> Error (failure "missing_argument" (`String "run_id") "run_id is required when failed_only is true")
-          | None, false, _ -> Error (failure "missing_argument" (`String "job_id") "job_id is required when failed_only is false"));
+          | None, true, None -> Error (failure "missing_argument" (Tool.Named "run_id") "run_id is required when failed_only is true")
+          | None, false, _ -> Error (failure "missing_argument" (Tool.Named "job_id") "job_id is required when failed_only is false"));
     };
     {
       name = "list_notifications";
@@ -2870,7 +2870,7 @@ let tools ~root (world : World.Github.t) =
       run =
         (fun arguments ->
           let* id = given arguments "notificationID" in
-          Option.to_result ~none:(missing "notification" (`String id)) (Option.map notification_json (List.find_opt (fun (n : notification) -> n.thread = id) !notifications)));
+          Option.to_result ~none:(missing "notification" (Tool.Named id)) (Option.map notification_json (List.find_opt (fun (n : notification) -> n.thread = id) !notifications)));
     };
     {
       name = "dismiss_notification";
@@ -2881,7 +2881,7 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* id = given arguments "threadID" in
           let* state = given arguments "state" in
-          if not (List.exists (fun (n : notification) -> n.thread = id) !notifications) then Error (missing "notification" (`String id))
+          if not (List.exists (fun (n : notification) -> n.thread = id) !notifications) then Error (missing "notification" (Tool.Named id))
           else begin
             (match state with
             | "done" -> notifications := List.filter (fun (n : notification) -> n.thread <> id) !notifications
@@ -2972,7 +2972,7 @@ let tools ~root (world : World.Github.t) =
         (fun arguments ->
           let* () = repository arguments in
           let* n = required_number arguments "discussionNumber" in
-          Option.to_result ~none:(missing "discussion" (`Int n))
+          Option.to_result ~none:(missing "discussion" (Tool.Numbered n))
             (Option.map
                (fun (d : discussion) ->
                  (Wire.discussion_to_json {
@@ -3005,7 +3005,7 @@ let tools ~root (world : World.Github.t) =
           let* n = required_number arguments "discussionNumber" in
           let replies = flag arguments "includeReplies" ~set:true ~unset:false in
           let node (c : comment) = "DC_kwDO" ^ string_of_int c.id in
-          Option.to_result ~none:(missing "discussion" (`Int n))
+          Option.to_result ~none:(missing "discussion" (Tool.Numbered n))
             (Option.map
                (fun (d : discussion) ->
                  (Wire.discussion_comments_to_json {
@@ -3051,7 +3051,7 @@ let tools ~root (world : World.Github.t) =
               let* () = repository arguments in
               let* n = required_number arguments "discussionNumber" in
               let* body = given arguments "body" in
-              let* d = Option.to_result ~none:(missing "discussion" (`Int n)) (List.find_opt (fun (d : discussion) -> d.number = n) !discussions) in
+              let* d = Option.to_result ~none:(missing "discussion" (Tool.Numbered n)) (List.find_opt (fun (d : discussion) -> d.number = n) !discussions) in
               let c = new_comment world.me body in
               discussions := List.map (fun (x : discussion) -> if x.number = d.number then { x with answers = x.answers @ [ { said = c; chosen = `Reply; replies = [] } ] } else x) !discussions;
               Ok (Wire.comment_link_to_json {
@@ -3069,7 +3069,7 @@ let tools ~root (world : World.Github.t) =
                     id = (node c);
                   } :> Yojson.Safe.t)
               end
-              else Error (missing "discussion comment" (`String parent))
+              else Error (missing "discussion comment" (Tool.Named parent))
           | ("mark_answer" | "unmark_answer") as chosen ->
               let* target = given arguments "commentNodeID" in
               discussions :=
@@ -3078,7 +3078,7 @@ let tools ~root (world : World.Github.t) =
                     { d with answers = List.map (fun (a : answer) -> if node a.said = target then { a with chosen = (if chosen = "mark_answer" then `Answer else `Reply) } else a) d.answers })
                   !discussions;
               Ok (respond "discussion answer updated")
-          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+          | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "projects_list";
@@ -3102,7 +3102,7 @@ let tools ~root (world : World.Github.t) =
               next_cursor = "";
               prev_cursor = "";
             } :> Yojson.Safe.t) in
-          if String.lowercase_ascii owner <> String.lowercase_ascii owner_name then Error (missing "owner" (`String owner))
+          if String.lowercase_ascii owner <> String.lowercase_ascii owner_name then Error (missing "owner" (Tool.Named owner))
           else
             match meth with
             | "list_projects" ->
@@ -3144,7 +3144,7 @@ let tools ~root (world : World.Github.t) =
                   } :> Yojson.Safe.t)
             | "list_project_items" ->
                 let* n = required_number arguments "project_number" in
-                if n <> project.number then Error (missing "project" (`Int n))
+                if n <> project.number then Error (missing "project" (Tool.Numbered n))
                 else Ok (Wire.project_items_to_json {
                     method_ = meth;
                     items = Derived.Foreign.taken (`List (List.filter_map card_json !cards));
@@ -3168,7 +3168,7 @@ let tools ~root (world : World.Github.t) =
                 status_updates = Derived.Foreign.taken (`List []);
                 page_info = Derived.Foreign.taken (page_info);
               } :> Yojson.Safe.t)
-            | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+            | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
     {
       name = "projects_write";
@@ -3191,36 +3191,36 @@ let tools ~root (world : World.Github.t) =
               let field = Option.value ~default:`Null (By_fields.field arguments "updated_field") in
               let name = Option.value ~default:"" (text field "name") in
               let value = match By_fields.field field "value" with Some (`String value) -> Some value | Some value -> text value "name" | None -> None in
-              let* value = Option.to_result ~none:(failure "missing_argument" (`String "updated_field") "updated_field needs a value") value in
-              let* card = Option.to_result ~none:(missing "project item" (`Int item)) (List.find_opt (fun (c : card) -> c.item = item) !cards) in
+              let* value = Option.to_result ~none:(failure "missing_argument" (Tool.Named "updated_field") "updated_field needs a value") value in
+              let* card = Option.to_result ~none:(missing "project item" (Tool.Numbered item)) (List.find_opt (fun (c : card) -> c.item = item) !cards) in
               let updated =
                 match String.lowercase_ascii name with
                 | "status" when List.mem value world.project.statuses -> Ok { card with status = value }
                 | "priority" when List.mem value world.project.priorities -> Ok { card with priority = value }
-                | _ -> Error (failure "invalid_field_value" (Wire.invalid_option_to_json {
+                | _ -> Error (failure "invalid_field_value" (Tool.Described (Wire.invalid_option_to_json {
                     field = name;
                     value = value;
-                  }) "No such field option")
+                  })) "No such field option")
               in
               let* updated = updated in
               cards := List.map (fun (c : card) -> if c.item = item then updated else c) !cards;
-              Option.to_result ~none:(missing "project item" (`Int item)) (card_json updated)
+              Option.to_result ~none:(missing "project item" (Tool.Numbered item)) (card_json updated)
           | "add_project_item" ->
               let content =
                 match (number_of arguments "issue_number", number_of arguments "pull_request_number") with
                 | Some n, _ -> Ok (Issue n)
                 | None, Some n -> Ok (Pull n)
-                | None, None -> Error (failure "missing_argument" (`String "issue_number") "Missing issue_number or pull_request_number")
+                | None, None -> Error (failure "missing_argument" (Tool.Named "issue_number") "Missing issue_number or pull_request_number")
               in
               let* content = content in
               let card = { item = 30000 + next (); content; status = List.hd world.project.statuses; priority = List.nth world.project.priorities (List.length world.project.priorities - 1) } in
               cards := !cards @ [ card ];
-              Option.to_result ~none:(missing "item" `Null) (card_json card)
+              Option.to_result ~none:(missing "item" Tool.Nothing) (card_json card)
           | "delete_project_item" ->
               let* item = required_number arguments "item_id" in
               cards := List.filter (fun (c : card) -> c.item <> item) !cards;
               Ok (respond "project item deleted")
-          | other -> Error (failure "unknown_method" (`String other) ("Unknown method " ^ other)));
+          | other -> Error (failure "unknown_method" (Tool.Named other) ("Unknown method " ^ other)));
     };
   ]
 
