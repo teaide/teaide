@@ -379,6 +379,34 @@ It logs in as `scripts/cloud-sign-in.sh` does (`ubuntu@84.12.19.186`, `~/.ssh/te
 stable names and the checksums follow what is there. `scripts/deploy-cloud.sh` replaces the landing with
 `rsync --delete` but leaves `download/` alone.
 
+### The phone app
+
+`https://app.teaide.dev` (`Release.app_origin`), the shell a phone opens to reach its Mac through the cloud
+(`docs/cloud.md`), is served by Cloudflare Pages, the project `teaide-app` of the account
+`<CLOUDFLARE_ACCOUNT_ID>`, apart from the cloud host. To publish it from a checkout, with the switch and
+`$DARTEA` set as for any build (`docs/dev.md`):
+
+```
+scripts/publish-app.sh [OUT]
+```
+
+It builds (`dune build @default`, `npm ci` and `npm run kit` in `shell/`, `dune build @default` again), packages
+`_build/default/shell/www` with `scripts/package-app.sh` (the cloud's origin and the content security policy stamped
+into `index.html`, the same policy and the other headers in `_headers`), deploys the folder to the project's production
+branch `main` with `npx --yes wrangler@4 pages deploy`, and makes the project and its custom domain through the Pages
+API when either is missing. The API token is read from the keychain (account `teaide`, service `cloudflare-pages`;
+Cloudflare Pages Edit, and Zone DNS Edit for `teaide.dev`) into the environment of wrangler and the standard input of
+curl, never printed or written. Store it once with `security add-generic-password -a teaide -s cloudflare-pages -w`.
+
+The DNS record is set once, in the zone `teaide.dev`: `app` is a proxied CNAME to `teaide-app.pages.dev`. Pages shows
+the domain active once it sees that record. Check a publish with `curl -sI https://app.teaide.dev/`: the answer
+carries `content-security-policy: … script-src 'self'; connect-src 'self' https://cloud.teaide.dev
+wss://cloud.teaide.dev; … frame-ancestors 'none'`. Each deploy also has its own address,
+`https://<id>.teaide-app.pages.dev`, which wrangler prints.
+
+The zone's Browser Cache TTL (4 hours by default) overrides the `max-age=0` of the scripts on the custom domain, so
+until it is set to respect existing headers a phone may keep an older script for up to 4 hours after a publish.
+
 ## CI and releases
 
 GitHub Actions run three workflows in `.github/workflows/`. Every job sets itself up through

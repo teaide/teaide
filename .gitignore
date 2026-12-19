@@ -12,3 +12,5 @@ shell/www/fonts/
 .teaide/
 !demo/projects/taxonomy-mocks/files/.teaide/
 /infra/cloud/out/
+# wrangler's cache (scripts/publish-app.sh)
+.wrangler/

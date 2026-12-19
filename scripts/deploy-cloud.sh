@@ -4,27 +4,25 @@
 # /sign-in/providers asked). The one place these steps live: .github/workflows/cloud.yml runs it, and so does
 # scripts/deploy-cloud-orb.sh from a Mac. The sign-in config.json (step 4) is never touched.
 #
-#   scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal [LANDING [APP]]
+#   scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal [LANDING]
 #
 #   SSH_CONFIG  an SSH config with a Host `cloud` that logs in without a prompt
 #   SERVER      the server binary for the host's processor (scripts/package-cloud.sh)
 #   SITE        the rendered puppetx site (infra/cloud: site.exe OUT)
 #   LANDING     the landing page for the release's domain (scripts/package-landing.sh OUT), served from /var/www/teaide;
 #               its download/ folder is scripts/publish-download.sh's and stays; "" leaves it as it is
-#   APP         the phone app for the release's app host (scripts/package-app.sh OUT), served from /var/www/teaide-app
 #
 # The host name, origin, port and processor come from release/main.exe as NAME, ORIGIN, PORT and ARCH (amd64|arm64).
 # The single-quoted commands run on the host and expand there.
 # shellcheck disable=SC2016
 set -eu
 fail() { echo "deploy-cloud: $*" >&2; exit 1; }
-[ $# -ge 4 ] && [ $# -le 6 ] || fail "usage: scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal [LANDING [APP]]"
+[ $# -ge 4 ] && [ $# -le 5 ] || fail "usage: scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal [LANDING]"
 config=$1
 server=$2
 site=$3
 certificates=$4
 landing=${5:-}
-app=${6:-}
 : "${NAME:?NAME is the cloud host name (release/main.exe cloud-host)}"
 : "${ORIGIN:?ORIGIN is the cloud origin (release/main.exe cloud-origin)}"
 : "${PORT:?PORT is the cloud port (release/main.exe cloud-port)}"
@@ -32,7 +30,6 @@ app=${6:-}
 [ -f "$server" ] || fail "no server binary at $server"
 [ -f "$site/manifests/site.pp" ] || fail "no rendered site at $site"
 [ -z "$landing" ] || [ -f "$landing/index.html" ] || fail "no landing page at $landing"
-[ -z "$app" ] || grep -q 'name="teaide-cloud"' "$app/index.html" || fail "no packaged phone app at $app (scripts/package-app.sh)"
 case "$certificates" in
   acme) through_caddy='' ;;
   internal) through_caddy='-k' ;;
@@ -64,13 +61,6 @@ if [ -n "$landing" ]; then
   on 'rm -rf landing'
   scp -q -r -F "$config" "$landing" cloud:landing
   on 'sudo rsync -a --delete --exclude /download/ --chown=root:root --chmod=D755,F644 landing/ /var/www/teaide/ && rm -rf landing'
-fi
-
-if [ -n "$app" ]; then
-  echo "deploy-cloud: the phone app"
-  on 'rm -rf app'
-  scp -q -r -F "$config" "$app" cloud:app
-  on 'sudo rsync -a --delete --chown=root:root --chmod=D755,F644 app/ /var/www/teaide-app/ && rm -rf app'
 fi
 
 echo "deploy-cloud: every library the server links is on the host"
