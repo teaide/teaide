@@ -15,6 +15,7 @@ on:
       - infra/cloud/**
       - release/**
       - scripts/package-cloud.sh
+      - scripts/deploy-cloud.sh
       - packaging/opam-packages
       - packaging/opam-overlay/**
   workflow_dispatch:
@@ -39,7 +40,7 @@ jobs:
   gate:
     name: Is there a host
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CLOUD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -71,7 +72,7 @@ jobs:
     name: The server for the host's processor
     needs: gate
     if: needs.gate.outputs.mode == 'deploy' || needs.gate.outputs.mode == 'check'
-    runs-on: ${{ vars.CLOUD_ARCH == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    runs-on: ${{ vars.CLOUD_RUNNER || (vars.CLOUD_ARCH == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm') }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -119,7 +120,7 @@ jobs:
     name: The puppetx site
     needs: gate
     if: needs.gate.outputs.mode == 'deploy' || needs.gate.outputs.mode == 'check'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CLOUD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -207,7 +208,7 @@ jobs:
     name: Deploy to the host
     needs: [gate, server, site]
     if: needs.gate.outputs.mode == 'deploy'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.CLOUD_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -245,44 +246,18 @@ jobs:
           esac
           printf 'Host cloud\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking %s\n  BatchMode yes\n  ConnectTimeout 20\n' \
             "$address" "$user" "$checking" > "$HOME/.ssh/config"
-          case "$(ssh cloud uname -m)" in
-            aarch64) host_arch=arm64 ;;
-            x86_64) host_arch=amd64 ;;
-            *) host_arch=other ;;
-          esac
-          [ "$host_arch" = "$ARCH" ] || { echo "::error::the host is $host_arch and this deploys the $ARCH server: set the variable CLOUD_ARCH to the host's processor"; exit 1; }
 
-      - name: 2. Puppet on the host
-        run: ssh cloud 'command -v puppet >/dev/null || { sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q puppet; }'
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+          path: src
 
-      - name: 3. The binary
+      - name: Deploy (scripts/deploy-cloud.sh; the config.json of step 4 is placed by hand)
         run: |
-          scp "$RUNNER_TEMP/deploy/teaide-cloud-server/teaide-cloud-linux-$ARCH" cloud:teaide-cloud
-          ssh cloud 'sudo install -m 0755 teaide-cloud /usr/local/bin/teaide-cloud && rm teaide-cloud'
-
-      - name: 5. puppet apply (the config.json of step 4 is placed by hand)
-        run: |
-          ssh cloud 'rm -rf site'
-          scp -r "$RUNNER_TEMP/deploy/cloud-site" cloud:site
-          ssh cloud 'sudo puppet apply --detailed-exitcodes --modulepath site/modules site/manifests/site.pp; code=$?; [ "$code" = 0 ] || [ "$code" = 2 ] || { echo "puppet apply failed ($code); while /etc/teaide-cloud/config.json is missing it stops at Exec[placed ...]: place it by hand (docs/dev.md, step 4)"; exit 1; }'
-
-      - name: Every library the server links is on the host
-        run: |
-          ssh cloud 'missing=$(ldd /usr/local/bin/teaide-cloud | grep "not found" || true); [ -z "$missing" ] || { echo "the host lacks libraries the server links (add their packages to infra/cloud/site.ml):"; echo "$missing"; exit 1; }'
-
-      - name: 6. Restart and check
-        run: |
-          ssh cloud 'sudo systemctl restart teaide-cloud'
-          ssh cloud 'for _ in $(seq 1 20); do curl -fsS "http://127.0.0.1:'"$PORT"'/sign-in/providers" && exit 0; sleep 1; done; sudo systemctl status teaide-cloud --no-pager; sudo journalctl -u teaide-cloud -n 50 --no-pager; exit 1'
-          case "$CERTIFICATES" in
-            acme) through_caddy='' ;;
-            *) through_caddy='-k' ;;
-          esac
-          # shellcheck disable=SC2029
-          ssh cloud "curl -fsS $through_caddy --resolve '$NAME:443:127.0.0.1' 'https://$NAME/sign-in/providers'"
-          if [ "$CERTIFICATES" = acme ]; then
-            curl -fsS --retry 5 --retry-delay 5 "$ORIGIN/sign-in/providers"
-          fi
+          src/scripts/deploy-cloud.sh "$HOME/.ssh/config" \
+            "$RUNNER_TEMP/deploy/teaide-cloud-server/teaide-cloud-linux-$ARCH" "$RUNNER_TEMP/deploy/cloud-site" "$CERTIFICATES"
           echo "Deployed to the host; $ORIGIN/sign-in/providers answers." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Forget the key
