@@ -274,6 +274,6 @@ let public_message text =
         line :: prose rest
     | _ -> []
   in
-  match String.trim (String.concat "\n" (prose (String.split_on_char '\n' text))) with
+  match String.trim (String.concat "\n" (prose (String.split_on_char '\n' (Edits.prose text)))) with
   | "" -> None
   | public -> Some public
