@@ -27,6 +27,88 @@ type redirect = Into of word | From of word | Dup | Here of string list
 type token = Word of word | Joint of joint | Out | In | Dups | Body of int
 type command = { assigns : (string * word) list; words : word list; redirects : redirect list }
 
+(** A program or builtin this reading knows, by the name a command calls it. *)
+module Program = struct
+  type t =
+    | Ls [@name "ls"]
+    | Cat [@name "cat"]
+    | Head [@name "head"]
+    | Tail [@name "tail"]
+    | Wc [@name "wc"]
+    | Pwd [@name "pwd"]
+    | Which [@name "which"]
+    | File [@name "file"]
+    | Stat [@name "stat"]
+    | Du [@name "du"]
+    | Df [@name "df"]
+    | Grep [@name "grep"]
+    | Egrep [@name "egrep"]
+    | Fgrep [@name "fgrep"]
+    | Rg [@name "rg"]
+    | Echo [@name "echo"]
+    | Printf [@name "printf"]
+    | True [@name "true"]
+    | False [@name "false"]
+    | Colon [@name ":"]
+    | Test [@name "test"]
+    | Bracket [@name "["]
+    | Double_bracket [@name "[["]
+    | Exit [@name "exit"]
+    | Return [@name "return"]
+    | Cd [@name "cd"]
+    | Basename [@name "basename"]
+    | Dirname [@name "dirname"]
+    | Cut [@name "cut"]
+    | Tr [@name "tr"]
+    | Diff [@name "diff"]
+    | Cmp [@name "cmp"]
+    | Jq [@name "jq"]
+    | Sleep [@name "sleep"]
+    | Read [@name "read"]
+    | Shift [@name "shift"]
+    | Set [@name "set"]
+    | Export [@name "export"]
+    | Unset [@name "unset"]
+    | Mdfind [@name "mdfind"]
+    | Gh [@name "gh"]
+    | Mktemp [@name "mktemp"]
+    | Rm [@name "rm"]
+    | Rmdir [@name "rmdir"]
+    | Unlink [@name "unlink"]
+    | Touch [@name "touch"]
+    | Mkdir [@name "mkdir"]
+    | Tee [@name "tee"]
+    | Cp [@name "cp"]
+    | Mv [@name "mv"]
+    | Ln [@name "ln"]
+    | Install [@name "install"]
+    | Git [@name "git"]
+    | Sqlite3 [@name "sqlite3"]
+  [@@deriving of_json] [@@compact_variants]
+end
+
+(** A word the shell reserves: the ones that only group commands, and the statements this reading leaves unread. *)
+module Keyword = struct
+  type t =
+    | If [@name "if"]
+    | Then [@name "then"]
+    | Elif [@name "elif"]
+    | Else [@name "else"]
+    | Fi [@name "fi"]
+    | While [@name "while"]
+    | Until [@name "until"]
+    | Do [@name "do"]
+    | Done [@name "done"]
+    | Not [@name "!"]
+    | Opening_brace [@name "{"]
+    | Closing_brace [@name "}"]
+    | For [@name "for"]
+    | Case [@name "case"]
+    | Select [@name "select"]
+    | Function [@name "function"]
+  [@@deriving json] [@@compact_variants]
+end
+
 let rec of_script script =
   let exception Unread of string in
   let literal word = match word.parts with [] -> Some "" | [ Text text ] -> Some text | _ -> None in
@@ -206,10 +288,10 @@ let rec of_script script =
               | None -> None)
           | _ -> None
         in
-        match (assignment, current.words, literal word) with
+        match (assignment, current.words, Option.bind (literal word) (Derived.Word.read Keyword.of_json)) with
         | Some assigned, _, _ -> parse rest joint { current with assigns = current.assigns @ [ assigned ] } items
-        | None, [], Some ("if" | "then" | "elif" | "else" | "fi" | "while" | "until" | "do" | "done" | "!" | "{" | "}") -> parse rest joint current items
-        | None, [], Some (("for" | "case" | "select" | "function") as keyword) -> raise (Unread ("a " ^ keyword ^ " statement"))
+        | None, [], Some (If | Then | Elif | Else | Fi | While | Until | Do | Done | Not | Opening_brace | Closing_brace) -> parse rest joint current items
+        | None, [], Some ((For | Case | Select | Function) as keyword) -> raise (Unread ("a " ^ Derived.Word.said Keyword.to_json keyword ^ " statement"))
         | None, _, _ -> parse rest joint { current with words = current.words @ [ word ] } items)
   in
   parse (lex 0 []) Seq empty []
@@ -239,18 +321,18 @@ let rec of_script script =
   let rec run scratch ~stdin name args =
     let paths = List.filter (fun arg -> not (String.starts_with ~prefix:"-" (rendered arg))) args in
     let all_scratch change = Option.fold ~none:Reads ~some:(fun arg -> Changes (change (rendered arg))) (List.find_opt (fun arg -> scratched scratch arg = `Elsewhere) paths) in
-    match name with
-    | "ls" | "cat" | "head" | "tail" | "wc" | "pwd" | "which" | "file" | "stat" | "du" | "df" | "grep" | "egrep" | "fgrep" | "rg" | "echo" | "printf"
-    | "true" | "false" | ":" | "test" | "[" | "[[" | "exit" | "return" | "cd" | "basename" | "dirname" | "cut" | "tr" | "diff" | "cmp" | "jq" | "sleep"
-    | "read" | "shift" | "set" | "export" | "unset" | "mdfind" ->
+    match Derived.Word.read Program.of_json name with
+    | Some
+        ( Ls | Cat | Head | Tail | Wc | Pwd | Which | File | Stat | Du | Df | Grep | Egrep | Fgrep | Rg | Echo | Printf | True | False | Colon | Test | Bracket
+        | Double_bracket | Exit | Return | Cd | Basename | Dirname | Cut | Tr | Diff | Cmp | Jq | Sleep | Read | Shift | Set | Export | Unset | Mdfind ) ->
         Reads
-    | "gh" -> (
+    | Some Gh -> (
         match List.map literal args with
         | Some "repo" :: Some ("list" | "view") :: rest | Some "search" :: Some ("repos" | "code") :: rest
           when List.for_all (function Some word -> word <> "--web" && word <> "-w" | None -> true) rest ->
             Reads
         | _ -> Changes (Runs name))
-    | "mktemp" ->
+    | Some Mktemp ->
         let rec flags = function
           | [] -> Reads
           | ("-d" | "-q" | "-u") :: more -> flags more
@@ -258,18 +340,18 @@ let rec of_script script =
           | other :: _ -> Changes (Temp_outside other)
         in
         flags (List.map rendered args)
-    | "rm" | "rmdir" | "unlink" -> all_scratch (fun path -> Removes path)
-    | "touch" | "mkdir" | "tee" -> all_scratch (fun path -> Writes_into path)
-    | "cp" | "mv" | "ln" | "install" -> (
+    | Some (Rm | Rmdir | Unlink) -> all_scratch (fun path -> Removes path)
+    | Some (Touch | Mkdir | Tee) -> all_scratch (fun path -> Writes_into path)
+    | Some (Cp | Mv | Ln | Install) -> (
         match List.rev paths with last :: _ when scratched scratch last = `Scratch -> Reads | last :: _ -> Changes (Moves (rendered last)) | [] -> Changes (Moves name))
-    | "git" -> (
+    | Some Git -> (
         match List.map literal args with
         | Some "--no-pager" :: Some sub :: rest | Some sub :: rest ->
             (match List.mem sub [ "status"; "log"; "diff"; "show"; "rev-parse"; "ls-files"; "blame"; "grep"; "describe"; "shortlog"; "cat-file" ] && List.for_all (function Some word -> not (String.starts_with ~prefix:"--output" word || word = "-o") | None -> true) rest with
             | true -> Reads
             | false -> Changes (Git_writes sub))
         | _ -> Changes (Git_writes ""))
-    | "sqlite3" -> (
+    | Some Sqlite3 -> (
         match (List.filter_map literal args, stdin) with
         | literals, Some fed when List.length literals = List.length args -> (
             let rec split flags texts = function
@@ -290,12 +372,12 @@ let rec of_script script =
                 Reads
             | _ -> Changes Sqlite_unchecked)
         | _ -> Changes Sqlite_unchecked)
-    | path when String.contains path '/' -> (
-        match (Filename.dirname path, Filename.basename path) with
+    | None when String.contains name '/' -> (
+        match (Filename.dirname name, Filename.basename name) with
         | ("/bin" | "/usr/bin" | "/usr/local/bin" | "/opt/homebrew/bin"), program when not (String.contains program '/') && program <> "" -> (
-            match run scratch ~stdin program args with Changes (Runs _) -> Changes (Runs path) | other -> other)
-        | _ -> Changes (Runs path))
-    | other -> Changes (Runs other)
+            match run scratch ~stdin program args with Changes (Runs _) -> Changes (Runs name) | other -> other)
+        | _ -> Changes (Runs name))
+    | None -> Changes (Runs name)
   and command scratch joint command =
     let inner = List.map of_script (subs (List.map snd command.assigns @ command.words @ List.filter_map (function Into word | From word -> Some word | Dup | Here _ -> None) command.redirects)) in
     let redirected =

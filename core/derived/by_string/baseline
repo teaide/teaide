@@ -18,7 +18,7 @@ core/bin/cloud_verbs.ml 1 1
 core/bin/main.ml 10 2
 core/bin/mcp_verb.ml 8 2
 core/bin/seen.ml 3 2
-core/bin/verbs.ml 44 1
+core/bin/verbs.ml 24 1
 core/brief/brief.ml 8 14
 core/bringing/guest.ml 3 2
 core/brought/placement.ml 3 0
@@ -110,10 +110,10 @@ core/layout/frame.ml 48 1
 core/layout/layer.ml 0 1
 core/listener/listener.ml 24 17
 core/log/log.ml 0 1
-core/machines/failure.ml 16 0
+core/machines/failure.ml 3 0
 core/machines/known.ml 0 2
 core/machines/known_hosts.ml 1 4
-core/machines/registry.ml 14 1
+core/machines/registry.ml 12 1
 core/machines/ssh_config.ml 15 3
 core/maker/maker.ml 20 5
 core/mcp/api/call.ml 1 0
@@ -128,7 +128,7 @@ core/node/bundle.ml 0 4
 core/node/cli.ml 3 2
 core/node/client.ml 1 0
 core/node/control.ml 2 0
-core/node/daemon.ml 10 0
+core/node/daemon.ml 3 0
 core/node/discovery.ml 1 6
 core/node/files.ml 2 4
 core/node/home.ml 1 0
@@ -137,7 +137,7 @@ core/node/proxy.ml 0 1
 core/node/recent.ml 0 2
 core/node/remote_home.ml 0 1
 core/node/remote_variable.ml 0 1
-core/node/served.ml 9 15
+core/node/served.ml 9 13
 core/node/suggestion.ml 0 4
 core/node/target.ml 4 7
 core/node/window.ml 2 1
@@ -161,7 +161,7 @@ core/projects/project.ml 1 0
 core/projects/scope.ml 4 3
 core/pty/pty.ml 3 1
 core/push/subscription.ml 1 3
-core/reach/shell_reach.ml 99 9
+core/reach/shell_reach.ml 29 9
 core/relay/relay.ml 4 2
 core/rooms/rooms.ml 5 0
 core/roster/roster.ml 14 4

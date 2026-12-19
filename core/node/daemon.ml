@@ -242,12 +242,12 @@ let rec running t project =
       let* () = Lwt.pick [ settled; Lwt_unix.sleep 120. ] in
       match project.core with
       | Running { port; token; _ } -> Lwt.return_ok (port, token)
-      | Failed problem -> Lwt.return_error (Fault.json { (Fault.coded "core_failed") with project = Some project.id; report = Some problem })
-      | Starting _ | Ended -> Lwt.return_error (Fault.json { (Fault.coded "core_failed") with project = Some project.id; report = Some "it did not start" }))
+      | Failed problem -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some problem })
+      | Starting _ | Ended -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some "it did not start" }))
   | Ended ->
       launch t project;
       running t project
-  | Failed problem -> Lwt.return_error (Fault.json { (Fault.coded "core_failed") with project = Some project.id; report = Some problem })
+  | Failed problem -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some problem })
 
 let describe t project =
   let told state : told =
@@ -309,7 +309,7 @@ let on_core t project act =
             let* answered = act wire in
             match (answered, again) with
             | Ok result, _ -> Lwt.return_ok result
-            | Error (`Refused problem), _ -> Lwt.return_error (Fault.json { (Fault.coded "tool_refused") with problem = Some (Foreign (Protocol.problem_to_json problem)) })
+            | Error (`Refused problem), _ -> Lwt.return_error (Fault.json { (Fault.coded Tool_refused) with problem = Some (Foreign (Protocol.problem_to_json problem)) })
             | Error (`Wire Wire.Closed), `Again ->
                 project.wire <- None;
                 attempt `Once
@@ -388,7 +388,7 @@ and dial t host =
   let fail error =
     host.forwards <- [];
     match Fault.code error with
-    | "host_key_unknown" | "host_key_changed" | "auth_failed" | "binary_mismatch" | "install_failed" | "checksum_mismatch" | "build_incomplete" ->
+    | Some (Host_key_unknown | Host_key_changed | Auth_failed | Binary_mismatch | Install_failed | Checksum_mismatch | Build_incomplete) ->
         step t host (Link.Abandoned (Error error))
     | _ -> step t host Link.Dropped
   in
@@ -408,7 +408,7 @@ and dial t host =
               | Ok () ->
                   step t host Link.Opened;
                   Lwt.return_unit)))
-    (fun exn -> Lwt.return (fail (Fault.json { (Fault.coded "ssh_failed") with report = Some (report exn) })))
+    (fun exn -> Lwt.return (fail (Fault.json { (Fault.coded Ssh_failed) with report = Some (report exn) })))
 
 and master host =
   let check () = Lwt.map (function Unix.WEXITED 0 -> `Up | _ -> `Down) (Lwt_process.exec ~stdout:`Dev_null ~stderr:`Dev_null (program (Ssh.check host.ssh))) in
@@ -436,14 +436,14 @@ and master host =
         | Lwt.Return status ->
             let* () = reading in
             Lwt.return_error (Ssh.json_of_error (Ssh.classify host.ssh ~status:(Exit_status.code (Exit_status.of_unix status)) (Buffer.contents errors)))
-        | Lwt.Fail exn -> Lwt.return_error (Fault.json { (Fault.coded "ssh_failed") with report = Some (report exn) })
+        | Lwt.Fail exn -> Lwt.return_error (Fault.json { (Fault.coded Ssh_failed) with report = Some (report exn) })
         | Lwt.Sleep -> (
             let* up = check () in
             match up with
             | `Up -> Lwt.return_ok ()
             | `Down when waited > 20. ->
                 process#terminate;
-                Lwt.return_error (Fault.json { (Fault.coded "host_unreachable") with host = Some host.key; report = Some "ssh did not connect in 20 s" })
+                Lwt.return_error (Fault.json { (Fault.coded Host_unreachable) with host = Some host.key; report = Some "ssh did not connect in 20 s" })
             | `Down ->
                 let* () = Lwt_unix.sleep 0.2 in
                 wait (waited +. 0.2))
@@ -492,9 +492,9 @@ and install t host =
             | Ok (_, manifest) when Bundle.build_of_manifest manifest = build ->
                 host.installed <- Some build;
                 Lwt.return_ok ()
-            | Ok _ -> Lwt.return_error (Fault.json { (Fault.coded "checksum_mismatch") with build = Some build })
+            | Ok _ -> Lwt.return_error (Fault.json { (Fault.coded Checksum_mismatch) with build = Some build })
             | Error error -> Lwt.return_error error)
-        | _ -> Lwt.return_error (Fault.json { (Fault.coded "install_failed") with output = Some (String.trim (out ^ err)) })
+        | _ -> Lwt.return_error (Fault.json { (Fault.coded Install_failed) with output = Some (String.trim (out ^ err)) })
       in
       match (platform, Bundle.local ~executable:t.executable) with
       | Some platform, Ok bundle when platform = local -> (
@@ -522,7 +522,7 @@ and install t host =
               Lwt.return_error
                 (Fault.json
                    {
-                     (Fault.coded "binary_mismatch") with
+                     (Fault.coded Binary_mismatch) with
                      local = Some (Bundle.Platform.to_string local);
                      remote = Some (Option.map Bundle.Platform.to_string platform);
                      fix =
@@ -552,13 +552,13 @@ and channel t host upgrade =
   match greeted with
   | None ->
       process#terminate;
-      Lwt.return_error (Fault.json { (Fault.coded "daemon_unreachable") with host = Some host.key; report = Some "the remote daemon did not answer" })
+      Lwt.return_error (Fault.json { (Fault.coded Daemon_unreachable) with host = Some host.key; report = Some "the remote daemon did not answer" })
   | Some { protocol; _ } when protocol <> Some Control.version ->
       process#terminate;
       Lwt.return_error
         (Fault.json
            {
-             (Fault.coded "binary_mismatch") with
+             (Fault.coded Binary_mismatch) with
              local_protocol = Some Control.version;
              remote_protocol = Some (Foreign (Option.fold ~none:`Null ~some:(fun protocol -> `Int protocol) protocol));
              host = Some host.key;
@@ -767,12 +767,12 @@ let rec handle t (request : Control.request) =
           Lwt.return_ok (closed_to_json { project = found.id; was = "open" } :> Yojson.Safe.t))
   | Call { project; integration; tool; arguments } ->
       Option.fold
-        ~none:(Lwt.return_error (Fault.json { (Fault.coded "unknown_project") with project = Some project }))
+        ~none:(Lwt.return_error (Fault.json { (Fault.coded Unknown_project) with project = Some project }))
         ~some:(fun found -> on_core t found (fun wire -> Wire.call wire ~integration ~tool arguments))
         (locate t project)
   | Command { project; command } ->
       Option.fold
-        ~none:(Lwt.return_error (Fault.json { (Fault.coded "unknown_project") with project = Some project }))
+        ~none:(Lwt.return_error (Fault.json { (Fault.coded Unknown_project) with project = Some project }))
         ~some:(fun found -> on_core t found (fun wire -> Lwt_result.map (fun () -> (sent_to_json { sent = true } :> Yojson.Safe.t)) (Wire.command wire command)))
         (locate t project)
   | Hosts -> Lwt.return_ok (hosts_to_json { hosts = Hashtbl.fold (fun _ host known -> described host :: known) t.hosts [] } :> Yojson.Safe.t)
@@ -792,15 +792,15 @@ let rec handle t (request : Control.request) =
             fresh
       in
       save t;
-      let* answered = Lwt.pick [ ask t host Status; Lwt.map (fun () -> Error (Fault.json { (Fault.coded "host_unreachable") with host = Some key; report = Some "no connection in 120 s" })) (Lwt_unix.sleep 120.) ] in
+      let* answered = Lwt.pick [ ask t host Status; Lwt.map (fun () -> Error (Fault.json { (Fault.coded Host_unreachable) with host = Some key; report = Some "no connection in 120 s" })) (Lwt_unix.sleep 120.) ] in
       match answered with
       | Ok remote_status -> Lwt.return_ok (reached_to_json { host = described host; remote = Derived.Foreign.taken remote_status } :> Yojson.Safe.t)
       | Error error -> Lwt.return_error error)
   | Disconnect { host = text } -> (
       match host_of t text with
-      | None -> Lwt.return_error (Fault.json { (Fault.coded "unknown_host") with host = Some text })
+      | None -> Lwt.return_error (Fault.json { (Fault.coded Unknown_host) with host = Some text })
       | Some host ->
-          step t host (Link.Abandoned (Error (Fault.json { (Fault.coded "disconnected") with host = Some host.key })));
+          step t host (Link.Abandoned (Error (Fault.json { (Fault.coded Disconnected) with host = Some host.key })));
           host.link <- None;
           release host;
           let* () = Lwt.join (Hashtbl.fold (fun _ proxied stops -> proxied.proxy.stop () :: stops) host.proxies []) in
@@ -874,7 +874,7 @@ let run home ~executable =
         | None | Some "local" -> handle t request
         | Some text -> (
             match host_of t text with
-            | None -> Lwt.return_error (Fault.json { (Fault.coded "unknown_host") with host = Some text })
+            | None -> Lwt.return_error (Fault.json { (Fault.coded Unknown_host) with host = Some text })
             | Some host when (match request with Files _ -> Option.map Link.state host.link <> Some Link.Up | _ -> false) ->
                 Lwt.return_error (offline_to_json { code = "host_offline"; host = described host } :> Yojson.Safe.t)
             | Some host -> (
@@ -928,7 +928,7 @@ let run home ~executable =
             | None -> Lwt.return_unit
             | Some line ->
                 (match Yojson.Safe.from_string line with
-                | exception Yojson.Json_error report -> Lwt.async (fun () -> send (Fault.json { (Fault.coded "bad_request") with report = Some report }))
+                | exception Yojson.Json_error report -> Lwt.async (fun () -> send (Fault.json { (Fault.coded Bad_request) with report = Some report }))
                 | json -> (
                     match (Derived.read session_of_json json, Control.envelope_of_json json) with
                     | Ok { session = given }, _ -> session := Some given
@@ -936,14 +936,14 @@ let run home ~executable =
                         Lwt.async (fun () ->
                             send
                               (Control.answer_to_json
-                                 { answered = Option.value ~default:"" (Option.bind (Result.to_option (Derived.read named_of_json json)) (fun ({ id } : named) -> id)); outcome = Error (Fault.json { (Fault.coded "bad_request") with report = Some report }) }))
+                                 { answered = Option.value ~default:"" (Option.bind (Result.to_option (Derived.read named_of_json json)) (fun ({ id } : named) -> id)); outcome = Error (Fault.json { (Fault.coded Bad_request) with report = Some report }) }))
                     | Error (`Derived _), Ok envelope ->
                         Lwt.async (fun () ->
                             let* outcome =
                               deduped envelope (fun () ->
                                   Lwt.catch
                                     (fun () -> dispatch ?host:envelope.host envelope.request)
-                                    (fun exn -> Lwt.return_error (Fault.json { (Fault.coded "daemon_failed") with report = Some (report exn) })))
+                                    (fun exn -> Lwt.return_error (Fault.json { (Fault.coded Daemon_failed) with report = Some (report exn) })))
                             in
                             send (Control.answer_to_json { answered = envelope.id; outcome }))));
                 listen ())

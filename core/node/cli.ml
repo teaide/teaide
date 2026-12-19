@@ -760,10 +760,10 @@ let arguments t =
 let json_of_error error =
   Fault.json
     (match error with
-    | Unknown_verb verb -> { (Fault.coded "unknown_verb") with verb = Some verb }
-    | Unknown_flag { verb; flag } -> { (Fault.coded "unknown_flag") with verb = Some verb; flag = Some flag }
-    | Missing_value flag -> { (Fault.coded "missing_value") with flag = Some flag }
-    | Missing_argument { verb; argument } -> { (Fault.coded "missing_argument") with verb = Some verb; argument = Some argument }
-    | Extra_argument given -> { (Fault.coded "extra_argument") with argument = Some given }
-    | Bad_value { flag; value; expected } -> { (Fault.coded "bad_value") with flag = Some flag; value = Some value; expected = Some expected }
-    | Bad_id { expected; given } -> { (Fault.coded "bad_id") with expected = Some expected; given = Some given })
+    | Unknown_verb verb -> { (Fault.coded Unknown_verb) with verb = Some verb }
+    | Unknown_flag { verb; flag } -> { (Fault.coded Unknown_flag) with verb = Some verb; flag = Some flag }
+    | Missing_value flag -> { (Fault.coded Missing_value) with flag = Some flag }
+    | Missing_argument { verb; argument } -> { (Fault.coded Missing_argument) with verb = Some verb; argument = Some argument }
+    | Extra_argument given -> { (Fault.coded Extra_argument) with argument = Some given }
+    | Bad_value { flag; value; expected } -> { (Fault.coded Bad_value) with flag = Some flag; value = Some value; expected = Some expected }
+    | Bad_id { expected; given } -> { (Fault.coded Bad_id) with expected = Some expected; given = Some given })

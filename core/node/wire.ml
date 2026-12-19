@@ -177,6 +177,6 @@ let close t = Lwt.catch (fun () -> Lwt_io.close t.output) (fun _ -> Lwt.return_u
 let json_of_error error =
   Fault.json
     (match error with
-    | Unreachable report -> { (Fault.coded "core_unreachable") with report = Some report }
-    | Refused status -> { (Fault.coded "core_refused") with status = Some (Foreign (`String status)) }
-    | Closed -> Fault.coded "core_closed")
+    | Unreachable report -> { (Fault.coded Core_unreachable) with report = Some report }
+    | Refused status -> { (Fault.coded Core_refused) with status = Some (Foreign (`String status)) }
+    | Closed -> Fault.coded Core_closed)

@@ -136,9 +136,9 @@ end
 
 let ending_of failure =
   match Node.Fault.code failure with
-  | "daemon_unreachable" | "no_daemon" -> Daemon_unreachable
-  | "unknown_project" | "unknown_host" | "folder_missing" | "not_a_directory" -> Not_found
-  | "tool_refused" -> (
+  | Some (Daemon_unreachable | No_daemon) -> Daemon_unreachable
+  | Some (Unknown_project | Unknown_host | Folder_missing | Not_a_directory) -> Not_found
+  | Some Tool_refused -> (
       let problem = Read.foreign (Read.field Read.failure_of_json (fun failure -> failure.problem) failure) in
       let inner =
         match Protocol.problem_parsed problem with
@@ -154,12 +154,16 @@ let ending_of failure =
       | "unknown_goal" | "unknown_schedule" | "goal_not_running" | "agent_not_running" | "decision_not_found" | "consent_not_found" -> Not_found
       | "unknown_call" | "tool_unknown" | "integration_unknown" -> Unsupported
       | _ -> Refused)
-  | "ssh_failed" | "host_unreachable" | "core_unreachable" | "core_closed" -> Ssh_failed
-  | "host_key_unknown" | "host_key_changed" -> Host_key_unknown
-  | "binary_mismatch" | "install_failed" | "checksum_mismatch" | "build_incomplete" -> Binary_mismatch
-  | "auth_failed" -> Auth_failed
-  | "missing_argument" | "bad_request" -> Usage
-  | _ -> Failed
+  | Some (Ssh_failed | Host_unreachable | Core_unreachable | Core_closed) -> Ssh_failed
+  | Some (Host_key_unknown | Host_key_changed) -> Host_key_unknown
+  | Some (Binary_mismatch | Install_failed | Checksum_mismatch | Build_incomplete) -> Binary_mismatch
+  | Some Auth_failed -> Auth_failed
+  | Some (Missing_argument | Bad_request) -> Usage
+  | Some
+      ( Bad_id | Bad_value | Bad_user | Bad_host | Bad_port | Bad_path | Unbracketed_ipv6 | Build_unreadable | Bundle_failed | Core_failed | Core_refused
+      | Daemon_failed | Disconnected | Extra_argument | Failed | Host_offline | Missing_value | Target_empty | Unknown_flag | Unknown_verb )
+  | None ->
+      Failed
 
 let run (command : Node.Cli.t) =
   let home = Node.Home.resolve () in
@@ -169,7 +173,7 @@ let run (command : Node.Cli.t) =
   let fail (output : Node.Cli.output) failure =
     (match output with
     | Json -> print (Reply.error failure)
-    | Text -> prerr_endline ("teaide: " ^ Node.Fault.code failure ^ ": " ^ Yojson.Safe.to_string failure));
+    | Text -> prerr_endline ("teaide: " ^ Option.fold ~none:"failed" ~some:(fun (fault : Node.Fault.t) -> fault.code) (Node.Fault.read failure) ^ ": " ^ Yojson.Safe.to_string failure));
     Lwt.return (ending_of failure)
   in
   let started output k =
@@ -190,7 +194,7 @@ let run (command : Node.Cli.t) =
     | None, Some host, Some folder -> (
         let* opened = ask ~host (Open { folder }) in
         match opened with Ok json -> k (Read.text (Read.project (fun project -> project.id) json)) | Error failure -> fail output failure)
-    | None, Some _, None -> fail output (Node.Fault.json { (Node.Fault.coded "missing_argument") with argument = Some "--project, the project's id or folder on that host" })
+    | None, Some _, None -> fail output (Node.Fault.json { (Node.Fault.coded Missing_argument) with argument = Some "--project, the project's id or folder on that host" })
   in
   let call output (scope : Node.Cli.scope) integration tool arguments k =
     project_of output scope (fun project ->
@@ -584,4 +588,4 @@ let run (command : Node.Cli.t) =
           ignore (Sys.command ("rm -rf " ^ Filename.quote stage));
           match status with
           | 0 -> shown Text `Null (fun _ -> [ Printf.sprintf "%s: build %s for %s" out bundle.build (Node.Bundle.Platform.to_string (Node.Bundle.Platform.local ())) ])
-          | _ -> fail Text (Node.Fault.json { (Node.Fault.coded "bundle_failed") with file = Some out })))
+          | _ -> fail Text (Node.Fault.json { (Node.Fault.coded Bundle_failed) with file = Some out })))

@@ -109,5 +109,5 @@ let probe_script ~home =
 let json_of_error error =
   Fault.json
     (match error with
-    | Part_missing part -> { (Fault.coded "build_incomplete") with missing = Some part }
-    | Unreadable { path; report } -> { (Fault.coded "build_unreadable") with path = Some path; report = Some report })
+    | Part_missing part -> { (Fault.coded Build_incomplete) with missing = Some part }
+    | Unreadable { path; report } -> { (Fault.coded Build_unreadable) with path = Some path; report = Some report })
