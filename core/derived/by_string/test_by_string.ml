@@ -20,6 +20,7 @@ let pieces =
     { line = {|let _ = fun way -> match way with `Demo | `Live -> "on" | `Off -> "off"|}; count = { matched = 0; compared = 0; printed = 2 } };
     { line = {|let _ = function Some _ -> "some" | None -> "" | [] -> "empty"|}; count = { matched = 0; compared = 0; printed = 0 } };
     { line = {|let _ = function Named name -> name | Unnamed -> "nobody"|}; count = { matched = 0; compared = 0; printed = 1 } };
+    { line = {|let _ = function Ready -> "Ready to record" | Busy -> "busy"|}; count = { matched = 0; compared = 0; printed = 1 } };
   ]
 
 let source chosen = String.concat "\n" (List.map (fun piece -> piece.line) chosen)

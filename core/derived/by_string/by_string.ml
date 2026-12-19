@@ -41,7 +41,9 @@ let count ~file text =
     List.iter
       (fun (case : Parsetree.case) ->
         match (constructor case.pc_lhs, case.pc_rhs.pexp_desc) with
-        | true, Pexp_constant { pconst_desc = Pconst_string _; _ } -> incr printed
+        | true, Pexp_constant { pconst_desc = Pconst_string (text, _, _); _ }
+          when String.length text > 0 && not (String.exists (function ' ' | '\n' | '\t' -> true | _ -> false) text) ->
+            incr printed
         | _ -> ())
       cases
   in
