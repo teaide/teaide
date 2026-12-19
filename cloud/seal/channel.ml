@@ -8,6 +8,14 @@ module Hello = struct
   let to_octets t = t
 end
 
+module Proof = struct
+  type t = string
+
+  let pairing code = Digestif.SHA256.(to_raw_string (digest_string ("teaide phone v0 pairing\n" ^ code)))
+  let fingerprint digest = match String.length digest with 32 -> Some digest | _ -> None
+  let to_octets t = t
+end
+
 type pending = { secret : Mirage_crypto_ec.X25519.secret; hello : Hello.t }
 type t = { outgoing : Mirage_crypto.Chacha20.key; incoming : Mirage_crypto.Chacha20.key; sent : int64; received : int64 }
 
@@ -17,18 +25,23 @@ let start () =
   let secret, hello = Mirage_crypto_ec.X25519.gen_key ~g:(Entropy.generator ()) () in
   ({ secret; hello }, hello)
 
-let agree keys pending role ~peer hello =
+let known octets = Result.to_option (Result.map (fun (secret, hello) -> ({ secret; hello }, hello)) (Mirage_crypto_ec.X25519.secret_of_octets octets))
+
+let derived keys pending role ~peer ~salt ~info ~proof hello =
   match (Mirage_crypto_ec.X25519.key_exchange pending.secret hello, Keys.agree keys peer) with
   | Ok fresh, Some lasting ->
       let mine = Cloud_wire.Public_key.Box.to_octets (Keys.box_key keys) and theirs = Cloud_wire.Public_key.Box.to_octets peer in
       let transcript = match role with Opener -> [ pending.hello; hello; mine; theirs ] | Answerer -> [ hello; pending.hello; theirs; mine ] in
-      let okm =
-        Derive.expand ~prk:(Derive.extract ~salt:"teaide cloud v0 channel" (fresh ^ lasting)) ~info:(String.concat "" ("teaide cloud v0 keys" :: transcript)) 64
-      in
+      let okm = Derive.expand ~prk:(Derive.extract ~salt (fresh ^ lasting ^ proof)) ~info:(String.concat "" (info :: transcript)) 64 in
       let forward = Mirage_crypto.Chacha20.of_secret (String.sub okm 0 32) and backward = Mirage_crypto.Chacha20.of_secret (String.sub okm 32 32) in
       let outgoing, incoming = match role with Opener -> (forward, backward) | Answerer -> (backward, forward) in
       Ok { outgoing; incoming; sent = 0L; received = 0L }
   | Error _, _ | _, None -> Error (`Seal Bad_point)
+
+let agree keys pending role ~peer hello = derived keys pending role ~peer ~salt:"teaide cloud v0 channel" ~info:"teaide cloud v0 keys" ~proof:"" hello
+
+let vouched keys pending role ~peer ~proof hello =
+  derived keys pending role ~peer ~salt:"teaide phone v0 channel" ~info:"teaide phone v0 keys" ~proof:(Proof.to_octets proof) hello
 
 let shared pending role ~secret hello =
   match Mirage_crypto_ec.X25519.key_exchange pending.secret hello with

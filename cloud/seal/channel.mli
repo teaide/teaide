@@ -18,11 +18,30 @@ module Hello : sig
   val to_octets : t -> string
 end
 
+(** What binds a phone's stream to what only the phone and its Mac know: a live pairing code, or the phone's credential. *)
+module Proof : sig
+  type t
+
+  (** From a code's 8 symbols, upper case, without the dash. *)
+  val pairing : string -> t
+
+  (** From the SHA-256 of the phone's credential, 32 octets. *)
+  val fingerprint : string -> t option
+
+  val to_octets : t -> string
+end
+
 type pending
 type t
 
 val start : unit -> pending * Hello.t
+
+(** A fresh key given by its secret: the test vectors the browser's channel is checked against. *)
+val known : string -> (pending * Hello.t) option
 val agree : Keys.t -> pending -> role -> peer:Cloud_wire.Public_key.Box.t -> Hello.t -> (t, [> `Seal of error ]) result
+
+(** A phone's stream: {!agree} with the proof mixed in, so a side that lacks it derives other keys. *)
+val vouched : Keys.t -> pending -> role -> peer:Cloud_wire.Public_key.Box.t -> proof:Proof.t -> Hello.t -> (t, [> `Seal of error ]) result
 
 (** A stream between two people's cores keyed by a secret both hold (a room invite's), instead of devices' keys: a side
     that lacks it cannot open the first frame. *)
