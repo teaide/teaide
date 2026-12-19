@@ -1,0 +1,24 @@
+pkgbase = teaide-bin
+	pkgdesc = An IDE where people review and agents write
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://teaide.dev
+	arch = x86_64
+	arch = aarch64
+	license = LicenseRef-TeaIDE
+	depends = glibc>=2.38
+	depends = curl
+	depends = libev
+	optdepends = git: projects under version control
+	optdepends = chromium: an app window instead of a browser tab
+	optdepends = xdg-utils: the default browser when there is no Chrome or Chromium
+	provides = teaide
+	conflicts = teaide
+	options = !strip
+	options = !debug
+	source_x86_64 = https://teaide.dev/download/0.1.0/teaide-0.1.0-linux-amd64.tar.gz
+	sha256sums_x86_64 = 30eff2d7f481d8016e657130a1cf340468cff2d65299f75cb294349be42d11a6
+	source_aarch64 = https://teaide.dev/download/0.1.0/teaide-0.1.0-linux-arm64.tar.gz
+	sha256sums_aarch64 = 296962d1228dd86f2930779f1182708234f5ae9e2baa21f24703b83c09efc882
+
+pkgname = teaide-bin
