@@ -7,148 +7,6 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type ec2_state = {
-    code : int; [@key "Code"]
-    name : string; [@key "Name"]
-  }
-  [@@deriving to_json]
-
-  type ec2_placement = {
-    availability_zone : string; [@key "AvailabilityZone"]
-  }
-  [@@deriving to_json]
-
-  type aws_tag = {
-    key : string; [@key "Key"]
-    value : string; [@key "Value"]
-  }
-  [@@deriving to_json]
-
-  type instance_state_name = {
-    name : string; [@key "Name"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_alarm = {
-    alarm_name : string; [@key "AlarmName"]
-    alarm_description : string; [@key "AlarmDescription"]
-    state_value : string; [@key "StateValue"]
-    state_updated_timestamp : string; [@key "StateUpdatedTimestamp"]
-    state_reason : string; [@key "StateReason"]
-    namespace : string; [@key "Namespace"]
-    metric_name : string; [@key "MetricName"]
-    comparison_operator : string; [@key "ComparisonOperator"]
-    threshold : float; [@key "Threshold"]
-    period : int; [@key "Period"]
-    evaluation_periods : int; [@key "EvaluationPeriods"]
-  }
-  [@@deriving to_json]
-
-  type aws_identity = {
-    account : string; [@key "Account"]
-    arn : string; [@key "Arn"]
-    user_id : string; [@key "UserId"]
-  }
-  [@@deriving to_json]
-
-  type ec2_reservations = {
-    reservations : Derived.Foreign.t; [@key "Reservations"]
-  }
-  [@@deriving to_json]
-
-  type ec2_reservation = {
-    reservation_id : string; [@key "ReservationId"]
-    instances : Derived.Foreign.t; [@key "Instances"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_alarms = {
-    metric_alarms : Derived.Foreign.t; [@key "MetricAlarms"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_series = {
-    label : string; [@key "Label"]
-    datapoints : Derived.Foreign.t; [@key "Datapoints"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_point = {
-    timestamp : string; [@key "Timestamp"]
-    average : float; [@key "Average"]
-    unit : string; [@key "Unit"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_metrics = {
-    metrics : Derived.Foreign.t; [@key "Metrics"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_metric = {
-    namespace : string; [@key "Namespace"]
-    metric_name : string; [@key "MetricName"]
-    dimensions : Derived.Foreign.t; [@key "Dimensions"]
-  }
-  [@@deriving to_json]
-
-  type aws_functions = {
-    functions : Derived.Foreign.t; [@key "Functions"]
-  }
-  [@@deriving to_json]
-
-  type aws_function = {
-    function_name : string; [@key "FunctionName"]
-    function_arn : string; [@key "FunctionArn"]
-    runtime : string; [@key "Runtime"]
-    memory_size : int; [@key "MemorySize"]
-    timeout : int; [@key "Timeout"]
-    last_modified : string; [@key "LastModified"]
-  }
-  [@@deriving to_json]
-
-  type s3_buckets = {
-    buckets : Derived.Foreign.t; [@key "Buckets"]
-  }
-  [@@deriving to_json]
-
-  type s3_bucket = {
-    name : string; [@key "Name"]
-    creation_date : string; [@key "CreationDate"]
-  }
-  [@@deriving to_json]
-
-  type aws_regions = {
-    regions : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type aws_region = {
-    region_id : string;
-    region_long_name : string;
-  }
-  [@@deriving to_json]
-
-  type aws_call = {
-    service_name : string;
-    operation_name : string;
-    region_name : string;
-    status : string;
-  }
-  [@@deriving to_json]
-
-  type aws_result = {
-    return_value : Derived.Foreign.t;
-    api_calls : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type aws_results = {
-    return_value : Derived.Foreign.t;
-    api_calls : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
   type cloudflare_zone = {
     id : string;
     name : string;
@@ -296,24 +154,6 @@ module Wire = struct
     networks : string list;
     mounts : Derived.Foreign.t list;
     config : docker_config;
-  }
-  [@@deriving to_json]
-
-  type ec2_instance = {
-    instance_id : string; [@key "InstanceId"]
-    instance_type : string; [@key "InstanceType"]
-    state : ec2_state; [@key "State"]
-    placement : ec2_placement; [@key "Placement"]
-    private_ip_address : string; [@key "PrivateIpAddress"]
-    launch_time : string; [@key "LaunchTime"]
-    tags : Derived.Foreign.t; [@key "Tags"]
-  }
-  [@@deriving to_json]
-
-  type instance_state_change = {
-    instance_id : string; [@key "InstanceId"]
-    previous_state : instance_state_name; [@key "PreviousState"]
-    current_state : instance_state_name; [@key "CurrentState"]
   }
   [@@deriving to_json]
 
@@ -2049,162 +1889,240 @@ let postgres (world : World.Postgres.t) =
   ]
 
 
+(** The AWS MCP server as it answers. *)
+module Aws_wire = struct
+  (** Where an EC2 instance stands. *)
+  type instance_state = Pending [@name "pending"] | Running [@name "running"] | Stopping [@name "stopping"] | Stopped [@name "stopped"]
+  [@@deriving to_json] [@@compact_variants]
+
+  (** How an alarm compares its metric with the threshold. *)
+  type comparison =
+    | Below [@name "LessThanThreshold"]
+    | At_least [@name "GreaterThanOrEqualToThreshold"]
+    | At_most [@name "LessThanOrEqualToThreshold"]
+    | Above [@name "GreaterThanThreshold"]
+  [@@deriving to_json] [@@compact_variants]
+
+  (** How an API call of a script went. *)
+  type outcome = Succeeded [@name "success"] [@@deriving to_json] [@@compact_variants]
+
+  type state = { code : int; [@key "Code"] name : instance_state [@key "Name"] } [@@deriving to_json]
+  type placement = { availability_zone : string [@key "AvailabilityZone"] } [@@deriving to_json]
+  type tag = { key : string; [@key "Key"] value : string [@key "Value"] } [@@deriving to_json]
+
+  type instance = {
+    instance_id : string; [@key "InstanceId"]
+    instance_type : string; [@key "InstanceType"]
+    state : state; [@key "State"]
+    placement : placement; [@key "Placement"]
+    private_ip_address : string; [@key "PrivateIpAddress"]
+    launch_time : string; [@key "LaunchTime"]
+    tags : tag list; [@key "Tags"]
+  }
+  [@@deriving to_json]
+
+  type reservation = { reservation_id : string; [@key "ReservationId"] instances : instance list [@key "Instances"] } [@@deriving to_json]
+  type reservations = { reservations : reservation list [@key "Reservations"] } [@@deriving to_json]
+  type state_name = { name : instance_state [@key "Name"] } [@@deriving to_json]
+
+  type change = { instance_id : string; [@key "InstanceId"] previous_state : state_name; [@key "PreviousState"] current_state : state_name [@key "CurrentState"] }
+  [@@deriving to_json]
+
+  type starting = { starting_instances : change list [@key "StartingInstances"] } [@@deriving to_json]
+  type stopping = { stopping_instances : change list [@key "StoppingInstances"] } [@@deriving to_json]
+
+  type alarm = {
+    alarm_name : string; [@key "AlarmName"]
+    alarm_description : string; [@key "AlarmDescription"]
+    state_value : string; [@key "StateValue"]
+    state_updated_timestamp : string; [@key "StateUpdatedTimestamp"]
+    state_reason : string; [@key "StateReason"]
+    namespace : string; [@key "Namespace"]
+    metric_name : string; [@key "MetricName"]
+    comparison_operator : comparison; [@key "ComparisonOperator"]
+    threshold : float; [@key "Threshold"]
+    period : int; [@key "Period"]
+    evaluation_periods : int; [@key "EvaluationPeriods"]
+  }
+  [@@deriving to_json]
+
+  type alarms = { metric_alarms : alarm list [@key "MetricAlarms"] } [@@deriving to_json]
+  type identity = { account : string; [@key "Account"] arn : string; [@key "Arn"] user_id : string [@key "UserId"] } [@@deriving to_json]
+  type point = { timestamp : string; [@key "Timestamp"] average : float; [@key "Average"] unit : string [@key "Unit"] } [@@deriving to_json]
+  type series = { label : string; [@key "Label"] datapoints : point list [@key "Datapoints"] } [@@deriving to_json]
+  type metric = { namespace : string; [@key "Namespace"] metric_name : string; [@key "MetricName"] dimensions : unit list [@key "Dimensions"] } [@@deriving to_json]
+  type metrics = { metrics : metric list [@key "Metrics"] } [@@deriving to_json]
+
+  type lambda = {
+    function_name : string; [@key "FunctionName"]
+    function_arn : string; [@key "FunctionArn"]
+    runtime : string; [@key "Runtime"]
+    memory_size : int; [@key "MemorySize"]
+    timeout : int; [@key "Timeout"]
+    last_modified : string; [@key "LastModified"]
+  }
+  [@@deriving to_json]
+
+  type functions = { functions : lambda list [@key "Functions"] } [@@deriving to_json]
+  type bucket = { name : string; [@key "Name"] creation_date : string [@key "CreationDate"] } [@@deriving to_json]
+  type buckets = { buckets : bucket list [@key "Buckets"] } [@@deriving to_json]
+  type region = { region_id : string; region_long_name : string } [@@deriving to_json]
+  type regions = { regions : region list } [@@deriving to_json]
+
+  (** What one call_boto3 answers. *)
+  type answer =
+    | Identity of identity
+    | Described of reservations
+    | Started of starting
+    | Halted of stopping
+    | Rebooted
+    | Alarms of alarms
+    | Series of series
+    | Metrics of metrics
+    | Functions of functions
+    | Buckets of buckets
+
+  let answer_to_json = function
+    | Identity identity -> identity_to_json identity
+    | Described reservations -> reservations_to_json reservations
+    | Started starting -> starting_to_json starting
+    | Halted stopping -> stopping_to_json stopping
+    | Rebooted -> Derived.Empty.to_json Derived.Empty.Empty
+    | Alarms alarms -> alarms_to_json alarms
+    | Series series -> series_to_json series
+    | Metrics metrics -> metrics_to_json metrics
+    | Functions functions -> functions_to_json functions
+    | Buckets buckets -> buckets_to_json buckets
+
+  type call = { service_name : string; operation_name : string; region_name : string; status : outcome } [@@deriving to_json]
+
+  (** What a script returns: one call's answer, or a dict of them by the names it gave. *)
+  type returned = One of answer | Several of answer Derived.Keyed.t
+
+  let returned_to_json = function One answer -> answer_to_json answer | Several several -> Derived.Keyed.to_json answer_to_json several
+
+  type result = { return_value : returned; api_calls : call list } [@@deriving to_json]
+
+  (** The params of a call_boto3 the demo account reads; any other is let be. *)
+  module Params = struct
+    open Derived.Lenient
+
+    type t = {
+      instance_ids : Derived.Foreign.t list option; [@key "InstanceIds"] [@option]
+      state_value : string option; [@key "StateValue"] [@option]
+      metric_name : string option; [@key "MetricName"] [@option]
+    }
+    [@@deriving of_json]
+  end
+
+  type script = { code : string [@description "Python code to execute"] } [@@deriving of_json, jsonschema]
+end
+
 let aws (world : World.Aws.t) =
-  let states = Hashtbl.of_seq (List.to_seq (List.map (fun id -> (id, "stopped")) world.stopped)) in
-  let state id = Option.value ~default:"running" (Hashtbl.find_opt states id) in
+  let states = Hashtbl.of_seq (List.to_seq (List.map (fun id -> (id, Aws_wire.Stopped)) world.stopped)) in
+  let state id = Option.value ~default:Aws_wire.Running (Hashtbl.find_opt states id) in
   let failure code id text = { Tool.code; id = Tool.Named id; text } in
-  let instance (id, name, kind, zone, _) =
-    (Wire.ec2_instance_to_json {
-        instance_id = id;
-        instance_type = kind;
-        state = {
-          code = (match state id with "running" -> 16 | "pending" -> 0 | "stopping" -> 64 | _ -> 80);
-          name = (state id);
-        };
-        placement = {
-          availability_zone = zone;
-        };
-        private_ip_address = (Printf.sprintf "10.0.%d.%d" (Char.code zone.[String.length zone - 1] - 96) (10 + (Hashtbl.hash id mod 200)));
-        launch_time = "2026-11-06T07:12:00Z";
-        tags = Derived.Foreign.taken (`List [ (Wire.aws_tag_to_json {
-            key = "Name";
-            value = name;
-          } :> Yojson.Safe.t) ]);
-      } :> Yojson.Safe.t)
+  let instance (id, name, kind, zone, _) : Aws_wire.instance =
+    {
+      instance_id = id;
+      instance_type = kind;
+      state = { code = (match state id with Running -> 16 | Pending -> 0 | Stopping -> 64 | Stopped -> 80); name = state id };
+      placement = { availability_zone = zone };
+      private_ip_address = Printf.sprintf "10.0.%d.%d" (Char.code zone.[String.length zone - 1] - 96) (10 + (Hashtbl.hash id mod 200));
+      launch_time = "2026-11-06T07:12:00Z";
+      tags = [ { key = "Name"; value = name } ];
+    }
   in
-  let ids params =
-    match By_fields.field params "InstanceIds" with
-    | Some (`List (_ :: _ as given)) ->
+  let ids (params : Aws_wire.Params.t) =
+    match params.instance_ids with
+    | Some (_ :: _ as given) ->
         List.fold_right
-          (fun id found ->
+          (fun (Derived.Foreign.Foreign id) found ->
             Result.bind found (fun rest ->
-                match id with
-                | `String id when List.exists (fun (known, _, _, _, _) -> known = id) world.instances -> Ok (id :: rest)
-                | other -> Error (failure "InvalidInstanceID.NotFound" (Yojson.Safe.to_string other) "The instance ID does not exist")))
+                match string_of_json id with
+                | known when List.exists (fun (instance, _, _, _, _) -> instance = known) world.instances -> Ok (known :: rest)
+                | _ | (exception Jsonkit.Of_json_error _) -> Error (failure "InvalidInstanceID.NotFound" (Yojson.Basic.to_string id) "The instance ID does not exist")))
           given (Ok [])
-    | _ -> Error (failure "MissingParameter" "InstanceIds" "The request must contain the parameter InstanceIds")
+    | Some [] | None -> Error (failure "MissingParameter" "InstanceIds" "The request must contain the parameter InstanceIds")
   in
-  let moved params key ~from ~into =
+  let moved params ~from ~into =
     Result.map
-      (fun found ->
-        let changes =
-          List.map
-            (fun id ->
-              let before = state id in
-              if List.mem before from then Hashtbl.replace states id into;
-              (Wire.instance_state_change_to_json {
-                  instance_id = id;
-                  previous_state = {
-                    name = before;
-                  };
-                  current_state = {
-                    name = (state id);
-                  };
-                } :> Yojson.Safe.t))
-            found
-        in
-        keyed [ (key, `List changes) ])
+      (List.map (fun id : Aws_wire.change ->
+           let before = state id in
+           if List.mem before from then Hashtbl.replace states id into;
+           { instance_id = id; previous_state = { name = before }; current_state = { name = state id } }))
       (ids params)
   in
-  let alarm (name, alarm_state, namespace, metric, threshold, since) =
+  let alarm (name, alarm_state, namespace, metric, threshold, since) : Aws_wire.alarm =
     let comparison, limit =
       match String.split_on_char ' ' threshold with
       | op :: number :: _ ->
-          ( (match op with "<" -> "LessThanThreshold" | ">=" -> "GreaterThanOrEqualToThreshold" | "<=" -> "LessThanOrEqualToThreshold" | _ -> "GreaterThanThreshold"),
+          ( (match op with "<" -> Aws_wire.Below | ">=" -> At_least | "<=" -> At_most | _ -> Above),
             Scanf.sscanf_opt number "%f" Fun.id |> Option.value ~default:0. )
-      | _ -> ("GreaterThanThreshold", 0.)
+      | _ -> (Above, 0.)
     in
-    (Wire.cloudwatch_alarm_to_json {
-        alarm_name = name;
-        alarm_description = (metric ^ " " ^ threshold);
-        state_value = alarm_state;
-        state_updated_timestamp = ("2026-11-18T" ^ since ^ ":00Z");
-        state_reason = (if alarm_state = "ALARM" then "Threshold Crossed: 1 datapoint was " ^ threshold else "Insufficient Data: 1 datapoint was unknown");
-        namespace = namespace;
-        metric_name = metric;
-        comparison_operator = comparison;
-        threshold = limit;
-        period = 300;
-        evaluation_periods = 1;
-      } :> Yojson.Safe.t)
+    {
+      alarm_name = name;
+      alarm_description = metric ^ " " ^ threshold;
+      state_value = alarm_state;
+      state_updated_timestamp = "2026-11-18T" ^ since ^ ":00Z";
+      state_reason = (if alarm_state = "ALARM" then "Threshold Crossed: 1 datapoint was " ^ threshold else "Insufficient Data: 1 datapoint was unknown");
+      namespace;
+      metric_name = metric;
+      comparison_operator = comparison;
+      threshold = limit;
+      period = 300;
+      evaluation_periods = 1;
+    }
   in
-  let operation service name params =
+  let operation service name (params : Aws_wire.Params.t) : (Aws_wire.answer, Tool.failure) result =
     match (String.lowercase_ascii service, name) with
-    | "sts", "GetCallerIdentity" ->
-        Ok (Wire.aws_identity_to_json {
-            account = world.account_id;
-            arn = ("arn:aws:iam::" ^ world.account_id ^ ":user/" ^ world.account);
-            user_id = "AIDAEXAMPLETEAIDE";
-          } :> Yojson.Safe.t)
-    | "ec2", "DescribeInstances" -> Ok (Wire.ec2_reservations_to_json {
-        reservations = Derived.Foreign.taken (`List [ (Wire.ec2_reservation_to_json {
-        reservation_id = "r-0demo";
-        instances = Derived.Foreign.taken (`List (List.map instance world.instances));
-      } :> Yojson.Safe.t) ]);
-      } :> Yojson.Safe.t)
-    | "ec2", "StartInstances" -> moved params "StartingInstances" ~from:[ "stopped" ] ~into:"running"
-    | "ec2", "StopInstances" -> moved params "StoppingInstances" ~from:[ "running" ] ~into:"stopped"
-    | "ec2", "RebootInstances" -> Result.map (fun _ -> (empty ())) (ids params)
+    | "sts", "GetCallerIdentity" -> Ok (Identity { account = world.account_id; arn = "arn:aws:iam::" ^ world.account_id ^ ":user/" ^ world.account; user_id = "AIDAEXAMPLETEAIDE" })
+    | "ec2", "DescribeInstances" -> Ok (Described { reservations = [ { reservation_id = "r-0demo"; instances = List.map instance world.instances } ] })
+    | "ec2", "StartInstances" -> Result.map (fun changes -> Aws_wire.Started { starting_instances = changes }) (moved params ~from:[ Stopped ] ~into:Running)
+    | "ec2", "StopInstances" -> Result.map (fun changes -> Aws_wire.Halted { stopping_instances = changes }) (moved params ~from:[ Running ] ~into:Stopped)
+    | "ec2", "RebootInstances" -> Result.map (fun _ -> Aws_wire.Rebooted) (ids params)
     | "cloudwatch", "DescribeAlarms" ->
-        let wanted = By_fields.text params "StateValue" in
-        Ok (Wire.cloudwatch_alarms_to_json {
-            metric_alarms = Derived.Foreign.taken (`List (List.map alarm (List.filter (fun (_, s, _, _, _, _) -> Option.fold ~none:true ~some:(fun w -> w = s) wanted) world.alarms)));
-          } :> Yojson.Safe.t)
+        Ok (Alarms { metric_alarms = List.map alarm (List.filter (fun (_, s, _, _, _, _) -> Option.fold ~none:true ~some:(fun w -> w = s) params.state_value) world.alarms) })
     | "cloudwatch", "GetMetricStatistics" ->
         let fallback, others = world.metrics in
-        let asked = By_fields.text params "MetricName" in
         let _, _, metric, unit, values =
-          Option.value ~default:fallback (Option.bind asked (fun asked -> List.find_opt (fun (_, _, metric, _, _) -> metric = asked) (fallback :: others)))
+          Option.value ~default:fallback (Option.bind params.metric_name (fun asked -> List.find_opt (fun (_, _, metric, _, _) -> metric = asked) (fallback :: others)))
         in
         Ok
-          (Wire.cloudwatch_series_to_json {
-              label = metric;
-              datapoints = Derived.Foreign.taken (`List
-                   (List.mapi
-                      (fun i value ->
-                        (Wire.cloudwatch_point_to_json {
-                            timestamp = (Printf.sprintf "2026-11-18T%02d:%02d:00Z" (8 + (i / 6)) (i mod 6 * 10));
-                            average = value;
-                            unit = unit;
-                          } :> Yojson.Safe.t))
-                      values));
-            } :> Yojson.Safe.t)
+          (Series
+             {
+               label = metric;
+               datapoints =
+                 List.mapi
+                   (fun i value : Aws_wire.point -> { timestamp = Printf.sprintf "2026-11-18T%02d:%02d:00Z" (8 + (i / 6)) (i mod 6 * 10); average = value; unit })
+                   values;
+             })
     | "cloudwatch", "ListMetrics" ->
         let fallback, others = world.metrics in
-        Ok
-          (Wire.cloudwatch_metrics_to_json {
-              metrics = Derived.Foreign.taken (`List (List.map (fun (_, namespace, metric, _, _) -> (Wire.cloudwatch_metric_to_json {
-                 namespace = namespace;
-                 metric_name = metric;
-                 dimensions = Derived.Foreign.taken (`List []);
-               } :> Yojson.Safe.t)) (fallback :: others)));
-            } :> Yojson.Safe.t)
+        Ok (Metrics { metrics = List.map (fun (_, namespace, metric, _, _) : Aws_wire.metric -> { namespace; metric_name = metric; dimensions = [] }) (fallback :: others) })
     | "lambda", "ListFunctions" ->
         Ok
-          (Wire.aws_functions_to_json {
-              functions = Derived.Foreign.taken (`List
-                   (List.map
-                      (fun (f : World.Aws.lambda) ->
-                        (Wire.aws_function_to_json {
-                            function_name = f.function_name;
-                            function_arn = (String.concat ":" [ "arn:aws:lambda"; world.region; world.account_id; "function"; f.function_name ]);
-                            runtime = f.runtime;
-                            memory_size = f.memory;
-                            timeout = f.timeout;
-                            last_modified = f.modified;
-                          } :> Yojson.Safe.t))
-                      world.functions));
-            } :> Yojson.Safe.t)
-    | "s3", "ListBuckets" ->
-        Ok (Wire.s3_buckets_to_json {
-            buckets = Derived.Foreign.taken (`List (List.map (fun (b : World.Aws.bucket) -> (Wire.s3_bucket_to_json {
-            name = b.bucket;
-            creation_date = b.created;
-          } :> Yojson.Safe.t)) world.buckets));
-          } :> Yojson.Safe.t)
+          (Functions
+             {
+               functions =
+                 List.map
+                   (fun (f : World.Aws.lambda) : Aws_wire.lambda ->
+                     {
+                       function_name = f.function_name;
+                       function_arn = String.concat ":" [ "arn:aws:lambda"; world.region; world.account_id; "function"; f.function_name ];
+                       runtime = f.runtime;
+                       memory_size = f.memory;
+                       timeout = f.timeout;
+                       last_modified = f.modified;
+                     })
+                   world.functions;
+             })
+    | "s3", "ListBuckets" -> Ok (Buckets { buckets = List.map (fun (b : World.Aws.bucket) : Aws_wire.bucket -> { name = b.bucket; creation_date = b.created }) world.buckets })
     | _ -> Error (failure "unsupported_operation" (service ^ ":" ^ name) "The demo account answers a few EC2, CloudWatch, Lambda, S3 and STS operations")
   in
   let calls code =
+    let nothing : Aws_wire.Params.t = { instance_ids = None; state_value = None; metric_name = None } in
     let n = String.length code in
     let find_from i needle =
       let m = String.length needle in
@@ -2233,16 +2151,16 @@ let aws (world : World.Aws.t) =
           | Some stop -> (
               let arguments = String.sub code inside (stop - inside) in
               let params =
-                Option.fold ~none:(Ok ((empty ())))
+                Option.fold ~none:(Ok nothing)
                   ~some:(fun at ->
                     let text = String.sub arguments (at + 7) (String.length arguments - at - 7) in
                     match Yojson.Safe.from_string (String.trim text) with
-                    | json -> Ok json
+                    | json -> Ok (Result.value ~default:nothing (Derived.read Aws_wire.Params.of_json json))
                     | exception Yojson.Json_error _ -> (
                         match String.rindex_opt text '}' with
                         | Some last -> (
                             match Yojson.Safe.from_string (String.sub text 0 (last + 1)) with
-                            | json -> Ok json
+                            | json -> Ok (Result.value ~default:nothing (Derived.read Aws_wire.Params.of_json json))
                             | exception Yojson.Json_error report -> Error (failure "SyntaxError" "params" report))
                         | None -> Error (failure "SyntaxError" "params" "params must be a dict literal")))
                   (let needle = "params=" in
@@ -2258,62 +2176,41 @@ let aws (world : World.Aws.t) =
     scan 0 []
   in
   [
-    {
-      By_fields.name = "aws___list_regions";
-      about = "Retrieve a list of all AWS regions, including their identifiers and names.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (Wire.aws_regions_to_json {
-                regions = Derived.Foreign.taken (`List
-                     (List.map
-                        (fun (id, name) -> (Wire.aws_region_to_json {
-                            region_id = id;
-                            region_long_name = name;
-                          } :> Yojson.Safe.t))
-                        [ ("us-east-1", "US East (N. Virginia)"); ("us-west-2", "US West (Oregon)"); ("eu-central-1", "Europe (Frankfurt)"); ("eu-west-1", "Europe (Ireland)"); ("ap-northeast-1", "Asia Pacific (Tokyo)") ]));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "aws___run_script";
-      about =
-        "Execute Python code with AWS API access via `await call_boto3(service_name=..., operation_name=..., params={...})`. The demo account runs scripts whose result is one call_boto3 call, or a dict of them, with string-literal names and a JSON dict of params.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "code" `String "Python code to execute" ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given arguments "code") (fun code ->
-              Result.bind (calls code) (fun found ->
-                  let answers =
-                    List.fold_right
-                      (fun (key, service, name, params) rest -> Result.bind rest (fun rest -> Result.map (fun answer -> (key, service, name, answer) :: rest) (operation service name params)))
-                      found (Ok [])
-                  in
-                  Result.bind answers (fun answers ->
-                      let api_calls =
-                        `List (List.map (fun (_, service, name, _) -> (Wire.aws_call_to_json {
-                            service_name = service;
-                            operation_name = name;
-                            region_name = world.region;
-                            status = "success";
-                          } :> Yojson.Safe.t)) answers)
-                      in
-                      match answers with
-                      | [] -> Error (failure "no_api_calls" "call_boto3" "The script calls no AWS API")
-                      | [ (None, _, _, answer) ] -> Ok (Wire.aws_result_to_json {
-                          return_value = Derived.Foreign.taken (answer);
-                          api_calls = Derived.Foreign.taken (api_calls);
-                        } :> Yojson.Safe.t)
-                      | several ->
-                          Ok
-                            (Wire.aws_results_to_json {
-                                return_value = Derived.Foreign.taken (keyed (List.mapi (fun i (key, _, _, answer) -> (Option.value ~default:(string_of_int i) key, answer)) several));
-                                api_calls = Derived.Foreign.taken (api_calls);
-                              } :> Yojson.Safe.t)))));
-    };
+    Tool.typed ~name:"aws___list_regions" ~about:"Retrieve a list of all AWS regions, including their identifiers and names." Tool.Reads Derived.nothing Aws_wire.regions_to_json
+      (fun () ->
+        Ok
+          {
+            Aws_wire.regions =
+              List.map
+                (fun (id, name) : Aws_wire.region -> { region_id = id; region_long_name = name })
+                [ ("us-east-1", "US East (N. Virginia)"); ("us-west-2", "US West (Oregon)"); ("eu-central-1", "Europe (Frankfurt)"); ("eu-west-1", "Europe (Ireland)"); ("ap-northeast-1", "Asia Pacific (Tokyo)") ];
+          });
+    Tool.typed ~name:"aws___run_script"
+      ~about:
+        "Execute Python code with AWS API access via `await call_boto3(service_name=..., operation_name=..., params={...})`. The demo account runs scripts whose result is one call_boto3 call, or a dict of them, with string-literal names and a JSON dict of params."
+      Tool.Changes { Derived.schema = Aws_wire.script_jsonschema; of_json = Aws_wire.script_of_json } Aws_wire.result_to_json
+      (fun ({ code } : Aws_wire.script) ->
+        Result.bind (calls code) (fun found ->
+            let answers =
+              List.fold_right
+                (fun (key, service, name, params) rest -> Result.bind rest (fun rest -> Result.map (fun answer -> (key, service, name, answer) :: rest) (operation service name params)))
+                found (Ok [])
+            in
+            Result.bind answers (fun answers ->
+                let api_calls =
+                  List.map (fun (_, service, name, _) : Aws_wire.call -> { service_name = service; operation_name = name; region_name = world.region; status = Succeeded }) answers
+                in
+                match answers with
+                | [] -> Error (failure "no_api_calls" "call_boto3" "The script calls no AWS API")
+                | [ (None, _, _, answer) ] -> Ok { Aws_wire.return_value = One answer; api_calls }
+                | several ->
+                    Ok
+                      {
+                        Aws_wire.return_value = Several (Keyed (List.mapi (fun i (key, _, _, answer) -> (Option.value ~default:(string_of_int i) key, answer)) several));
+                        api_calls;
+                      })));
   ]
+
 
 let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
   let ((_, main, _, traffic, _) as first), others = zones in
@@ -2696,7 +2593,7 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);
     ("postgres", fun () -> postgres world.World.postgres);
     ("stripe", fun () -> List.map By_fields.tool (Demo_stripe.tools world.World.stripe));
-    ("aws", fun () -> List.map By_fields.tool (aws world.World.aws));
+    ("aws", fun () -> aws world.World.aws);
     ("cloudflare", fun () -> List.map By_fields.tool (cloudflare world.World.cloudflare));
     ("actions", fun () -> List.map By_fields.tool (actions world.World.actions));
     ("docker", fun () -> List.map By_fields.tool (docker world.World.docker));
