@@ -257,8 +257,7 @@ let connect endpoint =
                   Lwt.bind (Lwt.choose [ drained; Lwt_unix.sleep 2. ]) (fun () ->
                       Lwt.map
                         (fun status ->
-                          let code = match status with Unix.WEXITED code -> code | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> 128 + abs signal in
-                          Exited { code; said = blanked (String.trim !tail) })
+                          Exited { code = Exit_status.code (Exit_status.of_unix status); said = blanked (String.trim !tail) })
                         (Lwt.catch (fun () -> process#status) (fun _ -> Lwt.return (Unix.WEXITED (-1))))))
             in
             Lwt.return_ok (Pipe { process; waiting; finished }))

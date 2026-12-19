@@ -978,7 +978,7 @@ let answer t ~name argument =
                 | Unix.WEXITED 0 ->
                     relinked t entry (Authorizing { login; server });
                     Ok ()
-                | Unix.WEXITED code | Unix.WSIGNALED code | Unix.WSTOPPED code -> Error (`Hub (Not_opened code)))
+                | (Unix.WEXITED _ | Unix.WSIGNALED _ | Unix.WSTOPPED _) as status -> Error (`Hub (Not_opened (Exit_status.code (Exit_status.of_unix status)))))
               (if String.starts_with ~prefix:"https://" (Oauth.url login) then Lwt_process.exec ("open", [| "open"; Oauth.url login |])
                else Lwt.return (Unix.WEXITED 64))
         | Some _ -> Lwt.return_error (`Hub (Not_waiting integration)))

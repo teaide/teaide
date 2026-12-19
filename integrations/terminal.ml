@@ -99,7 +99,7 @@ let execute root ~seconds command =
       (match ending with `Timed_out -> ( try Unix.kill (-child) Sys.sigkill with Unix.Unix_error _ -> ()) | `Finished -> ());
       let rec reap () = match Unix.waitpid [] child with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
       let status = reap () in
-      let code, timed_out = match ending with `Timed_out -> (124, Some { seconds }) | `Finished -> (Session.exit_code status, None) in
+      let code, timed_out = match ending with `Timed_out -> (124, Some { seconds }) | `Finished -> (Exit_status.code (Exit_status.of_unix status), None) in
       {
         exit_code = code;
         output = utf8 (Buffer.contents output);

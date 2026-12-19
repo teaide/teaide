@@ -94,7 +94,7 @@ let run program arguments =
       let output = In_channel.input_all channel in
       close_in channel;
       let rec reap () = match Unix.waitpid [] pid with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
-      Ok ((match reap () with Unix.WEXITED code -> code | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> 128 + signal), output)
+      Ok (Exit_status.code (Exit_status.of_unix (reap ())), output)
 
 let located program =
   List.find_map

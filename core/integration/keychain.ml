@@ -39,9 +39,7 @@ let run arguments input =
                   Lwt.bind (Lwt_io.read process#stdout) (fun out ->
                       Lwt.bind (Lwt_io.read process#stderr) (fun _ ->
                           Lwt.map
-                            (function
-                              | Unix.WEXITED code -> Ok (code, out)
-                              | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Ok (128 + signal, out))
+                            (fun status -> Ok (Exit_status.code (Exit_status.of_unix status), out))
                             process#status))))))
     (fun error -> Lwt.return_error (`Keychain (Unavailable (Printexc.to_string error))))
 

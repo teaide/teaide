@@ -63,17 +63,6 @@ end = struct
     Mutex.protect lock (fun () -> try ignore (Unix.write (Lazy.force pipe) message 0 5) with Unix.Unix_error _ -> ())
 end
 
-let exit_code = function
-  | Unix.WEXITED code -> code
-  | Unix.WSIGNALED signal | Unix.WSTOPPED signal ->
-      128
-      + Option.value ~default:0
-          (List.assoc_opt signal
-             [
-               (Sys.sighup, 1); (Sys.sigint, 2); (Sys.sigquit, 3); (Sys.sigabrt, 6); (Sys.sigkill, 9); (Sys.sigsegv, 11);
-               (Sys.sigpipe, 13); (Sys.sigalrm, 14); (Sys.sigterm, 15);
-             ])
-
 let start ~id ?title ~cwd ~env device size program =
   let replay_limit = 1024 * 1024 in
   let path, argv, named =
@@ -150,7 +139,7 @@ let start ~id ?title ~cwd ~env device size program =
       in
       let wait () =
         let rec reap () = match Unix.waitpid [] pid with exception Unix.Unix_error (Unix.EINTR, _, _) -> reap () | _, status -> status in
-        let code = exit_code (reap ()) in
+        let code = Exit_status.code (Exit_status.of_unix (reap ())) in
         let cause =
           Mutex.protect t.lock (fun () ->
               let cause = match t.life with Asked_to_end -> Asked | Live | Reaped _ | Told _ -> By_itself in

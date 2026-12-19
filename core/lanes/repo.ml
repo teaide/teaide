@@ -21,7 +21,10 @@ let git ?(env = []) ?(input = "") ~cwd arguments =
       let* () = Lwt.finalize (fun () -> Lwt_io.write process#stdin input) (fun () -> Lwt_io.close process#stdin) in
       let* out, err = Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) in
       Lwt.map
-        (function Unix.WEXITED code -> (code, out, String.trim (out ^ err)) | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> (128 + signal, "", err))
+        (fun status ->
+          match Exit_status.of_unix status with
+          | Exited code -> (code, out, String.trim (out ^ err))
+          | Signalled _ as ended -> (Exit_status.code ended, "", err))
         process#status)
 
 let ok ?env ?input ~cwd arguments =

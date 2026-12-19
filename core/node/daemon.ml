@@ -435,8 +435,7 @@ and master host =
         match Lwt.state process#status with
         | Lwt.Return status ->
             let* () = reading in
-            let code = match status with Unix.WEXITED code -> code | WSIGNALED signal | WSTOPPED signal -> 128 + signal in
-            Lwt.return_error (Ssh.json_of_error (Ssh.classify host.ssh ~status:code (Buffer.contents errors)))
+            Lwt.return_error (Ssh.json_of_error (Ssh.classify host.ssh ~status:(Exit_status.code (Exit_status.of_unix status)) (Buffer.contents errors)))
         | Lwt.Fail exn -> Lwt.return_error (Fault.json { (Fault.coded "ssh_failed") with report = Some (report exn) })
         | Lwt.Sleep -> (
             let* up = check () in
@@ -458,7 +457,7 @@ and run_remote host command =
       let* () = quietly (fun () -> Lwt_io.close process#stdin) in
       let* out, err = Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr) in
       let* status = process#status in
-      Lwt.return ((match status with Unix.WEXITED code -> code | WSIGNALED signal | WSTOPPED signal -> 128 + signal), out, err))
+      Lwt.return (Exit_status.code (Exit_status.of_unix status), out, err))
 
 and probe host =
   let* code, out, err = run_remote host (Bundle.probe_script ~home:(remote_home host)) in

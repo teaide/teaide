@@ -203,7 +203,7 @@ let install fetch =
     with
     | exception Unix.Unix_error (error, _, _) -> Error (`Fetch (Unrunnable { program; report = Unix.error_message error }))
     | Unix.WEXITED 0, output -> Ok output
-    | (Unix.WEXITED code | Unix.WSIGNALED code | Unix.WSTOPPED code), _ -> Error (`Fetch (Failed { step = label; code }))
+    | ((Unix.WEXITED _ | Unix.WSIGNALED _ | Unix.WSTOPPED _) as ended), _ -> Error (`Fetch (Failed { step = label; code = Exit_status.code (Exit_status.of_unix ended) }))
   in
   let ( let* ) = Result.bind in
   let into folder build =

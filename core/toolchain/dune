@@ -1,5 +1,5 @@
 (library
  (name toolchain)
  (public_name teaide.toolchain)
- (libraries unix yojson jsonkit derived)
+ (libraries exit_status unix yojson jsonkit derived)
  (preprocess (pps jsonkit.ppx)))
