@@ -1,0 +1,7 @@
+(library
+ (name elm_source)
+ (public_name teaide.elm_source)
+ (private_modules print shape)
+ (libraries dartea.parse dartea.frontend dartea.reporting dartea.data)
+ (preprocess
+  (pps ppx_deriving.eq ppx_deriving.show ppx_enumerate ppx_string_conv)))
