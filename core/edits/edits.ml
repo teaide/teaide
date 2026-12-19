@@ -28,6 +28,15 @@ let parse answer =
   in
   match blocks [] (String.split_on_char '\n' answer) with [] -> None | first :: rest -> Some (first, rest)
 
+let prose answer =
+  let rec before = function
+    | [] -> []
+    | [ last ] when String.starts_with ~prefix:(String.trim last) opening -> []
+    | line :: _ when String.trim line = opening -> []
+    | line :: rest -> line :: before rest
+  in
+  String.concat "\n" (before (String.split_on_char '\n' answer))
+
 let render ~search ~replace = String.concat "\n" [ opening; search; middle; replace; closing ]
 
 let apply (first, rest) text =

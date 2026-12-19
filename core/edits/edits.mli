@@ -18,6 +18,8 @@ v}
     nothing when it has none. A block whose search text is empty is left out. *)
 val parse : string -> t option
 
+val prose : string -> string
+
 (** A block as [parse] reads it. *)
 val render : search:string -> replace:string -> string
 
