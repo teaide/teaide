@@ -1041,7 +1041,7 @@ if (HEADS[hq]) {
 }
 const laneHop = (c) => {
   const ctx = c.getContext('2d'), playable = c.dataset.hop === 'play', D = 6, ZF = 46;
-  let W = 0, H = 0, hy = 0, yb = 0, LW = 0, lane = 1, px = 1, jump = 0, squash = 0, obs = [], parts = [], trail = [], speed = 0, dist = 0, gap = 0, score = 0, coins = 0, t = 0, shake = 0, hint = 1;
+  let W = 0, H = 0, hy = 0, yb = 0, LW = 0, lane = 1, px = 1, jump = 0, squash = 0, obs = [], parts = [], speed = 0, dist = 0, gap = 0, score = 0, coins = 0, t = 0, shake = 0, hint = 1;
   let mode = 'auto', running = false, last = 0, raf = 0, rnd = 11, city = null;
   const rand = () => (rnd = (rnd * 16807) % 2147483647) / 2147483647;
   const sc = (z) => D / (D + Math.max(z, -D * 0.6));
@@ -1050,7 +1050,7 @@ const laneHop = (c) => {
   const camX = () => (px - 1) * LW * 0.35;
   const X = (l, z) => W / 2 + ((l - 1) * LW - camX()) * sc(z);
   const fog = (z) => Math.max(0, Math.min(1, 1.3 - z / ZF));
-  const restart = () => { lane = 1; px = 1; jump = 0; squash = 0; obs = []; parts = []; trail = []; speed = 13; dist = 0; gap = 10; score = 0; coins = 0; shake = 0; };
+  const restart = () => { lane = 1; px = 1; jump = 0; squash = 0; obs = []; parts = []; speed = 13; dist = 0; gap = 10; score = 0; coins = 0; shake = 0; };
   const layer = (n, hmin, hmax, lit) => Array.from({ length: n }, (_, k) => ({ x: -0.3 + (k / n) * 1.6 + rand() * 0.03, w: 0.03 + rand() * 0.05, h: hmin + rand() * (hmax - hmin), lit: lit ? Array.from({ length: 3 }, () => [rand(), rand()]) : [] }));
   const size = () => {
     const d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
@@ -1088,7 +1088,6 @@ const laneHop = (c) => {
     obs.forEach((o) => { o.z -= dz; }); obs = obs.filter((o) => o.z + (o.len || 0) > -3 && !o.got);
     dist += dz; score += dz * 0.5;
     if ((gap -= dz) <= 0) { gap = 13 + rand() * 9; spawn(); }
-    trail.unshift(X(px, 1)); trail.length = Math.min(trail.length, 9);
     const near = Math.abs(px - lane) < 0.35;
     obs.forEach((o) => {
       if (o.l !== lane || !near) return;
@@ -1161,17 +1160,40 @@ const laneHop = (c) => {
     ctx.globalAlpha = 1;
   };
   const runner = () => {
-    const s = sc(1), x = X(px, 1), base = Y(1), lift = jump ? Math.sin(jump * Math.PI) * LW * 0.5 * s : 0;
-    const stretchX = 1 + squash * 0.22 + (jump && jump < 0.2 ? -0.12 : 0), stretchY = 1 / stretchX;
-    const w = LW * 0.2 * s * stretchX, h = LW * 0.32 * s * stretchY, y = base - lift - (jump ? 0 : Math.abs(Math.sin(t * 13)) * 2 * s);
-    ctx.fillStyle = `rgba(0,0,0,${(0.5 - lift / (LW * s) * 0.6).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(x, base, w * 0.75, w * 0.2, 0, 0, Math.PI * 2); ctx.fill();
-    trail.forEach((tx, k) => { if (!k) return; ctx.fillStyle = `rgba(8,189,186,${(0.28 * (1 - k / trail.length)).toFixed(3)})`; ctx.beginPath(); ctx.roundRect(tx - w * 0.35, y - h * 0.7 + k * h * 0.14, w * 0.7, h * 0.6, w * 0.35); ctx.fill(); });
-    const glow = ctx.createRadialGradient(x, y - h / 2, 0, x, y - h / 2, w * 2.2); glow.addColorStop(0, 'rgba(8,189,186,.45)'); glow.addColorStop(1, 'rgba(8,189,186,0)');
-    ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(x, y - h / 2, w * 2.2, 0, Math.PI * 2); ctx.fill();
-    const body = ctx.createLinearGradient(x - w / 2, y - h, x + w / 2, y); body.addColorStop(0, '#c8fafa'); body.addColorStop(0.5, '#3ddbd9'); body.addColorStop(1, '#007d79');
-    ctx.fillStyle = body; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h, w, h, w / 2); ctx.fill();
-    ctx.fillStyle = 'rgba(5,10,22,.85)'; ctx.beginPath(); ctx.roundRect(x - w * 0.32, y - h * 0.78, w * 0.64, h * 0.18, h * 0.09); ctx.fill();
-    ctx.fillStyle = '#9ef0f0'; ctx.fillRect(x - w * 0.2, y - h * 0.72, w * 0.12, h * 0.06); ctx.fillRect(x + w * 0.08, y - h * 0.72, w * 0.12, h * 0.06);
+    const s = sc(1), k = LW * s * 0.011, x = X(px, 1), base = Y(1), down = mode === 'over' || mode === 'auto-crash';
+    const tuck = jump ? Math.sin(jump * Math.PI) : 0, lift = tuck * LW * 0.5 * s, ph = t * 15, bounce = jump || down ? 0 : Math.abs(Math.sin(ph)) * 1.6;
+    ctx.fillStyle = `rgba(0,0,0,${(0.45 - tuck * 0.3).toFixed(3)})`; ctx.beginPath(); ctx.ellipse(x, base, k * (9 - tuck * 4), k * (2.4 - tuck), 0, 0, Math.PI * 2); ctx.fill();
+    ctx.save(); ctx.translate(x, base - lift); ctx.scale(k * (1 + squash * 0.12), k / (1 + squash * 0.12));
+    ctx.rotate(down ? 0.75 : Math.max(-0.35, Math.min(0.35, (lane - px) * 0.55)));
+    ctx.translate(0, -bounce);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const hipY = -18, legs = [-1, 1].map((side, i) => {
+      const p = ph + i * Math.PI, up = down ? (i ? 0.9 : 0.1) : jump ? 0.75 : Math.max(0, Math.sin(p));
+      const fx = side * (3.6 + up * 0.6), fy = -up * 10, kx = side * (4.6 + up * 0.8), ky = hipY + 9 - up * 5;
+      return { side, up, fx, fy, kx, ky };
+    });
+    legs.forEach((l) => {
+      ctx.strokeStyle = '#1c2438'; ctx.lineWidth = 4.4; ctx.beginPath(); ctx.moveTo(l.side * 3, hipY); ctx.lineTo(l.kx, l.ky); ctx.lineTo(l.fx, l.fy - 1.5); ctx.stroke();
+      ctx.fillStyle = l.up > 0.3 ? '#c6c6c6' : '#f4f4f4'; ctx.beginPath(); ctx.roundRect(l.fx - 2.8, l.fy - 2.6, 5.6, 2.6 + l.up * 1.6, 1.3); ctx.fill();
+    });
+    const jacket = ctx.createLinearGradient(-7, -34, 7, -17); jacket.addColorStop(0, '#3ddbd9'); jacket.addColorStop(1, '#007d79');
+    ctx.fillStyle = jacket; ctx.beginPath(); ctx.moveTo(-6.6, -32.5); ctx.lineTo(6.6, -32.5); ctx.lineTo(5.6, -16.5); ctx.lineTo(-5.6, -16.5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(158,240,240,.55)'; ctx.fillRect(-6.1, -24.5, 12.2, 1.4);
+    [-1, 1].forEach((side, i) => {
+      const p = ph + (i ? 0 : Math.PI), fwd = down ? 1 : jump ? 0.9 : Math.max(0, Math.sin(p)), back = down || jump ? 0 : Math.max(0, -Math.sin(p));
+      const sx = side * 6.4, sy = -31, ex = side * (8.6 + fwd * 1.2), ey = -25 - fwd * 4 + back * 1, hx = side * (8 + fwd * 1.6 - back * 0.8), hy2 = -20 - fwd * 9 + back * 2;
+      ctx.strokeStyle = '#08a8a6'; ctx.lineWidth = 3.4; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy2); ctx.stroke();
+      ctx.fillStyle = '#d9a27a'; ctx.beginPath(); ctx.arc(hx, hy2 + 0.6, 1.4, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.fillStyle = '#d9a27a'; ctx.fillRect(-1.6, -36, 3.2, 3); [-1, 1].forEach((side) => { ctx.beginPath(); ctx.arc(side * 4.6, -38.6, 1.1, 0, Math.PI * 2); ctx.fill(); });
+    const flow = jump || down ? -1 : 1;
+    ctx.strokeStyle = '#24a148'; ctx.lineWidth = 2.8; ctx.beginPath(); ctx.moveTo(1.5, -33);
+    for (let j = 1; j <= 5; j++) ctx.lineTo(1.5 + j * 1.1 + Math.sin(t * 13 - j * 0.9) * 0.45 * j, -33 + flow * j * (jump ? 1.7 : 2.1));
+    ctx.stroke();
+    ctx.fillStyle = '#42be65'; ctx.beginPath(); ctx.roundRect(-5.2, -34.8, 10.4, 3.4, 1.7); ctx.fill();
+    ctx.fillStyle = '#2b1d16'; ctx.beginPath(); ctx.arc(0, -39.4, 4.9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.arc(-1.6, -41.4, 1.9, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   };
   const pill = (text, x, y, align, a, coin) => {
     const fs = W < 240 ? 10 : 12, h = fs * 2, pad = fs * 0.8, ic = coin ? fs * 0.9 : 0;
@@ -1187,7 +1209,7 @@ const laneHop = (c) => {
     const near = obs.filter((o) => !o.got).sort((a, b) => b.z - a.z);
     const drawOne = (o) => (o.k === 'train' ? train(o) : o.k === 'bar' ? bar(o) : coin(o));
     near.filter((o) => o.z > 1).forEach(drawOne);
-    if (mode !== 'over' || shake > 0) runner();
+    runner();
     near.filter((o) => o.z <= 1).forEach(drawOne);
     parts.forEach((p) => { ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.col; ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3); }); ctx.globalAlpha = 1;
     ctx.restore();
