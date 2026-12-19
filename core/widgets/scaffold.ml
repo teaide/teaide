@@ -60,9 +60,15 @@ let write order ~within =
           (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)
     | exception Yojson.Json_error _ -> Error (unmade "its replay is not a JSON object")
   in
+  let* renamed =
+    Result.map_error
+      (function
+        | `Module_name (Elm_source.Module_name.Misshaped segment) -> unmade (segment ^ " is no Elm module name")
+        | `Header error -> unmade ("its module line did not read: " ^ Elm_source.Header.show_error error))
+      (Result.bind (Elm_source.Module_name.of_string module_name) (fun named -> Elm_source.Header.renamed named example.source))
+  in
   let source =
-    example.source
-    |> replaced ~old:("module " ^ example.module_name ^ " exposing") ~by:("module " ^ module_name ^ " exposing")
+    renamed
     |> replaced ~old:("{-| " ^ base.title ^ ":") ~by:("{-| " ^ title ^ ":")
     |> replaced ~old:("\"" ^ base.title ^ "\"") ~by:("\"" ^ title ^ "\"")
     |> fun source ->

@@ -249,15 +249,15 @@ let () =
       Test.make ~name:"a frame with a home screen reads back from its wire JSON as itself, and Save layout as code keeps it" ~count:(Pbt.count 12) ~print:Print.(pair Fun.id print) Gen.(pair text (framed home)) (fun (name, frame) ->
           Layout.Frame.of_wire (Layout.Frame.to_wire frame) = Ok frame
           &&
-          match loaded ~name (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame) with
-          | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)
+          match loaded ~name (Result.get_ok (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)) with
+          | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Result.get_ok (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame))
           | Ok json -> Layout.Frame.of_wire (Yojson.Safe.Util.member "frame" json) = Ok frame);
       Test.make ~name:"a frame reads back from its wire JSON as itself" ~count:(Pbt.count 1000) ~print frame (fun frame ->
           Layout.Frame.of_wire (Layout.Frame.to_wire frame) = Ok frame);
       Test.make ~name:"Save layout as code: the layer written for a frame compiles, and the layout it defines is that frame under that name"
         ~count:(Pbt.count 12) ~print:Print.(pair Fun.id print) Gen.(pair text frame) (fun (name, frame) ->
-          match loaded ~name (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame) with
-          | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)
+          match loaded ~name (Result.get_ok (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)) with
+          | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Result.get_ok (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame))
           | Ok json ->
               Yojson.Safe.Util.member "name" json = `String name
               && Layout.Frame.of_wire (Yojson.Safe.Util.member "frame" json) = Ok frame);
@@ -307,8 +307,8 @@ let () =
           match Layout.Frame.of_wire spoiled with Error (`Frame (Layout.Frame.Misshaped _)) -> true | Ok _ -> false);
       Test.make ~name:"Save layout as code over a start screen: the layer compiles, and the layout it defines is that frame under that name"
         ~count:(Pbt.count 12) ~print:Print.(pair Fun.id print) Gen.(pair text (framed start)) (fun (name, frame) ->
-          match loaded ~name (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame) with
-          | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)
+          match loaded ~name (Result.get_ok (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame)) with
+          | Error report -> Test.fail_reportf "did not load: %s\n%s" report (Result.get_ok (Layout.Frame.to_elm ~pack:"classic-ide" ~name frame))
           | Ok json ->
               Yojson.Safe.Util.member "name" json = `String name
               && Layout.Frame.of_wire (Yojson.Safe.Util.member "frame" json) = Ok frame);
@@ -323,7 +323,10 @@ let () =
           ignore (Sys.command ("rm -rf " ^ Filename.quote folder));
           match written with
           | Ok path -> Filename.dirname path = folder && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack && pack <> ""
-          | Error (`Layer (Layout.Layer.Unnamed _)) -> pack = "" || not (String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack)
+          | Error (`Layer (Layout.Layer.Unnamed _)) ->
+              pack = ""
+              || (not (String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) pack))
+              || Result.is_error (Elm_source.Module_name.of_string (Layout.Frame.module_name ~pack ~name))
           | Error (`Layer (Layout.Layer.Unreadable _ | Layout.Layer.Unwritable _)) -> false);
       Test.make ~name:"a saved layout's module name is an Elm module name made from the pack and the layout" ~count:(Pbt.count 1000) text (fun name ->
           let made = Layout.Frame.module_name ~pack:"classic-ide" ~name in

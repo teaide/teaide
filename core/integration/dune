@@ -2,6 +2,7 @@
  (name integration)
  (public_name teaide.integration)
  (libraries
+  elm_source
   derived
   exit_status
   json_rpc

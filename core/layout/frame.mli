@@ -68,4 +68,4 @@ val to_wire : t -> Yojson.Safe.t
 
 val module_name : pack:string -> name:string -> string
 
-val to_elm : pack:string -> name:string -> t -> string
+val to_elm : pack:string -> name:string -> t -> (string, [> `Module_name of Elm_source.Module_name.error ]) result

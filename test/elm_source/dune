@@ -1,0 +1,6 @@
+(library
+ (name elm_source_expect)
+ (inline_tests)
+ (libraries elm_source)
+ (preprocess
+  (pps ppx_expect)))

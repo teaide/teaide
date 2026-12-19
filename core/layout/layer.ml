@@ -15,8 +15,12 @@ let save ~folder ~pack ~name json =
       match
         made dir;
         let temporary = path ^ ".tmp" in
-        Out_channel.with_open_bin temporary (fun channel -> Out_channel.output_string channel (Frame.to_elm ~pack ~name frame));
-        Sys.rename temporary path
+        Result.map
+          (fun source ->
+            Out_channel.with_open_bin temporary (fun channel -> Out_channel.output_string channel source);
+            Sys.rename temporary path)
+          (Frame.to_elm ~pack ~name frame)
       with
-      | () -> Ok path
+      | Ok () -> Ok path
+      | Error (`Module_name _) -> Error (`Layer (Unnamed pack))
       | exception Sys_error report -> Error (`Layer (Unwritable { path; report })))

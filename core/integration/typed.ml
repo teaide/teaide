@@ -1,5 +1,5 @@
 type tool = { call : string; access : Client.access; answer : Schema.t }
-type t = { exposed : string list; outline : string; coders : string }
+type t = { exposed : Elm_source.Exposing.item list; outline : Elm_source.Declaration.t list; coders : Elm_source.Declaration.t list }
 
 (** An answer's shape with a name for every object in it. *)
 type node = Text | Whole | Fraction | Truth | Any | Many of node | Nullable of node | Record of { name : string; members : member list }
@@ -13,11 +13,11 @@ let reserved_types =
 let capitalized text = if text = "" then text else String.capitalize_ascii text
 let type_name call = match capitalized call with name when List.mem name reserved_types -> name ^ "Answer" | name -> name
 let decoder call = call ^ "Decoder"
-let coders_heading = "-- Decoders and encoders of the typed answers, generated from their schemas"
+let coders_said = "Decoders and encoders of the typed answers, generated from their schemas"
+let coders_heading = "-- " ^ coders_said
 let encoder call = "encode" ^ type_name call
 
 let declared tools =
-  let keywords = [ "if"; "then"; "else"; "case"; "of"; "let"; "in"; "type"; "module"; "where"; "import"; "exposing"; "as"; "port"; "alias"; "infix"; "effect" ] in
   let words key =
     let finished, current =
       String.fold_left
@@ -34,7 +34,10 @@ let declared tools =
     | [] -> "value"
     | first :: rest -> (
         let camel = String.uncapitalize_ascii first ^ String.concat "" (List.map capitalized rest) in
-        match camel.[0] with '0' .. '9' -> "n" ^ camel | _ -> if List.mem camel keywords then camel ^ "_" else camel)
+        match (camel.[0], Elm_source.Lower.of_string camel) with
+        | '0' .. '9', _ -> "n" ^ camel
+        | _, Error (`Lower (Reserved _)) -> camel ^ "_"
+        | _, (Ok _ | Error (`Lower (Misshaped _))) -> camel)
   in
   let fresh taken wanted =
     let rec go number =
@@ -89,7 +92,9 @@ let declared tools =
         let taken, node = name taken top tool.answer ~top:`Top in
         (taken, done_ @ [ (tool, top, node) ]))
       (reserved_types @ tops, [])
-      (List.filter (fun tool -> List.length (List.filter (String.equal (type_name tool.call)) tops) = 1) tools)
+      (List.filter
+         (fun tool -> List.length (List.filter (String.equal (type_name tool.call)) tops) = 1 && Result.is_ok (Elm_source.Lower.of_string tool.call))
+         tools)
     |> snd
   in
   let rec records node =
@@ -98,64 +103,52 @@ let declared tools =
     | Many node | Nullable node -> records node
     | Text | Whole | Fraction | Truth | Any -> []
   in
-  let parens text = if String.contains text ' ' then "(" ^ text ^ ")" else text in
+  let open Elm_source in
+  let lambda name body = Expr.Lambda (Build.bound name, [], body) in
   let rec elm_type = function
-    | Text -> "String"
-    | Whole -> "Int"
-    | Fraction -> "Float"
-    | Truth -> "Bool"
-    | Any -> "Decode.Value"
-    | Many node -> "List " ^ parens (elm_type node)
-    | Nullable node -> "Maybe " ^ parens (elm_type node)
-    | Record { name; _ } -> name
+    | Text -> Build.named "String" []
+    | Whole -> Build.named "Int" []
+    | Fraction -> Build.named "Float" []
+    | Truth -> Build.named "Bool" []
+    | Any -> Build.named ~qualifier:"Decode" "Value" []
+    | Many node -> Build.named "List" [ elm_type node ]
+    | Nullable node -> Build.named "Maybe" [ elm_type node ]
+    | Record { name; _ } -> Build.named name []
   in
   let member_type member =
-    match (member.need, member.node) with
-    | Optional, Nullable node | Optional, node -> "Maybe " ^ parens (elm_type node)
-    | Required, node -> elm_type node
-  in
-  let literal text =
-    let buffer = Buffer.create (String.length text + 2) in
-    Buffer.add_char buffer '"';
-    String.iter
-      (function
-        | '"' -> Buffer.add_string buffer "\\\""
-        | '\\' -> Buffer.add_string buffer "\\\\"
-        | '\n' -> Buffer.add_string buffer "\\n"
-        | '\r' -> Buffer.add_string buffer "\\r"
-        | '\t' -> Buffer.add_string buffer "\\t"
-        | c when Char.code c < 0x20 || Char.code c = 0x7f -> Buffer.add_string buffer (Printf.sprintf "\\u{%04X}" (Char.code c))
-        | c -> Buffer.add_char buffer c)
-      text;
-    Buffer.add_char buffer '"';
-    Buffer.contents buffer
+    match (member.need, member.node) with Optional, Nullable node | Optional, node -> Build.named "Maybe" [ elm_type node ] | Required, node -> elm_type node
   in
   let record_decoder ~top name = match top with Some (call, record) when record = name -> decoder call | Some _ | None -> "decode" ^ name in
   let rec decoding ~top = function
-    | Text -> "Decode.string"
-    | Whole -> "Decode.int"
-    | Fraction -> "Decode.float"
-    | Truth -> "Decode.bool"
-    | Any -> "Decode.value"
-    | Many node -> "Decode.list " ^ parens (decoding ~top node)
-    | Nullable node -> "Decode.nullable " ^ parens (decoding ~top node)
-    | Record { name; _ } -> record_decoder ~top name
+    | Text -> Build.value "Decode" "string"
+    | Whole -> Build.value "Decode" "int"
+    | Fraction -> Build.value "Decode" "float"
+    | Truth -> Build.value "Decode" "bool"
+    | Any -> Build.value "Decode" "value"
+    | Many node -> Build.apply (Build.value "Decode" "list") [ decoding ~top node ]
+    | Nullable node -> Build.apply (Build.value "Decode" "nullable") [ decoding ~top node ]
+    | Record { name; _ } -> Build.variable (record_decoder ~top name)
   in
-  let rec encoding depth node value =
+  let rec encoding depth node reached =
     match node with
-    | Text -> "Encode.string " ^ value
-    | Whole -> "Encode.int " ^ value
-    | Fraction -> "Encode.float " ^ value
-    | Truth -> "Encode.bool " ^ value
-    | Any -> value
+    | Text -> Build.apply (Build.value "Encode" "string") [ reached ]
+    | Whole -> Build.apply (Build.value "Encode" "int") [ reached ]
+    | Fraction -> Build.apply (Build.value "Encode" "float") [ reached ]
+    | Truth -> Build.apply (Build.value "Encode" "bool") [ reached ]
+    | Any -> reached
     | Many node ->
         let item = Printf.sprintf "typedItem%d" depth in
-        Printf.sprintf "Encode.list (\\%s -> %s) %s" item (encoding (depth + 1) node item) value
+        Build.apply (Build.value "Encode" "list") [ lambda item (encoding (depth + 1) node (Build.variable item)); reached ]
     | Nullable node ->
         let some = Printf.sprintf "typedSome%d" depth in
-        Printf.sprintf "Maybe.withDefault Encode.null (Maybe.map (\\%s -> %s) %s)" some (encoding (depth + 1) node some) value
-    | Record { name; _ } -> "encode" ^ name ^ " " ^ value
+        Build.apply (Build.value "Maybe" "withDefault") [ Build.value "Encode" "null"; Build.apply (Build.value "Maybe" "map") [ lambda some (encoding (depth + 1) node (Build.variable some)); reached ] ]
+    | Record { name; _ } -> Build.apply (Build.variable ("encode" ^ name)) [ reached ]
   in
+  let defined ?doc ?annotation name arguments body =
+    Declaration.Value { doc; annotation; name = Lower.known name; arguments = List.map Build.bound arguments; body }
+  in
+  let encode_value = Build.named ~qualifier:"Encode" "Value" [] and decoder_of t = Build.named ~qualifier:"Decode" "Decoder" [ t ] in
+  let message = Type.Variable (Lower.known "msg") in
   let declarations =
     List.map
       (fun (tool, top, node) ->
@@ -163,24 +156,40 @@ let declared tools =
         let recorded = records node in
         let alias = function
           | Record { name; members } ->
-              Printf.sprintf "{-| %s.\n-}\ntype alias %s =\n    { %s\n    }\n"
-                (if name = top then "What " ^ tool.call ^ " answers" else "A part of what " ^ tool.call ^ " answers")
-                name
-                (String.concat "\n    , " (List.map (fun member -> member.field ^ " : " ^ member_type member) members))
-          | _ -> ""
+              [
+                Declaration.Alias
+                  {
+                    doc = Some ((if name = top then "What " ^ tool.call ^ " answers" else "A part of what " ^ tool.call ^ " answers") ^ ".");
+                    name = Upper.known name;
+                    body = Record (List.map (fun member -> (Lower.known member.field, member_type member)) members);
+                  };
+              ]
+          | _ -> []
         in
         let aliases =
-          List.map alias recorded
-          @ (match node with Record _ -> [] | node -> [ Printf.sprintf "{-| What %s answers.\n-}\ntype alias %s =\n    %s\n" tool.call top (elm_type node) ])
+          List.concat_map alias recorded
+          @ (match node with Record _ -> [] | node -> [ Declaration.Alias { doc = Some ("What " ^ tool.call ^ " answers."); name = Upper.known top; body = elm_type node } ])
         in
+        let fed result = Build.arrows [ encode_value; Type.Function (Build.named "Feed" [ Build.named top [] ], message) ] (Build.named result [ message ]) in
         let live =
-          Printf.sprintf
-            "{-| What %s answers, as a Feed that arrives again whenever it changes.\n-}\n%sLive : Encode.Value -> (Feed %s -> msg) -> Sub msg\n%sLive typedArguments typedToMsg =\n    %sFeed typedArguments (\\typedValue -> typedToMsg (Feed.decode %s typedValue))\n"
-            tool.call tool.call top tool.call tool.call (decoder tool.call)
+          defined
+            ~doc:("What " ^ tool.call ^ " answers, as a Feed that arrives again whenever it changes.")
+            ~annotation:(fed "Sub") (tool.call ^ "Live") [ "typedArguments"; "typedToMsg" ]
+            (Build.apply
+               (Build.variable (tool.call ^ "Feed"))
+               [
+                 Build.variable "typedArguments";
+                 lambda "typedValue" (Build.apply (Build.variable "typedToMsg") [ Build.apply (Build.value "Feed" "decode") [ Build.variable (decoder tool.call); Build.variable "typedValue" ] ]);
+               ])
         and once =
-          Printf.sprintf
-            "{-| Calls %s once and hands its answer over as a Feed: Refused with the call's error, Garbled when it does not fit.\n-}\n%sOnce : Encode.Value -> (Feed %s -> msg) -> Cmd msg\n%sOnce typedArguments typedToMsg =\n    Live.attempt (\\typedAnswer -> typedToMsg (Feed.answered %s typedAnswer)) (%s typedArguments)\n"
-            tool.call tool.call top tool.call (decoder tool.call) tool.call
+          defined
+            ~doc:("Calls " ^ tool.call ^ " once and hands its answer over as a Feed: Refused with the call's error, Garbled when it does not fit.")
+            ~annotation:(fed "Cmd") (tool.call ^ "Once") [ "typedArguments"; "typedToMsg" ]
+            (Build.apply (Build.value "Live" "attempt")
+               [
+                 lambda "typedAnswer" (Build.apply (Build.variable "typedToMsg") [ Build.apply (Build.value "Feed" "answered") [ Build.variable (decoder tool.call); Build.variable "typedAnswer" ] ]);
+                 Build.apply (Build.variable tool.call) [ Build.variable "typedArguments" ];
+               ])
         in
         let calls = match tool.access with Reads -> [ live; once ] | Changes -> [ once ] in
         let record_coders = function
@@ -188,24 +197,29 @@ let declared tools =
               let names = List.mapi (fun index _ -> Printf.sprintf "typedV%d" index) members in
               let decoding_member member =
                 match (member.need, member.node) with
-                | Required, node -> Printf.sprintf "Decode.field %s %s" (literal member.key) (parens (decoding ~top:top_record node))
-                | Optional, (Nullable node | node) -> Printf.sprintf "optionalTypedField %s %s" (literal member.key) (parens (decoding ~top:top_record node))
+                | Required, node -> Build.apply (Build.value "Decode" "field") [ String member.key; decoding ~top:top_record node ]
+                | Optional, (Nullable node | node) -> Build.apply (Build.variable "optionalTypedField") [ String member.key; decoding ~top:top_record node ]
               in
               let encoding_member member =
-                let reached = "typedRecord." ^ member.field in
+                let reached = Expr.Field (Lower.known "typedRecord", Lower.known member.field) in
                 match (member.need, member.node) with
-                | Required, node -> Printf.sprintf "Just ( %s, %s )" (literal member.key) (encoding 1 node reached)
+                | Required, node -> Build.apply (Build.constructor "Just") [ Tuple (String member.key, encoding 1 node reached, None) ]
                 | Optional, (Nullable node | node) ->
-                    Printf.sprintf "Maybe.map (\\typedPresent -> ( %s, %s )) %s" (literal member.key) (encoding 1 node "typedPresent") reached
+                    Build.apply (Build.value "Maybe" "map") [ lambda "typedPresent" (Tuple (String member.key, encoding 1 node (Build.variable "typedPresent"), None)); reached ]
               in
               let decoder_name = record_decoder ~top:top_record name in
+              let built = Expr.Record (List.map2 (fun member value -> (Lower.known member.field, Build.variable value)) members names) in
               [
-                Printf.sprintf "%s : Decode.Decoder %s\n%s =\n    Decode.succeed (\\%s -> { %s })\n%s\n" decoder_name name decoder_name (String.concat " " names)
-                  (String.concat ", " (List.map2 (fun member value -> member.field ^ " = " ^ value) members names))
-                  (String.concat "\n" (List.map (fun member -> "        |> andTypedField (" ^ decoding_member member ^ ")") members));
-                Printf.sprintf "encode%s : %s -> Encode.Value\nencode%s typedRecord =\n    Encode.object\n        (List.filterMap identity\n            [ %s\n            ]\n        )\n"
-                  name name name
-                  (String.concat "\n            , " (List.map encoding_member members));
+                defined ~annotation:(decoder_of (Build.named name [])) decoder_name []
+                  (match (names, members) with
+                  | first :: rest, member :: others ->
+                      Pipe
+                        ( Build.apply (Build.value "Decode" "succeed") [ Lambda (Build.bound first, List.map Build.bound rest, built) ],
+                          Build.apply (Build.variable "andTypedField") [ decoding_member member ],
+                          List.map (fun member -> Build.apply (Build.variable "andTypedField") [ decoding_member member ]) others )
+                  | [], _ | _, [] -> Build.apply (Build.value "Decode" "succeed") [ built ]);
+                defined ~annotation:(Type.Function (Build.named name [], encode_value)) ("encode" ^ name) [ "typedRecord" ]
+                  (Build.apply (Build.value "Encode" "object") [ Build.apply (Build.value "List" "filterMap") [ Build.variable "identity"; List (List.map encoding_member members) ] ]);
               ]
           | _ -> []
         in
@@ -216,29 +230,57 @@ let declared tools =
           | Record _ -> []
           | node ->
               [
-                Printf.sprintf "%s : Decode.Decoder %s\n%s =\n    %s\n" (decoder tool.call) top (decoder tool.call) (decoding ~top:None node);
-                Printf.sprintf "encode%s : %s -> Encode.Value\nencode%s typedValue =\n    %s\n" top top top (encoding 1 node "typedValue");
+                defined ~annotation:(decoder_of (Build.named top [])) (decoder tool.call) [] (decoding ~top:None node);
+                defined ~annotation:(Type.Function (Build.named top [], encode_value)) ("encode" ^ top) [ "typedValue" ] (encoding 1 node (Build.variable "typedValue"));
               ]
         in
-        ( List.filter_map (function Record { name; _ } -> Some name | _ -> None) recorded
-          @ (match node with Record _ -> [] | _ -> [ top ])
-          @ [ decoder tool.call; "encode" ^ top ]
-          @ List.map (fun suffix -> tool.call ^ suffix) (match tool.access with Reads -> [ "Live"; "Once" ] | Changes -> [ "Once" ]),
+        ( List.filter_map (function Record { name; _ } -> Some (Exposing.Type (Upper.known name)) | _ -> None) recorded
+          @ (match node with Record _ -> [] | _ -> [ Exposing.Type (Upper.known top) ])
+          @ List.map
+              (fun name -> Exposing.Value (Lower.known name))
+              ([ decoder tool.call; "encode" ^ top ] @ List.map (fun suffix -> tool.call ^ suffix) (match tool.access with Reads -> [ "Live"; "Once" ] | Changes -> [ "Once" ])),
           aliases @ calls,
           coders ))
       named
   in
   let helpers =
+    let a = Type.Variable (Lower.known "a") and b = Type.Variable (Lower.known "b") in
     match named with
     | [] -> []
     | _ :: _ ->
         [
-          "andTypedField : Decode.Decoder a -> Decode.Decoder (a -> b) -> Decode.Decoder b\nandTypedField typedNext typedDecoder =\n    Decode.map2 (\\typedApply typedArgument -> typedApply typedArgument) typedDecoder typedNext\n";
-          "optionalTypedField : String -> Decode.Decoder a -> Decode.Decoder (Maybe a)\noptionalTypedField typedKey typedDecoder =\n    Decode.value\n        |> Decode.andThen\n            (\\typedObject ->\n                case Decode.decodeValue (Decode.field typedKey Decode.value) typedObject of\n                    Ok _ ->\n                        Decode.field typedKey (Decode.nullable typedDecoder)\n\n                    Err _ ->\n                        Decode.succeed Nothing\n            )\n";
+          defined
+            ~annotation:(Build.arrows [ decoder_of a; decoder_of (Type.Function (a, b)) ] (decoder_of b))
+            "andTypedField" [ "typedNext"; "typedDecoder" ]
+            (Build.apply (Build.value "Decode" "map2")
+               [
+                 Lambda (Build.bound "typedApply", [ Build.bound "typedArgument" ], Build.apply (Build.variable "typedApply") [ Build.variable "typedArgument" ]);
+                 Build.variable "typedDecoder";
+                 Build.variable "typedNext";
+               ]);
+          defined
+            ~annotation:(Build.arrows [ Build.named "String" []; decoder_of a ] (decoder_of (Build.named "Maybe" [ a ])))
+            "optionalTypedField" [ "typedKey"; "typedDecoder" ]
+            (Pipe
+               ( Build.value "Decode" "value",
+                 Build.apply (Build.value "Decode" "andThen")
+                   [
+                     lambda "typedObject"
+                       (Case
+                          ( Build.apply (Build.value "Decode" "decodeValue") [ Build.apply (Build.value "Decode" "field") [ Build.variable "typedKey"; Build.value "Decode" "value" ]; Build.variable "typedObject" ],
+                            ( Build.matching "Ok" [ Anything ],
+                              Build.apply (Build.value "Decode" "field") [ Build.variable "typedKey"; Build.apply (Build.value "Decode" "nullable") [ Build.variable "typedDecoder" ] ] ),
+                            [ (Build.matching "Err" [ Anything ], Build.apply (Build.value "Decode" "succeed") [ Build.constructor "Nothing" ]) ]
+                          ));
+                   ],
+                 [] ));
         ]
   in
   {
     exposed = List.concat_map (fun (exposed, _, _) -> exposed) declarations;
-    outline = String.concat "\n\n" (List.concat_map (fun (_, outline, _) -> outline) declarations);
-    coders = String.concat "\n\n" (List.concat_map (fun (_, _, coders) -> coders) declarations @ helpers);
+    outline = List.concat_map (fun (_, outline, _) -> outline) declarations;
+    coders =
+      (match declarations with [] -> [] | _ :: _ -> [ Declaration.Comment coders_said ])
+      @ List.concat_map (fun (_, _, coders) -> coders) declarations
+      @ helpers;
   }

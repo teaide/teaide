@@ -373,22 +373,14 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
       (match String.length piece > 400 with true -> String.sub piece 0 400 ^ "…" | false -> piece)
   in
   let named source =
-    List.find_map
-      (fun line -> match String.split_on_char ' ' (String.trim line) with "module" :: name :: _ -> Widgets.Layer.Name.parsed name | _ -> None)
-      (String.split_on_char '\n' source)
+    Option.bind (Result.to_option (Elm_source.Header.read source)) (fun (header : Elm_source.Header.t) ->
+        Widgets.Layer.Name.parsed (Elm_source.Module_name.to_string header.name))
   in
   let fresh source =
     match (basis, named source) with
     | New_widget, Some name when List.mem name taken ->
-        let given = Widgets.Layer.Name.to_string (Widgets.Layer.Name.derived wish ~taken) in
-        let rec renamed = function
-          | [] -> []
-          | line :: rest -> (
-              match String.split_on_char ' ' (String.trim line) with
-              | "module" :: _ :: words -> String.concat " " ("module" :: given :: words) :: rest
-              | _ -> line :: renamed rest)
-        in
-        String.concat "\n" (renamed (String.split_on_char '\n' source))
+        Result.fold ~ok:Fun.id ~error:(fun (`Header _) -> source)
+          (Elm_source.Header.renamed (Elm_source.Module_name.known (Widgets.Layer.Name.to_string (Widgets.Layer.Name.derived wish ~taken))) source)
     | New_widget, (Some _ | None) | Changing _, _ -> source
   in
   let needed answer =
@@ -777,34 +769,25 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
       { emptiness = Unasked; shown = chosen; looked = 0; draft = (match basis with New_widget -> None | Changing { source; _ } -> Some source) }
   in
   let program name source =
-    let literal text =
-      let buffer = Buffer.create (String.length text + 2) in
-      Buffer.add_char buffer '"';
-      String.iter
-        (function
-          | '"' -> Buffer.add_string buffer "\\\""
-          | '\\' -> Buffer.add_string buffer "\\\\"
-          | '\n' -> Buffer.add_string buffer "\\n"
-          | '\r' -> Buffer.add_string buffer "\\r"
-          | '\t' -> Buffer.add_string buffer "\\t"
-          | '`' -> Buffer.add_string buffer "\\u{0060}"
-          | c when Char.code c < 0x20 -> Buffer.add_string buffer (Printf.sprintf "\\u{%04X}" (Char.code c))
-          | c -> Buffer.add_char buffer c)
-        text;
-      Buffer.add_char buffer '"';
-      Buffer.contents buffer
-    in
-    String.concat "\n"
-      [
-        "module Main exposing (main)";
-        "";
-        "import Agent exposing (..)";
-        "";
-        "";
-        "main : Task IoErr ()";
-        "main =";
-        "    writeIn layer " ^ literal (Widgets.Layer.Name.to_string name ^ ".elm") ^ " " ^ literal source;
-      ]
+    let open Elm_source in
+    File.print
+      {
+        name = Module_name.known "Main";
+        exposing = Only (Build.exposed_value "main", []);
+        doc = None;
+        imports = [ Build.import ~exposing:Everything "Agent" ];
+        declarations =
+          [
+            Value
+              {
+                doc = None;
+                annotation = Some (Build.named "Task" [ Build.named "IoErr" []; Unit ]);
+                name = Lower.known "main";
+                arguments = [];
+                body = Build.apply (Build.variable "writeIn") [ Build.variable "layer"; String (Widgets.Layer.Name.to_string name ^ ".elm"); String source ];
+              };
+          ];
+      }
   in
   let summary : (made, Protocol.problem) result -> string = function
     | Ok (Made { widget; _ }) -> "Made " ^ Widgets.Layer.Name.to_string widget ^ "."

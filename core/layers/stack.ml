@@ -106,26 +106,11 @@ let discover places =
   let org = Filename.concat places.config "org" in
   let read path = match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None in
   let exposes_layer source =
-    let length = String.length source in
-    let rec find at =
-      if at + 8 > length then None else if String.sub source at 8 = "exposing" then Some (at + 8) else find (at + 1)
-    in
-    let rec blank at = if at < length && String.contains " \t\r\n" source.[at] then blank (at + 1) else at in
-    let rec walk at depth kept =
-      if at >= length then None
-      else
-        match source.[at] with
-        | '(' -> walk (at + 1) (depth + 1) kept
-        | ')' when depth = 1 -> Some (String.of_seq (List.to_seq (List.rev kept)))
-        | ')' -> walk (at + 1) (depth - 1) kept
-        | char when depth = 1 -> walk (at + 1) depth (char :: kept)
-        | _ -> walk (at + 1) depth kept
-    in
-    Option.fold ~none:false
-      ~some:(fun names ->
-        let names = List.map String.trim (String.split_on_char ',' names) in
-        List.mem "layer" names || List.mem ".." names)
-      (Option.bind (find 0) (fun after -> match blank after with start when start < length && source.[start] = '(' -> walk start 0 [] | _ -> None))
+    Result.fold
+      ~ok:(fun (header : Elm_source.Header.t) ->
+        match Elm_source.Exposing.exposes header.exposing (Elm_source.Lower.known "layer") with `Exposed -> true | `Hidden -> false)
+      ~error:(fun (`Header _) -> false)
+      (Elm_source.Header.read source)
   in
   let modules folder scope =
     match Sys.readdir folder with
@@ -133,11 +118,11 @@ let discover places =
     | names ->
         List.filter_map
           (fun file ->
-            let module_name = Filename.remove_extension file in
-            if Filename.extension file = ".elm" && module_name <> "" && Char.uppercase_ascii module_name.[0] = module_name.[0] then
-              let path = Filename.concat folder file in
-              Option.map (fun source -> { scope = scope module_name; path; module_name; source }) (read path)
-            else None)
+            match (Filename.check_suffix file ".elm", Elm_source.Module_name.of_string (Filename.remove_extension file)) with
+            | true, Ok named ->
+                let module_name = Elm_source.Module_name.to_string named and path = Filename.concat folder file in
+                Option.map (fun source -> { scope = scope module_name; path; module_name; source }) (read path)
+            | (true | false), (Ok _ | Error (`Module_name _)) -> None)
           (List.sort compare (Array.to_list names))
   in
   let scoped folder ~main scope =
@@ -224,28 +209,45 @@ let surface (t : t) = t.starter.module_name ^ "Workspace" ^ suffix t.viewer
 
 let modules (t : t) k =
   let included = List.filteri (fun index _ -> index < k) t.layers in
-  let quoted text =
-    "\"" ^ String.concat "" (List.map (function '"' -> "\\\"" | '\\' -> "\\\\" | '\n' -> "\\n" | char -> String.make 1 char) (List.of_seq (String.to_seq text))) ^ "\""
-  in
   let program =
-    String.concat "\n"
-      ([ Printf.sprintf "module %s exposing (main)" (surface t); ""; "import Layer"; "import " ^ t.starter.module_name ]
-      @ List.map (fun layer -> "import " ^ layer.module_name) included
-      @ [ ""; ""; "main ="; Printf.sprintf "    Layer.program %s.starter" t.starter.module_name ]
-      @ (match included with
-        | [] -> [ "        []" ]
-        | first :: rest ->
-            (Printf.sprintf "        [ ( %s, %s.layer )" (quoted first.path) first.module_name
-            :: List.map (fun layer -> Printf.sprintf "        , ( %s, %s.layer )" (quoted layer.path) layer.module_name) rest)
-            @ [ "        ]" ])
-      @ [ "" ])
+    let open Elm_source in
+    let named text = Result.to_option (Module_name.of_string text) in
+    Option.bind (named (surface t)) (fun surface ->
+        Option.map
+          (fun starter ->
+            let layers = List.filter_map (fun layer -> Option.map (fun name -> (layer, name)) (named layer.module_name)) included in
+            ( Module_name.to_string surface,
+              File.print
+                {
+                  name = surface;
+                  exposing = Only (Build.exposed_value "main", []);
+                  doc = None;
+                  imports = List.map (fun name -> { Import.name; alias = None; exposing = None }) (Module_name.known "Layer" :: starter :: List.map snd layers);
+                  declarations =
+                    [
+                      Value
+                        {
+                          doc = None;
+                          annotation = None;
+                          name = Lower.known "main";
+                          arguments = [];
+                          body =
+                            Build.apply (Build.value "Layer" "program")
+                              [
+                                Expr.Value (starter, Lower.known "starter");
+                                List (List.map (fun (layer, name) -> Expr.Tuple (String layer.path, Value (name, Lower.known "layer"), None)) layers);
+                              ];
+                        };
+                    ];
+                } ))
+          (named t.starter.module_name))
   in
   ((t.starter.module_name, t.starter.source)
   :: List.map
        (fun helper -> (helper.module_name, helper.source))
        (List.filter (fun helper -> List.exists (fun layer -> rank layer.scope = rank helper.scope) included) t.helpers))
   @ List.map (fun layer -> (layer.module_name, layer.source)) included
-  @ [ (surface t, program) ]
+  @ Option.to_list program
 
 let entries (t : t) k =
   List.map

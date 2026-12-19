@@ -42,31 +42,63 @@ let integration =
          (quad call_name (oneof_list Integration.Client.[ Reads; Changes ]) (map (String.concat " ") (list_size (int_range 2 8) (oneof_list (prose @ parts)))) (option shape))))
 
 let source { module_name; tools } =
+  let open Elm_source in
   let lower = String.lowercase_ascii module_name in
   let typed =
     Integration.Typed.declared
       (List.filter_map (fun (call, access, _, answer) -> Option.map (fun answer -> { Integration.Typed.call; access; answer }) answer) tools)
   in
+  let message = Type.Variable (Lower.known "msg") and encode_value = Build.named ~qualifier:"Encode" "Value" [] and decode_value = Build.named ~qualifier:"Decode" "Value" [] in
   let functions =
     List.concat_map
       (fun (call, (access : Integration.Client.access), about, _) ->
         let action =
-          Printf.sprintf "{-| %s\n\n%s\nArguments (Encode.object):\n    none\n-}\n%s : Encode.Value -> Task String Decode.Value\n%s arguments =\n    Elm.Kernel.Agent.call %S arguments\n" about
-            (match access with Reads -> "Only reads." | Changes -> "Changes data: a person confirms the call.")
-            call call (lower ^ "." ^ call)
+          Declaration.Value
+            {
+              doc =
+                Some
+                  (about ^ "\n\n"
+                  ^ (match access with Reads -> "Only reads." | Changes -> "Changes data: a person confirms the call.")
+                  ^ "\nArguments (Encode.object):\n    none");
+              annotation = Some (Type.Function (encode_value, Build.named "Task" [ Build.named "String" []; decode_value ]));
+              name = Lower.known call;
+              arguments = [ Build.bound "arguments" ];
+              body = Build.apply (Build.value "Elm.Kernel.Agent" "call") [ String (lower ^ "." ^ call); Build.variable "arguments" ];
+            }
         in
         let feed =
-          Printf.sprintf "{-| Live data of %s: it arrives again whenever it changes.\n-}\n%sFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg\n%sFeed arguments toMsg =\n    Live.listen %S toMsg\n" call call call ("mcp:" ^ lower ^ "/" ^ call)
+          Declaration.Value
+            {
+              doc = Some ("Live data of " ^ call ^ ": it arrives again whenever it changes.");
+              annotation = Some (Build.arrows [ encode_value; Type.Function (decode_value, message) ] (Build.named "Sub" [ message ]));
+              name = Lower.known (call ^ "Feed");
+              arguments = [ Build.bound "arguments"; Build.bound "toMsg" ];
+              body = Build.apply (Build.value "Live" "listen") [ String ("mcp:" ^ lower ^ "/" ^ call); Build.variable "toMsg" ];
+            }
         in
         match access with Reads -> [ (call, action); (call ^ "Feed", feed) ] | Changes -> [ (call, action) ])
       tools
   in
-  Printf.sprintf "module %s exposing (%s)\n\n{-| %s (Code): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\nimport Feed exposing (Feed)\nimport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s%s"
-    module_name
-    (String.concat ", " (List.map fst functions @ typed.exposed))
-    module_name
-    (String.concat "\n\n" (List.map snd functions))
-    (match typed.exposed with [] -> "" | _ :: _ -> "\n\n-- Typed answers\n\n\n" ^ typed.outline ^ "\n\n" ^ Integration.Typed.coders_heading ^ "\n\n\n" ^ typed.coders)
+  File.print
+    {
+      name = Module_name.known module_name;
+      exposing =
+        (match List.map (fun (name, _) -> Exposing.Value (Lower.known name)) functions @ typed.exposed with
+        | [] -> Everything
+        | first :: rest -> Only (first, rest));
+      doc = Some (module_name ^ " (Code): the integration's calls over MCP.");
+      imports =
+        [
+          Build.import ~exposing:(Only (Build.exposed_type "Task", [])) "Agent";
+          Build.import ~exposing:(Only (Build.exposed_type "Feed", [])) "Feed";
+          Build.import ~alias:"Decode" "Json.Decode";
+          Build.import ~alias:"Encode" "Json.Encode";
+          Build.import "Live";
+        ];
+      declarations =
+        List.map snd functions
+        @ (match typed.exposed with [] -> [] | _ :: _ -> (Declaration.Comment "Typed answers" :: typed.outline) @ typed.coders);
+    }
 
 let catalogue =
   Gen.map

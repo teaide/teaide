@@ -75,23 +75,6 @@ let asked text =
 type names = { reserved : string list; present : string list }
 
 let written hub ~project ~layer ~names order =
-  let elm_string text =
-    let buffer = Buffer.create (String.length text + 2) in
-    Buffer.add_char buffer '"';
-    String.iter
-      (function
-        | '"' -> Buffer.add_string buffer "\\\""
-        | '\\' -> Buffer.add_string buffer "\\\\"
-        | '\n' -> Buffer.add_string buffer "\\n"
-        | '\r' -> Buffer.add_string buffer "\\r"
-        | '\t' -> Buffer.add_string buffer "\\t"
-        | c when Char.code c < 0x20 -> Buffer.add_string buffer (Printf.sprintf "\\u{%04X}" (Char.code c))
-        | c -> Buffer.add_char buffer c)
-      text;
-    Buffer.add_char buffer '"';
-    Buffer.contents buffer
-  in
-  let listed items = match items with [] -> "[]" | _ -> "[ " ^ String.concat ", " items ^ " ]" in
   let humanized name =
     let buffer = Buffer.create (String.length name + 8) in
     String.iteri
@@ -131,10 +114,14 @@ let written hub ~project ~layer ~names order =
   in
   let write name imports main =
     let source =
-      String.concat "\n"
-        ([ Printf.sprintf "module %s exposing (main)" (Layer.Name.to_string name); "" ]
-        @ List.map (fun imported -> "import " ^ imported) imports
-        @ [ ""; ""; "main ="; main; "" ])
+      Elm_source.File.print
+        {
+          name = Elm_source.Module_name.known (Layer.Name.to_string name);
+          exposing = Only (Elm_source.Build.exposed_value "main", []);
+          doc = None;
+          imports = List.map (fun name -> { Elm_source.Import.name; alias = None; exposing = None }) imports;
+          declarations = [ Value { doc = None; annotation = None; name = Elm_source.Lower.known "main"; arguments = []; body = main } ];
+        }
     in
     Lwt.map
       (Result.fold ~ok:(fun () -> Ok (Layer.Name.widget name)) ~error:(fun (`Layer _) -> Error (`Blueprint (Unwritable (Layer.Name.widget name)))))
@@ -147,7 +134,8 @@ let written hub ~project ~layer ~names order =
         ~some:(fun source ->
           Result.fold ~error:Lwt.return_error
             ~ok:(fun name ->
-              write name [ "Auto" ] (Printf.sprintf "    Auto.bus %s %s" (elm_string (humanized source)) (elm_string source)))
+              write name [ Elm_source.Module_name.known "Auto" ]
+                (Elm_source.Build.apply (Elm_source.Build.value "Auto" "bus") [ String (humanized source); String source ]))
             (named name ("Bus" ^ String.capitalize_ascii source)))
         (List.find_opt (fun known -> known = source) (List.map fst (Rows.sources ~standing:(fun _ -> Standing.Here) []) @ [ "integrations" ]))
   | Tool { name; integration; tool; arguments } ->
@@ -192,10 +180,8 @@ let written hub ~project ~layer ~names order =
                 }
           in
           let shown = function `String text -> text | `Null -> "" | other -> Yojson.Safe.to_string other in
-          let number value =
-            let text = if Float.is_integer value then Printf.sprintf "%.0f" value else Printf.sprintf "%.15g" value in
-            if value < 0. then "(" ^ text ^ ")" else text
-          in
+          let open Elm_source in
+          let auto name first arguments = Build.apply (Build.value "Auto" name) (Expr.String first :: arguments) in
           let argument (field : Integration.Form.t) =
             let key = field.name in
             let value =
@@ -203,26 +189,23 @@ let written hub ~project ~layer ~names order =
               | None, "path", Required -> Option.map (fun file -> `String file) (List.nth_opt (Lazy.force sources) 0)
               | value, _, _ -> value
             in
+            let just number = Build.apply (Build.constructor "Just") [ number ] in
             let made =
               match (field.kind, value) with
-              | Choice options, _ ->
-                  Printf.sprintf "Auto.choice %s %s %s" (elm_string key) (listed (List.map elm_string options))
-                    (elm_string (Option.fold ~none:"" ~some:shown value))
-              | Text, _ when List.mem key plan.queries ->
-                  Printf.sprintf "Auto.query %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:shown value))
-              | Text, _ -> Printf.sprintf "Auto.text %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:shown value))
-              | Number, Some (`Int n) -> Printf.sprintf "Auto.number %s (Just %s)" (elm_string key) (number (float_of_int n))
-              | Number, Some (`Float n) -> Printf.sprintf "Auto.number %s (Just %s)" (elm_string key) (number n)
-              | Number, _ -> Printf.sprintf "Auto.number %s Nothing" (elm_string key)
-              | Toggle, Some (`Bool true) -> Printf.sprintf "Auto.toggle %s Widget.On" (elm_string key)
-              | Toggle, _ -> Printf.sprintf "Auto.toggle %s Widget.Off" (elm_string key)
+              | Choice options, _ -> auto "choice" key [ List (List.map (fun option -> Expr.String option) options); String (Option.fold ~none:"" ~some:shown value) ]
+              | Text, _ when List.mem key plan.queries -> auto "query" key [ String (Option.fold ~none:"" ~some:shown value) ]
+              | Text, _ -> auto "text" key [ String (Option.fold ~none:"" ~some:shown value) ]
+              | Number, Some (`Int n) -> auto "number" key [ just (Int n) ]
+              | Number, Some (`Float n) ->
+                  auto "number" key [ Option.fold ~none:(Build.constructor "Nothing") ~some:(fun n -> just (Float n)) (Expr.Finite.of_float n) ]
+              | Number, _ -> auto "number" key [ Build.constructor "Nothing" ]
+              | Toggle, Some (`Bool true) -> auto "toggle" key [ Build.constructor ~qualifier:"Widget" "On" ]
+              | Toggle, _ -> auto "toggle" key [ Build.constructor ~qualifier:"Widget" "Off" ]
               | Strings, (None | Some (`List _)) ->
-                  Printf.sprintf "Auto.values %s %s" (elm_string key)
-                    (listed (List.map (fun item -> elm_string (shown item)) (Option.fold ~none:[] ~some:(function `List items -> items | _ -> []) value)))
-              | (Strings | Json), _ ->
-                  Printf.sprintf "Auto.json %s %s" (elm_string key) (elm_string (Option.fold ~none:"" ~some:Yojson.Safe.to_string value))
+                  auto "values" key [ List (List.map (fun item -> Expr.String (shown item)) (Option.fold ~none:[] ~some:(function `List items -> items | _ -> []) value)) ]
+              | (Strings | Json), _ -> auto "json" key [ String (Option.fold ~none:"" ~some:Yojson.Safe.to_string value) ]
             in
-            match field.need with Required -> "Auto.required (" ^ made ^ ")" | Optional -> made
+            match field.need with Required -> Build.apply (Build.value "Auto" "required") [ made ] | Optional -> made
           in
           let across = match plan.layout with Across key -> Some key | Listen | Act -> None in
           let lines =
@@ -232,32 +215,37 @@ let written hub ~project ~layer ~names order =
                    Some field.name <> across && not (List.mem field.name plan.hidden && not (List.mem_assoc field.name given)))
                  fields)
             @ List.map
-                (fun (key, value) -> Printf.sprintf "Auto.json %s %s" (elm_string key) (elm_string (Yojson.Safe.to_string value)))
+                (fun (key, value) -> auto "json" key [ String (Yojson.Safe.to_string value) ])
                 (List.filter
                    (fun (key, _) -> Some key <> across && not (List.exists (fun (field : Integration.Form.t) -> field.name = key) fields))
                    given)
           in
-          let block =
-            match lines with
-            | [] -> "        []"
-            | first :: rest -> String.concat "\n" ((("        [ " ^ first) :: List.map (fun line -> "        , " ^ line) rest) @ [ "        ]" ])
-          in
-          let called = reach.module_name ^ "." ^ reach.call in
           Result.fold ~error:Lwt.return_error
             ~ok:(fun name ->
-              write name [ "Auto"; reach.module_name; "Widget" ]
-                (match plan.layout with
-                | Listen -> Printf.sprintf "    Auto.tool %s\n%s\n        %sFeed" (elm_string plan.title) block called
-                | Act -> Printf.sprintf "    Auto.action %s\n%s\n        %s" (elm_string plan.title) block called
-                | Across key ->
-                    Printf.sprintf "    Auto.across %s\n        %s\n        %s\n%s\n        %sFeed" (elm_string plan.title) (elm_string key)
-                      (listed
-                         (List.map elm_string
-                            (match List.assoc_opt key given with
-                            | Some (`String text) -> List.filter (fun item -> item <> "") (List.map String.trim (String.split_on_char ',' text))
-                            | Some (`List items) -> List.map shown items
-                            | Some _ | None -> List.filteri (fun index _ -> index < 5) (Lazy.force sources))))
-                      block called))
+              Result.fold
+                ~error:(fun _ -> Lwt.return_error (`Blueprint (Unwritable (Layer.Name.widget name))))
+                ~ok:(fun (qualifier, call) ->
+                  let fed = Expr.Value (qualifier, Lower.known (Lower.to_string call ^ "Feed")) in
+                  write name [ Module_name.known "Auto"; qualifier; Module_name.known "Widget" ]
+                    (match plan.layout with
+                    | Listen -> auto "tool" plan.title [ List lines; fed ]
+                    | Act -> auto "action" plan.title [ List lines; Value (qualifier, call) ]
+                    | Across key ->
+                        auto "across" plan.title
+                          [
+                            String key;
+                            List
+                              (List.map
+                                 (fun item -> Expr.String item)
+                                 (match List.assoc_opt key given with
+                                 | Some (`String text) -> List.filter (fun item -> item <> "") (List.map String.trim (String.split_on_char ',' text))
+                                 | Some (`List items) -> List.map shown items
+                                 | Some _ | None -> List.filteri (fun index _ -> index < 5) (Lazy.force sources)));
+                            List lines;
+                            fed;
+                          ]))
+                (Result.bind (Module_name.of_string reach.module_name) (fun qualifier ->
+                     Result.map (fun call -> (qualifier, call)) (Lower.of_string reach.call))))
             (named name plan.fallback))
         (Integration.Hub.tool hub ~integration ~tool)
 

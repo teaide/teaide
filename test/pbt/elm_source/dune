@@ -1,0 +1,3 @@
+(test
+ (name pbt_elm_source)
+ (libraries pbt elm_source dartea.parse dartea.frontend dartea.data dartea.reporting qcheck-core))
