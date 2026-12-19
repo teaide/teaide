@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Landing hero: the IDE you’ll never outgrow</title>
+<title>Landing hero: an OS you build by asking</title>
 <link rel="stylesheet" href="./fonts.css">
 <link rel="stylesheet" href="./icons.css">
 <style>
@@ -514,9 +514,9 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
     <div class="fw f-fix" data-k="4" style="--x:min(50vw - 150px, 590px);--t:58%;--fy:-160px"><div class="fw-h"><b>Fix ready</b><small>on your phone too</small></div><p>TypeError in emit_case · 2 files · 214 tests pass</p><div class="fw-btns"><span class="b1">Accept</span><span>Review</span></div></div>
     <div class="fw f-mine" id="fmine" style="--x:min(50vw - 150px, 590px);--t:58%;--fy:-160px"><div class="fw-h"><b id="fmt"></b><small>yours, once you install</small></div><div class="fw-sk"><i></i><i></i><i></i></div></div>
   </div>
-  <span class="kick" id="hkick"><b>Started as an IDE.</b> Grew into an OS.</span>
-  <h1>The IDE you’ll <em>never outgrow.</em></h1>
-  <p>Ask for any tool. It&rsquo;s a widget here in a minute.</p>
+  <span class="kick" id="hkick">The IDE you&rsquo;ll never outgrow.</span>
+  <h1>An OS you build <em>by asking.</em></h1>
+  <p>Stop hunting for plugins. Ask for what&rsquo;s missing &mdash; it runs as a live widget next to your code.</p>
   <form class="ask" id="ask"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><input class="ask-t" id="askt" autocomplete="off" aria-label="Ask for anything" placeholder="Ask for anything…"><span class="ask-to">To: Claude ▾</span><button class="ask-go" id="askgo" aria-label="Send"><span class="chat-icon chat-icon--send"></span></button></form>
   <p class="ask-r" id="askr" aria-live="polite"></p>
   <div class="ctas"><a class="btn" href="/download/TeaIDE.dmg">Download for Mac · free</a><a class="btn ghost" href="/download/teaide_amd64.deb">Download for Linux</a></div>
@@ -1028,7 +1028,7 @@ const aurora = (c) => {
   requestAnimationFrame(frame);
 };
 mini();
-const EYEBROWS = { 1: '<b>Started as an IDE.</b> Grew into an OS.', 2: '<b>An IDE?</b> Already an OS.', 3: '<b>IDE or OS?</b> Yes.' };
+const EYEBROWS = { 1: 'The IDE you’ll never outgrow.', 2: '<b>Started as an IDE.</b> Grew into an OS.', 3: 'Beyond editors and plugins.' };
 const eq = new URLSearchParams(location.search).get('e');
 if (EYEBROWS[eq]) {
   $('hkick').innerHTML = EYEBROWS[eq];
@@ -1237,9 +1237,9 @@ const laneHop = (c) => {
 };
 document.querySelectorAll('canvas.hop').forEach(laneHop);
 const ASKS = [
+  ['My eyes hurt', '<b>Eye Break</b> from Store. It asks before it starts.'],
   ['Show new Sentry errors next to failing CI', '<b>Errors and CI</b> is on your Home'],
   ['Bring Codex in to write the tests', '<b>Codex</b> joined from Asya’s laptop'],
-  ['My eyes hurt', '<b>Eye Break</b> from Store. It asks before it starts.'],
   ['A calm shader for my background', '<b>Aurora</b> is your wallpaper now'],
   ['Fix the TypeError and send it to my phone', '<b>Fix ready.</b> Accept it from your phone.'],
 ];

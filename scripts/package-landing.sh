@@ -13,7 +13,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 boards=$root/docs/design/mockups
 rm -rf "$out"
 mkdir -p "$out/fonts"
-head='<title>TeaIDE — the IDE you’ll never outgrow</title><link rel="icon" type="image/png" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+head='<title>TeaIDE — an OS you build by asking</title><link rel="icon" type="image/png" href="/icon-192.png"><link rel="apple-touch-icon" href="/apple-touch-icon.png">'
 sed "s#<title>[^<]*</title>#$head#" "$boards/LandingHero.dc.html" >"$out/index.html"
 grep -q 'rel="apple-touch-icon"' "$out/index.html" || { echo "package-landing: the board has no <title> to replace" >&2; exit 1; }
 cp "$root/shell/www/icons/icon-192.png" "$root/shell/www/icons/apple-touch-icon.png" "$out/"
