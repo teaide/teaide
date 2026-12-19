@@ -36,6 +36,7 @@ These rules are for every coding agent (Codex, Claude Code, Cursor, Gemini) and 
 - No keyword lists for reading people's words; use the existing readers.
 - No meaning kept in strings: a fixed set of values is a variant (`[@name "…"]` for its wire form), a string with rules an abstract type with a smart constructor. A variant's words are said once, by `[@name]` and the codec jsonkit derives; no printer or parser by hand beside it (`Reads -> "reads"`, `"reads" -> Reads`). `@runtest` counts per file the string literals matched on, those compared against, and the arms that print a constructor as a string literal (`core/derived/by_string`), and the counts may only fall.
 - No meaning kept in bare numbers: a duration, an HTTP status, an exit code, a port or a size is a type of ours (`Exit_status`, not `128 + signal`). `@runtest` counts per file the 1000s that turn seconds into milliseconds by hand, the statuses and exit codes (100–599) compared against or matched on a `status` or a `code`, and the numbers given as is to an argument named for a unit (`~timeout:20.`) (`core/derived/by_number`), and the counts may only fall.
+- No meaning kept in other bare values, and nothing by hand that a deriver writes (`ppx_deriving`, `ppx_enumerate`, `ppx_compare`, `ppx_string_conv`, jsonkit). `@runtest` counts per file what the two ratchets above do not (`core/derived/by_value`): strings looked up or keyed (`List.mem x [ "a" ]`, `List.assoc "k"`, `= Some "x"`, `( <> ) ""`, `"goal:" ^ id`, a split matched by position), chars matched on or compared against, a bare number given to a sleep or a timeout (a `Duration.t` says its unit), a `true` or `false` given to a function, and a hand `equal`, `compare` or list of constructors. A lexer's or another program's syntax goes to `allowed` with its column and the reason. The counts may only fall.
 
 ## Gates
 
@@ -51,6 +52,7 @@ To lower the Law 0 baseline after a count falls: `dune exec shell/law0/main.exe 
 To lower the one of JSON by hand: `dune exec core/derived/by_hand/main.exe -- write . core/derived/by_hand/baseline core/derived/by_hand/allowed`.
 To lower the one of strings where a type should be: `dune exec core/derived/by_string/main.exe -- write . core/derived/by_string/baseline core/derived/by_string/allowed`.
 To lower the one of numbers where a type should be: `dune exec core/derived/by_number/main.exe -- write . core/derived/by_number/baseline`.
+To lower the one of other bare values: `dune exec core/derived/by_value/main.exe -- write . core/derived/by_value/baseline core/derived/by_value/allowed`.
 To lower the one of hand-written JS: `dune exec shell/js_lines/main.exe -- write . shell/js_lines/baseline`.
 
 ## Process
