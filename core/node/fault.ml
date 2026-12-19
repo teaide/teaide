@@ -95,34 +95,9 @@ type t = {
   fix : string option; [@option] [@drop_default]
   file : string option; [@option] [@drop_default]
 }
-[@@deriving json]
+[@@deriving json, make]
 
-let coded code =
-  {
-    code = Derived.Word.said Code.to_json code;
-    verb = None;
-    flag = None;
-    argument = None;
-    value = None;
-    expected = None;
-    given = None;
-    text = None;
-    local = None;
-    remote = None;
-    local_protocol = None;
-    remote_protocol = None;
-    project = None;
-    host = None;
-    path = None;
-    missing = None;
-    status = None;
-    build = None;
-    output = None;
-    report = None;
-    problem = None;
-    fix = None;
-    file = None;
-  }
+let coded code = make ~code:(Derived.Word.said Code.to_json code) ()
 
 let json fault = (to_json fault :> Yojson.Safe.t)
 let read json = Result.to_option (Derived.read of_json json)
