@@ -1,94 +1,6 @@
 open Jsonkit.Primitives
 
 module Wire = struct
-  type point = {
-    time : string;
-    value : float;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_zone = {
-    id : string;
-    name : string;
-    status : string;
-    plan : string;
-    requests : int;
-    threats : int;
-    last_purge : string;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_zones = {
-    zones : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_analytics = {
-    zone : string;
-    requests : Derived.Foreign.t;
-    errors : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_workers = {
-    workers : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_worker = {
-    name : string;
-    route : string;
-    requests : int;
-    errors : int;
-    updated : string;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_purge = {
-    zone : Derived.Foreign.t;
-    purged : string;
-  }
-  [@@deriving to_json]
-
-  type actions_run = {
-    id : int;
-    name : string;
-    branch : string;
-    pr : Derived.Foreign.t;
-    event : string;
-    status : string;
-    conclusion : Derived.Foreign.t;
-    actor : string;
-    duration : int;
-    started : string;
-  }
-  [@@deriving to_json]
-
-  type actions_job = {
-    id : int;
-    name : string;
-    status : string;
-    conclusion : Derived.Foreign.t;
-    duration : int;
-    failed_step : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type actions_runs = {
-    workflow_runs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type actions_jobs = {
-    jobs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type actions_log = {
-    job_id : int;
-    lines : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
 
   type docker_image = {
     id : string;
@@ -163,17 +75,6 @@ let keyed fields =
   (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.map (fun (name, value) -> (name, Derived.Foreign.taken value)) fields)) :> Yojson.Safe.t)
 
 let empty () = (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)
-
-let series ~start:(hour, minute) ~step values =
-  `List
-    (List.mapi
-       (fun i value ->
-         let at = (hour * 60) + minute + (i * step) in
-         (Wire.point_to_json {
-             time = (Printf.sprintf "%02d:%02d" (at / 60 mod 24) (at mod 60));
-             value = value;
-           } :> Yojson.Safe.t))
-       values)
 
 let clock () =
   let now = Unix.localtime (Unix.time ()) in
@@ -2212,207 +2113,157 @@ let aws (world : World.Aws.t) =
   ]
 
 
+(** Cloudflare as its MCP server answers. *)
+module Cloudflare_wire = struct
+  (** Where a zone stands. *)
+  type zone_status = Active [@name "active"] [@@deriving to_json] [@@compact_variants]
+
+  type zone = { id : string; name : string; status : zone_status; plan : string; requests : int; threats : int; last_purge : string } [@@deriving to_json]
+  type zones = { zones : zone list } [@@deriving to_json]
+  type point = { time : string; value : float } [@@deriving to_json]
+  type analytics = { zone : string; requests : point list; errors : point list } [@@deriving to_json]
+  type worker = { name : string; route : string; requests : int; errors : int; updated : string } [@@deriving to_json]
+  type workers = { workers : worker list } [@@deriving to_json]
+  type purge = { zone : zone; purged : string } [@@deriving to_json]
+  type analytics_wanted = { zone : string option [@option] [@description "Domain; the account's first zone by default"] } [@@deriving of_json, jsonschema]
+
+  type purge_wanted = { zone : string; [@description "Domain"] path : string option [@option] [@description "Path; without it, the whole cache"] }
+  [@@deriving of_json, jsonschema]
+end
+
 let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
   let ((_, main, _, traffic, _) as first), others = zones in
   let purged = Hashtbl.create 5 in
-  let zone (id, name, plan, requests, threats) =
-    (Wire.cloudflare_zone_to_json {
-        id = id;
-        name = name;
-        status = "active";
-        plan = plan;
-        requests = requests;
-        threats = threats;
-        last_purge = (Option.value ~default:"yesterday 18:12" (Hashtbl.find_opt purged name));
-      } :> Yojson.Safe.t)
+  let zone (id, name, plan, requests, threats) : Cloudflare_wire.zone =
+    { id; name; status = Active; plan; requests; threats; last_purge = Option.value ~default:"yesterday 18:12" (Hashtbl.find_opt purged name) }
   in
   let found name = Option.to_result ~none:(Tool.unknown "zone" (`Named name)) (List.find_opt (fun (_, n, _, _, _) -> n = name) (first :: others)) in
+  let series values =
+    List.mapi
+      (fun i value : Cloudflare_wire.point ->
+        let at = (8 * 60) + (i * 10) in
+        { time = Printf.sprintf "%02d:%02d" (at / 60 mod 24) (at mod 60); value })
+      values
+  in
   [
-    {
-      By_fields.name = "zones_list";
-      about = "Zones of the account with traffic for the last day.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (Wire.cloudflare_zones_to_json {
-          zones = Derived.Foreign.taken (`List (List.map zone (first :: others)));
-        } :> Yojson.Safe.t));
-    };
-    {
-      name = "get_zone_analytics";
-      about = "Zone requests and 5xx over two hours in 10-minute steps.";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "zone" `String ("Domain, " ^ main ^ " by default") ];
-      run =
-        (fun arguments ->
-          let name = Option.value ~default:main (By_fields.text arguments "zone") in
-          Result.map
-            (fun (_, _, _, daily, _) ->
-              let scaled values = List.map (fun value -> Float.round (value *. float_of_int daily /. float_of_int traffic)) values in
-              (Wire.cloudflare_analytics_to_json {
-                  zone = name;
-                  requests = Derived.Foreign.taken (series ~start:(8, 0) ~step:10 (scaled requests));
-                  errors = Derived.Foreign.taken (series ~start:(8, 0) ~step:10 (scaled errors));
-                } :> Yojson.Safe.t))
-            (found name));
-    };
-    {
-      name = "workers_list";
-      about = "Cloudflare Workers in the account.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (Wire.cloudflare_workers_to_json {
-                workers = Derived.Foreign.taken (`List
-                     (List.map
-                        (fun (name, route, requests, errors, updated) ->
-                          (Wire.cloudflare_worker_to_json {
-                              name = name;
-                              route = route;
-                              requests = requests;
-                              errors = errors;
-                              updated = updated;
-                            } :> Yojson.Safe.t))
-                        workers));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "purge_cache";
-      about = "Purge a zone's cache entirely or for one path.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "zone" `String "Domain"; By_fields.optional "path" `String "Path; without it, the whole cache" ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given arguments "zone") (fun name ->
-              Result.map
-                (fun chosen ->
-                  Hashtbl.replace purged name (clock ());
-                  (Wire.cloudflare_purge_to_json {
-                      zone = Derived.Foreign.taken (zone chosen);
-                      purged = (Option.value ~default:"everything" (By_fields.text arguments "path"));
-                    } :> Yojson.Safe.t))
-                (found name)));
-    };
+    Tool.typed ~name:"zones_list" ~about:"Zones of the account with traffic for the last day." Tool.Reads Derived.nothing Cloudflare_wire.zones_to_json (fun () ->
+        Ok { Cloudflare_wire.zones = List.map zone (first :: others) });
+    Tool.typed ~name:"get_zone_analytics" ~about:"Zone requests and 5xx over two hours in 10-minute steps." Tool.Reads
+      { Derived.schema = Cloudflare_wire.analytics_wanted_jsonschema; of_json = Cloudflare_wire.analytics_wanted_of_json } Cloudflare_wire.analytics_to_json
+      (fun ({ zone } : Cloudflare_wire.analytics_wanted) ->
+        let name = Option.value ~default:main zone in
+        Result.map
+          (fun (_, _, _, daily, _) ->
+            let scaled values = List.map (fun value -> Float.round (value *. float_of_int daily /. float_of_int traffic)) values in
+            { Cloudflare_wire.zone = name; requests = series (scaled requests); errors = series (scaled errors) })
+          (found name));
+    Tool.typed ~name:"workers_list" ~about:"Cloudflare Workers in the account." Tool.Reads Derived.nothing Cloudflare_wire.workers_to_json (fun () ->
+        Ok { Cloudflare_wire.workers = List.map (fun (name, route, requests, errors, updated) : Cloudflare_wire.worker -> { name; route; requests; errors; updated }) workers });
+    Tool.typed ~name:"purge_cache" ~about:"Purge a zone's cache entirely or for one path." Tool.Changes
+      { Derived.schema = Cloudflare_wire.purge_wanted_jsonschema; of_json = Cloudflare_wire.purge_wanted_of_json } Cloudflare_wire.purge_to_json
+      (fun ({ zone = name; path } : Cloudflare_wire.purge_wanted) ->
+        Result.map
+          (fun chosen ->
+            Hashtbl.replace purged name (clock ());
+            { Cloudflare_wire.zone = zone chosen; purged = Option.value ~default:"everything" path })
+          (found name));
   ]
+
+(** GitHub Actions as the demo answers. *)
+module Actions_wire = struct
+  (** Where a run or a job stands. *)
+  type status = Queued [@name "queued"] | In_progress [@name "in_progress"] | Completed [@name "completed"] [@@deriving to_json] [@@compact_variants]
+
+  (** How a finished run or job ended. *)
+  type conclusion = Success [@name "success"] | Failure [@name "failure"] | Cancelled [@name "cancelled"] [@@deriving to_json] [@@compact_variants]
+
+  type run = {
+    id : int;
+    name : string;
+    branch : string;
+    pr : int option;
+    event : string;
+    status : status;
+    conclusion : conclusion option;
+    actor : string;
+    duration : int;
+    started : string;
+  }
+  [@@deriving to_json]
+
+  type job = { id : int; name : string; status : status; conclusion : conclusion option; duration : int; failed_step : string option } [@@deriving to_json]
+  type runs = { workflow_runs : run list } [@@deriving to_json]
+  type jobs = { jobs : job list } [@@deriving to_json]
+  type log = { job_id : int; lines : string list } [@@deriving to_json]
+  type runs_wanted = { branch : string option [@option] [@description "Branch, e.g. main"] } [@@deriving of_json, jsonschema]
+  type run_wanted = { run_id : Derived.Number.t [@description "Run id"] } [@@deriving of_json, jsonschema]
+  type job_wanted = { job_id : Derived.Number.t [@description "Job id"] } [@@deriving of_json, jsonschema]
+end
 
 let actions { World.Actions.repository; runs; run_states; jobs; job_states; failures } =
   let run_states = Hashtbl.of_seq (List.to_seq run_states) in
   let job_states = Hashtbl.of_seq (List.to_seq job_states) in
-  let run (id, name, branch, pr, event, actor, duration, started) =
-    let status, conclusion =
+  let run (id, name, branch, pr, event, actor, duration, started) : Actions_wire.run =
+    let ((status, conclusion) : Actions_wire.status * Actions_wire.conclusion option) =
       match Option.value ~default:`Queued (Hashtbl.find_opt run_states id) with
-      | `Queued -> ("queued", `Null)
-      | `In_progress -> ("in_progress", `Null)
-      | `Success -> ("completed", `String "success")
-      | `Failure -> ("completed", `String "failure")
-      | `Cancelled -> ("completed", `String "cancelled")
+      | `Queued -> (Queued, None)
+      | `In_progress -> (In_progress, None)
+      | `Success -> (Completed, Some Success)
+      | `Failure -> (Completed, Some Failure)
+      | `Cancelled -> (Completed, Some Cancelled)
     in
-    (Wire.actions_run_to_json {
-        id = id;
-        name = name;
-        branch = branch;
-        pr = Derived.Foreign.taken (Option.fold ~none:`Null ~some:(fun number -> `Int number) pr);
-        event = event;
-        status = status;
-        conclusion = Derived.Foreign.taken (conclusion);
-        actor = actor;
-        duration = duration;
-        started = started;
-      } :> Yojson.Safe.t)
+    { id; name; branch; pr; event; status; conclusion; actor; duration; started }
   in
-  let job (id, _, name, duration) =
-    let status, conclusion, step =
+  let job (id, _, name, duration) : Actions_wire.job =
+    let ((status, conclusion, failed_step) : Actions_wire.status * Actions_wire.conclusion option * string option) =
       match Option.value ~default:`Queued (Hashtbl.find_opt job_states id) with
-      | `Queued -> ("queued", `Null, `Null)
-      | `In_progress -> ("in_progress", `Null, `Null)
-      | `Success -> ("completed", `String "success", `Null)
-      | `Failed_at step -> ("completed", `String "failure", `String step)
+      | `Queued -> (Queued, None, None)
+      | `In_progress -> (In_progress, None, None)
+      | `Success -> (Completed, Some Success, None)
+      | `Failed_at step -> (Completed, Some Failure, Some step)
     in
-    (Wire.actions_job_to_json {
-        id = id;
-        name = name;
-        status = status;
-        conclusion = Derived.Foreign.taken (conclusion);
-        duration = duration;
-        failed_step = Derived.Foreign.taken (step);
-      } :> Yojson.Safe.t)
+    { id; name; status; conclusion; duration; failed_step }
   in
-  let found arguments =
-    Result.bind (By_fields.given_number arguments "run_id") (fun id ->
-        Option.to_result ~none:(Tool.unknown "run" (`Numbered id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) runs))
-  in
+  let found id = Option.to_result ~none:(Tool.unknown "run" (`Numbered id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) runs) in
   [
-    {
-      By_fields.name = "list_workflow_runs";
-      about = "GitHub Actions runs in " ^ repository ^ ", newest first.";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "branch" `String "Branch, e.g. main" ];
-      run =
-        (fun arguments ->
-          let keeps (_, _, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) (By_fields.text arguments "branch") in
-          Ok (Wire.actions_runs_to_json {
-              workflow_runs = Derived.Foreign.taken (`List (List.map run (List.filter keeps runs)));
-            } :> Yojson.Safe.t));
-    };
-    {
-      name = "list_workflow_jobs";
-      about = "Jobs of one run.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "run_id" `Integer "Run id" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun (id, _, _, _, _, _, _, _) -> (Wire.actions_jobs_to_json {
-                jobs = Derived.Foreign.taken (`List (List.map job (List.filter (fun (_, owner, _, _) -> owner = id) jobs)));
-              } :> Yojson.Safe.t))
-            (found arguments));
-    };
-    {
-      name = "get_job_logs";
-      about = "Job log.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "job_id" `Integer "Job id" ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given_number arguments "job_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "job" (`Numbered id))
-                (Option.map
-                   (fun (_, _, name, _) ->
-                     let lines =
-                       match Option.value ~default:`Queued (Hashtbl.find_opt job_states id) with
-                       | `Failed_at step -> Option.value ~default:[ "Running " ^ step; "Failed" ] (List.assoc_opt step failures)
-                       | `Success -> [ "Running " ^ name; "All checks passed" ]
-                       | `In_progress -> [ "Running " ^ name ^ "…" ]
-                       | `Queued -> [ "Waiting for a runner…" ]
-                     in
-                     (Wire.actions_log_to_json {
-                         job_id = id;
-                         lines = Derived.Foreign.taken (`List (List.map (fun line -> `String line) lines));
-                       } :> Yojson.Safe.t))
-                   (List.find_opt (fun (i, _, _, _) -> i = id) jobs))));
-    };
-    {
-      name = "rerun_failed_jobs";
-      about = "Rerun the failed jobs of a run.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "run_id" `Integer "Run id" ];
-      run =
-        (fun arguments ->
-          Result.bind (found arguments) (fun ((id, _, _, _, _, _, _, _) as found) ->
-              match Hashtbl.find_opt run_states id with
-              | Some `Failure ->
-                  Hashtbl.replace run_states id `In_progress;
-                  List.iter
-                    (fun (job, owner, _, _) ->
-                      match Hashtbl.find_opt job_states job with
-                      | Some (`Failed_at _) when owner = id -> Hashtbl.replace job_states job `In_progress
-                      | _ -> ())
-                    jobs;
-                  Ok (run found)
-              | _ -> Error { Tool.code = "no_failed_jobs"; id = Tool.Numbered id; text = Printf.sprintf "Run %d has no failed jobs" id }));
-    };
+    Tool.typed ~name:"list_workflow_runs" ~about:("GitHub Actions runs in " ^ repository ^ ", newest first.") Tool.Reads
+      { Derived.schema = Actions_wire.runs_wanted_jsonschema; of_json = Actions_wire.runs_wanted_of_json } Actions_wire.runs_to_json
+      (fun ({ branch = wanted } : Actions_wire.runs_wanted) ->
+        let keeps (_, _, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) wanted in
+        Ok { Actions_wire.workflow_runs = List.map run (List.filter keeps runs) });
+    Tool.typed ~name:"list_workflow_jobs" ~about:"Jobs of one run." Tool.Reads
+      { Derived.schema = Actions_wire.run_wanted_jsonschema; of_json = Actions_wire.run_wanted_of_json } Actions_wire.jobs_to_json
+      (fun ({ run_id = Number wanted } : Actions_wire.run_wanted) ->
+        Result.map (fun (id, _, _, _, _, _, _, _) -> { Actions_wire.jobs = List.map job (List.filter (fun (_, owner, _, _) -> owner = id) jobs) }) (found wanted));
+    Tool.typed ~name:"get_job_logs" ~about:"Job log." Tool.Reads
+      { Derived.schema = Actions_wire.job_wanted_jsonschema; of_json = Actions_wire.job_wanted_of_json } Actions_wire.log_to_json
+      (fun ({ job_id = Number id } : Actions_wire.job_wanted) ->
+        Option.to_result ~none:(Tool.unknown "job" (`Numbered id))
+          (Option.map
+             (fun (_, _, name, _) ->
+               let lines =
+                 match Option.value ~default:`Queued (Hashtbl.find_opt job_states id) with
+                 | `Failed_at step -> Option.value ~default:[ "Running " ^ step; "Failed" ] (List.assoc_opt step failures)
+                 | `Success -> [ "Running " ^ name; "All checks passed" ]
+                 | `In_progress -> [ "Running " ^ name ^ "…" ]
+                 | `Queued -> [ "Waiting for a runner…" ]
+               in
+               { Actions_wire.job_id = id; lines })
+             (List.find_opt (fun (i, _, _, _) -> i = id) jobs)));
+    Tool.typed ~name:"rerun_failed_jobs" ~about:"Rerun the failed jobs of a run." Tool.Changes
+      { Derived.schema = Actions_wire.run_wanted_jsonschema; of_json = Actions_wire.run_wanted_of_json } Actions_wire.run_to_json
+      (fun ({ run_id = Number wanted } : Actions_wire.run_wanted) ->
+        Result.bind (found wanted) (fun ((id, _, _, _, _, _, _, _) as found) ->
+            match Hashtbl.find_opt run_states id with
+            | Some `Failure ->
+                Hashtbl.replace run_states id `In_progress;
+                List.iter
+                  (fun (job, owner, _, _) -> match Hashtbl.find_opt job_states job with Some (`Failed_at _) when owner = id -> Hashtbl.replace job_states job `In_progress | _ -> ())
+                  jobs;
+                Ok (run found)
+            | _ -> Error { Tool.code = "no_failed_jobs"; id = Tool.Numbered id; text = Printf.sprintf "Run %d has no failed jobs" id }));
   ]
+
 
 let docker { World.Docker.containers; states; images; logs; quiet } =
   let states = Hashtbl.of_seq (List.to_seq states) in
@@ -2594,7 +2445,7 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("postgres", fun () -> postgres world.World.postgres);
     ("stripe", fun () -> List.map By_fields.tool (Demo_stripe.tools world.World.stripe));
     ("aws", fun () -> aws world.World.aws);
-    ("cloudflare", fun () -> List.map By_fields.tool (cloudflare world.World.cloudflare));
-    ("actions", fun () -> List.map By_fields.tool (actions world.World.actions));
+    ("cloudflare", fun () -> cloudflare world.World.cloudflare);
+    ("actions", fun () -> actions world.World.actions);
     ("docker", fun () -> List.map By_fields.tool (docker world.World.docker));
   ]
