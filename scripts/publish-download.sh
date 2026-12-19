@@ -1,14 +1,16 @@
 #!/bin/sh
 # Publishes release files on the cloud host, served by the landing's Caddy at https://<domain>/download/
-# (docs/release.md, "Downloads"). Each file goes to download/<VERSION>/ under its own name, and the Mac disk image and
-# the .debs also to stable names the landing links to: download/TeaIDE.dmg, download/teaide_amd64.deb and
-# download/teaide_arm64.deb. download/latest points at the newest <VERSION> (the install script's download base), and
-# each folder gets a SHA256SUMS of what it serves, computed on the host. Files are root's, 0644.
+# (docs/release.md, "Downloads"). Each file goes to download/<VERSION>/ under its own name, and the Mac disk image, the
+# .debs and the .rpms also to stable names: download/TeaIDE.dmg, download/teaide_amd64.deb and download/teaide_arm64.deb,
+# which the landing links to, and download/teaide_x86_64.rpm and download/teaide_aarch64.rpm. download/latest points at
+# the newest <VERSION> (the install script's download base), and each folder gets a SHA256SUMS of what it serves,
+# computed on the host. Files are root's, 0644.
 #
 #   scripts/publish-download.sh FILE...
 #
 #   FILE  dist/TeaIDE-<VERSION>.dmg, dist/TeaIDE-<VERSION>-macos-arm64.zip, dist/teaide_<VERSION>_<arch>.deb,
-#         dist/teaide-<VERSION>-linux-<arch>.tar.gz or _build/default/scripts/install.sh; every versioned name carries
+#         dist/teaide-<VERSION>-1.<x86_64|aarch64>.rpm, dist/teaide-<VERSION>-linux-<arch>.tar.gz or
+#         _build/default/scripts/install.sh; every versioned name carries
 #         the same <VERSION>
 #
 # The host is ubuntu@84.12.19.186 ($CLOUD_HOST) with the key ~/.ssh/teaide_cloud ($CLOUD_KEY), checked against
@@ -36,6 +38,8 @@ for file in "$@"; do
     TeaIDE-*.dmg) named=${name#TeaIDE-}; named=${named%.dmg}; stable=TeaIDE.dmg ;;
     teaide_*_amd64.deb | teaide_*_arm64.deb)
       arch=${name##*_}; arch=${arch%.deb}; named=${name#teaide_}; named=${named%_*}; stable=teaide_$arch.deb ;;
+    teaide-*-1.x86_64.rpm | teaide-*-1.aarch64.rpm)
+      arch=${name%.rpm}; arch=${arch##*.}; named=${name#teaide-}; named=${named%-1.*}; stable=teaide_$arch.rpm ;;
     teaide-*-linux-amd64.tar.gz | teaide-*-linux-arm64.tar.gz) named=${name#teaide-}; named=${named%-linux-*} ;;
     install.sh) named="" ;;
     *) fail "$name is not a release file (see the usage at the top of this script)" ;;

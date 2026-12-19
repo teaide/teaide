@@ -1,17 +1,19 @@
 #!/bin/sh
 # Builds TeaIDE for Linux on this machine's processor (x86_64 or aarch64): a relocatable folder
-# dist/teaide-<VERSION>-linux-<arch>/, its tarball, and a .deb that installs it under /opt/teaide. docs/release.md,
-# "Linux", says what is inside and how it starts.
+# dist/teaide-<VERSION>-linux-<arch>/, its tarball, and a .deb and an .rpm that install it under /opt/teaide.
+# docs/release.md, "Linux", says what is inside and how it starts.
 #
-#   scripts/package-linux.sh [--assets DIR] [--no-build] [--no-deb]
+#   scripts/package-linux.sh [--assets DIR] [--no-build] [--no-deb] [--no-rpm]
 #
 #   --assets DIR  take the shell, the packs and the skills from DIR, a _build/default built on another machine (the
 #                 Mac: they do not depend on the platform), and build only the two programs here; without it the
 #                 shell is built here too (scripts/build.sh), as on a CI runner
 #   --no-build    package what _build holds now, without building again
-#   --no-deb      stop at the folder and the tarball
+#   --no-deb      make no .deb
+#   --no-rpm      make no .rpm
 #
-# It needs opam with the switch $TEAIDE_OPAM_SWITCH (test54 by default) and, for the .deb, dpkg-deb. Building the shell
+# It needs opam with the switch $TEAIDE_OPAM_SWITCH (test54 by default), for the .deb dpkg-deb, and for the .rpm
+# rpmbuild (Ubuntu's package rpm: a build tool only, nothing of it is shipped). Building the shell
 # here also needs Node.js and $DARTEA, the pinned Dartea compiler (docs/dev.md; scripts/build-dartea.sh builds it).
 set -eu
 
@@ -21,12 +23,14 @@ assets="$root/_build/default"
 shell=here
 build=yes
 deb=yes
+rpm=yes
 while [ $# -gt 0 ]; do
   case "$1" in
     --assets) [ $# -ge 2 ] || { echo "package-linux: --assets needs a folder" >&2; exit 2; }; assets=$2; shell=elsewhere; shift ;;
     --no-build) build=no ;;
     --no-deb) deb=no ;;
-    *) echo "package-linux: unknown option $1 (expected --assets DIR, --no-build or --no-deb)" >&2; exit 2 ;;
+    --no-rpm) rpm=no ;;
+    *) echo "package-linux: unknown option $1 (expected --assets DIR, --no-build, --no-deb or --no-rpm)" >&2; exit 2 ;;
   esac
   shift
 done
@@ -35,8 +39,8 @@ fail() { echo "package-linux: $*" >&2; exit 1; }
 
 [ "$(uname -s)" = Linux ] || fail "this builds TeaIDE for Linux; this machine runs $(uname -s)"
 case "$(uname -m)" in
-  x86_64) arch=amd64 ;;
-  aarch64 | arm64) arch=arm64 ;;
+  x86_64) arch=amd64 rpm_arch=x86_64 ;;
+  aarch64 | arm64) arch=arm64 rpm_arch=aarch64 ;;
   *) fail "no Linux build for $(uname -m) yet; x86_64 and aarch64 only" ;;
 esac
 case "$version" in [0-9]*.[0-9]*.[0-9]*) ;; *) fail "VERSION holds '$version', not a version such as 0.1.0" ;; esac
@@ -96,9 +100,20 @@ rm -f "$tarball"
 tar -C "$dist" --owner=0 --group=0 --numeric-owner -czf "$tarball" "$name"
 echo "package-linux: $tarball ($(du -h "$tarball" | awk '{print $1}'))"
 
+glibc=$(objdump -T "$tree/bin/teaide" "$tree/bin/teaide-mcp" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+stage=$(mktemp -d "${TMPDIR:-/tmp}/teaide-package.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+system="$stage/root"
+mkdir -p "$system/opt" "$system/usr/bin" "$system/usr/share/applications" "$system/usr/share/icons/hicolor/scalable/apps"
+cp -R "$tree" "$system/opt/teaide"
+rm -rf "$system/opt/teaide/share"
+ln -s /opt/teaide/bin/teaide "$system/usr/bin/teaide"
+sed 's|__EXEC__|/usr/bin/teaide|' "$root/packaging/linux/teaide.desktop" > "$system/usr/share/applications/teaide.desktop"
+cp "$root/packaging/macos/AppIcon.svg" "$system/usr/share/icons/hicolor/scalable/apps/teaide.svg"
+chmod -R u+w,go-w,a+rX "$system"
+
 if [ "$deb" = yes ]; then
   command -v dpkg-deb >/dev/null || fail "dpkg-deb is missing; pass --no-deb on a distribution without it"
-  glibc=$(objdump -T "$tree/bin/teaide" "$tree/bin/teaide-mcp" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
   depends="libc6 (>= $glibc)"
   for library in $needed; do
     path=$(echo "$linked" | awk -v name="$library" '$1 == name && $3 ~ /^\// {print $3; exit}')
@@ -107,16 +122,11 @@ if [ "$deb" = yes ]; then
     [ -n "$owner" ] || fail "no package of this distribution holds $library ($path)"
     case "$owner" in libc6) ;; *) case ", $depends," in *", $owner,"*) ;; *) depends="$depends, $owner" ;; esac ;; esac
   done
-  stage=$(mktemp -d "${TMPDIR:-/tmp}/teaide-deb.XXXXXX")
-  trap 'rm -rf "$stage"' EXIT
-  mkdir -p "$stage/DEBIAN" "$stage/opt" "$stage/usr/bin" "$stage/usr/share/applications" "$stage/usr/share/icons/hicolor/scalable/apps"
-  cp -R "$tree" "$stage/opt/teaide"
-  rm -rf "$stage/opt/teaide/share"
-  ln -s /opt/teaide/bin/teaide "$stage/usr/bin/teaide"
-  sed 's|__EXEC__|/usr/bin/teaide|' "$root/packaging/linux/teaide.desktop" > "$stage/usr/share/applications/teaide.desktop"
-  cp "$root/packaging/macos/AppIcon.svg" "$stage/usr/share/icons/hicolor/scalable/apps/teaide.svg"
-  size=$(du -sk "$stage" | awk '{print $1}')
-  cat > "$stage/DEBIAN/control" <<EOF
+  debroot="$stage/deb"
+  cp -R "$system" "$debroot"
+  mkdir "$debroot/DEBIAN"
+  size=$(du -sk "$debroot" | awk '{print $1}')
+  cat > "$debroot/DEBIAN/control" <<EOF
 Package: teaide
 Version: $version
 Architecture: $arch
@@ -130,12 +140,52 @@ Description: An IDE where people review and agents write
  TeaIDE runs a local core and shows its page in a browser window: run
  teaide, or open TeaIDE from the applications menu.
 EOF
-  chmod -R u+w,go-w,a+rX "$stage"
+  chmod -R u+w,go-w,a+rX "$debroot"
   package="$dist/teaide_${version}_$arch.deb"
   rm -f "$package"
-  dpkg-deb --root-owner-group --build -Zxz "$stage" "$package" >/dev/null
+  dpkg-deb --root-owner-group --build -Zxz "$debroot" "$package" >/dev/null
   echo "package-linux: $package ($(du -h "$package" | awk '{print $1}')), Depends: $depends"
 fi
 
-(cd "$dist" && find . -maxdepth 1 -type f \( -name 'teaide-*.tar.gz' -o -name 'teaide_*.deb' -o -name 'TeaIDE-*.dmg' -o -name 'TeaIDE-*.zip' \) -exec sha256sum {} + | sed 's|  \./|  |' | sort -k 2 > SHA256SUMS)
+if [ "$rpm" = yes ]; then
+  command -v rpmbuild >/dev/null || fail "rpmbuild is missing (sudo apt-get install rpm); pass --no-rpm on a machine without it"
+  requires="glibc >= $glibc"
+  for library in $needed; do requires="$requires, $library()(64bit)"; done
+  mkdir -p "$stage/rpm/SPECS" "$stage/rpm/tmp"
+  cat > "$stage/rpm/SPECS/teaide.spec" <<EOF
+Name: teaide
+Version: $version
+Release: 1
+Summary: An IDE where people review and agents write
+License: LicenseRef-TeaIDE
+URL: https://teaide.dev
+Packager: TeaIDE team <noreply@teaide.dev>
+AutoReqProv: no
+Requires: $requires
+Recommends: git, xdg-utils
+
+%description
+TeaIDE runs a local core and shows its page in a browser window: run
+teaide, or open TeaIDE from the applications menu.
+
+%install
+cp -a "$system/." "%{buildroot}/"
+
+%files
+%defattr(-,root,root,-)
+/opt/teaide
+/usr/bin/teaide
+/usr/share/applications/teaide.desktop
+/usr/share/icons/hicolor/scalable/apps/teaide.svg
+EOF
+  rpmbuild -bb --quiet --target "$rpm_arch-linux" --define "_topdir $stage/rpm" --define "_tmppath $stage/rpm/tmp" \
+    --define "debug_package %{nil}" --define "__os_install_post %{nil}" --define "_build_id_links none" \
+    --define "_binary_payload w6.xzdio" "$stage/rpm/SPECS/teaide.spec" >/dev/null
+  package="$dist/teaide-$version-1.$rpm_arch.rpm"
+  rm -f "$package"
+  mv "$stage/rpm/RPMS/$rpm_arch/teaide-$version-1.$rpm_arch.rpm" "$package"
+  echo "package-linux: $package ($(du -h "$package" | awk '{print $1}')), Requires: $requires"
+fi
+
+(cd "$dist" && find . -maxdepth 1 -type f \( -name 'teaide-*.tar.gz' -o -name 'teaide_*.deb' -o -name 'teaide-*.rpm' -o -name 'TeaIDE-*.dmg' -o -name 'TeaIDE-*.zip' \) -exec sha256sum {} + | sed 's|  \./|  |' | sort -k 2 > SHA256SUMS)
 echo "package-linux: $dist/SHA256SUMS"

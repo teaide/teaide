@@ -1,0 +1,36 @@
+# Maintainer: TeaIDE team <noreply@teaide.dev>
+pkgname=teaide-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='An IDE where people review and agents write'
+arch=('x86_64' 'aarch64')
+url='https://teaide.dev'
+license=('LicenseRef-TeaIDE')
+depends=('glibc>=2.38' 'curl' 'libev')
+optdepends=('git: projects under version control'
+            'chromium: an app window instead of a browser tab'
+            'xdg-utils: the default browser when there is no Chrome or Chromium')
+provides=('teaide')
+conflicts=('teaide')
+options=('!strip' '!debug')
+source_x86_64=("https://teaide.dev/download/${pkgver}/teaide-${pkgver}-linux-amd64.tar.gz")
+source_aarch64=("https://teaide.dev/download/${pkgver}/teaide-${pkgver}-linux-arm64.tar.gz")
+sha256sums_x86_64=('30eff2d7f481d8016e657130a1cf340468cff2d65299f75cb294349be42d11a6')
+sha256sums_aarch64=('296962d1228dd86f2930779f1182708234f5ae9e2baa21f24703b83c09efc882')
+
+package() {
+  local tree
+  case "$CARCH" in
+    x86_64) tree="teaide-$pkgver-linux-amd64" ;;
+    aarch64) tree="teaide-$pkgver-linux-arm64" ;;
+  esac
+  install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+  cp -a "$tree" "$pkgdir/opt/teaide"
+  rm -r "$pkgdir/opt/teaide/share"
+  ln -s /opt/teaide/bin/teaide "$pkgdir/usr/bin/teaide"
+  sed 's|^Exec=.*|Exec=/usr/bin/teaide|' "$tree/share/applications/teaide.desktop" |
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/teaide.desktop"
+  install -Dm644 "$tree/share/icons/hicolor/scalable/apps/teaide.svg" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/teaide.svg"
+  install -Dm644 "$tree/THIRD_PARTY_NOTICES.md" "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_NOTICES.md"
+}

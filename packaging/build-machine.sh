@@ -11,7 +11,7 @@ case "$(uname -s)" in
   Linux)
     export DEBIAN_FRONTEND=noninteractive
     sudo apt-get update -q
-    sudo apt-get install -y -q build-essential git curl unzip rsync bubblewrap m4 pkg-config dpkg-dev file \
+    sudo apt-get install -y -q build-essential git curl unzip rsync bubblewrap m4 pkg-config dpkg-dev rpm file \
       shellcheck libcurl4-openssl-dev libsqlite3-dev libgmp-dev libev-dev libssl-dev zlib1g-dev
     sh "$here/install-opam.sh"
     ;;
