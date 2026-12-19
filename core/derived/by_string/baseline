@@ -110,7 +110,7 @@ core/lanes/repo.ml 2 3
 core/lanes/tasks.ml 1 0
 core/layers/desktop.ml 57 0
 core/layers/proposal.ml 0 1
-core/layers/stack.ml 1 5
+core/layers/stack.ml 1 2
 core/layout/arranging.ml 3 4
 core/layout/frame.ml 48 1
 core/layout/layer.ml 0 1

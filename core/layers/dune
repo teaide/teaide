@@ -1,7 +1,7 @@
 (library
  (name layers)
  (public_name teaide.layers)
- (libraries derived protocol log layout jsonkit lwt yojson unix)
+ (libraries elm_source derived protocol log layout jsonkit lwt yojson unix)
  (preprocess
   (per_module
    ((pps jsonkit.ppx) desktop stack))))
