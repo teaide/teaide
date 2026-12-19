@@ -1,7 +1,7 @@
 // Asks for a widget on a plain repository with no widgets/ folder, on the replay provider (no tokens): "widget: …"
-// (D58) and "Build todomvc widget" (D62) each take one step: the hints route them to the widget maker with no planner
-// turn, the widget lands in the person's own TeaIDE, the repository stays untouched, nothing asks for consent, and it
-// takes under 2 minutes. A summon word typed in that widget chat's composer ("show widgets") summons the panel as it
+// (D58), "Build todomvc widget" (D62) and a widget mended by blocks of changes each take one step: the hints route them
+// to the widget maker with no planner turn, the widget lands in the person's own TeaIDE, the repository stays untouched,
+// nothing asks for consent, and it takes under 2 minutes. A summon word typed in that widget chat's composer ("show widgets") summons the panel as it
 // does from the start prompt, and never reaches the chat's maker.
 // Usage: node widget-asks.mjs [build dir].
 import { execFileSync } from "node:child_process";
@@ -72,12 +72,18 @@ const played = (name) => [
   "        }",
   "```",
 ];
+// A first draft sent bare, with no fence, that does not build, and the blocks of changes that fix it; a maker that first
+// asks to see tools with a `Show:` line: the chat shows the maker's steps, never its module, its blocks or its asks.
+const unbuilt = widget("Ticker", "Ticking").slice(1, -1).map((line) => line.replace("Widget.emptyState", "Widget.emptyStat"));
+const mended = ["<<<<<<< SEARCH", unbuilt.find((line) => line.includes("Widget.emptyStat")), "=======", widget("Ticker", "Ticking").find((line) => line.includes("Widget.emptyState")), ">>>>>>> REPLACE"];
 writeFileSync(
   join(project, ".teaide/replay.json"),
   JSON.stringify({
     widgets: [
       { widget: "2048", turns: [{ reply: played("Game2048") }] },
       { widget: "todomvc", turns: [{ reply: widget("Todomvc", "No todos yet") }] },
+      { widget: "ticker", turns: [{ reply: unbuilt }, { reply: mended }] },
+      { widget: "recorder", turns: [{ reply: "Show: Terminal.startProcess, Terminal.runCommand" }, { reply: widget("Recorder", "Ready to record") }] },
     ],
   }),
 );
@@ -150,6 +156,15 @@ const asked = async (words, name) => {
 
 const game = await asked("widget: a 2048 game", "Game2048");
 const todos = await asked("Build todomvc widget", "Todomvc");
+const ticker = await asked("widget: a ticker that ticks", "Ticker");
+const tickerSteps = logged("agent.step").filter((event) => agentsOf(ticker).includes(event.payload.agent)).map((event) => event.payload.description);
+check("the ticker's first draft does not build and its blocks of changes mend it", tickerSteps.some((step) => /failed to build/.test(step)) && readFileSync(join(config, "widgets", "Ticker.elm"), "utf8").includes("Widget.emptyState "), JSON.stringify(tickerSteps));
+const tickerSaid = logged("agent.message").filter((event) => agentsOf(ticker).includes(event.payload.agent)).map((event) => event.payload.text);
+check("the ticker's chat shows the maker's steps and none of its module or blocks", tickerSaid.length === 0 && tickerSteps.length > 0, JSON.stringify(tickerSaid));
+const recorder = await asked("widget: a voice recorder", "Recorder");
+const recorderSaid = logged("agent.message").filter((event) => agentsOf(recorder).includes(event.payload.agent)).map((event) => event.payload.text);
+check("the recorder's chat shows none of the maker's Show: ask", recorderSaid.length === 0 && cues().filter((cue) => /^widget: .*recorder/.test(cue)).length >= 2, JSON.stringify({ recorderSaid, cues: cues() }));
+check("no chat message holds a block of changes", !logged("agent.message").some((event) => event.payload.text.includes("<<<<<<< SEARCH")), JSON.stringify(logged("agent.message").map((event) => event.payload.text)));
 
 check("the repository has no widgets/ folder", !existsSync(join(project, "widgets")));
 check("the repository is untouched", repo("status", "--porcelain") === "", repo("status", "--porcelain"));

@@ -49,6 +49,22 @@ let () =
               let first, rest = (edits :> Edits.block * Edits.block list) in
               List.map (fun (block : Edits.block) -> (block.search, block.replace)) (first :: rest) = blocks
           | None -> false);
+      Test.make ~name:"edits: what the chat shows of an answer with blocks, at any point of its stream, is only the words before them"
+        ~count:(Pbt.count 500)
+        Gen.(quad lines (list_size (int_range 1 3) (pair lines lines)) (int_range 0 400) (oneof_list [ "\n"; "\n\n"; "\n  " ]))
+        (fun (words, blocks, cut, between) ->
+          let said = String.concat "\n" words in
+          assume ((not (marked said)) && not (contains "<<<<<<<" said));
+          let answer = said ^ between ^ String.concat "\n" (List.map (fun (search, replace) -> Edits.render ~search:(String.concat "\n" search) ~replace:(String.concat "\n" replace)) blocks) in
+          let streamed = String.sub answer 0 (min cut (String.length answer)) in
+          Option.fold ~none:true
+            ~some:(fun shown ->
+              (not (contains "<<<<<<<" shown)) && (not (marked shown))
+              && List.exists (fun upto -> String.trim (String.sub said 0 upto) = shown) (List.init (String.length said + 1) Fun.id))
+            (Plan.public_message streamed));
+      Test.make ~name:"edits: an answer without the opening of a block keeps all its words" ~count:(Pbt.count 300) lines (fun text ->
+          assume (List.for_all (fun line -> not (String.starts_with ~prefix:(String.trim line) "<<<<<<< SEARCH")) text);
+          Edits.prose (String.concat "\n" text) = String.concat "\n" text);
       Test.make ~name:"edits: an answer without a block has none" ~count:(Pbt.count 300) Pbt.utf8 (fun text ->
           assume (not (contains "<<<<<<< SEARCH" text));
           Edits.parse text = None);

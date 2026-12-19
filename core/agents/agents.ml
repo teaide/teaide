@@ -3,7 +3,10 @@ open Lwt.Syntax
 (** A way to stop something that runs: it resolves with why it stopped. *)
 type halt = { cause : Protocol.stop_cause Lwt.t; stop : Protocol.stop_cause Lwt.u }
 
-type delivery = Stream_updates | Planner_update
+type delivery =
+  | Stream_updates
+  | Planner_update
+  | Steps_only  (** The turn answers the core in a format of its own: people see its steps, never its answer. *)
 
 (** One goal as its agents run it: the model, the settings read when it started, the goal's worktree, how an accepted
     diff merges into it, a fresh job under the goal's job with an OS made from the goal's, and its model behind
@@ -2049,7 +2052,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
         append t (Agent_thought { agent; thinking; seconds }))
       ~heard:(fun event ->
         (match delivery with
-        | Planner_update -> ()
+        | Planner_update | Steps_only -> ()
         | Stream_updates ->
           match event with
         | Began ->
@@ -2224,7 +2227,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
     armed ();
     let own = child ~name:(Printf.sprintf "agent %s, widget: %s" agent_key task.title) Result.ok in
     Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
-    let caller = Studio.Agent { agent; tree = t.project; staged = []; meter = metered agent own } in
+    let caller = Studio.Agent { agent; tree = t.project; staged = []; meter = metered ~delivery:Steps_only agent own } in
     let bench : Maker.bench =
       {
         watched =
@@ -2327,7 +2330,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                       (List.find_opt (fun word -> word = "change") (Self.Names.words answer)))
                   answer,
                 Protocol.Aimed_by_model ))
-            (Servers.Turn.asked (metered agent own maker) ~cue:(Resolving { words = task.brief })
+            (Servers.Turn.asked (metered ~delivery:Steps_only agent own maker) ~cue:(Resolving { words = task.brief })
                ~system:"You decide where a person's words about a widget go. Answer with one word: change, or new."
                [
                  Servers.Turn.person
@@ -2351,7 +2354,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
       Lwt.finalize
         (fun () ->
           Maker.made ?previous ~skills:t.skills ~layer ~session:{ on = progressed; journal; cancelled = Lwt.map ignore (Job.ended own); instructions } ~basis ~bench
-            ~tuning:settings.tuning (metered agent own maker) task.brief)
+            ~tuning:settings.tuning (metered ~delivery:Steps_only agent own maker) task.brief)
         (fun () ->
           Option.iter Out_channel.close kept;
           Lwt.return_unit)

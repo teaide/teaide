@@ -1,5 +1,5 @@
 (library
  (name plan)
  (public_name teaide.plan)
- (libraries derived jsonkit protocol yojson)
+ (libraries derived edits jsonkit protocol yojson)
  (preprocess (pps jsonkit.ppx)))
