@@ -1,6 +1,7 @@
 # What every TeaIDE build job needs (docs/release.md, "CI and releases"): the system's libraries and the opam switch
 # test54 with packaging/opam-packages (packaging/build-machine.sh, cached), dune's cache, and for the shell Node.js and
 # the pinned Dartea (scripts/build-dartea.sh, cached). Steps after it run in the switch through `opam exec --`.
+# On a self-hosted runner (infra/runner) the caches are skipped: its disk keeps the switch, dune's cache and Dartea.
 name: TeaIDE build setup
 description: The opam switch test54, dune's cache, and for the shell Node.js and the pinned Dartea.
 inputs:
@@ -30,6 +31,7 @@ runs:
         } >> "$GITHUB_ENV"
 
     - name: Restore the opam switch
+      if: runner.environment == 'github-hosted'
       id: opam-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -46,13 +48,14 @@ runs:
       run: opam clean --all-switches --download-cache --switch-cleanup --logs
 
     - name: Save the opam switch
-      if: steps.opam-cache.outputs.cache-hit != 'true'
+      if: runner.environment == 'github-hosted' && steps.opam-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.opam
         key: ${{ steps.opam-cache.outputs.cache-primary-key }}
 
     - name: Dune's cache
+      if: runner.environment == 'github-hosted'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/dune-ci
@@ -71,7 +74,7 @@ runs:
           test/e2e/package-lock.json
 
     - name: Restore the pinned Dartea
-      if: inputs.shell == 'with-shell'
+      if: runner.environment == 'github-hosted' && inputs.shell == 'with-shell'
       id: dartea-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -86,7 +89,7 @@ runs:
         echo "DARTEA=$compiler" >> "$GITHUB_ENV"
 
     - name: Save the pinned Dartea
-      if: inputs.shell == 'with-shell' && steps.dartea-cache.outputs.cache-hit != 'true'
+      if: runner.environment == 'github-hosted' && inputs.shell == 'with-shell' && steps.dartea-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/dartea
