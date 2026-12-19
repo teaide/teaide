@@ -366,6 +366,9 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .close h2{margin:0;font:600 48px/1.08 var(--sans);letter-spacing:-.03em}
 .close p{margin:14px auto 28px;color:var(--sec);font-size:18px;line-height:28px;max-width:560px}
 .close .alt{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:16px;color:var(--help);font-size:14px}.close .alt a{color:var(--sec)}
+.close{position:relative}.close .alt .onphone{all:unset;cursor:pointer;color:var(--sec);text-decoration:underline}.close .alt .onphone:focus-visible{outline:2px solid var(--text)}
+.phonepop{position:absolute;left:50%;top:calc(100% - 56px);transform:translateX(-50%);z-index:5;display:flex;gap:16px;align-items:center;width:min(400px,calc(100% - 32px));padding:16px;background:var(--l1);border:1px solid var(--line1);border-radius:16px;box-shadow:0 2px 6px rgba(0,0,0,.8);text-align:left}
+.phonepop[hidden]{display:none}.phonepop .qr{flex:none;width:112px;height:112px}.phonepop b{display:block;font-weight:600;font-size:14px;line-height:18px}.phonepop p{margin:4px 0 0;font-size:14px;line-height:20px;color:var(--sec);max-width:none}.phonepop code{font:14px/20px var(--mono);color:var(--text)}
 .faq{max-width:820px;margin:96px auto 120px}
 .faq h2{font:600 32px/1.2 var(--sans);margin:0 0 24px;text-align:center}
 .faq details{border-top:1px solid #262626;padding:18px 4px}.faq details:last-child{border-bottom:1px solid #262626}
@@ -726,7 +729,7 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
         <div class="app2"><span class="ai" style="background:#da1e28">Fo</span><div>Focus<br><small>blocks pings for 45 min</small></div><div class="chips"><span>notifications</span></div></div>
         <div class="app2"><span class="ai" style="background:#635bff">St</span><div>Stripe<br><small>payments and failures</small></div><div class="chips"><span>reads Stripe</span></div></div>
       </div></div></article>
-    <article class="card c5"><div><h3>Accept from your phone.</h3><p>Scan once to pair. Fixes, reviews and questions come as pushes you can answer. It runs in the browser, so there is nothing to install.</p></div>
+    <article class="card c5"><div><h3>Accept from your phone.</h3><p>Open app.teaide.dev on your phone and type the code your Mac shows, once. Fixes, reviews and questions come as pushes you can answer, from any network. Nothing to install from a store.</p></div>
       <div class="viz pair"><div class="qr" id="qr" aria-label="Pairing code"></div>
         <div class="pushc"><div class="push-h"><span class="mark" style="background:linear-gradient(135deg,#0f62fe,#ff7eb6);width:18px;height:18px;border-radius:5px;font-size:7px">T</span>TeaIDE · Claude<span>now</span></div><b>Fix ready: TypeError in emit_case</b><div class="push-d">2 files · 214 tests pass</div><div class="push-a"><span class="a">Accept</span><span>Review</span></div></div></div></article>
     <article class="card c7"><div><h3>Nothing happens without you, and all of it is written down.</h3><p>Every file write, command and network call goes through one place that asks first and keeps a journal. Your repo never leaves your machine.</p></div>
@@ -735,7 +738,8 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
         <div class="jl"><div><b>14:01</b>Claude on Asya’s key · $10</div><div><b>14:02</b><span class="ask">asked</span> read Sentry</div><div><b>14:02</b><span class="ok">allowed once</span> by Max</div><div><b>14:04</b>Claude wrote lib/codegen/task.ml +3 −1</div><div><b>14:05</b>dune test · 214 passed</div><div><b>14:06</b><span class="ok">accepted</span> on the phone</div></div>
       </div></article>
   </div>
-  <div class="close"><h2>Make it once. Never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone through the browser, Windows next.</p><button class="btn">Download for Mac · free</button><div class="alt"><a href="#">Linux</a>·<a href="#">Open on your phone</a>·<a href="#">Read the docs</a></div></div>
+  <div class="close"><h2>Make it once. Never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone through the browser, Windows next.</p><button class="btn">Download for Mac · free</button><div class="alt"><a href="#">Linux</a>·<button class="onphone" id="onphone" aria-expanded="false" aria-controls="phonepop">Open on your phone</button>·<a href="#">Read the docs</a></div>
+    <div class="phonepop" id="phonepop" role="dialog" aria-label="Open on your phone" hidden><div class="qr" id="qr2" aria-label="QR code of app.teaide.dev"></div><div><b>Scan it with your phone’s camera</b><p>Or type <code>app.teaide.dev</code> on your phone. Sign in there with the account your Mac uses.</p></div></div></div>
   <div class="faq"><h2>Questions</h2>
     <details open><summary>Do I need to buy tokens from you?</summary><p>No. Sign in with Claude Code or Codex, or add an API key or endpoint. You pay your model provider directly. We never sell tokens.</p></details>
     <details><summary>Does my code leave my machine?</summary><p>Your repo stays on your machine, and your agents work there. People in a room see the chat and the diffs you open for them.</p></details>
@@ -1030,6 +1034,14 @@ let zq = 0;
 addEventListener('scroll', () => { if (!zq) zq = requestAnimationFrame(() => { zq = 0; zoom(); }); }, { passive: true });
 addEventListener('resize', zoom); zoom();
 place((phone.matches ? PHONE : DESK)[0]); setView('v-room', 'Chats', people(0)); appInstant(); ['r0a', 'r0b'].forEach((c) => $(c).classList.add('on')); $('cap').innerHTML = BEATS[0].cap; tabs.querySelector('.tab').classList.add('on');
+const pop = $('phonepop'), onp = $('onphone');
+$('qr2').innerHTML = $('qr').innerHTML;
+const onpWord = () => { onp.textContent = phone.matches ? 'Open the phone app' : 'Open on your phone'; };
+onpWord(); phone.addEventListener('change', onpWord);
+const popShow = (on) => { pop.hidden = !on; onp.setAttribute('aria-expanded', String(on)); };
+onp.addEventListener('click', () => { if (phone.matches) location.href = 'People.dc.html?s=w-start&device=phone'; else popShow(pop.hidden); });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') popShow(false); });
+if (new URLSearchParams(location.search).get('phone') === 'open') { document.querySelector('.close').scrollIntoView({ block: 'center' }); if (!phone.matches) popShow(true); }
 let started = false;
 new IntersectionObserver(([e]) => {
   if (e.isIntersecting) { if (!paused) show(started ? cur : (reduce ? 2 : 0)); started = true; }
