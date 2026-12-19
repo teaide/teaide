@@ -109,6 +109,19 @@ shows the person "it runs a program TeaIDE does not know only reads" and never g
 stands: `Widget.loading Widget.Active "Running…"` while it runs, the exit code as a tag
 (`Widget.tag Widget.Green "exit 0"` or `Widget.Red`), and the output in `Widget.code`.
 
+Sound is the `Audio` module, never Terminal, `sox`, `ffmpeg` or any command-line recorder. `Audio.record` puts the
+system's sheet in front of the person (it names the widget, lets them pick a microphone, and asks again for each
+recording); while it records the system shows Recording and Stop recording. Clips stay in the widget's own folder.
+
+```elm
+subscriptions _ =
+    Sub.batch [ Audio.recorder GotRecorder, Audio.clips GotClips ]
+
+-- update: Record -> ( model, Live.attempt Asked Audio.record ); Stop -> ( model, Live.attempt Stopped Audio.stop )
+-- view: case model.recorder of Audio.Recording took -> Widget.tag Widget.Red ("Recording " ++ Audio.clock took) ...
+--       List.map Audio.player model.clips
+```
+
 ## Parts that read like an IDE
 
 - **Tables**: `Widget.keyedTable [ "Query", "Params", "Row" ] rows`, the identifying column first, few columns, short

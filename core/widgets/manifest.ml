@@ -84,6 +84,7 @@ let within rights standing devices sources =
          {
            grants =
              Handler.Ceiling.Call "listen.chat" :: Handler.Ceiling.Call "listen.chat.opened" :: Handler.Ceiling.Module { name = "listen.bar"; access = Reads }
+             :: Handler.Ceiling.Module { name = "listen.audio"; access = Reads } :: Handler.Ceiling.Call "listen.clip.changed"
              :: List.filter (fun grant -> List.mem grant held) (Apps.App.sectioned people devices account)
              @ met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held;
            chat = Not_in_chats;
@@ -120,5 +121,12 @@ let feeds t =
   match List.exists (function Handler.Ceiling.Module { name = "listen"; _ } -> true | Module _ | Call _ | Files _ | Commands | Hosts _ -> false) t.grants with
   | true -> Follows_feeds
   | false -> No_feeds
+type audio = Records | No_audio
+
+let audio t =
+  match List.mem (Handler.Ceiling.Call "audio.record") t.grants with
+  | true -> Records
+  | false -> No_audio
+
 let ceiled t devices handler = Handler.ceiled t.grants ~class_of:(Handler.class_of devices) handler
 let hosts t = List.concat_map (function Handler.Ceiling.Hosts hosts -> hosts | Module _ | Call _ | Files _ | Commands -> []) t.grants

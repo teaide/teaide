@@ -779,10 +779,19 @@ settle ts body board =
             in
             { board
                 | consents = Dict.insert (consentIdToString asked.consent) consent board.consents
-                , order = board.order ++ [ Permission consent ]
+                , order =
+                    case asked.call of
+                        Protocol.MicrophoneCall _ ->
+                            board.order
+
+                        _ ->
+                            board.order ++ [ Permission consent ]
                 , hosted =
-                    case asked.asker of
-                        ForWidget widget ->
+                    case ( asked.asker, asked.call ) of
+                        ( _, Protocol.MicrophoneCall _ ) ->
+                            board.hosted
+
+                        ( ForWidget widget, _ ) ->
                             Dict.update (widgetIdToString widget) (Maybe.map (\hosted -> { hosted | asking = hosted.asking ++ [ askingOf consent ] })) board.hosted
 
                         _ ->
@@ -1383,6 +1392,9 @@ settle ts body board =
         ChatVanished vanished ->
             { board | appearing = Dict.remove (widgetIdToString vanished.widget) board.appearing }
 
+        ClipChanged _ ->
+            board
+
         BarPlaced placed ->
             let
                 others =
@@ -1530,7 +1542,20 @@ unknown board id =
     , since = 0
     , late = OnTime
     , calling = Nothing
-    , asking = List.map askingOf (List.filter (\consent -> consent.asker == ForWidget id && consent.resolution == Open) (Dict.values board.consents))
+    , asking =
+        List.filterMap
+            (\consent ->
+                case ( consent.call, consent.asker == ForWidget id && consent.resolution == Open ) of
+                    ( Protocol.MicrophoneCall _, _ ) ->
+                        Nothing
+
+                    ( _, True ) ->
+                        Just (askingOf consent)
+
+                    ( _, False ) ->
+                        Nothing
+            )
+            (Dict.values board.consents)
     }
 
 

@@ -143,25 +143,26 @@ let offer () =
   | Cloud _ -> Offer_cloud
   | On_device -> Result.fold ~ok:(fun _ -> Offer_on_device) ~error:(fun missing -> Offer_nothing { missing }) (engine ())
 
+let wav pcm =
+  let header = Bytes.create 44 in
+  let text at words = Bytes.blit_string words 0 header at 4 in
+  text 0 "RIFF";
+  Bytes.set_int32_le header 4 (Int32.of_int (36 + String.length pcm));
+  text 8 "WAVE";
+  text 12 "fmt ";
+  Bytes.set_int32_le header 16 16l;
+  Bytes.set_int16_le header 20 1;
+  Bytes.set_int16_le header 22 1;
+  Bytes.set_int32_le header 24 16000l;
+  Bytes.set_int32_le header 28 32000l;
+  Bytes.set_int16_le header 32 2;
+  Bytes.set_int16_le header 34 16;
+  text 36 "data";
+  Bytes.set_int32_le header 40 (Int32.of_int (String.length pcm));
+  Bytes.to_string header ^ pcm
+
 let transcribe pcm =
-  let wav =
-    let header = Bytes.create 44 in
-    let text at words = Bytes.blit_string words 0 header at 4 in
-    text 0 "RIFF";
-    Bytes.set_int32_le header 4 (Int32.of_int (36 + String.length pcm));
-    text 8 "WAVE";
-    text 12 "fmt ";
-    Bytes.set_int32_le header 16 16l;
-    Bytes.set_int16_le header 20 1;
-    Bytes.set_int16_le header 22 1;
-    Bytes.set_int32_le header 24 16000l;
-    Bytes.set_int32_le header 28 32000l;
-    Bytes.set_int16_le header 32 2;
-    Bytes.set_int16_le header 34 16;
-    text 36 "data";
-    Bytes.set_int32_le header 40 (Int32.of_int (String.length pcm));
-    Bytes.to_string header ^ pcm
-  in
+  let wav = wav pcm in
   let clip wav =
     let path = Filename.temp_file "teaide-dictation-" ".wav" in
     Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel wav);

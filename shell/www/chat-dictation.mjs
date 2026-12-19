@@ -1,12 +1,11 @@
-// <x-chat-dictation> is the Chats composer's microphone. Pressing it tells the app what this browser can hear with
-// ("dictation-pressed": { ear: "speech" | "record" | "none", before, after }, the draft split at the caret); the app
-// answers with data-listen. "record" streams the microphone to the core as one take: "dictation-started" ({ take }),
-// then "dictation-chunk" ({ take, number, pcm }, 16 kHz mono 16-bit PCM in base64) every half second, and when
-// data-listen goes, "dictation-finished" ({ take, chunks }); the core writes the words down. "speech" runs the
-// browser's own recogniser in the page's language and tells the words as they come ("dictation-heard":
-// { final, interim }). A browser recogniser whose service refuses (Brave answers "network") is not offered again
-// ("dictation-unserved"); faults are "dictation-failed" ({ report }); a recogniser that stops by itself, or a take
-// stopped before the microphone opened, is "dictation-ended". Nothing is attached and no audio is kept.
+// <x-chat-dictation> is the microphone of the Chats composer and of widgets' recordings. Pressed in the composer it
+// tells what this browser can hear with ("dictation-pressed": { ear: "speech" | "record" | "none", before, after }); the
+// app answers with data-listen. "record" streams the microphone (data-input, else the system default) to the core as one
+// take named data-take: "dictation-started" ({ take }), "dictation-chunk" ({ take, number, pcm }, 16 kHz mono 16-bit PCM
+// in base64) every half second, and "dictation-finished" ({ take, chunks }) once data-listen goes. "speech" runs the
+// browser's recogniser ("dictation-heard": { final, interim }); one whose service refuses is not offered again
+// ("dictation-unserved"). Faults are "dictation-failed" ({ report }); a stop before the microphone opened is
+// "dictation-ended". With data-inputs it lists the audio inputs the OS names ("dictation-inputs": { inputs: [{ id, name }] }).
 const Recognition = globalThis.SpeechRecognition ?? globalThis.webkitSpeechRecognition;
 const Context = globalThis.AudioContext ?? globalThis.webkitAudioContext;
 const rate = 16000;
@@ -23,6 +22,7 @@ class ChatDictation extends HTMLElement {
     this.addEventListener("click", event => {
       if (event.target.closest("[data-dictate]")) this.#pressed();
     }, { signal: this.#lifetime.signal });
+    if (this.dataset.inputs !== undefined) navigator.mediaDevices?.enumerateDevices?.().then(found => this.#tell("dictation-inputs", { inputs: found.filter(each => each.kind === "audioinput" && each.label && !["default", "communications"].includes(each.deviceId)).map(each => ({ id: each.deviceId, name: each.label })) })).catch(() => {});
   }
 
   disconnectedCallback() {
@@ -95,7 +95,7 @@ class ChatDictation extends HTMLElement {
   }
 
   #record() {
-    const take = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const take = this.dataset.take || (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
     let over = false;
     let opened = false;
     let release = () => {};
@@ -127,7 +127,7 @@ class ChatDictation extends HTMLElement {
       number += 1;
     };
     const started = navigator.mediaDevices
-      .getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false })
+      .getUserMedia({ audio: { deviceId: this.dataset.input ? { exact: this.dataset.input } : undefined, channelCount: 1, echoCancellation: true, noiseSuppression: true }, video: false })
       .then(stream => {
         const context = new Context();
         release = () => {

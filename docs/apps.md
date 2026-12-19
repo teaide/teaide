@@ -234,6 +234,18 @@ A built-in app has no private API: whatever it does, a widget can do with the sa
 - **Scope.** An invite can carry a scope (`invite_scope` in the protocol, `"scope"` in the invite book). A one-chat scope (`chat:<key>`, the key as presence names it, such as "goal:g1@sqlgg") holds the guest to that chat by default-deny: `Team.Sight` classifies every logged event by an exhaustive match (the chat's goal, agents, steps, tool calls, diffs and hunks, decisions, consents, comments on its files, its thread's questions, the files it touched, and the desktop pack she is drawn in; nothing else), and `Team.Asks` every command and reply (writing in that chat as her role allows, commenting on its hunks, opening the files it touched read-only, following, leaving; another chat, a file outside it and the terminal come back as `outside_chat`). An unknown key is `invite_chat_unknown`.
 - **The example** is `examples/apps/people-count`. It lists the people here and makes an invite link for a guest to comment for a day. Its replay feeds `people.here` and answers `people.invite` with an `answer` step (`{ "answer": { "call": "people.invite", "data": [...] } }`, or `"error": "<the problem's case>"`).
 
+## Audio: sound from the microphone (board ConsentSheet, microphone; built 2026-12-19)
+
+Sound is a platform API, never a Terminal workaround. **`Audio`** (`core/widgets/lib/Audio.elm`, the right `"audio": "acts"` in rights.modules):
+
+- `recorder : (Recorder -> msg) -> Sub msg`: `Idle | Asking | Recording Duration | Stopped Clip | Denied | Unavailable String`.
+- `clips : (List Clip -> msg) -> Sub msg`: the widget's own clips, the newest first.
+- `record : Task Problem ()`: the system sheet names the widget, lists the inputs the OS names (System default first), and offers Deny and Allow once; there is no Always, so each recording asks again. Only a press records (`NobodyPressed` otherwise), one clip at a time (`Busy`).
+- `stop : Task Problem ()`, `delete : ClipId -> Task Problem ()`, `player : Clip -> Widget msg` (native play and pause), and `id`, `duration`, `recorded`, `milliseconds`, `clock`.
+- Problems: `Busy`, `NobodyPressed`, `Declined`, `Missing`, `NotGranted`, `Failed String`.
+
+The device that allowed it streams 16 kHz mono PCM in chunks through the composer's own capture element, as a `dictation.audio` take named by the clip (owner only); each step is one `clip.changed` event (started, stopping, saved, failed, deleted), and `Audio.recorder` follows them; the core keeps a step only when the log's recorder for that clip is in the state it needs (`core/clips/recorder.ml`), caps a clip at 15 minutes, and saves a WAV in the widget's data folder (`<config>/apps/<name>/data/recordings/`), sent nowhere. The shell plays it from `/clips/<widget>/<clip>.wav` with a key the core signs (HMAC-SHA256); any other address plays nothing. Guests see none of it. Tests: `test/pbt/clips`, `test/e2e/recorder.mjs`.
+
 ## Distribution
 
 - **The IDE Store** (`docs/store.md`, built 2026-12-05). Signed `.teaapp` packages and signed, hash-chained indexes, read from any number of stores in settings. An organization can pin its private store and block the public one. Installs and updates go through the consent card, and each app has its own storage folder.

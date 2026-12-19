@@ -164,6 +164,9 @@ canvas goals agents diffs decisions consents conflicts order =
 
                                 ToolchainSwitch toolchain ->
                                     "Use opam switch " ++ toolchain.switch ++ "?"
+
+                                MicrophoneCall _ ->
+                                    "Use your microphone?"
                             )
                         , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
                             [ button "tertiary" "Allow once" (Consented consent.id Once)

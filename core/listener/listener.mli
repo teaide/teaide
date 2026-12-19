@@ -81,6 +81,13 @@ type cloud = {
   revoke : string -> (unit, Protocol.problem) result Lwt.t;  (** A device of the account by its id. *)
 }
 
+(** Widgets' recordings from the owner's microphone: a step of a take the owner's device sends whose take is a clip, and a saved clip's
+    WAV at a path the core signed, [/clips/<widget>/<clip>.wav?key=…], answered in byte ranges too. *)
+type clips = {
+  capture : take:string -> Protocol.dictation_step -> (unit, Protocol.problem) result option;
+  play : path:string -> key:string -> (string, [ `Forbidden | `Missing ]) result;
+}
+
 (** What the core does for a paired device's push notifications. *)
 type notifier = {
   key : unit -> (push_key, string) result Lwt.t;  (** Read or made on the first ask, never at startup; or why push is off. *)
@@ -117,6 +124,7 @@ val start :
   ?cloud:cloud ->
   ?shots:(string -> string option) ->
   ?attachments:(string -> (string * string) option) ->
+  ?clips:clips ->
   ?models:(Protocol.command -> Protocol.reply option) ->
   commands ->
   started Lwt.t
