@@ -68,8 +68,28 @@ module File = struct
   type t = { integrations : Derived.Foreign.t list option [@option] } [@@deriving json]
 end
 
+(** How the file names an integration's transport; none named is stdio. *)
+module Way = struct
+  type t = Stdio [@name "stdio"] | Http [@name "http"] | Sse [@name "sse"] | Openapi [@name "openapi"] [@@deriving json] [@@compact_variants]
+end
+
+(** How the file names a transport's proof of who calls. *)
+module Auth = struct
+  type t = Nothing [@name "none"] | Bearer [@name "bearer"] | Oauth [@name "oauth"] | Header [@name "header"] [@@deriving json] [@@compact_variants]
+end
+
+(** Which side of an integration the file turns on. *)
+module Use = struct
+  type t = Demo [@name "demo"] | Live [@name "live"] | Off [@name "off"] [@@deriving json] [@@compact_variants]
+end
+
 (** How an integration is used, as the file says it. *)
-type used = { use : string } [@@deriving to_json]
+type used = { use : Use.t } [@@deriving to_json]
+
+let word of_json given =
+  Option.fold ~none:(Ok None)
+    ~some:(fun word -> Option.fold ~none:(Error word) ~some:(fun read -> Ok (Some read)) (Derived.Word.read of_json word))
+    (Derived.Words.spoken given)
 
 let parse ~lookup json =
   let text = Option.value ~default:"" in
@@ -110,9 +130,9 @@ let parse ~lookup json =
   let unset names = Error (`Config (Unset_variables (List.sort_uniq compare names))) in
   let transport side needs (given : File.transport option) =
     let credential (json : File.transport) =
-      match text json.auth with
-      | "" | "none" -> Ok Anonymous
-      | "bearer" -> (
+      match word Auth.of_json json.auth with
+      | Ok (None | Some Nothing) -> Ok Anonymous
+      | Ok (Some Bearer) -> (
           match json.token with
           | Some token -> (
               match expanded token with
@@ -120,7 +140,7 @@ let parse ~lookup json =
               | Error [ variable ] -> Ok (Unset variable)
               | Error names -> Error (`Unset names))
           | None -> Ok Anonymous)
-      | "oauth" -> (
+      | Ok (Some Oauth) -> (
           let named suffix given =
             Option.fold
               ~none:
@@ -137,7 +157,8 @@ let parse ~lookup json =
               | Ok id, Some (Ok secret) -> Ok (Oauth (Oauth.Configured { id; secret = Some secret }))
               | Error missing, Some (Error more) -> Error (`Unset (missing @ more))
               | Error missing, (None | Some (Ok _)) | Ok _, Some (Error missing) -> Error (`Unset missing)))
-      | other -> Error (`Auth other)
+      | Ok (Some Header) -> Error (`Auth (Derived.Word.said Auth.to_json Header))
+      | Error other -> Error (`Auth other)
     in
     let remote (json : File.transport) wrap =
       match (expanded (text json.url), credential json) with
@@ -148,8 +169,8 @@ let parse ~lookup json =
     in
     match given with
     | Some json -> (
-        match text json.transport with
-        | "" | "stdio" -> (
+        match word Way.of_json json.transport with
+        | Ok (None | Some Stdio) -> (
             let secrets = match side with `Live -> needs | `Demo -> [] in
             let pieces value =
               let n = String.length value in
@@ -190,18 +211,18 @@ let parse ~lookup json =
             | Ok [], _ -> Error (`Config No_transport)
             | Error missing, Ok _ | Ok _, Error missing -> unset missing
             | Error missing, Error more -> unset (missing @ more))
-        | "http" -> remote json (fun url credential -> Http { url; credential })
-        | "sse" -> remote json (fun url credential -> Sse { url; credential })
-        | "openapi" -> (
+        | Ok (Some Http) -> remote json (fun url credential -> Http { url; credential })
+        | Ok (Some Sse) -> remote json (fun url credential -> Sse { url; credential })
+        | Ok (Some Openapi) -> (
             let variable token =
               let n = String.length token in
               if n > 3 && String.starts_with ~prefix:"${" token && String.index_opt token '}' = Some (n - 1) then String.sub token 2 (n - 3)
               else "TEAIDE_" ^ String.uppercase_ascii (String.map (fun c -> if c = '-' then '_' else c) (text json.name)) ^ "_TOKEN"
             in
             let token =
-              match (text json.auth, json.token) with
-              | ("bearer" | "header"), Some token -> Result.map (fun value -> Some { variable = variable token; value }) (expanded token)
-              | _ -> Ok None
+              match (word Auth.of_json json.auth, json.token) with
+              | Ok (Some (Bearer | Header)), Some token -> Result.map (fun value -> Some { variable = variable token; value }) (expanded token)
+              | (Ok (None | Some (Nothing | Bearer | Oauth | Header)) | Error _), _ -> Ok None
             in
             let base = Option.fold ~none:(Ok None) ~some:(fun base -> Result.map Option.some (expanded base)) json.base in
             match (expanded (text json.spec), base, token) with
@@ -211,7 +232,7 @@ let parse ~lookup json =
                   (List.concat_map
                      (function Error missing -> missing | Ok () -> [])
                      [ Result.map ignore spec; Result.map ignore base; Result.map ignore token ]))
-        | other -> Error (`Config (Unknown_transport other)))
+        | Error other -> Error (`Config (Unknown_transport other)))
     | None -> Error (`Config No_transport)
   in
   let entry (json : File.entry) =
@@ -221,17 +242,25 @@ let parse ~lookup json =
       name;
       title = Option.value ~default:name json.title;
       category = text json.category;
-      use = (match text json.use with "demo" -> Demo (transport `Demo needs json.demo) | "live" -> Live (transport `Live needs json.live) | _ -> Off);
+      use =
+        (match word Use.of_json json.use with
+        | Ok (Some Demo) -> Demo (transport `Demo needs json.demo)
+        | Ok (Some Live) -> Live (transport `Live needs json.live)
+        | Ok (None | Some Off) | Error _ -> Off);
       sides = List.filter_map (fun (given, side) -> Option.map (fun _ -> side) given) [ (json.demo, `Demo); (json.live, `Live) ];
       live =
         {
           needs;
           reach =
-            (match text (live (fun live -> live.transport)) with
-            | "http" | "sse" -> text (live (fun live -> live.url)) ^ (match text (live (fun live -> live.auth)) with "" | "none" -> "" | auth -> ", " ^ auth)
-            | "openapi" -> "OpenAPI " ^ text (live (fun live -> live.spec))
-            | "stdio" -> String.concat " " (text (live (fun live -> live.command)) :: strings (live (fun live -> live.args)))
-            | _ -> "");
+            (match Option.map (Derived.Word.read Way.of_json) (live (fun live -> live.transport)) with
+            | Some (Some (Http | Sse)) ->
+                text (live (fun live -> live.url))
+                ^ Option.fold ~none:""
+                    ~some:(fun auth -> match Derived.Word.read Auth.of_json auth with Some Nothing -> "" | Some (Bearer | Oauth | Header) | None -> ", " ^ auth)
+                    (Derived.Words.spoken (live (fun live -> live.auth)))
+            | Some (Some Openapi) -> "OpenAPI " ^ text (live (fun live -> live.spec))
+            | Some (Some Stdio) -> String.concat " " (text (live (fun live -> live.command)) :: strings (live (fun live -> live.args)))
+            | Some None | None -> "");
           docs = text json.docs;
         };
     }
@@ -243,11 +272,10 @@ let parse ~lookup json =
            (List.filter (fun (json : File.entry) -> text json.name <> "") (List.filter_map (fun entry -> Result.to_option (Derived.Foreign.read File.entry_of_json entry)) entries)))
   | Ok { integrations = None } | Error _ -> Error (`Config No_list)
 
-let choice = function
-  | "demo" -> Ok `Demo
-  | "live" -> Ok `Live
-  | "off" -> Ok `Off
-  | other -> Error (`Config (Unknown_use other))
+let choice word =
+  Option.fold ~none:(Error (`Config (Unknown_use word)))
+    ~some:(function Use.Demo -> Ok `Demo | Live -> Ok `Live | Off -> Ok `Off)
+    (Derived.Word.read Use.of_json word)
 
 let chosen ~name choice json =
   let read entry = Result.to_option (Derived.Foreign.read File.entry_of_json entry) in
@@ -257,8 +285,8 @@ let chosen ~name choice json =
       match List.find_opt named entries with
       | None -> Error (`Config (Unknown_integration name))
       | Some entry -> (
-          let word = match choice with `Demo -> "demo" | `Live -> "live" | `Off -> "off" in
-          let used entry = Derived.Foreign.taken (Derived.merged ~own:[ "use" ] (used_to_json { use = word }) (Derived.Foreign.given entry)) in
+          let use = match choice with `Demo -> Use.Demo | `Live -> Live | `Off -> Off in
+          let used entry = Derived.Foreign.taken (Derived.merged ~own:[ "use" ] (used_to_json { use }) (Derived.Foreign.given entry)) in
           match (choice, read entry) with
           | `Off, _ | `Demo, Some { demo = Some _; _ } | `Live, Some { live = Some _; _ } ->
               Ok

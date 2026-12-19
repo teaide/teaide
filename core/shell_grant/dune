@@ -1,3 +1,6 @@
 (library
  (name shell_grant)
- (public_name teaide.shell_grant))
+ (public_name teaide.shell_grant)
+ (libraries derived jsonkit yojson)
+ (preprocess
+  (pps jsonkit.ppx)))

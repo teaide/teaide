@@ -58,6 +58,30 @@ module Wire = struct
   [@@deriving to_json]
 end
 
+(** A context item's kind, as a client names it; [folder], [range], [result] and [thread] name four kinds a second way. *)
+module Kind = struct
+  type t =
+    | File [@name "file"]
+    | Folder [@name "folder"]
+    | Lines [@name "lines"]
+    | Range [@name "range"]
+    | Selection [@name "selection"]
+    | Symbol [@name "symbol"]
+    | Terminal [@name "terminal"]
+    | Output [@name "output"]
+    | Commit [@name "commit"]
+    | Diff [@name "diff"]
+    | Problem [@name "problem"]
+    | Url [@name "url"]
+    | Tool_result [@name "result"]
+    | Tool [@name "tool"]
+    | Goal [@name "goal"]
+    | Conversation [@name "conversation"]
+    | Thread [@name "thread"]
+    | Attachment [@name "attachment"]
+  [@@deriving json] [@@compact_variants]
+end
+
 type item =
   | File of { path : string }
   | Lines of { path : string; first : int; last : int }
@@ -68,7 +92,7 @@ type item =
   | Commit of { hash : string }
   | Diff of { path : string }
   | Problem of { path : string; line : int; message : string }
-  | Url of { url : string }
+  | Url of { url : Capability.Url.t }
   | Tool of { integration : string; tool : string; arguments : Yojson.Safe.t }
   | Goal of { goal : Protocol.goal_id }
   | Conversation of { conversation : Protocol.conversation_id }
@@ -111,57 +135,54 @@ let parse json =
       let* last = number "last" fields.last in
       match compare first last with 1 -> malformed "first comes after last" | _ -> Ok (first, last)
     in
-    let selection () = given "text" (Option.bind fields.text (function "" -> None | text -> Some text)) in
+    let selection () = given "text" (Option.bind fields.text (fun text -> Option.map (fun _ -> text) (Derived.Words.of_string text))) in
     let* kind = words "kind" fields.kind in
-    match kind with
-    | "file" | "folder" -> Result.map (fun path -> File { path }) (path ())
-    | "lines" | "range" ->
+    match Derived.Word.read Kind.of_json kind with
+    | Some (File | Folder) -> Result.map (fun path -> File { path }) (path ())
+    | Some (Lines | Range) ->
         let* path = path () in
         let* first, last = span () in
         Ok (Lines { path; first; last })
-    | "selection" ->
+    | Some Selection ->
         let* path = path () in
         let* first, last = span () in
         let* text = selection () in
         Ok (Selection { path; first; last; text })
-    | "symbol" ->
+    | Some Symbol ->
         let* name = words "name" fields.name in
         let* path = path () in
         let* line = number "line" fields.line in
         Ok (Symbol { name; path; line })
-    | "terminal" -> Result.map (fun terminal -> Terminal { terminal }) (words "terminal" fields.terminal)
-    | "output" ->
+    | Some Terminal -> Result.map (fun terminal -> Terminal { terminal }) (words "terminal" fields.terminal)
+    | Some Output ->
         let* terminal = words "terminal" fields.terminal in
         let* text = selection () in
         Ok (Output { terminal; text })
-    | "commit" -> Result.map (fun hash -> Commit { hash = String.trim hash }) (words "hash" fields.hash)
-    | "diff" -> Result.map (fun path -> Diff { path }) (path ())
-    | "problem" ->
+    | Some Commit -> Result.map (fun hash -> Commit { hash = String.trim hash }) (words "hash" fields.hash)
+    | Some Diff -> Result.map (fun path -> Diff { path }) (path ())
+    | Some Problem ->
         let* path = path () in
         let* line = number "line" fields.line in
         let* message = words "message" fields.message in
         Ok (Problem { path; line; message })
-    | "url" ->
+    | Some Url ->
         let* url = words "url" fields.url in
-        let url = String.trim url in
-        (match (String.starts_with ~prefix:"https://" url, String.starts_with ~prefix:"http://" url) with
-        | false, false -> malformed "a URL starts with http:// or https://"
-        | true, _ | _, true -> Ok (Url { url }))
-    | "result" | "tool" ->
+        Option.fold ~none:(malformed "a URL starts with http:// or https://") ~some:(fun url -> Ok (Url { url })) (Capability.Url.of_string url)
+    | Some (Tool_result | Tool) ->
         let* integration = words "integration" fields.integration in
         let* tool = words "tool" fields.tool in
         Ok (Tool { integration; tool; arguments = Derived.Foreign.given fields.arguments })
-    | "goal" -> Result.map (fun goal -> Goal { goal = Protocol.Goal_id (String.trim goal) }) (words "goal" fields.goal)
-    | "conversation" | "thread" ->
+    | Some Goal -> Result.map (fun goal -> Goal { goal = Protocol.Goal_id (String.trim goal) }) (words "goal" fields.goal)
+    | Some (Conversation | Thread) ->
         Result.map
           (fun conversation -> Conversation { conversation = Protocol.Conversation_id (String.trim conversation) })
           (words "conversation" fields.conversation)
-    | "attachment" ->
+    | Some Attachment ->
         let* file = words "file" fields.file in
         let* name = words "name" fields.name in
         let* media = words "media" fields.media in
         Ok (Attachment { file; name; media; item = fields.item })
-    | other -> malformed ("unknown kind " ^ other)
+    | None -> malformed ("unknown kind " ^ kind)
   in
   let listed =
     match json with
@@ -241,9 +262,9 @@ let resolve ~project ~hub ~recall log items =
         Lwt.map
           (function
             | Ok (response : Integration.Http.response) when response.status >= 200 && response.status < 300 -> Ok response.body
-            | Ok response -> Error (`Context (Unfetched { index; url; report = "HTTP " ^ string_of_int response.status }))
-            | Error (`Http (Integration.Http.Unreachable report)) -> Error (`Context (Unfetched { index; url; report })))
-          (Integration.Http.request Get url)
+            | Ok response -> Error (`Context (Unfetched { index; url = Capability.Url.to_string url; report = "HTTP " ^ string_of_int response.status }))
+            | Error (`Http (Integration.Http.Unreachable report)) -> Error (`Context (Unfetched { index; url = Capability.Url.to_string url; report })))
+          (Integration.Http.request Get (Capability.Url.to_string url))
     | Goal { goal = Goal_id key as goal } -> (
         let events = Log.since log 0 in
         let agents =
@@ -294,7 +315,7 @@ let source item : Protocol.context_source =
   | Commit { hash } -> Of_commit { hash }
   | Diff { path } -> Of_diff { path }
   | Problem { path; line; message } -> Of_problem { path; line; message }
-  | Url { url } -> Of_url { url }
+  | Url { url } -> Of_url { url = Capability.Url.to_string url }
   | Tool { integration; tool; _ } -> Of_tool { integration; tool }
   | Goal { goal } -> Of_goal { goal }
   | Conversation { conversation } -> Of_conversation { conversation }
@@ -320,24 +341,24 @@ let prompt resolved =
                 let kind, fields =
                   let lines first last = [ ("first", string_of_int first); ("last", string_of_int last) ] in
                   match item with
-                  | File { path } -> ("file", [ ("path", path) ])
-                  | Lines { path; first; last } -> ("lines", ("path", path) :: lines first last)
-                  | Selection { path; first; last; _ } -> ("selection", ("path", path) :: lines first last)
-                  | Symbol { name; path; line } -> ("symbol", [ ("name", name); ("path", path); ("line", string_of_int line) ])
-                  | Terminal { terminal } -> ("terminal", [ ("terminal", terminal) ])
-                  | Output { terminal; _ } -> ("output", [ ("terminal", terminal) ])
-                  | Commit { hash } -> ("commit", [ ("hash", hash) ])
-                  | Diff { path } -> ("diff", [ ("path", path) ])
-                  | Problem { path; line; message } -> ("problem", [ ("path", path); ("line", string_of_int line); ("message", message) ])
-                  | Url { url } -> ("url", [ ("url", url) ])
-                  | Tool { integration; tool; _ } -> ("result", [ ("integration", integration); ("tool", tool) ])
-                  | Goal { goal = Goal_id goal } -> ("goal", [ ("goal", goal) ])
-                  | Conversation { conversation = Conversation_id conversation } -> ("conversation", [ ("conversation", conversation) ])
-                  | Attachment { file; name; media; _ } -> ("attachment", [ ("file", file); ("name", name); ("media", media) ])
+                  | File { path } -> (Kind.File, [ ("path", path) ])
+                  | Lines { path; first; last } -> (Lines, ("path", path) :: lines first last)
+                  | Selection { path; first; last; _ } -> (Selection, ("path", path) :: lines first last)
+                  | Symbol { name; path; line } -> (Symbol, [ ("name", name); ("path", path); ("line", string_of_int line) ])
+                  | Terminal { terminal } -> (Terminal, [ ("terminal", terminal) ])
+                  | Output { terminal; _ } -> (Output, [ ("terminal", terminal) ])
+                  | Commit { hash } -> (Commit, [ ("hash", hash) ])
+                  | Diff { path } -> (Diff, [ ("path", path) ])
+                  | Problem { path; line; message } -> (Problem, [ ("path", path); ("line", string_of_int line); ("message", message) ])
+                  | Url { url } -> (Url, [ ("url", Capability.Url.to_string url) ])
+                  | Tool { integration; tool; _ } -> (Tool_result, [ ("integration", integration); ("tool", tool) ])
+                  | Goal { goal = Goal_id goal } -> (Goal, [ ("goal", goal) ])
+                  | Conversation { conversation = Conversation_id conversation } -> (Conversation, [ ("conversation", conversation) ])
+                  | Attachment { file; name; media; _ } -> (Attachment, [ ("file", file); ("name", name); ("media", media) ])
                 in
                 let clipped = match fit with Protocol.Clipped { kept; total } -> [ ("clipped", Printf.sprintf "%d of %d bytes" kept total) ] | Whole | Left_out -> [] in
                 Printf.sprintf "<item %s>\n%s\n</item>"
-                  (String.concat " " (List.map (fun (key, value) -> Printf.sprintf "%s=\"%s\"" key (quoted value)) ((("kind", kind) :: fields) @ clipped)))
+                  (String.concat " " (List.map (fun (key, value) -> Printf.sprintf "%s=\"%s\"" key (quoted value)) ((("kind", Derived.Word.said Kind.to_json kind) :: fields) @ clipped)))
                   text)
               shown)
         @ [ "</context>" ])

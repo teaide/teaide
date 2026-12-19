@@ -9,7 +9,7 @@ core/acted/acted.ml 2 1
 core/agents/agents.ml 77 20
 core/apps/app.ml 38 16
 core/assets/assets.ml 0 7
-core/assist/context.ml 19 4
+core/assist/context.ml 0 2
 core/assist/glob.ml 1 2
 core/assist/rules.ml 10 9
 core/attachments/attachments.ml 16 3
@@ -86,7 +86,7 @@ core/inbox/pulls.ml 1 3
 core/inbox/snapshot.ml 14 8
 core/integration/bridge.ml 13 0
 core/integration/client.ml 3 9
-core/integration/config.ml 22 2
+core/integration/config.ml 0 2
 core/integration/form.ml 5 0
 core/integration/http.ml 0 1
 core/integration/hub.ml 10 5
@@ -182,7 +182,7 @@ core/served/served.ml 1 2
 core/servers/servers.ml 5 1
 core/sessions/command_line.ml 0 2
 core/sessions/words.ml 17 5
-core/shell_grant/shell_grant.ml 67 4
+core/shell_grant/shell_grant.ml 7 4
 core/skills/catalog.ml 1 1
 core/skills/skill.ml 10 20
 core/staging/staging.ml 3 1
@@ -223,7 +223,7 @@ core/trust/trust.ml 7 3
 core/tuning/tuning.ml 1 0
 core/waiting/clock.ml 3 0
 core/waiting/readers.ml 17 2
-core/web/web.ml 24 4
+core/web/web.ml 1 4
 core/widgets/aim.ml 2 1
 core/widgets/blueprint.ml 22 1
 core/widgets/config_folder.ml 1 0
