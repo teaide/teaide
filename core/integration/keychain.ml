@@ -40,7 +40,7 @@ let run arguments input =
           let* out = Lwt_io.read process#stdout in
           let* _ = Lwt_io.read process#stderr in
           let+ status = process#status in
-          Ok (Exit_status.code (Exit_status.of_unix status), out))
+          Ok (Exit_status.code (Exit_status.of_unix status), out)))
     (fun error -> Lwt.return_error (`Keychain (Unavailable (Printexc.to_string error))))
 
 let find account =
