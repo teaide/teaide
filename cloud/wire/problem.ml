@@ -14,6 +14,7 @@ type t =
   | Challenge_unknown
   | Signature_invalid
   | Rate_limited of { retry_after : float }
+  | Sign_ins_full of { retry_after : float }
   | Peer_offline of Device.Id.t
   | Stream_unknown of Stream.Id.t
   | Stream_taken of Stream.Id.t
@@ -35,6 +36,7 @@ module Code = struct
     | Challenge_unknown [@name "challenge_unknown"]
     | Signature_invalid [@name "signature_invalid"]
     | Rate_limited [@name "rate_limited"]
+    | Sign_ins_full [@name "sign_ins_full"]
     | Peer_offline [@name "peer_offline"]
     | Stream_unknown [@name "stream_unknown"]
     | Stream_taken [@name "stream_taken"]
@@ -56,6 +58,7 @@ let coded : t -> Code.t = function
   | Challenge_unknown -> Challenge_unknown
   | Signature_invalid -> Signature_invalid
   | Rate_limited _ -> Rate_limited
+  | Sign_ins_full _ -> Sign_ins_full
   | Peer_offline _ -> Peer_offline
   | Stream_unknown _ -> Stream_unknown
   | Stream_taken _ -> Stream_taken
@@ -85,7 +88,7 @@ let to_json t =
     | No_sso domain -> { details with domain = Some domain }
     | Sign_in_failed report -> { details with report = Some report }
     | Device_name_taken name -> { details with name = Some (Name.to_string name) }
-    | Rate_limited { retry_after } -> { details with retry_after = Some retry_after }
+    | Rate_limited { retry_after } | Sign_ins_full { retry_after } -> { details with retry_after = Some retry_after }
     | Peer_offline device -> { details with device = Some (Device.Id.to_string device) }
     | Stream_unknown stream | Stream_taken stream -> { details with stream = Some (Stream.Id.to_string stream) }
     | Malformed error -> { details with malformed = Some (Derived.Foreign.taken (Decode.json_of_error error)) }
@@ -109,6 +112,7 @@ let of_json json =
     | Challenge_unknown -> Ok Challenge_unknown
     | Signature_invalid -> Ok Signature_invalid
     | Rate_limited -> Result.map (fun retry_after -> Rate_limited { retry_after }) (Decode.number "retry_after" json)
+    | Sign_ins_full -> Result.map (fun retry_after -> Sign_ins_full { retry_after }) (Decode.number "retry_after" json)
     | Peer_offline -> Result.map (fun device -> Peer_offline device) (Device.Id.of_json "device" json)
     | Stream_unknown -> Result.map (fun stream -> Stream_unknown stream) (Stream.Id.of_json "stream" json)
     | Stream_taken -> Result.map (fun stream -> Stream_taken stream) (Stream.Id.of_json "stream" json)

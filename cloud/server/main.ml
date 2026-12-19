@@ -59,4 +59,4 @@ let () =
       Logs.set_reporter (Cloud_server.Say.reporter Lwt_unix.stderr ~bound:4096);
       Lwt_main.run
         (Cloud_server.Listen.run ~interface:!interface ~port:!port
-           (Dream.logger (Cloud_server.Service.handler store config { rate = 4. *. 1048576.; burst = 16. *. 1048576. } ~idle:!idle)))
+           (Dream.logger (Cloud_server.Service.handler store config Cloud_server.Service.launch ~idle:!idle)))

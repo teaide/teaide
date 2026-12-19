@@ -128,7 +128,7 @@ let () =
     let+ local = Cloud.Client.login ~config:(Filename.concat scratch "local") ~server:origin ~name ~device:name in
     expect "the local sign-in is off" (match local with Error (`Client (Cloud.Client.Refused Local_off)) -> true | _ -> false)
   in
-  let server = Dream.serve ~interface:"127.0.0.1" ~port:cloud_port ~stop (Cloud_server.Service.handler store config { rate = 1048576.; burst = 1048576. } ~idle:60.) in
+  let server = Dream.serve ~interface:"127.0.0.1" ~port:cloud_port ~stop (Cloud_server.Service.handler store config { Cloud_server.Service.launch with relay = { rate = 1048576.; burst = 1048576. } } ~idle:60.) in
   let provider = Dream.serve ~interface:"127.0.0.1" ~port:fake_port ~stop fake_routes in
   Lwt_main.run
     (Lwt.pick

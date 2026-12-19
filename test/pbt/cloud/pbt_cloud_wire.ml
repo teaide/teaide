@@ -30,6 +30,7 @@ let problem =
       Gen.map (fun report -> Problem.Sign_in_failed report) Pbt.utf8;
       Gen.map (fun name -> Problem.Device_name_taken name) name;
       Gen.map (fun seconds -> Problem.Rate_limited { retry_after = float_of_int seconds /. 8. }) (Gen.int_range 0 10000);
+      Gen.map (fun seconds -> Problem.Sign_ins_full { retry_after = float_of_int seconds /. 8. }) (Gen.int_range 0 10000);
       Gen.map (fun device -> Problem.Peer_offline device) device_id;
       Gen.map (fun stream -> Problem.Stream_unknown stream) stream_id;
       Gen.map (fun stream -> Problem.Stream_taken stream) stream_id;
