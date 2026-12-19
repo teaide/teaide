@@ -136,6 +136,13 @@ interjectionIdToString : InterjectionId -> String
 interjectionIdToString (InterjectionId value) =
     value
 
+type ClipId
+    = ClipId String
+
+clipIdToString : ClipId -> String
+clipIdToString (ClipId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -2202,6 +2209,7 @@ type ConsentCall
     | TeagentQuestion { question : String }
     | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, reach : Maybe BarReach, rights : List String }
     | ToolchainSwitch { switch : String, ocaml : String, server : String }
+    | MicrophoneCall { clip : ClipId }
     | AppInstall { app : String, title : String, version : String, author : String, seal : AppSeal, source : String, step : InstallStep, rights : List String }
 
 consentCallDecoder : Decode.Decoder ConsentCall
@@ -2259,6 +2267,13 @@ consentCallDecoder =
                                 (Decode.field "switch" Decode.string)
                                 (Decode.field "ocaml" Decode.string)
                                 (Decode.field "server" Decode.string)
+                            )
+
+                    "microphone_call" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\clip -> MicrophoneCall { clip = clip })
+                                (Decode.field "clip" (Decode.map ClipId Decode.string))
                             )
 
                     "app_install" ->
@@ -3928,6 +3943,46 @@ dictationStepDecoder =
                         Decode.fail ("unknown dictation_step " ++ constructor)
             )
 
+type ClipChange
+    = ClipStarted
+    | ClipStopping
+    | ClipSaved { milliseconds : Int }
+    | ClipFailed { report : String }
+    | ClipDeleted
+
+clipChangeDecoder : Decode.Decoder ClipChange
+clipChangeDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "started" ->
+                        Decode.succeed ClipStarted
+
+                    "stopping" ->
+                        Decode.succeed ClipStopping
+
+                    "saved" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\milliseconds -> ClipSaved { milliseconds = milliseconds })
+                                (Decode.field "milliseconds" Decode.int)
+                            )
+
+                    "failed" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> ClipFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
+
+                    "deleted" ->
+                        Decode.succeed ClipDeleted
+
+                    _ ->
+                        Decode.fail ("unknown clip_change " ++ constructor)
+            )
+
 type DictationOffer
     = OfferCloud
     | OfferOnDevice
@@ -5271,6 +5326,7 @@ type Problem
     | ChatPlaceRefused { refusal : PlaceRefusal, report : String }
     | DictationUnavailable { missing : DictationMissing }
     | DictationFailed { report : String }
+    | ClipRefused { clip : ClipId, report : String }
     | RelayRefused { project : String, report : String }
     | ProjectUnopened { project : String, cause : UnopenedCause, report : String }
     | TurnTooLong { length : Int }
@@ -6117,6 +6173,14 @@ problemDecoder =
                         Decode.index 1
                             (Decode.map
                                 (\report -> DictationFailed { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
+
+                    "clip_refused" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\clip report -> ClipRefused { clip = clip, report = report })
+                                (Decode.field "clip" (Decode.map ClipId Decode.string))
                                 (Decode.field "report" Decode.string)
                             )
 
@@ -9510,6 +9574,7 @@ type Body
     | ChatMoved { session : SessionRef, into : String, by : ChatMover }
     | ChatAppeared { widget : WidgetId, place : ChatPlace }
     | ChatVanished { widget : WidgetId }
+    | ClipChanged { widget : WidgetId, clip : ClipId, change : ClipChange }
     | ChatAccessGranted { app : String, widget : WidgetId, title : String, rights : List String, opens : List SubjectKind }
     | ChatAccessRemoved { app : String }
     | BarPlaced { app : String, standing : BarStanding }
@@ -10427,6 +10492,12 @@ bodyDecoder kind =
             Decode.map
                 (\widget -> ChatVanished { widget = widget })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
+        "clip.changed" ->
+            Decode.map3
+                (\widget clip change -> ClipChanged { widget = widget, clip = clip, change = change })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "clip" (Decode.map ClipId Decode.string))
+                (Decode.field "change" clipChangeDecoder)
         "chat.access_granted" ->
             Decode.map5
                 (\app widget title rights opens -> ChatAccessGranted { app = app, widget = widget, title = title, rights = rights, opens = opens })

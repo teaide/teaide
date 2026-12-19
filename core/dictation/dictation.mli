@@ -6,6 +6,9 @@
 val settings : unit -> Protocol.dictation_setting
 val configure : base_url:string -> model:string -> key:string option -> (unit, string) result
 val offer : unit -> Protocol.dictation_offer
+(** A WAV file of 16 kHz mono 16-bit PCM. *)
+val wav : string -> string
+
 val transcribe : string -> (string, Protocol.problem) result Lwt.t
 
 val listen :

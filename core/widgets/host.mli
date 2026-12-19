@@ -136,6 +136,9 @@ val watch : t -> sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> 
 
 val view : t -> call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 
+(** A step of a widget's recording, from the device of the person who allowed it; none when the take is a dictation's. *)
+val captured : t -> take:string -> Protocol.dictation_step -> (unit, Protocol.problem) result option
+
 (** The Code screen's active file changed: widgets following [Teaide.activeFileFeed] get it. *)
 val focus : t -> path:string option -> unit Lwt.t
 

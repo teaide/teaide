@@ -136,6 +136,9 @@ grants consent =
                 ( ToolchainSwitch _, _, _ ) ->
                     Nothing
 
+                ( MicrophoneCall _, _, _ ) ->
+                    Nothing
+
                 ( _, Just _, _ ) ->
                     Nothing
 
@@ -546,6 +549,11 @@ view actions at drawn board =
                             , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "Switch" toolchain.switch, field "OCaml" toolchain.ocaml, field "Language server" toolchain.server ]
                               , Html.p [ class "cds--type-body-01" ] [ Html.text ("It has " ++ toolchain.server ++ ", which the environment TeaIDE started in lacks. TeaIDE writes .teaide/toolchain.json and starts the code integrations again.") ]
                               ]
+                            )
+
+                        MicrophoneCall _ ->
+                            ( "Use your microphone?"
+                            , [ Html.p [ class "cds--type-body-01" ] [ Html.text "Start one recording on this device. Stop recording to save it locally." ] ]
                             )
 
                 watchers =

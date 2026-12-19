@@ -34,6 +34,7 @@ import Html.Lazy
 import Html.Split
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Microphone
 import Modal
 import Mosaic
 import Notices
@@ -420,6 +421,7 @@ type alias Model =
     , offer : Maybe { goal : String, text : String }
     , note : String
     , queueFilter : External.Filter
+    , microphone : Microphone.Microphone
     , me : Maybe { person : String, name : String, role : Protocol.TeamRole, github : Maybe String }
     , githubToken : String
     , ruledPull : Maybe PullId
@@ -497,6 +499,7 @@ type Clock
 
 type Msg
     = FromSocket Socket
+    | FromMicrophone Microphone.Msg
     | GuestJoined
     | GuestLeft
     | Drafted String
@@ -995,6 +998,7 @@ main =
                   , following = Nothing
                   , note = ""
                   , queueFilter = External.Everything
+                  , microphone = Microphone.empty
                   , me = Nothing
                   , githubToken = ""
                   , ruledPull = Nothing
@@ -1774,6 +1778,9 @@ update msg model =
                 _ ->
                     ( model, Cmd.none )
 
+        FromMicrophone heard ->
+            Tuple.mapBoth (\microphone -> { model | microphone = microphone }) (\commands -> Cmd.batch (List.map send commands)) (Microphone.update heard model.microphone)
+
         GuestLeft ->
             case model.admission of
                 Invited invited _ ->
@@ -1889,6 +1896,18 @@ update msg model =
 
                     else
                         model.devices
+                , microphone =
+                    case event.body of
+                        Protocol.ClipChanged changed ->
+                            case changed.change of
+                                Protocol.ClipStopping ->
+                                    Microphone.stopping changed.clip model.microphone
+
+                                _ ->
+                                    model.microphone
+
+                        _ ->
+                            model.microphone
                 , ruledPull =
                     case consentFor of
                         Just _ ->
@@ -1943,6 +1962,9 @@ update msg model =
                             Cmd.none
 
                         Protocol.ToolchainSwitch _ ->
+                            Cmd.none
+
+                        Protocol.MicrophoneCall _ ->
                             Cmd.none
 
                 Protocol.MountOnline _ ->
@@ -6146,7 +6168,7 @@ packView model toasting =
                                                                             (Maybe.map Just (Maybe.andThen (\link -> if link.app == key then Just Start.WentBackToChat else Nothing) model.modelLink))
                                                             }
                                             , screen = model.screen
-                                            , extras = barredIn model
+                                            , extras = barredIn model ++ Microphone.barred FromMicrophone model.microphone
                                             , chat = Chats.shownKey model.chats
                                             , chatDraft = model.chats.draft
                                             , agents = Maybe.withDefault [] (Maybe.map List.singleton (Chats.agent (\session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))) model.chats))
@@ -6485,6 +6507,9 @@ packView model toasting =
 
                                                                                     Protocol.ToolchainSwitch toolchain ->
                                                                                         "use opam switch " ++ toolchain.switch
+
+                                                                                    Protocol.MicrophoneCall _ ->
+                                                                                        "use your microphone"
                                                                                )
 
                                                                     said =
@@ -6930,8 +6955,11 @@ waitingForYou : Model -> WidgetId -> List (Html Msg)
 waitingForYou model widget =
     List.filterMap
         (\consent ->
-            case ( consent.asker, consent.resolution ) of
-                ( Protocol.ForWidget asker, Board.Open ) ->
+            case ( consent.asker, consent.resolution, consent.call ) of
+                ( _, _, Protocol.MicrophoneCall _ ) ->
+                    Nothing
+
+                ( Protocol.ForWidget asker, Board.Open, _ ) ->
                     if asker == widget then
                         Just
                             (Html.div [ class "wb-waiting-for-you cds--stack-horizontal cds--stack-scale-3", attribute "data-consent" (Protocol.consentIdToString consent.id) ]
@@ -6958,6 +6986,9 @@ waitingForYou model widget =
 
                                             Protocol.ToolchainSwitch toolchain ->
                                                 "TeaIDE uses opam switch " ++ toolchain.switch ++ " once you allow it."
+
+                                            Protocol.MicrophoneCall _ ->
+                                                "It records one clip once you allow it."
                                         )
                                     ]
                                     [ Ui.Notification.title "Waiting for your yes" ]
@@ -7773,6 +7804,9 @@ problemText owner problem =
 
         Protocol.DictationFailed p ->
             "Dictation failed: " ++ p.report
+
+        Protocol.ClipRefused p ->
+            p.report
 
         Protocol.RelayRefused p ->
             p.report
@@ -8905,6 +8939,9 @@ workbench model =
 
                                                                     Protocol.ToolchainSwitch toolchain ->
                                                                         "Use opam switch " ++ toolchain.switch ++ " for this project?"
+
+                                                                    Protocol.MicrophoneCall _ ->
+                                                                        "Use your microphone?"
                                                                 )
 
                                                         ( Board.Review _, _ ) ->
@@ -9436,6 +9473,7 @@ workbench model =
                                         []
                                )
                     ++ overlays
+                    ++ Microphone.view FromMicrophone (Microphone.asked model.board) model.microphone
                     ++ [ Ui.ModelSettings.form FromModels
                                 (List.map
                                     (\app ->

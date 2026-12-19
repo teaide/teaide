@@ -79,6 +79,11 @@ type cloud = {
   revoke : string -> (unit, Protocol.problem) result Lwt.t;
 }
 
+type clips = {
+  capture : take:string -> Protocol.dictation_step -> (unit, Protocol.problem) result option;
+  play : path:string -> key:string -> (string, [ `Forbidden | `Missing ]) result;
+}
+
 type notifier = {
   key : unit -> (push_key, string) result Lwt.t;
   subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
@@ -313,7 +318,7 @@ type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
 (** This core's Wi-Fi door: shut, held at an origin with the promise that cuts its connections, or wanted at an origin another process holds. *)
 type door = Shut | Held of { origin : string; socket : Lwt_unix.file_descr; cut : unit Lwt.t * unit Lwt.u } | Waiting of string
 
-let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?models commands =
+let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?clips ?models commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
@@ -828,10 +833,13 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           | Protocol.Dictation_audio { take; step }, _, _ ->
               Some
                 (match principal with
-                | Launch | Phone _ ->
-                    Lwt.async (fun () ->
-                        Dictation.listen ~take step ~answer:(Result.fold ~ok:(fun (text, stage) -> say (Dictation_heard { take; text; stage })) ~error:problem));
-                    Lwt.return_unit
+                | Launch | Phone _ -> (
+                    match Option.bind clips (fun (clips : clips) -> clips.capture ~take step) with
+                    | Some captured -> Result.fold ~ok:Lwt.return ~error:problem captured
+                    | None ->
+                        Lwt.async (fun () ->
+                            Dictation.listen ~take step ~answer:(Result.fold ~ok:(fun (text, stage) -> say (Dictation_heard { take; text; stage })) ~error:problem));
+                        Lwt.return_unit)
                 | Member _ -> problem Owner_only)
           | (Protocol.Model_settings _ | Model_configure _ | Chat_model _ | Dictation_configure _), _, _ ->
               Some
@@ -1261,6 +1269,22 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                         | (None | Some None), _ -> respond output "403 Forbidden" [] ""
                         | Some (Some _), None -> respond output "404 Not Found" [] ""
                         | Some (Some _), Some png -> respond output "200 OK" [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
+                        (fun () -> Lwt_io.flush output)
+                  | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/clips/" path ->
+                      Lwt.bind
+                        (match Option.map (fun (clips : clips) -> clips.play ~path ~key:(Option.value ~default:"" (Request.parameter "key" request))) clips with
+                        | Some (Ok wav) -> (
+                            let whole = String.length wav in
+                            let kept = [ ("Content-Type", "audio/wav"); ("Accept-Ranges", "bytes"); ("Cache-Control", "private, no-store"); ("X-Content-Type-Options", "nosniff") ] in
+                            match Option.map (fun range -> Scanf.sscanf_opt range "bytes=%u-%s%!" (fun first last -> (first, int_of_string_opt last))) (Request.header "range" request) with
+                            | Some (Some (first, last)) when first < whole ->
+                                let last = min (whole - 1) (Option.value ~default:(whole - 1) last) in
+                                respond output "206 Partial Content"
+                                  (("Content-Range", Printf.sprintf "bytes %d-%d/%d" first last whole) :: kept)
+                                  (String.sub wav first (max 0 (last - first + 1)))
+                            | Some _ | None -> respond output "200 OK" kept wav)
+                        | Some (Error `Missing) -> respond output "404 Not Found" [] ""
+                        | Some (Error `Forbidden) | None -> respond output "403 Forbidden" [] "")
                         (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/attachments/" path ->
                       let name = String.sub path 13 (String.length path - 13) in

@@ -1,0 +1,3 @@
+(test
+ (name pbt_clips)
+ (libraries pbt clips derived protocol log yojson base64 unix qcheck-core))

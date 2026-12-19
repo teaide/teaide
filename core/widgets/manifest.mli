@@ -36,6 +36,11 @@ type feeds = Follows_feeds | No_feeds
 
 val feeds : t -> feeds
 
+(** Whether a widget may record and play sound with the [Audio] module. *)
+type audio = Records | No_audio
+
+val audio : t -> audio
+
 val ceiled : t -> Device.t list -> 'state Handler.t -> 'state Handler.t
 
 (** The hosts [fetch] may reach: app.json's [rights.network] when the app imports [Fetch] and holds its rights, else none. *)

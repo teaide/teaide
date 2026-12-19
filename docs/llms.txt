@@ -52,7 +52,7 @@ The comments are for you to read here only: app.json is strict JSON, and a field
 - Draw only with the `Widget` and `Canvas` modules. The shell draws in Carbon's styles; an app chooses no fonts or colours outside a canvas.
 - Keys: `Widget.keys [ ( "ArrowLeft", Left ), ... ] body`. On a touch screen a swipe across the body is the arrow key in its direction, so a game bound to the arrows plays on a phone.
 - The network: import `Fetch` and list the hosts in `rights.network` (`api.example.com`, or `*.example.com` for every name under it). Nothing else is reachable, a redirect is not followed, and an app from an author the person does not know has no network until they allow it.
-- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Chat`, `Scheme`, `Schemes`, `Fetch`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.
+- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Chat`, `Scheme`, `Schemes`, `Fetch`, `Audio`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.
 
 ## Replay tests
 
@@ -324,6 +324,7 @@ module Widget exposing
     , paneBar
     , panel
     , preview
+    , sound
     , progress
     , radio
     , rail
@@ -1021,6 +1022,10 @@ labelled : { pitch : Int, rows : List { label : String, note : String } } -> Wid
 embed : String -> Widget msg
 
 preview : { url : String, title : String } -> Widget msg
+
+{-| A clip this widget recorded, with play and pause. Use `Audio.player clip`; an address that is not one of the widget's own clips plays nothing.
+-}
+sound : { address : String, label : String } -> Widget msg
 
 terminal : { session : String } -> Widget msg
 
@@ -2676,6 +2681,72 @@ forget : Maybe String -> Task Problem ()
 pins : Task Problem (List Pinned)
 
 listen : (List Happened -> msg) -> Sub msg
+```
+
+### Audio
+
+Sound from the person's microphone, kept on this computer: `Audio.recorder GotRecorder` and `Audio.clips GotClips` in subscriptions, `Audio.record` (the system sheet asks, naming the widget, and the person picks a microphone and allows once), `Audio.stop` and `Audio.delete id` as tasks, `Audio.player clip` to play a clip back. Record and play sound only through it, never through Terminal or a command-line tool. It needs `"audio": "acts"` in app.json's rights.modules.
+
+```elm
+module Audio exposing (Clip, ClipId, Duration, Problem(..), Recorder(..), clips, clock, delete, duration, id, milliseconds, player, record, recorded, recorder, stop)
+
+{-| A clip's id, only ever read from `Audio.recorder` or `Audio.clips`.
+-}
+type ClipId
+
+{-| How long a clip plays.
+-}
+type Duration
+
+{-| A clip this widget recorded: read its parts with `id`, `duration` and `recorded`.
+-}
+type Clip
+
+{-| Where the widget's recorder stands: its clips' `clip.changed` events and the person's answers, folded.
+-}
+type Recorder
+    = Idle
+    | Asking
+    | Recording Duration
+    | Stopped Clip
+    | Denied
+    | Unavailable String
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = Busy
+    | NobodyPressed
+    | Declined
+    | Missing
+    | NotGranted
+    | Failed String
+
+recorder : (Recorder -> msg) -> Sub msg
+
+clips : (List Clip -> msg) -> Sub msg
+
+record : Task Problem ()
+
+stop : Task Problem ()
+
+delete : ClipId -> Task Problem ()
+
+player : Clip -> Widget msg
+
+id : Clip -> ClipId
+
+duration : Clip -> Duration
+
+{-| When the clip was saved, in milliseconds since the epoch.
+-}
+recorded : Clip -> Int
+
+milliseconds : Duration -> Int
+
+{-| A duration as a clock reads it: `0:07`, `12:40`.
+-}
+clock : Duration -> String
 ```
 
 ### Fetch

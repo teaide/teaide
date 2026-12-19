@@ -171,6 +171,9 @@ module Fed = struct
 
   type made = { widget : string } [@@deriving to_json]
 
+  (** The clip a widget deletes. *)
+  type deleting = { clip : string } [@@deriving of_json]
+
   (** A task of the terminal integration. *)
   type task = { name : string; command : string } [@@deriving of_json]
 
@@ -382,6 +385,7 @@ let hosted =
             ("cloud.sign_out", Value.Irreversible { question = "sign this computer out of your TeaIDE account"; declined = Value.V_string "declined" });
             ("cloud.revoke", Value.Irreversible { question = "remove a device from your TeaIDE account"; declined = Value.V_string "declined" });
           ];
+      Device.hosted ~name:"Audio" ~source:Library.audio ~calls:[ ("audio.record", Value.Pure); ("audio.stop", Value.Pure); ("audio.delete", Value.Pure) ];
       Device.hosted ~name:"Teaide"
        ~source:
          (String.concat "\n"
@@ -628,7 +632,7 @@ let data bus source =
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
-         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "people.secrets"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ]))
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "people.secrets"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner"; "clip.changed"; "audio.clips" ]))
          && (not (String.starts_with ~prefix:"mcp:" source))
          && (not (String.starts_with ~prefix:"room." source))
          && not (String.starts_with ~prefix:"bar.countdown:" source) ->
@@ -650,6 +654,13 @@ let data bus source =
       Some (refusal "no right to see paired devices: app.json grants no \"devices\" in rights")
   | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ] && Manifest.account bus.manifest = No_account ->
       Some (refusal "no right to see the account: app.json grants no \"account\" in rights")
+  | _ when (source = "clip.changed" || source = "audio.clips") && Manifest.audio bus.manifest = No_audio ->
+      Some (refusal "no right to record or play sound: app.json grants no \"audio\": \"acts\" in rights.modules")
+  | _ when source = "clip.changed" ->
+      fed Clips.Wire.recorder_to_json (Clips.Wire.of_recorder bus.widget (Clips.Recorder.of_log bus.widget (Log.since bus.host.log 0)))
+  | _ when source = "audio.clips" ->
+      fed (Jsonkit.Primitives.list_to_json Clips.Wire.clip_to_json)
+        (List.map (Clips.Wire.of_clip bus.widget) (Option.fold ~none:[] ~some:Clips.Shelf.listed (Clips.Shelf.of_widget ~config:bus.host.workspace.config bus.widget)))
   | _ when source = "phone.reach" ->
       let reach, origin = bus.host.workspace.reach () in
       fed Fed.reach_to_json
@@ -991,6 +1002,46 @@ let ran bus program task =
             (Servers.Mounts.answered (Servers.Core.mounts bus.host.core) ~name:scheme ~caller:(let (Protocol.Widget_id widget) = bus.widget in Named ("widget " ^ widget))
                (if name = "schemes.list" then Scheme.List path else Scheme.Read path)))
         (Option.bind (field "scheme") (fun scheme -> Option.map (fun path -> (scheme, path)) (field "path")))
+    else if name = "audio.record" || name = "audio.stop" || name = "audio.delete" then
+      let host = bus.host in
+      let recorder () = Clips.Recorder.of_log bus.widget (Log.since host.log 0) in
+      match (name, bus.audience, recorder ()) with
+      | _, Nobody, _ -> Lwt.return_error (Value.V_string "unattended")
+      | _, _, _ when Manifest.audio bus.manifest = No_audio -> Lwt.return_error (Value.V_string "the manifest does not grant audio")
+      | "audio.record", Person _, state -> (
+          let ask () =
+            Lwt.map
+              (function Device.Agrees -> Ok Value.V_unit | Device.Declines -> Error (Value.V_string "declined"))
+              (Consent.widget_ask host.log ~session:host.session asking ~wording:From_call
+                 (Plain (Microphone_call { clip = Clips.Clip.Id.to_protocol (Clips.Clip.Id.fresh ()) })))
+          in
+          match state with
+          | Asking _ -> Lwt.return_error (Value.V_string "busy")
+          | Recording clip -> (
+              match Clips.Takes.abandoned host.log ~session:host.session bus.widget clip with
+              | `Live -> Lwt.return_error (Value.V_string "busy")
+              | `Abandoned -> ask ())
+          | Idle | Opening _ | Stopped _ | Denied _ | Unavailable _ -> ask ())
+      | "audio.stop", Person _, Recording clip ->
+          append host (Clip_changed { widget = bus.widget; clip = Clips.Clip.Id.to_protocol clip; change = Clip_stopping });
+          Lwt.return_ok Value.V_unit
+      | "audio.stop", Person _, (Idle | Asking _ | Opening _ | Stopped _ | Denied _ | Unavailable _) -> Lwt.return_error (Value.V_string "missing")
+      | _, Person _, _ ->
+          Lwt.return
+            (match
+               ( Option.bind
+                   (match snd (Value.plain argument) with Value.V_json json -> Result.to_option (Derived.read Fed.deleting_of_json json) | _ -> None)
+                   (fun (deleting : Fed.deleting) -> Clips.Clip.Id.of_string deleting.clip),
+                 Clips.Shelf.of_widget ~config:host.workspace.config bus.widget )
+             with
+            | Some clip, Some shelf when List.exists (fun (kept : Clips.Clip.t) -> Clips.Clip.Id.equal kept.id clip) (Clips.Shelf.listed shelf) ->
+                Result.fold
+                  ~ok:(fun () ->
+                    append host (Clip_changed { widget = bus.widget; clip = Clips.Clip.Id.to_protocol clip; change = Clip_deleted });
+                    Ok Value.V_unit)
+                  ~error:(fun (`Shelf report) -> Error (Value.V_string report))
+                  (Clips.Shelf.removed shelf clip)
+            | Some _, Some _ | None, _ | _, None -> Error (Value.V_string "missing"))
     else if name = "fetch.get" || name = "fetch.post" then Device.fetched ~hosts:(Manifest.hosts bus.manifest) ~name argument
     else if name = "teaide.create_widget" then
       Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
@@ -2158,6 +2209,8 @@ let pointer t ~by ~runs ~widget ~path ~(pointer : Protocol.pointer) ~reply =
   delivered t ~audience:(Person { by; control = path; reply; runs }) ~widget ~path
     ~arguments:[ Canvas.pointer (match pointer.press with Press_down -> Canvas.Down | Press_up -> Up | Press_move -> Move) ~x:pointer.x ~y:pointer.y ]
     ~reply
+
+let captured t ~take step = Clips.Takes.captured t.log ~session:t.session ~config:t.workspace.config ~take step
 
 let watch t ~sources ~reply =
   let number = !(t.watcher) in
