@@ -7,7 +7,7 @@ cloud/wire/origin.ml 4 5
 cloud/wire/session.ml 0 1
 core/acted/acted.ml 2 1
 core/agents/agents.ml 77 20
-core/apps/app.ml 38 16
+core/apps/app.ml 26 16
 core/assets/assets.ml 0 7
 core/assist/context.ml 0 2
 core/assist/glob.ml 1 2
@@ -23,7 +23,7 @@ core/brief/brief.ml 8 14
 core/bringing/guest.ml 3 2
 core/brought/placement.ml 3 0
 core/browse/cdp.ml 1 1
-core/browse/page.ml 32 6
+core/browse/page.ml 22 6
 core/browse/selector.ml 2 4
 core/browse/tools.ml 0 1
 core/capability/capability.ml 18 2
@@ -167,7 +167,7 @@ core/rooms/rooms.ml 5 0
 core/roster/roster.ml 14 4
 core/route/route.ml 2 2
 core/runtimes/claude_live.ml 3 0
-core/runtimes/codex_server.ml 13 1
+core/runtimes/codex_server.ml 1 1
 core/runtimes/wire.ml 1 1
 core/self/accepted.ml 4 3
 core/self/catalogue.ml 2 5
@@ -201,7 +201,7 @@ core/store/tarball.ml 1 3
 core/streaming/chat_completions.ml 5 2
 core/streaming/claude_code.ml 5 0
 core/streaming/lines.ml 1 1
-core/streaming/messages.ml 10 4
+core/streaming/messages.ml 1 4
 core/switches/switch.ml 0 1
 core/switches/wanted.ml 11 1
 core/team/asks.ml 23 2

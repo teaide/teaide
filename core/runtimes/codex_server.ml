@@ -74,7 +74,26 @@ type problem = { message : string option [@option] } [@@deriving of_json]
 type progress = { id : string option; [@option] status : string option; [@option] error : problem option [@option] } [@@deriving of_json]
 type begun = { turn : progress option [@option] } [@@deriving of_json]
 type accepted = { turn : string option [@key "turnId"] [@option] } [@@deriving of_json]
-type item = { type_ : string option; [@key "type"] [@option] text : string option; [@option] review : string option [@option] } [@@deriving of_json]
+(** The kinds of a thread's items a turn shows; an item of another kind is not read. *)
+type item_kind =
+  | Agent_message [@name "agentMessage"]
+  | Exited_review_mode [@name "exitedReviewMode"]
+  | Command_execution [@name "commandExecution"]
+  | Mcp_tool_call [@name "mcpToolCall"]
+  | Web_search [@name "webSearch"]
+[@@deriving of_json] [@@compact_variants]
+
+type item = { type_ : item_kind; [@key "type"] text : string option; [@option] review : string option [@option] } [@@deriving of_json]
+
+(** The notifications of the app server a turn listens to; any other goes unheard. *)
+type heard =
+  | Turn_started [@name "turn/started"]
+  | Agent_message_delta [@name "item/agentMessage/delta"]
+  | Item_completed [@name "item/completed"]
+  | Item_started [@name "item/started"]
+  | Token_usage_updated [@name "thread/tokenUsage/updated"]
+  | Turn_completed [@name "turn/completed"]
+[@@deriving of_json] [@@compact_variants]
 
 type counts = {
   input : int option; [@key "inputTokens"] [@option]
@@ -106,7 +125,7 @@ type t = {
   requests : (int, string * (Derived.Foreign.t, string) result Lwt.u) Hashtbl.t;
   mutable next : int;
   loaded : (string, unit) Hashtbl.t;
-  mutable listener : string -> notice -> unit;  (** The running turn's ear for notifications. *)
+  mutable listener : heard -> notice -> unit;  (** The running turn's ear for notifications. *)
   mutable closing : string -> unit;  (** The running turn's ear for the wire closing. *)
   mutable standing : standing;
 }
@@ -161,7 +180,9 @@ let opened wire =
                 (Hashtbl.find_opt t.requests id);
               Lwt.return_unit
           | Some (Notification { method_; params }) ->
-              Option.iter (t.listener method_) (Option.bind params (told notice_of_json));
+              Option.iter
+                (fun heard -> Option.iter (t.listener heard) (Option.bind params (told notice_of_json)))
+                (Derived.Word.read heard_of_json method_);
               Lwt.return_unit
           | Some (Request { id; _ }) ->
               Lwt.catch
@@ -273,9 +294,9 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
   t.listener <-
     (fun method_ notice ->
       match method_ with
-      | "turn/started" when notice.thread = Some thread_id && Option.is_none !native_turn ->
+      | Turn_started when notice.thread = Some thread_id && Option.is_none !native_turn ->
           native_turn := Option.bind notice.turn (fun (turn : progress) -> turn.id)
-      | "item/agentMessage/delta" when in_turn notice -> (
+      | Agent_message_delta when in_turn notice -> (
           match (notice.item_id, notice.delta) with
           | Some id, Some delta ->
               let buffer = Option.value ~default:(Buffer.create 128) (Hashtbl.find_opt messages id) in
@@ -283,22 +304,22 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
               Buffer.add_string buffer delta;
               emit (Message (Buffer.contents buffer))
           | _ -> ())
-      | "item/completed" when in_turn notice ->
+      | Item_completed when in_turn notice ->
           itemed notice (fun whole item ->
               match item.type_ with
-              | Some "agentMessage" -> Option.iter (fun text -> emit (Message text)) item.text
-              | Some "exitedReviewMode" -> Option.iter (fun text -> emit (Message text)) item.review
-              | Some "commandExecution" -> emit (Other whole)
-              | _ -> ())
-      | "item/started" when in_turn notice ->
+              | Agent_message -> Option.iter (fun text -> emit (Message text)) item.text
+              | Exited_review_mode -> Option.iter (fun text -> emit (Message text)) item.review
+              | Command_execution -> emit (Other whole)
+              | Mcp_tool_call | Web_search -> ())
+      | Item_started when in_turn notice ->
           itemed notice (fun _ item ->
               let began name = emit (Tool { name; input = Foreign `Null }) in
               match item.type_ with
-              | Some "commandExecution" -> began "command_execution"
-              | Some "mcpToolCall" -> began "mcp_tool_call"
-              | Some "webSearch" -> began "web_search"
-              | _ -> ())
-      | "thread/tokenUsage/updated" when in_turn notice ->
+              | Command_execution -> began "command_execution"
+              | Mcp_tool_call -> began "mcp_tool_call"
+              | Web_search -> began "web_search"
+              | Agent_message | Exited_review_mode -> ())
+      | Token_usage_updated when in_turn notice ->
           let last = Option.bind notice.usage (fun usage -> usage.last) in
           let count field = Option.value ~default:0 (Option.bind last field) in
           let cached = count (fun last -> last.cached) in
@@ -310,7 +331,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
               written = !spent.written + count (fun last -> last.written);
             };
           emit (Usage !spent)
-      | "turn/completed" when in_turn notice -> (
+      | Turn_completed when in_turn notice -> (
           let turn = Option.value ~default:{ id = None; status = None; error = None } notice.turn in
           match (turn.id = !native_turn, turn.status) with
           | true, Some "completed" ->
