@@ -265,7 +265,7 @@ let asana { World.Asana.projects; tasks } =
   let detailed ((_, _, _, _, _, _, notes) as task) =
     (Wire.asana_task_to_json { (fields task) with notes = Some notes } :> Yojson.Safe.t)
   in
-  let found gid = Option.to_result ~none:(Tool.unknown "task" (`String gid)) (List.find_opt (fun (g, _, _, _, _, _, _) -> g = gid) !tasks) in
+  let found gid = Option.to_result ~none:(Tool.unknown "task" (`Named gid)) (List.find_opt (fun (g, _, _, _, _, _, _) -> g = gid) !tasks) in
   [
     {
       By_fields.name = "asana_get_projects";
@@ -357,7 +357,7 @@ let trello { World.Trello.board; lists; cards } =
   in
   let list arguments =
     Result.bind (By_fields.given arguments "listId") (fun id ->
-        if List.mem_assoc id lists then Ok id else Error (Tool.unknown "list" (`String id)))
+        if List.mem_assoc id lists then Ok id else Error (Tool.unknown "list" (`Named id)))
   in
   [
     {
@@ -402,7 +402,7 @@ let trello { World.Trello.board; lists; cards } =
         (fun arguments ->
           Result.bind (list arguments) (fun target ->
               Result.bind (By_fields.given arguments "cardId") (fun id ->
-                  Option.to_result ~none:(Tool.unknown "card" (`String id))
+                  Option.to_result ~none:(Tool.unknown "card" (`Named id))
                     (Option.map
                        (fun (c, _, name, member, due, labels) ->
                          let moved = (c, target, name, member, due, labels) in
@@ -444,7 +444,7 @@ let figma { World.Figma.files; comments } =
   in
   let file arguments =
     Result.bind (By_fields.given arguments "file_key") (fun key ->
-        Option.to_result ~none:(Tool.unknown "file" (`String key)) (List.find_opt (fun (k, _, _, _, _) -> k = key) files))
+        Option.to_result ~none:(Tool.unknown "file" (`Named key)) (List.find_opt (fun (k, _, _, _, _) -> k = key) files))
   in
   [
     {
@@ -510,7 +510,7 @@ let telegram { World.Telegram.chats; messages } =
     } :> Yojson.Safe.t) in
   let chat arguments =
     Result.bind (By_fields.given_number arguments "chat_id") (fun id ->
-        if Hashtbl.mem messages id then Ok id else Error (Tool.unknown "chat" (`Int id)))
+        if Hashtbl.mem messages id then Ok id else Error (Tool.unknown "chat" (`Numbered id)))
   in
   [
     {
@@ -628,7 +628,7 @@ let hubspot { World.Hubspot.companies; deals } =
       run =
         (fun arguments ->
           Result.bind (By_fields.given arguments "dealId") (fun id ->
-              Option.to_result ~none:(Tool.unknown "deal" (`String id))
+              Option.to_result ~none:(Tool.unknown "deal" (`Named id))
                 (Option.map
                    (fun (i, name, stage, amount, owner_company, owner, close) ->
                      let updated = (i, name, chosen arguments "stage" stage, amount, owner_company, chosen arguments "owner" owner, close) in
@@ -650,7 +650,7 @@ let zendesk { World.Zendesk.tickets; comments } =
   in
   let found arguments =
     Result.bind (By_fields.given_number arguments "ticket_id") (fun id ->
-        Option.to_result ~none:(Tool.unknown "ticket" (`Int id)) (List.find_opt (fun (i, _, _, _, _, _, _, _, _) -> i = id) !tickets))
+        Option.to_result ~none:(Tool.unknown "ticket" (`Numbered id)) (List.find_opt (fun (i, _, _, _, _, _, _, _, _) -> i = id) !tickets))
   in
   [
     {
@@ -733,7 +733,7 @@ let intercom { World.Intercom.contacts; conversations } =
   in
   let found arguments =
     Result.bind (By_fields.given arguments "id") (fun id ->
-        Option.to_result ~none:(Tool.unknown "conversation" (`String id)) (List.find_opt (fun (i, _, _, _, _, _) -> i = id) !conversations))
+        Option.to_result ~none:(Tool.unknown "conversation" (`Named id)) (List.find_opt (fun (i, _, _, _, _, _) -> i = id) !conversations))
   in
   [
     {
@@ -823,7 +823,7 @@ let airtable { World.Airtable.base; tables; records } =
   in
   let table arguments =
     Result.bind (By_fields.given arguments "tableId") (fun id ->
-        Option.to_result ~none:(Tool.unknown "table" (`String id)) (List.find_opt (fun (t, _, _) -> t = id) tables))
+        Option.to_result ~none:(Tool.unknown "table" (`Named id)) (List.find_opt (fun (t, _, _) -> t = id) tables))
   in
   [
     {
@@ -881,7 +881,7 @@ let airtable { World.Airtable.base; tables; records } =
                   let created = (id, Printf.sprintf "rec%02d" (List.length !records + 21), "2026-11-18", values) in
                   records := !records @ [ created ];
                   Ok (record created)
-              | _ -> Error { Tool.code = "invalid_argument"; id = `String "fields"; text = "Argument fields must be an object" }));
+              | _ -> Error { Tool.code = "invalid_argument"; id = Tool.Named "fields"; text = "Argument fields must be an object" }));
     };
   ]
 

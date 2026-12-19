@@ -520,7 +520,7 @@ let tools root =
     Tool.typed ~name:"trace_get" ~about:"Every span of one trace, in start order, with offsets from the trace start for a waterfall." Reads
       { schema = traced_jsonschema; of_json = traced_of_json } trace_to_json (fun { trace_id = trace } ->
         match List.sort (fun (a : span) (b : span) -> compare a.start b.start) (List.filter (fun (span : span) -> span.trace = trace) (spans ())) with
-        | [] -> Error (Tool.unknown "trace" (`String trace))
+        | [] -> Error (Tool.unknown "trace" (`Named trace))
         | first :: _ as members ->
             Ok
               {

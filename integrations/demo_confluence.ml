@@ -92,7 +92,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
     string_of_int (65537 + Option.value ~default:0 (List.find_index (fun (other : World.Confluence.space) -> other.key = space.key) world.spaces))
   in
   let space_of wanted =
-    Option.to_result ~none:(Tool.unknown "space" (`String wanted))
+    Option.to_result ~none:(Tool.unknown "space" (`Named wanted))
       (List.find_opt (fun (space : World.Confluence.space) -> space.key = String.uppercase_ascii wanted || space_id space = wanted) world.spaces)
   in
   let now () =
@@ -117,7 +117,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
   in
   let with_body (page : World.Confluence.page) = summary ~body:page.body page in
   let found id =
-    Option.to_result ~none:(Tool.unknown "page" (`String id)) (List.find_opt (fun (page : World.Confluence.page) -> page.id = id) !pages)
+    Option.to_result ~none:(Tool.unknown "page" (`Named id)) (List.find_opt (fun (page : World.Confluence.page) -> page.id = id) !pages)
   in
   let described_comment (page : World.Confluence.page) index (comment : World.Confluence.comment) =
     {
@@ -206,7 +206,7 @@ let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
           Option.fold ~none:(Ok None)
             ~some:(fun wanted ->
               if List.exists (fun (page : World.Confluence.page) -> page.id = wanted && page.space = space.key) !pages then Ok (Some wanted)
-              else Error (Tool.unknown "page" (`String wanted)))
+              else Error (Tool.unknown "page" (`Named wanted)))
             parent_id
         in
         let next = 1 + List.fold_left (fun most (page : World.Confluence.page) -> max most (Option.value ~default:0 (int_of_string_opt page.id))) 0 !pages in

@@ -359,7 +359,7 @@ let tools (world : World.Pagerduty.t) =
       } :> Yojson.Safe.t)
   in
   let found id k =
-    Option.fold ~none:(Error (Tool.unknown "incident" (`String id))) ~some:k (List.find_opt (fun (incident : incident) -> incident.id = id) world.incidents)
+    Option.fold ~none:(Error (Tool.unknown "incident" (`Named id))) ~some:k (List.find_opt (fun (incident : incident) -> incident.id = id) world.incidents)
   in
   let record (incident : incident) kind text change =
     let current = live incident and time = now () in
@@ -473,7 +473,7 @@ let tools (world : World.Pagerduty.t) =
       fields = [];
       run =
         (fun _ ->
-          Option.to_result ~none:(Tool.unknown "user" (`String world.you)) (Option.map user_json (List.find_opt (fun (user : user) -> user.id = world.you) world.users)));
+          Option.to_result ~none:(Tool.unknown "user" (`Named world.you)) (Option.map user_json (List.find_opt (fun (user : user) -> user.id = world.you) world.users)));
     };
     {
       name = "list_incidents";
@@ -525,16 +525,16 @@ let tools (world : World.Pagerduty.t) =
               (Option.bind (decoded arguments) (fun value -> value.manage_request))
           in
           match request.incident_ids with
-          | None | Some [] -> Error { Tool.code = "missing_argument"; id = `String "manage_request.incident_ids"; text = "Missing manage_request.incident_ids" }
+          | None | Some [] -> Error { Tool.code = "missing_argument"; id = Tool.Named "manage_request.incident_ids"; text = "Missing manage_request.incident_ids" }
           | Some ids ->
               let status = request.status and urgency = request.urgency and level = request.escalation_level in
               let assignee = Option.bind request.assignement (fun who -> who.id) in
-              let invalid code id = Error { Tool.code; id = `String id; text = code ^ " " ^ id } in
+              let invalid code id = Error { Tool.code; id = Tool.Named id; text = code ^ " " ^ id } in
               let checked =
                 match (status, urgency, assignee) with
                 | Some other, _, _ when other <> "acknowledged" && other <> "resolved" -> invalid "invalid_status" other
                 | _, Some other, _ when other <> "high" && other <> "low" -> invalid "invalid_urgency" other
-                | _, _, Some id when not (List.exists (fun (user : user) -> user.id = id) world.users) -> Error (Tool.unknown "user" (`String id))
+                | _, _, Some id when not (List.exists (fun (user : user) -> user.id = id) world.users) -> Error (Tool.unknown "user" (`Named id))
                 | _ -> Ok ()
               in
               Result.bind checked (fun () ->
@@ -744,7 +744,7 @@ let tools (world : World.Pagerduty.t) =
         (fun arguments ->
           Result.bind (By_fields.given arguments "schedule_id") (fun id ->
               Option.fold
-                ~none:(Error (Tool.unknown "schedule" (`String id)))
+                ~none:(Error (Tool.unknown "schedule" (`Named id)))
                 ~some:(fun (schedule : schedule) ->
                   Ok
                     (Wire.schedule_to_json {
@@ -804,7 +804,7 @@ let tools (world : World.Pagerduty.t) =
       run =
         (fun arguments ->
           Result.bind (By_fields.given arguments "service_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "service" (`String id))
+              Option.to_result ~none:(Tool.unknown "service" (`Named id))
                 (Option.map service_json (List.find_opt (fun (service : service) -> service.id = id) world.services))));
     };
     {
@@ -864,7 +864,7 @@ let tools (world : World.Pagerduty.t) =
       run =
         (fun arguments ->
           Result.bind (By_fields.given arguments "policy_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "escalation_policy" (`String id))
+              Option.to_result ~none:(Tool.unknown "escalation_policy" (`Named id))
                 (Option.map policy_json (List.find_opt (fun (policy : policy) -> policy.id = id) world.policies))));
     };
   ]

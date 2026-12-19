@@ -446,14 +446,14 @@ let lsp () =
     | `Language error -> Lsp_language.failure error
     | `Session error -> Lsp_session.failure error
     | `Lsp (Unsupported { server; meth }) ->
-        { Tool.code = "unsupported"; id = unsupported_to_json { server; meth }; text = Printf.sprintf "The %s language server cannot do %s" server meth }
-    | `Lsp (No_file path) -> { Tool.code = "no_file"; id = `String path; text = "No file " ^ path }
-    | `Lsp No_server_fits -> { Tool.code = "no_server_fits"; id = `Null; text = "No language server fits the project yet: open a file first" }
+        { Tool.code = "unsupported"; id = Tool.Described (unsupported_to_json { server; meth }); text = Printf.sprintf "The %s language server cannot do %s" server meth }
+    | `Lsp (No_file path) -> { Tool.code = "no_file"; id = Tool.Named path; text = "No file " ^ path }
+    | `Lsp No_server_fits -> { Tool.code = "no_server_fits"; id = Tool.Nothing; text = "No language server fits the project yet: open a file first" }
     | `Lsp (Every_server_failed errors) ->
         let failures = List.map failure errors in
         {
           Tool.code = "every_server_failed";
-          id = `List (List.map Tool.coded failures);
+          id = Tool.Described (list_to_json Tool.coded failures);
           text = String.concat "; " (List.map (fun (failed : Tool.failure) -> failed.text) failures);
         }
   in

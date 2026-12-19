@@ -152,29 +152,29 @@ let linear (world : World.Linear.t) =
     }
   in
   let found wanted =
-    Option.to_result ~none:(Tool.unknown "issue" (`String wanted)) (List.find_opt (fun (issue : World.Linear.issue) -> same issue.id wanted) !issues)
+    Option.to_result ~none:(Tool.unknown "issue" (`Named wanted)) (List.find_opt (fun (issue : World.Linear.issue) -> same issue.id wanted) !issues)
   in
   let person wanted =
     if same wanted "me" then Ok world.me
-    else Option.to_result ~none:(Tool.unknown "user" (`String wanted)) (List.find_opt (fun name -> same name wanted || user_id name = wanted) world.people)
+    else Option.to_result ~none:(Tool.unknown "user" (`Named wanted)) (List.find_opt (fun name -> same name wanted || user_id name = wanted) world.people)
   in
   let cycle_named wanted =
-    Option.to_result ~none:(Tool.unknown "cycle" (`String wanted))
+    Option.to_result ~none:(Tool.unknown "cycle" (`Named wanted))
       (List.find_opt
          (fun (cycle : World.Linear.cycle) -> same cycle.name wanted || cycle_id cycle = wanted || string_of_int cycle.number = wanted)
          world.cycles)
   in
   let project_named wanted =
-    Option.to_result ~none:(Tool.unknown "project" (`String wanted))
+    Option.to_result ~none:(Tool.unknown "project" (`Named wanted))
       (List.find_opt (fun (project : World.Linear.project) -> same project.name wanted || project_id project = wanted) world.projects)
   in
   let status_named wanted =
-    Option.to_result ~none:(Tool.unknown "status" (`String wanted))
+    Option.to_result ~none:(Tool.unknown "status" (`Named wanted))
       (List.find_opt (fun (status : World.Linear.status) -> same status.name wanted || status_id status = wanted) world.statuses)
   in
   let team_given wanted =
     Option.fold ~none:(Ok ())
-      ~some:(fun wanted -> if same wanted team_key || same wanted team_name then Ok () else Error (Tool.unknown "team" (`String wanted)))
+      ~some:(fun wanted -> if same wanted team_key || same wanted team_name then Ok () else Error (Tool.unknown "team" (`Named wanted)))
       wanted
   in
   let set edit resolve change issue =
@@ -302,7 +302,7 @@ let linear (world : World.Linear.t) =
             issues := List.map (fun (other : World.Linear.issue) -> if other.id = changed.id then changed else other) !issues;
             Ok (issue_json changed)
         | None ->
-            let required key = Option.to_result ~none:{ Tool.code = "missing_argument"; id = `String key; text = "Missing argument " ^ key } in
+            let required key = Option.to_result ~none:{ Tool.code = "missing_argument"; id = Tool.Named key; text = "Missing argument " ^ key } in
             let* title = required "title" arguments.title in
             let* team = required "team" arguments.team in
             let* () = team_given (Some team) in

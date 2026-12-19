@@ -26,7 +26,7 @@ let string_list arguments key =
       Result.to_option (Derived.read (Derived.Lenient.list_of_json string_of_json) json))
 
 let given arguments key =
-  Option.to_result ~none:{ Tool.code = "missing_argument"; id = `String key; text = "Missing argument " ^ key } (text arguments key)
+  Option.to_result ~none:{ Tool.code = "missing_argument"; id = Tool.Named key; text = "Missing argument " ^ key } (text arguments key)
 
 let flag arguments key ~set ~unset =
   match field arguments key with Some (`Bool true | `String "true") -> set | _ -> unset
@@ -35,7 +35,7 @@ let argument arguments key = Result.map_error (fun failure -> `Tool failure) (gi
 
 let given_number arguments key =
   Option.to_result
-    ~none:{ Tool.code = "missing_argument"; id = `String key; text = "Missing numeric argument " ^ key }
+    ~none:{ Tool.code = "missing_argument"; id = Tool.Named key; text = "Missing numeric argument " ^ key }
     (match field arguments key with Some (`Int n) -> Some n | Some (`String s) -> int_of_string_opt s | _ -> None)
 
 type shape = { kind : string [@key "type"] } [@@deriving to_json]

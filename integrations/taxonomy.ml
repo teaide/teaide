@@ -10,11 +10,9 @@ type block = { kind : string; [@key "type"] data : heading } [@@deriving to_json
 type document = { time : int; version : string; blocks : block list } [@@deriving to_json]
 
 let world =
-  let editor title =
-    (document_to_json { time = 1763452800000; version = "2.26.5"; blocks = [ { kind = "header"; data = { text = title; level = 1 } } ] } :> Yojson.Safe.t)
-  in
-  let account id user provider subject created =
-    [ `String id; `String user; `String (if provider = "github" then "oauth" else "email"); `String provider; `String subject; `Null; `Null; `Null; `String "bearer"; `String "read:user,user:email"; `Null; `Null; `String created; `String created ]
+  let editor title = World.Postgres.Document (document_to_json { time = 1763452800000; version = "2.26.5"; blocks = [ { kind = "header"; data = { text = title; level = 1 } } ] }) in
+  let account id user provider subject created : World.Postgres.cell list =
+    [ Text id; Text user; Text (if provider = "github" then "oauth" else "email"); Text provider; Text subject; Nothing; Nothing; Nothing; Text "bearer"; Text "read:user,user:email"; Nothing; Nothing; Text created; Text created ]
   in
   {
     World.slack =
@@ -2579,7 +2577,7 @@ let world =
            in
            let index name on uniqueness = { World.Postgres.index = name; on; uniqueness } in
            let owner name = { World.Postgres.constraint_name = name ^ "_user_id_fkey"; from = "user_id"; target = "users"; target_column = "id" } in
-           List.map (fun (name, columns, rows) ->
+           List.map (fun (name, columns, (rows : World.Postgres.cell list list)) ->
                {
                  World.Postgres.table = name;
                  columns =
@@ -2631,24 +2629,24 @@ let world =
                 ("stripe_current_period_end", "timestamp");
               ],
               [
-                [ `String "clp1maya00001"; `String "Maya Chen"; `String "maya@northwindnotes.io"; `String "2026-03-02 10:14"; `String "https://avatars.githubusercontent.com/u/1101"; `String "2026-03-02 10:14"; `String "2026-11-03 09:00"; `String "cus_PaNorthwindMaya"; `String "sub_1OdLiveMaya"; `String "price_1OPro14Monthly"; `String "2026-12-03 09:00" ];
-                [ `String "clp1devo00002"; `String "Devon King"; `String "devon@lumendocs.dev"; `String "2026-05-19 16:40"; `Null; `String "2026-05-19 16:40"; `String "2026-11-11 12:30"; `String "cus_PaLumenDevon"; `String "sub_1OdLiveDevon"; `String "price_1OPro14Monthly"; `String "2026-12-11 12:30" ];
-                [ `String "clp1rita00003"; `String "Rita Patel"; `String "rita@paperplane.blog"; `String "2026-11-17 19:31"; `Null; `String "2026-11-17 19:31"; `String "2026-11-18 10:30"; `String "cus_PaperplaneRita"; `String "sub_1OdLiveRita2"; `String "price_1OPro14Monthly"; `String "2026-12-18 10:30" ];
-                [ `String "clp1samm00004"; `String "Sam Lee"; `String "sam.lee@inbox.example"; `String "2026-08-07 08:02"; `String "https://avatars.githubusercontent.com/u/1104"; `String "2026-08-07 08:02"; `String "2026-11-16 14:20"; `Null; `Null; `Null; `Null ];
-                [ `String "clp1kenj00005"; `String "Kenji Sato"; `String "kenji@quill.studio"; `Null; `Null; `String "2026-11-17 19:02"; `String "2026-11-17 19:02"; `Null; `Null; `Null; `Null ];
-                [ `String "clp1tomb00006"; `String "Tom Becker"; `String "tom@brightline.wiki"; `String "2026-09-21 11:45"; `String "https://avatars.githubusercontent.com/u/1106"; `String "2026-09-21 11:45"; `String "2026-11-15 18:00"; `String "cus_PaBrightlineTom"; `Null; `Null; `String "2026-11-15 18:00" ];
+                [ Text "clp1maya00001"; Text "Maya Chen"; Text "maya@northwindnotes.io"; Text "2026-03-02 10:14"; Text "https://avatars.githubusercontent.com/u/1101"; Text "2026-03-02 10:14"; Text "2026-11-03 09:00"; Text "cus_PaNorthwindMaya"; Text "sub_1OdLiveMaya"; Text "price_1OPro14Monthly"; Text "2026-12-03 09:00" ];
+                [ Text "clp1devo00002"; Text "Devon King"; Text "devon@lumendocs.dev"; Text "2026-05-19 16:40"; Nothing; Text "2026-05-19 16:40"; Text "2026-11-11 12:30"; Text "cus_PaLumenDevon"; Text "sub_1OdLiveDevon"; Text "price_1OPro14Monthly"; Text "2026-12-11 12:30" ];
+                [ Text "clp1rita00003"; Text "Rita Patel"; Text "rita@paperplane.blog"; Text "2026-11-17 19:31"; Nothing; Text "2026-11-17 19:31"; Text "2026-11-18 10:30"; Text "cus_PaperplaneRita"; Text "sub_1OdLiveRita2"; Text "price_1OPro14Monthly"; Text "2026-12-18 10:30" ];
+                [ Text "clp1samm00004"; Text "Sam Lee"; Text "sam.lee@inbox.example"; Text "2026-08-07 08:02"; Text "https://avatars.githubusercontent.com/u/1104"; Text "2026-08-07 08:02"; Text "2026-11-16 14:20"; Nothing; Nothing; Nothing; Nothing ];
+                [ Text "clp1kenj00005"; Text "Kenji Sato"; Text "kenji@quill.studio"; Nothing; Nothing; Text "2026-11-17 19:02"; Text "2026-11-17 19:02"; Nothing; Nothing; Nothing; Nothing ];
+                [ Text "clp1tomb00006"; Text "Tom Becker"; Text "tom@brightline.wiki"; Text "2026-09-21 11:45"; Text "https://avatars.githubusercontent.com/u/1106"; Text "2026-09-21 11:45"; Text "2026-11-15 18:00"; Text "cus_PaBrightlineTom"; Nothing; Nothing; Text "2026-11-15 18:00" ];
               ] );
             ( "posts",
               [ ("id", "text"); ("title", "text"); ("content", "jsonb"); ("published", "boolean"); ("created_at", "timestamp"); ("updated_at", "timestamp"); ("author_id", "text") ],
               [
-                [ `String "clp8x2k0a0001"; `String "Our 2027 writing roadmap"; editor "Our 2027 writing roadmap"; `Bool true; `String "2026-11-02 09:10"; `String "2026-11-17 16:22"; `String "clp1maya00001" ];
-                [ `String "clp8x2k0a0002"; `String "Style guide for new writers"; editor "Style guide for new writers"; `Bool true; `String "2026-10-21 13:40"; `String "2026-11-12 10:05"; `String "clp1maya00001" ];
-                [ `String "clp8x2k0a0003"; `String "Draft: onboarding checklist"; `Null; `Bool false; `String "2026-11-18 08:31"; `String "2026-11-18 08:31"; `String "clp1maya00001" ];
-                [ `String "clp8x2k0a0004"; `String "Release notes for Lumen 3.2"; editor "Release notes for Lumen 3.2"; `Bool true; `String "2026-11-10 17:02"; `String "2026-11-10 17:30"; `String "clp1devo00002" ];
-                [ `String "clp8x2k0a0005"; `String "Why we moved docs to MDX"; editor "Why we moved docs to MDX"; `Bool false; `String "2026-11-17 22:15"; `String "2026-11-18 09:20"; `String "clp1devo00002" ];
-                [ `String "clp8x2k0a0006"; `String "Paperplane: issue 41"; editor "Paperplane: issue 41"; `Bool true; `String "2026-11-17 19:40"; `String "2026-11-17 20:02"; `String "clp1rita00003" ];
-                [ `String "clp8x2k0a0007"; `String "Untitled Post"; `Null; `Bool false; `String "2026-11-16 14:10"; `String "2026-11-16 14:10"; `String "clp1samm00004" ];
-                [ `String "clp8x2k0a0008"; `String "Notes on server components"; editor "Notes on server components"; `Bool false; `String "2026-11-15 18:05"; `String "2026-11-15 18:40"; `String "clp1tomb00006" ];
+                [ Text "clp8x2k0a0001"; Text "Our 2027 writing roadmap"; editor "Our 2027 writing roadmap"; Truth true; Text "2026-11-02 09:10"; Text "2026-11-17 16:22"; Text "clp1maya00001" ];
+                [ Text "clp8x2k0a0002"; Text "Style guide for new writers"; editor "Style guide for new writers"; Truth true; Text "2026-10-21 13:40"; Text "2026-11-12 10:05"; Text "clp1maya00001" ];
+                [ Text "clp8x2k0a0003"; Text "Draft: onboarding checklist"; Nothing; Truth false; Text "2026-11-18 08:31"; Text "2026-11-18 08:31"; Text "clp1maya00001" ];
+                [ Text "clp8x2k0a0004"; Text "Release notes for Lumen 3.2"; editor "Release notes for Lumen 3.2"; Truth true; Text "2026-11-10 17:02"; Text "2026-11-10 17:30"; Text "clp1devo00002" ];
+                [ Text "clp8x2k0a0005"; Text "Why we moved docs to MDX"; editor "Why we moved docs to MDX"; Truth false; Text "2026-11-17 22:15"; Text "2026-11-18 09:20"; Text "clp1devo00002" ];
+                [ Text "clp8x2k0a0006"; Text "Paperplane: issue 41"; editor "Paperplane: issue 41"; Truth true; Text "2026-11-17 19:40"; Text "2026-11-17 20:02"; Text "clp1rita00003" ];
+                [ Text "clp8x2k0a0007"; Text "Untitled Post"; Nothing; Truth false; Text "2026-11-16 14:10"; Text "2026-11-16 14:10"; Text "clp1samm00004" ];
+                [ Text "clp8x2k0a0008"; Text "Notes on server components"; editor "Notes on server components"; Truth false; Text "2026-11-15 18:05"; Text "2026-11-15 18:40"; Text "clp1tomb00006" ];
               ] );
             ( "accounts",
               [
@@ -2677,7 +2675,7 @@ let world =
             ("sessions", [ ("id", "text"); ("session_token", "text"); ("user_id", "text"); ("expires", "timestamp") ], []);
             ( "verification_tokens",
               [ ("identifier", "text"); ("token", "text"); ("expires", "timestamp") ],
-              [ [ `String "kenji@quill.studio"; `String "4f1c9e0b7a"; `String "2026-11-18 19:02" ]; [ `String "kenji@quill.studio"; `String "b82d6a113c"; `String "2026-11-18 19:20" ] ] );
+              [ [ Text "kenji@quill.studio"; Text "4f1c9e0b7a"; Text "2026-11-18 19:02" ]; [ Text "kenji@quill.studio"; Text "b82d6a113c"; Text "2026-11-18 19:20" ] ] );
             ( "_prisma_migrations",
               [
                 ("id", "character varying(36)");
@@ -2691,7 +2689,7 @@ let world =
               ],
               List.map
                 (fun (id, checksum, name, started, finished) ->
-                  [ `String id; `String checksum; `String finished; `String name; `Null; `Null; `String started; `Int 1 ])
+                  [ World.Postgres.Text id; Text checksum; Text finished; Text name; Nothing; Nothing; Text started; Whole 1 ])
                 [
                   ("5c1a7e02-6f3b-4d0e-9a51-0c2b7d1e9f01", "8e2f0c41d9a7", "20221021182747_init", "2026-03-02 10:14:02", "2026-03-02 10:14:03");
                   ("a93d4b10-2e8c-4f61-b7d2-5e0f1a6c3b02", "1b7c9e3a50f4", "20221118173244_add_stripe_columns", "2026-03-02 10:14:03", "2026-03-02 10:14:04");
