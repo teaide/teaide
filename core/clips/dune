@@ -1,0 +1,5 @@
+(library
+ (name clips)
+ (public_name teaide.clips)
+ (libraries protocol log store apps dictation derived jsonkit base64 digestif eqaf yojson unix)
+ (preprocess (per_module ((pps jsonkit.ppx) wire))))

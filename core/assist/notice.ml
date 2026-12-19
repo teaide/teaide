@@ -119,6 +119,7 @@ let shown events notices =
           | Teagent_question { question } -> Said question
           | App_rights { title; _ } -> Said ("Rights for " ^ title)
           | Toolchain_switch { switch; _ } -> Said ("Use opam switch " ^ switch)
+          | Microphone_call _ -> Said "Use your microphone"
           | App_install { title; step = Fresh_install; _ } -> Said ("Install " ^ title)
           | App_install { title; step = Grown_rights _; _ } -> Said ("Update " ^ title))
     | Staged { diff = Diff_id id; agent; claim } -> shown To_diff id ~agent (Said claim)

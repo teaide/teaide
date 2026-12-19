@@ -316,6 +316,7 @@ let of_events (events : Protocol.event list) =
                             | Teagent_question { question } -> question
                             | App_rights { title; rights; _ } -> title ^ " asks for " ^ String.concat ", " rights
                             | Toolchain_switch { switch; _ } -> "use opam switch " ^ switch
+                            | Microphone_call _ -> "record one clip from the microphone"
                             | App_install { title; version; rights; _ } -> "install " ^ title ^ " " ^ version ^ ", which asks for " ^ String.concat ", " rights);
                           reach;
                           steering = Option.fold ~none:Plain ~some:(fun (steering : Protocol.steering) -> Steered steering.by) steered;

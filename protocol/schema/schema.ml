@@ -58,7 +58,7 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot"; "interjection" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot"; "interjection"; "clip" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
@@ -609,6 +609,7 @@ let protocol =
                   field "rights" (List String);
                 ];
               case "toolchain_switch" [ field "switch" String; field "ocaml" String; field "server" String ];
+              case "microphone_call" [ field "clip" (Id "clip") ];
               case "app_install"
                 [
                   field "app" String;
@@ -896,6 +897,17 @@ let protocol =
               named "chunk" "take_chunk" [ field "number" Int; field "pcm" String ];
               named "finish" "take_finish" [ field "chunks" Int ];
               named "cancel" "take_cancel" [];
+            ];
+        };
+        {
+          name = "clip_change";
+          cases =
+            [
+              named "started" "clip_started" [];
+              named "stopping" "clip_stopping" [];
+              named "saved" "clip_saved" [ field "milliseconds" Int ];
+              named "failed" "clip_failed" [ field "report" String ];
+              named "deleted" "clip_deleted" [];
             ];
         };
         {
@@ -1214,6 +1226,7 @@ let protocol =
               case "chat_place_refused" [ field "refusal" (Variant "place_refusal"); field "report" String ];
               case "dictation_unavailable" [ field "missing" (Variant "dictation_missing") ];
               case "dictation_failed" [ field "report" String ];
+              case "clip_refused" [ field "clip" (Id "clip"); field "report" String ];
               case "relay_refused" [ field "project" String; field "report" String ];
               case "project_unopened" [ field "project" String; field "cause" (Variant "unopened_cause"); field "report" String ];
               case "turn_too_long" [ field "length" Int ];
@@ -2024,6 +2037,7 @@ let protocol =
         { kind = "chat.moved"; fields = [ field "session" (Variant "session_ref"); field "into" String; field "by" (Variant "chat_mover") ] };
         { kind = "chat.appeared"; fields = [ field "widget" (Id "widget"); field "place" (Variant "chat_place") ] };
         { kind = "chat.vanished"; fields = [ field "widget" (Id "widget") ] };
+        { kind = "clip.changed"; fields = [ field "widget" (Id "widget"); field "clip" (Id "clip"); field "change" (Variant "clip_change") ] };
         {
           kind = "chat.access_granted";
           fields =
@@ -2303,7 +2317,7 @@ let protocol =
         { kind = "chat.open"; about = "Open a chat subject with a widget."; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };
         { kind = "dictation.prepare"; about = "Ask what dictation this computer offers."; fields = [] };
         { kind = "dictation.configure"; about = "Configure the speech-to-text service for dictation."; fields = [ field "base_url" String; field "model" String; field "key" (Option String) ] };
-        { kind = "dictation.audio"; about = "Send a step of a dictation take."; fields = [ field "take" String; field "step" (Variant "dictation_step") ] };
+        { kind = "dictation.audio"; about = "Send a step of a dictation take, or of a widget's recording whose clip is the take."; fields = [ field "take" String; field "step" (Variant "dictation_step") ] };
         { kind = "worktree.retire"; about = "Retire a worktree, keeping or dropping its work."; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "model.settings"; about = "Read the model settings of the project or a chat."; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "model.configure"; about = "Configure a model for the project."; fields = [ field "choice" (Variant "configured_model"); field "key" (Option String) ] };

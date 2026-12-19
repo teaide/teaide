@@ -44,14 +44,15 @@
   project_command
   chat_api
   mcp_api
-  team)
+  team
+  clips)
  (preprocess
   (per_module
    ((pps jsonkit.ppx) evidence host proposals replay rows scaffold terminal_call thoughts))))
 
 (rule
  (targets library.ml)
- (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm lib/Chat.elm lib/Bar.elm lib/Bars.elm lib/People.elm lib/Phone.elm lib/Cloud.elm lib/Room.elm lib/Brought.elm lib/Presence.elm lib/Queue.elm lib/Spend.elm lib/Plan.elm lib/Browse.elm)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm lib/Chat.elm lib/Bar.elm lib/Bars.elm lib/People.elm lib/Phone.elm lib/Cloud.elm lib/Room.elm lib/Brought.elm lib/Presence.elm lib/Queue.elm lib/Spend.elm lib/Plan.elm lib/Browse.elm lib/Audio.elm)
  (action
   (with-stdout-to
    library.ml
@@ -98,6 +99,8 @@
     (cat lib/Plan.elm)
     (echo "|elm}\n\nlet browse = {elm|")
     (cat lib/Browse.elm)
+    (echo "|elm}\n\nlet audio = {elm|")
+    (cat lib/Audio.elm)
     (echo "|elm}\n")))))
 
 (rule

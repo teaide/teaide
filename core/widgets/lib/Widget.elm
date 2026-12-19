@@ -183,6 +183,7 @@ module Widget exposing
     , paneBar
     , panel
     , preview
+    , sound
     , progress
     , radio
     , rail
@@ -786,6 +787,8 @@ type Widget msg
     | ControlledToggle { label : String, state : Switch, onToggle : String -> msg }
       -- A live page of the project; only http://localhost:PORT and http://127.0.0.1:PORT addresses are shown.
     | Preview { url : String, title : String }
+      -- A clip of this widget's own recordings with the system's play and pause: build it with `Audio.player`.
+    | Sound { address : String, label : String }
       -- A real terminal (x-terminal): tabs, split, find, clear with Cmd+K, copy and paste; tabs survive a reload.
     | Terminal Attach
       -- A file tree with selection, naming in place, folds the widget keeps and drag and drop.
@@ -1363,6 +1366,13 @@ embed name =
 preview : { url : String, title : String } -> Widget msg
 preview page =
     Preview page
+
+
+{-| A clip this widget recorded, with play and pause. Use `Audio.player clip`; an address that is not one of the widget's own clips plays nothing.
+-}
+sound : { address : String, label : String } -> Widget msg
+sound clip =
+    Sound clip
 
 
 terminal : { session : String } -> Widget msg
