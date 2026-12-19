@@ -23,12 +23,12 @@ let resolve dir =
 let identity ~home =
   let folder = Filename.concat home ".teaide" in
   let path = Filename.concat folder "project.json" in
-  let now () = int_of_float (Unix.gettimeofday () *. 1000.) in
+  let now () = Duration.to_ms (Duration.now ()) in
   let derived () =
     match List.sort String.compare (List.filter (fun line -> line <> "") (String.split_on_char '\n' (Option.value ~default:"" (git home [ "rev-list"; "--max-parents=0"; "HEAD" ])))) with
     | root :: _ ->
         Ulid.make
-          ~time:(1000 * Option.value ~default:0 (Option.bind (git home [ "log"; "-1"; "--format=%ct"; root ]) int_of_string_opt))
+          ~time:(Duration.to_ms (Duration.of_seconds (float_of_int (Option.value ~default:0 (Option.bind (git home [ "log"; "-1"; "--format=%ct"; root ]) int_of_string_opt)))))
           ~entropy:(Digestif.SHA256.to_raw_string (Digestif.SHA256.digest_string ("teaide-project/" ^ root)))
     | [] -> Ulid.fresh ~time:(now ())
   in

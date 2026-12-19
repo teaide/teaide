@@ -82,7 +82,7 @@ let import json =
                 (int_of_string_opt (String.sub rest 1 4))
           | _ -> 0
         in
-        ((((days * 86400) + (hour * 3600) + (minute * 60) + second) - zone) * 1000)
+        Duration.to_ms (Duration.of_seconds (float_of_int (((days * 86400) + (hour * 3600) + (minute * 60) + second) - zone)))
     | _ -> 0
   in
   let rec plain value =

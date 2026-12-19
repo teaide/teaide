@@ -176,7 +176,7 @@ let trash root path =
   let t = Unix.localtime now in
   let stamp =
     Printf.sprintf "%04d%02d%02d-%02d%02d%02d-%03d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
-      (int_of_float (Float.rem now 1. *. 1000.))
+      (Duration.to_ms (Duration.of_seconds now) mod 1000)
   in
   let rec free attempt =
     let folder = if attempt = 0 then stamp else Printf.sprintf "%s-%d" stamp attempt in

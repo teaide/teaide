@@ -74,9 +74,10 @@ let answered_by t slot ~caller:_ request =
   Option.fold
     ~none:(Lwt.return (Scheme.Unavailable (Failure.explained No_daemon)))
     ~some:(fun socket ->
+      let patience = Duration.of_seconds 30. in
       Lwt.pick
         [
-          Lwt.map (fun () -> Scheme.Unavailable (slot.machine.alias ^ " did not answer in 30 s")) (Lwt_unix.sleep 30.);
+          Lwt.map (fun () -> Scheme.Unavailable (slot.machine.alias ^ " did not answer in " ^ Duration.said patience)) (Duration.sleep patience);
           Lwt.map
             (function
               | Ok json ->

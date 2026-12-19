@@ -44,7 +44,7 @@ type arrival = Born | Brought of { by : Protocol.chat_mover; handed : handed opt
 (** Words a move hands to the project, and the thread's turn they take back when a question asked them. *)
 and handed = { message : Projects.Places.message; taken : Chat.Ulid.t option }
 
-let now () = int_of_float (Unix.gettimeofday () *. 1000.)
+let now () = Duration.to_ms (Duration.now ())
 
 let create log ~session ~project ~machine ~agents ~hub =
   let home = Chat.Home.resolve project in
@@ -269,7 +269,7 @@ let spoken t (Protocol.Conversation_id key as conversation) =
     ~ok:(fun (found : Chat.Conversation.t) ->
       List.filter_map
         (fun (turn : Chat.Conversation.turn) ->
-          let at = float_of_int turn.stamp.time /. 1000. in
+          let at = Duration.to_seconds (Duration.of_ms turn.stamp.time) in
           match (turn.turn, turn.author) with
           | Said { text; _ }, Person { name; _ } -> Some { Lanes.Catchup.at; chat = key; speaker = Person name; words = text }
           | Answered { text; _ }, _ -> Some { Lanes.Catchup.at; chat = key; speaker = Chat_agent; words = text }
@@ -352,7 +352,7 @@ let command t ~author (command : Protocol.command) =
         (Protocol.Wrong_channel { kind = Protocol.command_kind other })
 
 let time millis =
-  let t = Unix.gmtime (float_of_int millis /. 1000.) in
+  let t = Unix.gmtime (Duration.to_seconds (Duration.of_ms millis)) in
   Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
 
 module Wire = struct
@@ -944,15 +944,18 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
             (match Hashtbl.find_opt t.opening there.project with
             | Some current when current == opening -> Hashtbl.remove t.opening there.project
             | _ -> ());
-            let rec released left =
+            let patience = Duration.of_seconds 60. and pause = Duration.of_seconds 1. in
+            let rec released waited =
               match (Projects.Places.held (Projects.Places.read ~home:t.machine.data) there, started) with
               | None, _ -> Lwt.return_unit
               | Some message, Error { named; cause; report } -> Lwt.return (abandoned message (Ask_not_opened { project = named; cause; report }))
-              | Some message, Ok _ when left <= 0 ->
-                  Lwt.return (abandoned message (Ask_not_started { report = Projects.Project.name destination ^ " did not start this message within a minute. Send it again." }))
-              | Some _, Ok _ -> Lwt.bind (Lwt_unix.sleep 1.) (fun () -> released (left - 1))
+              | Some message, Ok _ when Duration.compare waited patience >= 0 ->
+                  Lwt.return
+                    (abandoned message
+                       (Ask_not_started { report = Projects.Project.name destination ^ " did not start this message within " ^ Duration.said patience ^ ". Send it again." }))
+              | Some _, Ok _ -> Lwt.bind (Duration.sleep pause) (fun () -> released (Duration.add waited pause))
             in
-            released 60
+            released Duration.zero
           in
           Lwt.return
             (Result.map
@@ -1228,7 +1231,7 @@ let watch t ~owner ~arrived =
   let rec imported () =
     ignore (Chat.Store.import t.store);
     let* () = release t arrived in
-    let* () = Lwt_unix.sleep 2. in
+    let* () = Duration.sleep (Duration.of_seconds 2.) in
     imported ()
   in
   let since = Log.last t.log in
@@ -1269,7 +1272,7 @@ let watch t ~owner ~arrived =
     let seen = Log.last t.log in
     let* _ = chat_rows t in
     let* () = Lwt.pick [ Lwt.map ignore (Log.after t.log seen); grown t ] in
-    let* () = Lwt_unix.sleep 1. in
+    let* () = Duration.sleep (Duration.of_seconds 1.) in
     listed ()
   in
   Lwt.join [ imported (); followed 0; listed () ]

@@ -3,7 +3,7 @@
  (public_name teaide.node)
  (preprocess
   (pps jsonkit.ppx ppx_enumerate))
- (libraries cmdliner derived exit_status jsonkit model_file cloud_wire protocol projects integration design apps evidence model sessions yojson lwt lwt.unix unix re digestif.c base64 teagent.scheme teagent.tools))
+ (libraries cmdliner derived duration exit_status jsonkit model_file cloud_wire protocol projects integration design apps evidence model sessions yojson lwt lwt.unix unix re digestif.c base64 teagent.scheme teagent.tools))
 
 (rule
  (target release.ml)

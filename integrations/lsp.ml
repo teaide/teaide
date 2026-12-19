@@ -213,7 +213,7 @@ type enclosings = { enclosings : enclosed list } [@@deriving to_json]
 type held = { path : string } [@@deriving to_json]
 
 (** How long a method's answers took. *)
-type timing = { meth : string; [@key "method"] count : int; median_ms : int; [@key "medianMs"] p95_ms : int; [@key "p95Ms"] last_ms : int [@key "lastMs"] }
+type timing = { meth : string; [@key "method"] count : int; median : Duration.t; [@key "medianMs"] p95 : Duration.t; [@key "p95Ms"] last : Duration.t [@key "lastMs"] }
 [@@deriving to_json]
 
 (** Where a language's server is. *)
@@ -1024,8 +1024,7 @@ let lsp () =
                                (fun (meth, taken) ->
                                  let sorted = Array.of_list (List.sort compare taken) in
                                  let at share = sorted.(min (Array.length sorted - 1) (int_of_float (share *. float_of_int (Array.length sorted)))) in
-                                 let ms seconds = int_of_float (Float.round (seconds *. 1000.)) in
-                                 { meth; count = Array.length sorted; median_ms = ms (at 0.5); p95_ms = ms (at 0.95); last_ms = ms (List.hd taken) })
+                                 { meth; count = Array.length sorted; median = Duration.of_seconds (at 0.5); p95 = Duration.of_seconds (at 0.95); last = Duration.of_seconds (List.hd taken) })
                                (List.sort compare (List.filter (fun (_, taken) -> taken <> []) (Lsp_session.timings running))));
                       }
                   | Idle | Broken _ -> shown)

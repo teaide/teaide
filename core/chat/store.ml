@@ -68,7 +68,7 @@ let deliver ~home events =
   let folder = inbox home in
   let ( let* ) = Result.bind in
   let* () = made folder in
-  let path = Filename.concat folder (Ulid.to_string (Ulid.fresh ~time:(int_of_float (Unix.gettimeofday () *. 1000.))) ^ ".jsonl") in
+  let path = Filename.concat folder (Ulid.to_string (Ulid.fresh ~time:(Duration.to_ms (Duration.now ()))) ^ ".jsonl") in
   let temporary = Filename.concat folder ("." ^ Filename.basename path ^ ".part") in
   match
     Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 temporary (fun channel -> Out_channel.output_string channel (Sheet.write events));
@@ -175,7 +175,7 @@ let withdraw t id =
   | exception Sys_error report -> unwritable path report
 
 let stamp t =
-  let next = Stamp.next (Stamp.later t.last (Ledger.clock t.ledger)) ~now:(int_of_float (Unix.gettimeofday () *. 1000.)) in
+  let next = Stamp.next (Stamp.later t.last (Ledger.clock t.ledger)) ~now:(Duration.to_ms (Duration.now ())) in
   t.last <- next;
   next
 

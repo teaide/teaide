@@ -290,9 +290,10 @@ let nanos (Numeric.Numeric ns) = ns /. 1e6
 let rounded ms = Float.round (ms *. 10.) /. 10.
 
 let iso ms =
-  let at = Unix.gmtime (ms /. 1000.) in
+  let since = Duration.of_ms (Float.to_int ms) in
+  let at = Unix.gmtime (Duration.to_seconds since) in
   Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ" (at.tm_year + 1900) (at.tm_mon + 1) at.tm_mday at.tm_hour at.tm_min at.tm_sec
-    (int_of_float (Float.rem ms 1000.))
+    (Duration.to_ms since mod 1000)
 
 let contains ~part whole =
   let part = String.lowercase_ascii part and whole = String.lowercase_ascii whole in
@@ -546,8 +547,8 @@ let tools root =
     Tool.typed ~name:"metrics_query"
       ~about:"Points of one metric over a recent window: counters as the increase per export, histograms as the mean in milliseconds, gauges as the value."
       Reads { schema = queried_jsonschema; of_json = queried_of_json } metric_points_to_json (fun { name; window; by; where } ->
-        let window = float (Derived.Number.value ~default:3600 window) *. 1000. in
-        let since = (Unix.gettimeofday () *. 1000.) -. window in
+        let window = Duration.of_seconds (float (Derived.Number.value ~default:3600 window)) in
+        let since = float_of_int (Duration.to_ms (Duration.now ()) - Duration.to_ms window) in
         let where =
           Option.bind where (fun pair ->
               Option.map (fun at -> (String.sub pair 0 at, String.sub pair (at + 1) (String.length pair - at - 1))) (String.index_opt pair '='))
@@ -589,7 +590,7 @@ let tools root =
         List.iter
           (fun ((reading : reading), increment) ->
             let group = Option.fold ~none:"" ~some:(fun key -> Option.fold ~none:"" ~some:shown (List.assoc_opt key reading.attributes)) by in
-            let key = (group, Float.round (reading.time /. 1000.)) in
+            let key = (group, Float.round (Duration.to_seconds (Duration.of_ms (Float.to_int reading.time)))) in
             Hashtbl.replace merged key
               (match (Hashtbl.find_opt merged key, increment) with
               | Some (Amount before), Amount amount -> Amount (before +. amount)
@@ -602,7 +603,7 @@ let tools root =
             unit_ = Option.fold ~none:"" ~some:(fun (reading : reading) -> reading.unit_) (List.nth_opt chosen 0);
             points =
               List.map
-                (fun ((group, second), value) -> { time = iso (second *. 1000.); value = rounded value; group })
+                (fun ((group, second), value) -> { time = iso (float_of_int (Duration.to_ms (Duration.of_seconds second))); value = rounded value; group })
                 (List.sort
                    (fun ((group, second), _) ((other, later), _) -> compare (second, group) (later, other))
                    (Hashtbl.fold

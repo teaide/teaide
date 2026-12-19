@@ -289,7 +289,7 @@ let rec running t =
           Option.iter
             (fun (loaded : Devtools.loaded) ->
               let ended = Option.value ~default:0. loaded.timestamp in
-              requested t (said loaded.request_id) (fun start (request : Protocol.browser_request) -> { request with ms = int_of_float ((ended -. start) *. 1000.) }))
+              requested t (said loaded.request_id) (fun start (request : Protocol.browser_request) -> { request with ms = Duration.to_ms (Duration.between start ended) }))
             (read Devtools.loaded_of_json)
       | None -> () in
     made t.profile;
@@ -433,8 +433,8 @@ let look t ~(by : Protocol.steerer) ~after =
     | Still ->
         t.cast <- Casting;
         let rec watched () =
-          let* () = Lwt_unix.sleep 1. in
-          match Unix.gettimeofday () -. t.looked > 3. with
+          let* () = Duration.sleep (Duration.of_seconds 1.) in
+          match Duration.compare (Duration.between t.looked (Unix.gettimeofday ())) (Duration.of_seconds 3.) > 0 with
           | false -> watched ()
           | true ->
               t.cast <- Still;
@@ -445,8 +445,8 @@ let look t ~(by : Protocol.steerer) ~after =
   problem "look"
     (let*! run = match t.started with None -> Lwt.return_ok None | Some _ -> Lwt.map (Result.map Option.some) (running t) in
      let*! () = Option.fold ~none:(Lwt.return_ok ()) ~some:(casting t) run in
-     let* () = match t.seq > after with true -> Lwt.return_unit | false -> Lwt.pick [ Lwt_condition.wait t.changed; Lwt_unix.sleep 2. ] in
-     let* marks = Option.fold ~none:(Lwt.return []) ~some:(fun run -> Lwt.pick [ settled run; Lwt.map (fun () -> t.marks) (Lwt_unix.sleep 0.3) ]) run in
+     let* () = match t.seq > after with true -> Lwt.return_unit | false -> Duration.timeout (Duration.of_seconds 2.) ~late:() (Lwt_condition.wait t.changed) in
+     let* marks = Option.fold ~none:(Lwt.return []) ~some:(fun run -> Duration.timeout (Duration.of_ms 300) ~late:t.marks (settled run)) run in
      t.marks <- marks;
      let now = Unix.gettimeofday () in
      Lwt.return_ok
@@ -477,7 +477,7 @@ let navigated t run url =
   let*! answer = send run "Page.navigate" (Devtools.navigating_to_json { url = address url } :> Yojson.Safe.t) in
   match Option.bind (Result.to_option (Derived.Foreign.read Devtools.gone_of_json answer)) (fun (gone : Devtools.gone) -> gone.error_text) |> Option.value ~default:"" with
   | "" ->
-      let* () = Lwt.pick [ loaded; Lwt_unix.sleep 15. ] in
+      let* () = Duration.timeout (Duration.of_seconds 15.) ~late:() loaded in
       Lwt.return_ok ()
   | failure -> Lwt.return_error (failure ^ " (" ^ address url ^ ")")
 
@@ -532,7 +532,7 @@ let input t ~by (input : Protocol.browser_input) =
   let shown_at_rest run =
     let rested = Unix.gettimeofday () in
     t.rested <- rested;
-    let* () = Lwt_unix.sleep 0.12 in
+    let* () = Duration.sleep (Duration.of_ms 120) in
     match (t.telling, t.cast, t.rested = rested) with
     | Told, Casting, true ->
         let viewport = t.viewport in
@@ -554,7 +554,7 @@ let input t ~by (input : Protocol.browser_input) =
         shown_at_rest run
     | Some (first, rest) ->
         t.hand <- rest;
-        let* told = Lwt.pick [ heard run first; Lwt.map Result.ok (Lwt_unix.sleep 1.) ] in
+        let* told = Duration.timeout (Duration.of_seconds 1.) ~late:(Ok ()) (heard run first) in
         Result.iter_error (fun report -> prerr_endline ("teaide: the shared browser did not take an input: " ^ report)) told;
         telling run
   in
@@ -595,7 +595,7 @@ let copied t ~by (take : Protocol.browser_take) =
   let* read =
     problem "copy"
       (let*! run = running t in
-       let* () = match t.telling with Told -> Lwt.return_unit | Telling -> Lwt.pick [ Lwt_condition.wait t.told; Lwt_unix.sleep 3. ] in
+       let* () = match t.telling with Told -> Lwt.return_unit | Telling -> Duration.timeout (Duration.of_seconds 3.) ~late:() (Lwt_condition.wait t.told) in
        Lwt.map (Result.map (function Derived.Foreign.Foreign (`String text) -> text | Foreign _ -> "")) (evaluate run selected))
   in
   match (take, read) with
@@ -829,7 +829,7 @@ let acting t ~agent =
         match Unix.gettimeofday () > deadline with
         | true -> Lwt.return_error (by.name ^ " is driving the shared browser and has not handed it back: ask them to press Hand back, then try again")
         | false ->
-            let* () = Lwt.pick [ Lwt_condition.wait t.handed; Lwt_unix.sleep 5. ] in
+            let* () = Duration.timeout (Duration.of_seconds 5.) ~late:() (Lwt_condition.wait t.handed) in
             waited ())
     | Nobody_drives | Agent_drives _ -> Lwt.return_ok ()
   in
@@ -907,7 +907,7 @@ let agent_click t ~agent aim =
   let*! run = acting t ~agent in
   let*! point, name = aimed t run aim in
   let*! () = clicked run point in
-  let* () = Lwt_unix.sleep 0.3 in
+  let* () = Duration.sleep (Duration.of_ms 300) in
   Lwt.return_ok { step = "Clicked " ^ name; url = t.url; output = "" }
 
 let agent_type t ~agent aim ~text:typed ~submit =
@@ -916,7 +916,7 @@ let agent_type t ~agent aim ~text:typed ~submit =
   let*! () = clicked run point in
   let*! _ = send run "Input.insertText" (Devtools.inserting_to_json { text = typed } :> Yojson.Safe.t) in
   let*! () = match submit with `Submit -> pressed_key run "Enter" | `Stay -> Lwt.return_ok () in
-  let* () = Lwt_unix.sleep 0.3 in
+  let* () = Duration.sleep (Duration.of_ms 300) in
   let quoted = match String.length typed > 40 with true -> String.sub typed 0 39 ^ "…" | false -> typed in
   Lwt.return_ok { step = Printf.sprintf "Typed “%s” into %s" quoted name; url = t.url; output = "" }
 

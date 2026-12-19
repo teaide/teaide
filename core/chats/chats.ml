@@ -348,7 +348,7 @@ let of_events events threads =
   List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events; rooms = Lanes.Room.of_events events; room_wants = [] } events
 
 let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
-let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
+let seconds (stamp : Chat.Stamp.t) = Duration.to_seconds (Duration.of_ms stamp.time)
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
 
 (** Where a picked thread's later words go (docs/home.md, Chats). *)

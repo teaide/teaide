@@ -5,7 +5,7 @@
  (foreign_stubs
   (language c)
   (names pty_stubs))
- (libraries derived jsonkit yojson unix teaide.exit_status str re threads.posix teaide.telemetry teaide.toolchain teaide.served)
+ (libraries derived teaide.duration jsonkit yojson unix teaide.exit_status str re threads.posix teaide.telemetry teaide.toolchain teaide.served)
  (preprocess (pps jsonkit.ppx)))
 
 (rule

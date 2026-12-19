@@ -1,6 +1,6 @@
 let markdown (conversation : Conversation.t) =
   let time (stamp : Stamp.t) =
-    let t = Unix.gmtime (float_of_int stamp.time /. 1000.) in
+    let t = Unix.gmtime (Duration.to_seconds (Duration.of_ms stamp.time)) in
     Printf.sprintf "%04d-%02d-%02d %02d:%02d UTC" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min
   in
   let who (author : Author.t) = match author with Person { name; _ } -> name | Assistant { model } -> "Assistant (" ^ model ^ ")" in

@@ -698,7 +698,10 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           | Phone own when own.id = device -> revoked By_device
           | Member _ | Phone _ -> Error Protocol.Owner_only
         in
-        let soon answer = Lwt.pick [ answer; Lwt.map (fun () -> Error (Protocol.Cloud_unreachable { report = "no answer in 10 s" })) (Lwt_unix.sleep 10.) ] in
+        let soon answer =
+          let patience = Duration.of_seconds 10. in
+          Duration.timeout patience ~late:(Error (Protocol.Cloud_unreachable { report = "no answer in " ^ Duration.said patience })) answer
+        in
         let rec runs asked =
           match Team.Admission.command member (Option.map now chat) (sees principal) asked with
           | Error refused -> Lwt.return_error refused
@@ -1164,7 +1167,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       | Declined -> refused (Protocol.Tool_failed { integration; tool; report = "the person declined" })
                       | Allowed ->
                           Lwt.async (fun () -> acts.dispatched command);
-                          Lwt.pick [ answered; Lwt.bind (Lwt_unix.sleep 300.) (fun () -> refused (Protocol.Tool_failed { integration; tool; report = "no answer in 300 s" })) ]));
+                          let patience = Duration.of_seconds 300. in
+                          Lwt.pick
+                            [
+                              answered;
+                              Lwt.bind (Duration.sleep patience) (fun () -> refused (Protocol.Tool_failed { integration; tool; report = "no answer in " ^ Duration.said patience }));
+                            ]));
           heard =
             (fun ~after ->
               let reader =

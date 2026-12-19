@@ -3,12 +3,12 @@ type 'response state = Down of { attempt : int } | Dialing of { attempt : int } 
 type ('request, 'response) action =
   | Transmit of { id : int; request : 'request }
   | Deliver of { id : int; response : 'response }
-  | Dial of { attempt : int; after : float }
+  | Dial of { attempt : int; after : Duration.t }
 
 type 'response event = Dialed | Opened | Dropped | Answered of { id : int; response : 'response } | Abandoned of 'response
 type ('request, 'response) t = { state : 'response state; next : int; pending : (int * 'request) list }
 
-let create () = ({ state = Down { attempt = 0 }; next = 1; pending = [] }, [ Dial { attempt = 0; after = 0. } ])
+let create () = ({ state = Down { attempt = 0 }; next = 1; pending = [] }, [ Dial { attempt = 0; after = Duration.zero } ])
 
 let ask t request =
   let id = t.next in
@@ -19,7 +19,7 @@ let ask t request =
   | Down _ | Dialing _ -> ({ t with pending = t.pending @ [ (id, request) ] }, id, [])
 
 let step t event =
-  let backoff attempt = Float.min 10. (0.25 *. (2. ** float_of_int (max 0 (attempt - 1)))) in
+  let backoff attempt = Duration.of_seconds (Float.min 10. (0.25 *. (2. ** float_of_int (max 0 (attempt - 1))))) in
   let retry attempt = ({ t with state = Down { attempt } }, [ Dial { attempt; after = backoff attempt } ]) in
   match (t.state, event) with
   | Closed _, _ -> (t, [])
