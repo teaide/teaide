@@ -7,202 +7,6 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-
-
-
-
-
-
-
-
-
-
-  type kube_resource_row = {
-    name : string; [@key "Name"]
-    namespace : string; [@key "Namespace"]
-    status : string; [@key "Status"]
-    age : string; [@key "Age"]
-    labels : string; [@key "Labels"]
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-  }
-  [@@deriving to_json]
-
-  type kube_pod_row = {
-    name : string; [@key "Name"]
-    ready : string; [@key "Ready"]
-    status : string; [@key "Status"]
-    restarts : string; [@key "Restarts"]
-    age : string; [@key "Age"]
-    ip : string; [@key "IP"]
-    node : string; [@key "Node"]
-    nominated_node : string; [@key "Nominated Node"]
-    readiness_gates : string; [@key "Readiness Gates"]
-    namespace : string; [@key "Namespace"]
-  }
-  [@@deriving to_json]
-
-  type kube_deployment_row = {
-    name : string; [@key "Name"]
-    ready : string; [@key "Ready"]
-    up_to_date : int; [@key "Up-to-date"]
-    available : int; [@key "Available"]
-    age : string; [@key "Age"]
-    namespace : string; [@key "Namespace"]
-  }
-  [@@deriving to_json]
-
-  type app_label = {
-    app : string;
-  }
-  [@@deriving to_json]
-
-  type deployment_strategy = {
-    type_ : string; [@key "type"]
-  }
-  [@@deriving to_json]
-
-  type template_spec = {
-    containers : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type container = {
-    name : string;
-    image : string;
-  }
-  [@@deriving to_json]
-
-  type deployment_status = {
-    replicas : int;
-    ready_replicas : int; [@key "readyReplicas"]
-    available_replicas : int; [@key "availableReplicas"]
-    updated_replicas : int; [@key "updatedReplicas"]
-    conditions : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type condition = {
-    type_ : string; [@key "type"]
-    status : string;
-    reason : string;
-    message : string;
-  }
-  [@@deriving to_json]
-
-  type waiting = {
-    reason : string;
-    message : string;
-  }
-  [@@deriving to_json]
-
-  type running = {
-    started_at : string; [@key "startedAt"]
-  }
-  [@@deriving to_json]
-
-  type terminated = {
-    reason : string;
-    exit_code : int; [@key "exitCode"]
-    finished_at : string; [@key "finishedAt"]
-  }
-  [@@deriving to_json]
-
-  type pod_labels = {
-    app : string;
-    pod_template_hash : string; [@key "pod-template-hash"]
-  }
-  [@@deriving to_json]
-
-  type owner_reference = {
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-    name : string;
-  }
-  [@@deriving to_json]
-
-  type pod_spec = {
-    node_name : string; [@key "nodeName"]
-    containers : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type pod_status = {
-    phase : string;
-    pod_ip : string; [@key "podIP"]
-    start_time : string; [@key "startTime"]
-    container_statuses : Derived.Foreign.t; [@key "containerStatuses"]
-  }
-  [@@deriving to_json]
-
-  type container_status = {
-    name : string;
-    image : string;
-    ready : bool;
-    restart_count : int; [@key "restartCount"]
-    state : Derived.Foreign.t;
-    last_state : Derived.Foreign.t; [@key "lastState"]
-  }
-  [@@deriving to_json]
-
-  type kube_table = {
-    columns : Derived.Foreign.t;
-    items : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type kube_namespaced_row = {
-    name : string; [@key "Name"]
-    status : string; [@key "Status"]
-    age : string; [@key "Age"]
-    labels : string; [@key "Labels"]
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-  }
-  [@@deriving to_json]
-
-  type resource_usage = {
-    namespace : string; [@key "Namespace"]
-    name : string; [@key "Name"]
-    cpu : string; [@key "CPU"]
-    memory : string; [@key "Memory"]
-  }
-  [@@deriving to_json]
-
-  type kube_event = {
-    namespace : string; [@key "Namespace"]
-    timestamp : string; [@key "Timestamp"]
-    type_ : string; [@key "Type"]
-    reason : string; [@key "Reason"]
-    involved_object : string; [@key "InvolvedObject"]
-    message : string; [@key "Message"]
-  }
-  [@@deriving to_json]
-
-  type kube_namespace = {
-    name : string; [@key "Name"]
-    status : string; [@key "Status"]
-    age : string; [@key "Age"]
-  }
-  [@@deriving to_json]
-
-  type scaled_meta = {
-    name : string;
-    namespace : string;
-  }
-  [@@deriving to_json]
-
-  type scaled_spec = {
-    replicas : int;
-  }
-  [@@deriving to_json]
-
-  type scaled_status = {
-    replicas : int;
-    selector : string;
-  }
-  [@@deriving to_json]
-
   type postgres_count = {
     count : int;
   }
@@ -605,8 +409,6 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-
-
   type docker_container = {
     id : string;
     name : string;
@@ -621,55 +423,6 @@ module Wire = struct
     networks : string list;
     mounts : Derived.Foreign.t list;
     config : docker_config;
-  }
-  [@@deriving to_json]
-
-
-
-
-
-
-
-  type deployment_meta = {
-    name : string;
-    namespace : string;
-    labels : app_label;
-    creation_timestamp : string; [@key "creationTimestamp"]
-    generation : int;
-  }
-  [@@deriving to_json]
-
-  type deployment_selector = {
-    match_labels : app_label; [@key "matchLabels"]
-  }
-  [@@deriving to_json]
-
-  type template_meta = {
-    labels : app_label;
-  }
-  [@@deriving to_json]
-
-  type waiting_state = {
-    waiting : waiting;
-  }
-  [@@deriving to_json]
-
-  type running_state = {
-    running : running;
-  }
-  [@@deriving to_json]
-
-  type terminated_state = {
-    terminated : terminated;
-  }
-  [@@deriving to_json]
-
-  type pod_meta = {
-    name : string;
-    namespace : string;
-    labels : pod_labels;
-    creation_timestamp : string; [@key "creationTimestamp"]
-    owner_references : Derived.Foreign.t; [@key "ownerReferences"]
   }
   [@@deriving to_json]
 
@@ -691,46 +444,6 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type pod_template = {
-    metadata : template_meta;
-    spec : template_spec;
-  }
-  [@@deriving to_json]
-
-  type kube_scaled_deployment = {
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-    metadata : scaled_meta;
-    spec : scaled_spec;
-    status : scaled_status;
-  }
-  [@@deriving to_json]
-
-  type kube_pod = {
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-    metadata : pod_meta;
-    spec : pod_spec;
-    status : pod_status;
-  }
-  [@@deriving to_json]
-
-  type deployment_spec = {
-    replicas : int;
-    selector : deployment_selector;
-    strategy : deployment_strategy;
-    template : pod_template;
-  }
-  [@@deriving to_json]
-
-  type kube_deployment = {
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-    metadata : deployment_meta;
-    spec : deployment_spec;
-    status : deployment_status;
-  }
-  [@@deriving to_json]
 end
 
 let keyed fields =
@@ -1356,6 +1069,251 @@ let vercel (world : World.Vercel.t) =
   ]
 
 
+(** Kubernetes as its MCP server answers. *)
+module Kube_wire = struct
+  (** The API group and version an object belongs to. *)
+  type api_version = V1 [@name "v1"] | Apps_v1 [@name "apps/v1"] | Autoscaling_v1 [@name "autoscaling/v1"] [@@deriving to_json] [@@compact_variants]
+
+  (** What kind of object a row or an object is. *)
+  type kind = Pod | Namespace | Deployment | Replica_set [@name "ReplicaSet"] | Scale [@@deriving to_json] [@@compact_variants]
+
+  (** How a deployment replaces its pods. *)
+  type strategy_kind = Rolling_update [@name "RollingUpdate"] [@@deriving to_json] [@@compact_variants]
+
+  (** A condition's kind. *)
+  type condition_kind = Available [@@deriving to_json] [@@compact_variants]
+
+  (** Whether a condition holds. *)
+  type truth = Holds [@name "True"] | Fails [@name "False"] [@@deriving to_json] [@@compact_variants]
+
+  (** A namespace's phase. *)
+  type namespace_phase = Active [@@deriving to_json] [@@compact_variants]
+
+  (** A pod's phase. *)
+  type pod_phase = Running [@@deriving to_json] [@@compact_variants]
+
+  (** How much an event matters. *)
+  type severity = Normal | Warning [@@deriving to_json] [@@compact_variants]
+
+  type resource_row = {
+    name : string; [@key "Name"]
+    namespace : string; [@key "Namespace"]
+    status : string; [@key "Status"]
+    age : string; [@key "Age"]
+    labels : string; [@key "Labels"]
+    api_version : api_version; [@key "apiVersion"]
+    kind : kind;
+  }
+  [@@deriving to_json]
+
+  type pod_row = {
+    name : string; [@key "Name"]
+    ready : string; [@key "Ready"]
+    status : string; [@key "Status"]
+    restarts : string; [@key "Restarts"]
+    age : string; [@key "Age"]
+    ip : string; [@key "IP"]
+    node : string; [@key "Node"]
+    nominated_node : string; [@key "Nominated Node"]
+    readiness_gates : string; [@key "Readiness Gates"]
+    namespace : string; [@key "Namespace"]
+  }
+  [@@deriving to_json]
+
+  type deployment_row = {
+    name : string; [@key "Name"]
+    ready : string; [@key "Ready"]
+    up_to_date : int; [@key "Up-to-date"]
+    available : int; [@key "Available"]
+    age : string; [@key "Age"]
+    namespace : string; [@key "Namespace"]
+  }
+  [@@deriving to_json]
+
+  type namespaced_row = {
+    name : string; [@key "Name"]
+    status : namespace_phase; [@key "Status"]
+    age : string; [@key "Age"]
+    labels : string; [@key "Labels"]
+    api_version : api_version; [@key "apiVersion"]
+    kind : kind;
+  }
+  [@@deriving to_json]
+
+  type namespace_row = { name : string; [@key "Name"] status : namespace_phase; [@key "Status"] age : string [@key "Age"] } [@@deriving to_json]
+
+  type usage = { namespace : string; [@key "Namespace"] name : string; [@key "Name"] cpu : string; [@key "CPU"] memory : string [@key "Memory"] }
+  [@@deriving to_json]
+
+  type event = {
+    namespace : string; [@key "Namespace"]
+    timestamp : string; [@key "Timestamp"]
+    type_ : severity; [@key "Type"]
+    reason : string; [@key "Reason"]
+    involved_object : string; [@key "InvolvedObject"]
+    message : string; [@key "Message"]
+  }
+  [@@deriving to_json]
+
+  type 'row table = { columns : string list; items : 'row list } [@@deriving to_json]
+
+  type app_label = { app : string } [@@deriving to_json]
+  type container = { name : string; image : string } [@@deriving to_json]
+  type condition = { type_ : condition_kind; [@key "type"] status : truth; reason : string; message : string } [@@deriving to_json]
+  type waiting = { reason : string; message : string } [@@deriving to_json]
+  type running = { started_at : string [@key "startedAt"] } [@@deriving to_json]
+  type terminated = { reason : string; exit_code : int; [@key "exitCode"] finished_at : string [@key "finishedAt"] } [@@deriving to_json]
+  type waiting_state = { waiting : waiting } [@@deriving to_json]
+  type running_state = { running : running } [@@deriving to_json]
+  type terminated_state = { terminated : terminated } [@@deriving to_json]
+
+  (** Where a container stands, or nothing when it never stopped before. *)
+  type container_state = Waiting of waiting | Up of running | Terminated of terminated | Never
+
+  let container_state_to_json = function
+    | Waiting waiting -> waiting_state_to_json { waiting }
+    | Up running -> running_state_to_json { running }
+    | Terminated terminated -> terminated_state_to_json { terminated }
+    | Never -> Derived.Empty.to_json Derived.Empty.Empty
+
+  type container_status = {
+    name : string;
+    image : string;
+    ready : bool;
+    restart_count : int; [@key "restartCount"]
+    state : container_state;
+    last_state : container_state; [@key "lastState"]
+  }
+  [@@deriving to_json]
+
+  type pod_labels = { app : string; pod_template_hash : string [@key "pod-template-hash"] } [@@deriving to_json]
+  type owner_reference = { api_version : api_version; [@key "apiVersion"] kind : kind; name : string } [@@deriving to_json]
+
+  type pod_meta = {
+    name : string;
+    namespace : string;
+    labels : pod_labels;
+    creation_timestamp : string; [@key "creationTimestamp"]
+    owner_references : owner_reference list; [@key "ownerReferences"]
+  }
+  [@@deriving to_json]
+
+  type pod_spec = { node_name : string; [@key "nodeName"] containers : container list } [@@deriving to_json]
+
+  type pod_status = {
+    phase : pod_phase;
+    pod_ip : string; [@key "podIP"]
+    start_time : string; [@key "startTime"]
+    container_statuses : container_status list; [@key "containerStatuses"]
+  }
+  [@@deriving to_json]
+
+  type pod = { api_version : api_version; [@key "apiVersion"] kind : kind; metadata : pod_meta; spec : pod_spec; status : pod_status } [@@deriving to_json]
+
+  type deployment_meta = {
+    name : string;
+    namespace : string;
+    labels : app_label;
+    creation_timestamp : string; [@key "creationTimestamp"]
+    generation : int;
+  }
+  [@@deriving to_json]
+
+  type selector = { match_labels : app_label [@key "matchLabels"] } [@@deriving to_json]
+  type strategy = { type_ : strategy_kind [@key "type"] } [@@deriving to_json]
+  type template_meta = { labels : app_label } [@@deriving to_json]
+  type template_spec = { containers : container list } [@@deriving to_json]
+  type template = { metadata : template_meta; spec : template_spec } [@@deriving to_json]
+  type deployment_spec = { replicas : int; selector : selector; strategy : strategy; template : template } [@@deriving to_json]
+
+  type deployment_status = {
+    replicas : int;
+    ready_replicas : int; [@key "readyReplicas"]
+    available_replicas : int; [@key "availableReplicas"]
+    updated_replicas : int; [@key "updatedReplicas"]
+    conditions : condition list;
+  }
+  [@@deriving to_json]
+
+  type deployment = {
+    api_version : api_version; [@key "apiVersion"]
+    kind : kind;
+    metadata : deployment_meta;
+    spec : deployment_spec;
+    status : deployment_status;
+  }
+  [@@deriving to_json]
+
+  type scaled_meta = { name : string; namespace : string } [@@deriving to_json]
+  type scaled_spec = { replicas : int } [@@deriving to_json]
+  type scaled_status = { replicas : int; selector : string } [@@deriving to_json]
+
+  type scaled = { api_version : api_version; [@key "apiVersion"] kind : kind; metadata : scaled_meta; spec : scaled_spec; status : scaled_status }
+  [@@deriving to_json]
+
+  type limited = { limit : Derived.Number.t option [@option] [@description "Maximum number of items to return"] } [@@deriving of_json, jsonschema]
+
+  type selected = {
+    label_selector : string option; [@key "labelSelector"] [@option] [@description "Kubernetes label selector (e.g. 'app=myapp')"]
+    field_selector : string option; [@key "fieldSelector"] [@option] [@description "Kubernetes field selector"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type in_namespace = {
+    namespace : string; [@description "Namespace to list pods from"]
+    label_selector : string option; [@key "labelSelector"] [@option] [@description "Kubernetes label selector"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type pod_wanted = { name : string; [@description "Name of the Pod"] namespace : string option [@option] [@description "Namespace"] } [@@deriving of_json, jsonschema]
+
+  type logs_wanted = {
+    name : string; [@description "Name of the Pod to get the logs from"]
+    namespace : string option; [@option] [@description "Namespace"]
+    container : string option; [@option] [@description "Name of the Pod container to get the logs from"]
+    previous : Derived.Flag.t option; [@option] [@description "Return previous terminated container logs"]
+    tail : Derived.Number.t option; [@option] [@description "Number of lines to retrieve from the end of the logs"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type pod_deleted = { name : string; [@description "Name of the Pod to delete"] namespace : string option [@option] [@description "Namespace"] }
+  [@@deriving of_json, jsonschema]
+
+  type top_wanted = {
+    namespace : string option; [@option] [@description "Namespace"]
+    all_namespaces : Derived.Flag.t option; [@option] [@description "Whether to include all namespaces"]
+    name : string option; [@option] [@description "Name of the Pod"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type events_wanted = { namespace : string option [@option] [@description "Namespace"] } [@@deriving of_json, jsonschema]
+
+  type resources_wanted = {
+    api_version : string; [@key "apiVersion"] [@description "apiVersion of the resources (examples of valid apiVersion are: v1, apps/v1, networking.k8s.io/v1)"]
+    kind : string; [@description "kind of the resources (examples of valid kind are: Pod, Service, Deployment, Ingress)"]
+    namespace : string option; [@option] [@description "Namespace"]
+    label_selector : string option; [@key "labelSelector"] [@option] [@description "Optional Kubernetes label selector"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type resource_wanted = {
+    api_version : string; [@key "apiVersion"] [@description "apiVersion of the resource"]
+    kind : string; [@description "kind of the resource"]
+    name : string; [@description "Name of the resource"]
+    namespace : string option; [@option] [@description "Namespace"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type scale_wanted = {
+    api_version : string; [@key "apiVersion"] [@description "apiVersion of the resource"]
+    kind : string; [@description "kind of the resource"]
+    name : string; [@description "Name of the resource"]
+    namespace : string option; [@option] [@description "Namespace"]
+    scale : Derived.Number.t option; [@option] [@description "Optional scale to update the resource's replica count to; omit it to only read the scale"]
+  }
+  [@@deriving of_json, jsonschema]
+end
+
 (** A pod the demo cluster runs for a deployment, as it stands now. *)
 type pod = {
   deployment : World.Kubernetes.deployment;
@@ -1404,445 +1362,262 @@ let kubernetes (world : World.Kubernetes.t) =
   let all () = List.concat_map pods world.deployments in
   let status pod = match pod.pod_health with Some (Crashing { reason; _ }) -> reason | Some (Restarted _) | None -> "Running" in
   let serving pod = match pod.pod_health with Some (Crashing _) -> `Down | Some (Restarted _) | None -> `Up in
-  let in_namespace arguments (d : deployment) = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = d.namespace) (By_fields.text arguments "namespace") in
-  let labelled arguments (d : deployment) =
-    Option.fold ~none:true ~some:(fun selector -> selector = "" || selector = "app=" ^ d.name || selector = "app.kubernetes.io/name=" ^ d.name) (By_fields.text arguments "labelSelector")
+  let in_namespace namespace (d : deployment) = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = d.namespace) namespace in
+  let labelled label_selector (d : deployment) =
+    Option.fold ~none:true ~some:(fun selector -> selector = "" || selector = "app=" ^ d.name || selector = "app.kubernetes.io/name=" ^ d.name) label_selector
   in
-  let find arguments =
-    Result.bind (By_fields.given arguments "name") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "pod" (`Named wanted))
-          (List.find_opt (fun pod -> pod.pod_name = wanted && in_namespace arguments pod.deployment) (all ())))
+  let find namespace wanted =
+    Option.to_result ~none:(Tool.unknown "pod" (`Named wanted)) (List.find_opt (fun pod -> pod.pod_name = wanted && in_namespace namespace pod.deployment) (all ()))
   in
-  let named arguments =
-    Result.bind (By_fields.given arguments "name") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "deployment" (`Named wanted)) (List.find_opt (fun d -> d.name = wanted && in_namespace arguments d) world.deployments))
+  let named namespace wanted =
+    Option.to_result ~none:(Tool.unknown "deployment" (`Named wanted)) (List.find_opt (fun d -> d.name = wanted && in_namespace namespace d) world.deployments)
   in
-  let app_row pod =
-    (Wire.kube_resource_row_to_json {
-        name = pod.pod_name;
-        namespace = pod.deployment.namespace;
-        status = "Running";
-        age = pod.pod_age;
-        labels = ("app=" ^ pod.deployment.name ^ ",pod-template-hash=" ^ pod.deployment.hash);
-        api_version = "v1";
-        kind = "Pod";
-      } :> Yojson.Safe.t)
+  let app_row pod : Kube_wire.resource_row =
+    {
+      name = pod.pod_name;
+      namespace = pod.deployment.namespace;
+      status = "Running";
+      age = pod.pod_age;
+      labels = "app=" ^ pod.deployment.name ^ ",pod-template-hash=" ^ pod.deployment.hash;
+      api_version = V1;
+      kind = Pod;
+    }
   in
-  let app_columns = `List (List.map (fun c -> `String c) [ "Name"; "Namespace"; "Status"; "Age"; "Labels"; "apiVersion"; "kind" ]) in
-  let pod_row pod =
-    (Wire.kube_pod_row_to_json {
-        name = pod.pod_name;
-        ready = (match serving pod with `Up -> "1/1" | `Down -> "0/1");
-        status = (status pod);
-        restarts = (if pod.restarts = 0 then "0" else Printf.sprintf "%d (%s ago)" pod.restarts (match serving pod with `Up -> "41m" | `Down -> "2m"));
-        age = pod.pod_age;
-        ip = pod.ip;
-        node = pod.node;
-        nominated_node = "<none>";
-        readiness_gates = "<none>";
-        namespace = pod.deployment.namespace;
-      } :> Yojson.Safe.t)
+  let app_columns = [ "Name"; "Namespace"; "Status"; "Age"; "Labels"; "apiVersion"; "kind" ] in
+  let pod_row pod : Kube_wire.pod_row =
+    {
+      name = pod.pod_name;
+      ready = (match serving pod with `Up -> "1/1" | `Down -> "0/1");
+      status = status pod;
+      restarts = (if pod.restarts = 0 then "0" else Printf.sprintf "%d (%s ago)" pod.restarts (match serving pod with `Up -> "41m" | `Down -> "2m"));
+      age = pod.pod_age;
+      ip = pod.ip;
+      node = pod.node;
+      nominated_node = "<none>";
+      readiness_gates = "<none>";
+      namespace = pod.deployment.namespace;
+    }
   in
   let deployment_ready d = List.length (List.filter_map (fun pod -> match serving pod with `Up -> Some pod | `Down -> None) (pods d)) in
-  let deployment_row d =
+  let deployment_row d : Kube_wire.deployment_row =
     let wanted = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
-    (Wire.kube_deployment_row_to_json {
-        name = d.name;
-        ready = (Printf.sprintf "%d/%d" (deployment_ready d) wanted);
-        up_to_date = wanted;
-        available = (deployment_ready d);
-        age = d.age;
-        namespace = d.namespace;
-      } :> Yojson.Safe.t)
+    { name = d.name; ready = Printf.sprintf "%d/%d" (deployment_ready d) wanted; up_to_date = wanted; available = deployment_ready d; age = d.age; namespace = d.namespace }
   in
-  let deployment_object d =
+  let deployment_object d : Kube_wire.deployment =
     let wanted = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
     let available = deployment_ready d in
-    (Wire.kube_deployment_to_json {
-        api_version = "apps/v1";
-        kind = "Deployment";
-        metadata = {
-          name = d.name;
-          namespace = d.namespace;
-          labels = {
-            app = d.name;
-          };
-          creation_timestamp = (stamp d.age);
-          generation = 3;
-        };
-        spec = {
+    let met = available >= wanted in
+    {
+      api_version = Apps_v1;
+      kind = Deployment;
+      metadata = { name = d.name; namespace = d.namespace; labels = { app = d.name }; creation_timestamp = stamp d.age; generation = 3 };
+      spec =
+        {
           replicas = wanted;
-          selector = {
-            match_labels = {
-              app = d.name;
-            };
-          };
-          strategy = {
-            type_ = "RollingUpdate";
-          };
-          template = {
-            metadata = {
-              labels = {
-                app = d.name;
-              };
-            };
-            spec = {
-              containers = Derived.Foreign.taken (`List [ (Wire.container_to_json {
-                        name = d.name;
-                        image = d.image;
-                      } :> Yojson.Safe.t) ]);
-            };
-          };
+          selector = { match_labels = { app = d.name } };
+          strategy = { type_ = Rolling_update };
+          template = { metadata = { labels = { app = d.name } }; spec = { containers = [ { name = d.name; image = d.image } ] } };
         };
-        status = {
+      status =
+        {
           replicas = wanted;
           ready_replicas = available;
           available_replicas = available;
           updated_replicas = wanted;
-          conditions = Derived.Foreign.taken (`List
-                  [
-                    (Wire.condition_to_json {
-                        type_ = "Available";
-                        status = (if available >= wanted then "True" else "False");
-                        reason = (if available >= wanted then "MinimumReplicasAvailable" else "MinimumReplicasUnavailable");
-                        message = (if available >= wanted then "Deployment has minimum availability." else "Deployment does not have minimum availability.");
-                      } :> Yojson.Safe.t);
-                  ]);
+          conditions =
+            [
+              {
+                type_ = Available;
+                status = (if met then Holds else Fails);
+                reason = (if met then "MinimumReplicasAvailable" else "MinimumReplicasUnavailable");
+                message = (if met then "Deployment has minimum availability." else "Deployment does not have minimum availability.");
+              };
+            ];
         };
-      } :> Yojson.Safe.t)
+    }
   in
-  let pod_object ({ deployment = d; pod_name = name; pod_health = health; restarts; pod_age = age; node; ip; _ } as pod) =
-    let state =
+  let pod_object ({ deployment = d; pod_name = name; pod_health = health; restarts; pod_age = age; node; ip; _ } as pod) : Kube_wire.pod =
+    let state : Kube_wire.container_state =
       match health with
-      | Some (Crashing { reason; _ }) -> (Wire.waiting_state_to_json {
-          waiting = {
-            reason = reason;
-            message = ("back-off 5m0s restarting failed container=" ^ d.name ^ " pod=" ^ name);
-          };
-        } :> Yojson.Safe.t)
-      | Some (Restarted _) | None -> (Wire.running_state_to_json {
-          running = {
-            started_at = (stamp age);
-          };
-        } :> Yojson.Safe.t)
+      | Some (Crashing { reason; _ }) -> Waiting { reason; message = "back-off 5m0s restarting failed container=" ^ d.name ^ " pod=" ^ name }
+      | Some (Restarted _) | None -> Up { started_at = stamp age }
     in
-    let last =
+    let last : Kube_wire.container_state =
       match health with
-      | Some (Crashing { exit_code; _ }) -> (Wire.terminated_state_to_json {
-          terminated = {
-            reason = "Error";
-            exit_code = exit_code;
-            finished_at = clock;
-          };
-        } :> Yojson.Safe.t)
-      | Some (Restarted _) -> (Wire.terminated_state_to_json {
-          terminated = {
-            reason = "OOMKilled";
-            exit_code = 137;
-            finished_at = (stamp "41m");
-          };
-        } :> Yojson.Safe.t)
-      | None -> (empty ())
+      | Some (Crashing { exit_code; _ }) -> Terminated { reason = "Error"; exit_code; finished_at = clock }
+      | Some (Restarted _) -> Terminated { reason = "OOMKilled"; exit_code = 137; finished_at = stamp "41m" }
+      | None -> Never
     in
-    (Wire.kube_pod_to_json {
-        api_version = "v1";
-        kind = "Pod";
-        metadata = {
-          name = name;
+    {
+      api_version = V1;
+      kind = Pod;
+      metadata =
+        {
+          name;
           namespace = d.namespace;
-          labels = {
-            app = d.name;
-            pod_template_hash = d.hash;
-          };
-          creation_timestamp = (stamp age);
-          owner_references = Derived.Foreign.taken (`List [ (Wire.owner_reference_to_json {
-                  api_version = "apps/v1";
-                  kind = "ReplicaSet";
-                  name = (d.name ^ "-" ^ d.hash);
-                } :> Yojson.Safe.t) ]);
+          labels = { app = d.name; pod_template_hash = d.hash };
+          creation_timestamp = stamp age;
+          owner_references = [ { api_version = Apps_v1; kind = Replica_set; name = d.name ^ "-" ^ d.hash } ];
         };
-        spec = {
-          node_name = node;
-          containers = Derived.Foreign.taken (`List [ (Wire.container_to_json {
-            name = d.name;
-            image = d.image;
-          } :> Yojson.Safe.t) ]);
-        };
-        status = {
-          phase = "Running";
+      spec = { node_name = node; containers = [ { name = d.name; image = d.image } ] };
+      status =
+        {
+          phase = Running;
           pod_ip = ip;
-          start_time = (stamp age);
-          container_statuses = Derived.Foreign.taken (`List
-                  [
-                    (Wire.container_status_to_json {
-                        name = d.name;
-                        image = d.image;
-                        ready = (serving pod = `Up);
-                        restart_count = restarts;
-                        state = Derived.Foreign.taken (state);
-                        last_state = Derived.Foreign.taken (last);
-                      } :> Yojson.Safe.t);
-                  ]);
+          start_time = stamp age;
+          container_statuses = [ { name = d.name; image = d.image; ready = (serving pod = `Up); restart_count = restarts; state; last_state = last } ];
         };
-      } :> Yojson.Safe.t)
+    }
   in
-  let resource arguments =
-    Result.bind (By_fields.given arguments "apiVersion") (fun api ->
-        Result.map (fun kind -> (api, kind)) (By_fields.given arguments "kind"))
-  in
-  let unsupported api kind = { Tool.code = "unsupported_resource"; id = Tool.Named (api ^ "/" ^ kind); text = "The demo cluster serves v1 Pod, v1 Namespace and apps/v1 Deployment" } in
-  let namespace_field = By_fields.optional "namespace" `String "Namespace" in
-  let deleted pod =
-    let d = pod.deployment and i = pod.slot in
-    incr made;
-    Hashtbl.replace replaced (d.name, i) fresh.(!made mod Array.length fresh);
-    `String "Pod deleted successfully"
+  let unsupported api kind = Error { Tool.code = "unsupported_resource"; id = Tool.Named (api ^ "/" ^ kind); text = "The demo cluster serves v1 Pod, v1 Namespace and apps/v1 Deployment" } in
+  let resource api kind =
+    match (api, kind) with
+    | "v1", "Pod" -> Ok `Pod
+    | "apps/v1", "Deployment" -> Ok `Deployment
+    | "v1", "Namespace" -> Ok `Namespace
+    | _ -> unsupported api kind
   in
   [
-    {
-      By_fields.name = "namespaces_list";
-      about = "List all the Kubernetes namespaces in the current cluster";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "limit" `Integer "Maximum number of items to return" ];
-      run =
-        (fun _ ->
-          Ok
-            (Wire.kube_table_to_json {
-                columns = Derived.Foreign.taken (app_columns);
-                items = Derived.Foreign.taken (`List
-                     (List.map
-                        (fun (name, age) ->
-                          (Wire.kube_namespaced_row_to_json {
-                              name = name;
-                              status = "Active";
-                              age = age;
-                              labels = ("kubernetes.io/metadata.name=" ^ name);
-                              api_version = "v1";
-                              kind = "Namespace";
-                            } :> Yojson.Safe.t))
-                        world.namespaces));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "pods_list";
-      about = "List all the Kubernetes pods in the current cluster from all namespaces";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "labelSelector" `String "Kubernetes label selector (e.g. 'app=myapp')"; By_fields.optional "fieldSelector" `String "Kubernetes field selector" ];
-      run =
-        (fun arguments ->
-          Ok
-            (Wire.kube_table_to_json {
-                columns = Derived.Foreign.taken (app_columns);
-                items = Derived.Foreign.taken (`List (List.map app_row (List.filter (fun pod -> labelled arguments pod.deployment) (all ()))));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "pods_list_in_namespace";
-      about = "List all the Kubernetes pods in the specified namespace in the current cluster";
-      access = Tool.Reads;
-      fields = [ By_fields.required "namespace" `String "Namespace to list pods from"; By_fields.optional "labelSelector" `String "Kubernetes label selector" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun _ ->
-              (Wire.kube_table_to_json {
-                  columns = Derived.Foreign.taken (app_columns);
-                  items = Derived.Foreign.taken (`List (List.map app_row (List.filter (fun pod -> in_namespace arguments pod.deployment && labelled arguments pod.deployment) (all ()))));
-                } :> Yojson.Safe.t))
-            (By_fields.given arguments "namespace"));
-    };
-    {
-      name = "pods_get";
-      about = "Get a Kubernetes Pod in the current or provided namespace with the provided name";
-      access = Tool.Reads;
-      fields = [ By_fields.required "name" `String "Name of the Pod"; namespace_field ];
-      run = (fun arguments -> Result.map pod_object (find arguments));
-    };
-    {
-      name = "pods_log";
-      about = "Get the logs of a Kubernetes Pod in the current or provided namespace with the provided name";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.required "name" `String "Name of the Pod to get the logs from";
-          namespace_field;
-          By_fields.optional "container" `String "Name of the Pod container to get the logs from";
-          By_fields.optional "previous" `Boolean "Return previous terminated container logs";
-          By_fields.optional "tail" `Integer "Number of lines to retrieve from the end of the logs";
-        ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun { deployment = d; _ } ->
-              let lines = Option.value ~default:world.quiet (List.assoc_opt d.name world.logs) in
-              let tail = By_fields.number arguments "tail" ~default:100 in
-              `String (String.concat "\n" (List.filteri (fun i _ -> i >= List.length lines - tail) lines)))
-            (find arguments));
-    };
-    {
-      name = "pods_delete";
-      about = "Delete a Kubernetes Pod in the current or provided namespace with the provided name";
-      access = Tool.Changes;
-      fields = [ By_fields.required "name" `String "Name of the Pod to delete"; namespace_field ];
-      run = (fun arguments -> Result.map deleted (find arguments));
-    };
-    {
-      name = "pods_top";
-      about = "List the resource consumption (CPU and memory) as recorded by the Kubernetes Metrics Server for the specified Kubernetes Pods";
-      access = Tool.Reads;
-      fields = [ namespace_field; By_fields.optional "all_namespaces" `Boolean "Whether to include all namespaces"; By_fields.optional "name" `String "Name of the Pod" ];
-      run =
-        (fun arguments ->
-          Ok
-            (Wire.kube_table_to_json {
-                columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) [ "Namespace"; "Name"; "CPU"; "Memory" ]));
-                items = Derived.Foreign.taken (`List
-                     (List.map
-                        (fun ({ deployment = d; slot = i; pod_name = name; _ } as pod) ->
-                          let weight = String.length d.name + (i * 3) in
-                          (Wire.resource_usage_to_json {
-                              namespace = d.namespace;
-                              name = name;
-                              cpu = (match serving pod with `Up -> Printf.sprintf "%dm" (weight * 7) | `Down -> "1m");
-                              memory = (match serving pod with `Up -> Printf.sprintf "%dMi" (weight * 19) | `Down -> "12Mi");
-                            } :> Yojson.Safe.t))
-                        (List.filter
-                           (fun { deployment = d; pod_name = name; _ } ->
-                             (By_fields.flag arguments "all_namespaces" ~set:true ~unset:(in_namespace arguments d))
-                             && Option.fold ~none:true ~some:(fun wanted -> wanted = name) (By_fields.text arguments "name"))
-                           (all ()))));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "events_list";
-      about = "List all the Kubernetes events in the current cluster from all namespaces";
-      access = Tool.Reads;
-      fields = [ namespace_field ];
-      run =
-        (fun arguments ->
-          let rows =
-            List.filter_map
-              (fun event ->
-                Option.bind (List.find_opt (fun d -> d.name = event.about && in_namespace arguments d) world.deployments) (fun d ->
-                    Option.map
-                      (fun { pod_name = name; node; _ } ->
-                        let filled =
-                          List.fold_left
-                            (fun text (key, value) ->
-                              match String.split_on_char '{' text with
-                              | [] -> text
-                              | first :: rest ->
-                                  first
-                                  ^ String.concat ""
-                                      (List.map
-                                         (fun part ->
-                                           if String.starts_with ~prefix:(key ^ "}") part then value ^ String.sub part (String.length key + 1) (String.length part - String.length key - 1)
-                                           else "{" ^ part)
-                                         rest))
-                            event.message
-                            [ ("pod", name); ("node", node) ]
-                        in
-                        (Wire.kube_event_to_json {
-                            namespace = d.namespace;
-                            timestamp = (stamp event.age);
-                            type_ = (match event.severity with Normal -> "Normal" | Warning -> "Warning");
-                            reason = event.reason;
-                            involved_object = ("Pod/" ^ name);
-                            message = (if event.count > 1 then Printf.sprintf "%s (x%d over %s)" filled event.count event.age else filled);
-                          } :> Yojson.Safe.t))
-                      (List.nth_opt (pods d) event.pod)))
-              world.events
-          in
-          Ok (Wire.kube_table_to_json {
-              columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) [ "Namespace"; "Timestamp"; "Type"; "Reason"; "InvolvedObject"; "Message" ]));
-              items = Derived.Foreign.taken (`List rows);
-            } :> Yojson.Safe.t));
-    };
-    {
-      name = "resources_list";
-      about = "List Kubernetes resources and objects in the current cluster by providing their apiVersion and kind and optionally the namespace and label selector";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.required "apiVersion" `String "apiVersion of the resources (examples of valid apiVersion are: v1, apps/v1, networking.k8s.io/v1)";
-          By_fields.required "kind" `String "kind of the resources (examples of valid kind are: Pod, Service, Deployment, Ingress)";
-          namespace_field;
-          By_fields.optional "labelSelector" `String "Optional Kubernetes label selector";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (resource arguments) (fun (api, kind) ->
-              match (api, kind) with
-              | "v1", "Pod" -> Ok (`List (List.map pod_row (List.filter (fun pod -> in_namespace arguments pod.deployment && labelled arguments pod.deployment) (all ()))))
-              | "apps/v1", "Deployment" -> Ok (`List (List.map deployment_row (List.filter (fun d -> in_namespace arguments d && labelled arguments d) world.deployments)))
-              | "v1", "Namespace" -> Ok (`List (List.map (fun (name, age) -> (Wire.kube_namespace_to_json {
-                  name = name;
-                  status = "Active";
-                  age = age;
-                } :> Yojson.Safe.t)) world.namespaces))
-              | _ -> Error (unsupported api kind)));
-    };
-    {
-      name = "resources_get";
-      about = "Get a Kubernetes resource in the current cluster by providing its apiVersion, kind, optionally the namespace, and its name";
-      access = Tool.Reads;
-      fields = [ By_fields.required "apiVersion" `String "apiVersion of the resource"; By_fields.required "kind" `String "kind of the resource"; By_fields.required "name" `String "Name of the resource"; namespace_field ];
-      run =
-        (fun arguments ->
-          Result.bind (resource arguments) (fun (api, kind) ->
-              match (api, kind) with
-              | "v1", "Pod" -> Result.map pod_object (find arguments)
-              | "apps/v1", "Deployment" -> Result.map deployment_object (named arguments)
-              | _ -> Error (unsupported api kind)));
-    };
-    {
-      name = "resources_scale";
-      about = "Get or update the scale of a Kubernetes resource in the current cluster by providing its apiVersion, kind, name, and optionally the namespace";
-      access = Tool.Changes;
-      fields =
-        [
-          By_fields.required "apiVersion" `String "apiVersion of the resource";
-          By_fields.required "kind" `String "kind of the resource";
-          By_fields.required "name" `String "Name of the resource";
-          namespace_field;
-          By_fields.optional "scale" `Integer "Optional scale to update the resource's replica count to; omit it to only read the scale";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (resource arguments) (fun (api, kind) ->
-              match (api, kind) with
-              | "apps/v1", "Deployment" ->
-                  Result.bind (named arguments) (fun d ->
-                      let set =
-                        match By_fields.field arguments "scale" with
-                        | None | Some `Null -> Ok ()
-                        | _ ->
-                            Result.bind (By_fields.given_number arguments "scale") (fun count ->
-                                if count < 0 || count > Array.length suffixes then Error { Tool.code = "out_of_range"; id = Tool.Numbered count; text = "The demo cluster allows 0 to 8 replicas" }
-                                else Ok (Hashtbl.replace replicas d.name count))
+    Tool.typed ~name:"namespaces_list" ~about:"List all the Kubernetes namespaces in the current cluster" Tool.Reads { Derived.schema = Kube_wire.limited_jsonschema; of_json = Kube_wire.limited_of_json }
+      (Kube_wire.table_to_json Kube_wire.namespaced_row_to_json)
+      (fun (_ : Kube_wire.limited) ->
+        Ok
+          {
+            Kube_wire.columns = app_columns;
+            items =
+              List.map
+                (fun (name, age) : Kube_wire.namespaced_row ->
+                  { name; status = Active; age; labels = "kubernetes.io/metadata.name=" ^ name; api_version = V1; kind = Namespace })
+                world.namespaces;
+          });
+    Tool.typed ~name:"pods_list" ~about:"List all the Kubernetes pods in the current cluster from all namespaces" Tool.Reads { Derived.schema = Kube_wire.selected_jsonschema; of_json = Kube_wire.selected_of_json }
+      (Kube_wire.table_to_json Kube_wire.resource_row_to_json)
+      (fun ({ label_selector; _ } : Kube_wire.selected) ->
+        Ok { Kube_wire.columns = app_columns; items = List.map app_row (List.filter (fun pod -> labelled label_selector pod.deployment) (all ())) });
+    Tool.typed ~name:"pods_list_in_namespace" ~about:"List all the Kubernetes pods in the specified namespace in the current cluster" Tool.Reads { Derived.schema = Kube_wire.in_namespace_jsonschema; of_json = Kube_wire.in_namespace_of_json }
+      (Kube_wire.table_to_json Kube_wire.resource_row_to_json)
+      (fun ({ namespace; label_selector } : Kube_wire.in_namespace) ->
+        Ok
+          {
+            Kube_wire.columns = app_columns;
+            items = List.map app_row (List.filter (fun pod -> in_namespace (Some namespace) pod.deployment && labelled label_selector pod.deployment) (all ()));
+          });
+    Tool.typed ~name:"pods_get" ~about:"Get a Kubernetes Pod in the current or provided namespace with the provided name" Tool.Reads { Derived.schema = Kube_wire.pod_wanted_jsonschema; of_json = Kube_wire.pod_wanted_of_json } Kube_wire.pod_to_json
+      (fun ({ name; namespace } : Kube_wire.pod_wanted) -> Result.map pod_object (find namespace name));
+    Tool.typed ~name:"pods_log" ~about:"Get the logs of a Kubernetes Pod in the current or provided namespace with the provided name" Tool.Reads { Derived.schema = Kube_wire.logs_wanted_jsonschema; of_json = Kube_wire.logs_wanted_of_json } string_to_json
+      (fun ({ name; namespace; tail; _ } : Kube_wire.logs_wanted) ->
+        Result.map
+          (fun { deployment = d; _ } ->
+            let lines = Option.value ~default:world.quiet (List.assoc_opt d.name world.logs) in
+            let tail = Derived.Number.value ~default:100 tail in
+            String.concat "\n" (List.filteri (fun i _ -> i >= List.length lines - tail) lines))
+          (find namespace name));
+    Tool.typed ~name:"pods_delete" ~about:"Delete a Kubernetes Pod in the current or provided namespace with the provided name" Tool.Changes { Derived.schema = Kube_wire.pod_deleted_jsonschema; of_json = Kube_wire.pod_deleted_of_json } string_to_json
+      (fun ({ name; namespace } : Kube_wire.pod_deleted) ->
+        Result.map
+          (fun pod ->
+            incr made;
+            Hashtbl.replace replaced (pod.deployment.name, pod.slot) fresh.(!made mod Array.length fresh);
+            "Pod deleted successfully")
+          (find namespace name));
+    Tool.typed ~name:"pods_top" ~about:"List the resource consumption (CPU and memory) as recorded by the Kubernetes Metrics Server for the specified Kubernetes Pods" Tool.Reads { Derived.schema = Kube_wire.top_wanted_jsonschema; of_json = Kube_wire.top_wanted_of_json }
+      (Kube_wire.table_to_json Kube_wire.usage_to_json)
+      (fun ({ namespace; all_namespaces; name = only } : Kube_wire.top_wanted) ->
+        Ok
+          {
+            Kube_wire.columns = [ "Namespace"; "Name"; "CPU"; "Memory" ];
+            items =
+              List.map
+                (fun ({ deployment = d; slot = i; pod_name = name; _ } as pod) : Kube_wire.usage ->
+                  let weight = String.length d.name + (i * 3) in
+                  {
+                    namespace = d.namespace;
+                    name;
+                    cpu = (match serving pod with `Up -> Printf.sprintf "%dm" (weight * 7) | `Down -> "1m");
+                    memory = (match serving pod with `Up -> Printf.sprintf "%dMi" (weight * 19) | `Down -> "12Mi");
+                  })
+                (List.filter
+                   (fun { deployment = d; pod_name = name; _ } ->
+                     Derived.Flag.fold ~on:true ~off:(in_namespace namespace d) all_namespaces && Option.fold ~none:true ~some:(fun wanted -> wanted = name) only)
+                   (all ()));
+          });
+    Tool.typed ~name:"events_list" ~about:"List all the Kubernetes events in the current cluster from all namespaces" Tool.Reads { Derived.schema = Kube_wire.events_wanted_jsonschema; of_json = Kube_wire.events_wanted_of_json }
+      (Kube_wire.table_to_json Kube_wire.event_to_json)
+      (fun ({ namespace } : Kube_wire.events_wanted) ->
+        let rows =
+          List.filter_map
+            (fun event ->
+              Option.bind (List.find_opt (fun d -> d.name = event.about && in_namespace namespace d) world.deployments) (fun d ->
+                  Option.map
+                    (fun { pod_name = name; node; _ } : Kube_wire.event ->
+                      let filled =
+                        List.fold_left
+                          (fun text (key, value) ->
+                            match String.split_on_char '{' text with
+                            | [] -> text
+                            | first :: rest ->
+                                first
+                                ^ String.concat ""
+                                    (List.map
+                                       (fun part ->
+                                         if String.starts_with ~prefix:(key ^ "}") part then value ^ String.sub part (String.length key + 1) (String.length part - String.length key - 1)
+                                         else "{" ^ part)
+                                       rest))
+                          event.message
+                          [ ("pod", name); ("node", node) ]
                       in
-                      Result.map
-                        (fun () ->
-                          let count = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
-                          (Wire.kube_scaled_deployment_to_json {
-                              api_version = "autoscaling/v1";
-                              kind = "Scale";
-                              metadata = {
-                                name = d.name;
-                                namespace = d.namespace;
-                              };
-                              spec = {
-                                replicas = count;
-                              };
-                              status = {
-                                replicas = count;
-                                selector = ("app=" ^ d.name);
-                              };
-                            } :> Yojson.Safe.t))
-                        set)
-              | _ -> Error (unsupported api kind)));
-    };
+                      {
+                        namespace = d.namespace;
+                        timestamp = stamp event.age;
+                        type_ = (match event.severity with Normal -> Normal | Warning -> Warning);
+                        reason = event.reason;
+                        involved_object = "Pod/" ^ name;
+                        message = (if event.count > 1 then Printf.sprintf "%s (x%d over %s)" filled event.count event.age else filled);
+                      })
+                    (List.nth_opt (pods d) event.pod)))
+            world.events
+        in
+        Ok { Kube_wire.columns = [ "Namespace"; "Timestamp"; "Type"; "Reason"; "InvolvedObject"; "Message" ]; items = rows });
+    Tool.typed ~name:"resources_list" ~about:"List Kubernetes resources and objects in the current cluster by providing their apiVersion and kind and optionally the namespace and label selector" Tool.Reads { Derived.schema = Kube_wire.resources_wanted_jsonschema; of_json = Kube_wire.resources_wanted_of_json } Fun.id
+      (fun ({ api_version; kind; namespace; label_selector } : Kube_wire.resources_wanted) ->
+        Result.map
+          (function
+            | `Pod -> list_to_json Kube_wire.pod_row_to_json (List.map pod_row (List.filter (fun pod -> in_namespace namespace pod.deployment && labelled label_selector pod.deployment) (all ())))
+            | `Deployment -> list_to_json Kube_wire.deployment_row_to_json (List.map deployment_row (List.filter (fun d -> in_namespace namespace d && labelled label_selector d) world.deployments))
+            | `Namespace -> list_to_json Kube_wire.namespace_row_to_json (List.map (fun (name, age) : Kube_wire.namespace_row -> { name; status = Active; age }) world.namespaces))
+          (resource api_version kind));
+    Tool.typed ~name:"resources_get" ~about:"Get a Kubernetes resource in the current cluster by providing its apiVersion, kind, optionally the namespace, and its name" Tool.Reads { Derived.schema = Kube_wire.resource_wanted_jsonschema; of_json = Kube_wire.resource_wanted_of_json } Fun.id
+      (fun ({ api_version; kind; name; namespace } : Kube_wire.resource_wanted) ->
+        Result.bind (resource api_version kind) (function
+          | `Pod -> Result.map (fun pod -> Kube_wire.pod_to_json (pod_object pod)) (find namespace name)
+          | `Deployment -> Result.map (fun d -> Kube_wire.deployment_to_json (deployment_object d)) (named namespace name)
+          | `Namespace -> unsupported api_version kind));
+    Tool.typed ~name:"resources_scale" ~about:"Get or update the scale of a Kubernetes resource in the current cluster by providing its apiVersion, kind, name, and optionally the namespace" Tool.Changes { Derived.schema = Kube_wire.scale_wanted_jsonschema; of_json = Kube_wire.scale_wanted_of_json } Kube_wire.scaled_to_json
+      (fun ({ api_version; kind; name; namespace; scale } : Kube_wire.scale_wanted) ->
+        Result.bind (resource api_version kind) (function
+          | `Pod | `Namespace -> unsupported api_version kind
+          | `Deployment ->
+              Result.bind (named namespace name) (fun d ->
+                  let set =
+                    Option.fold ~none:(Ok ())
+                      ~some:(fun (Derived.Number.Number count) ->
+                        if count < 0 || count > Array.length suffixes then Error { Tool.code = "out_of_range"; id = Tool.Numbered count; text = "The demo cluster allows 0 to 8 replicas" }
+                        else Ok (Hashtbl.replace replicas d.name count))
+                      scale
+                  in
+                  Result.map
+                    (fun () : Kube_wire.scaled ->
+                      let count = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
+                      {
+                        api_version = Autoscaling_v1;
+                        kind = Scale;
+                        metadata = { name = d.name; namespace = d.namespace };
+                        spec = { replicas = count };
+                        status = { replicas = count; selector = "app=" ^ d.name };
+                      })
+                    set)));
   ]
+
 
 let postgres (world : World.Postgres.t) =
   let open World.Postgres in
@@ -2953,7 +2728,7 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("vercel", fun () -> vercel world.World.vercel);
     ("pagerduty", fun () -> List.map By_fields.tool (Demo_pagerduty.tools world.World.pagerduty));
     ("grafana", fun () -> List.map By_fields.tool (Demo_grafana.tools world.World.grafana));
-    ("kubernetes", fun () -> List.map By_fields.tool (kubernetes world.World.kubernetes));
+    ("kubernetes", fun () -> kubernetes world.World.kubernetes);
     ("postgres", fun () -> List.map By_fields.tool (postgres world.World.postgres));
     ("stripe", fun () -> List.map By_fields.tool (Demo_stripe.tools world.World.stripe));
     ("aws", fun () -> List.map By_fields.tool (aws world.World.aws));

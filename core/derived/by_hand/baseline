@@ -84,7 +84,7 @@ integrations/demo_grafana.ml 59 0
 integrations/demo_jira.ml 42 13
 integrations/demo_linear.ml 2 2
 integrations/demo_notion.ml 25 7
-integrations/demo_ops.ml 150 9
+integrations/demo_ops.ml 110 8
 integrations/demo_pagerduty.ml 39 0
 integrations/demo_posthog.ml 2 2
 integrations/demo_sentry.ml 125 2
