@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Landing hero: the last IDE you’ll need</title>
+<title>Landing hero: the IDE you’ll never outgrow</title>
 <link rel="stylesheet" href="./fonts.css">
 <link rel="stylesheet" href="./icons.css">
 <style>
@@ -504,7 +504,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 </head>
 <body data-preview-icons>
 <div class="pg">
-<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#os">IDE-OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a><a class="btn sm" href="/download/TeaIDE.dmg">Download</a></nav>
+<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a><a class="btn sm" href="/download/TeaIDE.dmg">Download</a></nav>
 <header class="hero" id="hero">
   <canvas class="hwall" id="hwall" aria-hidden="true"></canvas>
   <div class="fws" aria-hidden="true">
@@ -514,18 +514,18 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
     <div class="fw f-fix" data-k="4" style="--x:min(50vw - 150px, 590px);--t:58%;--fy:-160px"><div class="fw-h"><b>Fix ready</b><small>on your phone too</small></div><p>TypeError in emit_case · 2 files · 214 tests pass</p><div class="fw-btns"><span class="b1">Accept</span><span>Review</span></div></div>
     <div class="fw f-mine" id="fmine" style="--x:min(50vw - 150px, 590px);--t:58%;--fy:-160px"><div class="fw-h"><b id="fmt"></b><small>yours, once you install</small></div><div class="fw-sk"><i></i><i></i><i></i></div></div>
   </div>
-  <span class="kick" id="hkick"><b>An IDE-OS.</b> Made by asking.</span>
-  <h1 id="hh1">The last IDE <em>you’ll need.</em></h1>
-  <p id="hp">A home screen of apps and widgets that you or your agent make by asking. Your team and their agents, in one chat.</p>
+  <span class="kick" id="hkick"><b>Started as an IDE.</b> Grew into an OS.</span>
+  <h1>The IDE you’ll <em>never outgrow.</em></h1>
+  <p>Nothing to leave it for: every panel, widget and app on its home screen is something you or your agent made by asking. Your team and their agents work in it with you.</p>
   <form class="ask" id="ask"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><input class="ask-t" id="askt" autocomplete="off" aria-label="Ask for anything" placeholder="Ask for anything…"><span class="ask-to">To: Claude ▾</span><button class="ask-go" id="askgo" aria-label="Send"><span class="chat-icon chat-icon--send"></span></button></form>
   <p class="ask-r" id="askr" aria-live="polite"></p>
   <div class="ctas"><a class="btn" href="/download/TeaIDE.dmg">Download for Mac · free</a><a class="btn ghost" href="/download/teaide_amd64.deb">Download for Linux</a></div>
-  <a class="cue" href="#os">See the IDE-OS<span class="chat-icon chat-icon--next"></span></a>
+  <a class="cue" href="#os">See the whole OS<span class="chat-icon chat-icon--next"></span></a>
   <small class="trust"><span>Any model you already pay for</span><span>We sell no tokens</span><span>We never see your code</span></small>
 </header>
-<section class="osx" id="os" aria-label="TeaIDE is an IDE-OS">
+<section class="osx" id="os" aria-label="TeaIDE is an OS for your work">
   <div class="os-track" id="ostrack"><div class="os-pin">
-    <div class="os-head"><small>Zoom out</small><h2>It was never just an editor.<br><span>It’s an IDE-OS.</span></h2></div>
+    <div class="os-head"><small>Zoom out</small><h2>It was never just an editor.<br><span>It’s an OS for your work.</span></h2></div>
     <div class="desk" id="desk">
       <canvas class="wall" id="wall" aria-hidden="true"></canvas>
       <div class="mbar"><span class="logo"><i></i>TeaIDE</span><span class="mb-room">Async Task chains · dartea</span><span class="mb-r"><span class="mb-ag"><i></i><i></i><i></i>2 agents working</span><span class="mb-key">your key · $1.30</span><span>14:06</span></span></div>
@@ -785,7 +785,7 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
     <details><summary>Where does it run?</summary><p>Mac and Linux, and your phone’s browser on the same Wi‑Fi or over Tailscale. Your phone from any network is arriving now; Windows and a browser version are next.</p></details>
   </div>
 </section>
-<footer class="foot"><span class="logo"><i></i>TeaIDE</span><a href="#os">IDE-OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a></footer>
+<footer class="foot"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a></footer>
 </div>
 <script>
 (() => {
@@ -1028,16 +1028,11 @@ const aurora = (c) => {
   requestAnimationFrame(frame);
 };
 mini();
-const HEADS = {
-  1: ['<b>An IDE-OS.</b> Made by asking.', 'The last IDE <em>you’ll need.</em>', 'A home screen of apps and widgets that you or your agent make by asking. Your team and their agents, in one chat.'],
-  2: ['<b>The last IDE you’ll install.</b> It’s an IDE-OS.', 'An IDE you make <em>by asking.</em>', 'Every app and widget on its home screen is one you or your agent asked for. Your team and their agents, in one chat.'],
-  3: ['<b>The last IDE you’ll need.</b> Made by asking.', 'Not an editor. <em>An IDE-OS.</em>', 'A home screen of apps and widgets you make by asking, and one chat for your team and every agent they bring.'],
-};
-const hq = new URLSearchParams(location.search).get('h');
-if (HEADS[hq]) {
-  const [k, h, p] = HEADS[hq];
-  $('hkick').innerHTML = k; $('hh1').innerHTML = h; $('hp').textContent = p;
-  document.body.insertAdjacentHTML('beforeend', `<nav class="hpick" aria-label="Headline candidates"><span>Headline</span>${Object.keys(HEADS).map((n) => `<a href="?h=${n}" class="${n === hq ? 'on' : ''}">${n}</a>`).join('')}</nav>`);
+const EYEBROWS = { 1: '<b>Started as an IDE.</b> Grew into an OS.', 2: '<b>An IDE?</b> Already an OS.', 3: '<b>IDE or OS?</b> Yes.' };
+const eq = new URLSearchParams(location.search).get('e');
+if (EYEBROWS[eq]) {
+  $('hkick').innerHTML = EYEBROWS[eq];
+  document.body.insertAdjacentHTML('beforeend', `<nav class="hpick" aria-label="Eyebrow candidates"><span>Eyebrow</span>${Object.keys(EYEBROWS).map((n) => `<a href="?e=${n}" class="${n === eq ? 'on' : ''}">${n}</a>`).join('')}</nav>`);
 }
 const laneHop = (c) => {
   const ctx = c.getContext('2d'), playable = c.dataset.hop === 'play', D = 6, ZF = 46;
