@@ -2,6 +2,7 @@
  (name widgets)
  (public_name teaide.widgets)
  (libraries
+  elm_source
   protocol
   dartea.diagnostic
   toolchain
