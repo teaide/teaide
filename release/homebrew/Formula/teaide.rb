@@ -1,6 +1,7 @@
 class Teaide < Formula
   desc "IDE where people review and agents write"
   homepage "https://teaide.dev/"
+  version "0.1.0"
 
   if Hardware::CPU.arm?
     url "https://teaide.dev/download/0.1.0/teaide-0.1.0-linux-arm64.tar.gz"
