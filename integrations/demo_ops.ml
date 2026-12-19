@@ -7,133 +7,6 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type postgres_count = {
-    count : int;
-  }
-  [@@deriving to_json]
-
-  type postgres_object_name = {
-    name : string;
-  }
-  [@@deriving to_json]
-
-  type postgres_description = {
-    schema_name : Derived.Foreign.t;
-    object_name : string;
-    object_type : string;
-    owner : string;
-    comment : unit;
-    columns : Derived.Foreign.t;
-    constraints : Derived.Foreign.t;
-    indexes : Derived.Foreign.t;
-    triggers : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type postgres_column = {
-    column_name : string;
-    data_type : string;
-    ordinal_position : int;
-    is_not_nullable : bool;
-    column_default : Derived.Foreign.t;
-    column_comment : unit;
-  }
-  [@@deriving to_json]
-
-  type postgres_constraint = {
-    constraint_name : string;
-    constraint_type : string;
-    constraint_definition : string;
-    constraint_columns : Derived.Foreign.t;
-    foreign_key_referenced_table : unit;
-    foreign_key_referenced_columns : unit;
-  }
-  [@@deriving to_json]
-
-  type postgres_foreign_key = {
-    constraint_name : string;
-    constraint_type : string;
-    constraint_definition : string;
-    constraint_columns : Derived.Foreign.t;
-    foreign_key_referenced_table : string;
-    foreign_key_referenced_columns : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type postgres_index = {
-    index_name : string;
-    index_definition : string;
-    is_unique : bool;
-    is_primary : bool;
-    index_method : string;
-    index_columns : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type postgres_object = {
-    schema_name : Derived.Foreign.t;
-    object_name : string;
-    object_details : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type postgres_index_stats = {
-    schema_name : Derived.Foreign.t;
-    table_name : string;
-    index_name : string;
-    index_type : string;
-    is_unique : bool;
-    is_primary : bool;
-    index_definition : string;
-    index_size_bytes : int;
-    index_scans : int;
-    tuples_read : int;
-    tuples_fetched : int;
-    is_used : bool;
-  }
-  [@@deriving to_json]
-
-  type postgres_table_stats = {
-    schema_name : Derived.Foreign.t;
-    table_name : string;
-    owner : string;
-    total_size_bytes : int;
-    seq_scan : int;
-    idx_scan : int;
-    idx_scan_ratio_percent : float;
-    live_rows : int;
-    dead_rows : int;
-    dead_row_ratio_percent : float;
-    n_tup_ins : int;
-    n_tup_upd : int;
-    n_tup_del : int;
-    last_vacuum : unit;
-    last_autovacuum : string;
-    last_autoanalyze : string;
-  }
-  [@@deriving to_json]
-
-  type postgres_connection_stats = {
-    pg_version : string;
-    is_replica : bool;
-    uptime : string;
-    max_connections : int;
-    current_connections : int;
-    active_connections : int;
-    pct_connections_used : float;
-  }
-  [@@deriving to_json]
-
-  type postgres_query_plan = {
-    query_plan : Derived.Foreign.t; [@key "QUERY PLAN"]
-  }
-  [@@deriving to_json]
-
-  type postgres_plan = {
-    plan : Derived.Foreign.t; [@key "Plan"]
-  }
-  [@@deriving to_json]
-
   type ec2_state = {
     code : int; [@key "Code"]
     name : string; [@key "Name"]
@@ -1619,6 +1492,192 @@ let kubernetes (world : World.Kubernetes.t) =
   ]
 
 
+(** Google's MCP Toolbox for Postgres as it answers. *)
+module Pg_wire = struct
+  (** The one schema the demo database has. *)
+  type schema = Public [@name "public"] [@@deriving to_json] [@@compact_variants]
+
+  (** What a listed object is. *)
+  type object_type = Table [@name "TABLE"] [@@deriving to_json] [@@compact_variants]
+
+  (** What a constraint enforces. *)
+  type constraint_type = Primary_key [@name "PRIMARY KEY"] | Unique_key [@name "UNIQUE"] | Foreign_key [@name "FOREIGN KEY"] [@@deriving to_json] [@@compact_variants]
+
+  (** How an index is stored. *)
+  type index_method = Btree [@name "btree"] [@@deriving to_json] [@@compact_variants]
+
+  (** How a plan reads a table. *)
+  type node_type = Index_scan [@name "Index Scan"] | Seq_scan [@name "Seq Scan"] [@@deriving to_json] [@@compact_variants]
+
+  let cell_to_json (cell : World.Postgres.cell) =
+    match cell with
+    | Text text -> string_to_json text
+    | Whole number -> int_to_json number
+    | Truth truth -> bool_to_json truth
+    | Nothing -> unit_to_json ()
+    | Document json -> json
+
+  type count = { count : int } [@@deriving to_json]
+  type object_name = { name : string } [@@deriving to_json]
+
+  type column = {
+    column_name : string;
+    data_type : string;
+    ordinal_position : int;
+    is_not_nullable : bool;
+    column_default : string option;
+    column_comment : unit;
+  }
+  [@@deriving to_json]
+
+  type unique = {
+    constraint_name : string;
+    constraint_type : constraint_type;
+    constraint_definition : string;
+    constraint_columns : string list;
+    foreign_key_referenced_table : unit;
+    foreign_key_referenced_columns : unit;
+  }
+  [@@deriving to_json]
+
+  type foreign = {
+    constraint_name : string;
+    constraint_type : constraint_type;
+    constraint_definition : string;
+    constraint_columns : string list;
+    foreign_key_referenced_table : string;
+    foreign_key_referenced_columns : string list;
+  }
+  [@@deriving to_json]
+
+  (** A constraint, as the toolbox lists it. *)
+  type constraint_ = Unique of unique | Foreign of foreign
+
+  let constraint__to_json = function Unique unique -> unique_to_json unique | Foreign foreign -> foreign_to_json foreign
+
+  type index = {
+    index_name : string;
+    index_definition : string;
+    is_unique : bool;
+    is_primary : bool;
+    index_method : index_method;
+    index_columns : string list;
+  }
+  [@@deriving to_json]
+
+  type description = {
+    schema_name : schema;
+    object_name : string;
+    object_type : object_type;
+    owner : string;
+    comment : unit;
+    columns : column list;
+    constraints : constraint_ list;
+    indexes : index list;
+    triggers : unit list;
+  }
+  [@@deriving to_json]
+
+  (** What list_tables tells of a table: its name only, or all of it. *)
+  type details = Named of object_name | Described of description
+
+  let details_to_json = function Named named -> object_name_to_json named | Described described -> description_to_json described
+
+  type listed = { schema_name : schema; object_name : string; object_details : details } [@@deriving to_json]
+
+  type index_stats = {
+    schema_name : schema;
+    table_name : string;
+    index_name : string;
+    index_type : index_method;
+    is_unique : bool;
+    is_primary : bool;
+    index_definition : string;
+    index_size_bytes : int;
+    index_scans : int;
+    tuples_read : int;
+    tuples_fetched : int;
+    is_used : bool;
+  }
+  [@@deriving to_json]
+
+  type table_stats = {
+    schema_name : schema;
+    table_name : string;
+    owner : string;
+    total_size_bytes : int;
+    seq_scan : int;
+    idx_scan : int;
+    idx_scan_ratio_percent : float;
+    live_rows : int;
+    dead_rows : int;
+    dead_row_ratio_percent : float;
+    n_tup_ins : int;
+    n_tup_upd : int;
+    n_tup_del : int;
+    last_vacuum : unit;
+    last_autovacuum : string;
+    last_autoanalyze : string;
+  }
+  [@@deriving to_json]
+
+  type connection_stats = {
+    pg_version : string;
+    is_replica : bool;
+    uptime : string;
+    max_connections : int;
+    current_connections : int;
+    active_connections : int;
+    pct_connections_used : float;
+  }
+  [@@deriving to_json]
+
+  type node = {
+    node_type : node_type; [@key "Node Type"]
+    relation_name : string; [@key "Relation Name"]
+    index_name : string option; [@key "Index Name"] [@option] [@drop_default]
+    startup_cost : float; [@key "Startup Cost"]
+    total_cost : float; [@key "Total Cost"]
+    plan_rows : int; [@key "Plan Rows"]
+    index_cond : string option; [@key "Index Cond"] [@option] [@drop_default]
+    filter : string option; [@key "Filter"] [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type plan = { plan : node [@key "Plan"] } [@@deriving to_json]
+  type query_plan = { query_plan : plan list [@key "QUERY PLAN"] } [@@deriving to_json]
+
+  (** How much list_tables tells of each table. *)
+  type output_format = Simple [@name "simple"] | Detailed [@name "detailed"] [@@deriving of_json, jsonschema] [@@compact_variants]
+
+  type tables_wanted = {
+    table_names : string option; [@option] [@description "Optional: A comma-separated list of table names. If empty, details for all tables will be listed."]
+    output_format : output_format option; [@option] [@description "Optional: Use 'simple' for names only or 'detailed' for full info."]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type indexes_wanted = {
+    schema_name : string option; [@option] [@description "Optional: a text to filter results by schema name."]
+    table_name : string option; [@option] [@description "Optional: a text to filter results by table name."]
+    index_name : string option; [@option] [@description "Optional: a text to filter results by index name."]
+    only_unused : Derived.Flag.t option; [@option] [@description "Optional: If true, only returns indexes that have never been used."]
+    limit : Derived.Number.t option; [@option] [@description "Optional: The maximum number of rows to return. Default is 50"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type stats_wanted = {
+    schema_name : string option; [@option] [@description "Optional: A specific schema name to filter by"]
+    table_name : string option; [@option] [@description "Optional: A specific table name to filter by"]
+    owner : string option; [@option] [@description "Optional: A specific owner to filter by"]
+    sort_by : string option; [@option] [@description "Optional: The column to sort by"]
+    limit : Derived.Number.t option; [@option] [@description "Optional: The maximum number of results to return"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type plan_wanted = { query : string [@description "The SQL statement for which you want to generate plan (omit the EXPLAIN keyword)."] } [@@deriving of_json, jsonschema]
+  type sql_wanted = { sql : string [@description "The sql to execute."] } [@@deriving of_json, jsonschema]
+end
+
 let postgres (world : World.Postgres.t) =
   let open World.Postgres in
   let tables = ref world.tables in
@@ -1653,14 +1712,14 @@ let postgres (world : World.Postgres.t) =
     in
     read 0 []
   in
-  let shown value = match value with `String text -> text | `Int number -> string_of_int number | `Bool truth -> string_of_bool truth | `Null -> "" | other -> Yojson.Safe.to_string other in
+  let shown value = match value with Text text -> text | Whole number -> string_of_int number | Truth truth -> string_of_bool truth | Nothing -> "" | Document json -> Yojson.Basic.to_string json in
   let literal token =
     match token with
-    | `Text text -> Some (`String text)
-    | `Number number -> Some (`Int number)
-    | `Name "true" -> Some (`Bool true)
-    | `Name "false" -> Some (`Bool false)
-    | `Name "null" -> Some `Null
+    | `Text text -> Some (Text text)
+    | `Number number -> Some (Whole number)
+    | `Name "true" -> Some (Truth true)
+    | `Name "false" -> Some (Truth false)
+    | `Name "null" -> Some Nothing
     | _ -> None
   in
   let column_of table name =
@@ -1687,18 +1746,18 @@ let postgres (world : World.Postgres.t) =
       Result.bind (column_of table column) (fun index -> Result.map (fun (more, after) -> ((fun row -> test (List.nth row index)) :: more, after)) (continue rest))
     and continue rest = match rest with `Name "and" :: more -> conditions table more | _ -> Ok ([], rest) in
     match words with
-    | `Name column :: `Name "is" :: `Name "null" :: rest -> condition column (fun value -> value = `Null) rest
-    | `Name column :: `Name "is" :: `Name "not" :: `Name "null" :: rest -> condition column (fun value -> value <> `Null) rest
+    | `Name column :: `Name "is" :: `Name "null" :: rest -> condition column (fun value -> value = Nothing) rest
+    | `Name column :: `Name "is" :: `Name "not" :: `Name "null" :: rest -> condition column (fun value -> value <> Nothing) rest
     | `Name column :: `Name ("like" | "ilike") :: `Text pattern :: rest -> condition column (fun value -> matches pattern (shown value)) rest
     | `Name column :: `Symbol op :: value :: rest -> (
         match literal value with
         | None -> Error (failure "syntax_error" column "expected a value after the operator")
         | Some wanted ->
-            let order value = match (value, wanted) with `Int a, `Int b -> compare a b | _ -> compare (shown value) (shown wanted) in
+            let order value = match (value, wanted) with Whole a, Whole b -> compare a b | _ -> compare (shown value) (shown wanted) in
             let test =
               match op with
-              | "=" -> Some (fun value -> shown value = shown wanted && value <> `Null)
-              | "<>" | "!=" -> Some (fun value -> shown value <> shown wanted && value <> `Null)
+              | "=" -> Some (fun value -> shown value = shown wanted && value <> Nothing)
+              | "<>" | "!=" -> Some (fun value -> shown value <> shown wanted && value <> Nothing)
               | "<" -> Some (fun value -> order value < 0)
               | ">" -> Some (fun value -> order value > 0)
               | "<=" -> Some (fun value -> order value <= 0)
@@ -1755,18 +1814,15 @@ let postgres (world : World.Postgres.t) =
                             Result.map
                               (fun index ->
                                 let values = List.sort_uniq compare (List.map (fun row -> List.nth row index) rows) in
-                                `List
-                                  (page
-                                     (List.map
-                                        (fun value -> keyed [ (column, value); ("count", `Int (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
-                                        values)))
+                                page
+                                  (List.map
+                                     (fun value -> Derived.Keyed.Keyed [ (column, value); ("count", Whole (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
+                                     values))
                               (column_of table column)
-                        | None, [ `Count ] -> Ok (`List [ (Wire.postgres_count_to_json {
-                            count = (List.length rows);
-                          } :> Yojson.Safe.t) ])
+                        | None, [ `Count ] -> Ok [ Derived.Keyed.Keyed [ ("count", Whole (List.length rows)) ] ]
                         | None, picked ->
                             Result.map
-                              (fun columns -> `List (List.map (fun row -> keyed (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows)))
+                              (fun columns -> List.map (fun row -> Derived.Keyed.Keyed (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows))
                               (List.fold_right
                                  (fun pick kept ->
                                    Result.bind kept (fun rest ->
@@ -1792,7 +1848,7 @@ let postgres (world : World.Postgres.t) =
             Result.bind (assignments rest []) (fun (sets, rest) ->
                 Result.bind (filtered table rest) (fun (hit, _) ->
                     changed table (List.map (fun row -> if List.memq row hit then List.mapi (fun i value -> Option.value ~default:value (List.assoc_opt i sets)) row else row) table.rows);
-                    Ok (`List []))))
+                    Ok [])))
     | _ -> Error (failure "syntax_error" "UPDATE" "syntax error in UPDATE")
   in
   let delete words =
@@ -1802,7 +1858,7 @@ let postgres (world : World.Postgres.t) =
             Result.map
               (fun (hit, _) ->
                 changed table (List.filter (fun row -> not (List.memq row hit)) table.rows);
-                `List [])
+                [])
               (filtered table rest))
     | _ -> Error (failure "syntax_error" "DELETE" "syntax error in DELETE")
   in
@@ -1814,275 +1870,184 @@ let postgres (world : World.Postgres.t) =
         | `Name "delete" :: rest -> Result.map (fun rows -> (`Change, rows)) (delete rest)
         | _ -> Error (failure "syntax_error" sql "the demo database runs SELECT, UPDATE and DELETE"))
   in
-  let constraint_kind index = match index.uniqueness with Primary -> "PRIMARY KEY" | Unique -> "UNIQUE" | Lookup -> "" in
   let definition table index =
     Printf.sprintf "CREATE %sINDEX %s ON public.%s USING btree (%s)" (match index.uniqueness with Primary | Unique -> "UNIQUE " | Lookup -> "") index.index table.table (String.concat ", " index.on)
   in
   let scans table index = (String.length table.table * 1931 + String.length index.index * 377 + List.length table.rows * 59) mod 90_000 in
-  let schema = `String "public" in
   [
-    {
-      By_fields.name = "list_tables";
-      about = "Lists detailed schema information (object type, columns, constraints, indexes, triggers, owner, comment) as JSON for user-created tables of " ^ world.database ^ ".";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.optional "table_names" `String "Optional: A comma-separated list of table names. If empty, details for all tables will be listed.";
-          By_fields.optional "output_format" `String "Optional: Use 'simple' for names only or 'detailed' for full info.";
-        ];
-      run =
-        (fun arguments ->
-          let wanted = List.filter (fun name -> name <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" (By_fields.text arguments "table_names")))) in
-          let shown = List.filter (fun t -> wanted = [] || List.mem t.table wanted) (List.sort (fun a b -> compare a.table b.table) !tables) in
-          match By_fields.text arguments "output_format" with
-          | Some ("simple" | "detailed") | None ->
-              Ok
-                (`List
-                   (List.map
-                      (fun table ->
-                        let details =
-                          if By_fields.text arguments "output_format" = Some "simple" then (Wire.postgres_object_name_to_json {
-                              name = table.table;
-                            } :> Yojson.Safe.t)
-                          else
-                            (Wire.postgres_description_to_json {
-                                schema_name = Derived.Foreign.taken (schema);
-                                object_name = table.table;
-                                object_type = "TABLE";
-                                owner = world.database;
-                                comment = ();
-                                columns = Derived.Foreign.taken (`List
-                                    (List.mapi
-                                       (fun i c ->
-                                         (Wire.postgres_column_to_json {
-                                             column_name = c.column;
-                                             data_type = c.kind;
-                                             ordinal_position = (i + 1);
-                                             is_not_nullable = (c.nullability = Not_null);
-                                             column_default = Derived.Foreign.taken (Option.fold ~none:`Null ~some:(fun d -> `String d) c.default);
-                                             column_comment = ();
-                                           } :> Yojson.Safe.t))
-                                       table.columns));
-                                constraints = Derived.Foreign.taken (`List
-                                    (List.filter_map
-                                       (fun index ->
-                                         match index.uniqueness with
-                                         | Lookup -> None
-                                         | Primary | Unique ->
-                                             Some
-                                               (Wire.postgres_constraint_to_json {
-                                                   constraint_name = index.index;
-                                                   constraint_type = (constraint_kind index);
-                                                   constraint_definition = (constraint_kind index ^ " (" ^ String.concat ", " index.on ^ ")");
-                                                   constraint_columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) index.on));
-                                                   foreign_key_referenced_table = ();
-                                                   foreign_key_referenced_columns = ();
-                                                 } :> Yojson.Safe.t))
-                                       table.indexes
-                                    @ List.map
-                                        (fun r ->
-                                          (Wire.postgres_foreign_key_to_json {
-                                              constraint_name = r.constraint_name;
-                                              constraint_type = "FOREIGN KEY";
-                                              constraint_definition = (Printf.sprintf "FOREIGN KEY (%s) REFERENCES %s(%s) ON UPDATE CASCADE ON DELETE CASCADE" r.from r.target r.target_column);
-                                              constraint_columns = Derived.Foreign.taken (`List [ `String r.from ]);
-                                              foreign_key_referenced_table = r.target;
-                                              foreign_key_referenced_columns = Derived.Foreign.taken (`List [ `String r.target_column ]);
-                                            } :> Yojson.Safe.t))
-                                        table.references));
-                                indexes = Derived.Foreign.taken (`List
-                                    (List.map
-                                       (fun index ->
-                                         (Wire.postgres_index_to_json {
-                                             index_name = index.index;
-                                             index_definition = (definition table index);
-                                             is_unique = (index.uniqueness <> Lookup);
-                                             is_primary = (index.uniqueness = Primary);
-                                             index_method = "btree";
-                                             index_columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) index.on));
-                                           } :> Yojson.Safe.t))
-                                       table.indexes));
-                                triggers = Derived.Foreign.taken (`List []);
-                              } :> Yojson.Safe.t)
-                        in
-                        (Wire.postgres_object_to_json {
-                            schema_name = Derived.Foreign.taken (schema);
-                            object_name = table.table;
-                            object_details = Derived.Foreign.taken (details);
-                          } :> Yojson.Safe.t))
-                      shown))
-          | Some other -> Error (failure "invalid_output_format" other "output_format must be 'simple' or 'detailed'"));
-    };
-    {
-      name = "list_indexes";
-      about = "Lists available user indexes in the database, with their size and usage.";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.optional "schema_name" `String "Optional: a text to filter results by schema name.";
-          By_fields.optional "table_name" `String "Optional: a text to filter results by table name.";
-          By_fields.optional "index_name" `String "Optional: a text to filter results by index name.";
-          By_fields.optional "only_unused" `Boolean "Optional: If true, only returns indexes that have never been used.";
-          By_fields.optional "limit" `Integer "Optional: The maximum number of rows to return. Default is 50";
-        ];
-      run =
-        (fun arguments ->
-          let keeps key value = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = value) (By_fields.text arguments key) in
-          let rows =
-            List.concat_map
-              (fun table ->
-                List.map
-                  (fun index ->
-                    let used = scans table index in
-                    (table, index, used))
-                  table.indexes)
-              !tables
-            |> List.filter (fun (table, index, used) ->
-                   keeps "table_name" table.table && keeps "index_name" index.index && keeps "schema_name" "public"
-                   && By_fields.flag arguments "only_unused" ~set:(used = 0) ~unset:true)
-            |> List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:50)
-          in
-          Ok
-            (`List
-               (List.map
-                  (fun (table, index, used) ->
-                    (Wire.postgres_index_stats_to_json {
-                        schema_name = Derived.Foreign.taken (schema);
-                        table_name = table.table;
-                        index_name = index.index;
-                        index_type = "btree";
-                        is_unique = (index.uniqueness <> Lookup);
-                        is_primary = (index.uniqueness = Primary);
-                        index_definition = (definition table index);
-                        index_size_bytes = (16384 + (List.length table.rows * 8192));
-                        index_scans = used;
-                        tuples_read = (used * 3);
-                        tuples_fetched = (used * 2);
-                        is_used = (used > 0);
-                      } :> Yojson.Safe.t))
-                  rows)));
-    };
-    {
-      name = "list_table_stats";
-      about = "Lists table statistics: size, scans, live and dead rows, and maintenance times.";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.optional "schema_name" `String "Optional: A specific schema name to filter by";
-          By_fields.optional "table_name" `String "Optional: A specific table name to filter by";
-          By_fields.optional "owner" `String "Optional: A specific owner to filter by";
-          By_fields.optional "sort_by" `String "Optional: The column to sort by";
-          By_fields.optional "limit" `Integer "Optional: The maximum number of results to return";
-        ];
-      run =
-        (fun arguments ->
-          Ok
-            (`List
-               (List.filter_map
+    Tool.typed ~name:"list_tables"
+      ~about:("Lists detailed schema information (object type, columns, constraints, indexes, triggers, owner, comment) as JSON for user-created tables of " ^ world.database ^ ".")
+      Tool.Reads { Derived.schema = Pg_wire.tables_wanted_jsonschema; of_json = Pg_wire.tables_wanted_of_json } (list_to_json Pg_wire.listed_to_json)
+      (fun ({ table_names; output_format } : Pg_wire.tables_wanted) ->
+        let wanted = List.filter (fun name -> name <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" table_names))) in
+        let shown = List.filter (fun t -> wanted = [] || List.mem t.table wanted) (List.sort (fun a b -> compare a.table b.table) !tables) in
+        Ok
+          (List.map
+             (fun table : Pg_wire.listed ->
+               let details : Pg_wire.details =
+                 match output_format with
+                 | Some Simple -> Named { name = table.table }
+                 | Some Detailed | None ->
+                     Described
+                       {
+                         schema_name = Public;
+                         object_name = table.table;
+                         object_type = Table;
+                         owner = world.database;
+                         comment = ();
+                         columns =
+                           List.mapi
+                             (fun i c : Pg_wire.column ->
+                               { column_name = c.column; data_type = c.kind; ordinal_position = i + 1; is_not_nullable = (c.nullability = Not_null); column_default = c.default; column_comment = () })
+                             table.columns;
+                         constraints =
+                           List.filter_map
+                             (fun index ->
+                               Option.map
+                                 (fun ((kind : Pg_wire.constraint_type), said) : Pg_wire.constraint_ ->
+                                   Unique
+                                     {
+                                       constraint_name = index.index;
+                                       constraint_type = kind;
+                                       constraint_definition = said ^ " (" ^ String.concat ", " index.on ^ ")";
+                                       constraint_columns = index.on;
+                                       foreign_key_referenced_table = ();
+                                       foreign_key_referenced_columns = ();
+                                     })
+                                 (match index.uniqueness with Primary -> Some (Primary_key, "PRIMARY KEY") | Unique -> Some (Unique_key, "UNIQUE") | Lookup -> None))
+                             table.indexes
+                           @ List.map
+                               (fun r : Pg_wire.constraint_ ->
+                                 Foreign
+                                   {
+                                     constraint_name = r.constraint_name;
+                                     constraint_type = Foreign_key;
+                                     constraint_definition = Printf.sprintf "FOREIGN KEY (%s) REFERENCES %s(%s) ON UPDATE CASCADE ON DELETE CASCADE" r.from r.target r.target_column;
+                                     constraint_columns = [ r.from ];
+                                     foreign_key_referenced_table = r.target;
+                                     foreign_key_referenced_columns = [ r.target_column ];
+                                   })
+                               table.references;
+                         indexes =
+                           List.map
+                             (fun index : Pg_wire.index ->
+                               {
+                                 index_name = index.index;
+                                 index_definition = definition table index;
+                                 is_unique = index.uniqueness <> Lookup;
+                                 is_primary = index.uniqueness = Primary;
+                                 index_method = Btree;
+                                 index_columns = index.on;
+                               })
+                             table.indexes;
+                         triggers = [];
+                       }
+               in
+               { schema_name = Public; object_name = table.table; object_details = details })
+             shown));
+    Tool.typed ~name:"list_indexes" ~about:"Lists available user indexes in the database, with their size and usage." Tool.Reads
+      { Derived.schema = Pg_wire.indexes_wanted_jsonschema; of_json = Pg_wire.indexes_wanted_of_json } (list_to_json Pg_wire.index_stats_to_json)
+      (fun ({ schema_name; table_name; index_name; only_unused; limit } : Pg_wire.indexes_wanted) ->
+        let keeps wanted value = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = value) wanted in
+        Ok
+          (List.concat_map (fun table -> List.map (fun index -> (table, index, scans table index)) table.indexes) !tables
+          |> List.filter (fun (table, index, used) ->
+                 keeps table_name table.table && keeps index_name index.index && keeps schema_name "public" && Derived.Flag.fold ~on:(used = 0) ~off:true only_unused)
+          |> List.filteri (fun i _ -> i < Derived.Number.value ~default:50 limit)
+          |> List.map (fun (table, index, used) : Pg_wire.index_stats ->
+                 {
+                   schema_name = Public;
+                   table_name = table.table;
+                   index_name = index.index;
+                   index_type = Btree;
+                   is_unique = index.uniqueness <> Lookup;
+                   is_primary = index.uniqueness = Primary;
+                   index_definition = definition table index;
+                   index_size_bytes = 16384 + (List.length table.rows * 8192);
+                   index_scans = used;
+                   tuples_read = used * 3;
+                   tuples_fetched = used * 2;
+                   is_used = used > 0;
+                 })));
+    Tool.typed ~name:"list_table_stats" ~about:"Lists table statistics: size, scans, live and dead rows, and maintenance times." Tool.Reads
+      { Derived.schema = Pg_wire.stats_wanted_jsonschema; of_json = Pg_wire.stats_wanted_of_json } (list_to_json Pg_wire.table_stats_to_json)
+      (fun ({ table_name; _ } : Pg_wire.stats_wanted) ->
+        Ok
+          (List.filter_map
+             (fun table ->
+               if Option.fold ~none:false ~some:(fun wanted -> wanted <> table.table) table_name then None
+               else
+                 let live = List.length table.rows in
+                 let seq = 40 + (live * 13) and idx = List.fold_left (fun sum index -> sum + scans table index) 0 table.indexes in
+                 Some
+                   {
+                     Pg_wire.schema_name = Public;
+                     table_name = table.table;
+                     owner = world.database;
+                     total_size_bytes = 24576 + (live * 8192);
+                     seq_scan = seq;
+                     idx_scan = idx;
+                     idx_scan_ratio_percent = (if seq + idx = 0 then 0. else Float.round (float_of_int idx *. 10000. /. float_of_int (seq + idx)) /. 100.);
+                     live_rows = live;
+                     dead_rows = live / 3;
+                     dead_row_ratio_percent = (if live = 0 then 0. else Float.round (float_of_int (live / 3) *. 10000. /. float_of_int live) /. 100.);
+                     n_tup_ins = live;
+                     n_tup_upd = live * 2;
+                     n_tup_del = 0;
+                     last_vacuum = ();
+                     last_autovacuum = "2026-11-18 06:12:40+00";
+                     last_autoanalyze = "2026-11-18 08:41:02+00";
+                   })
+             !tables));
+    Tool.typed ~name:"database_overview" ~about:"Fetches the current state of the PostgreSQL server: version, whether it is a replica, uptime and connections." Tool.Reads
+      Derived.nothing (list_to_json Pg_wire.connection_stats_to_json)
+      (fun () ->
+        Ok
+          [
+            {
+              Pg_wire.pg_version = world.version;
+              is_replica = false;
+              uptime = "12 days 03:14:09.52";
+              max_connections = 100;
+              current_connections = 92;
+              active_connections = 37;
+              pct_connections_used = 92.0;
+            };
+          ]);
+    Tool.typed ~name:"get_query_plan" ~about:"Generate the execution plan of a statement (EXPLAIN in JSON)." Tool.Reads
+      { Derived.schema = Pg_wire.plan_wanted_jsonschema; of_json = Pg_wire.plan_wanted_of_json } (list_to_json Pg_wire.query_plan_to_json)
+      (fun ({ query } : Pg_wire.plan_wanted) ->
+        Result.bind (tokens query) (fun words ->
+            let rec from words = match words with `Name "from" :: `Name table :: rest -> Some (table, rest) | _ :: rest -> from rest | [] -> None in
+            match from words with
+            | None -> Error (failure "syntax_error" query "no FROM clause to plan")
+            | Some (name, rest) ->
+                Result.map
                   (fun table ->
-                    if Option.fold ~none:false ~some:(fun wanted -> wanted <> table.table) (By_fields.text arguments "table_name") then None
-                    else
-                      let live = List.length table.rows in
-                      let seq = 40 + (live * 13) and idx = List.fold_left (fun sum index -> sum + scans table index) 0 table.indexes in
-                      Some
-                        (Wire.postgres_table_stats_to_json {
-                            schema_name = Derived.Foreign.taken (schema);
-                            table_name = table.table;
-                            owner = world.database;
-                            total_size_bytes = (24576 + (live * 8192));
-                            seq_scan = seq;
-                            idx_scan = idx;
-                            idx_scan_ratio_percent = (if seq + idx = 0 then 0. else Float.round (float_of_int idx *. 10000. /. float_of_int (seq + idx)) /. 100.);
-                            live_rows = live;
-                            dead_rows = (live / 3);
-                            dead_row_ratio_percent = (if live = 0 then 0. else Float.round (float_of_int (live / 3) *. 10000. /. float_of_int live) /. 100.);
-                            n_tup_ins = live;
-                            n_tup_upd = (live * 2);
-                            n_tup_del = 0;
-                            last_vacuum = ();
-                            last_autovacuum = "2026-11-18 06:12:40+00";
-                            last_autoanalyze = "2026-11-18 08:41:02+00";
-                          } :> Yojson.Safe.t))
-                  !tables)));
-    };
-    {
-      name = "database_overview";
-      about = "Fetches the current state of the PostgreSQL server: version, whether it is a replica, uptime and connections.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (`List
-               [
-                 (Wire.postgres_connection_stats_to_json {
-                     pg_version = world.version;
-                     is_replica = false;
-                     uptime = "12 days 03:14:09.52";
-                     max_connections = 100;
-                     current_connections = 92;
-                     active_connections = 37;
-                     pct_connections_used = 92.0;
-                   } :> Yojson.Safe.t);
-               ]));
-    };
-    {
-      name = "get_query_plan";
-      about = "Generate the execution plan of a statement (EXPLAIN in JSON).";
-      access = Tool.Reads;
-      fields = [ By_fields.required "query" `String "The SQL statement for which you want to generate plan (omit the EXPLAIN keyword)." ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given arguments "query") (fun query ->
-              Result.bind (tokens query) (fun words ->
-                  let rec from words = match words with `Name "from" :: `Name table :: rest -> Some (table, rest) | _ :: rest -> from rest | [] -> None in
-                  match from words with
-                  | None -> Error (failure "syntax_error" query "no FROM clause to plan")
-                  | Some (name, rest) ->
-                      Result.map
-                        (fun table ->
-                          let filter = match rest with `Name "where" :: `Name column :: _ -> Some column | _ -> None in
-                          let index = Option.bind filter (fun column -> List.find_opt (fun index -> List.nth_opt index.on 0 = Some column) table.indexes) in
-                          let rows = List.length table.rows in
-                          let node =
-                            match (index, filter) with
-                            | Some index, Some column ->
-                                [
-                                  ("Node Type", `String "Index Scan");
-                                  ("Relation Name", `String table.table);
-                                  ("Index Name", `String index.index);
-                                  ("Startup Cost", `Float 0.15);
-                                  ("Total Cost", `Float 8.17);
-                                  ("Plan Rows", `Int 1);
-                                  ("Index Cond", `String (Printf.sprintf "(%s = $1)" column));
-                                ]
-                            | None, Some column ->
-                                [
-                                  ("Node Type", `String "Seq Scan");
-                                  ("Relation Name", `String table.table);
-                                  ("Startup Cost", `Float 0.);
-                                  ("Total Cost", `Float (float_of_int (rows * 2) +. 1.));
-                                  ("Plan Rows", `Int (max 1 (rows / 4)));
-                                  ("Filter", `String (Printf.sprintf "(%s = $1)" column));
-                                ]
-                            | _ ->
-                                [ ("Node Type", `String "Seq Scan"); ("Relation Name", `String table.table); ("Startup Cost", `Float 0.); ("Total Cost", `Float (float_of_int rows +. 1.)); ("Plan Rows", `Int rows) ]
-                          in
-                          `List [ (Wire.postgres_query_plan_to_json {
-                              query_plan = Derived.Foreign.taken (`List [ (Wire.postgres_plan_to_json {
-                              plan = Derived.Foreign.taken (keyed node);
-                            } :> Yojson.Safe.t) ]);
-                            } :> Yojson.Safe.t) ])
-                        (named name))));
-    };
-    {
-      name = "execute_sql";
-      about = "Use this tool to execute a single SQL statement. The demo database runs SELECT (WHERE, GROUP BY, ORDER BY, LIMIT, OFFSET), UPDATE and DELETE.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "sql" `String "The sql to execute." ];
-      run = (fun arguments -> Result.bind (By_fields.given arguments "sql") (fun sql -> Result.map snd (statement sql)));
-    };
+                    let filter = match rest with `Name "where" :: `Name column :: _ -> Some column | _ -> None in
+                    let index = Option.bind filter (fun column -> List.find_opt (fun index -> List.nth_opt index.on 0 = Some column) table.indexes) in
+                    let rows = List.length table.rows in
+                    let node : Pg_wire.node =
+                      match (index, filter) with
+                      | Some index, Some column ->
+                          { node_type = Index_scan; relation_name = table.table; index_name = Some index.index; startup_cost = 0.15; total_cost = 8.17; plan_rows = 1;
+                            index_cond = Some (Printf.sprintf "(%s = $1)" column); filter = None }
+                      | None, Some column ->
+                          { node_type = Seq_scan; relation_name = table.table; index_name = None; startup_cost = 0.; total_cost = float_of_int (rows * 2) +. 1.;
+                            plan_rows = max 1 (rows / 4); index_cond = None; filter = Some (Printf.sprintf "(%s = $1)" column) }
+                      | _ ->
+                          { node_type = Seq_scan; relation_name = table.table; index_name = None; startup_cost = 0.; total_cost = float_of_int rows +. 1.; plan_rows = rows;
+                            index_cond = None; filter = None }
+                    in
+                    [ { Pg_wire.query_plan = [ { plan = node } ] } ])
+                  (named name)));
+    Tool.typed ~name:"execute_sql"
+      ~about:"Use this tool to execute a single SQL statement. The demo database runs SELECT (WHERE, GROUP BY, ORDER BY, LIMIT, OFFSET), UPDATE and DELETE." Tool.Changes
+      { Derived.schema = Pg_wire.sql_wanted_jsonschema; of_json = Pg_wire.sql_wanted_of_json }
+      (list_to_json (Derived.Keyed.to_json Pg_wire.cell_to_json))
+      (fun ({ sql } : Pg_wire.sql_wanted) -> Result.map snd (statement sql));
   ]
+
 
 let aws (world : World.Aws.t) =
   let states = Hashtbl.of_seq (List.to_seq (List.map (fun id -> (id, "stopped")) world.stopped)) in
@@ -2729,7 +2694,7 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("pagerduty", fun () -> List.map By_fields.tool (Demo_pagerduty.tools world.World.pagerduty));
     ("grafana", fun () -> List.map By_fields.tool (Demo_grafana.tools world.World.grafana));
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);
-    ("postgres", fun () -> List.map By_fields.tool (postgres world.World.postgres));
+    ("postgres", fun () -> postgres world.World.postgres);
     ("stripe", fun () -> List.map By_fields.tool (Demo_stripe.tools world.World.stripe));
     ("aws", fun () -> List.map By_fields.tool (aws world.World.aws));
     ("cloudflare", fun () -> List.map By_fields.tool (cloudflare world.World.cloudflare));

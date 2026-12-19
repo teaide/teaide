@@ -1721,7 +1721,7 @@ let world =
         version = "PostgreSQL 16.4";
         tables =
           List.map
-            (fun (name, columns, rows) ->
+            (fun (name, columns, (rows : World.Postgres.cell list list)) ->
               {
                 World.Postgres.table = name;
                 columns =
@@ -1737,28 +1737,28 @@ let world =
             ( "orders",
               [ ("id", "integer"); ("user_id", "integer"); ("total", "integer"); ("status", "order_status"); ("payment", "payment_method"); ("created_at", "timestamp") ],
               [
-                [ `Int 1041; `Int 3; `Int 1890; `String "delivered"; `String "card"; `String "2026-11-18 08:12" ];
-                [ `Int 1042; `Int 5; `Int 2450; `String "delivered"; `String "sbp"; `String "2026-11-18 08:20" ];
-                [ `Int 1043; `Int 1; `Int 990; `String "in_delivery"; `String "card"; `String "2026-11-18 08:41" ];
-                [ `Int 1044; `Int 7; `Int 3120; `String "failed"; `String "sbp"; `String "2026-11-18 08:57" ];
-                [ `Int 1045; `Int 2; `Int 1560; `String "failed"; `String "card"; `String "2026-11-18 08:58" ];
-                [ `Int 1046; `Int 4; `Int 2780; `String "paid"; `String "sbp"; `String "2026-11-18 09:03" ];
-                [ `Int 1047; `Int 6; `Int 1340; `String "failed"; `String "sbp"; `String "2026-11-18 09:06" ];
-                [ `Int 1048; `Int 3; `Int 2210; `String "cancelled"; `String "card"; `String "2026-11-18 09:12" ];
-                [ `Int 1049; `Int 8; `Int 4050; `String "paid"; `String "card"; `String "2026-11-18 09:20" ];
-                [ `Int 1050; `Int 2; `Int 1170; `String "failed"; `String "card"; `String "2026-11-18 09:31" ];
+                [ Whole 1041; Whole 3; Whole 1890; Text "delivered"; Text "card"; Text "2026-11-18 08:12" ];
+                [ Whole 1042; Whole 5; Whole 2450; Text "delivered"; Text "sbp"; Text "2026-11-18 08:20" ];
+                [ Whole 1043; Whole 1; Whole 990; Text "in_delivery"; Text "card"; Text "2026-11-18 08:41" ];
+                [ Whole 1044; Whole 7; Whole 3120; Text "failed"; Text "sbp"; Text "2026-11-18 08:57" ];
+                [ Whole 1045; Whole 2; Whole 1560; Text "failed"; Text "card"; Text "2026-11-18 08:58" ];
+                [ Whole 1046; Whole 4; Whole 2780; Text "paid"; Text "sbp"; Text "2026-11-18 09:03" ];
+                [ Whole 1047; Whole 6; Whole 1340; Text "failed"; Text "sbp"; Text "2026-11-18 09:06" ];
+                [ Whole 1048; Whole 3; Whole 2210; Text "cancelled"; Text "card"; Text "2026-11-18 09:12" ];
+                [ Whole 1049; Whole 8; Whole 4050; Text "paid"; Text "card"; Text "2026-11-18 09:20" ];
+                [ Whole 1050; Whole 2; Whole 1170; Text "failed"; Text "card"; Text "2026-11-18 09:31" ];
               ] );
             ( "users",
               [ ("id", "integer"); ("name", "text"); ("city", "text"); ("platform", "platform"); ("address", "text"); ("created_at", "date") ],
               [
-                [ `Int 1; `String "Maria Koroleva"; `String "Moscow"; `String "ios"; `String "12 Tverskaya St"; `String "2025-03-14" ];
-                [ `Int 2; `String "Dmitry Orlov"; `String "Moscow"; `String "android"; `String ""; `String "2026-11-17" ];
-                [ `Int 3; `String "Alina Safina"; `String "Kazan"; `String "ios"; `String "5 Baumana St"; `String "2024-09-02" ];
-                [ `Int 4; `String "Pavel Gromov"; `String "Saint Petersburg"; `String "web"; `String "88 Nevsky Ave"; `String "2025-06-21" ];
-                [ `Int 5; `String "Ekaterina Lis"; `String "Moscow"; `String "android"; `String "41 Leninsky Ave"; `String "2025-12-30" ];
-                [ `Int 6; `String "Timur Akhmetov"; `String "Kazan"; `String "ios"; `String "3 Pushkina St"; `String "2026-02-11" ];
-                [ `Int 7; `String "Olga Belova"; `String "Saint Petersburg"; `String "android"; `String "20 Rubinshteyna St"; `String "2026-08-05" ];
-                [ `Int 8; `String "Nikita Zuev"; `String "Moscow"; `String "web"; `String "7 Tsvetnoy Blvd"; `String "2026-10-19" ];
+                [ Whole 1; Text "Maria Koroleva"; Text "Moscow"; Text "ios"; Text "12 Tverskaya St"; Text "2025-03-14" ];
+                [ Whole 2; Text "Dmitry Orlov"; Text "Moscow"; Text "android"; Text ""; Text "2026-11-17" ];
+                [ Whole 3; Text "Alina Safina"; Text "Kazan"; Text "ios"; Text "5 Baumana St"; Text "2024-09-02" ];
+                [ Whole 4; Text "Pavel Gromov"; Text "Saint Petersburg"; Text "web"; Text "88 Nevsky Ave"; Text "2025-06-21" ];
+                [ Whole 5; Text "Ekaterina Lis"; Text "Moscow"; Text "android"; Text "41 Leninsky Ave"; Text "2025-12-30" ];
+                [ Whole 6; Text "Timur Akhmetov"; Text "Kazan"; Text "ios"; Text "3 Pushkina St"; Text "2026-02-11" ];
+                [ Whole 7; Text "Olga Belova"; Text "Saint Petersburg"; Text "android"; Text "20 Rubinshteyna St"; Text "2026-08-05" ];
+                [ Whole 8; Text "Nikita Zuev"; Text "Moscow"; Text "web"; Text "7 Tsvetnoy Blvd"; Text "2026-10-19" ];
               ] );
           ]
       };
