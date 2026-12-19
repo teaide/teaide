@@ -7,79 +7,15 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type commit_meta = {
-    github_commit_ref : string; [@key "githubCommitRef"]
-    github_commit_sha : string; [@key "githubCommitSha"]
-    github_commit_message : string; [@key "githubCommitMessage"]
-    github_commit_author_name : string; [@key "githubCommitAuthorName"]
-    github_commit_org : string; [@key "githubCommitOrg"]
-    github_commit_repo : string; [@key "githubCommitRepo"]
-  }
-  [@@deriving to_json]
 
-  type creator = {
-    uid : string;
-    username : string;
-  }
-  [@@deriving to_json]
 
-  type repository_link = {
-    type_ : string; [@key "type"]
-    org : string;
-    repo : string;
-    production_branch : string; [@key "productionBranch"]
-  }
-  [@@deriving to_json]
 
-  type build_log = {
-    created : int;
-    type_ : string; [@key "type"]
-    text : string;
-  }
-  [@@deriving to_json]
 
-  type membership = {
-    role : string;
-  }
-  [@@deriving to_json]
 
-  type pagination = {
-    count : int;
-    next : unit;
-    prev : unit;
-  }
-  [@@deriving to_json]
 
-  type vercel_logs = {
-    deployment_id : string; [@key "deploymentId"]
-    ready_state : string; [@key "readyState"]
-    logs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
 
-  type vercel_domain = {
-    name : string;
-    apex_name : string; [@key "apexName"]
-    project_id : string; [@key "projectId"]
-    redirect : Derived.Foreign.t;
-    redirect_status_code : Derived.Foreign.t; [@key "redirectStatusCode"]
-    git_branch : Derived.Foreign.t; [@key "gitBranch"]
-    verified : bool;
-    created_at : int; [@key "createdAt"]
-    updated_at : int; [@key "updatedAt"]
-  }
-  [@@deriving to_json]
 
-  type vercel_envs = {
-    envs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
 
-  type environment_created = {
-    created : Derived.Foreign.t;
-    failed : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
 
   type kube_resource_row = {
     name : string; [@key "Name"]
@@ -669,42 +605,7 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type deployment = {
-    id : string option; [@option] [@drop_default]
-    uid : string option; [@option] [@drop_default]
-    name : string;
-    url : string;
-    created : int option; [@option] [@drop_default]
-    created_at : int; [@key "createdAt"]
-    state : string option; [@option] [@drop_default]
-    ready_state : string; [@key "readyState"]
-    kind : string; [@key "type"]
-    target : string option;
-    project_id : string; [@key "projectId"]
-    creator : creator;
-    meta : commit_meta;
-    inspector_url : string; [@key "inspectorUrl"]
-    building_at : int; [@key "buildingAt"]
-    ready : int option; [@option] [@drop_default]
-    alias : string list option; [@option] [@drop_default]
-    alias_assigned : bool option; [@key "aliasAssigned"] [@option] [@drop_default]
-    error_code : string option; [@key "errorCode"] [@option] [@drop_default]
-    error_message : string option; [@key "errorMessage"] [@option] [@drop_default]
-  }
-  [@@deriving to_json]
 
-  type environment = {
-    id : string;
-    key : string;
-    kind : string; [@key "type"]
-    target : string list;
-    configuration_id : unit; [@key "configurationId"]
-    created_at : int; [@key "createdAt"]
-    updated_at : int; [@key "updatedAt"]
-    project_id : string; [@key "projectId"]
-    value : string option; [@option] [@drop_default]
-  }
-  [@@deriving to_json]
 
   type docker_container = {
     id : string;
@@ -723,49 +624,11 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type vercel_project = {
-    id : string;
-    name : string;
-    account_id : string; [@key "accountId"]
-    framework : string;
-    updated_at : int; [@key "updatedAt"]
-    link : repository_link;
-    latest_deployments : deployment list; [@key "latestDeployments"]
-    targets : deployment Derived.Keyed.t;
-  }
-  [@@deriving to_json]
 
-  type vercel_teams = {
-    teams : Derived.Foreign.t;
-    pagination : pagination;
-  }
-  [@@deriving to_json]
 
-  type vercel_team = {
-    id : string;
-    slug : string;
-    name : string;
-    membership : membership;
-  }
-  [@@deriving to_json]
 
-  type vercel_projects = {
-    projects : Derived.Foreign.t;
-    pagination : pagination;
-  }
-  [@@deriving to_json]
 
-  type vercel_deployments = {
-    deployments : Derived.Foreign.t;
-    pagination : pagination;
-  }
-  [@@deriving to_json]
 
-  type vercel_domains = {
-    domains : Derived.Foreign.t;
-    pagination : pagination;
-  }
-  [@@deriving to_json]
 
   type deployment_meta = {
     name : string;
@@ -896,6 +759,255 @@ let mentions text word =
   let rec at i = i + n <= String.length text && (String.sub text i n = word || at (i + 1)) in
   at 0
 
+(** Vercel as its MCP server answers. *)
+module Vercel_wire = struct
+  (** Vercel's [readyState]. *)
+  type state = Queued [@name "QUEUED"] | Building [@name "BUILDING"] | Ready [@name "READY"] | Error [@name "ERROR"] | Canceled [@name "CANCELED"]
+  [@@deriving json] [@@compact_variants]
+
+  (** Which environment a deployment or a variable serves. *)
+  type target = Production [@name "production"] | Preview [@name "preview"] [@@deriving json, jsonschema] [@@compact_variants]
+
+  (** How Vercel keeps a variable's value. *)
+  type secrecy = Sensitive [@name "sensitive"] | Encrypted [@name "encrypted"] | Plain [@name "plain"] [@@deriving json, jsonschema] [@@compact_variants]
+
+  (** What a deployment runs on. *)
+  type runtime = Lambdas [@name "LAMBDAS"] [@@deriving to_json] [@@compact_variants]
+
+  (** Where a project's code lives. *)
+  type host = Github [@name "github"] [@@deriving to_json] [@@compact_variants]
+
+  (** A person's role in a team. *)
+  type role = Team_owner [@name "OWNER"] [@@deriving to_json] [@@compact_variants]
+
+  (** Which stream a build log line came on. *)
+  type stream = Command [@name "command"] | Stdout [@name "stdout"] | Stderr [@name "stderr"] [@@deriving to_json] [@@compact_variants]
+
+  type commit_meta = {
+    github_commit_ref : string; [@key "githubCommitRef"]
+    github_commit_sha : string; [@key "githubCommitSha"]
+    github_commit_message : string; [@key "githubCommitMessage"]
+    github_commit_author_name : string; [@key "githubCommitAuthorName"]
+    github_commit_org : string; [@key "githubCommitOrg"]
+    github_commit_repo : string; [@key "githubCommitRepo"]
+  }
+  [@@deriving to_json]
+
+  type creator = { uid : string; username : string } [@@deriving to_json]
+
+  type repository_link = { type_ : host; [@key "type"] org : string; repo : string; production_branch : string [@key "productionBranch"] }
+  [@@deriving to_json]
+
+  type build_log = { created : int; type_ : stream; [@key "type"] text : string } [@@deriving to_json]
+  type membership = { role : role } [@@deriving to_json]
+  type pagination = { count : int; next : unit; prev : unit } [@@deriving to_json]
+
+  type logs = { deployment_id : string; [@key "deploymentId"] ready_state : state; [@key "readyState"] logs : build_log list } [@@deriving to_json]
+
+  type domain = {
+    name : string;
+    apex_name : string; [@key "apexName"]
+    project_id : string; [@key "projectId"]
+    redirect : string option;
+    redirect_status_code : int option; [@key "redirectStatusCode"]
+    git_branch : string option; [@key "gitBranch"]
+    verified : bool;
+    created_at : int; [@key "createdAt"]
+    updated_at : int; [@key "updatedAt"]
+  }
+  [@@deriving to_json]
+
+  type environment = {
+    id : string;
+    key : string;
+    kind : secrecy; [@key "type"]
+    target : target list;
+    configuration_id : unit; [@key "configurationId"]
+    created_at : int; [@key "createdAt"]
+    updated_at : int; [@key "updatedAt"]
+    project_id : string; [@key "projectId"]
+    value : string option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type envs = { envs : environment list } [@@deriving to_json]
+  type environment_created = { created : environment; failed : unit list } [@@deriving to_json]
+
+  type deployment = {
+    id : string option; [@option] [@drop_default]
+    uid : string option; [@option] [@drop_default]
+    name : string;
+    url : string;
+    created : int option; [@option] [@drop_default]
+    created_at : int; [@key "createdAt"]
+    state : state option; [@option] [@drop_default]
+    ready_state : state; [@key "readyState"]
+    kind : runtime; [@key "type"]
+    target : target option;
+    project_id : string; [@key "projectId"]
+    creator : creator;
+    meta : commit_meta;
+    inspector_url : string; [@key "inspectorUrl"]
+    building_at : int; [@key "buildingAt"]
+    ready : int option; [@option] [@drop_default]
+    alias : string list option; [@option] [@drop_default]
+    alias_assigned : bool option; [@key "aliasAssigned"] [@option] [@drop_default]
+    error_code : string option; [@key "errorCode"] [@option] [@drop_default]
+    error_message : string option; [@key "errorMessage"] [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type project = {
+    id : string;
+    name : string;
+    account_id : string; [@key "accountId"]
+    framework : string;
+    updated_at : int; [@key "updatedAt"]
+    link : repository_link;
+    latest_deployments : deployment list; [@key "latestDeployments"]
+    targets : deployment Derived.Keyed.t;
+  }
+  [@@deriving to_json]
+
+  type team = { id : string; slug : string; name : string; membership : membership } [@@deriving to_json]
+  type teams = { teams : team list; pagination : pagination } [@@deriving to_json]
+  type projects = { projects : project list; pagination : pagination } [@@deriving to_json]
+  type deployments = { deployments : deployment list; pagination : pagination } [@@deriving to_json]
+  type domains = { domains : domain list; pagination : pagination } [@@deriving to_json]
+
+  (** The environments a variable or a deployment is for, as a list or one name. *)
+  module Targets = struct
+    type t = Targets of target list
+
+    let of_json json =
+      match list_of_json string_of_json json with
+      | names -> Targets (List.filter_map (fun name -> match target_of_json (string_to_json name) with target -> Some target | exception Jsonkit.Of_json_error _ -> None) names)
+      | exception Jsonkit.Of_json_error _ -> Targets [ target_of_json json ]
+
+    let t_jsonschema = Derived.alternatives [ list_jsonschema target_jsonschema; target_jsonschema ]
+  end
+
+  (** The states list_deployments keeps, written as one comma-separated text. *)
+  module States = struct
+    type t = States of state list
+
+    let of_json json =
+      States
+        (List.filter_map
+           (fun word -> match state_of_json (string_to_json word) with state -> Some state | exception Jsonkit.Of_json_error _ -> None)
+           (String.split_on_char ',' (string_of_json json)))
+
+    let t_jsonschema = string_jsonschema
+  end
+
+  type limited = { limit : Derived.Number.t option [@option] [@description "Maximum number of teams"] } [@@deriving of_json, jsonschema]
+
+  type projects_wanted = {
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+    search : string option; [@option] [@description "Search projects by the name field"]
+    limit : Derived.Number.t option; [@option] [@description "Limit the number of projects returned"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type project_wanted = {
+    id_or_name : string; [@key "idOrName"] [@description "The unique project identifier or the project name"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type deployments_wanted = {
+    project_id : string option; [@key "projectId"] [@option] [@description "Filter deployments from the given ID or name"]
+    target : target option; [@option] [@description "Filter deployments based on the environment"]
+    state : States.t option; [@option] [@description "Filter deployments based on their state (BUILDING, ERROR, INITIALIZING, QUEUED, READY, CANCELED)"]
+    branch : string option; [@option] [@description "Filter deployments based on the branch name"]
+    limit : Derived.Number.t option; [@option] [@description "Maximum number of deployments to list from a request"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type deployment_wanted = {
+    id_or_url : string; [@key "idOrUrl"] [@description "The unique identifier or hostname of the deployment"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type logs_wanted = {
+    id_or_url : string; [@key "idOrUrl"] [@description "The unique identifier or hostname of the deployment"]
+    team_id : string; [@key "teamId"] [@description "The team ID or slug"]
+    limit : Derived.Number.t option; [@option] [@description "Maximum number of log lines to return"]
+    errors_only : Derived.Flag.t option; [@key "errorsOnly"] [@option] [@description "Return only error, stderr, exit, and fatal events"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type domains_wanted = {
+    id_or_name : string; [@key "idOrName"] [@description "The unique project identifier or the project name"]
+    production : Derived.Flag.t option; [@option] [@description "Only production domains when true"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type envs_wanted = {
+    id_or_name : string; [@key "idOrName"] [@description "The unique project identifier or the project name"]
+    git_branch : string option; [@key "gitBranch"] [@option] [@description "Git branch of preview variables"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type new_env = {
+    key : string option; [@option] [@description "The variable's name"]
+    value : string option; [@option] [@description "Its value"]
+    kind : secrecy option; [@key "type"] [@option] [@description "How Vercel keeps it"]
+    target : Targets.t option; [@option] [@description "The environments it is for"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type env_created = {
+    id_or_name : string; [@key "idOrName"] [@description "The unique project identifier or the project name"]
+    upsert : Derived.Flag.t option; [@option] [@description "Allow override of environment variable if it already exists"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+    request_body : new_env; [@key "requestBody"] [@description "{ key, value, type: plain | encrypted | sensitive, target: [production, preview] }"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type git_source = { ref_ : string option [@key "ref"] [@option] [@description "The branch"] } [@@deriving of_json, jsonschema]
+
+  type new_deployment = {
+    name : string option; [@option] [@description "The project's name"]
+    deployment_id : string option; [@key "deploymentId"] [@option] [@description "The deployment to redeploy"]
+    target : Targets.t option; [@option] [@description "production or preview"]
+    git_source : git_source option; [@key "gitSource"] [@option] [@description "Where the code comes from"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type deployment_created = {
+    force_new : string option; [@key "forceNew"] [@option] [@description "Set to 1 to bypass deployment deduplication"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+    request_body : new_deployment; [@key "requestBody"] [@description "{ name, deploymentId, target: production | preview, gitSource: { ref } }"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type canceled = {
+    id : string; [@description "The unique identifier of the deployment"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type promoted = {
+    project_id : string; [@key "projectId"] [@description "The project ID"]
+    deployment_id : string; [@key "deploymentId"] [@description "The deployment ID"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type rolled_back = {
+    project_id : string; [@key "projectId"] [@description "The project ID"]
+    deployment_id : string; [@key "deploymentId"] [@description "The ID of the deployment to rollback to"]
+    description : string option; [@option] [@description "The reason for the rollback"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+end
+
 let vercel (world : World.Vercel.t) =
   let open World.Vercel in
   let team = world.team in
@@ -922,8 +1034,9 @@ let vercel (world : World.Vercel.t) =
   let state d =
     Option.fold ~none:d.state ~some:(fun (at, final) -> if now () < at then Building else final) (Hashtbl.find_opt settling d.id)
   in
-  let state_name d = match state d with Queued -> "QUEUED" | Building -> "BUILDING" | Ready -> "READY" | Error -> "ERROR" | Canceled -> "CANCELED" in
-  let target_name target = match target with Production -> "production" | Preview -> "preview" in
+  let said : World.Vercel.state -> Vercel_wire.state = function Queued -> Queued | Building -> Building | Ready -> Ready | Error -> Error | Canceled -> Canceled in
+  let aimed : World.Vercel.target -> Vercel_wire.target = function Production -> Production | Preview -> Preview in
+  let meant : Vercel_wire.target -> World.Vercel.target = function Production -> Production | Preview -> Preview in
   let url d = String.concat "-" [ d.project; String.lowercase_ascii (String.sub d.id 4 (String.length d.id - 4)); team.slug ] ^ ".vercel.app" in
   let username d = String.lowercase_ascii d.author in
   let current p =
@@ -944,7 +1057,7 @@ let vercel (world : World.Vercel.t) =
       (project_of d)
   in
   let failure_of d = List.find_opt (fun f -> f.failed = d.id) !failures in
-  let summary d : Wire.deployment =
+  let summary d : Vercel_wire.deployment =
     let org, repo =
       Option.fold ~none:(team.slug, d.project)
         ~some:(fun p -> match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo))
@@ -963,10 +1076,10 @@ let vercel (world : World.Vercel.t) =
       url = url d;
       created = Some created;
       created_at = created;
-      state = Some (state_name d);
-      ready_state = state_name d;
-      kind = "LAMBDAS";
-      target = (match d.target with Production -> Some "production" | Preview -> None);
+      state = Some (said (state d));
+      ready_state = said (state d);
+      kind = Lambdas;
+      target = (match d.target with Production -> Some Production | Preview -> None);
       project_id = Option.fold ~none:"" ~some:(fun p -> p.project_id) (project_of d);
       creator = { uid = "usr_" ^ username d; username = username d };
       meta =
@@ -981,7 +1094,7 @@ let vercel (world : World.Vercel.t) =
       error_message = None;
     }
   in
-  let described d : Wire.deployment =
+  let described d : Vercel_wire.deployment =
     let aliases = serving d in
     let error_code, error_message =
       match state d, failure_of d with
@@ -991,94 +1104,77 @@ let vercel (world : World.Vercel.t) =
     { (summary d) with id = Some d.id; uid = None; created = None; state = None;
       alias = Some aliases; alias_assigned = Some (aliases <> []); error_code; error_message }
   in
-  let detail d = (Wire.deployment_to_json (described d) :> Yojson.Safe.t) in
-  let project_json p =
+  let project_json p : Vercel_wire.project =
     let latest = List.filteri (fun i _ -> i < 3) (List.filter (fun d -> d.project = p.name) !deployments) in
     let org, repo = match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo) in
-    (Wire.vercel_project_to_json {
-        id = p.project_id;
-        name = p.name;
-        account_id = team.team_id;
-        framework = p.framework;
-        updated_at = (epoch p.updated);
-        link = {
-          type_ = "github";
-          org = org;
-          repo = repo;
-          production_branch = "main";
-        };
-        latest_deployments = List.map summary latest;
-        targets = Derived.Keyed.Keyed (Option.fold ~none:[] ~some:(fun d -> [ ("production", described d) ]) (current p));
-      } :> Yojson.Safe.t)
+    {
+      id = p.project_id;
+      name = p.name;
+      account_id = team.team_id;
+      framework = p.framework;
+      updated_at = epoch p.updated;
+      link = { type_ = Github; org; repo; production_branch = "main" };
+      latest_deployments = List.map summary latest;
+      targets = Derived.Keyed.Keyed (Option.fold ~none:[] ~some:(fun d -> [ ("production", described d) ]) (current p));
+    }
   in
-  let teamed arguments =
+  let pagination count : Vercel_wire.pagination = { count; next = (); prev = () } in
+  let teamed team_id =
     Option.fold ~none:(Ok team)
       ~some:(fun given -> if given = team.team_id || given = team.slug then Ok team else Error (Tool.unknown "team" (`Named given)))
-      (By_fields.text arguments "teamId")
+      team_id
   in
   let project_named wanted =
     Option.to_result ~none:(Tool.unknown "project" (`Named wanted)) (List.find_opt (fun p -> p.project_id = wanted || p.name = wanted) world.projects)
   in
-  let project arguments key = Result.bind (teamed arguments) (fun _ -> Result.bind (By_fields.given arguments key) project_named) in
-  let deployment arguments key =
-    Result.bind (teamed arguments) (fun _ ->
-        Result.bind (By_fields.given arguments key) (fun wanted ->
-            Option.to_result ~none:(Tool.unknown "deployment" (`Named wanted))
-              (List.find_opt (fun d -> d.id = wanted || url d = wanted || "https://" ^ url d = wanted) !deployments)))
+  let project team_id wanted = Result.bind (teamed team_id) (fun _ -> project_named wanted) in
+  let deployment team_id wanted =
+    Result.bind (teamed team_id) (fun _ ->
+        Option.to_result ~none:(Tool.unknown "deployment" (`Named wanted)) (List.find_opt (fun d -> d.id = wanted || url d = wanted || "https://" ^ url d = wanted) !deployments))
   in
-  let env_json p env =
-    let kind = match env.secrecy with Sensitive -> "sensitive" | Encrypted -> "encrypted" | Plain -> "plain" in
-    (Wire.environment_to_json
-       {
-         id = "env_" ^ String.concat "" (String.split_on_char '_' (String.lowercase_ascii env.key));
-         key = env.key;
-         kind;
-         target = List.map target_name env.targets;
-         configuration_id = ();
-         created_at = epoch env.updated;
-         updated_at = epoch env.updated;
-         project_id = p.project_id;
-         value = (match env.secrecy with Plain -> Some env.value | Encrypted | Sensitive -> None);
-       }
-      :> Yojson.Safe.t)
+  let env_json p env : Vercel_wire.environment =
+    {
+      id = "env_" ^ String.concat "" (String.split_on_char '_' (String.lowercase_ascii env.key));
+      key = env.key;
+      kind = (match env.secrecy with Sensitive -> Sensitive | Encrypted -> Encrypted | Plain -> Plain);
+      target = List.map aimed env.targets;
+      configuration_id = ();
+      created_at = epoch env.updated;
+      updated_at = epoch env.updated;
+      project_id = p.project_id;
+      value = (match env.secrecy with Plain -> Some env.value | Encrypted | Sensitive -> None);
+    }
   in
-  let body arguments = Option.value ~default:(empty ()) (By_fields.field arguments "requestBody") in
-  let targets_of json =
-    match By_fields.field json "target" with
-    | Some (`List names) -> List.filter_map (function `String "production" -> Some Production | `String "preview" -> Some Preview | _ -> None) names
-    | Some (`String "production") -> [ Production ]
-    | Some (`String "preview") -> [ Preview ]
-    | Some _ | None -> []
-  in
+  let targets_of = Option.fold ~none:[] ~some:(fun (Vercel_wire.Targets.Targets targets) -> List.map meant targets) in
   let log_lines d =
-    let start =
+    let start : (Vercel_wire.stream * string) list =
       [
-        ("command", "Cloning github.com/" ^ Option.fold ~none:d.project ~some:(fun p -> p.repo) (project_of d) ^ " (Branch: " ^ d.branch ^ ", Commit: " ^ d.sha ^ ")");
-        ("stdout", "Running \"vercel build\"");
-        ("stdout", "Installing dependencies...");
-        ("command", "Running \"npm run build\"");
+        (Command, "Cloning github.com/" ^ Option.fold ~none:d.project ~some:(fun p -> p.repo) (project_of d) ^ " (Branch: " ^ d.branch ^ ", Commit: " ^ d.sha ^ ")");
+        (Stdout, "Running \"vercel build\"");
+        (Stdout, "Installing dependencies...");
+        (Command, "Running \"npm run build\"");
       ]
     in
-    let rest =
+    let rest : (Vercel_wire.stream * string) list =
       match (state d, failure_of d) with
       | Error, Some f ->
           List.map
             (fun line ->
-              ( (if List.exists (fun prefix -> String.starts_with ~prefix line) [ "Error"; "❌"; "Type error"; "Failed"; "    at"; "./"; "src/" ] then "stderr" else "stdout"),
+              ( (if List.exists (fun prefix -> String.starts_with ~prefix line) [ "Error"; "❌"; "Type error"; "Failed"; "    at"; "./"; "src/" ] then Vercel_wire.Stderr else Vercel_wire.Stdout),
                 line ))
             f.log
-      | Error, None -> [ ("stderr", "Error: Command \"npm run build\" exited with 1") ]
-      | Building, _ | Queued, _ -> [ ("stdout", "Creating an optimized production build ...") ]
-      | Canceled, _ -> [ ("stdout", "Build canceled by " ^ username d) ]
+      | Error, None -> [ (Stderr, "Error: Command \"npm run build\" exited with 1") ]
+      | Building, _ | Queued, _ -> [ (Stdout, "Creating an optimized production build ...") ]
+      | Canceled, _ -> [ (Stdout, "Build canceled by " ^ username d) ]
       | Ready, _ ->
           [
-            ("stdout", Printf.sprintf "Compiled successfully in %ds" (max 1 (d.seconds - 12)));
-            ("stdout", "Collecting page data ...");
-            ("stdout", "Deploying outputs...");
-            ("stdout", "Deployment completed");
+            (Stdout, Printf.sprintf "Compiled successfully in %ds" (max 1 (d.seconds - 12)));
+            (Stdout, "Collecting page data ...");
+            (Stdout, "Deploying outputs...");
+            (Stdout, "Deployment completed");
           ]
     in
-    List.mapi (fun i (kind, text) : Wire.build_log -> { created = stamp d + 4000 + (i * 900); type_ = kind; text }) (start @ rest)
+    List.mapi (fun i (kind, text) : Vercel_wire.build_log -> { created = stamp d + 4000 + (i * 900); type_ = kind; text }) (start @ rest)
   in
   let redeploy source target =
     incr made;
@@ -1109,306 +1205,154 @@ let vercel (world : World.Vercel.t) =
     deployments := fresh :: !deployments;
     fresh
   in
-  let point arguments way =
-    Result.bind (project arguments "projectId") (fun p ->
-        Result.bind (deployment arguments "deploymentId") (fun d ->
+  let point team_id project_id deployment_id way =
+    Result.bind (project team_id project_id) (fun p ->
+        Result.bind (deployment team_id deployment_id) (fun d ->
             match (d.project = p.name, state d, way, d.target) with
             | false, _, _, _ -> Error (Tool.unknown "deployment" (`Named d.id))
             | true, Ready, `Promote, _ | true, Ready, `Rollback, Production ->
                 Hashtbl.replace pointers p.name d.id;
-                Ok ((empty ()))
+                Ok Derived.Empty.Empty
             | true, _, _, _ -> Error { Tool.code = "not_promotable"; id = Tool.Named d.id; text = "Only a ready deployment can serve production" }))
   in
-  let team_field = By_fields.optional "teamId" `String "Team ID or slug" in
+  let required key = Option.to_result ~none:{ Tool.code = "missing_argument"; id = Tool.Named key; text = "Missing argument " ^ key } in
   [
-    {
-      By_fields.name = "list_teams";
-      about = "List the teams you can access.";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "limit" `Integer "Maximum number of teams" ];
-      run =
-        (fun _ ->
-          Ok
-            (Wire.vercel_teams_to_json {
-                teams = Derived.Foreign.taken (`List
-                     [
-                       (Wire.vercel_team_to_json {
-                           id = team.team_id;
-                           slug = team.slug;
-                           name = team.team_name;
-                           membership = {
-                             role = "OWNER";
-                           };
-                         } :> Yojson.Safe.t);
-                     ]);
-                pagination = {
-                  count = 1;
-                  next = ();
-                  prev = ();
-                };
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "list_projects";
-      about = "List projects in your account or selected team.";
-      access = Tool.Reads;
-      fields = [ team_field; By_fields.optional "search" `String "Search projects by the name field"; By_fields.optional "limit" `String "Limit the number of projects returned" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun _ ->
-              let shown = List.filter (fun p -> Option.fold ~none:true ~some:(fun words -> mentions p.name words) (By_fields.text arguments "search")) world.projects in
-              (Wire.vercel_projects_to_json {
-                  projects = Derived.Foreign.taken (`List (List.map project_json shown));
-                  pagination = {
-                    count = (List.length shown);
-                    next = ();
-                    prev = ();
-                  };
-                } :> Yojson.Safe.t))
-            (teamed arguments));
-    };
-    {
-      name = "get_project";
-      about = "Get a project by ID or name, including its configuration.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; team_field ];
-      run = (fun arguments -> Result.map project_json (project arguments "idOrName"));
-    };
-    {
-      name = "list_deployments";
-      about = "List deployments, optionally filtered by project.";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.optional "projectId" `String "Filter deployments from the given ID or name";
-          By_fields.optional "target" `String "Filter deployments based on the environment";
-          By_fields.optional "state" `String "Filter deployments based on their state (BUILDING, ERROR, INITIALIZING, QUEUED, READY, CANCELED)";
-          By_fields.optional "branch" `String "Filter deployments based on the branch name";
-          By_fields.optional "limit" `Integer "Maximum number of deployments to list from a request";
-          team_field;
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (teamed arguments) (fun _ ->
-              Result.map
-                (fun within ->
-                  let keeps d =
-                    Option.fold ~none:true ~some:(fun p -> p.name = d.project) within
-                    && Option.fold ~none:true ~some:(fun wanted -> wanted = target_name d.target) (By_fields.text arguments "target")
-                    && Option.fold ~none:true ~some:(fun wanted -> List.mem (state_name d) (String.split_on_char ',' wanted)) (By_fields.text arguments "state")
-                    && Option.fold ~none:true ~some:(fun wanted -> wanted = d.branch) (By_fields.text arguments "branch")
-                  in
-                  let shown =
-                    List.filteri
-                      (fun i _ -> i < By_fields.number arguments "limit" ~default:20)
-                      (List.sort (fun a b -> compare (stamp b) (stamp a)) (List.filter keeps !deployments))
-                  in
-                  (Wire.vercel_deployments_to_json {
-                      deployments = Derived.Foreign.of_json (list_to_json Wire.deployment_to_json (List.map summary shown));
-                      pagination = {
-                        count = (List.length shown);
-                        next = ();
-                        prev = ();
-                      };
-                    } :> Yojson.Safe.t))
-                (Option.fold ~none:(Ok None) ~some:(fun wanted -> Result.map Option.some (project_named wanted)) (By_fields.text arguments "projectId"))));
-    };
-    {
-      name = "get_deployment";
-      about = "Get a deployment by ID or hostname.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "idOrUrl" `String "The unique identifier or hostname of the deployment"; team_field ];
-      run = (fun arguments -> Result.map detail (deployment arguments "idOrUrl"));
-    };
-    {
-      name = "get_deployment_build_logs";
-      about = "Get the build logs for a deployment by ID or URL, to investigate why a build failed.";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.required "idOrUrl" `String "The unique identifier or hostname of the deployment";
-          By_fields.required "teamId" `String "The team ID or slug";
-          By_fields.optional "limit" `Integer "Maximum number of log lines to return";
-          By_fields.optional "errorsOnly" `Boolean "Return only error, stderr, exit, and fatal events";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given arguments "teamId") (fun _ ->
-              Result.map
-                (fun d ->
-                  let lines =
-                    By_fields.flag arguments "errorsOnly"
-                      ~set:(List.filter (fun (line : Wire.build_log) -> line.type_ = "stderr") (log_lines d))
-                      ~unset:(log_lines d)
-                  in
-                  let limit = By_fields.number arguments "limit" ~default:100 in
-                  (Wire.vercel_logs_to_json {
-                      deployment_id = d.id;
-                      ready_state = (state_name d);
-                      logs = Derived.Foreign.of_json (list_to_json Wire.build_log_to_json (List.filteri (fun i _ -> i >= List.length lines - limit) lines));
-                    } :> Yojson.Safe.t))
-                (deployment arguments "idOrUrl")));
-    };
-    {
-      name = "list_project_domains";
-      about = "Retrieve project domains by project by id or name.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; By_fields.optional "production" `String "Only production domains when true"; team_field ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun p ->
-              let shown =
-                List.filter
-                  (fun domain -> By_fields.text arguments "production" <> Some "true" || domain.serves = Production_domain)
-                  p.domains
-              in
-              let created = epoch p.updated - (86_400_000 * 30) in
-              (Wire.vercel_domains_to_json {
-                  domains = Derived.Foreign.taken (`List
-                      (List.map
-                         (fun domain ->
-                           let apex = match List.rev (String.split_on_char '.' domain.domain) with top :: name :: _ -> name ^ "." ^ top | _ -> domain.domain in
-                           (Wire.vercel_domain_to_json {
-                               name = domain.domain;
-                               apex_name = apex;
-                               project_id = p.project_id;
-                               redirect = Derived.Foreign.taken (match domain.serves with Redirect target -> `String target | Production_domain | Branch _ -> `Null);
-                               redirect_status_code = Derived.Foreign.taken (match domain.serves with Redirect _ -> `Int 308 | Production_domain | Branch _ -> `Null);
-                               git_branch = Derived.Foreign.taken (match domain.serves with Branch branch -> `String branch | Production_domain | Redirect _ -> `Null);
-                               verified = true;
-                               created_at = created;
-                               updated_at = created;
-                             } :> Yojson.Safe.t))
-                         shown));
-                  pagination = {
-                    count = (List.length shown);
-                    next = ();
-                    prev = ();
-                  };
-                } :> Yojson.Safe.t))
-            (project arguments "idOrName"));
-    };
-    {
-      name = "filter_project_envs";
-      about = "Retrieve the environment variables of a project by id or name.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; By_fields.optional "gitBranch" `String "Git branch of preview variables"; team_field ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun p -> (Wire.vercel_envs_to_json {
-                envs = Derived.Foreign.taken (`List (List.map (env_json p) (Option.value ~default:[] (Hashtbl.find_opt envs p.name))));
-              } :> Yojson.Safe.t))
-            (project arguments "idOrName"));
-    };
-    {
-      name = "create_project_env";
-      about = "Create one or more environment variables.";
-      access = Tool.Changes;
-      fields =
-        [
-          By_fields.required "idOrName" `String "The unique project identifier or the project name";
-          By_fields.optional "upsert" `String "Allow override of environment variable if it already exists";
-          team_field;
-          By_fields.required "requestBody" `Object "{ key, value, type: plain | encrypted | sensitive, target: [production, preview] }";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (project arguments "idOrName") (fun p ->
-              let wanted = body arguments in
-              Result.bind (By_fields.given wanted "key") (fun key ->
-                  Result.bind (By_fields.given wanted "value") (fun value ->
-                      match targets_of wanted with
-                      | [] -> Error { Tool.code = "missing_argument"; id = Tool.Named "target"; text = "Missing argument target" }
-                      | targets ->
-                          let present = Option.value ~default:[] (Hashtbl.find_opt envs p.name) in
-                          let clashes env = env.key = key && List.exists (fun target -> List.mem target env.targets) targets in
-                          if List.exists clashes present && By_fields.text arguments "upsert" <> Some "true" then
-                            Error { Tool.code = "env_exists"; id = Tool.Named key; text = "The variable already exists in that environment" }
-                          else
-                            let secrecy = match By_fields.text wanted "type" with Some "sensitive" -> Sensitive | Some "plain" -> Plain | _ -> Encrypted in
-                            let t = Unix.gmtime (Unix.time ()) in
-                            let today = Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min in
-                            let created = { key; value; targets; secrecy; updated = today } in
-                            let kept =
-                              List.filter_map
-                                (fun env ->
-                                  if env.key <> key then Some env
-                                  else match List.filter (fun target -> not (List.mem target targets)) env.targets with [] -> None | rest -> Some { env with targets = rest })
-                                present
-                            in
-                            Hashtbl.replace envs p.name (kept @ [ created ]);
-                            Ok (Wire.environment_created_to_json {
-                                created = Derived.Foreign.taken (env_json p created);
-                                failed = Derived.Foreign.taken (`List []);
-                              } :> Yojson.Safe.t)))));
-    };
-    {
-      name = "create_deployment";
-      about = "Create a deployment from a Git source, or redeploy an existing one with requestBody.deploymentId.";
-      access = Tool.Changes;
-      fields =
-        [
-          By_fields.optional "forceNew" `String "Set to 1 to bypass deployment deduplication";
-          team_field;
-          By_fields.required "requestBody" `Object "{ name, deploymentId, target: production | preview, gitSource: { ref } }";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (teamed arguments) (fun _ ->
-              let wanted = body arguments in
-              let target_or source = match targets_of wanted with target :: _ -> target | [] -> source.target in
-              match By_fields.text wanted "deploymentId" with
-              | Some id ->
-                  Result.map
-                    (fun source -> detail (redeploy source (target_or source)))
-                    (Option.to_result ~none:(Tool.unknown "deployment" (`Named id)) (List.find_opt (fun d -> d.id = id) !deployments))
-              | None ->
-                  Result.bind (By_fields.given wanted "name") (fun name ->
-                      let branch = Option.value ~default:"main" (Option.bind (By_fields.field wanted "gitSource") (fun source -> By_fields.text source "ref")) in
-                      Result.map
-                        (fun source -> detail (redeploy source (target_or source)))
-                        (Option.to_result ~none:(Tool.unknown "branch" (`Named branch))
-                           (List.find_opt (fun d -> d.project = name && d.branch = branch) (List.sort (fun a b -> compare (stamp b) (stamp a)) !deployments))))));
-    };
-    {
-      name = "cancel_deployment";
-      about = "Cancel a deployment.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "id" `String "The unique identifier of the deployment"; team_field ];
-      run =
-        (fun arguments ->
-          Result.bind (deployment arguments "id") (fun d ->
-              match state d with
-              | Building | Queued ->
-                  let canceled = { d with state = Canceled } in
-                  Hashtbl.remove settling d.id;
-                  deployments := List.map (fun other -> if other.id = d.id then canceled else other) !deployments;
-                  Ok (detail canceled)
-              | Ready | Error | Canceled -> Error { Tool.code = "not_cancelable"; id = Tool.Named d.id; text = "Only a queued or building deployment can be canceled" }));
-    };
-    {
-      name = "request_promote";
-      about = "Point production traffic to a given deployment.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "projectId" `String "The project ID"; By_fields.required "deploymentId" `String "The deployment ID"; team_field ];
-      run = (fun arguments -> point arguments `Promote);
-    };
-    {
-      name = "request_rollback";
-      about = "Point production traffic to a previous production deployment by ID.";
-      access = Tool.Changes;
-      fields =
-        [
-          By_fields.required "projectId" `String "The project ID";
-          By_fields.required "deploymentId" `String "The ID of the deployment to rollback to";
-          By_fields.optional "description" `String "The reason for the rollback";
-          team_field;
-        ];
-      run = (fun arguments -> point arguments `Rollback);
-    };
+    Tool.typed ~name:"list_teams" ~about:"List the teams you can access." Tool.Reads
+      { Derived.schema = Vercel_wire.limited_jsonschema; of_json = Vercel_wire.limited_of_json } Vercel_wire.teams_to_json
+      (fun (_ : Vercel_wire.limited) ->
+        Ok { Vercel_wire.teams = [ { id = team.team_id; slug = team.slug; name = team.team_name; membership = { role = Team_owner } } ]; pagination = pagination 1 });
+    Tool.typed ~name:"list_projects" ~about:"List projects in your account or selected team." Tool.Reads
+      { Derived.schema = Vercel_wire.projects_wanted_jsonschema; of_json = Vercel_wire.projects_wanted_of_json } Vercel_wire.projects_to_json
+      (fun ({ team_id; search; _ } : Vercel_wire.projects_wanted) ->
+        Result.map
+          (fun _ ->
+            let shown = List.filter (fun p -> Option.fold ~none:true ~some:(fun words -> mentions p.name words) search) world.projects in
+            { Vercel_wire.projects = List.map project_json shown; pagination = pagination (List.length shown) })
+          (teamed team_id));
+    Tool.typed ~name:"get_project" ~about:"Get a project by ID or name, including its configuration." Tool.Reads
+      { Derived.schema = Vercel_wire.project_wanted_jsonschema; of_json = Vercel_wire.project_wanted_of_json } Vercel_wire.project_to_json
+      (fun ({ id_or_name; team_id } : Vercel_wire.project_wanted) -> Result.map project_json (project team_id id_or_name));
+    Tool.typed ~name:"list_deployments" ~about:"List deployments, optionally filtered by project." Tool.Reads
+      { Derived.schema = Vercel_wire.deployments_wanted_jsonschema; of_json = Vercel_wire.deployments_wanted_of_json } Vercel_wire.deployments_to_json
+      (fun ({ project_id; target; state = states; branch; limit; team_id } : Vercel_wire.deployments_wanted) ->
+        Result.bind (teamed team_id) (fun _ ->
+            Result.map
+              (fun within ->
+                let keeps d =
+                  Option.fold ~none:true ~some:(fun p -> p.name = d.project) within
+                  && Option.fold ~none:true ~some:(fun wanted -> wanted = aimed d.target) target
+                  && Option.fold ~none:true ~some:(fun (Vercel_wire.States.States wanted) -> List.mem (said (state d)) wanted) states
+                  && Option.fold ~none:true ~some:(fun wanted -> wanted = d.branch) branch
+                in
+                let shown =
+                  List.filteri (fun i _ -> i < Derived.Number.value ~default:20 limit) (List.sort (fun a b -> compare (stamp b) (stamp a)) (List.filter keeps !deployments))
+                in
+                { Vercel_wire.deployments = List.map summary shown; pagination = pagination (List.length shown) })
+              (Option.fold ~none:(Ok None) ~some:(fun wanted -> Result.map Option.some (project_named wanted)) project_id)));
+    Tool.typed ~name:"get_deployment" ~about:"Get a deployment by ID or hostname." Tool.Reads
+      { Derived.schema = Vercel_wire.deployment_wanted_jsonschema; of_json = Vercel_wire.deployment_wanted_of_json } Vercel_wire.deployment_to_json
+      (fun ({ id_or_url; team_id } : Vercel_wire.deployment_wanted) -> Result.map described (deployment team_id id_or_url));
+    Tool.typed ~name:"get_deployment_build_logs" ~about:"Get the build logs for a deployment by ID or URL, to investigate why a build failed." Tool.Reads
+      { Derived.schema = Vercel_wire.logs_wanted_jsonschema; of_json = Vercel_wire.logs_wanted_of_json } Vercel_wire.logs_to_json
+      (fun ({ id_or_url; team_id; limit; errors_only } : Vercel_wire.logs_wanted) ->
+        Result.map
+          (fun d : Vercel_wire.logs ->
+            let lines = Derived.Flag.fold ~on:(List.filter (fun (line : Vercel_wire.build_log) -> line.type_ = Stderr) (log_lines d)) ~off:(log_lines d) errors_only in
+            let limit = Derived.Number.value ~default:100 limit in
+            { deployment_id = d.id; ready_state = said (state d); logs = List.filteri (fun i _ -> i >= List.length lines - limit) lines })
+          (deployment (Some team_id) id_or_url));
+    Tool.typed ~name:"list_project_domains" ~about:"Retrieve project domains by project by id or name." Tool.Reads
+      { Derived.schema = Vercel_wire.domains_wanted_jsonschema; of_json = Vercel_wire.domains_wanted_of_json } Vercel_wire.domains_to_json
+      (fun ({ id_or_name; production; team_id } : Vercel_wire.domains_wanted) ->
+        Result.map
+          (fun p ->
+            let shown = List.filter (fun domain -> Derived.Flag.fold ~on:(domain.serves = Production_domain) ~off:true production) p.domains in
+            let created = epoch p.updated - (86_400_000 * 30) in
+            {
+              Vercel_wire.domains =
+                List.map
+                  (fun domain : Vercel_wire.domain ->
+                    let apex = match List.rev (String.split_on_char '.' domain.domain) with top :: name :: _ -> name ^ "." ^ top | _ -> domain.domain in
+                    {
+                      name = domain.domain;
+                      apex_name = apex;
+                      project_id = p.project_id;
+                      redirect = (match domain.serves with Redirect target -> Some target | Production_domain | Branch _ -> None);
+                      redirect_status_code = (match domain.serves with Redirect _ -> Some 308 | Production_domain | Branch _ -> None);
+                      git_branch = (match domain.serves with Branch branch -> Some branch | Production_domain | Redirect _ -> None);
+                      verified = true;
+                      created_at = created;
+                      updated_at = created;
+                    })
+                  shown;
+              pagination = pagination (List.length shown);
+            })
+          (project team_id id_or_name));
+    Tool.typed ~name:"filter_project_envs" ~about:"Retrieve the environment variables of a project by id or name." Tool.Reads
+      { Derived.schema = Vercel_wire.envs_wanted_jsonschema; of_json = Vercel_wire.envs_wanted_of_json } Vercel_wire.envs_to_json
+      (fun ({ id_or_name; team_id; _ } : Vercel_wire.envs_wanted) ->
+        Result.map (fun p -> { Vercel_wire.envs = List.map (env_json p) (Option.value ~default:[] (Hashtbl.find_opt envs p.name)) }) (project team_id id_or_name));
+    Tool.typed ~name:"create_project_env" ~about:"Create one or more environment variables." Tool.Changes
+      { Derived.schema = Vercel_wire.env_created_jsonschema; of_json = Vercel_wire.env_created_of_json } Vercel_wire.environment_created_to_json
+      (fun ({ id_or_name; upsert; team_id; request_body = wanted } : Vercel_wire.env_created) ->
+        Result.bind (project team_id id_or_name) (fun p ->
+            Result.bind (required "key" wanted.key) (fun key ->
+                Result.bind (required "value" wanted.value) (fun value ->
+                    match targets_of wanted.target with
+                    | [] -> Error { Tool.code = "missing_argument"; id = Tool.Named "target"; text = "Missing argument target" }
+                    | targets ->
+                        let present = Option.value ~default:[] (Hashtbl.find_opt envs p.name) in
+                        let clashes env = env.key = key && List.exists (fun target -> List.mem target env.targets) targets in
+                        if List.exists clashes present && Derived.Flag.fold ~on:`Override ~off:`Keep upsert = `Keep then
+                          Error { Tool.code = "env_exists"; id = Tool.Named key; text = "The variable already exists in that environment" }
+                        else
+                          let secrecy = match wanted.kind with Some Sensitive -> Sensitive | Some Plain -> Plain | Some Encrypted | None -> Encrypted in
+                          let t = Unix.gmtime (Unix.time ()) in
+                          let today = Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min in
+                          let created = { key; value; targets; secrecy; updated = today } in
+                          let kept =
+                            List.filter_map
+                              (fun env ->
+                                if env.key <> key then Some env
+                                else match List.filter (fun target -> not (List.mem target targets)) env.targets with [] -> None | rest -> Some { env with targets = rest })
+                              present
+                          in
+                          Hashtbl.replace envs p.name (kept @ [ created ]);
+                          Ok { Vercel_wire.created = env_json p created; failed = [] }))));
+    Tool.typed ~name:"create_deployment" ~about:"Create a deployment from a Git source, or redeploy an existing one with requestBody.deploymentId." Tool.Changes
+      { Derived.schema = Vercel_wire.deployment_created_jsonschema; of_json = Vercel_wire.deployment_created_of_json } Vercel_wire.deployment_to_json
+      (fun ({ team_id; request_body = wanted; _ } : Vercel_wire.deployment_created) ->
+        Result.bind (teamed team_id) (fun _ ->
+            let target_or source = match targets_of wanted.target with target :: _ -> target | [] -> source.target in
+            match wanted.deployment_id with
+            | Some id ->
+                Result.map
+                  (fun source -> described (redeploy source (target_or source)))
+                  (Option.to_result ~none:(Tool.unknown "deployment" (`Named id)) (List.find_opt (fun d -> d.id = id) !deployments))
+            | None ->
+                Result.bind (required "name" wanted.name) (fun name ->
+                    let branch = Option.value ~default:"main" (Option.bind wanted.git_source (fun (source : Vercel_wire.git_source) -> source.ref_)) in
+                    Result.map
+                      (fun source -> described (redeploy source (target_or source)))
+                      (Option.to_result ~none:(Tool.unknown "branch" (`Named branch))
+                         (List.find_opt (fun d -> d.project = name && d.branch = branch) (List.sort (fun a b -> compare (stamp b) (stamp a)) !deployments))))));
+    Tool.typed ~name:"cancel_deployment" ~about:"Cancel a deployment." Tool.Changes
+      { Derived.schema = Vercel_wire.canceled_jsonschema; of_json = Vercel_wire.canceled_of_json } Vercel_wire.deployment_to_json
+      (fun ({ id; team_id } : Vercel_wire.canceled) ->
+        Result.bind (deployment team_id id) (fun d ->
+            match state d with
+            | Building | Queued ->
+                let canceled = { d with state = Canceled } in
+                Hashtbl.remove settling d.id;
+                deployments := List.map (fun other -> if other.id = d.id then canceled else other) !deployments;
+                Ok (described canceled)
+            | Ready | Error | Canceled -> Error { Tool.code = "not_cancelable"; id = Tool.Named d.id; text = "Only a queued or building deployment can be canceled" }));
+    Tool.typed ~name:"request_promote" ~about:"Point production traffic to a given deployment." Tool.Changes
+      { Derived.schema = Vercel_wire.promoted_jsonschema; of_json = Vercel_wire.promoted_of_json } Derived.Empty.to_json
+      (fun ({ project_id; deployment_id; team_id } : Vercel_wire.promoted) -> point team_id project_id deployment_id `Promote);
+    Tool.typed ~name:"request_rollback" ~about:"Point production traffic to a previous production deployment by ID." Tool.Changes
+      { Derived.schema = Vercel_wire.rolled_back_jsonschema; of_json = Vercel_wire.rolled_back_of_json } Derived.Empty.to_json
+      (fun ({ project_id; deployment_id; team_id; _ } : Vercel_wire.rolled_back) -> point team_id project_id deployment_id `Rollback);
   ]
 
 
@@ -3004,16 +2948,16 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
     };
   ]
 
-let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
+let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
     ("vercel", fun () -> vercel world.World.vercel);
-    ("pagerduty", fun () -> Demo_pagerduty.tools world.World.pagerduty);
-    ("grafana", fun () -> Demo_grafana.tools world.World.grafana);
-    ("kubernetes", fun () -> kubernetes world.World.kubernetes);
-    ("postgres", fun () -> postgres world.World.postgres);
-    ("stripe", fun () -> Demo_stripe.tools world.World.stripe);
-    ("aws", fun () -> aws world.World.aws);
-    ("cloudflare", fun () -> cloudflare world.World.cloudflare);
-    ("actions", fun () -> actions world.World.actions);
-    ("docker", fun () -> docker world.World.docker);
+    ("pagerduty", fun () -> List.map By_fields.tool (Demo_pagerduty.tools world.World.pagerduty));
+    ("grafana", fun () -> List.map By_fields.tool (Demo_grafana.tools world.World.grafana));
+    ("kubernetes", fun () -> List.map By_fields.tool (kubernetes world.World.kubernetes));
+    ("postgres", fun () -> List.map By_fields.tool (postgres world.World.postgres));
+    ("stripe", fun () -> List.map By_fields.tool (Demo_stripe.tools world.World.stripe));
+    ("aws", fun () -> List.map By_fields.tool (aws world.World.aws));
+    ("cloudflare", fun () -> List.map By_fields.tool (cloudflare world.World.cloudflare));
+    ("actions", fun () -> List.map By_fields.tool (actions world.World.actions));
+    ("docker", fun () -> List.map By_fields.tool (docker world.World.docker));
   ]
