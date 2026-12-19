@@ -250,9 +250,9 @@ let search backend query =
       Result.bind
         (Result.map_error (fun (`Http (Integration.Http.Unreachable report)) -> `Web (Unreached report)) answered)
         (fun (response : Integration.Http.response) ->
-          match (response.status / 100, Yojson.Safe.from_string response.body) with
-          | 2, json -> Ok (hits json)
-          | _, _ -> Error (`Web (Answered response.status))
+          match (Status.kind response.status, Yojson.Safe.from_string response.body) with
+          | Successful, json -> Ok (hits json)
+          | (Informational | Redirection | Client_error | Server_error | Nonstandard), _ -> Error (`Web (Answered (Status.code response.status)))
           | exception Yojson.Json_error report -> Error (`Web (Unreadable report)))
   | Claude_code program ->
       let argv =
@@ -302,11 +302,11 @@ let fetch backend url =
         (fun (response : Integration.Http.response) ->
           let media = String.lowercase_ascii (List.hd (String.split_on_char ';' (Option.value ~default:"text/html" (Integration.Http.header response "content-type")))) in
           let body = String.sub response.body 0 (min (String.length response.body) 4_000_000) in
-          match (response.status / 100, Derived.Word.read Media.of_json media) with
-          | 2, Some (Html | Xhtml) -> Ok (readable body)
-          | 2, Some (Json | Plain | Markdown | Csv | Text_xml | Xml) -> Ok { title = Capability.Url.shown url; text = body }
-          | 2, None -> Error (`Web (Not_text media))
-          | _, _ -> Error (`Web (Answered response.status)))
+          match (Status.kind response.status, Derived.Word.read Media.of_json media) with
+          | Successful, Some (Html | Xhtml) -> Ok (readable body)
+          | Successful, Some (Json | Plain | Markdown | Csv | Text_xml | Xml) -> Ok { title = Capability.Url.shown url; text = body }
+          | Successful, None -> Error (`Web (Not_text media))
+          | (Informational | Redirection | Client_error | Server_error | Nonstandard), _ -> Error (`Web (Answered (Status.code response.status))))
 
 let refused (code : Code.t) = { code; asked = None; url = None; report = None; status = None; media = None; fix = None }
 

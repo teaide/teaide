@@ -1,5 +1,5 @@
 type urgency = Very_low | Low | Normal | High
-type failure = Gone | Refused of { status : int; reason : string } | Unreachable of string
+type failure = Gone | Refused of { status : Status.t; reason : string } | Unreachable of string
 
 let send vapid ~subject ~urgency ~ttl subscription text =
   match Message.encrypt subscription text with
@@ -7,9 +7,11 @@ let send vapid ~subject ~urgency ~ttl subscription text =
   | Ok body ->
       Lwt.map
         (function
-          | Ok { Integration.Http.status; _ } when status >= 200 && status < 300 -> Ok ()
-          | Ok { status = 404 | 410; _ } -> Error (`Delivery Gone)
-          | Ok { status; body; _ } -> Error (`Delivery (Refused { status; reason = body }))
+          | Ok { Integration.Http.status = Named (Not_found | Gone); _ } -> Error (`Delivery Gone)
+          | Ok { status; body; _ } -> (
+              match Status.kind status with
+              | Successful -> Ok ()
+              | Informational | Redirection | Client_error | Server_error | Nonstandard -> Error (`Delivery (Refused { status; reason = body })))
           | Error (`Http (Integration.Http.Unreachable reason)) -> Error (`Delivery (Unreachable reason)))
         (Integration.Http.request
            ~headers:

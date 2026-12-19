@@ -1,0 +1,5 @@
+(library
+ (name status)
+ (public_name teaide.status)
+ (preprocess
+  (pps ppx_deriving.enum ppx_string_conv)))

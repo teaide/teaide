@@ -175,7 +175,7 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
   let sso = Team.Sso.create () in
   let page status ?(headers = []) body : Listener.page = { status; headers; body } in
   let html title text =
-    page "200 OK"
+    page Status.Success
       ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
       (Printf.sprintf "<!doctype html><meta charset=utf-8><title>%s</title><body style=\"font-family:sans-serif;padding:2rem\"><h1>%s</h1><p>%s</p>" title title text)
   in
@@ -213,7 +213,7 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
             let entropy = In_channel.with_open_bin "/dev/urandom" (fun channel -> Option.get (In_channel.really_input_string channel 64)) in
             Lwt.map
               (function
-                | Ok url -> Some (page "302 Found" ~headers:[ ("Location", url) ] "")
+                | Ok url -> Some (page Status.Found ~headers:[ ("Location", url) ] "")
                 | Error (`Sso _) -> Some (refused "The identity provider did not answer its discovery document."))
               (Team.Sso.start sso config ~redirect:(origin ^ "/sso/callback") ~now:(Unix.gettimeofday ()) ~entropy))
     | "GET", [ ""; "sso"; "callback" ] -> (
@@ -242,7 +242,7 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
                     | None -> Lwt.return_some (refused "None of your groups at the identity provider gives a role in this organization.")
                     | Some role -> (
                         match Team.Door.sign_in door claims role ~issuer:config.issuer with
-                        | Ok (_, token) -> Lwt.return_some (page "302 Found" ~headers:[ ("Location", "/?token=" ^ token) ] "")
+                        | Ok (_, token) -> Lwt.return_some (page Status.Found ~headers:[ ("Location", "/?token=" ^ token) ] "")
                         | Error (`Door (Team.Door.Departed _)) -> Lwt.return_some (refused "This person was deprovisioned.")
                         | Error (`Door (Team.Door.Unwritable _ | Unknown_invite _ | Not_permitted _ | Above_inviter _)) -> Lwt.return_some (refused "The roster could not be written.")))))
         | _ -> Lwt.return_some (refused "The sign-in did not come back with a code."))
@@ -268,13 +268,13 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
             let found id = Option.bind (Result.to_option (Team.Handle.of_string id)) (Team.Roster.find roster) in
             let gone id =
               match Team.Handle.of_string id with
-              | Error _ -> Lwt.return_some (json "404 Not Found" (detail "no such user"))
+              | Error _ -> Lwt.return_some (json Status.Not_found (detail "no such user"))
               | Ok handle -> (
                   match Team.Door.depart door ~by:"scim" handle with
-                  | Ok () -> Lwt.return_some (json "200 OK" (Option.fold ~none:`Null ~some:described (Team.Roster.find (Team.Door.roster door) handle)))
-                  | Error (`Door (Team.Door.Departed _)) -> Lwt.return_some (json "404 Not Found" (detail "no such user"))
-                  | Error (`Door (Team.Door.Unwritable { report; _ })) -> Lwt.return_some (json "500 Internal Server Error" (detail report))
-                  | Error (`Door (Team.Door.Unknown_invite _ | Not_permitted _ | Above_inviter _)) -> Lwt.return_some (json "500 Internal Server Error" `Null))
+                  | Ok () -> Lwt.return_some (json Status.Success (Option.fold ~none:`Null ~some:described (Team.Roster.find (Team.Door.roster door) handle)))
+                  | Error (`Door (Team.Door.Departed _)) -> Lwt.return_some (json Status.Not_found (detail "no such user"))
+                  | Error (`Door (Team.Door.Unwritable { report; _ })) -> Lwt.return_some (json Status.Internal_error (detail report))
+                  | Error (`Door (Team.Door.Unknown_invite _ | Not_permitted _ | Above_inviter _)) -> Lwt.return_some (json Status.Internal_error `Null))
             in
             match (meth, rest) with
             | "GET", [] ->
@@ -290,12 +290,12 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
                     (Team.Roster.entries roster)
                 in
                 Lwt.return_some
-                  (json "200 OK"
+                  (json Status.Success
                      (Scim.user_list_to_json
                         { schemas = [ "urn:ietf:params:scim:api:messages:2.0:ListResponse" ]; total_results = List.length listed; resources = List.map user listed }
                       :> Yojson.Safe.t))
 
-            | "GET", [ id ] -> Lwt.return_some (Option.fold ~none:(json "404 Not Found" (detail "no such user")) ~some:(fun entry -> json "200 OK" (described entry)) (found id))
+            | "GET", [ id ] -> Lwt.return_some (Option.fold ~none:(json Status.Not_found (detail "no such user")) ~some:(fun entry -> json Status.Success (described entry)) (found id))
             | "DELETE", [ id ] -> gone id
             | "PATCH", [ id ] -> (
                 let change =
@@ -313,10 +313,10 @@ let team log ~session ~project ~config ~door ~veil hub ~pulls carry : Listener.t
                 in
                 match (change, found id) with
                 | Some `Deactivate, Some _ -> gone id
-                | None, Some entry -> Lwt.return_some (json "200 OK" (described entry))
-                | _, None -> Lwt.return_some (json "404 Not Found" (detail "no such user")))
-            | _ -> Lwt.return_some (json "405 Method Not Allowed" `Null))
-        | _ -> Lwt.return_some (json "401 Unauthorized" (detail "a bearer token is required")))
+                | None, Some entry -> Lwt.return_some (json Status.Success (described entry))
+                | _, None -> Lwt.return_some (json Status.Not_found (detail "no such user")))
+            | _ -> Lwt.return_some (json Status.Method_not_allowed `Null))
+        | _ -> Lwt.return_some (json Status.Unauthorized (detail "a bearer token is required")))
     | _ -> Lwt.return_none
   in
   { door; judge; github; layers = layers ~config ~door; surface = surface ~door; web; veil }

@@ -27,9 +27,9 @@ let target (config : Config.t) way =
 let discovered issuer =
   Lwt.map
     (function
-      | Ok ({ status = 200; body; _ } : Openid.Fetch.response) ->
+      | Ok ({ status = Named Success; body; _ } : Openid.Fetch.response) ->
           Option.fold ~none:(Error ("the discovery document of " ^ issuer ^ " does not read")) ~some:Result.ok (Openid.Discovery.of_body body)
-      | Ok { status; _ } -> Error (Printf.sprintf "%s answered its discovery with status %d" issuer status)
+      | Ok { status; _ } -> Error (Printf.sprintf "%s answered its discovery with status %d" issuer (Status.code status))
       | Error (`Fetch report) -> Error (issuer ^ ": " ^ report))
     (Openid.Fetch.fetch (Get { url = Openid.Discovery.url ~issuer; headers = [ "Accept: application/json" ] }))
 
@@ -68,10 +68,10 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
     Lwt.map
       (function
         | Ok ({ status; body; _ } : Openid.Fetch.response) -> (
-            match Derived.parsed token_answer_of_json body with
-            | Ok answer when status = 200 && Option.is_none answer.error -> Ok answer
-            | Ok { error = Some error; error_description; _ } -> Error ("the provider refused the code: " ^ error ^ Option.fold ~none:"" ~some:(fun said -> " (" ^ said ^ ")") error_description)
-            | Ok _ | Error _ -> Error (Printf.sprintf "the token endpoint answered status %d" status))
+            match (status, Derived.parsed token_answer_of_json body) with
+            | Named Success, Ok ({ error = None; _ } as answer) -> Ok answer
+            | _, Ok { error = Some error; error_description; _ } -> Error ("the provider refused the code: " ^ error ^ Option.fold ~none:"" ~some:(fun said -> " (" ^ said ^ ")") error_description)
+            | _, (Ok _ | Error _) -> Error (Printf.sprintf "the token endpoint answered status %d" (Status.code status)))
         | Error (`Fetch report) -> Error report)
       (Openid.Fetch.fetch (Post { url; headers = [ "Accept: application/json" ]; form }))
   in
@@ -107,11 +107,11 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
       let* token = Lwt.return (Option.to_result ~none:"GitHub sent no access token" answer.access_token) in
       Lwt.map
         (function
-          | Ok ({ status = 200; body; _ } : Openid.Fetch.response) -> (
+          | Ok ({ status = Named Success; body; _ } : Openid.Fetch.response) -> (
               match Derived.parsed github_user_of_json body with
               | Ok { id = Some user; login; name } when user > 0 -> Ok (Cloud_wire.Identity.Github { user }, name_of [ name; login ])
               | Ok _ | Error _ -> Error "GitHub's user does not read")
-          | Ok { status; _ } -> Error (Printf.sprintf "GitHub answered /user with status %d" status)
+          | Ok { status; _ } -> Error (Printf.sprintf "GitHub answered /user with status %d" (Status.code status))
           | Error (`Fetch report) -> Error report)
         (Openid.Fetch.fetch
            (Get

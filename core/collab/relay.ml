@@ -245,15 +245,15 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
       match Doc.parse t.project name with
       | Ok doc -> (
           match (reach, Option.fold door ~none:(Ok doc) ~some:(fun (door : door) -> door.hides doc)) with
-          | _, Error _ -> Socket.respond output "403 Forbidden"
+          | _, Error _ -> Socket.respond output Status.Forbidden
           | reach, Ok doc -> (
           match reach with
           | Whole -> Lwt.bind (Socket.accept ~key input output) (share doc Room.Writes Room.Everyone person)
           | Held held ->
               Result.fold
                 ~ok:(fun hand -> Lwt.bind (Socket.accept ~key input output) (share doc hand (Room.Through held.lens) person))
-                ~error:(fun _ -> Socket.respond output "403 Forbidden")
+                ~error:(fun _ -> Socket.respond output Status.Forbidden)
                 (held.opens doc)))
-      | Error (`Doc _) -> Socket.respond output "404 Not Found")
-  | Some _, None, _, _ | Some _, _, None, _ -> Socket.respond output "403 Forbidden"
-  | _ -> Socket.respond output "404 Not Found"
+      | Error (`Doc _) -> Socket.respond output Status.Not_found)
+  | Some _, None, _, _ | Some _, _, None, _ -> Socket.respond output Status.Forbidden
+  | _ -> Socket.respond output Status.Not_found

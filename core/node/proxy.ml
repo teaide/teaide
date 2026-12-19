@@ -42,20 +42,20 @@ let start ~upstream ~remote =
         more 0
       in
       let refuse client status =
-        let answer = Printf.sprintf "HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" status in
+        let answer = Printf.sprintf "HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" (Status.line status) in
         quietly (fun () -> Lwt.map ignore (Lwt_unix.write_string client answer 0 (String.length answer)))
       in
       let serve client =
         Lwt.finalize
           (fun () ->
             Lwt.bind (head client) (function
-              | None -> refuse client "400 Bad Request"
+              | None -> refuse client Status.Bad_request
               | Some (text, stop) -> (
                   match rewrite ~local ~remote:(remote ()) (String.sub text 0 stop) with
-                  | Error (`Proxy (Foreign_origin _)) -> refuse client "403 Forbidden"
+                  | Error (`Proxy (Foreign_origin _)) -> refuse client Status.Forbidden
                   | Ok rewritten ->
                       Lwt.bind (upstream ()) (function
-                        | Error _ -> refuse client "502 Bad Gateway"
+                        | Error _ -> refuse client Status.Bad_gateway
                         | Ok server ->
                             Lwt.finalize
                               (fun () ->

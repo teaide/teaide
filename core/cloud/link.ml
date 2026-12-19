@@ -208,7 +208,7 @@ let start credentials role ~say =
             say ("cloud: the link did not open: " ^ report);
             retry ()
         | Error (`Socket (Socket.Refused { status; body })) ->
-            say (Printf.sprintf "cloud: the link was refused (%d): %s" status body);
+            say (Printf.sprintf "cloud: the link was refused (%d): %s" (Status.code status) body);
             retry ()
         | Ok socket when t.running = Stopped -> Socket.close socket
         | Ok socket ->
