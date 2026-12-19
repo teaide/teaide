@@ -1,26 +1,8 @@
-let width = 120
 let indented n lines = List.map (fun line -> match String.length line with 0 -> line | _ -> String.make n ' ' ^ line) lines
 let led lead lines = match lines with [] -> [ lead ] | first :: rest -> (lead ^ first) :: rest
 
 let qualified qualifier name =
   Option.fold ~none:(Upper.to_string name) ~some:(fun qualifier -> Module_name.to_string qualifier ^ "." ^ Upper.to_string name) qualifier
-
-let quoted text =
-  let buffer = Buffer.create (String.length text + 2) in
-  Buffer.add_char buffer '"';
-  String.iter
-    (function
-      | '"' -> Buffer.add_string buffer "\\\""
-      | '\\' -> Buffer.add_string buffer "\\\\"
-      | '\n' -> Buffer.add_string buffer "\\n"
-      | '\r' -> Buffer.add_string buffer "\\r"
-      | '\t' -> Buffer.add_string buffer "\\t"
-      | '`' -> Buffer.add_string buffer "\\u{0060}"
-      | c when Char.code c < 0x20 || Char.code c = 0x7f -> Buffer.add_string buffer (Printf.sprintf "\\u{%04X}" (Char.code c))
-      | c -> Buffer.add_char buffer c)
-    text;
-  Buffer.add_char buffer '"';
-  Buffer.contents buffer
 
 let rec pattern ~at (p : Pattern.t) =
   match (p, at) with
@@ -45,28 +27,45 @@ let rec type_ ~at (t : Type.t) =
   | Record [], _ -> "{}"
   | Record fields, _ -> "{ " ^ String.concat ", " (List.map (fun (field, t) -> Lower.to_string field ^ " : " ^ type_ ~at:`Top t) fields) ^ " }"
 
-let number = function
-  | value when value = min_int -> "(" ^ string_of_int (value + 1) ^ " - 1)"
-  | value when value < 0 -> "(" ^ string_of_int value ^ ")"
-  | value -> string_of_int value
-
-let fraction finite =
-  let value = Expr.Finite.to_float finite in
-  let written =
-    Option.value ~default:(Printf.sprintf "%.17g" value)
-      (List.find_map
-         (fun digits -> match Printf.sprintf "%.*g" digits value with text when float_of_string text = value -> Some text | _ -> None)
-         [ 15; 16 ])
-  in
-  let written = match String.exists (function '.' | 'e' -> true | _ -> false) written with true -> written | false -> written ^ ".0" in
-  match Float.sign_bit value with true -> "(" ^ written ^ ")" | false -> written
-
 let wrapping position (e : Expr.t) =
   match (position, e) with
   | _, (Pipe _ | Lambda _ | Case _ | Let _) | `Argument, (Apply _ | Append _) | `Left, Append _ -> `Wrapped
   | (`Argument | `Left | `Right), _ -> `Bare
 
 let rec flat (e : Expr.t) =
+  let quoted text =
+    let buffer = Buffer.create (String.length text + 2) in
+    Buffer.add_char buffer '"';
+    String.iter
+      (function
+        | '"' -> Buffer.add_string buffer "\\\""
+        | '\\' -> Buffer.add_string buffer "\\\\"
+        | '\n' -> Buffer.add_string buffer "\\n"
+        | '\r' -> Buffer.add_string buffer "\\r"
+        | '\t' -> Buffer.add_string buffer "\\t"
+        | '`' -> Buffer.add_string buffer "\\u{0060}"
+        | c when Char.code c < 0x20 || Char.code c = 0x7f -> Buffer.add_string buffer (Printf.sprintf "\\u{%04X}" (Char.code c))
+        | c -> Buffer.add_char buffer c)
+      text;
+    Buffer.add_char buffer '"';
+    Buffer.contents buffer
+  in
+  let number = function
+    | value when value = min_int -> "(" ^ string_of_int (value + 1) ^ " - 1)"
+    | value when value < 0 -> "(" ^ string_of_int value ^ ")"
+    | value -> string_of_int value
+  in
+  let fraction finite =
+    let value = Expr.Finite.to_float finite in
+    let written =
+      Option.value ~default:(Printf.sprintf "%.17g" value)
+        (List.find_map
+           (fun digits -> match Printf.sprintf "%.*g" digits value with text when float_of_string text = value -> Some text | _ -> None)
+           [ 15; 16 ])
+    in
+    let written = match String.exists (function '.' | 'e' -> true | _ -> false) written with true -> written | false -> written ^ ".0" in
+    match Float.sign_bit value with true -> "(" ^ written ^ ")" | false -> written
+  in
   let all items = List.fold_right (fun item kept -> Option.bind item (fun item -> Option.map (List.cons item) kept)) items (Some []) in
   let placed position e = Option.map (fun text -> match wrapping position e with `Wrapped -> "(" ^ text ^ ")" | `Bare -> text) (flat e) in
   match e with
@@ -93,6 +92,7 @@ let rec flat (e : Expr.t) =
       Option.map (fun body -> "\\" ^ String.concat " " (List.map (pattern ~at:`Argument) (first :: rest)) ^ " -> " ^ body) (flat body)
 
 let rec block ~column (e : Expr.t) =
+  let width = 120 in
   match flat e with
   | Some text when column + String.length text <= width -> [ text ]
   | shown -> (
@@ -153,18 +153,19 @@ let rec block ~column (e : Expr.t) =
           @ ("in" :: block ~column body)
       | Variable _ | Value _ | Constructor _ | Field _ | String _ | Int _ | Float _ | Record [] | List [] -> Option.to_list shown)
 
-let commented text =
-  let buffer = Buffer.create (String.length text) in
-  String.iteri
-    (fun index c ->
-      Buffer.add_char buffer c;
-      match (c, if index + 1 < String.length text then Some text.[index + 1] else None) with
-      | '{', Some '-' | '-', Some '}' -> Buffer.add_char buffer ' '
-      | _ -> ())
-    text;
-  Buffer.contents buffer
-
-let documented doc = Option.fold ~none:[] ~some:(fun text -> led "{-| " (String.split_on_char '\n' (commented text)) @ [ "-}" ]) doc
+let documented doc =
+  let commented text =
+    let buffer = Buffer.create (String.length text) in
+    String.iteri
+      (fun index c ->
+        Buffer.add_char buffer c;
+        match (c, if index + 1 < String.length text then Some text.[index + 1] else None) with
+        | '{', Some '-' | '-', Some '}' -> Buffer.add_char buffer ' '
+        | _ -> ())
+      text;
+    Buffer.contents buffer
+  in
+  Option.fold ~none:[] ~some:(fun text -> led "{-| " (String.split_on_char '\n' (commented text)) @ [ "-}" ]) doc
 
 let declaration (d : Declaration.t) =
   match d with
@@ -200,9 +201,3 @@ let exposing (t : Exposing.t) =
       ^ ")"
 
 let header name exposed = "module " ^ Module_name.to_string name ^ " exposing " ^ exposing exposed
-
-let import (i : Import.t) =
-  String.concat ""
-    ([ "import "; Module_name.to_string i.name ]
-    @ Option.fold ~none:[] ~some:(fun alias -> [ " as "; Upper.to_string alias ]) i.alias
-    @ Option.fold ~none:[] ~some:(fun exposed -> [ " exposing "; exposing exposed ]) i.exposing)
