@@ -44,7 +44,7 @@ type arrival = Born | Brought of { by : Protocol.chat_mover; handed : handed opt
 (** Words a move hands to the project, and the thread's turn they take back when a question asked them. *)
 and handed = { message : Projects.Places.message; taken : Chat.Ulid.t option }
 
-let now () = Duration.to_ms (Duration.now ())
+let now () = Instant.to_ms (Instant.now ())
 
 let create log ~session ~project ~machine ~agents ~hub =
   let home = Chat.Home.resolve project in

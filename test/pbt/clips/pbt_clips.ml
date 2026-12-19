@@ -7,7 +7,7 @@ let widget = Protocol.Widget_id "VoiceRecorder"
 let idchar = Gen.oneof_list (List.init 26 (fun i -> Char.chr (97 + i)) @ [ '0'; '7'; '9'; '-' ])
 let id_text = Gen.map (fun rest -> "clip-" ^ rest) Gen.(string_size ~gen:idchar (int_range 1 59))
 let id = Gen.map (fun text -> Option.get (Clips.Clip.Id.of_string text)) id_text
-let clip = Gen.map3 (fun id count recorded -> Clips.Clip.make ~id ~duration:(Option.get (Clips.Clip.Duration.of_milliseconds count)) ~recorded) id Gen.(int_range 0 900_000) Gen.(float_range 0. 2e9)
+let clip = Gen.map3 (fun id count recorded -> Clips.Clip.make ~id ~duration:(Duration.of_ms count) ~recorded:(Instant.of_seconds recorded)) id Gen.(int_range 0 900_000) Gen.(float_range 0. 2e9)
 
 let move ids =
   Gen.(
@@ -18,7 +18,7 @@ let move ids =
         return (Clips.Recorder.Allowed id);
         return (Clips.Recorder.Declined id);
         return (Clips.Recorder.Opened id);
-        map (fun count -> Clips.Recorder.Saved (Clips.Clip.make ~id ~duration:(Clips.Clip.Duration.of_pcm count) ~recorded:0.)) (int_range 0 64000);
+        map (fun count -> Clips.Recorder.Saved (Clips.Clip.make ~id ~duration:(Clips.Clip.of_pcm count) ~recorded:(Instant.of_seconds 0.))) (int_range 0 64000);
         return (Clips.Recorder.Failed { clip = id; report = "no microphone" });
         return (Clips.Recorder.Deleted id);
       ])
@@ -53,8 +53,7 @@ let () =
           let one = Clips.Clip.Id.fresh () and other = Clips.Clip.Id.fresh () in
           Clips.Clip.Id.of_string (Clips.Clip.Id.to_string one) <> None && not (same one other));
       Test.make ~name:"clips: a duration is never negative" ~count Gen.(int_range (-100000) 100000) (fun count ->
-          Option.is_some (Clips.Clip.Duration.of_milliseconds count) = (count >= 0)
-          && Clips.Clip.Duration.milliseconds (Clips.Clip.Duration.of_pcm count) >= 0);
+          Duration.to_ms (Duration.of_ms count) = max 0 count && Duration.to_ms (Clips.Clip.of_pcm count) >= 0);
       Test.make ~name:"clips: what a widget reads of its recorder and clips survives JSON" ~count
         Gen.(pair clip (int_range 0 6))
         (fun (clip, pick) ->

@@ -100,7 +100,7 @@ let rule t (permit : Permit.t) ~need ~stands_for item verdict =
           | Ok () when List.exists (fun (ruling : Review.ruling) -> Handle.compare ruling.by member.profile.handle = 0 && ruling.verdict = verdict) (Review.rulings known item) ->
               Lwt.return_error (Protocol.Already_ruled { item = Review.Item.to_protocol item })
           | Ok () -> (
-              t.clock <- Chat.Stamp.next t.clock ~now:(Duration.to_ms (Duration.now ()));
+              t.clock <- Chat.Stamp.next t.clock ~now:(Instant.to_ms (Instant.now ()));
               let ruling = { Review.item; by = member.profile.handle; name = member.profile.name; role = member.role; verdict; stamp = t.clock } in
               ignore
                 (Log.append t.log ~session:t.session

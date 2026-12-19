@@ -15,7 +15,7 @@ type t = {
   changed : unit Lwt_condition.t;
 }
 
-let millis () = Duration.to_ms (Duration.now ())
+let millis () = Instant.to_ms (Instant.now ())
 let append t body = ignore (Log.append t.log ~session:t.session body)
 
 let import t =

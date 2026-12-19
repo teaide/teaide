@@ -8,7 +8,6 @@ let of_seconds seconds = of_ms (Float.to_int (Float.round (seconds *. float_of_i
 let to_ms (Ms ms) = ms
 let to_seconds (Ms ms) = float_of_int ms /. float_of_int in_a_second
 let add (Ms a) (Ms b) = Ms (a + b)
-let now () = of_seconds (Unix.gettimeofday ())
 let between earlier later = of_seconds (later -. earlier)
 let sleep span = Lwt_unix.sleep (to_seconds span)
 let timeout span ~late work = Lwt.pick [ work; Lwt.map (fun () -> late) (sleep span) ]

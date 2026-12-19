@@ -3,7 +3,7 @@
     yes. *)
 
 (** At most 15 minutes of sound a clip. *)
-val most : Clip.Duration.t
+val most : Duration.t
 
 (** A step of the take [take] when it is a clip a widget asked for, none when it is a dictation's. *)
 val captured :
@@ -13,4 +13,4 @@ val captured :
 val abandoned : Log.t -> session:Protocol.session_id -> Protocol.widget_id -> Clip.Id.t -> [ `Live | `Abandoned ]
 
 (** How much sound of the clip has come so far. *)
-val heard : Clip.Id.t -> Clip.Duration.t
+val heard : Clip.Id.t -> Duration.t

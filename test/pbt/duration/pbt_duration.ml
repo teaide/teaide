@@ -23,4 +23,12 @@ let () =
         (fun ms ->
           Scanf.sscanf (Duration.said (Duration.of_ms ms)) "%d %s" (fun number unit ->
               number * (match unit with "min" -> 60_000 | "s" -> 1000 | _ -> 1) = ms));
+      Test.make ~name:"a moment keeps its milliseconds through the wire, and a span before it is the span since" ~count:(Pbt.count 500)
+        ~print:(fun (at, back) -> Printf.sprintf "%d %d" at back)
+        Gen.(pair (int_range 0 4_000_000_000_000) (int_range 0 1_000_000))
+        (fun (at, back) ->
+          let moment = Instant.of_seconds (float_of_int at /. 1000.) in
+          Instant.to_ms moment = at
+          && Instant.to_ms (Instant.of_json (Instant.to_json moment)) = at
+          && Duration.to_ms (Instant.since (Instant.before moment (Duration.of_ms back)) moment) = min at back);
     ]

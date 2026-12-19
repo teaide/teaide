@@ -23,7 +23,7 @@ let resolve dir =
 let identity ~home =
   let folder = Filename.concat home ".teaide" in
   let path = Filename.concat folder "project.json" in
-  let now () = Duration.to_ms (Duration.now ()) in
+  let now () = Instant.to_ms (Instant.now ()) in
   let derived () =
     match List.sort String.compare (List.filter (fun line -> line <> "") (String.split_on_char '\n' (Option.value ~default:"" (git home [ "rev-list"; "--max-parents=0"; "HEAD" ])))) with
     | root :: _ ->

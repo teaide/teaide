@@ -548,7 +548,7 @@ let tools root =
       ~about:"Points of one metric over a recent window: counters as the increase per export, histograms as the mean in milliseconds, gauges as the value."
       Reads { schema = queried_jsonschema; of_json = queried_of_json } metric_points_to_json (fun { name; window; by; where } ->
         let window = Duration.of_seconds (float (Derived.Number.value ~default:3600 window)) in
-        let since = float_of_int (Duration.to_ms (Duration.now ()) - Duration.to_ms window) in
+        let since = float_of_int (Instant.to_ms (Instant.before (Instant.now ()) window)) in
         let where =
           Option.bind where (fun pair ->
               Option.map (fun at -> (String.sub pair 0 at, String.sub pair (at + 1) (String.length pair - at - 1))) (String.index_opt pair '='))

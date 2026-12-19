@@ -121,7 +121,7 @@ let open_ ~dir =
                   rewrite ();
                   None
               | _ :: _, (`Kept | `Rewritten | `Converted) ->
-                  let backup = Printf.sprintf "%s.%d.bak" path (Duration.to_ms (Duration.now ())) in
+                  let backup = Printf.sprintf "%s.%d.bak" path (Instant.to_ms (Instant.now ())) in
                   Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_excl; Open_binary ] 0o600 backup (fun channel -> Out_channel.output_string channel text);
                   rewrite ();
                   Some { backup; lines = List.rev strays }

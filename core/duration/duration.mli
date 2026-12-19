@@ -8,7 +8,6 @@ val to_seconds : t -> float
 val to_ms : t -> int
 val compare : t -> t -> int
 val add : t -> t -> t
-val now : unit -> t
 val between : float -> float -> t
 val sleep : t -> unit Lwt.t
 val timeout : t -> late:'a -> 'a Lwt.t -> 'a Lwt.t
