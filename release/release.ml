@@ -1,6 +1,6 @@
 let domain = "teaide.invalid"
 let download_base = "https://" ^ domain ^ "/download/latest"
-let cloud_host = "cloud." ^ domain
+let cloud_host = "84-12-19-186.sslip.io"
 let cloud_origin = "https://" ^ cloud_host
 let cloud_port = 8790
 

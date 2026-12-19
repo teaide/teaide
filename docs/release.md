@@ -336,6 +336,7 @@ Secrets and variables (Settings, Secrets and variables, Actions); none is needed
 | `CLOUD_HOST` | secret | the cloud host to deploy to, `ubuntu@<address>` (or an address; the user is `ubuntu`) |
 | `CLOUD_SSH_KEY` | secret | a private SSH key without a passphrase, only for deploying; the site adds its public half to the `ubuntu` account |
 | `CLOUD_OPERATOR_KEYS` | variable | the operator's own SSH public keys, one per line. The site makes `ubuntu`'s `authorized_keys` exactly these and CI's key, so the deploy refuses to run without it |
+| `CLOUD_ARCH` | variable | the host's processor, `amd64` or `arm64` (`arm64` when unset): the server is built on that runner, and the deploy stops when the host's `uname -m` disagrees |
 | `CLOUD_KNOWN_HOSTS` | variable | the host's `known_hosts` lines (`ssh-keyscan`, checked by hand); without it the host key is taken on first sight, with a warning |
 | `APPLE_DEVELOPER_ID_P12_BASE64`, `APPLE_DEVELOPER_ID_P12_PASSWORD`, `APPLE_SIGN_IDENTITY` | secrets | a Developer ID Application certificate (base64 of the `.p12`), its password and its name (`Developer ID Application: … (TEAMID)`): the app is signed with it and the hardened runtime instead of ad hoc (`TEAIDE_SIGN_IDENTITY` in `scripts/package-mac.sh`) |
 | `APPLE_NOTARY_KEY_P8_BASE64`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID` | secrets | an App Store Connect API key for `notarytool`: the disk image is notarised and stapled, and the zip remade from the stapled app |
