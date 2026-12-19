@@ -19,7 +19,7 @@ let () =
         |> Array.to_list |> List.sort compare
         |> List.filter (fun name ->
                (Filename.check_suffix name ".js" || Filename.check_suffix name ".mjs")
-               && not (folder = "shell/www" && (String.starts_with ~prefix:"main." name || List.mem name [ "kit.js"; "host.js" ])))
+               && not (folder = "shell/www" && (String.starts_with ~prefix:"main." name || List.mem name [ "kit.js"; "host.js"; "phone.js" ])))
         |> List.map (fun name -> (folder ^ "/" ^ name, read (Filename.concat (Filename.concat root folder) name)))
       in
       let counts = Js_lines.counted (List.concat_map sources [ "core/browse"; "core/design"; "elements/js"; "shell/kit"; "shell/www" ]) in

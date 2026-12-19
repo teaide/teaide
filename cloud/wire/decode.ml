@@ -18,11 +18,11 @@ let number name json =
     | `Float real -> Ok real
     | _ -> Error (`Cloud_wire { at = name; expected = "a number" }))
 
+let of_base64url text = Base64.decode ~pad:false ~alphabet:Base64.uri_safe_alphabet text
+
 let octets name json =
   Result.bind (string name json) (fun text ->
-      Result.map_error
-        (fun (`Msg _) -> `Cloud_wire { at = name; expected = "unpadded base64url" })
-        (Base64.decode ~pad:false ~alphabet:Base64.uri_safe_alphabet text))
+      Result.map_error (fun (`Msg _) -> `Cloud_wire { at = name; expected = "unpadded base64url" }) (of_base64url text))
 
 let list name item json =
   Result.bind (field name json) (function
@@ -30,7 +30,8 @@ let list name item json =
     | _ -> Error (`Cloud_wire { at = name; expected = "a list" }))
 
 let parsed name ~expected parse read = Result.bind read (fun raw -> Option.to_result ~none:(`Cloud_wire { at = name; expected }) (parse raw))
-let encoded octets = `String (Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet octets)
+let base64url octets = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet octets
+let encoded octets = `String (base64url octets)
 let json_of_error error = (error_to_json error :> Yojson.Safe.t)
 
 let error_of_json json =

@@ -57,6 +57,7 @@
   manifest.webmanifest
   (source_tree icons)
   host.js
+  phone.js
   kit.js
   kit.css
   (source_tree fonts)

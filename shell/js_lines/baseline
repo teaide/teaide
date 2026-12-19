@@ -49,7 +49,7 @@ shell/kit/kit.js 270
 shell/www/chat-attach.js 115
 shell/www/chat-dictation.mjs 169
 shell/www/clock.js 29
-shell/www/connect.js 395
+shell/www/connect.js 387
 shell/www/display.js 51
 shell/www/drawing.js 381
 shell/www/home.js 149

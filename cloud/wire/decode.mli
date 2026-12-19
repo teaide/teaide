@@ -10,5 +10,10 @@ val octets : string -> Yojson.Safe.t -> (string, [> `Cloud_wire of error ]) resu
 val list : string -> (Yojson.Safe.t -> ('a, ([> `Cloud_wire of error ] as 'e)) result) -> Yojson.Safe.t -> ('a list, 'e) result
 val parsed : string -> expected:string -> ('a -> 'b option) -> ('a, ([> `Cloud_wire of error ] as 'e)) result -> ('b, 'e) result
 val encoded : string -> Yojson.Safe.t
+
+(** Octets as unpadded base64url, and back. *)
+val base64url : string -> string
+
+val of_base64url : string -> (string, [ `Msg of string ]) result
 val json_of_error : error -> Yojson.Safe.t
 val error_of_json : Yojson.Safe.t -> (error, [> `Cloud_wire of error ]) result

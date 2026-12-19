@@ -34,6 +34,9 @@ type 'device held = Asks | Coded of string | Proved of 'device
 let protocol = 1
 
 module Wire = struct
+  (** The one header the bridge reads from the core's answers. *)
+  type header = Content_type [@name "content-type"] [@@deriving json] [@@compact_variants]
+
   type claim = Asking [@name "asking"] | Pairing [@name "pairing"] | Holding [@name "paired"] [@@deriving json] [@@compact_variants]
 
   type greeting = { device : string; hello : string; claim : claim; paired : string option [@option] [@drop_default] } [@@deriving json]
@@ -73,8 +76,6 @@ module Wire = struct
   let answer answer = { answer; status = None; media = None; body = None; device = None; name = None; credential = None; refusal = None; core = None }
 end
 
-let base64 = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet
-
 let request (opening : Wire.opening) ~origin =
   let path = Option.value opening.path ~default:"/" in
   let head lines = String.concat "" (List.map (fun line -> line ^ "\r\n") lines) ^ "\r\n" in
@@ -98,11 +99,13 @@ let request (opening : Wire.opening) ~origin =
 
 let head input =
   let rec lines acc count =
-    match count > 64 with
-    | true -> Lwt.return_none
-    | false -> (
+    match count with
+    | many when many > 64 -> Lwt.return_none
+    | _ -> (
         let* line = Lwt_io.read_line_opt input in
-        match Option.map String.trim line with None -> Lwt.return_none | Some "" -> Lwt.return_some (List.rev acc) | Some line -> lines (line :: acc) (count + 1))
+        match Option.map String.trim line with
+        | None -> Lwt.return_none
+        | Some line -> ( match String.length line with 0 -> Lwt.return_some (List.rev acc) | _ -> lines (line :: acc) (count + 1)))
   in
   lines [] 0
 
@@ -110,9 +113,9 @@ let media lines =
   List.find_map
     (fun line ->
       Option.bind (String.index_opt line ':') (fun at ->
-          match String.lowercase_ascii (String.trim (String.sub line 0 at)) with
-          | "content-type" -> Some (String.trim (String.sub line (at + 1) (String.length line - at - 1)))
-          | _ -> None))
+          Option.map
+            (fun Wire.Content_type -> String.trim (String.sub line (at + 1) (String.length line - at - 1)))
+            (Derived.Word.read Wire.header_of_json (String.lowercase_ascii (String.trim (String.sub line 0 at))))))
     lines
 
 let masked payload =
@@ -167,9 +170,9 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
     Option.bind first (fun text ->
         Option.bind (Result.to_option (Derived.parsed Wire.greeting_of_json text)) (fun (greeting : Wire.greeting) ->
             Option.bind (Cloud_wire.Device.Id.of_string greeting.device) (fun device ->
-                Option.bind (Result.to_option (Base64.decode ~pad:false ~alphabet:Base64.uri_safe_alphabet greeting.hello)) (fun octets ->
+                Option.bind (Result.to_option (Cloud_wire.Decode.of_base64url greeting.hello)) (fun octets ->
                     Option.bind (Cloud_seal.Channel.Hello.of_octets octets) (fun hello ->
-                        match Cloud_wire.Device.Id.equal device peer.id with true -> Some (greeting, hello) | false -> None)))))
+                        match device with same when Cloud_wire.Device.Id.equal same peer.id -> Some (greeting, hello) | _ -> None)))))
   in
   match greeting with
   | None -> carrier.close ()
@@ -239,7 +242,8 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
                   let rec up () =
                     let* frame = carrier.receive () in
                     match Option.map (fun sealed -> Cloud_seal.Channel.unseal !receiving sealed) frame with
-                    | None | Some (Error (`Seal _)) | Some (Ok (_, "")) -> Lwt.return_unit
+                    | None | Some (Error (`Seal _)) -> Lwt.return_unit
+                    | Some (Ok (_, ended)) when String.length ended = 0 -> Lwt.return_unit
                     | Some (Ok (next, text)) ->
                         receiving := next;
                         let* () = Lwt_io.write output (masked text) in
@@ -265,7 +269,7 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
                           (Wire.answer Fetched) with
                           status = Option.map Status.code status;
                           media = media lines;
-                          body = Some (base64 body);
+                          body = Some (Cloud_wire.Decode.base64url body);
                         })
                     closed
               | (Fetch | Pair | Ask), _, None -> Lwt.finalize (fun () -> refused Socket) closed)

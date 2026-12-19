@@ -48,6 +48,6 @@
     "yjs": "13.6.33"
   },
   "scripts": {
-    "kit": "esbuild ../_build/default/elements/out/elements/host.mjs --bundle --global-name=TeaideHost --minify --outfile=www/host.js && sass --load-path=node_modules --no-source-map kit/theme.scss kit/theme.css && NODE_PATH=node_modules esbuild kit/kit.js --bundle --format=esm --minify --outfile=www/kit.js --alias:@teaide/facades=../elements/js --loader:.woff2=file --loader:.woff=file --asset-names=fonts/[name]-[hash]"
+    "kit": "esbuild ../_build/default/elements/out/elements/host.mjs --bundle --global-name=TeaideHost --minify --outfile=www/host.js && NODE_PATH=node_modules esbuild ../_build/default/elements/out/elements/phone.mjs --bundle --global-name=TeaidePhone --minify --outfile=www/phone.js && sass --load-path=node_modules --no-source-map kit/theme.scss kit/theme.css && NODE_PATH=node_modules esbuild kit/kit.js --bundle --format=esm --minify --outfile=www/kit.js --alias:@teaide/facades=../elements/js --loader:.woff2=file --loader:.woff=file --asset-names=fonts/[name]-[hash]"
   }
 }

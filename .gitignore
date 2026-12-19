@@ -4,6 +4,7 @@ dist/
 .DS_Store
 shell/www/kit.js
 shell/www/host.js
+shell/www/phone.js
 shell/www/kit.css
 shell/kit/theme.css
 shell/www/fonts/

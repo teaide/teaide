@@ -360,9 +360,9 @@ let handler store (config : Config.t) limits ~idle =
       get "/link" (fun request ->
           let offered = Option.fold ~none:[] ~some:(fun header -> List.map String.trim (String.split_on_char ',' header)) (Dream.header request "Sec-WebSocket-Protocol") in
           let carried =
-            match offered with
-            | [ "teaide.link.v0"; session ] -> Option.map (fun session -> (Cloud_wire.Session.Device session, [ ("Sec-WebSocket-Protocol", "teaide.link.v0") ])) (Cloud_wire.Session.device_of_string session)
-            | _ -> None
+            Option.map
+              (fun session -> (Cloud_wire.Session.Device session, [ ("Sec-WebSocket-Protocol", Cloud_wire.Link.chosen) ]))
+              (Option.bind (Cloud_wire.Link.offered offered) Cloud_wire.Session.device_of_string)
           in
           let admitted =
             Option.fold carried ~none:(principal request) ~some:(fun (bearer, _) -> Store.principal store ~now:(Unix.gettimeofday ()) bearer)

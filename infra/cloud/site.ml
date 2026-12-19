@@ -13,6 +13,7 @@ module Profile = struct
       let partial = Path.(backups / "partial.sqlite") in
       let backup_path = {%path|/usr/local/sbin/teaide-cloud-backup|} in
       let landing = {%path|/var/www/teaide|} in
+      let app = {%path|/var/www/teaide-app|} in
       let admins = group "admins" in
       let account =
         user name ~account:`System ~home:data ~managehome:`Unmanaged ~shell:{%path|/usr/sbin/nologin|}
@@ -73,11 +74,14 @@ module Profile = struct
                    Path.to_string config_path;
                    "--base-url";
                    Release.cloud_origin;
+                   "--app-origin";
+                   Release.app_origin;
                 ]
                 @ otlp_flag)
               ~writable:[ data ] ~subscribe:subscribed;
             file {%path|/var/www|} ~ensure:`Directory ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root";
             file landing ~ensure:`Directory ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root";
+            file app ~ensure:`Directory ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root";
             Caddy.server
               [
                 Caddy.site ~certificates
@@ -87,6 +91,9 @@ module Profile = struct
                 Caddy.site ~certificates
                   ~headers:[ `No_sniff; `No_framing; `Strict_referrer; `Strict_transport 31536000 ]
                   (Host.v Release.domain) (`Files landing);
+                Caddy.site ~certificates
+                  ~headers:[ `No_sniff; `No_framing; `Strict_referrer; `Strict_transport 31536000 ]
+                  (Host.v Release.app_host) (`Files app);
               ];
             file backup_path ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root"
               ~ensure:
