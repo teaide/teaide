@@ -303,6 +303,7 @@ type alias Room msg =
 type Turn msg
     = You { text : String, attached : List Attached, from : Voice }
     | Acted Action
+    | Activity (List String)
     | Doing String
     | Stopped
     | Broke String
@@ -745,6 +746,9 @@ thread shown =
                         Acted _ ->
                             Agent
 
+                        Activity _ ->
+                            Agent
+
                         Edited _ ->
                             Agent
 
@@ -969,6 +973,13 @@ thread shown =
                             [ Html.node "summary" [] (line action.kind action.target action.result)
                             , Html.pre [] [ Html.text action.output ]
                             ]
+
+                Activity steps ->
+                    Html.node "details"
+                        [ class "ch-activity", placed, attribute "open" "" ]
+                        [ Html.node "summary" [] [ Html.text "Work activity" ]
+                        , Html.ol [] (List.map (\step -> Html.li [] [ Html.text step ]) steps)
+                        ]
 
                 Doing step ->
                     Html.p [ class "ch-live", attribute "data-steps" "doing", attribute "role" "status" ]

@@ -963,6 +963,7 @@ let protocol =
               named "said" "chat_said" [ field "text" String; field "attachments" (Option (List (Record "chat_attachment"))); field "by" (Option (Record "steerer")) ];
               named "answered" "chat_answered" [ field "text" String ];
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
+              named "activity" "chat_activity" [ field "steps" (List String) ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
               named "failed" "chat_failed_reply" [ field "reason" String ];
               named "workspaces" "chat_workspaces" [ field "project" String; field "choices" (List (Record "workspace_choice")); field "direct" (Option String) ];

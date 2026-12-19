@@ -487,6 +487,38 @@ let () =
           in
           (not (List.mem (Protocol.Chat_answered { text = question }) (entries asked)))
           && adjacent (entries (asked @ [ Decision_answered { decision; choice } ])));
+      Test.make ~name:"chats: every step an agent records shows once, in order: in the work activity, or as the live line while it is the newest"
+        ~count:(Pbt.count 300)
+        Gen.(pair (list_size (int_range 0 12) (oneof_weighted [ (3, return `Step); (1, map (fun action -> `Acted action) action) ])) (oneof_list [ `Working; `Ended ]))
+        (fun (happened, course) ->
+          let at seq body : Protocol.event = { seq; ts = 7000. +. float_of_int seq; session = Session_id "s"; body } in
+          let body =
+            [ Protocol.Goal_created { goal = goal 0; text = "a dictaphone widget" }; Agent_spawned { agent = agent 1; goal = goal 0; parent = None; task = "t"; title = None; role = None } ]
+            @ List.mapi
+                (fun index -> function
+                  | `Step -> Protocol.Agent_step { agent = agent 1; step = index; description = Printf.sprintf "step %d" index }
+                  | `Acted action -> Agent_acted { agent = agent 1; action })
+                happened
+            @ match course with `Working -> [] | `Ended -> [ Agent_finished { agent = agent 1; summary = "" }; Goal_ended { goal = goal 0; ending = Completed { merged = 1 } } ]
+          in
+          let recorded = List.filter_map (function Protocol.Agent_step { description; _ } -> Some description | _ -> None) body in
+          match Chats.shown (Chats.of_events (List.mapi at body) []) (Goal_session { goal = goal 0 }) with
+          | None -> Test.fail_reportf "no thread"
+          | Some shown ->
+              let activities = List.filter_map (function Protocol.Chat_activity { steps } -> Some steps | _ -> None) shown.entries in
+              let rec apart = function
+                | Protocol.Chat_activity _ :: (Protocol.Chat_activity _ :: _) -> false
+                | _ :: rest -> apart rest
+                | [] -> true
+              in
+              let live = match shown.state with Chat_working { step = Some step; _ } -> [ step ] | _ -> [] in
+              (match (course, live, List.rev recorded) with
+              | `Working, [ step ], newest :: _ -> step = newest
+              | `Working, [], [] | `Ended, [], _ -> true
+              | _, _, _ -> Test.fail_reportf "the live line is %s" (String.concat "" live))
+              && apart shown.entries
+              && List.for_all (fun steps -> steps <> []) activities
+              && (List.concat activities @ live = recorded || Test.fail_reportf "shown %s" (String.concat ", " (List.concat activities @ live))));
       Test.make ~name:"chats: the live line never repeats the model's words, nor a step the model has spoken after"
         ~count:(Pbt.count 200)
         Gen.(

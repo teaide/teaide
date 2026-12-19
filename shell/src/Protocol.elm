@@ -4183,6 +4183,7 @@ type ChatEntry
     = ChatSaid { text : String, attachments : Maybe (List ChatAttachment), by : Maybe Steerer }
     | ChatAnswered { text : String }
     | ChatActed { action : ChatAction }
+    | ChatActivity { steps : List String }
     | ChatUnanswered { fault : QuestionFault }
     | ChatFailedReply { reason : String }
     | ChatWorkspaces { project : String, choices : List WorkspaceChoice, direct : Maybe String }
@@ -4224,6 +4225,13 @@ chatEntryDecoder =
                             (Decode.map
                                 (\action -> ChatActed { action = action })
                                 (Decode.field "action" chatActionDecoder)
+                            )
+
+                    "activity" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\steps -> ChatActivity { steps = steps })
+                                (Decode.field "steps" (Decode.list Decode.string))
                             )
 
                     "unanswered" ->

@@ -10,17 +10,33 @@ module Trial : sig
   type t =
     | Fine
     | Rendered  (** The widget rendered without a live feed. *)
+    | Awaits_person  (** Its lists are empty and it has controls: it waits for the person's first action. *)
+    | Unfed  (** Its lists are empty, or no source answered, and it has no controls: live, with no data yet. *)
     | Garbled of string  (** Data did not fit what the widget decodes it into: the line it drew. *)
     | Failing of string  (** It shows an error: its title and text. *)
-    | Empty of string  (** It shows an empty state although its sources answered: the state's title and text. *)
+    | Empty of string  (** It shows an empty state although its sources gave data: the state's title and text. *)
     | Silent of string list  (** These sources never answered. *)
+    | Unseen  (** It runs but drew nothing the core could read. *)
+    | Overdue of int  (** Its first screen did not come within these seconds. *)
 
-  val judged : fed:string list -> silent:string list -> Yojson.Safe.t -> t
+  (** Whether the widget has anything a person presses: keys or buttons. *)
+  type hands = Controls | No_controls
+
+  val judged : sources:(string * Widgets.Host.answer) list -> hands:hands -> Yojson.Safe.t -> t
 
   (** What to tell the model of a trial that did not go well. *)
   val retry : t -> string option
 
   val describe : t -> string
+end
+
+(** The live-data check of a built widget, as a step: checking until it is seen, or overdue once its time runs out. *)
+module Check : sig
+  type 'seen t = Checking of { waited : float } | Seen of 'seen | Overdue of { limit : float }
+  type 'seen signal = Saw of 'seen | Waited of float
+
+  val begun : 'seen t
+  val next : limit:float -> 'seen t -> 'seen signal -> 'seen t
 end
 
 (** An Elm module a widget imported that widgets do not have ([Time], [Browser], [Process], [Random]), read from a
@@ -46,7 +62,7 @@ type checked = Clean | Left of Design.Critique.finding list | Unchecked of strin
 type made = Made of { widget : Widgets.Layer.Name.t; trial : Trial.t; checked : checked } | Needs of string
 
 (** How far making a widget got: the model asked for an attempt and answered it, a module written for the core to
-    build, a build that broke and goes back to the model, a trial on live data, what the critic dismissed and saw in a
+    build, a build that broke and goes back to the model, a trial on live data begun and how it went, the self-review shooting the widget, what the critic dismissed and saw in a
     round (asked only when a must-fix or should-fix finding was measured), a round of the self-review, the model fixing
     what it found, and the round kept when it was not the last. *)
 type progress =
@@ -55,7 +71,9 @@ type progress =
   | Answered of { attempt : int }
   | Wrote of { attempt : int; widget : Protocol.widget_id }
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
+  | Trying of { attempt : int; widget : Protocol.widget_id }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
+  | Shooting of { round : int; widget : Protocol.widget_id }
   | Reviewed of { round : int; widget : Protocol.widget_id; tally : Design.Rounds.tally }
   | Criticising of { round : int; widget : Protocol.widget_id }
   | Criticised of { round : int; widget : Protocol.widget_id; dismissed : int; seen : int }
