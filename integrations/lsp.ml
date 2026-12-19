@@ -327,23 +327,25 @@ let lsp () =
       ~error:(fun refused -> Option.to_result ~none:refused (Option.bind (Result.to_option toolchain) (fun found -> Toolchain.holds found path)))
   in
   let touch ?reading ?revision ?text path =
-    Result.bind (located path) (fun file ->
-        Result.bind (Lsp_language.of_path path) (fun (language, id) ->
-            Result.bind
-              (Option.fold
-                 ~none:(match In_channel.with_open_bin file In_channel.input_all with exception Sys_error _ -> Error (`Lsp (No_file path)) | text -> Ok text)
-                 ~some:Result.ok text)
-              (fun text ->
-                Result.bind (session language) (fun session ->
-                    let uri = Lsp_uri.of_path file in
-                    Result.map
-                      (fun document -> { session; uri; document })
-                      (Lsp_session.sync session ~uri ~language:id
-                         ~revision:
-                           (match reading with
-                           | Some Review -> Lsp_document.Reviewing
-                           | None -> Option.fold ~none:Lsp_document.Unstamped ~some:(fun (Derived.Number.Number stamp) -> Lsp_document.Stamped stamp) revision)
-                         text)))))
+    let open Result.Syntax in
+    let* file = located path in
+    let* language, id = Lsp_language.of_path path in
+    let* text =
+      Option.fold
+        ~none:(match In_channel.with_open_bin file In_channel.input_all with exception Sys_error _ -> Error (`Lsp (No_file path)) | text -> Ok text)
+        ~some:Result.ok text
+    in
+    let* session = session language in
+    let uri = Lsp_uri.of_path file in
+    let+ document =
+      Lsp_session.sync session ~uri ~language:id
+        ~revision:
+          (match reading with
+          | Some Review -> Lsp_document.Reviewing
+          | None -> Option.fold ~none:Lsp_document.Unstamped ~some:(fun (Derived.Number.Number stamp) -> Lsp_document.Stamped stamp) revision)
+        text
+    in
+    { session; uri; document }
   in
   let identified opened = { Lsp_json.uri = opened.uri } in
   let pointed ?reading ?revision ?text path (Derived.Number.Number line) (Derived.Number.Number column) =
@@ -927,41 +929,42 @@ let lsp () =
          ocamllsp/typeEnclosing); at most eight."
       Reads at_point enclosings_to_json (fun ({ path; line; column; text; revision; reading } : point) ->
         Result.map_error failure
-          (Result.bind (pointed ?reading ?revision ?text path line column) (fun (opened, _, position) ->
-               match Option.bind (extended opened) (fun (ocamllsp : Lsp_json.ocamllsp) -> ocamllsp.type_enclosing) with
-               | Some On ->
-                   let asked index =
-                     Result.map
-                       (read Lsp_json.enclosing_of_json ~empty:{ enclosings = Sifted []; type_ = None })
-                       (Lsp_session.request opened.session "ocamllsp/typeEnclosing"
-                          (Lsp_json.enclosing_at_to_json { uri = opened.uri; at = position; index; verbosity = 0 }))
-                   in
-                   Result.bind (asked 0) (fun first ->
-                       let (Sifted ranges) = first.enclosings in
-                       let ranges = List.filteri (fun index _ -> index < 8) ranges in
-                       Result.map
-                         (fun typed ->
-                           {
-                             enclosings =
-                               List.rev
-                                 (List.fold_left
-                                    (fun kept found -> match kept with previous :: _ when previous = found -> kept | _ -> found :: kept)
-                                    []
-                                    (List.map2
-                                       (fun range kind ->
-                                         let ({ line; column; end_line; end_column } : span) = spanned opened.document range in
-                                         { type_ = kind; line; column; end_line; end_column })
-                                       ranges typed));
-                           })
-                         (List.fold_right
-                            (fun index rest ->
-                              Result.bind rest (fun rest ->
-                                  Result.map
-                                    (fun (reply : Lsp_json.enclosing) -> Option.value ~default:"" reply.type_ :: rest)
-                                    (if index = 0 then Ok first else asked index)))
-                            (List.init (List.length ranges) Fun.id)
-                            (Ok [])))
-               | Some Off | None -> Error (`Lsp (Unsupported { server = opened.session.name; meth = "ocamllsp/typeEnclosing" })))));
+          (let open Result.Syntax in
+           let* opened, _, position = pointed ?reading ?revision ?text path line column in
+           match Option.bind (extended opened) (fun (ocamllsp : Lsp_json.ocamllsp) -> ocamllsp.type_enclosing) with
+           | Some On ->
+               let asked index =
+                 Result.map
+                   (read Lsp_json.enclosing_of_json ~empty:{ enclosings = Sifted []; type_ = None })
+                   (Lsp_session.request opened.session "ocamllsp/typeEnclosing"
+                      (Lsp_json.enclosing_at_to_json { uri = opened.uri; at = position; index; verbosity = 0 }))
+               in
+               let* first = asked 0 in
+               let (Sifted ranges) = first.enclosings in
+               let ranges = List.filteri (fun index _ -> index < 8) ranges in
+               let+ typed =
+                 List.fold_right
+                   (fun index rest ->
+                     let* rest = rest in
+                     let+ (reply : Lsp_json.enclosing) = if index = 0 then Ok first else asked index in
+                     Option.value ~default:"" reply.type_ :: rest)
+                   (List.init (List.length ranges) Fun.id)
+                   (Ok [])
+               in
+               {
+                 enclosings =
+                   List.rev
+                     (List.fold_left
+                        (fun kept found -> match kept with previous :: _ when previous = found -> kept | _ -> found :: kept)
+                        []
+                        (List.map2
+                           (fun range kind ->
+                             let ({ line; column; end_line; end_column } : span) = spanned opened.document range in
+                             { type_ = kind; line; column; end_line; end_column })
+                           ranges typed));
+               }
+           | Some Off | None -> Error (`Lsp (Unsupported { server = opened.session.name; meth = "ocamllsp/typeEnclosing" }))));
+
     Tool.typed ~name:"lsp_sync"
       ~about:
         "Hands an editor's buffer to the file's language server before a request about another file, so that the request sees \

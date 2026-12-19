@@ -545,51 +545,52 @@ let tools root =
          their index from find_replace and refused when its version changed." Changes { schema = apply_replace_jsonschema; of_json = apply_replace_of_json }
       apply_replace_answer_to_json (fun { pattern; replacement; paths = given_paths; regex; ignore_case; whole_word; include_; exclude; only } ->
         Result.map_error failure
-          (Result.bind
-             (Files_search.parse { pattern; replacement; regex; ignore_case; whole_word; include_; exclude })
-             (fun query ->
-               Result.bind (paths given_paths) (fun scope ->
-                   Result.bind (Files_search.reach only) (fun reach ->
-                       let targets =
-                         match reach with
-                         | Files_search.Everywhere ->
-                             Ok
-                               (List.map
-                                  (fun path -> { Files_search.path; version = None; selection = Every })
-                                  (Files_search.scope query (List.filter (within scope) (candidates ()))))
-                         | Listed targets ->
-                             List.fold_right
-                               (fun (target : Files_search.target) rest ->
-                                 Result.bind rest (fun rest -> Result.map (fun path -> { target with path } :: rest) (editable target.path)))
-                               targets (Ok [])
-                       in
-                       let planned =
-                         Result.bind targets (fun targets ->
-                             List.fold_right
-                               (fun (target : Files_search.target) rest ->
-                                 Result.bind rest (fun rest ->
-                                     match (searchable target.path, target.version, reach) with
-                                     | None, _, Files_search.Everywhere -> Ok rest
-                                     | None, _, Listed _ -> Error (`Files (Vanished target.path))
-                                     | Some text, Some version, _ when sha256 text <> version ->
-                                         Error (`Files (Conflict { path = target.path; version = sha256 text }))
-                                     | Some text, (Some _ | None), _ -> (
-                                         match Files_search.rewritten query target.selection text with
-                                         | _, 0 -> Ok rest
-                                         | after, count -> Ok ((target.path, after, count) :: rest))))
-                               targets (Ok []))
-                       in
-                       Result.bind planned (fun planned ->
-                           Result.map
-                             (fun changed ->
-                               {
-                                 files = List.map (fun (path, count, version) -> { path; count; version }) changed;
-                                 count = List.fold_left (fun total (_, count, _) -> total + count) 0 changed;
-                               })
-                             (List.fold_right
-                                (fun (path, after, count) rest ->
-                                  Result.bind rest (fun rest -> Result.map (fun version -> (path, count, version) :: rest) (write path after)))
-                                planned (Ok []))))))));
+          (let open Result.Syntax in
+           let* query = Files_search.parse { pattern; replacement; regex; ignore_case; whole_word; include_; exclude } in
+           let* scope = paths given_paths in
+           let* reach = Files_search.reach only in
+           let* targets =
+             match reach with
+             | Files_search.Everywhere ->
+                 Ok
+                   (List.map
+                      (fun path -> { Files_search.path; version = None; selection = Every })
+                      (Files_search.scope query (List.filter (within scope) (candidates ()))))
+             | Listed targets ->
+                 List.fold_right
+                   (fun (target : Files_search.target) rest ->
+                     let* rest = rest in
+                     let+ path = editable target.path in
+                     { target with path } :: rest)
+                   targets (Ok [])
+           in
+           let* planned =
+             List.fold_right
+               (fun (target : Files_search.target) rest ->
+                 let* rest = rest in
+                 match (searchable target.path, target.version, reach) with
+                 | None, _, Files_search.Everywhere -> Ok rest
+                 | None, _, Listed _ -> Error (`Files (Vanished target.path))
+                 | Some text, Some version, _ when sha256 text <> version -> Error (`Files (Conflict { path = target.path; version = sha256 text }))
+                 | Some text, (Some _ | None), _ -> (
+                     match Files_search.rewritten query target.selection text with
+                     | _, 0 -> Ok rest
+                     | after, count -> Ok ((target.path, after, count) :: rest)))
+               targets (Ok [])
+           in
+           let+ changed =
+             List.fold_right
+               (fun (path, after, count) rest ->
+                 let* rest = rest in
+                 let+ version = write path after in
+                 (path, count, version) :: rest)
+               planned (Ok [])
+           in
+           {
+             files = List.map (fun (path, count, version) -> { path; count; version }) changed;
+             count = List.fold_left (fun total (_, count, _) -> total + count) 0 changed;
+           }));
+
     Tool.typed ~name:"file_info" ~answer:file_info_answer_jsonschema ~about:"Size, line count, language, modification time and version (sha256) of a file."
       Reads { schema = read_file_jsonschema; of_json = read_file_of_json } file_info_answer_to_json (fun { path = given_path } ->
         Result.map_error failure

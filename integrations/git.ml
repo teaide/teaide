@@ -518,14 +518,15 @@ let tools root =
   in
   let on_hunk { path; index = Number index; header } side apply =
     Result.map_error failure
-      (Result.bind (Files.inside path) (fun path ->
-           Result.bind (changes side ~context:3 path) (fun patch ->
-               Result.bind
-                 (Option.to_result ~none:(`Git (No_hunk { path; index; header = None })) (Patch.only patch index))
-                 (fun ((hunk : Hunk.t), text) ->
-                   let expected = Option.value ~default:hunk.header header in
-                   if expected <> hunk.header then Error (`Git (Stale_hunk { path; index; header = Some hunk.header }))
-                   else Result.map (fun () : at_hunk -> { path; index; header = Some hunk.header }) (apply path text)))))
+      (let open Result.Syntax in
+       let* path = Files.inside path in
+       let* patch = changes side ~context:3 path in
+       let* (hunk : Hunk.t), text = Option.to_result ~none:(`Git (No_hunk { path; index; header = None })) (Patch.only patch index) in
+       let expected = Option.value ~default:hunk.header header in
+       if expected <> hunk.header then Error (`Git (Stale_hunk { path; index; header = Some hunk.header }))
+       else
+         let+ () = apply path text in
+         ({ path; index; header = Some hunk.header } : at_hunk))
   in
   let applied path text arguments =
     Result.map_error
@@ -887,22 +888,23 @@ let tools root =
     Tool.typed ~name:"git_discard" ~about:"Drop the working tree's changes; the current files go to the trash in .teaide/trash first." Changes
       { schema = stage_jsonschema; of_json = stage_of_json } discard_answer_to_json (fun { paths } ->
         Result.map_error failure
-          (Result.bind (chosen paths) (fun paths ->
-               Result.map
-                 (fun trashed -> { paths; trash = List.map (fun (path, target) -> { path; trash = target }) trashed })
-                 (List.fold_right
-                    (fun path rest ->
-                      Result.bind rest (fun rest ->
-                          let kept =
-                            match Unix.lstat (Filename.concat root path) with
-                            | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok rest
-                            | _ -> Result.map (fun target -> (path, target) :: rest) (Files.trash root path)
-                          in
-                          Result.bind kept (fun kept ->
-                              match run root [ "ls-files"; "--error-unmatch"; "--"; path ] with
-                              | Error _ -> Ok kept
-                              | Ok _ -> Result.map (fun _ -> kept) (run root [ "restore"; "--"; path ]))))
-                    paths (Ok [])))));
+          (let open Result.Syntax in
+           let* paths = chosen paths in
+           let+ trashed =
+             List.fold_right
+               (fun path rest ->
+                 let* rest = rest in
+                 let* kept =
+                   match Unix.lstat (Filename.concat root path) with
+                   | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok rest
+                   | _ -> Result.map (fun target -> (path, target) :: rest) (Files.trash root path)
+                 in
+                 match run root [ "ls-files"; "--error-unmatch"; "--"; path ] with
+                 | Error _ -> Ok kept
+                 | Ok _ -> Result.map (fun _ -> kept) (run root [ "restore"; "--"; path ]))
+               paths (Ok [])
+           in
+           { paths; trash = List.map (fun (path, target) -> { path; trash = target }) trashed }));
     Tool.typed ~name:"git_commit"
       ~about:"Commit the index with a message; amend rewrites the last commit (an empty message keeps its message), signoff adds a Signed-off-by line." Changes
       { schema = commit2_jsonschema; of_json = commit2_of_json } commit_answer_to_json (fun { message = given_message; amend; signoff = given_signoff } ->
@@ -993,43 +995,45 @@ let tools root =
       ~about:"Resolve a conflicted file: take ours, theirs, or both sides of every region, or mark it resolved after editing it by hand; then stage it." Changes
       { schema = resolve_jsonschema; of_json = resolve_of_json } resolve_answer_to_json (fun { path; choice } ->
         Result.map_error failure
-          (Result.bind (Files.inside path) (fun path ->
-               Result.bind (conflicted root) (fun paths ->
-                   let full = Filename.concat root path in
-                   let read () =
-                     match In_channel.with_open_bin full In_channel.input_all with
-                     | exception Sys_error report -> Error (`Files (Files.Unreadable { path; report }))
-                     | text -> Ok text
-                   in
-                   let resolved =
-                     match (List.find_opt (String.equal path) paths, choice) with
-                     | None, _ -> Error (`Git (Not_conflicted path))
-                     | Some _, Ours -> Result.map ignore (run root [ "checkout"; "--ours"; "--"; path ])
-                     | Some _, Theirs -> Result.map ignore (run root [ "checkout"; "--theirs"; "--"; path ])
-                     | Some _, Both ->
-                         Result.bind (read ()) (fun text ->
-                             let _, kept =
-                               List.fold_left
-                                 (fun (side, kept) row ->
-                                   match (side, row) with
-                                   | `Outside, row when String.starts_with ~prefix:"<<<<<<<" row -> (`Ours, kept)
-                                   | `Ours, row when String.starts_with ~prefix:"|||||||" row -> (`Base, kept)
-                                   | (`Ours | `Base), row when String.starts_with ~prefix:"=======" row -> (`Theirs, kept)
-                                   | `Theirs, row when String.starts_with ~prefix:">>>>>>>" row -> (`Outside, kept)
-                                   | `Base, _ -> (side, kept)
-                                   | (`Outside | `Ours | `Theirs), row -> (side, row :: kept))
-                                 (`Outside, []) (String.split_on_char '\n' text)
-                             in
-                             match Out_channel.with_open_bin full (fun channel -> Out_channel.output_string channel (String.concat "\n" (List.rev kept))) with
-                             | exception Sys_error report -> Error (`Files (Files.Unwritable { path; report }))
-                             | () -> Ok ())
-                     | Some _, Resolved ->
-                         Result.bind (read ()) (fun text ->
-                             match List.find_opt (String.starts_with ~prefix:"<<<<<<<") (String.split_on_char '\n' text) with
-                             | Some _ -> Error (`Git (Markers_left path))
-                             | None -> Ok ())
-                   in
-                   Result.bind resolved (fun () -> Result.map (fun _ -> { path; choice }) (run root [ "add"; "--"; path ]))))));
+          (let open Result.Syntax in
+           let* path = Files.inside path in
+           let* paths = conflicted root in
+           let full = Filename.concat root path in
+           let read () =
+             match In_channel.with_open_bin full In_channel.input_all with
+             | exception Sys_error report -> Error (`Files (Files.Unreadable { path; report }))
+             | text -> Ok text
+           in
+           let* () =
+             match (List.find_opt (String.equal path) paths, choice) with
+             | None, _ -> Error (`Git (Not_conflicted path))
+             | Some _, Ours -> Result.map ignore (run root [ "checkout"; "--ours"; "--"; path ])
+             | Some _, Theirs -> Result.map ignore (run root [ "checkout"; "--theirs"; "--"; path ])
+             | Some _, Both -> (
+                 let* text = read () in
+                 let _, kept =
+                   List.fold_left
+                     (fun (side, kept) row ->
+                       match (side, row) with
+                       | `Outside, row when String.starts_with ~prefix:"<<<<<<<" row -> (`Ours, kept)
+                       | `Ours, row when String.starts_with ~prefix:"|||||||" row -> (`Base, kept)
+                       | (`Ours | `Base), row when String.starts_with ~prefix:"=======" row -> (`Theirs, kept)
+                       | `Theirs, row when String.starts_with ~prefix:">>>>>>>" row -> (`Outside, kept)
+                       | `Base, _ -> (side, kept)
+                       | (`Outside | `Ours | `Theirs), row -> (side, row :: kept))
+                     (`Outside, []) (String.split_on_char '\n' text)
+                 in
+                 match Out_channel.with_open_bin full (fun channel -> Out_channel.output_string channel (String.concat "\n" (List.rev kept))) with
+                 | exception Sys_error report -> Error (`Files (Files.Unwritable { path; report }))
+                 | () -> Ok ())
+             | Some _, Resolved -> (
+                 let* text = read () in
+                 match List.find_opt (String.starts_with ~prefix:"<<<<<<<") (String.split_on_char '\n' text) with
+                 | Some _ -> Error (`Git (Markers_left path))
+                 | None -> Ok ())
+           in
+           let+ _ = run root [ "add"; "--"; path ] in
+           { path; choice }));
     Tool.typed ~name:"git_continue" ~about:"Go on with the merge or rebase in progress once its conflicts are resolved."
       Changes Derived.nothing merge_answer_to_json (fun () ->
         Result.map_error failure
@@ -1060,21 +1064,26 @@ let tools root =
     Tool.typed ~name:"git_pull" ~about:"Fetch the upstream and merge it into the current branch; conflicts stop it with merge_conflict."
       Changes Derived.nothing said_to_json (fun () ->
         Result.map_error failure
-          (Result.bind (remotes ()) (fun _ ->
-               Result.bind (current ()) (fun name ->
-                   Result.bind (upstream name) (fun _ -> Result.bind (settled root Merging (networked [ "pull"; "--no-rebase"; "--no-edit" ])) said)))));
+          (let open Result.Syntax in
+           let* _ = remotes () in
+           let* name = current () in
+           let* _ = upstream name in
+           let* output = settled root Merging (networked [ "pull"; "--no-rebase"; "--no-edit" ]) in
+           said output));
     Tool.typed ~name:"git_push"
       ~about:"Push the current branch to its upstream; a branch without one is published to origin (or the only remote) and tracks it."
       Changes Derived.nothing push_answer_to_json (fun () ->
         Result.map_error failure
-          (Result.bind (remotes ()) (fun (first, names) ->
-               Result.bind (current ()) (fun name ->
-                   let target =
-                     match upstream name with
-                     | Ok _ -> [ "push" ]
-                     | Error _ -> [ "push"; "--set-upstream"; (if List.mem "origin" names then "origin" else first); name ]
-                   in
-                   Result.bind (networked target) (fun output -> Ok { branch = name; output = String.trim output })))));
+          (let open Result.Syntax in
+           let* first, names = remotes () in
+           let* name = current () in
+           let target =
+             match upstream name with
+             | Ok _ -> [ "push" ]
+             | Error _ -> [ "push"; "--set-upstream"; (if List.mem "origin" names then "origin" else first); name ]
+           in
+           let+ output = networked target in
+           { branch = name; output = String.trim output }));
     Tool.typed ~name:"git_remotes" ~about:"The remotes with the URL each fetches from." Reads Derived.nothing remotes_answer_to_json (fun () ->
         Result.map_error failure
           (Result.map
@@ -1095,20 +1104,18 @@ let tools root =
       { schema = checkout_pull_request_jsonschema; of_json = checkout_pull_request_of_json } checkout_pull_request_answer_to_json
       (fun { number = Number number; branch = given_branch; remote = given_remote } ->
         Result.map_error failure
-          (Result.bind (branch given_branch) (fun name ->
-               Result.bind (remotes ()) (fun (first, names) ->
-                   let remote = Option.value ~default:(if List.mem "origin" names then "origin" else first) given_remote in
-                   let tracking = Printf.sprintf "refs/remotes/%s/pull/%d" remote number in
-                   let name = Printf.sprintf "pr/%d/%s" number name in
-                   Result.bind
-                     (if List.mem remote names then Ok () else Error (`Git (Unknown_remote remote)))
-                     (fun () ->
-                       Result.bind
-                         (networked [ "fetch"; "--"; remote; Printf.sprintf "+refs/pull/%d/head:%s" number tracking ])
-                         (fun _ ->
-                           Result.bind
-                             (overwriting (run root [ "switch"; "-C"; name; tracking ]))
-                             (fun _ -> Result.map (fun commit -> { branch = name; number; remote; head = commit }) (head ()))))))));
+          (let open Result.Syntax in
+           let* name = branch given_branch in
+           let* first, names = remotes () in
+           let remote = Option.value ~default:(if List.mem "origin" names then "origin" else first) given_remote in
+           let tracking = Printf.sprintf "refs/remotes/%s/pull/%d" remote number in
+           let name = Printf.sprintf "pr/%d/%s" number name in
+           let* () = if List.mem remote names then Ok () else Error (`Git (Unknown_remote remote)) in
+           let* _ = networked [ "fetch"; "--"; remote; Printf.sprintf "+refs/pull/%d/head:%s" number tracking ] in
+           let* _ = overwriting (run root [ "switch"; "-C"; name; tracking ]) in
+           let+ commit = head () in
+           { branch = name; number; remote; head = commit }));
+
     Tool.typed ~name:"git_tags" ~about:"The tags, newest first, with the commit each points at." Reads Derived.nothing tags_answer_to_json (fun () ->
         Result.map_error failure
           (Result.map
@@ -1130,21 +1137,21 @@ let tools root =
       { schema = tag_create_jsonschema; of_json = tag_create_of_json } tag_create_answer_to_json
       (fun { name = given_name; hash = given_hash; message = given_message } ->
         Result.map_error failure
-          (Result.bind
-             (named (fun name -> Bad_tag name) given_name)
-             (fun name ->
-               Result.bind (Option.fold ~none:(Ok "HEAD") ~some:commit given_hash) (fun target ->
-                   match run root [ "rev-parse"; "-q"; "--verify"; "refs/tags/" ^ name ] with
-                   | Ok _ -> Error (`Git (Tag_exists name))
-                   | Error _ ->
-                       let annotated =
-                         Option.fold ~none:[]
-                           ~some:(fun message -> [ "-a"; "--cleanup=verbatim"; "-m"; message ])
-                           (Option.bind given_message (fun message -> if String.trim message = "" then None else Some message))
-                       in
-                       Result.bind
-                         (run root ([ "tag" ] @ annotated @ [ name; target ]))
-                         (fun _ -> Result.map (fun hash -> { tag = name; hash = String.trim hash }) (run root [ "rev-parse"; "--short"; target ^ "^{commit}" ]))))));
+          (let open Result.Syntax in
+           let* name = named (fun name -> Bad_tag name) given_name in
+           let* target = Option.fold ~none:(Ok "HEAD") ~some:commit given_hash in
+           match run root [ "rev-parse"; "-q"; "--verify"; "refs/tags/" ^ name ] with
+           | Ok _ -> Error (`Git (Tag_exists name))
+           | Error _ ->
+               let annotated =
+                 Option.fold ~none:[]
+                   ~some:(fun message -> [ "-a"; "--cleanup=verbatim"; "-m"; message ])
+                   (Option.bind given_message (fun message -> if String.trim message = "" then None else Some message))
+               in
+               let* _ = run root ([ "tag" ] @ annotated @ [ name; target ]) in
+               let+ hash = run root [ "rev-parse"; "--short"; target ^ "^{commit}" ] in
+               { tag = name; hash = String.trim hash }));
+
     Tool.typed ~name:"git_graph" ~about:"The commit graph of every branch and tag, newest first, each commit with its parents and the lane it is drawn in."
       Reads { schema = graph_jsonschema; of_json = graph_of_json } graph_answer_to_json (fun { limit } ->
         Result.map_error failure
