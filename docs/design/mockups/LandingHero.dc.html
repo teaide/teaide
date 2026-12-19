@@ -16,7 +16,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .nav{height:64px;display:flex;align-items:center;gap:28px;width:min(1200px,calc(100% - 48px));margin:0 auto;font-size:14px}
 .logo{display:flex;gap:10px;align-items:center;font-size:18px;font-weight:500;margin-right:12px}
 .logo i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#0f62fe,#ff7eb6)}
-.nav a{color:var(--sec);text-decoration:none}
+.nav a:not(.btn){color:var(--sec);text-decoration:none}
 .btn{all:unset;box-sizing:border-box;cursor:pointer;height:48px;padding:0 22px;display:inline-flex;align-items:center;font:500 16px var(--sans);white-space:nowrap;background:var(--primary);color:#fff}
 .btn:hover{background:#0050e6}
 .btn.sm{height:40px;font-size:14px;padding:0 16px;margin-left:auto}
@@ -382,7 +382,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
   .room{position:relative}.room.split{grid-template-columns:1fr;grid-template-rows:40% 60%}.room.split .rchat .thead,.room.split .composer{display:none}.rdiff{border-top:1px solid var(--line);background:#141414}.room:not(.split) .rdiff{display:none}.rchat{border:0}.dl{font-size:11px;line-height:20px;grid-template-columns:30px 1fr}.dcode{-webkit-mask:linear-gradient(90deg,#000 88%,transparent);mask:linear-gradient(90deg,#000 88%,transparent)}
   .lap{left:12px;right:12px;width:auto;bottom:auto;top:150px}.bc{height:70px}.bigchart .bc-h span{display:none}.dl>span:first-child{padding-right:8px}.cmt{margin-left:16px}.dhead .files{display:none}
   .ec{grid-template-columns:1fr;gap:16px}.sheet{padding:20px}.sheet h2{font-size:18px;line-height:24px}
-  .nav a{display:none}
+  .nav a:not(.btn){display:none}
   .hero{padding-top:28px;padding-bottom:40px}.hero h1{font-size:42px}.hero p{font-size:17px;line-height:25px}
   .tabs{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none}
   .stage{width:calc(100% - 24px)}
@@ -486,7 +486,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 </head>
 <body data-preview-icons>
 <div class="pg">
-<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#">Product</a><a href="#">Rooms</a><a href="#">Store</a><a href="#">Pricing</a><button class="btn sm">Download</button></nav>
+<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#">Product</a><a href="#">Rooms</a><a href="#">Store</a><a href="#">Pricing</a><a class="btn sm" href="/download/TeaIDE.dmg">Download</a></nav>
 <header class="hero" id="hero">
   <canvas class="hwall" id="hwall" aria-hidden="true"></canvas>
   <div class="fws" aria-hidden="true">
@@ -501,7 +501,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
   <p>Your team and their agents in one chat. Ask for what’s missing.</p>
   <form class="ask" id="ask"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><input class="ask-t" id="askt" autocomplete="off" aria-label="Ask for anything" placeholder="Ask for anything…"><span class="ask-to">To: Claude ▾</span><button class="ask-go" id="askgo" aria-label="Send"><span class="chat-icon chat-icon--send"></span></button></form>
   <p class="ask-r" id="askr" aria-live="polite"></p>
-  <div class="ctas"><button class="btn">Download for Mac · free</button><a class="btn ghost" href="#">Open in your browser</a></div>
+  <div class="ctas"><a class="btn" href="/download/TeaIDE.dmg">Download for Mac · free</a><a class="btn ghost" href="#">Open in your browser</a></div>
   <a class="cue" href="#tabs">See a day in TeaIDE<span class="chat-icon chat-icon--next"></span></a>
   <small class="trust"><span>Any model you already pay for</span><span>We sell no tokens</span><span>We never see your code</span></small>
 </header>
@@ -735,7 +735,7 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
         <div class="jl"><div><b>14:01</b>Claude on Asya’s key · $10</div><div><b>14:02</b><span class="ask">asked</span> read Sentry</div><div><b>14:02</b><span class="ok">allowed once</span> by Max</div><div><b>14:04</b>Claude wrote lib/codegen/task.ml +3 −1</div><div><b>14:05</b>dune test · 214 passed</div><div><b>14:06</b><span class="ok">accepted</span> on the phone</div></div>
       </div></article>
   </div>
-  <div class="close"><h2>Make it once. Never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone on the same Wi‑Fi, Windows next.</p><button class="btn">Download for Mac · free</button><div class="alt"><a href="#">Linux</a>·<a href="#">Open on your phone</a>·<a href="#">Read the docs</a></div></div>
+  <div class="close"><h2>Make it once. Never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone on the same Wi‑Fi, Windows next.</p><a class="btn" href="/download/TeaIDE.dmg">Download for Mac · free</a><div class="alt"><a href="/download/teaide_amd64.deb">Linux</a>·<a href="#">Open on your phone</a>·<a href="#">Read the docs</a></div></div>
   <div class="faq"><h2>Questions</h2>
     <details open><summary>Do I need to buy tokens from you?</summary><p>No. Chat on your Claude Code or Codex plan; making apps takes an API key or endpoint. You pay your provider directly. We never sell tokens.</p></details>
     <details><summary>Does my code leave my machine?</summary><p>Only to the model provider you chose. Your repo and agents stay on your machine, and our cloud never sees your code.</p></details>
@@ -1017,7 +1017,7 @@ $('ask').addEventListener('submit', (e) => {
   const q = $('askt').value.trim(), res = $('askr');
   if (!q) return;
   $('ask').classList.add('sent'); res.innerHTML = '<span class="wk"></span>Claude is on it…'; res.classList.add('on');
-  setTimeout(() => { res.innerHTML = '<i></i>In TeaIDE, Claude makes <b></b> for you. <a href="#">Download for Mac</a>'; res.querySelector('b').textContent = '“' + q + '”'; $('fmt').textContent = q; $('fmine').classList.remove('on'); void $('fmine').offsetWidth; $('fmine').classList.add('on'); }, 900);
+  setTimeout(() => { res.innerHTML = '<i></i>In TeaIDE, Claude makes <b></b> for you. <a href="/download/TeaIDE.dmg">Download for Mac</a>'; res.querySelector('b').textContent = '“' + q + '”'; $('fmt').textContent = q; $('fmine').classList.remove('on'); void $('fmine').offsetWidth; $('fmine').classList.add('on'); }, 900);
 });
 ask(0);
 const desk = $('desk'), track = $('ostrack'), flat = matchMedia('(max-width:760px)');
