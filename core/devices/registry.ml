@@ -10,6 +10,7 @@ type standing = Paired of Device.t | Revoked of Protocol.device_id
 type paired = { device : Device.t; credential : Credential.t; pairing : string }
 
 type fate = Waiting | Redeemed | Withdrawn
+type bond = { peer : string; box : string; key : string }
 
 type state = {
   offers : (Offer.t * fate) list;
@@ -17,6 +18,7 @@ type state = {
   minted : int;
   issued : int;
   ledger : (standing * Credential.fingerprint) list;
+  bonds : (Protocol.device_id * bond) list;
 }
 
 type t = {
@@ -26,13 +28,16 @@ type t = {
   mutable minted : int;
   mutable issued : int;
   mutable ledger : (standing * Credential.fingerprint) list;
+  mutable bonds : (Protocol.device_id * bond) list;
 }
 
 let lifetime = 300.
 let misses = 5
-let create ~random ~issued ~ledger = { random; offers = []; missed = 0; minted = 0; issued; ledger }
-let state (t : t) : state = { offers = t.offers; missed = t.missed; minted = t.minted; issued = t.issued; ledger = t.ledger }
-let restore ~random (state : state) : t = { random; offers = state.offers; missed = state.missed; minted = state.minted; issued = state.issued; ledger = state.ledger }
+let create ~random ~issued ~ledger = { random; offers = []; missed = 0; minted = 0; issued; ledger; bonds = [] }
+let state (t : t) : state = { offers = t.offers; missed = t.missed; minted = t.minted; issued = t.issued; ledger = t.ledger; bonds = t.bonds }
+
+let restore ~random (state : state) : t =
+  { random; offers = state.offers; missed = state.missed; minted = state.minted; issued = state.issued; ledger = state.ledger; bonds = state.bonds }
 
 let offer t ~now ~replaces =
   t.minted <- t.minted + 1;
@@ -46,7 +51,6 @@ let offer t ~now ~replaces =
            | Waiting when Option.equal String.equal (Some known.pairing) replaces -> Some (known, Withdrawn)
            | fate -> Some (known, fate))
          t.offers;
-  t.missed <- 0;
   fresh
 
 let miss t ~now =
@@ -64,10 +68,13 @@ let withdraw t pairing =
 
 let waiting t ~now = List.filter_map (fun ((known : Offer.t), fate) -> match fate with Waiting when known.expires >= now -> Some known | Waiting | Redeemed | Withdrawn -> None) t.offers
 
-let proof t id =
-  List.find_map (fun (standing, fingerprint) -> match standing with Paired device when device.Device.id = id -> Some (device, fingerprint) | Paired _ | Revoked _ -> None) t.ledger
+let bonded t id =
+  List.find_map
+    (fun (standing, _) ->
+      match standing with Paired device when device.Device.id = id -> Option.map (fun bond -> (device, bond)) (List.assoc_opt id t.bonds) | Paired _ | Revoked _ -> None)
+    t.ledger
 
-let redeem t ~now ~master ~code ~name =
+let redeem ?bond t ~now ~master ~code ~name =
   let found =
     Result.fold ~error:(fun (`Pairing_code Pairing_code.Malformed) -> None)
       ~ok:(fun presented ->
@@ -89,6 +96,7 @@ let redeem t ~now ~master ~code ~name =
       t.offers <- List.map (fun ((offer : Offer.t), fate) -> (offer, if offer.pairing = known.pairing then Redeemed else fate)) t.offers;
       t.missed <- 0;
       t.ledger <- (Paired device, Credential.fingerprint credential) :: t.ledger;
+      Option.iter (fun bond -> t.bonds <- (device.id, bond credential) :: t.bonds) bond;
       Ok { device; credential; pairing = known.pairing }
 
 let holder t presented =

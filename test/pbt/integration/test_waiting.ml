@@ -60,7 +60,7 @@ let () =
     Widgets.Host.create log ~hub
       ~core:(Servers.Core.started ~widest:(fun mounts -> Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[]))
       ~project ~session:(Protocol.Session_id "s1") ~packs:[] ~display:(Display.create ())
-      ~workspace:{ starters = []; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); secrets = (fun _ -> []); paired = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") }
+      ~workspace:{ starters = []; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); secrets = (fun _ -> []); paired = (fun () -> []); asks = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") }
   in
   Lwt.async (fun () -> Widgets.Host.run host);
   let story name =

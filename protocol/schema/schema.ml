@@ -63,6 +63,7 @@ let protocol =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
         { name = "blob"; fields = [ field "bytes" Int; field "digest" String ] };
+        { name = "phone_ask"; fields = [ field "pairing" String; field "name" String; field "code" String; field "expires" Float ] };
         { name = "invited_chat"; fields = [ field "title" String; field "branch" (Option String) ] };
         { name = "secret_found"; fields = [ field "kind" (Variant "secret_kind"); field "place" (Variant "secret_place") ] };
         {
@@ -1797,7 +1798,7 @@ let protocol =
             [ field "person" (Id "person"); field "name" String; field "colour" String; field "role" (Variant "role") ];
         };
         { kind = "device.paired"; fields = [ field "device" (Id "device"); field "name" String; field "pairing" String ] };
-        { kind = "device.asked"; fields = [ field "pairing" String; field "name" String; field "code" String; field "expires" Float ] };
+        { kind = "device.asked"; fields = [ field "pairing" String; field "name" String; field "expires" Float ] };
         { kind = "device.declined"; fields = [ field "pairing" String ] };
         { kind = "device.revoked"; fields = [ field "device" (Id "device"); field "by" (Variant "revoker") ] };
         { kind = "push.subscribed"; fields = [ field "device" (Id "device") ] };
@@ -2273,6 +2274,7 @@ let protocol =
         { kind = "widget.restore"; about = "Bring a removed widget back."; fields = [ field "widget" (Id "widget") ] };
         { kind = "device.pair"; about = "Make a pairing code and link for a phone or tablet."; fields = [ field "replaces" (Option String) ] };
         { kind = "device.revoke"; about = "Unpair a paired device."; fields = [ field "device" (Id "device") ] };
+        { kind = "device.asks"; about = "List the phones that asked through the cloud to pair, with the code this computer shows for each."; fields = [] };
         { kind = "device.decline"; about = "Turn down a phone that asked to pair through the cloud: its code stops working."; fields = [ field "pairing" String ] };
         { kind = "wifi.set"; about = "Turn on or off whether phones on this Wi-Fi reach this computer."; fields = [ field "switch" (Variant "wifi_switch") ] };
         { kind = "push.subscribe"; about = "Subscribe this device to push notifications."; fields = [ field "subscription" Json ] };
@@ -2450,6 +2452,7 @@ let protocol =
               field "invitation" (Option (Record "invitation"));
             ];
         };
+        { kind = "pairing.asks"; fields = [ field "asks" (List (Record "phone_ask")) ] };
         {
           kind = "pairing.minted";
           fields =

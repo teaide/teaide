@@ -18,17 +18,24 @@ module Hello : sig
   val to_octets : t -> string
 end
 
-(** What binds a phone's stream to what only the phone and its Mac know: a live pairing code, or the phone's credential. *)
+(** What binds a phone's stream to what only the phone and its Mac know: a live pairing code, or the phone's key. *)
 module Proof : sig
   type t
 
-  (** From a code's 8 symbols, upper case, without the dash. *)
+  (** PBKDF2-HMAC-SHA256 rounds a code is stretched by, over the stream's opening: each guess costs them. *)
+  val rounds : int
+
+  (** From a code's 8 symbols, upper case, without the dash: stretched by {!rounds} with both hellos and both box keys as salt. *)
   val pairing : string -> t
 
-  (** From the SHA-256 of the phone's credential, 32 octets. *)
-  val fingerprint : string -> t option
+  (** A stream that only asks for a code, which proves nothing. *)
+  val asking : t
 
-  val to_octets : t -> string
+  (** The key a phone's credential gives its streams: HKDF-SHA256 of it, apart from the cookie's fingerprint; 32 octets. *)
+  val key : string -> string
+
+  (** From a key as {!key} gave it, which this Mac keeps for a phone paired through the cloud. *)
+  val kept : string -> t option
 end
 
 type pending

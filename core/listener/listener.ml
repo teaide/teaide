@@ -100,6 +100,7 @@ type started = {
   stopped : unit Lwt.t;
   relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;
   redeem :
+    bond:(Devices.Credential.t -> Devices.Registry.bond) ->
     code:string ->
     name:string ->
     ( Devices.Device.t * Devices.Credential.t,
@@ -805,6 +806,13 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
               | Protocol.Device_revoke { device }, _, Some pairing -> Lwt.return (Result.map (fun () -> []) (unpaired pairing device))
               | Protocol.Device_decline { pairing = offer }, Launch, Some pairing ->
                   Lwt.return (Result.map_error (fun (`Pairing (Devices.Pairing.Unwritable report)) -> Protocol.Pairing_unsaved { report }) (Result.map (fun () -> []) (Devices.Pairing.decline pairing offer)))
+              | Protocol.Device_asks, (Launch | Phone _), Some pairing ->
+                  Lwt.return_ok
+                    [
+                      Protocol.Pairing_asks
+                        { asks = List.map (fun (ask : Devices.Pairing.asked) -> { Protocol.pairing = ask.pairing; name = ask.name; code = ask.code; expires = ask.expires }) (Devices.Pairing.asks pairing) };
+                    ]
+              | Protocol.Device_asks, Member _, _ | Protocol.Device_asks, _, None -> Lwt.return_ok [ Protocol.Pairing_asks { asks = [] } ]
               | Protocol.Device_decline _, (Member _ | Phone _), Some _ -> Lwt.return_error Protocol.Owner_only
               | (Protocol.Device_pair _ | Device_revoke _ | Device_decline _), _, None ->
                   Lwt.return_error (Protocol.Wrong_channel { kind = Protocol.command_kind command })
@@ -835,6 +843,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 | Member _, _ -> problem Owner_only)
           | Protocol.Device_pair { replaces }, Some pairing, _ -> Some (Result.fold ~ok:say ~error:problem (paired pairing replaces))
           | Protocol.Device_revoke { device }, Some pairing, _ -> Some (Result.fold ~ok:Lwt.return ~error:problem (unpaired pairing device))
+          | (Protocol.Device_asks | Device_decline _), _, _ -> Some (Lwt.bind (runs command) (Result.fold ~ok:(Lwt_list.iter_s say) ~error:problem))
           | Protocol.Push_subscribe { subscription }, _, Some notifier ->
               Some
                 (match principal with
@@ -1459,7 +1468,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           stopped = accept Loopback socket (fst (Lwt.wait ()));
           relayed = (fun device fd -> connection (Relayed device) fd);
           redeem =
-            (fun ~code ~name ->
+            (fun ~bond ~code ~name ->
               Option.fold pairing ~none:(Error `Unpaired) ~some:(fun pairing ->
-                  Result.map_error (fun failure -> `Refused failure) (Devices.Pairing.redeem pairing ~master:(Token.to_string token) ~code ~name)));
+                  Result.map_error (fun failure -> `Refused failure) (Devices.Pairing.redeem ~bond pairing ~master:(Token.to_string token) ~code ~name)));
         })

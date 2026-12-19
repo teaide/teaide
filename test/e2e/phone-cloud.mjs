@@ -8,7 +8,7 @@
 // a phone that is only signed in gets nothing. No live models. Screenshots of each state when a folder is given.
 // Usage: node phone-cloud.mjs [build dir] [screenshots dir].
 import { chromium } from "playwright-core";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
@@ -113,6 +113,10 @@ const reached = [];
 handset.on("request", (request) => reached.push(request.url()));
 const phone = await handset.newPage();
 phone.on("pageerror", (e) => errors.push(`phone: ${e}`));
+await phone.addInitScript(() => {
+  window.violations = [];
+  document.addEventListener("securitypolicyviolation", (event) => window.violations.push(`${event.violatedDirective} ${event.blockedURI}`));
+});
 const onPhone = (fn, arg, timeout = 20000) => phone.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const says = (pattern, timeout) => onPhone((source) => new RegExp(source).test(document.body.innerText), pattern.source, timeout);
 const shoot = async (name) => {
@@ -147,6 +151,8 @@ for (let tries = 0; tries < 100 && code === ""; tries++) {
 check("the Mac shows “iPhone” asks to reach this Mac with a code under Waiting for you", /^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code), code);
 if (shots) await mac.screenshot({ path: join(shots, "built-w-card-1440.png") });
 check("the code never crossed the cloud", !serverOut.text.includes(code.replace("-", "")) && !serverOut.text.includes(code));
+const logged = spawnSync("grep", ["-rlF", "-D", "skip", "-e", code, "-e", code.replace("-", ""), project], { encoding: "utf8" });
+check("nor is it in the core's event log, which widgets may read", logged.status === 1, `${logged.status} ${logged.stdout}${logged.stderr}`);
 
 const wrong = code.startsWith("0") ? "1111-1111" : "0000-0000";
 await phone.locator("#cloud-code").fill(wrong);
@@ -164,6 +170,8 @@ check("the phone never reached the core's own port", !reached.some((address) => 
 await phone.reload();
 check("reloaded, the phone goes straight back to Home with its credential", await onPhone(() => !!document.querySelector(".wb-home"), null, 40000), (await phone.evaluate(() => document.body.innerText)).slice(0, 400));
 
+const violations = await phone.evaluate(() => window.violations);
+check("the app's content security policy holds: nothing it ran was refused", violations.length === 0, violations.join("\n"));
 check("no page errors", errors.length === 0, errors.join("\n"));
 await browser.close();
 fakes.close();

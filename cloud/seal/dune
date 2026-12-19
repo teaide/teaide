@@ -7,6 +7,7 @@
   yojson
   digestif
   kdf.hkdf
+  kdf.pbkdf
   mirage-crypto
   mirage-crypto-ec
   mirage-crypto-rng

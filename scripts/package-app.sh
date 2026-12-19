@@ -25,6 +25,13 @@ rm -rf "$out"
 mkdir -p "$out"
 cp -R "$www"/. "$out"/
 chmod -R u+w "$out"
+# Only this origin's own scripts run, never inline ones, and the page talks only to itself and to its cloud.
+link=$(printf '%s' "$cloud" | sed 's#^http#ws#')
+policy="default-src 'self'; script-src 'self'; connect-src 'self' $cloud $link; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
 sed "s#<meta charset=\"utf-8\">#<meta charset=\"utf-8\">\\
+<meta http-equiv=\"Content-Security-Policy\" content=\"$policy\">\\
 <meta name=\"teaide-cloud\" content=\"$cloud\">#" "$www/index.html" >"$out/index.html"
 grep -q "name=\"teaide-cloud\" content=\"$cloud\"" "$out/index.html" || fail "index.html has no <meta charset> to stamp beside"
+grep -q "script-src 'self';" "$out/index.html" || fail "index.html did not take the content security policy"
+grep -q "<script>" "$out/index.html" && fail "index.html has an inline script, which the policy refuses"
+true

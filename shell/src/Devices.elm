@@ -1,4 +1,4 @@
-module Devices exposing (Actions, Ask, Device, Hearing(..), Minted, Offer(..), apply, asked, empty, live, offered, skeleton, view)
+module Devices exposing (Actions, Ask, Device, Hearing(..), Minted, Offer(..), apply, empty, live, offered, skeleton, view)
 
 {-| Paired phones and tablets, folded from the log, the phones that ask through the cloud to reach this computer, and the owner's "Phones and tablets" modal: the list with Revoke and a test notification, and pairing a new device by a QR code.
 -}
@@ -84,22 +84,6 @@ apply event devices =
 
         _ ->
             devices
-
-
-asked : Event -> List Ask -> List Ask
-asked event asks =
-    case event.body of
-        DeviceAsked ask ->
-            List.filter (\known -> known.pairing /= ask.pairing && known.name /= ask.name) asks ++ [ ask ]
-
-        DevicePaired paired ->
-            List.filter (\known -> known.pairing /= paired.pairing) asks
-
-        DeviceDeclined declined ->
-            List.filter (\known -> known.pairing /= declined.pairing) asks
-
-        _ ->
-            asks
 
 
 live : Float -> List Ask -> List Ask

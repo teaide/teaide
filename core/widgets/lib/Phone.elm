@@ -1,4 +1,4 @@
-module Phone exposing (Asked, Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), asked, decline, declined, pair, paired, reach, revoke, test, wifi)
+module Phone exposing (Asked, Asking, Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), asked, asking, asks, decline, declined, pair, paired, reach, revoke, test, wifi)
 
 {-| The owner's phones and tablets, for a widget whose app.json holds `"devices": "see"` (the paired devices),
 `"devices": "pair"` (also pairing and unpairing) or `"devices": "reach"` (also the Wi-Fi switch) in its `rights`. A widget acts for the person who pressed it and never
@@ -96,7 +96,7 @@ paired toMsg =
     Live.listen "phone.paired" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list device) value)))
 
 
-{-| A phone that asked through the cloud to pair, with the code this computer shows for it. -}
+{-| A phone that asked through the cloud to pair, with the live code this computer shows for it: `Phone.asked` follows them, `Phone.asks` reads them once; only for widgets let pair phones. -}
 type alias Asked =
     { pairing : String, name : String, code : String, expires : Float }
 
@@ -105,15 +105,67 @@ asked : (List Asked -> msg) -> Sub msg
 asked toMsg =
     let
         one =
+            Decode.map4 (\pairing name code expires -> { pairing = pairing, name = name, code = code, expires = expires })
+                (Decode.field "pairing" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "code" Decode.string)
+                (Decode.field "expires" Decode.float)
+    in
+    Live.listen "phone.asked" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list one) value)))
+
+
+{-| A phone asked through the cloud to pair, as the log tells it: never with its code. -}
+type alias Asking =
+    { pairing : String, name : String, expires : Float }
+
+
+asking : (List Asking -> msg) -> Sub msg
+asking toMsg =
+    let
+        one =
             Decode.field "payload"
-                (Decode.map4 (\pairing name code expires -> { pairing = pairing, name = name, code = code, expires = expires })
+                (Decode.map3 (\pairing name expires -> { pairing = pairing, name = name, expires = expires })
                     (Decode.field "pairing" Decode.string)
                     (Decode.field "name" Decode.string)
-                    (Decode.field "code" Decode.string)
                     (Decode.field "expires" Decode.float)
                 )
     in
     Live.listen "device.asked" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list one) value)))
+
+
+asks : Task Problem (List Asked)
+asks =
+    let
+        listed =
+            Decode.field "kind" Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        if kind == "pairing.asks" then
+                            Decode.at [ "payload", "asks" ]
+                                (Decode.list
+                                    (Decode.map4 (\pairing name code expires -> { pairing = pairing, name = name, code = code, expires = expires })
+                                        (Decode.field "pairing" Decode.string)
+                                        (Decode.field "name" Decode.string)
+                                        (Decode.field "code" Decode.string)
+                                        (Decode.field "expires" Decode.float)
+                                    )
+                                )
+
+                        else
+                            Decode.fail kind
+                    )
+    in
+    Elm.Kernel.Agent.call "phone.asks" (Encode.object [ ( "kind", Encode.string "device.asks" ), ( "payload", Encode.object [] ) ])
+        |> Agent.mapErr problem
+        |> Agent.andThen
+            (\answer ->
+                case Decode.decodeValue (Decode.index 0 listed) answer of
+                    Ok found ->
+                        Agent.succeed found
+
+                    Err _ ->
+                        Agent.fail (Failed "no asks came back")
+            )
 
 
 declined : (List String -> msg) -> Sub msg

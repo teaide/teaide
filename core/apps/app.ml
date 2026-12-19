@@ -880,8 +880,8 @@ let sectioned people devices account =
     @ (match devices with
       | No_devices -> []
       | See_devices -> [ "listen.phone.paired"; "listen.phone.reach" ]
-      | Pair_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "phone.pair"; "phone.revoke"; "phone.decline"; "phone.test" ]
-      | Reach_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "phone.pair"; "phone.revoke"; "phone.decline"; "phone.test"; "phone.wifi" ])
+      | Pair_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "listen.phone.asked"; "phone.pair"; "phone.revoke"; "phone.decline"; "phone.asks"; "phone.test" ]
+      | Reach_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "listen.phone.asked"; "phone.pair"; "phone.revoke"; "phone.decline"; "phone.asks"; "phone.test"; "phone.wifi" ])
     @ match account with
       | No_account -> []
       | See_account -> [ "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting"; "listen.cloud.owner" ]

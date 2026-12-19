@@ -10,6 +10,7 @@ let all =
       ("phone.pair", "device.pair", Changes);
       ("phone.revoke", "device.revoke", Changes);
       ("phone.decline", "device.decline", Changes);
+      ("phone.asks", "device.asks", Reads);
       ("phone.test", "push.test", Changes);
       ("phone.wifi", "wifi.set", Changes);
       ("cloud.sign_in", "cloud.sign_in", Changes);

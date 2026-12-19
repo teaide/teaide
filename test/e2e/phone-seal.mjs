@@ -25,10 +25,10 @@ same(await seal.raw(hello.publicKey), octets(vectors.phone_hello), 'the hello');
 same(await seal.sign(keys, octets(vectors.challenge)), octets(vectors.signature), 'the challenge signature');
 if (seal.canonical(vectors.typed_code) !== vectors.code) throw new Error(`the typed code reads as ${seal.canonical(vectors.typed_code)}`);
 
-for (const { claim, proof, up, down } of vectors.cases) {
-  const expected = claim === 'pairing' ? await seal.pairing(vectors.code) : await seal.paired(vectors.credential);
-  same(expected, octets(proof), `the ${claim} proof`);
-  let channel = await seal.vouched(keys, hello, octets(vectors.mac_box), octets(vectors.mac_hello), expected);
+same(await seal.key(vectors.credential), octets(vectors.paired_key), 'the paired key');
+const proofs = { asking: () => seal.asking(), pairing: () => seal.pairing(vectors.code), paired: () => seal.paired(vectors.credential) };
+for (const { claim, up, down } of vectors.cases) {
+  let channel = await seal.vouched(keys, hello, octets(vectors.mac_box), octets(vectors.mac_hello), await proofs[claim]());
   for (const frame of up) {
     const sealed = seal.seal(channel, octets(frame.plain));
     if (sealed.TAG !== 0) throw new Error(`${claim}: sealing failed`);
@@ -43,7 +43,7 @@ for (const { claim, proof, up, down } of vectors.cases) {
   }
 }
 
-const pairing = await seal.vouched(keys, hello, octets(vectors.mac_box), octets(vectors.mac_hello), octets(vectors.cases[0].proof));
+const pairing = await seal.vouched(keys, hello, octets(vectors.mac_box), octets(vectors.mac_hello), await seal.paired(vectors.credential));
 await fc.assert(fc.property(fc.uint8Array({ maxLength: 300 }), (bytes) => seal.encoded(seal.decoded(seal.encoded(bytes))) === seal.encoded(bytes)));
 await fc.assert(fc.property(fc.uint8Array({ maxLength: 300 }), fc.nat(), (plain, flip) => {
   const sealed = seal.seal(pairing, plain)._0[1];

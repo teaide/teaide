@@ -146,7 +146,7 @@ let command held (command : Protocol.command) =
   | File_save { path; _ } | File_external { path } -> Error (beyond (Beyond_file { path }))
   | Input_submit _ | Chat_say { session = None; _ } | Chat_start _ | Chat_new _ | Chat_relay _ | Conversation_ask _ | Conversation_fork _ -> Error (beyond Beyond_other_chat)
   | File_list _ | Widget_event _ | Widget_pointer _ | Widget_create _ | Widget_create_from_bus _ | Comment_on_widget _ | Comment_on_node _ | Person_invite _
-  | Invite_revoke _ | Github_connect _ | Integration_secret _ | Integration_use _ | Widget_drop _ | Widget_restore _ | Device_pair _ | Device_revoke _ | Device_decline _ | Wifi_set _
+  | Invite_revoke _ | Github_connect _ | Integration_secret _ | Integration_use _ | Widget_drop _ | Widget_restore _ | Device_pair _ | Device_revoke _ | Device_decline _ | Device_asks | Wifi_set _
   | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Auto_view _ | Chat_action _ | Ref_focused _ | Room_agents_rule _
   | Chat_place _ | Chat_edits_choose _ | Chat_access_remove _ | Bar_place _ | Chat_opener _ | Chat_open _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _
   | Worktree_retire _ | Model_settings _ | Model_configure _ | Chat_model _ | Conversation_set _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Pull_rule _
@@ -181,6 +181,6 @@ let reply held ~called (reply : Protocol.reply) =
   | Browser_hit _ | Browser_picked _ | Browser_copied _ -> Some reply
   | Browser_pinned_all known -> Some (Protocol.Browser_pinned_all { known with pins = List.filter_map (fun (pinned : Protocol.page_pinned) -> ours pinned.pin.session pinned) known.pins })
   | Browser_logged logged -> Some (Protocol.Browser_logged { logged with sites = [] })
-  | File_listed _ | Trust_asked _ | Dictation_offered _ | Dictation_heard _ | Invite_minted _ | Pairing_minted _ | Cloud_signed_in _ | Cloud_signing_in _ | Auto_viewed _
+  | File_listed _ | Trust_asked _ | Dictation_offered _ | Dictation_heard _ | Invite_minted _ | Pairing_minted _ | Pairing_asks _ | Cloud_signed_in _ | Cloud_signing_in _ | Auto_viewed _
   | Conversation_started _ | Model_settings_read _ | Model_configured _ | Layout_saved _ ->
       None

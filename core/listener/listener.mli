@@ -105,6 +105,7 @@ type started = {
   stopped : unit Lwt.t;
   relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;  (** Serves one connection from a paired phone through the cloud, already proved. *)
   redeem :
+    bond:(Devices.Credential.t -> Devices.Registry.bond) ->
     code:string ->
     name:string ->
     ( Devices.Device.t * Devices.Credential.t,

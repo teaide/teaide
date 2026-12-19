@@ -1,4 +1,4 @@
-(** The phone's end of a sealed stream, byte for byte [Cloud_seal.Channel.vouched]: X25519, HKDF-SHA256 and SHA-256 from
+(** The phone's end of a sealed stream, byte for byte [Cloud_seal.Channel.vouched]: X25519, HKDF-SHA256, PBKDF2 and SHA-256 from
     WebCrypto, ChaCha20-Poly1305 from [@noble/ciphers]. The phone always opens. *)
 
 type octets
@@ -10,6 +10,7 @@ type pair = { publicKey : key; privateKey : key }
 type named = { name : string }
 type agreeing = { name : string; public : key }
 type deriving = { name : string; hash : string; salt : octets; info : octets }
+type stretching = { name : string; hash : string; salt : octets; iterations : int }
 type jwk = { kty : string; crv : string; d : string; x : string }
 
 external sized : int -> octets = "Uint8Array" [@@mel.new]
@@ -25,6 +26,8 @@ external generated : subtle -> named -> (_[@mel.as {json|false|json}]) -> string
 external exported : subtle -> (_[@mel.as "raw"]) -> key -> buffer Js.Promise.t = "exportKey" [@@mel.send]
 external imported : subtle -> (_[@mel.as "raw"]) -> octets -> named -> (_[@mel.as {json|true|json}]) -> string array -> key Js.Promise.t = "importKey" [@@mel.send]
 external material : subtle -> (_[@mel.as "raw"]) -> octets -> (_[@mel.as "HKDF"]) -> (_[@mel.as {json|false|json}]) -> string array -> key Js.Promise.t = "importKey" [@@mel.send]
+external password : subtle -> (_[@mel.as "raw"]) -> octets -> (_[@mel.as "PBKDF2"]) -> (_[@mel.as {json|false|json}]) -> string array -> key Js.Promise.t = "importKey" [@@mel.send]
+external stretched : subtle -> stretching -> key -> int -> buffer Js.Promise.t = "deriveBits" [@@mel.send]
 external secret : subtle -> (_[@mel.as "jwk"]) -> jwk -> named -> (_[@mel.as {json|false|json}]) -> string array -> key Js.Promise.t = "importKey" [@@mel.send]
 external agreed : subtle -> agreeing -> key -> int -> buffer Js.Promise.t = "deriveBits" [@@mel.send]
 external expanded : subtle -> deriving -> key -> int -> buffer Js.Promise.t = "deriveBits" [@@mel.send]
@@ -48,6 +51,9 @@ external of_char_code : int -> string = "fromCharCode" [@@mel.scope "String"]
 
 (** Why a sealed frame does not open, or cannot be sealed. *)
 type refusal = Forged | Exhausted
+
+(** What a stream proves: a code to stretch over the stream's opening, or octets ready to mix in. *)
+type proof = Stretched of string | Held of octets
 
 (** One direction's key and how many frames it has carried. *)
 type direction = { key : octets; count : int }
@@ -107,8 +113,16 @@ let hello_given ~secret:d ~public:x =
 
 let hello () = generated subtle { name = "X25519" } [| "deriveBits" |]
 let digest octets = Js.Promise.then_ (fun buffer -> Js.Promise.resolve (viewed buffer)) (digested subtle octets)
-let pairing code = digest (joined [ text "teaide phone v0 pairing\n"; text code ])
-let paired credential = digest (text credential)
+let rounds = 1_000_000
+let pairing code = Js.Promise.resolve (Stretched code)
+let asking () = Js.Promise.then_ (fun octets -> Js.Promise.resolve (Held octets)) (digest (text "teaide phone v0 asking"))
+
+let key credential =
+  Js.Promise.then_
+    (fun ikm -> Js.Promise.then_ (fun buffer -> Js.Promise.resolve (viewed buffer)) (expanded subtle { name = "HKDF"; hash = "SHA-256"; salt = sized 0; info = text "teaide phone v0 paired" } ikm 256))
+    (material subtle (text credential) [| "deriveBits" |])
+
+let paired credential = Js.Promise.then_ (fun octets -> Js.Promise.resolve (Held octets)) (key credential)
 let sign keys message = Js.Promise.then_ (fun buffer -> Js.Promise.resolve (viewed buffer)) (signed subtle { name = "Ed25519" } keys.sign.privateKey message)
 
 let canonical typed =
@@ -129,7 +143,18 @@ let vouched keys ~hello ~peer ~answer ~proof =
   let* lasting = agreed subtle { name = "X25519"; public = peer_key } keys.box.privateKey 256 in
   let* mine = raw keys.box.publicKey in
   let* opened = raw hello.publicKey in
-  let* ikm = material subtle (joined [ viewed fresh; viewed lasting; proof ]) [| "deriveBits" |] in
+  let transcript = joined [ opened; answer; mine; peer ] in
+  let* proven =
+    match proof with
+    | Held octets -> Js.Promise.resolve octets
+    | Stretched code ->
+        let* stretching = password subtle (text code) [| "deriveBits" |] in
+        let* buffer =
+          stretched subtle { name = "PBKDF2"; hash = "SHA-256"; salt = joined [ text "teaide phone v0 pairing\n"; transcript ]; iterations = rounds } stretching 256
+        in
+        Js.Promise.resolve (viewed buffer)
+  in
+  let* ikm = material subtle (joined [ viewed fresh; viewed lasting; proven ]) [| "deriveBits" |] in
   let* okm =
     expanded subtle
       { name = "HKDF"; hash = "SHA-256"; salt = text "teaide phone v0 channel"; info = joined [ text "teaide phone v0 keys"; opened; answer; mine; peer ] }

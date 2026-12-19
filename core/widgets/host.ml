@@ -129,6 +129,9 @@ module Fed = struct
   type invited = { invite : string; name : string; role : string; expires : int; scope : Derived.Foreign.t; by : string } [@@deriving to_json]
   type paired = { device : string; name : string } [@@deriving to_json]
 
+  (** A phone that asked through the cloud and its live code. *)
+  type asked = { pairing : string; name : string; code : string; expires : float } [@@deriving to_json]
+
   (** The secrets an invite would let out, for the owner's chat and for the project. *)
   type secrets = { chat : string option; [@option] this_chat : Derived.Foreign.t list; project : Derived.Foreign.t list } [@@deriving to_json]
 
@@ -189,6 +192,7 @@ type workspace = {
   invites : unit -> invited list;
   secrets : Team.Invite.Scope.t -> Protocol.secret_found list;
   paired : unit -> paired list;
+  asks : unit -> Protocol.phone_ask list;
   account : unit -> account;
   enrolled : unit -> enrolled list;
   owner : unit -> string;
@@ -378,6 +382,7 @@ let hosted =
             ("phone.pair", Value.Irreversible { question = "pair a new phone or tablet with this computer"; declined = Value.V_string "declined" });
             ("phone.revoke", Value.Irreversible { question = "unpair a phone or tablet from this computer"; declined = Value.V_string "declined" });
             ("phone.decline", Value.Irreversible { question = "turn down a phone that asked to pair through the cloud"; declined = Value.V_string "declined" });
+            ("phone.asks", Value.Pure);
             ("phone.test", Value.Irreversible { question = "send a test notification to a paired phone or tablet"; declined = Value.V_string "declined" });
             ("phone.wifi", Value.Irreversible { question = "let phones on this Wi-Fi reach this computer, or stop them"; declined = Value.V_string "declined" });
           ];
@@ -669,10 +674,11 @@ let data bus source =
   in
   let fed to_json value = Some (to_json value : Yojson.Basic.t :> Yojson.Safe.t) in
   let refusal error = (Fed.refused_to_json { error } :> Yojson.Safe.t) in
+  let unseen_devices = "no right to see paired devices: app.json grants no \"devices\" in rights" in
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
-         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "people.secrets"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner"; "clip.changed"; "audio.clips" ]))
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "people.secrets"; "phone.paired"; "phone.reach"; "phone.asked"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner"; "clip.changed"; "audio.clips" ]))
          && (not (String.starts_with ~prefix:"mcp:" source))
          && (not (String.starts_with ~prefix:"room." source))
          && not (String.starts_with ~prefix:"bar.countdown:" source) ->
@@ -690,8 +696,6 @@ let data bus source =
       Some (refusal "no right to list invite links: app.json grants no \"people\": \"invite\" in rights")
   | _ when source = "people.secrets" && Manifest.people bus.manifest <> Invite_people ->
       Some (refusal "no right to check an invite for secrets: app.json grants no \"people\": \"invite\" in rights")
-  | _ when (source = "phone.paired" || source = "phone.reach") && Manifest.devices bus.manifest = No_devices ->
-      Some (refusal "no right to see paired devices: app.json grants no \"devices\" in rights")
   | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ] && Manifest.account bus.manifest = No_account ->
       Some (refusal "no right to see the account: app.json grants no \"account\" in rights")
   | _ when List.mem_assoc source audio_sources -> (
@@ -702,18 +706,21 @@ let data bus source =
       | `Clips, Records ->
           fed (Jsonkit.Primitives.list_to_json Clips.Wire.clip_to_json)
             (List.map (Clips.Wire.of_clip bus.widget) (Option.fold ~none:[] ~some:Clips.Shelf.listed (Clips.Shelf.of_widget ~config:bus.host.workspace.config bus.widget))))
-  | _ when source = "phone.reach" ->
-      let reach, origin = bus.host.workspace.reach () in
-      fed Fed.reach_to_json
-        {
-          reach = Protocol.reach_name reach;
-          origin;
-          wifi =
-            (match bus.host.workspace.wifi () with
-            | Wifi_on origin -> { state = On; origin = Some origin; report = None }
-            | Wifi_off origin -> { state = Off; origin = Some origin; report = None }
-            | Wifi_unavailable report -> { state = Unavailable; origin = None; report = Some report });
-        }
+  | _ when source = "phone.reach" -> (
+      match Manifest.devices bus.manifest with
+      | No_devices -> Some (refusal unseen_devices)
+      | See_devices | Pair_devices | Reach_devices ->
+          let reach, origin = bus.host.workspace.reach () in
+          fed Fed.reach_to_json
+            {
+              reach = Protocol.reach_name reach;
+              origin;
+              wifi =
+                (match bus.host.workspace.wifi () with
+                | Wifi_on origin -> { state = On; origin = Some origin; report = None }
+                | Wifi_off origin -> { state = Off; origin = Some origin; report = None }
+                | Wifi_unavailable report -> { state = Unavailable; origin = None; report = Some report });
+            })
   | _ when source = "cloud.account" ->
       fed Fed.account_to_json
         (let none : Fed.account =
@@ -796,9 +803,18 @@ let data bus source =
                by = invited.by;
              })
            (bus.host.workspace.invites ()))
-  | _ when source = "phone.paired" ->
-      fed (Jsonkit.Primitives.list_to_json Fed.paired_to_json)
-        (List.map (fun ({ device = Protocol.Device_id device; name } : paired) : Fed.paired -> { device; name }) (bus.host.workspace.paired ()))
+  | _ when source = "phone.asked" -> (
+      match Manifest.devices bus.manifest with
+      | Pair_devices | Reach_devices ->
+          fed (Jsonkit.Primitives.list_to_json Fed.asked_to_json)
+            (List.map (fun ({ pairing; name; code; expires } : Protocol.phone_ask) : Fed.asked -> { pairing; name; code; expires }) (bus.host.workspace.asks ()))
+      | No_devices | See_devices -> Some (refusal "no right to see the codes phones asked for: app.json rights \"devices\": \"pair\", then the person's Allow"))
+  | _ when source = "phone.paired" -> (
+      match Manifest.devices bus.manifest with
+      | No_devices -> Some (refusal unseen_devices)
+      | See_devices | Pair_devices | Reach_devices ->
+          fed (Jsonkit.Primitives.list_to_json Fed.paired_to_json)
+            (List.map (fun ({ device = Protocol.Device_id device; name } : paired) : Fed.paired -> { device; name }) (bus.host.workspace.paired ())))
   | _ when source = "people.secrets" ->
       let found scope = List.map (fun found -> Derived.Foreign.Foreign (Protocol.secret_found_to_json found)) (bus.host.workspace.secrets scope) in
       fed Fed.secrets_to_json

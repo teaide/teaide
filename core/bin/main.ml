@@ -330,6 +330,9 @@ let () =
                            Hashtbl.replace memo key found;
                            found);
                   paired;
+                  asks =
+                    (fun () ->
+                      List.map (fun (ask : Devices.Pairing.asked) -> { Protocol.pairing = ask.pairing; name = ask.name; code = ask.code; expires = ask.expires }) (Devices.Pairing.asks pairing));
                   account = signed;
                   enrolled;
                   owner = shown_owner;

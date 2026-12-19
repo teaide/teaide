@@ -1157,6 +1157,12 @@ update msg model =
                     _ ->
                         Cmd.none
                 , send (Arrange.attach { device = model.viewer, form = model.form })
+                , case model.admission of
+                    Seated ->
+                        send (DeviceAsks {})
+
+                    _ ->
+                        Cmd.none
                 , Cmd.batch (List.map (send << toBrowser model) (Tuple.second (Browsing.resumed model.browsing)))
                    ]
                 )
@@ -1904,12 +1910,6 @@ update msg model =
 
                     else
                         model.devices
-                , asks =
-                    if event.seq > model.board.last then
-                        Devices.asked event model.asks
-
-                    else
-                        model.asks
                 , microphone =
                     case event.body of
                         Protocol.ClipChanged changed ->
@@ -1980,6 +1980,15 @@ update msg model =
 
                         Protocol.MicrophoneCall _ ->
                             Cmd.none
+
+                Protocol.DeviceAsked _ ->
+                    send (DeviceAsks {})
+
+                Protocol.DeviceDeclined _ ->
+                    send (DeviceAsks {})
+
+                Protocol.DevicePaired _ ->
+                    send (DeviceAsks {})
 
                 Protocol.MountOnline _ ->
                     Cmd.batch (List.map send Hosts.refreshed)
@@ -2543,6 +2552,9 @@ update msg model =
                 _ ->
                     Cmd.none
             )
+
+        FromSocket (Received (Replied (PairingAsks found))) ->
+            ( { model | asks = found.asks }, Cmd.none )
 
         FromSocket (Received (Replied (PairingMinted minted))) ->
             case model.overlay of

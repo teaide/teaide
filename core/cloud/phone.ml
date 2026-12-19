@@ -13,14 +13,17 @@ type refusal =
   | Locked [@name "locked"]
   | Name [@name "name"]
   | Socket [@name "socket"]
+  | Busy [@name "busy"]
 [@@deriving json] [@@compact_variants]
 
+type bond = { phone : Cloud_wire.Device.Id.t; box : Cloud_wire.Public_key.Box.t; key : Cloud_seal.Channel.Proof.t }
+
 type 'device host = {
-  asked : name:string -> unit;
+  asked : name:string -> (unit, refusal) result;
   codes : unit -> string list;
   missed : unit -> refusal;
-  pair : code:string -> name:string -> (paired, refusal) result;
-  proven : string -> ('device * string) option;
+  pair : code:string -> name:string -> peer:Cloud_wire.Device.t -> (paired, refusal) result;
+  proven : string -> ('device * bond) option;
   serve : 'device -> Lwt_unix.file_descr -> unit Lwt.t;
   version : string;
   origin : string;
@@ -32,6 +35,18 @@ type t = Host : 'device host -> t
 type 'device held = Asks | Coded of string | Proved of 'device
 
 let protocol = 1
+let stretching = Atomic.make 0
+
+module Target = struct
+  type t = string
+
+  let root = "/"
+
+  let of_string path =
+    match path with
+    | target when String.starts_with ~prefix:root target && String.for_all (fun c -> Char.code c > 0x20 && Char.code c < 0x7f) target -> Some target
+    | _ -> None
+end
 
 module Wire = struct
   (** The one header the bridge reads from the core's answers. *)
@@ -76,8 +91,8 @@ module Wire = struct
   let answer answer = { answer; status = None; media = None; body = None; device = None; name = None; credential = None; refusal = None; core = None }
 end
 
-let request (opening : Wire.opening) ~origin =
-  let path = Option.value opening.path ~default:"/" in
+let request (opening : Wire.opening) ~(target : Target.t) ~origin =
+  let path = target in
   let head lines = String.concat "" (List.map (fun line -> line ^ "\r\n") lines) ^ "\r\n" in
   match (opening.opens, opening.verb) with
   | Socket, _ ->
@@ -182,15 +197,18 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
       let* sealed = carrier.receive () in
       let candidates =
         match (greeting.claim, greeting.paired) with
-        | Asking, _ -> [ (Cloud_seal.Channel.Proof.pairing "", Asks) ]
+        | Asking, _ -> [ (Cloud_seal.Channel.Proof.asking, Asks) ]
         | Pairing, _ -> List.map (fun code -> (Cloud_seal.Channel.Proof.pairing code, Coded code)) (host.codes ())
         | Holding, None -> []
         | Holding, Some id ->
             Option.to_list
-              (Option.bind (host.proven id) (fun (device, fingerprint) ->
-                   Option.map (fun proof -> (proof, Proved device)) (Cloud_seal.Channel.Proof.fingerprint fingerprint)))
+              (Option.bind (host.proven id) (fun (device, bond) ->
+                   match bond with
+                   | { phone; box; key } when Cloud_wire.Device.Id.equal phone peer.id && Eqaf.equal (Cloud_wire.Public_key.Box.to_octets box) (Cloud_wire.Public_key.Box.to_octets peer.box) ->
+                       Some (key, Proved device)
+                   | _ -> None))
       in
-      let opened =
+      let tried () =
         Option.bind sealed (fun sealed ->
             List.find_map
               (fun (proof, held) ->
@@ -198,10 +216,20 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
                     Option.map (fun (channel, plain) -> (channel, plain, held)) (Result.to_option (Cloud_seal.Channel.unseal channel sealed))))
               candidates)
       in
+      let at_once = 2 in
+      let* opened =
+        match greeting.claim with
+        | Pairing when Atomic.fetch_and_add stretching 1 >= at_once ->
+            Atomic.decr stretching;
+            Lwt.return_error Busy
+        | Pairing -> Lwt.map Result.ok (Lwt.finalize (fun () -> Lwt_preemptive.detach tried ()) (fun () -> Lwt.return (Atomic.decr stretching)))
+        | Asking | Holding -> Lwt.return_ok (tried ())
+      in
       match (opened, greeting.claim) with
-      | None, Pairing -> turned (host.missed ())
-      | None, (Holding | Asking) -> turned Unpaired
-      | Some (channel, plain, held), _ -> (
+      | Error refusal, _ -> turned refusal
+      | Ok None, Pairing -> turned (host.missed ())
+      | Ok None, (Holding | Asking) -> turned Unpaired
+      | Ok (Some (channel, plain, held)), _ -> (
           let channel = ref channel in
           let sent message =
             match Cloud_seal.Channel.seal !channel message with
@@ -212,18 +240,21 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
           in
           let replied answer = sent (Yojson.Safe.to_string (Wire.answer_to_json answer :> Yojson.Safe.t)) in
           let refused refusal = Lwt.bind (replied { (Wire.answer Refused) with refusal = Some refusal; core = Some host.version }) carrier.close in
-          match (Result.to_option (Derived.parsed Wire.opening_of_json plain), held) with
+          let read =
+            Option.bind (Result.to_option (Derived.parsed Wire.opening_of_json plain)) (fun (opening : Wire.opening) ->
+                Option.map (fun target -> (opening, target)) (Option.fold opening.path ~none:(Some Target.root) ~some:Target.of_string))
+          in
+          match (read, held) with
           | None, _ -> refused Opening
-          | Some opening, _ when opening.v <> protocol || not (String.equal opening.shell host.version) -> refused Version
-          | Some { opens = Ask; name; _ }, Asks ->
-              host.asked ~name:(Option.value name ~default:"Phone");
-              Lwt.bind (replied (Wire.answer Asked)) carrier.close
-          | Some { opens = Pair; name; _ }, Coded code -> (
-              match host.pair ~code ~name:(Option.value name ~default:"Phone") with
+          | Some (opening, _), _ when opening.v <> protocol || not (String.equal opening.shell host.version) -> refused Version
+          | Some ({ opens = Ask; name; _ }, _), Asks ->
+              Result.fold (host.asked ~name:(Option.value name ~default:"Phone")) ~ok:(fun () -> Lwt.bind (replied (Wire.answer Asked)) carrier.close) ~error:refused
+          | Some ({ opens = Pair; name; _ }, _), Coded code -> (
+              match host.pair ~code ~name:(Option.value name ~default:"Phone") ~peer with
               | Ok { device; name; credential } ->
                   Lwt.bind (replied { (Wire.answer Paired) with device = Some device; name = Some name; credential = Some credential }) carrier.close
               | Error refusal -> refused refusal)
-          | Some ({ opens = Socket | Fetch; _ } as opening), Proved device -> (
+          | Some (({ opens = Socket | Fetch; _ } as opening), target), Proved device -> (
               let ours, theirs = Lwt_unix.socketpair Unix.PF_UNIX Unix.SOCK_STREAM 0 in
               Lwt.async (fun () -> Lwt.catch (fun () -> host.serve device theirs) (fun _ -> Lwt.return_unit));
               let input = Lwt_io.of_fd ~mode:Lwt_io.input ours and output = Lwt_io.of_fd ~mode:Lwt_io.output ours in
@@ -231,7 +262,7 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
                 let* () = Lwt.catch (fun () -> Lwt_unix.close ours) (fun _ -> Lwt.return_unit) in
                 carrier.close ()
               in
-              let* () = Lwt_io.write output (request opening ~origin:host.origin) in
+              let* () = Lwt_io.write output (request opening ~target ~origin:host.origin) in
               let* () = Lwt_io.flush output in
               let* lines = head input in
               let status = Option.bind lines (fun lines -> Option.bind (List.nth_opt lines 0) Status.of_line) in
@@ -273,4 +304,4 @@ let answer (credentials : Credentials.t) (Host host) ~(peer : Cloud_wire.Device.
                         })
                     closed
               | (Fetch | Pair | Ask), _, None -> Lwt.finalize (fun () -> refused Socket) closed)
-          | Some { opens = Ask | Pair | Socket | Fetch; _ }, (Asks | Coded _ | Proved _) -> refused Opening))
+          | Some ({ opens = Ask | Pair | Socket | Fetch; _ }, _), (Asks | Coded _ | Proved _) -> refused Opening))

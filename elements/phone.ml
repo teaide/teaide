@@ -391,9 +391,7 @@ and connect (mac : mac) =
           | _, Some screen -> moved screen
           | Some "fetched", None -> ready mac
           | _ -> moved (Offline mac))
-      | Some (Error said) when refusal said = "unpaired" ->
-          ignore (forget ("paired:" ^ mac.device));
-          ignore (ask mac)
+      | Some (Error said) when refusal said = "unpaired" -> moved (Pairing { mac; refused = Some Unknown })
       | Some (Error _) | None -> moved (Offline mac));
       resolved ()
 
@@ -403,7 +401,7 @@ and ask (mac : mac) =
   match wire with
   | None -> resolved (moved (Offline mac))
   | Some wire ->
-      let* proof = Phone_seal.pairing "" in
+      let* proof = Phone_seal.asking () in
       let* answered = stream wire mac ~claim:"asking" ~paired:None ~proof (opening "ask" [ ("name", str (device_name ())) ]) in
       resolved
         (match answered with
@@ -434,7 +432,7 @@ let pair typed name =
                   let* () = write ("paired:" ^ mac.device) { device; credential } in
                   connect mac
               | _ -> resolved (moved (Option.value (versioned mac said) ~default:(Pairing { mac; refused = Some (match refusal said with "expired" | "used" -> Expired | "locked" -> Locked | _ -> Unknown) }))))
-          | Some (Error said) -> resolved (moved (Pairing { mac; refused = Some (match refusal said with "locked" -> Locked | _ -> Wrong) }))
+          | Some (Error said) -> resolved (moved (Pairing { mac; refused = Some (match refusal said with "locked" -> Locked | "busy" -> Unknown | _ -> Wrong) }))
           | None -> resolved (moved (Offline mac))))
   | (Direct | Starting | Signed_out | Signing | Sign_in_failed | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _), _ -> resolved ()
 
