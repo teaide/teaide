@@ -22,8 +22,7 @@ unset secret current
 "${ssh_[@]}" 'umask 077 && sudo install -o teaide-cloud -g teaide-cloud -m 0600 /dev/stdin /etc/teaide-cloud/config.json && sudo systemctl restart teaide-cloud' <<<"$merged"
 unset merged
 
-origin="https://${host#*@}"
-case "$host" in *@84.12.19.186) origin=https://84-12-19-186.sslip.io ;; esac
+origin=${CLOUD_ORIGIN:-https://cloud.teaide.dev}
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   answer=$(curl -fsS -m 5 "$origin/sign-in/providers" 2>/dev/null) && break
   sleep 1

@@ -12,6 +12,7 @@ module Profile = struct
       let config_path = Path.(settings / "config.json") in
       let partial = Path.(backups / "partial.sqlite") in
       let backup_path = {%path|/usr/local/sbin/teaide-cloud-backup|} in
+      let landing = {%path|/var/www/teaide|} in
       let admins = group "admins" in
       let account =
         user name ~account:`System ~home:data ~managehome:`Unmanaged ~shell:{%path|/usr/sbin/nologin|}
@@ -39,6 +40,7 @@ module Profile = struct
             Upgrades.unattended ();
             package "iptables-persistent" ~ensure:`Purged;
             package "netfilter-persistent" ~ensure:`Purged;
+            package "rsync";
             exec "oracle reject rule" ~provider:`Shell
               ~command:"/usr/sbin/iptables -D INPUT -j REJECT --reject-with icmp-host-prohibited"
               ~guard:(`Onlyif "/usr/sbin/iptables -C INPUT -j REJECT --reject-with icmp-host-prohibited");
@@ -74,12 +76,16 @@ module Profile = struct
                 ]
                 @ otlp_flag)
               ~writable:[ data ] ~subscribe:subscribed;
+            file landing ~ensure:`Directory ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root";
             Caddy.server
               [
                 Caddy.site ~certificates
                   ~headers:[ `No_sniff; `No_framing; `Strict_referrer; `Strict_transport 31536000 ]
                   (Host.v Release.cloud_host)
                   (`Proxy (loopback, Release.cloud_port));
+                Caddy.site ~certificates
+                  ~headers:[ `No_sniff; `No_framing; `Strict_referrer; `Strict_transport 31536000 ]
+                  (Host.v Release.domain) (`Files landing);
               ];
             file backup_path ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root"
               ~ensure:

@@ -16,6 +16,11 @@ on:
       - release/**
       - scripts/package-cloud.sh
       - scripts/deploy-cloud.sh
+      - scripts/package-landing.sh
+      - landing/**
+      - docs/design/mockups/LandingHero.dc.html
+      - docs/design/mockups/fonts.css
+      - docs/design/mockups/icons.css
       - packaging/opam-packages
       - packaging/opam-overlay/**
   workflow_dispatch:
@@ -277,8 +282,9 @@ jobs:
 
       - name: Deploy (scripts/deploy-cloud.sh; the config.json of step 4 is placed by hand)
         run: |
+          src/scripts/package-landing.sh "$RUNNER_TEMP/landing"
           src/scripts/deploy-cloud.sh "$HOME/.ssh/config" \
-            "$FILES/teaide-cloud-server/teaide-cloud-linux-$ARCH" "$FILES/cloud-site" "$CERTIFICATES"
+            "$FILES/teaide-cloud-server/teaide-cloud-linux-$ARCH" "$FILES/cloud-site" "$CERTIFICATES" "$RUNNER_TEMP/landing"
           echo "Deployed to the host; $ORIGIN/sign-in/providers answers." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Forget the key

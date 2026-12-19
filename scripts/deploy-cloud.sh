@@ -4,28 +4,31 @@
 # /sign-in/providers asked). The one place these steps live: .github/workflows/cloud.yml runs it, and so does
 # scripts/deploy-cloud-orb.sh from a Mac. The sign-in config.json (step 4) is never touched.
 #
-#   scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal
+#   scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal [LANDING]
 #
 #   SSH_CONFIG  an SSH config with a Host `cloud` that logs in without a prompt
 #   SERVER      the server binary for the host's processor (scripts/package-cloud.sh)
 #   SITE        the rendered puppetx site (infra/cloud: site.exe OUT)
+#   LANDING     the landing page for the release's domain (scripts/package-landing.sh OUT), served from /var/www/teaide
 #
 # The host name, origin, port and processor come from release/main.exe as NAME, ORIGIN, PORT and ARCH (amd64|arm64).
 # The single-quoted commands run on the host and expand there.
 # shellcheck disable=SC2016
 set -eu
 fail() { echo "deploy-cloud: $*" >&2; exit 1; }
-[ $# -eq 4 ] || fail "usage: scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal"
+[ $# -eq 4 ] || [ $# -eq 5 ] || fail "usage: scripts/deploy-cloud.sh SSH_CONFIG SERVER SITE acme|internal [LANDING]"
 config=$1
 server=$2
 site=$3
 certificates=$4
+landing=${5:-}
 : "${NAME:?NAME is the cloud host name (release/main.exe cloud-host)}"
 : "${ORIGIN:?ORIGIN is the cloud origin (release/main.exe cloud-origin)}"
 : "${PORT:?PORT is the cloud port (release/main.exe cloud-port)}"
 : "${ARCH:?ARCH is the host processor, amd64 or arm64}"
 [ -f "$server" ] || fail "no server binary at $server"
 [ -f "$site/manifests/site.pp" ] || fail "no rendered site at $site"
+[ -z "$landing" ] || [ -f "$landing/index.html" ] || fail "no landing page at $landing"
 case "$certificates" in
   acme) through_caddy='' ;;
   internal) through_caddy='-k' ;;
@@ -51,6 +54,13 @@ echo "deploy-cloud: 5. puppet apply"
 on 'rm -rf site'
 scp -q -r -F "$config" "$site" cloud:site
 on 'sudo puppet apply --detailed-exitcodes --modulepath site/modules site/manifests/site.pp; code=$?; [ "$code" = 0 ] || [ "$code" = 2 ] || { echo "puppet apply failed ($code); while /etc/teaide-cloud/config.json is missing it stops at Exec[placed ...]: place it by hand (docs/dev.md, step 4)"; exit 1; }'
+
+if [ -n "$landing" ]; then
+  echo "deploy-cloud: the landing"
+  on 'rm -rf landing'
+  scp -q -r -F "$config" "$landing" cloud:landing
+  on 'sudo rsync -a --delete --chown=root:root --chmod=D755,F644 landing/ /var/www/teaide/ && rm -rf landing'
+fi
 
 echo "deploy-cloud: every library the server links is on the host"
 on 'missing=$(ldd /usr/local/bin/teaide-cloud | grep "not found" || true); [ -z "$missing" ] || { echo "the host lacks libraries the server links (add their packages to infra/cloud/site.ml):"; echo "$missing"; exit 1; }'
