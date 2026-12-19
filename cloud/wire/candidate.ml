@@ -12,7 +12,7 @@ let to_json ({ reach; host; port } : t) =
   (wire_to_json { reach; host = Unix.string_of_inet_addr host; port } :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* reach =
     Decode.parsed "reach" ~expected:"loopback, lan or public" (function "loopback" -> Some Loopback | "lan" -> Some Lan | "public" -> Some Public | _ -> None) (Decode.string "reach" json)
   in

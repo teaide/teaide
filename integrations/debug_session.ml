@@ -192,7 +192,7 @@ let place t target path breakpoints =
        ~seconds:5.)
 
 let handshake t target ~request ~configuration =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* _ =
     Debug_wire.request target.wire "initialize"
       (client_to_json

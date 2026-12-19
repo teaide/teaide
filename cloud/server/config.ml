@@ -45,7 +45,7 @@ type wire = {
 let bare ~base ~local = { base; providers = []; companies = []; local }
 
 let read ~path ~base ~local =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let failed why = Error (`Config (path ^ ": " ^ why)) in
   let url what text =
     let loopback = List.exists (fun prefix -> String.starts_with ~prefix text) [ "http://127.0.0.1:"; "http://127.0.0.1/"; "http://localhost:"; "http://localhost/"; "http://[::1]:" ] in

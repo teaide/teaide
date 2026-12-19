@@ -245,7 +245,7 @@ module Chat = struct
   let act_to_string = function Say -> "chat.say" | Rule_changes -> "changes.rule"
 
   let make ~opens ~previews ~listening ~appears ~acts =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let word text = text <> "" && String.length text <= 40 && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) text in
     let line text = String.trim text <> "" && String.length text <= 200 && not (String.contains text '\n') in
     let* () = once "chat.opens" Chat_api.Subject.kind_to_string (List.map (fun (opener : opener) -> opener.subject) opens) in
@@ -302,7 +302,7 @@ module Chat = struct
       :> Yojson.Safe.t)
 
   let of_json json =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let each field expected parsed = function
       | None -> Ok []
       | Some value ->
@@ -417,7 +417,7 @@ module Bar = struct
           :> Yojson.Safe.t)
 
   let of_json json : (Chat_api.Bar.t, _) result =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* (bar : Wire.bar) = shaped "bar" [ "knows"; "shows" ] Wire.bar_of_json json in
     let* time =
       match Option.map (fun knows -> Option.map (List.map text_of) (items_of knows)) bar.knows with
@@ -472,7 +472,7 @@ module Server = struct
   let registry_name = function Npm -> "npm" | Pypi -> "pypi"
 
   let of_json json =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* (server : Wire.server) =
       shaped "server" [ "name"; "npm"; "pypi"; "version"; "args"; "secrets"; "uses"; "network"; "browser"; "files"; "url"; "sign_in" ] Wire.server_of_json json
     in
@@ -666,7 +666,7 @@ type t = {
 }
 
 let rights ~modules ~calls ~files ~commands ~network ~people ~devices ~account =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let named text =
     let part index word =
       word <> ""
@@ -717,7 +717,7 @@ let rights ~modules ~calls ~files ~commands ~network ~people ~devices ~account =
   Ok { modules = List.sort compare modules; calls = List.sort compare calls; files; commands; network; people; devices; account }
 
 let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~bar ~entries =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* () =
     match (List.find_map (function Kind.Server | Filesystem as kind -> Some kind | View | Canvas | Agent | Layer | Game -> None) (fst kinds :: snd kinds), scheme) with
     | Some _, Some _ | None, None -> Ok ()
@@ -775,7 +775,7 @@ let to_json t =
     :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let text field expected parsed value = Option.fold ~none:(misshaped field expected) ~some:Result.ok (Option.bind (text_of value) parsed) in
   let texts field expected parsed value =
     Option.fold ~none:(misshaped field ("a list of " ^ expected))

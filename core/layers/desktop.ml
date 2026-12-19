@@ -106,7 +106,7 @@ end
 
 let of_wire json =
   let misshaped part found = Error (`Desktop (Misshaped { part; found = Yojson.Safe.to_string found })) in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let wire part read json = Result.map_error (fun _ -> `Desktop (Misshaped { part; found = "null" })) (Derived.read read json) in
   let text part = function `String value -> Ok value | other -> misshaped part other in
   let listed part read = function

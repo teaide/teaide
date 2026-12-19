@@ -111,7 +111,7 @@ let envelope_to_json { id; host; request } =
     :> Yojson.Safe.t)
 
 let envelope_of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let malformed report = `Control (Malformed report) in
   let* (line : Line.t) = Result.map_error (fun (`Derived _) -> malformed "not a request of this version") (Derived.read Line.of_json json) in
   let needs name = Option.to_result ~none:(malformed ("no " ^ name)) in

@@ -54,7 +54,7 @@ module Up = struct
     (packet_to_json up_kind_to_json wire :> Yojson.Safe.t)
 
   let of_json json =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* kind = Decode.string "kind" json in
     match kind with
     | "serve" ->
@@ -99,7 +99,7 @@ module Down = struct
     (packet_to_json down_kind_to_json wire :> Yojson.Safe.t)
 
   let of_json json =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* kind = Decode.string "kind" json in
     match kind with
     | "presence" -> Result.map (fun peers -> Presence peers) (Decode.list "peers" Peer.of_json json)

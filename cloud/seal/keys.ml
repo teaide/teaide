@@ -26,7 +26,7 @@ let to_json t =
    :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* signing =
     Cloud_wire.Decode.parsed "sign_secret" ~expected:"an Ed25519 secret key"
       (fun octets -> Result.to_option (Mirage_crypto_ec.Ed25519.priv_of_octets octets))

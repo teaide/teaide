@@ -110,7 +110,7 @@ end
 
 let of_wire json =
   let misshaped part found = Error (`Frame (Misshaped { part; found = Yojson.Safe.to_string found })) in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let read part decoder json = Result.map_error (fun _ -> `Frame (Misshaped { part; found = "null" })) (Derived.read decoder json) in
   let at json = Derived.Foreign.given json in
   let text part = function `String value -> Ok value | other -> misshaped part other in

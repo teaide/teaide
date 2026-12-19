@@ -103,7 +103,7 @@ type rollout_change = {
 [@@deriving of_json, jsonschema]
 
 let tools (world : World.Launchdarkly.t) =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let flags = ref world.flags in
   let now () =
     let t = Unix.gmtime (Unix.time ()) in

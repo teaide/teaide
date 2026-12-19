@@ -159,7 +159,7 @@ let folder json = Option.bind (Result.to_option (Derived.read Read.pack_of_json 
 
 let verify json journal =
   let against journal =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let required name = Option.to_result ~none:(Not_a_pack ("no " ^ name)) in
     let read =
       let* pack = Result.map_error (fun _ -> Not_a_pack ("the schema is not " ^ schema)) (Derived.read Read.pack_of_json json) in

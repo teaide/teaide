@@ -205,7 +205,7 @@ let install fetch =
     | Unix.WEXITED 0, output -> Ok output
     | (Unix.WEXITED code | Unix.WSIGNALED code | Unix.WSTOPPED code), _ -> Error (`Fetch (Failed { step = label; code }))
   in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let into folder build =
     let part = folder ^ ".part" in
     let* _ = step "clean" "/bin/rm" [ "-rf"; part ] in

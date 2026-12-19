@@ -36,7 +36,7 @@ let parsed path (json : Yojson.Basic.t) =
   | other -> Error (`Sources (Misshaped { path; source = Yojson.Basic.to_string other }))
 
 let read ~config =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let file path =
     match Sys.file_exists path with
     | false -> Ok (File.settings_to_json { sources = None } :> Yojson.Safe.t)

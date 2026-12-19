@@ -126,7 +126,7 @@ let declared ~project =
     let text value = Option.bind value (fun (Wire.Loose_text.Text words) -> words) in
     let supplied = function Wire.Field.Missing -> None | Wire.Field.Given value -> Some value in
     let kept value = Option.map Derived.Foreign.given (supplied value) in
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* _ =
       all
         (List.map

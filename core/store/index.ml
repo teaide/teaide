@@ -178,7 +178,7 @@ let print t =
   ^ "\n"
 
 let read ~trusted text =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let misshaped field = Error (`Index (Misshaped field)) in
   let parsed name parse text = Option.to_result ~none:(`Index (Misshaped name)) (parse text) in
   let nonempty name = function first :: rest -> Ok (first, rest) | [] -> misshaped name in
@@ -259,7 +259,7 @@ let listing package =
           | exception Yojson.Json_error report -> unlisted ("store.json is not JSON: " ^ report)))
 
 let published secret ~store existing package ~file ~icon ~screenshots =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let key = Key.Secret.public secret in
   let* () = Option.fold ~none:(Ok ()) ~some:(fun (index : t) -> if Key.Public.equal index.key key then Ok () else Error (`Index Another_key)) existing in
   let* (listed : listing) = listing package in
