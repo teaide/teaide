@@ -17,6 +17,12 @@ val create : log:Log.t -> session:Protocol.session_id -> dir:string -> project:s
 
 val offer : t -> base:string -> replaces:string option -> (minted, [> `Pairing of error ]) result
 
+(** A phone through the cloud asks to pair: a fresh offer, which Waiting for you shows with the phone's name. *)
+val ask : t -> base:string -> name:string -> (minted, [> `Pairing of error ]) result
+
+(** The person turned down a phone that asked: its offer stops. *)
+val decline : t -> string -> (unit, [> `Pairing of error ]) result
+
 val redeem :
   t ->
   master:string ->

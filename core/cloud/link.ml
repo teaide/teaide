@@ -1,6 +1,6 @@
 open Lwt.Syntax
 
-type role = Dialing | Serving of { core : Cloud_wire.Origin.t }
+type role = Dialing | Serving of { core : Cloud_wire.Origin.t; phones : Phone.t }
 type error = Offline
 
 (** A relayed stream's frames as they arrive. *)
@@ -123,6 +123,7 @@ let start credentials role ~say =
     | Error (`Tunnel failure) ->
         say ("cloud: refused a connection: " ^ Tunnel.describe failure);
         carrier.close ()
+    | Ok ({ kind = Some Phone; _ }, _) -> carrier.close ()
     | Ok ((peer : Cloud_wire.Device.t), channel) -> (
         match (core : Cloud_wire.Origin.t) with
         | Secure _ -> carrier.close ()
@@ -164,13 +165,17 @@ let start credentials role ~say =
         Lwt.wakeup_later told peers
     | Ok (Opened { stream; peer }) ->
         Option.iter
-          (fun core ->
+          (fun (core, phones) ->
             let carrier = relayed t stream (inbox t stream) in
             Lwt.async (fun () ->
                 Lwt.catch
                   (fun () ->
-                    serve core ~path:"relay" carrier ~known:(fun device ->
-                        match Cloud_wire.Device.Id.equal device peer with true -> known t device | false -> Lwt.return_none))
+                    let* found = known t peer in
+                    match found with
+                    | Some ({ kind = Some Phone; _ } as phone) -> Phone.answer credentials phones ~peer:phone carrier
+                    | Some { kind = Some Computer | None; _ } | None ->
+                        serve core ~path:"relay" carrier ~known:(fun device ->
+                            match Cloud_wire.Device.Id.equal device peer with true -> known t device | false -> Lwt.return_none))
                   (fun _ -> Lwt.return_unit)))
           core
     | Ok (Frame { stream; data }) -> Option.iter (fun inbox -> inbox.push (Some data)) (Hashtbl.find_opt t.inboxes (Cloud_wire.Stream.Id.to_string stream))
@@ -217,7 +222,7 @@ let start credentials role ~say =
             Lwt.async (fun () -> write socket t.connection);
             say
               (Printf.sprintf "cloud: linked to %s as %s" (Cloud_wire.Origin.to_string credentials.server) (Cloud_wire.Name.to_string credentials.device.name));
-            let* () = Option.fold ~none:Lwt.return_unit ~some:(fun core -> up t (Serve { origin = core; candidates })) core in
+            let* () = Option.fold ~none:Lwt.return_unit ~some:(fun (core, _) -> up t (Serve { origin = core; candidates })) core in
             let rec listen () =
               let* heard = Socket.receive socket in
               Option.fold ~none:Lwt.return_unit
@@ -246,14 +251,14 @@ let start credentials role ~say =
   Lwt.async (fun () ->
       match role with
       | Dialing -> run None [] 0
-      | Serving { core } ->
+      | Serving { core; phones } ->
           let* loopback = listen core Loopback Unix.inet_addr_loopback in
           let* lan =
             Option.fold ~none:(Lwt.return [])
               ~some:(fun address -> match Unix.inet_addr_of_string address with host -> listen core Lan host | exception Failure _ -> Lwt.return [])
               (Sys.getenv_opt "TEAIDE_CLOUD_LAN")
           in
-          run (Some core) (loopback @ lan) 0);
+          run (Some (core, phones)) (loopback @ lan) 0);
   t
 
 let stop t =

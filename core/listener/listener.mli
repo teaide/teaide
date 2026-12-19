@@ -104,6 +104,12 @@ type started = {
   reach : unit -> Protocol.reach * string;
   stopped : unit Lwt.t;
   relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;  (** Serves one connection from a paired phone through the cloud, already proved. *)
+  redeem :
+    code:string ->
+    name:string ->
+    ( Devices.Device.t * Devices.Credential.t,
+      [ `Unpaired | `Refused of [ `Registry of Devices.Registry.refusal | `Name of Collab.Person.Name.refusal | `Pairing of Devices.Pairing.error ] ] )
+    result;  (** Pairs a phone that proved a live code through the cloud; [`Unpaired] when this core has no pairing. *)
 }
 
 (** The person's Wi-Fi switch, and who to tell when this core's door opens or shuts. *)

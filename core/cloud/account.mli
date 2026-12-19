@@ -34,7 +34,7 @@ val create :
   t
 val standing : t -> standing
 
-val serve : t -> core:Cloud_wire.Origin.t -> say:(string -> unit) -> unit
+val serve : t -> core:Cloud_wire.Origin.t -> phones:Phone.t -> say:(string -> unit) -> unit
 
 val devices : t -> Cloud_wire.Device.t list
 

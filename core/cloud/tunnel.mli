@@ -19,4 +19,7 @@ val answer :
 
 val pump : Cloud_seal.Channel.t -> carrier -> Lwt_unix.file_descr -> unit Lwt.t
 val direct : Lwt_unix.file_descr -> carrier
+(** The clear first frame: this device and its fresh key. *)
+val say : Credentials.t -> carrier -> Cloud_seal.Channel.Hello.t -> unit Lwt.t
+
 val describe : error -> string

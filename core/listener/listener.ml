@@ -99,6 +99,12 @@ type started = {
   reach : unit -> Protocol.reach * string;
   stopped : unit Lwt.t;
   relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;
+  redeem :
+    code:string ->
+    name:string ->
+    ( Devices.Device.t * Devices.Credential.t,
+      [ `Unpaired | `Refused of [ `Registry of Devices.Registry.refusal | `Name of Collab.Person.Name.refusal | `Pairing of Devices.Pairing.error ] ] )
+    result;
 }
 
 (** The launch secret; a socket that does not present it is refused. *)
@@ -797,7 +803,10 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
               | (Protocol.Person_invite _ | Invite_revoke _), Phone _, _ -> Lwt.return_error Protocol.Owner_only
               | Protocol.Device_pair { replaces }, _, Some pairing -> Lwt.return (Result.map (fun minted -> [ minted ]) (paired pairing replaces))
               | Protocol.Device_revoke { device }, _, Some pairing -> Lwt.return (Result.map (fun () -> []) (unpaired pairing device))
-              | (Protocol.Device_pair _ | Device_revoke _), _, None ->
+              | Protocol.Device_decline { pairing = offer }, Launch, Some pairing ->
+                  Lwt.return (Result.map_error (fun (`Pairing (Devices.Pairing.Unwritable report)) -> Protocol.Pairing_unsaved { report }) (Result.map (fun () -> []) (Devices.Pairing.decline pairing offer)))
+              | Protocol.Device_decline _, (Member _ | Phone _), Some _ -> Lwt.return_error Protocol.Owner_only
+              | (Protocol.Device_pair _ | Device_revoke _ | Device_decline _), _, None ->
                   Lwt.return_error (Protocol.Wrong_channel { kind = Protocol.command_kind command })
               | _ ->
                   let heard = ref [] in
@@ -1449,4 +1458,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           reach;
           stopped = accept Loopback socket (fst (Lwt.wait ()));
           relayed = (fun device fd -> connection (Relayed device) fd);
+          redeem =
+            (fun ~code ~name ->
+              Option.fold pairing ~none:(Error `Unpaired) ~some:(fun pairing ->
+                  Result.map_error (fun failure -> `Refused failure) (Devices.Pairing.redeem pairing ~master:(Token.to_string token) ~code ~name)));
         })

@@ -9547,6 +9547,8 @@ type Body
     | WidgetLive { widget : WidgetId, shape : WidgetShape, parts : List WidgetPart }
     | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
     | DevicePaired { device : DeviceId, name : String, pairing : String }
+    | DeviceAsked { pairing : String, name : String, code : String, expires : Float }
+    | DeviceDeclined { pairing : String }
     | DeviceRevoked { device : DeviceId, by : Revoker }
     | PushSubscribed { device : DeviceId }
     | PushUnsubscribed { device : DeviceId, ending : PushEnding }
@@ -9715,6 +9717,7 @@ type Command
     | WidgetRestore { widget : WidgetId }
     | DevicePair { replaces : Maybe String }
     | DeviceRevoke { device : DeviceId }
+    | DeviceDecline { pairing : String }
     | WifiSet { switch : WifiSwitch }
     | PushSubscribe { subscription : Decode.Value }
     | PushUnsubscribe { endpoint : String }
@@ -10066,6 +10069,17 @@ bodyDecoder kind =
                 (\device name pairing -> DevicePaired { device = device, name = name, pairing = pairing })
                 (Decode.field "device" (Decode.map DeviceId Decode.string))
                 (Decode.field "name" Decode.string)
+                (Decode.field "pairing" Decode.string)
+        "device.asked" ->
+            Decode.map4
+                (\pairing name code expires -> DeviceAsked { pairing = pairing, name = name, code = code, expires = expires })
+                (Decode.field "pairing" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "code" Decode.string)
+                (Decode.field "expires" Decode.float)
+        "device.declined" ->
+            Decode.map
+                (\pairing -> DeviceDeclined { pairing = pairing })
                 (Decode.field "pairing" Decode.string)
         "device.revoked" ->
             Decode.map2
@@ -11283,6 +11297,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "device.revoke" )
                 , ( "payload", Encode.object [ ( "device", Encode.string (deviceIdToString payload.device) ) ] )
+                ]
+        DeviceDecline payload ->
+            Encode.object
+                [ ( "kind", Encode.string "device.decline" )
+                , ( "payload", Encode.object [ ( "pairing", Encode.string payload.pairing ) ] )
                 ]
         WifiSet payload ->
             Encode.object

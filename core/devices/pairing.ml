@@ -195,7 +195,27 @@ let offer t ~base ~replaces =
       lifetime = int_of_float Registry.lifetime;
     }
   in
-  Result.map made (locked t (fun registry -> Ok (Registry.offer registry ~now:(Unix.gettimeofday ()) ~replaces)))
+  let asked =
+    Option.bind replaces (fun replaced ->
+        List.find_map (fun (event : Protocol.event) -> match event.body with Device_asked { pairing; name; _ } when String.equal pairing replaced -> Some name | _ -> None) (List.rev (Log.since t.log 0)))
+  in
+  Result.map
+    (fun minted ->
+      Option.iter (fun name -> ignore (Log.append t.log ~session:t.session (Device_asked { pairing = minted.pairing; name; code = minted.code; expires = Unix.gettimeofday () +. Registry.lifetime }))) asked;
+      minted)
+    (Result.map made (locked t (fun registry -> Ok (Registry.offer registry ~now:(Unix.gettimeofday ()) ~replaces))))
+
+let ask t ~base ~name =
+  Result.map
+    (fun minted ->
+      ignore (Log.append t.log ~session:t.session (Device_asked { pairing = minted.pairing; name; code = minted.code; expires = Unix.gettimeofday () +. Registry.lifetime }));
+      minted)
+    (offer t ~base ~replaces:None)
+
+let decline t pairing =
+  Result.map
+    (fun () -> ignore (Log.append t.log ~session:t.session (Device_declined { pairing })))
+    (locked t (fun registry -> Ok (Registry.withdraw registry pairing)))
 
 let redeem t ~master ~code ~name =
   Result.bind (Collab.Person.Name.of_string name) (fun name ->

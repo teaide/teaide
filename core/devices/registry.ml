@@ -59,6 +59,9 @@ let miss t ~now =
   end
   else Error (`Registry Code_unknown)
 
+let withdraw t pairing =
+  t.offers <- List.map (fun ((known : Offer.t), fate) -> (known, match fate with Waiting when String.equal known.pairing pairing -> Withdrawn | other -> other)) t.offers
+
 let waiting t ~now = List.filter_map (fun ((known : Offer.t), fate) -> match fate with Waiting when known.expires >= now -> Some known | Waiting | Redeemed | Withdrawn -> None) t.offers
 
 let proof t id =

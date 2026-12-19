@@ -50,6 +50,9 @@ val miss : t -> now:float -> (unit, [> `Registry of refusal ]) result
 (** The offers that a phone may still redeem. *)
 val waiting : t -> now:float -> Offer.t list
 
+(** Stops one offer: its code no longer pairs. *)
+val withdraw : t -> string -> unit
+
 (** A paired device and the fingerprint of its credential. *)
 val proof : t -> Protocol.device_id -> (Device.t * Credential.fingerprint) option
 val revoke : t -> Protocol.device_id -> (Device.t, [> `Registry of refusal ]) result
