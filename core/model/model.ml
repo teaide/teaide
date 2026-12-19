@@ -305,10 +305,10 @@ let runtime model =
 
 let backing model =
   match model.provider with
-  | Claude _ -> Backing.claude ()
-  | Codex _ -> Backing.codex ()
-  | Command _ -> Backing.Plan Program
-  | Anthropic _ | Openai _ | Replay _ | Absent -> Backing.api
+  | Plan (Claude _) -> Backing.claude ()
+  | Plan (Codex _) -> Backing.codex ()
+  | Plan (Command _) -> Backing.Plan Program
+  | Key (Anthropic _ | Openai _ | Replay _ | Absent) -> Backing.api
 
 let chat_transport model = Option.fold ~none:Hosted ~some:(fun _ -> Native) (runtime model)
 
