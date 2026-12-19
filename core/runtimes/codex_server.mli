@@ -12,8 +12,9 @@ type steer = string -> (unit, string) result Lwt.t
 (** What a turn asks: words with the local images that go with them, or Codex's own review of the working tree. *)
 type operation = Prompt of { text : string; images : string list } | Review_working_tree
 
-(** Whether a new thread is written to Codex's sessions: a chat's is, a turn that belongs to no chat is not. *)
-type kept = Kept | Ephemeral
+(** Whether a new thread is written to Codex's sessions: a chat's is; a turn that belongs to no chat, TeaIDE's own
+    helper on the person's Codex login, is not, and only a development build may make one. *)
+type kept = Kept | Ephemeral of Build.development
 
 (** The thread a turn runs on: a new one, a thread to resume (unless this server has it loaded), or a new thread
     forked from [parent] through its turn [through]. *)

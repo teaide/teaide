@@ -31,11 +31,15 @@ type arranged = { words : string; replies : turn list }
 (** A recorded critique: found by a piece of its subject. *)
 type critiqued = { subject : string; answers : turn list }
 
-type provider =
+(** A provider that may sign in with the person's Claude or ChatGPT plan, or a program TeaIDE cannot see into. *)
+type plan =
   | Command of { command : string; args : string list; speaks : speech }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Claude of Claude.t  (** [claude -p]: a chat's live process keeps the person's CLAUDE.md and skills, not their hooks or MCP. *)
   | Codex of { model : string; effort : string; off : string list }
       (** Codex's app server, on the person's own Codex login; [off] names the skills it starts with disabled. *)
+
+(** A provider that never uses a plan login: an API key, an endpoint, recorded replies, or none. *)
+type key =
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
   | Openai of { base_url : string; model : string; key : string option }
@@ -55,6 +59,8 @@ type provider =
       (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn, with
           [stepped], the model a step named that a live run would use. *)
   | Absent  (** None is set up: a goal that takes no turn, such as a summon by name, still runs; every turn fails. *)
+
+type provider = Plan of plan | Key of key
 
 (** A provider, and the replay script every reply is also written into when [TEAIDE_RECORD] names one. *)
 type t = { provider : provider; tape : string option; cwd : string option }
@@ -109,28 +115,29 @@ let chosen_model ~project chosen =
       | Some "codex", Trusted ->
           let model = Option.value ~default:"gpt-6.2-astra" said.model in
           let effort = Option.value ~default:"xhigh" said.effort in
-          Ok (Codex { model; effort; off = [] })
+          Ok (Plan (Codex { model; effort; off = [] }))
       | Some "claude", Trusted ->
           let model = Option.value ~default:"claude-opus-5-5" said.model in
-          Ok (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ]))
+          Ok (Plan (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ])))
       | Some "command", Trusted ->
           Option.to_result ~none:(`Model Protocol.Command_missing)
             (Option.map
                (fun command ->
                  let args = Option.value ~default:[] said.args in
-                 match (Filename.basename command, said.output) with
-                 | "claude", _ -> Claude (Claude.of_args ~program:command args)
-                 | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
-                 | _, (Some _ | None) -> Command { command; args; speaks = Plain })
+                 Plan
+                   (match (Filename.basename command, said.output) with
+                   | "claude", _ -> Claude (Claude.of_args ~program:command args)
+                   | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
+                   | _, (Some _ | None) -> Command { command; args; speaks = Plain }))
                said.command)
       | Some "openai", Trusted ->
           Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "An OpenAI-compatible model needs base_url and model in .teaide/model.json." }))
             (Option.bind said.base_url (fun base_url ->
-                 Option.map (fun model -> Openai { base_url; model; key = Model_profile.openai_key ~project }) said.model))
+                 Option.map (fun model -> Key (Openai { base_url; model; key = Model_profile.openai_key ~project })) said.model))
       | Some "anthropic", (Trusted | Untrusted _) ->
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
-               (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" said.model; key; project })
+               (fun key -> Key (Anthropic { model = Option.value ~default:"claude-opus-5-5" said.model; key; project }))
                (Model_profile.anthropic_key ~project))
       | Some "replay", (Trusted | Untrusted _) -> (
           let script =
@@ -157,6 +164,7 @@ let chosen_model ~project chosen =
           | recorded ->
               let recorded = Result.value ~default:Recording.empty (Derived.read Recording.of_json recorded) in
               Ok
+                (Key
                 (Replay
                    {
                      script;
@@ -176,7 +184,7 @@ let chosen_model ~project chosen =
                      critiques = each (fun (judged : Recording.critiqued) -> { subject = worded judged.subject; answers = turns judged.turns }) recorded.critiques;
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                      stepped = None;
-                   }))
+                   })))
       | Some provider, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
       | None, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
 
@@ -230,8 +238,8 @@ let turn_selection ~project session =
 
 let actions model =
   match model.provider with
-  | Codex _ -> [ Protocol.Review_working_tree ]
-  | Command _ | Claude _ | Anthropic _ | Openai _ | Replay _ | Absent -> []
+  | Plan (Codex _) -> [ Protocol.Review_working_tree ]
+  | Plan (Command _ | Claude _) | Key (Anthropic _ | Openai _ | Replay _ | Absent) -> []
 
 let settings_command ~project (command : Protocol.command) =
   let refused reason = Protocol.Model_settings_refused { reason } in
@@ -262,38 +270,38 @@ let settings_command ~project (command : Protocol.command) =
 
 let name t =
   match t.provider with
-  | Command { command; args; _ } -> Trust.shown (command :: args)
-  | Claude claude -> Trust.shown (Claude.shown claude)
-  | Codex { model; effort; off = _ } -> Trust.shown [ "codex"; "app-server"; "--model"; model; "--effort"; effort ]
-  | Anthropic { model; _ } -> model
-  | Openai { base_url; model; _ } -> model ^ " at " ^ base_url
-  | Replay { script; _ } -> "replay " ^ Filename.basename script
-  | Absent -> "none"
+  | Plan (Command { command; args; _ }) -> Trust.shown (command :: args)
+  | Plan (Claude claude) -> Trust.shown (Claude.shown claude)
+  | Plan (Codex { model; effort; off = _ }) -> Trust.shown [ "codex"; "app-server"; "--model"; model; "--effort"; effort ]
+  | Key (Anthropic { model; _ }) -> model
+  | Key (Openai { base_url; model; _ }) -> model ^ " at " ^ base_url
+  | Key (Replay { script; _ }) -> "replay " ^ Filename.basename script
+  | Key Absent -> "none"
 
 let chosen t =
   match t.provider with
-  | Codex { model; _ } -> model
-  | Command { command; _ } -> Filename.basename command
-  | Claude claude -> Option.value ~default:(Filename.basename (Claude.program claude)) (Claude.model claude)
-  | Anthropic { model; _ } | Openai { model; _ } -> model
-  | Replay { stepped; script; _ } -> Option.value ~default:("replay " ^ Filename.basename script) stepped
-  | Absent -> "none"
+  | Plan (Codex { model; _ }) -> model
+  | Plan (Command { command; _ }) -> Filename.basename command
+  | Plan (Claude claude) -> Option.value ~default:(Filename.basename (Claude.program claude)) (Claude.model claude)
+  | Key (Anthropic { model; _ } | Openai { model; _ }) -> model
+  | Key (Replay { stepped; script; _ }) -> Option.value ~default:("replay " ^ Filename.basename script) stepped
+  | Key Absent -> "none"
 
-let absent = { provider = Absent; tape = None; cwd = None }
+let absent = { provider = Key Absent; tape = None; cwd = None }
 let working_in t ~folder = { t with cwd = Some folder }
 let without_skills t names =
   match t.provider with
-  | Codex codex -> { t with provider = Codex { codex with off = names } }
-  | Claude claude -> { t with provider = Claude (Claude.without_skills claude names) }
-  | Command _ | Anthropic _ | Openai _ | Replay _ | Absent -> t
+  | Plan (Codex codex) -> { t with provider = Plan (Codex { codex with off = names }) }
+  | Plan (Claude claude) -> { t with provider = Plan (Claude (Claude.without_skills claude names)) }
+  | Plan (Command _) | Key (Anthropic _ | Openai _ | Replay _ | Absent) -> t
 
 type chat_transport = Native | Hosted
 
 let runtime model =
   match model.provider with
-  | Codex _ -> Some Native_session.Codex
-  | Claude _ -> Some Native_session.Claude_code
-  | Command _ | Anthropic _ | Openai _ | Replay _ | Absent -> None
+  | Plan (Codex _) -> Some Native_session.Codex
+  | Plan (Claude _) -> Some Native_session.Claude_code
+  | Plan (Command _) | Key (Anthropic _ | Openai _ | Replay _ | Absent) -> None
 
 let backing model =
   match model.provider with
@@ -306,17 +314,17 @@ let chat_transport model = Option.fold ~none:Hosted ~some:(fun _ -> Native) (run
 
 let named t chosen =
   match t.provider with
-  | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
-  | Openai _ when String.starts_with ~prefix:"claude-" chosen -> t
-  | Openai openai -> { t with provider = Openai { openai with model = chosen } }
-  | Codex _ when String.starts_with ~prefix:"claude-" chosen -> t
-  | Codex codex -> { t with provider = Codex { codex with model = chosen } }
-  | Command { command; args; speaks } ->
+  | Key (Anthropic anthropic) -> { t with provider = Key (Anthropic { anthropic with model = chosen }) }
+  | Key (Openai _) when String.starts_with ~prefix:"claude-" chosen -> t
+  | Key (Openai openai) -> { t with provider = Key (Openai { openai with model = chosen }) }
+  | Plan (Codex _) when String.starts_with ~prefix:"claude-" chosen -> t
+  | Plan (Codex codex) -> { t with provider = Plan (Codex { codex with model = chosen }) }
+  | Plan (Command { command; args; speaks }) ->
       let rec swapped = function "--model" :: _ :: rest -> Some ("--model" :: chosen :: rest) | arg :: rest -> Option.map (List.cons arg) (swapped rest) | [] -> None in
-      { t with provider = Command { command; args = Option.value ~default:args (swapped args); speaks } }
-  | Claude claude -> { t with provider = Claude (Claude.named claude chosen) }
-  | Replay replay -> { t with provider = Replay { replay with stepped = Some chosen } }
-  | Absent -> t
+      { t with provider = Plan (Command { command; args = Option.value ~default:args (swapped args); speaks }) }
+  | Plan (Claude claude) -> { t with provider = Plan (Claude (Claude.named claude chosen)) }
+  | Key (Replay replay) -> { t with provider = Key (Replay { replay with stepped = Some chosen }) }
+  | Key Absent -> t
 
 let words (message : Llm.message) = String.concat "" (List.map (function Llm.Text text -> text | Image _ -> "") message.parts)
 
@@ -370,7 +378,23 @@ let conversation ~project ?stable ~varying history =
 
 let longest = 16000
 
-let cache_life t = match t.provider with Anthropic _ | Openai _ | Claude _ | Codex _ | Command _ | Replay _ | Absent -> 300.
+let cache_life t = match t.provider with Key (Anthropic _ | Openai _ | Replay _ | Absent) | Plan (Claude _ | Codex _ | Command _) -> 300.
+
+(** How a helper's turns reach its model: on a key, or on a plan login with a development build's evidence. *)
+type runs = Keyed of key | Planned of { plan : plan; development : Build.development }
+
+type helper = { model : t; runs : runs }
+
+let helper build t =
+  match (t.provider, build) with
+  | Key key, (Build.Release | Development _) -> Ok { model = t; runs = Keyed key }
+  | Plan plan, Development development -> Ok { model = t; runs = Planned { plan; development } }
+  | Plan (Command _ | Claude _ | Codex _), Release -> Error (`Model Protocol.Helpers_need_key)
+
+let helping helper = helper.model
+
+let helpers_need_key =
+  "TeaIDE's own helpers, like the widget maker, need an API key or another model provider. With Claude Max, Ultra or Team, a key is already paid for: Claude Console → API Keys."
 
 let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~system history =
   let varying = system in
@@ -609,149 +633,14 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
               | Api_refused { code; message } -> "api_refused " ^ code ^ " " ^ message
               | Replay_unmatched { cue } -> "replay_unmatched " ^ cue
               | Replay_exhausted { cue; turn } -> Printf.sprintf "replay_exhausted %s %d" cue turn
-              | Replay_for_agents_only -> "replay_for_agents_only")
+              | Replay_for_agents_only -> "replay_for_agents_only"
+              | Helper_on_plan -> "helper_on_plan")
           | _ -> "")
         result)
   @@
-  match t.provider with
-  | Replay { goals; questions; widgets; arrangements; resolutions; critiques; received; stepped; _ } -> (
-      let within text piece =
-        let text = Sessions.Words.lowered text and piece = Sessions.Words.lowered piece in
-        let n = String.length piece in
-        let rec at i = i + n <= String.length text && (String.sub text i n = piece || at (i + 1)) in
-        n > 0 && at 0
-      in
-      let picked key text recorded =
-        Option.fold
-          ~none:(List.find_opt (fun item -> within text (key item)) recorded)
-          ~some:Option.some
-          (List.find_opt (fun item -> Sessions.Words.unordered (key item) = Sessions.Words.unordered text) recorded)
-      in
-      let found turns =
-        Option.fold
-          ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
-          ~some:(fun turns -> Option.to_result ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = told + 1 })) (List.nth_opt turns told))
-          turns
-      in
-      let recorded text = picked (fun (goal : goal) -> goal.goal) text goals in
-      let answered =
-        match cue with
-        | Widget { wish } ->
-            let asked = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) in
-            Option.fold
-              ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
-              ~some:(fun (made : made) ->
-                Option.to_result ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked })) (List.nth_opt made.attempts (asked - 1)))
-              (picked (fun (made : made) -> made.wish) wish widgets)
-        | Asking { question } ->
-            let working reply = { reply; thinking = ""; usage = Llm.unused; counted = Estimated; pace = At_once } in
-            found
-              (Option.fold
-                 ~none:
-                   (Option.map
-                      (fun work ->
-                        [
-                          working
-                            (String.concat "\n"
-                               [
-                                 "```elm";
-                                 "module Main exposing (main)";
-                                 "";
-                                 "import Agent exposing (..)";
-                                 "import Node";
-                                 "";
-                                 "";
-                                 "main : Task String String";
-                                 "main =";
-                                 "    Node.startWork { work = Just Node." ^ work ^ " } |> mapErr (\\_ -> \"the work did not start\") |> map (\\_ -> \"started\")";
-                                 "```";
-                               ]);
-                          working "On it.";
-                        ])
-                      (Option.fold
-                         ~none:(Option.map (fun _ -> "Same") (picked (fun (made : made) -> made.wish) question widgets))
-                         ~some:(fun _ -> Some "New") (recorded question)))
-                 ~some:(fun (recorded : question) -> Some recorded.replies)
-                 (picked (fun (recorded : question) -> recorded.question) question questions))
-        | Arranging { words } ->
-            found (Option.map (fun (recorded : arranged) -> recorded.replies) (picked (fun (recorded : arranged) -> recorded.words) words arrangements))
-        | Resolving { words } ->
-            found (Option.map (fun (recorded : arranged) -> recorded.replies) (picked (fun (recorded : arranged) -> recorded.words) words resolutions))
-        | Critiquing { subject } ->
-            found (Option.map (fun (recorded : critiqued) -> recorded.answers) (picked (fun (recorded : critiqued) -> recorded.subject) subject critiques))
-        | Planning { goal } -> found (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
-        | Doing { goal; part; round } ->
-            found
-              (Option.bind (recorded goal) (fun recorded ->
-                   Option.map
-                     (fun (found : part) -> if round = 0 then found.turns else found.again)
-                     (picked (fun (recorded : part) -> recorded.part) part recorded.parts)))
-      in
-      (match Sys.is_directory (Filename.dirname received) with
-      | exception Sys_error _ -> ( try Sys.mkdir (Filename.dirname received) 0o755 with Sys_error _ -> ())
-      | true | false -> ());
-      (try
-         Out_channel.with_open_gen [ Open_append; Open_creat; Open_text ] 0o644 received (fun channel ->
-             Out_channel.output_string channel
-               (let said = List.filter (fun (message : Llm.message) -> message.role = User) history in
-                let first messages = Option.fold ~none:"" ~some:words (List.nth_opt messages 0) in
-                Yojson.Basic.to_string
-                  (received_to_json
-                     {
-                       cue = label;
-                       model = stepped;
-                       system;
-                       prompt = first said;
-                       last = first (List.rev said);
-                       images =
-                         List.concat_map
-                           (fun (message : Llm.message) ->
-                             List.filter_map (function Llm.Image { media; data } -> Some { media; bytes = String.length data * 3 / 4 } | Text _ -> None) message.parts)
-                           history;
-                       estimated = { input = prompted; output = Result.fold ~ok:(fun (turn : turn) -> estimated turn.reply) ~error:(fun _ -> 0) answered };
-                     })
-                ^ "\n"))
-       with Sys_error _ -> ());
-      match answered with
-      | Error fault -> Lwt.return_error fault
-      | Ok (recorded : turn) -> (
-          let answer =
-            {
-              reply = { Llm.text = recorded.reply; usage = { recorded.usage with output = min recorded.usage.output limit } };
-              counted = recorded.counted;
-              thinking = recorded.thinking;
-              cost = None;
-            }
-          in
-          let pieces text =
-            let words = String.split_on_char ' ' text in
-            let spaced = List.mapi (fun index word -> if index < List.length words - 1 then word ^ " " else word) words in
-            let size = max 1 ((List.length spaced + 23) / 24) in
-            List.filter
-              (fun piece -> piece <> "")
-              (List.rev
-                 (fst
-                    (List.fold_left
-                       (fun (grouped, count) word ->
-                         match grouped with current :: earlier when count < size -> ((current ^ word) :: earlier, count + 1) | _ -> (word :: grouped, 1))
-                       ([], 0) spaced)))
-          in
-          let events =
-            List.map (fun piece -> Streaming.Event.Thinking piece) (pieces recorded.thinking) @ List.map (fun piece -> Streaming.Event.Text piece) (pieces recorded.reply)
-          in
-          match recorded.pace with
-          | At_once ->
-              List.iter heard events;
-              Lwt.return_ok answer
-          | After seconds ->
-              let step = seconds /. float_of_int (List.length events + 1) in
-              Lwt.bind (Lwt_list.iter_s (fun event -> Lwt.map (fun () -> heard event) (Lwt_unix.sleep step)) events) (fun () ->
-                  Lwt.map (fun () -> Ok answer) (Lwt_unix.sleep step))
-          | Never -> fst (Lwt.task ())))
-  | Absent -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
-  | Codex { model; effort; off } -> (
+  let codex ~model ~effort ~off way =
       let cwd = Option.value ~default:(Sys.getcwd ()) t.cwd in
-          let next = Option.fold ~none:Native_session.Opening ~some:(fun (chat : chat) -> Native_session.towards Codex chat.next) chat in
+          let next = match way with `Chat (chat : chat) -> Native_session.towards Codex chat.next | `Helper _ -> Native_session.Opening in
           let images =
             List.concat_map
               (fun (message : Llm.message) ->
@@ -776,13 +665,13 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
             match action with
             | Some Protocol.Review_working_tree -> Runtimes.Codex_server.Review_working_tree
             | None ->
-                let lead = match (next, chat) with Native_session.Opening, _ | _, None -> system | (Continuing _ | Branching _), Some _ -> varying in
+                let lead = match (next, way) with Native_session.Opening, _ | _, `Helper _ -> system | (Continuing _ | Branching _), `Chat _ -> varying in
                 Prompt { text = String.concat "\n\n" (List.filter (( <> ) "") [ lead; Claude.transcript history ]); images }
           in
           let thread =
-            match (next, chat) with
-            | Opening, Some _ -> Runtimes.Codex_server.Fresh Kept
-            | Opening, None -> Fresh Ephemeral
+            match (next, way) with
+            | Opening, `Chat _ -> Runtimes.Codex_server.Fresh Kept
+            | Opening, `Helper development -> Fresh (Ephemeral development)
             | Continuing place, _ -> Resumed (Native_session.Id.to_string place.session)
             | Branching place, _ -> Forked { parent = Native_session.Id.to_string place.session; through = place.mark }
           in
@@ -796,8 +685,8 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
           in
           let opened () = Runtimes.Codex_server.opened (Runtimes.Wire.spawned ~cwd ~name:"codex" "codex" ("app-server" :: disabled)) in
           let ran =
-            match chat with
-            | None ->
+            match way with
+            | `Helper _ ->
                 Lwt.bind (opened ()) (function
                   | Error report -> Lwt.return_error report
                   | Ok server ->
@@ -807,7 +696,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                             (Result.map (fun (turned : Runtimes.Codex_server.turned) -> turned.reply))
                             (Runtimes.Codex_server.turn server (settings tools) ~thread ~operation ~heard ~control:(Option.value ~default:ignore control)))
                         (fun () -> Runtimes.Codex_server.closed server))
-            | Some chat ->
+            | `Chat chat ->
                 let relay = ref tools in
                 Runtimes.Live.using chat.live ~chat:chat.conversation
                   {
@@ -840,10 +729,9 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
             (fun () -> Lwt.map (function Ok reply -> streamed reply | Error report -> Error (`Model (Protocol.Request_failed { report = "Codex: " ^ report }))) ran)
             (function
               | Lwt.Canceled -> Lwt.fail Lwt.Canceled
-              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex: " ^ Printexc.to_string problem }))))
-  | Command { command; args; speaks } ->
-      spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
-  | Claude claude -> (
+              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex: " ^ Printexc.to_string problem })))
+  in
+  let claude_turn claude way =
       let folder = Filename.concat (Filename.get_temp_dir_name ()) "teaide-prompts" in
       let written (prefix : Claude.prefix) =
         match Sys.file_exists prefix.file with
@@ -856,9 +744,9 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
               Sys.rename fresh prefix.file
             with Sys_error _ -> ())
       in
-      match chat with
-      | None ->
-          let run = Claude.run claude ~folder ~environment:(Unix.environment ()) ?stable ~system:varying history in
+      match way with
+      | `Helper development ->
+          let run = Claude.run claude ~development ~folder ~environment:(Unix.environment ()) ?stable ~system:varying history in
           written run.prefix;
           let rec unmarked text =
             let found needle from =
@@ -874,7 +762,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
           Lwt.map
             (Result.map (fun (said : answer) -> { said with reply = { said.reply with text = unmarked said.reply.text } }))
             (spoken ~command:(Claude.program claude) ~argv:run.argv ~environment:run.environment ~prompt:run.input Streamed)
-      | Some chat ->
+      | `Chat (chat : chat) ->
           let next = Native_session.towards Claude_code chat.next in
           let prompt, lead = match stable with Some stable -> (stable, varying) | None -> (varying, "") in
           let cost = ref None in
@@ -924,50 +812,196 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                 ran)
             (function
               | Lwt.Canceled -> Lwt.fail Lwt.Canceled
-              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ Printexc.to_string problem }))))
-  | Anthropic { model; key; project } ->
-      let { system; messages } = conversation ~project ?stable ~varying history in
-      posted ~url:"https://api.anthropic.com/v1/messages"
-        ~headers:[ "content-type: application/json"; "anthropic-version: 2023-06-01"; "anthropic-beta: server-side-fallback-2026-07-01"; "x-api-key: " ^ key ]
-        ~parsed:Streaming.Messages.parsed
-        (Request.Messages.to_json
-           {
-             model;
-             max_tokens = max 1 (min longest limit);
-             stream = true;
-             thinking = { type_ = Adaptive; display = Summarized };
-             output_config = { effort = (match cue with Widget _ -> Medium | Critiquing _ | Resolving _ -> Low | Planning _ | Doing _ | Asking _ | Arranging _ -> High) };
-             fallbacks = (match String.starts_with ~prefix:"claude-haiku" model with true -> None | false -> Some Default);
-             cache_control = Streaming.Block.ephemeral;
-             system;
-             messages;
-           })
-  | Openai { base_url; model; key } ->
-      let message (message : Llm.message) =
-        let images = List.filter_map (function Llm.Image { media; data } -> Some ("data:" ^ media ^ ";base64," ^ data) | Text _ -> None) message.parts in
-        {
-          Request.Completions.role = (match message.role with User -> User | Assistant -> Assistant);
-          content =
-            (match images with
-            | [] -> Words (words message)
-            | _ :: _ ->
-                Parts
-                  (Said { type_ = Text; text = words message }
-                  :: List.map (fun url -> Request.Completions.Shown { type_ = Image_url; image_url = { url } }) images));
-        }
-      in
-      posted
-        ~url:((match String.ends_with ~suffix:"/" base_url with true -> String.sub base_url 0 (String.length base_url - 1) | false -> base_url) ^ "/chat/completions")
-        ~headers:("content-type: application/json" :: Option.fold ~none:[] ~some:(fun key -> [ "authorization: Bearer " ^ key ]) key)
-        ~parsed:Streaming.Chat_completions.parsed
-        (Request.Completions.to_json
-           {
-             model;
-             max_tokens = max 1 (min longest limit);
-             stream = true;
-             stream_options = { include_usage = true };
-             messages = { role = System; content = Words system } :: List.map message history;
-           })
+              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ Printexc.to_string problem })))
+  in
+  match (chat, t.provider) with
+  | Some chat, Plan (Claude claude) -> claude_turn claude (`Chat chat)
+  | Some chat, Plan (Codex { model; effort; off }) -> codex ~model ~effort ~off (`Chat chat)
+  | None, (Plan _ | Key _) | Some _, (Plan (Command _) | Key _) -> (
+      match helper Build.current t with
+      | Error (`Model (_ : Protocol.model_setup)) -> Lwt.return_error (`Model Protocol.Helper_on_plan)
+      | Ok { runs = Planned { plan = Claude claude; development }; _ } -> claude_turn claude (`Helper development)
+      | Ok { runs = Planned { plan = Codex { model; effort; off }; development }; _ } -> codex ~model ~effort ~off (`Helper development)
+      | Ok { runs = Planned { plan = Command { command; args; speaks }; development = _ }; _ } ->
+          spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
+      | Ok { runs = Keyed (Replay { goals; questions; widgets; arrangements; resolutions; critiques; received; stepped; _ }); _ } -> (
+          let within text piece =
+            let text = Sessions.Words.lowered text and piece = Sessions.Words.lowered piece in
+            let n = String.length piece in
+            let rec at i = i + n <= String.length text && (String.sub text i n = piece || at (i + 1)) in
+            n > 0 && at 0
+          in
+          let picked key text recorded =
+            Option.fold
+              ~none:(List.find_opt (fun item -> within text (key item)) recorded)
+              ~some:Option.some
+              (List.find_opt (fun item -> Sessions.Words.unordered (key item) = Sessions.Words.unordered text) recorded)
+          in
+          let found turns =
+            Option.fold
+              ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
+              ~some:(fun turns -> Option.to_result ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = told + 1 })) (List.nth_opt turns told))
+              turns
+          in
+          let recorded text = picked (fun (goal : goal) -> goal.goal) text goals in
+          let answered =
+            match cue with
+            | Widget { wish } ->
+                let asked = List.length (List.filter (fun (message : Llm.message) -> message.role = User) history) in
+                Option.fold
+                  ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
+                  ~some:(fun (made : made) ->
+                    Option.to_result ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked })) (List.nth_opt made.attempts (asked - 1)))
+                  (picked (fun (made : made) -> made.wish) wish widgets)
+            | Asking { question } ->
+                let working reply = { reply; thinking = ""; usage = Llm.unused; counted = Estimated; pace = At_once } in
+                found
+                  (Option.fold
+                     ~none:
+                       (Option.map
+                          (fun work ->
+                            [
+                              working
+                                (String.concat "\n"
+                                   [
+                                     "```elm";
+                                     "module Main exposing (main)";
+                                     "";
+                                     "import Agent exposing (..)";
+                                     "import Node";
+                                     "";
+                                     "";
+                                     "main : Task String String";
+                                     "main =";
+                                     "    Node.startWork { work = Just Node." ^ work ^ " } |> mapErr (\\_ -> \"the work did not start\") |> map (\\_ -> \"started\")";
+                                     "```";
+                                   ]);
+                              working "On it.";
+                            ])
+                          (Option.fold
+                             ~none:(Option.map (fun _ -> "Same") (picked (fun (made : made) -> made.wish) question widgets))
+                             ~some:(fun _ -> Some "New") (recorded question)))
+                     ~some:(fun (recorded : question) -> Some recorded.replies)
+                     (picked (fun (recorded : question) -> recorded.question) question questions))
+            | Arranging { words } ->
+                found (Option.map (fun (recorded : arranged) -> recorded.replies) (picked (fun (recorded : arranged) -> recorded.words) words arrangements))
+            | Resolving { words } ->
+                found (Option.map (fun (recorded : arranged) -> recorded.replies) (picked (fun (recorded : arranged) -> recorded.words) words resolutions))
+            | Critiquing { subject } ->
+                found (Option.map (fun (recorded : critiqued) -> recorded.answers) (picked (fun (recorded : critiqued) -> recorded.subject) subject critiques))
+            | Planning { goal } -> found (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
+            | Doing { goal; part; round } ->
+                found
+                  (Option.bind (recorded goal) (fun recorded ->
+                       Option.map
+                         (fun (found : part) -> if round = 0 then found.turns else found.again)
+                         (picked (fun (recorded : part) -> recorded.part) part recorded.parts)))
+          in
+          (match Sys.is_directory (Filename.dirname received) with
+          | exception Sys_error _ -> ( try Sys.mkdir (Filename.dirname received) 0o755 with Sys_error _ -> ())
+          | true | false -> ());
+          (try
+             Out_channel.with_open_gen [ Open_append; Open_creat; Open_text ] 0o644 received (fun channel ->
+                 Out_channel.output_string channel
+                   (let said = List.filter (fun (message : Llm.message) -> message.role = User) history in
+                    let first messages = Option.fold ~none:"" ~some:words (List.nth_opt messages 0) in
+                    Yojson.Basic.to_string
+                      (received_to_json
+                         {
+                           cue = label;
+                           model = stepped;
+                           system;
+                           prompt = first said;
+                           last = first (List.rev said);
+                           images =
+                             List.concat_map
+                               (fun (message : Llm.message) ->
+                                 List.filter_map (function Llm.Image { media; data } -> Some { media; bytes = String.length data * 3 / 4 } | Text _ -> None) message.parts)
+                               history;
+                           estimated = { input = prompted; output = Result.fold ~ok:(fun (turn : turn) -> estimated turn.reply) ~error:(fun _ -> 0) answered };
+                         })
+                    ^ "\n"))
+           with Sys_error _ -> ());
+          match answered with
+          | Error fault -> Lwt.return_error fault
+          | Ok (recorded : turn) -> (
+              let answer =
+                {
+                  reply = { Llm.text = recorded.reply; usage = { recorded.usage with output = min recorded.usage.output limit } };
+                  counted = recorded.counted;
+                  thinking = recorded.thinking;
+                  cost = None;
+                }
+              in
+              let pieces text =
+                let words = String.split_on_char ' ' text in
+                let spaced = List.mapi (fun index word -> if index < List.length words - 1 then word ^ " " else word) words in
+                let size = max 1 ((List.length spaced + 23) / 24) in
+                List.filter
+                  (fun piece -> piece <> "")
+                  (List.rev
+                     (fst
+                        (List.fold_left
+                           (fun (grouped, count) word ->
+                             match grouped with current :: earlier when count < size -> ((current ^ word) :: earlier, count + 1) | _ -> (word :: grouped, 1))
+                           ([], 0) spaced)))
+              in
+              let events =
+                List.map (fun piece -> Streaming.Event.Thinking piece) (pieces recorded.thinking) @ List.map (fun piece -> Streaming.Event.Text piece) (pieces recorded.reply)
+              in
+              match recorded.pace with
+              | At_once ->
+                  List.iter heard events;
+                  Lwt.return_ok answer
+              | After seconds ->
+                  let step = seconds /. float_of_int (List.length events + 1) in
+                  Lwt.bind (Lwt_list.iter_s (fun event -> Lwt.map (fun () -> heard event) (Lwt_unix.sleep step)) events) (fun () ->
+                      Lwt.map (fun () -> Ok answer) (Lwt_unix.sleep step))
+              | Never -> fst (Lwt.task ())))
+      | Ok { runs = Keyed Absent; _ } -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
+      | Ok { runs = Keyed (Anthropic { model; key; project }); _ } ->
+          let { system; messages } = conversation ~project ?stable ~varying history in
+          posted ~url:"https://api.anthropic.com/v1/messages"
+            ~headers:[ "content-type: application/json"; "anthropic-version: 2023-06-01"; "anthropic-beta: server-side-fallback-2026-07-01"; "x-api-key: " ^ key ]
+            ~parsed:Streaming.Messages.parsed
+            (Request.Messages.to_json
+               {
+                 model;
+                 max_tokens = max 1 (min longest limit);
+                 stream = true;
+                 thinking = { type_ = Adaptive; display = Summarized };
+                 output_config = { effort = (match cue with Widget _ -> Medium | Critiquing _ | Resolving _ -> Low | Planning _ | Doing _ | Asking _ | Arranging _ -> High) };
+                 fallbacks = (match String.starts_with ~prefix:"claude-haiku" model with true -> None | false -> Some Default);
+                 cache_control = Streaming.Block.ephemeral;
+                 system;
+                 messages;
+               })
+      | Ok { runs = Keyed (Openai { base_url; model; key }); _ } ->
+          let message (message : Llm.message) =
+            let images = List.filter_map (function Llm.Image { media; data } -> Some ("data:" ^ media ^ ";base64," ^ data) | Text _ -> None) message.parts in
+            {
+              Request.Completions.role = (match message.role with User -> User | Assistant -> Assistant);
+              content =
+                (match images with
+                | [] -> Words (words message)
+                | _ :: _ ->
+                    Parts
+                      (Said { type_ = Text; text = words message }
+                      :: List.map (fun url -> Request.Completions.Shown { type_ = Image_url; image_url = { url } }) images));
+            }
+          in
+          posted
+            ~url:((match String.ends_with ~suffix:"/" base_url with true -> String.sub base_url 0 (String.length base_url - 1) | false -> base_url) ^ "/chat/completions")
+            ~headers:("content-type: application/json" :: Option.fold ~none:[] ~some:(fun key -> [ "authorization: Bearer " ^ key ]) key)
+            ~parsed:Streaming.Chat_completions.parsed
+            (Request.Completions.to_json
+               {
+                 model;
+                 max_tokens = max 1 (min longest limit);
+                 stream = true;
+                 stream_options = { include_usage = true };
+                 messages = { role = System; content = Words system } :: List.map message history;
+               }))
 
 let adopted ~from ~into =
   let target = Model_profile.project_file into in

@@ -544,7 +544,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
              List.filter_map missing
                [
                  ("git", "projects and their history", on_path "git");
-                 ("claude", "Claude Code as the agents' model", on_path "claude");
+                 ("claude", (match Build.current with Release -> "chats in your own Claude Code" | Development _ -> "Claude Code as the agents' model"), on_path "claude");
                  ("Chrome", "the widget maker's design review", Design.Browser.chrome ());
                  ("node", "JavaScript and TypeScript projects", on_path "node");
                  ("opam", "OCaml projects", on_path "opam");

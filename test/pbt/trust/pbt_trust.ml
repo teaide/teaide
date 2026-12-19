@@ -128,7 +128,7 @@ let claude_shown =
           placed project 1
             (Some (Yojson.Safe.to_string (`Assoc [ ("provider", `String "command"); ("command", `String "/usr/local/bin/claude"); ("args", `List (List.map (fun arg -> `String arg) args)) ])));
           let claude = Claude.of_args ~program:"/usr/local/bin/claude" args in
-          let ran = Claude.run claude ~folder:"/prompts" ~environment:[||] ~system:"s" [] in
+          let ran = Claude.run claude ~development:(Pbt.development ()) ~folder:"/prompts" ~environment:[||] ~system:"s" [] in
           let rec unnamed = function "--model" :: _ :: rest -> unnamed rest | word :: rest -> word :: unnamed rest | [] -> [] in
           let line = Trust.shown (unnamed (Claude.command claude)) ^ ", with --model by step: the planner claude-sonnet-5-5, the agents " in
           let agents = Option.value ~default:"Claude Code's default" (Claude.model claude) ^ ", the widget maker claude-sonnet-5-5" in

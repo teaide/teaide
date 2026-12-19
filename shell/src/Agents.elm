@@ -536,6 +536,9 @@ modelFaultText fault =
         Protocol.ReplayForAgentsOnly ->
             "a replay script answers agents only"
 
+        Protocol.HelperOnPlan ->
+            "TeaIDE's own helpers, like the widget maker, need an API key or another model provider. With Claude Max, Ultra or Team, a key is already paid for: Claude Console → API Keys."
+
 
 counting : Int -> String -> String
 counting count noun =

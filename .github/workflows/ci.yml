@@ -1,5 +1,6 @@
 # The gates of CLAUDE.md on every push and pull request, on every platform TeaIDE ships for: Linux amd64, Linux arm64
-# and macOS on Apple silicon build everything (the shell with the pinned Dartea) and run @runtest. Linux amd64 also runs
+# and macOS on Apple silicon build everything (the shell with the pinned Dartea) and run @runtest; Linux arm64 and macOS
+# then build it again with the release profile. Linux amd64 also runs
 # test/e2e/workspace-home.mjs in headless Chrome, on replay agents: no live model. docs/release.md, "CI and releases".
 name: CI
 
@@ -90,6 +91,13 @@ jobs:
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
           retention-days: 7
+
+      # What people download is built with dune's release profile, in which TeaIDE's own helpers never run on a plan
+      # login (docs/dev.md, "Development and release builds"); the platforms without e2e build it too, last, since it
+      # rebuilds _build/default.
+      - name: dune build @default, release profile
+        if: matrix.e2e == 'none'
+        run: opam exec -- scripts/build.sh --release
 
       - name: Trim dune's cache
         if: always()

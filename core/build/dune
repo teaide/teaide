@@ -1,0 +1,17 @@
+(library
+ (name build)
+ (public_name teaide.build))
+
+(rule
+ (targets build.ml)
+ (enabled_if (= %{profile} release))
+ (action
+  (with-stdout-to %{targets}
+   (echo "type development = |\ntype t = Release | Development of development\n\nlet current = Release\n"))))
+
+(rule
+ (targets build.ml)
+ (enabled_if (<> %{profile} release))
+ (action
+  (with-stdout-to %{targets}
+   (echo "type development = Development_build\ntype t = Release | Development of development\n\nlet current = Development Development_build\n"))))

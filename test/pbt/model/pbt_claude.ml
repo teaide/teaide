@@ -51,7 +51,7 @@ let () =
         Gen.(pair arguments environment)
         (fun (args, environment) ->
           let claude = Claude.of_args ~program:"/usr/local/bin/claude" args in
-          let run = Claude.run claude ~folder ~environment ~system:"the system" [ { Llm.role = User; parts = [ Text "the task" ] } ] in
+          let run = Claude.run claude ~development:(Pbt.development ()) ~folder ~environment ~system:"the system" [ { Llm.role = User; parts = [ Text "the task" ] } ] in
           let once flag value pairs = List.length (List.filter (( = ) (flag, value)) pairs) = 1 in
           let model =
             let rec last found = function
@@ -99,7 +99,7 @@ let () =
               (fun (history, runs) (varying, said) ->
                 let history = history @ said in
                 let system = match stable with Some _ -> varying | None -> "the critic's rules" in
-                (history, runs @ [ (varying, Claude.run claude ~folder ~environment:[||] ?stable ~system history) ]))
+                (history, runs @ [ (varying, Claude.run claude ~development:(Pbt.development ()) ~folder ~environment:[||] ?stable ~system history) ]))
               ([], []) turns
             |> snd
           in
@@ -143,7 +143,7 @@ let () =
           in
           let name binding = Option.fold ~none:binding ~some:(fun at -> String.sub binding 0 at) (String.index_opt binding '=') in
           let kept binding = String.starts_with ~prefix:"LC_" (name binding) || List.mem (name binding) allowed in
-          let run = Claude.run (Claude.of_args ~program:"claude" []) ~folder ~environment ~system:"s" [ { Llm.role = User; parts = [ Text "t" ] } ] in
+          let run = Claude.run (Claude.of_args ~program:"claude" []) ~development:(Pbt.development ()) ~folder ~environment ~system:"s" [ { Llm.role = User; parts = [ Text "t" ] } ] in
           let switches = [ "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1" ] in
           Array.to_list run.environment = List.filter kept (Array.to_list environment) @ switches
           || Test.fail_reportf "passed: %s" (String.concat " " (Array.to_list run.environment)));

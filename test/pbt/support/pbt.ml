@@ -61,3 +61,5 @@ let json =
                  (1, map (fun items -> `List items) (list_size (int_range 0 5) (self (depth - 1))));
                  (1, map (fun members -> `Assoc members) (list_size (int_range 0 5) (pair key (self (depth - 1)))));
                ]))
+
+let development () = match Build.current with Development development -> development | Release -> failwith "the property tests run in a development build"
