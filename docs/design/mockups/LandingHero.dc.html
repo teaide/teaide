@@ -1033,14 +1033,6 @@ let zq = 0;
 addEventListener('scroll', () => { if (!zq) zq = requestAnimationFrame(() => { zq = 0; zoom(); }); }, { passive: true });
 addEventListener('resize', zoom); zoom();
 place((phone.matches ? PHONE : DESK)[0]); setView('v-room', 'Chats', people(0)); appInstant(); ['r0a', 'r0b'].forEach((c) => $(c).classList.add('on')); $('cap').innerHTML = BEATS[0].cap; tabs.querySelector('.tab').classList.add('on');
-const pop = $('phonepop'), onp = $('onphone');
-$('qr2').innerHTML = $('qr').innerHTML;
-const onpWord = () => { onp.textContent = phone.matches ? 'Open the phone app' : 'Open on your phone'; };
-onpWord(); phone.addEventListener('change', onpWord);
-const popShow = (on) => { pop.hidden = !on; onp.setAttribute('aria-expanded', String(on)); };
-onp.addEventListener('click', () => { if (phone.matches) location.href = 'People.dc.html?s=w-start&device=phone'; else popShow(pop.hidden); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape') popShow(false); });
-if (new URLSearchParams(location.search).get('phone') === 'open') { document.querySelector('.close').scrollIntoView({ block: 'center' }); if (!phone.matches) popShow(true); }
 let started = false;
 new IntersectionObserver(([e]) => {
   if (e.isIntersecting) { if (!paused) show(started ? cur : (reduce ? 2 : 0)); started = true; }
