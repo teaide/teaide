@@ -285,14 +285,40 @@ matches.
   `/opt/teaide`, `/usr/local/bin/teaide` and `/usr/local/share`. Running it again replaces the version installed. It
   runs `teaide version` after installing and names the distribution's command for any missing library.
 
-Variables: `TEAIDE_DOWNLOAD_BASE`, where the release's files are (a placeholder until the hosting is chosen; GitHub
-Releases' `…/releases/latest/download` fits, since the script finds the versioned names in `SHA256SUMS`; `file://`
-works for tests); `TEAIDE_INSTALL=deb|tarball` to choose on Linux; `TEAIDE_PREFIX` for the tarball's folder, or on macOS the folder that
+Variables: `TEAIDE_DOWNLOAD_BASE`, where the release's files are (`https://teaide.dev/download/latest` by default,
+"Downloads" below; the script finds the versioned names in `SHA256SUMS`; `file://` works for tests); `TEAIDE_INSTALL=deb|tarball` to choose on Linux; `TEAIDE_PREFIX` for the tarball's folder, or on macOS the folder that
 gets `TeaIDE.app`.
 
 A release is published by CI from a tag ("CI and releases", below). By hand: `make app` on the Mac, `make linux`, then upload `dist/SHA256SUMS`, the `.zip`, the `.dmg`,
 both tarballs, both `.deb`s and `scripts/install.sh` to one place. Build the Mac app and the Linux packages into the
 same `dist/` (each run rewrites `SHA256SUMS` over all of them) and remove older versions' files first.
+
+### Downloads
+
+The release's files are served from the cloud host, by the landing's Caddy, at `https://teaide.dev/download/`
+(`/var/www/teaide/download/` on the host):
+
+| URL | What |
+|---|---|
+| `/download/TeaIDE.dmg` | the Mac disk image; the landing's "Download for Mac" links here |
+| `/download/teaide_amd64.deb`, `/download/teaide_arm64.deb` | the Ubuntu packages; the landing's "Linux" links to amd64 |
+| `/download/SHA256SUMS` | checksums of those three |
+| `/download/<VERSION>/` | every file under its versioned name, `install.sh` and their `SHA256SUMS` |
+| `/download/latest/` | a link to the newest `<VERSION>/`: the install script's download base (`Release.download_base`) |
+
+To publish, build (`make app`, `make linux`), then:
+
+```
+scripts/publish-download.sh dist/TeaIDE-<VERSION>.dmg dist/TeaIDE-<VERSION>-macos-arm64.zip \
+  dist/teaide_<VERSION>_amd64.deb dist/teaide_<VERSION>_arm64.deb \
+  dist/teaide-<VERSION>-linux-amd64.tar.gz dist/teaide-<VERSION>-linux-arm64.tar.gz _build/default/scripts/install.sh
+```
+
+It logs in as `scripts/cloud-sign-in.sh` does (`ubuntu@84.12.19.186`, `~/.ssh/teaide_cloud`, the host key from
+`infra/cloud/known_hosts`), installs the files root-owned, 0644, points `latest` at the version, writes both
+`SHA256SUMS` on the host, and checks each URL's `Content-Length` against the file. Any subset may be published; the
+stable names and the checksums follow what is there. `scripts/deploy-cloud.sh` replaces the landing with
+`rsync --delete` but leaves `download/` alone.
 
 ## CI and releases
 
