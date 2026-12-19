@@ -4106,7 +4106,7 @@ view model =
       "feed": {
         "source": "people.here",
         "data": [
-          { "person": "p1", "name": "Gleb", "colour": "purple", "role": "approver", "owner": true, "here": { "screen": "code", "file": "src/lexer.ml" } },
+          { "person": "p1", "name": "Max", "colour": "purple", "role": "approver", "owner": true, "here": { "screen": "code", "file": "src/lexer.ml" } },
           { "person": "p2", "name": "Ana", "colour": "teal", "role": "member", "owner": false, "here": null }
         ]
       }
