@@ -93,6 +93,14 @@
  (modules pbt_cloud_outbox)
  (libraries pbt cloud cloud_wire cloud_seal qcheck-core))
 
+; The open endpoints' limits: a bucket's rate over any window, the gate's bounded table and its clients by address, the
+; cap on sign-ins under way, and the handler's 429 with Retry-After and 503.
+
+(test
+ (name pbt_cloud_limits)
+ (modules pbt_cloud_limits)
+ (libraries pbt cloud_wire cloud_seal cloud_server duration status dream lwt yojson qcheck-core))
+
 ; The vectors the browser's sealed channel (elements/phone_seal.ml) is checked against, byte for byte
 ; (test/e2e/phone-seal.mjs reads phone_vectors.json).
 

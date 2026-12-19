@@ -3,14 +3,35 @@
 (** What a refusal is, as its [code] says it. *)
 module Code : sig
   type t =
+    | Already_a_repository
     | Auth_failed
     | Bad_id
+    | Bad_jump
     | Bad_request
+    | Bad_target
     | Bad_value
     | Bad_user
     | Bad_host
     | Bad_port
     | Bad_path
+    | Clone_failed
+    | Command_failed
+    | Core_late
+    | Folder_not_empty
+    | Git_failed
+    | Name_taken
+    | No_project
+    | Not_a_branch
+    | Not_a_folder
+    | Not_a_name
+    | Only_agents_ask
+    | Only_agents_branch
+    | Only_agents_move
+    | Only_agents_unbranch
+    | Only_agents_work
+    | Outside_search_roots
+    | Project_access_declined
+    | Scratch_command
     | Unbracketed_ipv6
     | Binary_mismatch
     | Build_incomplete
@@ -41,8 +62,10 @@ module Code : sig
     | Tool_refused
     | Unknown_flag
     | Unknown_host
+    | Unknown_machine
     | Unknown_project
     | Unknown_verb
+    | Unsafe_remote_home
 
   val of_json : Yojson.Basic.t -> t
   val to_json : t -> Yojson.Basic.t

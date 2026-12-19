@@ -122,7 +122,8 @@ let send t recipient name params =
         (fun () ->
           let* () = Lwt_io.write t.process#stdin (Yojson.Basic.to_string message ^ "\000") in
           let* () = Lwt_io.flush t.process#stdin in
-          Lwt.pick [ answer; Lwt.map (fun () -> Error (Said (name ^ " got no answer in 30 s"))) (Lwt_unix.sleep 30.) ])
+          let patience = Duration.of_seconds 30. in
+          Duration.timeout patience ~late:(Error (Said (name ^ " got no answer in " ^ Duration.said patience))) answer)
         (fun _ ->
           Hashtbl.remove t.pending id;
           Lwt.return_error (Exited name))

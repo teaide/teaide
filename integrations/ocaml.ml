@@ -362,18 +362,17 @@ let ocaml () =
       ~about:"Accept the outputs the last dune test printed (expect tests, cram) into the sources: dune promote, for one file or all." Changes
       { schema = promoting_jsonschema; of_json = promoting_of_json } promoted_to_json (fun { path } ->
         Result.map_error failure
-          (Result.bind
-             (Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) path)
-             (fun paths ->
-               Result.bind (project ()) (fun folder ->
-                   let within path =
-                     match String.starts_with ~prefix:(folder ^ "/") path with
-                     | true -> String.sub path (String.length folder + 1) (String.length path - String.length folder - 1)
-                     | false -> path
-                   in
-                   Result.bind (dune folder ("promote" :: List.map within paths)) (fun (status, output) ->
-                       if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
-                       else Ok { promoted = List.map (fun path -> placed folder path) (Ocaml_output.promoted output) })))));
+          (let open Result.Syntax in
+           let* paths = Option.fold ~none:(Ok []) ~some:(fun path -> Result.map (fun path -> [ path ]) (Files.inside path)) path in
+           let* folder = project () in
+           let within path =
+             match String.starts_with ~prefix:(folder ^ "/") path with
+             | true -> String.sub path (String.length folder + 1) (String.length path - String.length folder - 1)
+             | false -> path
+           in
+           let* status, output = dune folder ("promote" :: List.map within paths) in
+           if status <> 0 then Error (`Ocaml (Refused { program = "dune"; status; output = tail output }))
+           else Ok { promoted = List.map (fun path -> placed folder path) (Ocaml_output.promoted output) }));
     Tool.typed ~name:"ocaml_packages"
       ~about:
         "The opam packages installed in the project's switch, each with its version, the newest version opam knows and its scope: \

@@ -1243,7 +1243,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                               (Project_command.answered call
                                                  ~output:(Option.fold ~none:"" ~some:(function Value.V_string out -> out | _ -> "") (List.find_map (function "out", value -> Some value | _ -> None) fields))
                                                  ~ending:(Exited number)
-                                                 ~duration_ms:(Float.to_int ((Unix.gettimeofday () -. started) *. 1000.)))
+                                                 ~took:(Duration.between started (Unix.gettimeofday ())))
                                              :> Yojson.Safe.t)),
                                       match Project_command.reach declared with Call_reads -> state | Call_changes -> after )
                               | performed -> performed)
@@ -2285,9 +2285,17 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
               let+ () = step "Building the widget" in
               noticed t agent (Began (Awaiting_tool { tool = "build" }))
           | Broke _ -> step "The widget failed to build. Retrying."
-          | Tried { trial = Fine; _ } -> step "The widget displayed live data"
+          | Trying _ -> step "Checking the widget on live data"
+          | Tried { trial = Fine; _ } -> step "The widget shows live data"
           | Tried { trial = Rendered; _ } -> step "The widget rendered"
+          | Tried { trial = Awaits_person; _ } -> step "The widget is live and waits for you to use it"
+          | Tried { trial = Unfed; _ } -> step "The widget is live and has no data yet"
+          | Tried { trial = Silent sources; _ } -> step ("The widget is live; no data came yet from " ^ String.concat ", " sources)
+          | Tried { trial = Unseen; _ } -> step "The widget runs, but what it shows could not be read"
+          | Tried { trial = Overdue seconds; _ } -> step (Printf.sprintf "The widget runs; its first screen did not come within %d seconds" seconds)
           | Tried { trial; _ } -> step ("Live data check: " ^ Maker.Trial.describe trial)
+          | Shooting { round = 0; _ } -> step "Checking the widget at a dock's and a tab's size"
+          | Shooting _ -> step "Checking the fixed widget at a dock's and a tab's size"
           | Reviewed { round; tally; _ } ->
               step
                 (Printf.sprintf "Checked the widget at a dock's and a tab's size%s: %s"
@@ -2416,7 +2424,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
           let made = Widgets.Layer.Name.widget name in
           let report =
             String.concat " "
-              ((match trial with Fine | Rendered | Silent _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
+              ((match trial with Fine | Rendered | Awaits_person | Unfed | Silent _ | Unseen | Overdue _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
           in
           let where =
             match place with

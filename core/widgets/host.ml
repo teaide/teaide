@@ -731,7 +731,7 @@ let data bus source =
                ended = (match ended with Not_ended -> None | Expired -> Some "expired" | Failed _ -> Some "failed");
                report = (match ended with Failed report -> Some report | Not_ended | Expired -> None);
              }
-         | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (int_of_float (until *. 1000.)) }
+         | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (Duration.to_ms (Duration.of_seconds until)) }
          | Signed_in { name; device; via } -> { none with state = Signed_in; name = Some name; device = Some device; via = Some via })
   | _ when source = "cloud.owner" -> fed Fed.owner_to_json { name = bus.host.workspace.owner () }
   | _ when source = "cloud.devices" ->
@@ -2436,16 +2436,16 @@ let preview (t : t) ~scope ~source =
                         })
                 (candidate t name (Layers.Stack.modules proposed (Layers.Stack.size proposed)))))
 
-type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list; pressed : Yojson.Safe.t -> string option -> sighting option }
+type sighting = { tree : Yojson.Safe.t; sources : (string * answer) list; pressed : Yojson.Safe.t -> string option -> sighting option }
+and answer = Gave_items | Gave_none | Gave_state | Unanswered
 
-let rec seen live ~fed ~silent =
+let rec seen live ~sources =
   Option.bind (Result.to_option (Live.drawn live)) (fun value ->
       Option.map
         (fun tree ->
          {
            tree;
-           fed;
-           silent;
+           sources;
            pressed =
              (fun path text ->
                Option.bind (steps_of path) (fun steps ->
@@ -2454,7 +2454,7 @@ let rec seen live ~fed ~silent =
                         (Result.bind
                            (Live.message live ~view:value steps (Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text))
                            (Live.updated live)))
-                     (fun (pressed, _) -> seen pressed ~fed ~silent)));
+                     (fun (pressed, _) -> seen pressed ~sources)));
          })
         (Result.to_option (displayed value)))
 
@@ -2467,10 +2467,18 @@ let sighted t (Protocol.Widget_id name) ~patience =
     | None when late -> Lwt.return_none
     | Some { built = Running running; _ } -> (
         let sources = Result.fold ~ok:(List.map (fun (listening : Live.listening) -> listening.source)) ~error:(fun _ -> []) (Live.listening running.live) in
-        let fed, silent = List.partition (fun source -> List.mem_assoc source running.fed) sources in
-        match (silent, late) with
-        | [], _ | _ :: _, true -> Lwt.return (seen running.live ~fed ~silent)
-        | _ :: _, false -> Lwt.bind (Lwt_unix.sleep 0.25) look)
+        let bus = bus t name running.manifest in
+        let answered source =
+          match (List.mem_assoc source running.fed, Option.map (Derived.read (Derived.Lenient.list_of_json Fun.id)) (data bus source)) with
+          | false, _ -> (source, Unanswered)
+          | true, Some (Ok []) -> (source, Gave_none)
+          | true, Some (Ok (_ :: _)) -> (source, Gave_items)
+          | true, (Some (Error _) | None) -> (source, Gave_state)
+        in
+        let answers = List.map answered sources in
+        match (List.exists (fun (_, answer) -> answer = Unanswered) answers, late) with
+        | false, _ | true, true -> Lwt.return (seen running.live ~sources:answers)
+        | true, false -> Lwt.bind (Lwt_unix.sleep 0.25) look)
     | None -> Lwt.bind (Lwt_unix.sleep 0.25) look
   in
   look ()

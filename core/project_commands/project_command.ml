@@ -31,7 +31,7 @@ type answer = {
   stdout : string;
   stderr : string;
   exit_code : int; [@key "exitCode"]
-  duration_ms : int; [@key "durationMs"]
+  took : Duration.t; [@key "durationMs"]
   timed_out : timeout option; [@key "timedOut"]
   staged : staged option; [@option] [@drop_default]
   dropped : string list option; [@option] [@drop_default]
@@ -126,7 +126,7 @@ let declared ~project =
     let text value = Option.bind value (fun (Wire.Loose_text.Text words) -> words) in
     let supplied = function Wire.Field.Missing -> None | Wire.Field.Given value -> Some value in
     let kept value = Option.map Derived.Foreign.given (supplied value) in
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* _ =
       all
         (List.map
@@ -311,7 +311,7 @@ let script call =
     (Option.fold ~none:" </dev/null" ~some:(fun _ -> "") call.input)
     nonce nonce
 
-let answered call ~output ~(ending : Contained.ending) ~duration_ms =
+let answered call ~output ~(ending : Contained.ending) ~took =
   let marker = "\nTEAIDE-STDERR-" ^ nonce call ^ "\n" in
   let rec last from found =
     match from + String.length marker <= String.length output with
@@ -327,7 +327,7 @@ let answered call ~output ~(ending : Contained.ending) ~duration_ms =
     stdout;
     stderr;
     exit_code = (match ending with Exited code -> code | Stopped _ -> 124);
-    duration_ms;
+    took;
     timed_out = (match ending with Stopped seconds -> Some { seconds } | Exited _ -> None);
     staged = None;
     dropped = None;
@@ -358,7 +358,7 @@ let hosted hub ~project stamp =
                         (hosted_fault_to_json { code = "changes"; detail = t.name ^ " changes the project: it runs from a widget or an agent, whose changes go to review" } :> Yojson.Safe.t)
                   | Ok call, Call_reads ->
                       Lwt.map
-                        (fun (ran : Contained.t) -> Ok (answer_to_json (answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms) :> Yojson.Safe.t))
+                        (fun (ran : Contained.t) -> Ok (answer_to_json (answered call ~output:ran.output ~ending:ran.ending ~took:ran.took) :> Yojson.Safe.t))
                         (Contained.run ~project ~seconds:t.seconds (script call)));
             }
           in

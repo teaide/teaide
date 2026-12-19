@@ -13,7 +13,7 @@ let ticked clock ~(sight : Protocol.visibility) ~at =
   match (sight, clock.flight, clock.last) with
   | Hidden, _, _ -> Held Unseen
   | Shown, Taking, _ -> Held Busy
-  | Shown, Free, Some last when (at -. last) *. 1000. < Float.of_int fastest -> Held Too_soon
+  | Shown, Free, Some last when Duration.compare (Duration.between last at) (Duration.of_ms fastest) < 0 -> Held Too_soon
   | Shown, Free, (Some _ | None) -> Let_in { last = Some at; flight = Taking }
 
 let taken clock = { clock with flight = Free }

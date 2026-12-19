@@ -21,7 +21,7 @@ let to_json ({ name; sign; box; kind } : t) =
     :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* name = Name.of_json "name" json in
   let* sign = Public_key.Sign.of_json "sign" json in
   let* box = Public_key.Box.of_json "box" json in

@@ -1,0 +1,32 @@
+# Values that are other people's syntax: a file or a folder, the column, then the reason.
+core/shell_grant chars a lexer of POSIX shell words
+core/shell_grant strings the shell's programs, options and reserved words as a person types them
+core/reach/shell_reach.ml chars a lexer of POSIX shell words
+core/reach/shell_reach.ml strings the shell's programs, options and reserved words as a person types them
+integrations/screen.ml chars a terminal emulator's decoder of escape sequences
+core/integration/yaml.ml chars a YAML lexer
+core/integration/yaml.ml strings YAML's own words, such as true, null and its tags
+integrations/codeowners.ml chars a lexer of CODEOWNERS globs and owners
+integrations/http_routes.ml chars a lexer of route patterns in a web framework's source
+integrations/http_routes.ml strings the framework calls and HTTP methods as source spells them
+integrations/jql.ml chars a lexer of Jira's query language
+integrations/jql.ml strings JQL's own keywords and fields
+integrations/tests_text.ml chars a reader of test runners' plain output
+integrations/tests_dune.ml chars a reader of dune's test output
+integrations/tests_dune.ml strings dune's and the test runners' words as they print them
+integrations/tests_node.ml chars a reader of node test runners' output
+integrations/tests_node.ml strings node test runners' words as they print them
+integrations/tests_python.ml chars a reader of pytest's output
+integrations/tests_python.ml strings pytest's words as it prints them
+integrations/tests_junit.ml chars a reader of JUnit XML
+integrations/ocaml_output.ml chars a reader of the OCaml compiler's and dune's messages
+core/collab/socket.ml chars a decoder of WebSocket frames
+core/cloud/socket.ml chars a decoder of WebSocket frames
+core/node/wire.ml chars a decoder of WebSocket frames
+core/collab/decoder.ml chars a decoder of Yjs updates
+core/collab/encoder.ml chars an encoder of Yjs updates
+core/collab/update.ml chars a decoder of Yjs updates
+core/collab/state_vector.ml chars a decoder of Yjs state vectors
+core/derived/by_value/by_value.ml strings OCaml's own identifiers, which the ratchet looks for in the syntax tree
+core/derived/by_value/main.ml strings the folders the ratchet skips, as by_string's and by_number's main
+core/elm_source chars Elm's own syntax: the characters a name, a string literal and a comment may hold

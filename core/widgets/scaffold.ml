@@ -15,7 +15,7 @@ type listing = { summary : string; licence : string; tags : string list; screens
 type scaffolded = { folder : string; app : Derived.Foreign.t; next : string } [@@deriving to_json]
 
 let write order ~within =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let replaced ~old ~by text =
     let n = String.length old in
     let buffer = Buffer.create (String.length text) in

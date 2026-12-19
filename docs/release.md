@@ -1,8 +1,8 @@
 # Releases: macOS and Linux
 
 TeaIDE ships to people who do not build it as `TeaIDE.app`, for macOS 13 or later on Apple silicon, in a disk image
-and a zip; and for Linux on x86_64 and arm64, as a `.deb` for Ubuntu 24.04 and a tarball for other distributions
-("Linux" below). One install script fetches the right one ("The install script"). Double-clicking the app opens a window
+and a zip; and for Linux on x86_64 and arm64, as a `.deb` for Ubuntu 24.04, an `.rpm` for Fedora and openSUSE, and a
+tarball for other distributions ("Linux" below); Homebrew, the AUR and Nix are in "Other Unixes". One install script fetches the right one ("The install script"). Double-clicking the app opens a window
 on the start screen; there is no terminal and no browser tab to keep open. The version is in `VERSION` (0.1.0 now);
 `CHANGELOG.md` says what each version holds.
 
@@ -38,6 +38,19 @@ Variants:
   again before handing the app on.
 - `scripts/package-mac.sh --no-build` packages what `_build` holds, and stops when that is a development build;
   `--no-dmg` stops at the app.
+
+The disk image opens as an installer window, drawn on the board `docs/design/mockups/DmgWindow.dc.html`: 680 × 440 pt,
+TeaIDE on the left and an Applications link on the right at 112 pt, an arrow between them, "Drag TeaIDE to
+Applications", the macOS 15 first-open path at the bottom beside `First launch.txt`, and TeaIDE's icon as the volume's. Finder writes
+the icons' names black over a background picture in dark and light mode alike, so each name sits on a light pill drawn
+into the picture.
+`node packaging/macos/dmg-background.mjs` renders the board's background (`?s=background`) at 1x and 2x with headless
+Chrome and packs both into `packaging/macos/dmg-background.tiff` (`tiffutil -cathidpicheck`), which Finder shows on
+Retina screens at 2x; run it after changing the board. `package-mac.sh` makes a writable image, has Finder lay the window
+out with AppleScript (bounds, icon view, icon and text size, positions, the background in a hidden `.background`
+folder, no toolbar, sidebar, path or status bar), waits for Finder's `.DS_Store`, and converts the image to a
+compressed one. Finder needs a logged-in session: GitHub's macOS runners have one; over plain SSH it fails. The first
+run on a Mac asks once whether the terminal may control Finder (System Settings › Privacy & Security › Automation).
 - A new version: change `VERSION`, add its entry to `CHANGELOG.md`, `make app`. The core, the start screen's footer,
   the About panel and the disk image's name all read it.
 
@@ -135,12 +148,13 @@ TeaIDE.app/Contents/
 
 ## First launch on another Mac
 
-1. Copy `TeaIDE-0.1.0.dmg` over, open it, and drag TeaIDE to Applications. `First launch.txt` in the image says the
-   same as this section.
+1. Copy `TeaIDE-0.1.0.dmg` over and open it: its window says "Drag TeaIDE to Applications", with an arrow from
+   TeaIDE to the Applications folder. `First launch.txt` in the image says the same as this section, and the
+   window's bottom line gives the macOS 15 path.
 2. The app is not signed by an identified developer or notarised yet, so macOS asks once:
+   - macOS 15 and later, where right-click → Open no longer passes: open TeaIDE once and choose Done, then
+     System Settings › Privacy & Security › "TeaIDE was blocked to protect your Mac" › Open Anyway, and confirm.
    - macOS 14 and earlier: right-click TeaIDE in Applications, choose Open, then Open in the dialog.
-   - macOS 15 and later, where right-click → Open no longer passes: open it once and choose Done, then System
-     Settings, Privacy & Security, "TeaIDE was blocked…", Open Anyway, and confirm.
    - Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/TeaIDE.app`.
 3. The start screen opens. Type a folder's path, `@` for a recent project, a git URL to clone, or `user@host`.
    Opening a folder for the first time asks whether to trust it.
@@ -217,6 +231,7 @@ teaide-<VERSION>-linux-<arch>/        arch: amd64 or arm64
   VERSION  THIRD_PARTY_NOTICES.md
 teaide-<VERSION>-linux-<arch>.tar.gz  that folder
 teaide_<VERSION>_<arch>.deb           that folder as /opt/teaide, /usr/bin/teaide, the menu entry and the icon
+teaide-<VERSION>-1.<rpm arch>.rpm     the same files for dnf and zypper; rpm arch: x86_64 or aarch64
 SHA256SUMS                            every archive in dist/, for the install script
 ```
 
@@ -227,14 +242,18 @@ so `/usr/bin/teaide` and `~/.local/bin/teaide`, which are links, work too.
 **Libraries.** The programs link `libc`, `libm`, `libcurl.so.4` and `libev.so.4` directly (33 libraries with theirs, all
 of Ubuntu's main archive); `package-linux.sh` prints them and stops if one is missing. The `.deb`'s `Depends` is
 computed from them (`dpkg -S`): `libc6 (>= 2.38), libcurl4t64, libev4t64` on Ubuntu 24.04, which also rules out older
-Ubuntus, where those packages do not exist. Other distributions need:
+Ubuntus, where those packages do not exist. The `.rpm` is built on the same Ubuntu machine with `rpmbuild` (Ubuntu's
+package `rpm`, a build tool that ships nothing) from the same tree; its `Requires` name the libraries, not packages:
+`glibc >= 2.38` and each linked library's soname (`libev.so.4()(64bit)`, `libcurl.so.4()(64bit)`, …), which every
+rpm distribution resolves to its own package; rpm's own dependency scan is off, since it would ask for Ubuntu's
+versioned libcurl symbols. `--no-rpm` skips it. Other distributions need:
 
 | Distribution            | Before the first start                     |
 | ----------------------- | ------------------------------------------ |
 | Ubuntu 24.04            | nothing with the `.deb`                    |
-| Fedora (tested: 44)     | `sudo dnf install libev` (curl is there)   |
-| Arch (untested)         | `sudo pacman -S libev`                     |
-| openSUSE (untested)     | `sudo zypper install libev4`               |
+| Fedora (tested: 44)     | nothing with the `.rpm` (`sudo dnf install ./teaide-….rpm` brings libev); `sudo dnf install libev` for the tarball |
+| Arch (untested)         | nothing with the AUR's `teaide-bin`; `sudo pacman -S libev` for the tarball |
+| openSUSE (untested)     | nothing with the `.rpm` (`sudo zypper install ./teaide-….rpm`); `sudo zypper install libev4` for the tarball |
 
 Debian 13 has the same package names and should take the `.deb`; it is untested.
 
@@ -263,6 +282,44 @@ as `make linux` leaves it, on a scratch `HOME` and `TEAIDE_HOME` inside each:
 
 Screenshots go to `dist/linux-smoke-<arch>-{start,project}.png`.
 
+## Other Unixes
+
+Beside the download page, TeaIDE is packaged for these channels. Each takes the release's files from
+`https://teaide.dev/download/<VERSION>/` as published, so a channel is updated after `scripts/publish-download.sh`,
+never before. Every package names its maintainer as `TeaIDE team <noreply@teaide.dev>`.
+
+| Channel | File | How to publish | Status |
+| --- | --- | --- | --- |
+| rpm (Fedora, openSUSE) | `teaide-<VERSION>-1.{x86_64,aarch64}.rpm` from `make linux` | `scripts/publish-download.sh` with the other files; people run `sudo dnf install https://teaide.dev/download/teaide_x86_64.rpm` | aarch64 tested on Fedora 44 (dnf brings libev, `teaide version`, a clean removal); x86_64 built, not installed; openSUSE untested |
+| Homebrew cask (macOS) | `release/homebrew/Casks/teaide.rb`: the `.dmg` | `scripts/publish-homebrew.sh TAP_DIR` into a clone of `teaide/homebrew-tap`, then commit and push; people run `brew install --cask teaide/tap/teaide` | ready: `brew style` clean, `brew audit --cask --new` fails only on Gatekeeper (not notarised), installs and uninstalls from a local tap |
+| Homebrew formula (Linux) | `release/homebrew/Formula/teaide.rb`: the tarball | the same tap and script; people run `brew install teaide/tap/teaide` | `brew style` and `brew audit --formula --new` clean; untested on Linux |
+| AUR | `release/aur/teaide-bin/{PKGBUILD,.SRCINFO}`: the tarball | `scripts/publish-aur.sh AUR_DIR` into a clone of `ssh://aur@aur.archlinux.org/teaide-bin.git`, then commit and push (needs an AUR account with an SSH key) | `makepkg` builds both architectures with their checksums and `.SRCINFO` matches `makepkg --printsrcinfo`, on Ubuntu's makepkg; not installed with pacman on Arch |
+| Nix | none yet | | not started (below) |
+
+- **Homebrew and the signature.** The official `homebrew/cask` takes only casks that pass Gatekeeper, and disabled
+  those that fail in September 2026, so TeaIDE goes there only once it is signed with a Developer ID and notarised
+  ("Known limits"). A tap of our own may carry it. Homebrew 6 and later ask to trust a third-party tap
+  (`brew install --cask teaide/tap/teaide` trusts the cask it names; `brew trust teaide/tap` trusts the whole tap), and
+  `--no-quarantine` is gone, so the app arrives quarantined and needs the first-launch steps; the cask's caveats say
+  so. The cask also links `teaide` into Homebrew's `bin`, and the core follows the link to find its parts; until the
+  quarantine flag is removed, Gatekeeper stops that command too.
+- **The formula on Linux** installs the tree into `libexec` and adds Homebrew's `libev` and `curl` to the programs'
+  rpath with patchelf, since Homebrew's libraries are not on the system's search path. The system's glibc must be
+  2.38 or later.
+- **The licence field.** The `.rpm` and the AUR package say `LicenseRef-TeaIDE`, a licence of our own not named yet;
+  the Homebrew files say none. Change it in `scripts/package-linux.sh` and the PKGBUILD when the licence is chosen.
+- **Nix.** A flake (or an overlay, or nixpkgs itself) would fetch the tarball per system with `fetchurl` and the
+  sha256 from `SHA256SUMS`, unpack it into `$out/opt/teaide` with a `$out/bin/teaide` link, and run `autoPatchelfHook`
+  with `libev`, `curl` and `stdenv.cc.cc.lib` as `buildInputs`, so the loader and rpath point into the store (glibc
+  then comes from nixpkgs). `meta.sourceProvenance = [ binaryNativeCode ]` and an unfree licence keep it out of
+  Hydra's cache. Nothing is built yet.
+- **FreeBSD and the other BSDs: unsupported.** The core is native OCaml linked against glibc, libev and libcurl; there
+  is no BSD build machine or CI runner, and teagent's contained shell needs bubblewrap, that is Linux namespaces, which
+  FreeBSD's Linux emulation does not offer. A port needs a native build and a sandbox of its own (jails or Capsicum).
+- **musl (Alpine, Void's musl flavour): unsupported.** The programs need glibc 2.38's versioned symbols and its
+  loader, which `gcompat` does not provide. A musl build would mean OCaml, libev and libcurl built against musl, as a
+  release target of its own.
+
 ## The install script
 
 ```
@@ -285,14 +342,42 @@ matches.
   `/opt/teaide`, `/usr/local/bin/teaide` and `/usr/local/share`. Running it again replaces the version installed. It
   runs `teaide version` after installing and names the distribution's command for any missing library.
 
-Variables: `TEAIDE_DOWNLOAD_BASE`, where the release's files are (a placeholder until the hosting is chosen; GitHub
-Releases' `…/releases/latest/download` fits, since the script finds the versioned names in `SHA256SUMS`; `file://`
-works for tests); `TEAIDE_INSTALL=deb|tarball` to choose on Linux; `TEAIDE_PREFIX` for the tarball's folder, or on macOS the folder that
+Variables: `TEAIDE_DOWNLOAD_BASE`, where the release's files are (`https://teaide.dev/download/latest` by default,
+"Downloads" below; the script finds the versioned names in `SHA256SUMS`; `file://` works for tests); `TEAIDE_INSTALL=deb|tarball` to choose on Linux; `TEAIDE_PREFIX` for the tarball's folder, or on macOS the folder that
 gets `TeaIDE.app`.
 
 A release is published by CI from a tag ("CI and releases", below). By hand: `make app` on the Mac, `make linux`, then upload `dist/SHA256SUMS`, the `.zip`, the `.dmg`,
-both tarballs, both `.deb`s and `scripts/install.sh` to one place. Build the Mac app and the Linux packages into the
+both tarballs, both `.deb`s, both `.rpm`s and `scripts/install.sh` to one place. Build the Mac app and the Linux packages into the
 same `dist/` (each run rewrites `SHA256SUMS` over all of them) and remove older versions' files first.
+
+### Downloads
+
+The release's files are served from the cloud host, by the landing's Caddy, at `https://teaide.dev/download/`
+(`/var/www/teaide/download/` on the host):
+
+| URL | What |
+|---|---|
+| `/download/TeaIDE.dmg` | the Mac disk image; the landing's "Download for Mac" links here |
+| `/download/teaide_amd64.deb`, `/download/teaide_arm64.deb` | the Ubuntu packages; the landing's "Linux" links to amd64 |
+| `/download/teaide_x86_64.rpm`, `/download/teaide_aarch64.rpm` | the Fedora and openSUSE packages |
+| `/download/SHA256SUMS` | checksums of those |
+| `/download/<VERSION>/` | every file under its versioned name, `install.sh` and their `SHA256SUMS` |
+| `/download/latest/` | a link to the newest `<VERSION>/`: the install script's download base (`Release.download_base`) |
+
+To publish, build (`make app`, `make linux`), then:
+
+```
+scripts/publish-download.sh dist/TeaIDE-<VERSION>.dmg dist/TeaIDE-<VERSION>-macos-arm64.zip \
+  dist/teaide_<VERSION>_amd64.deb dist/teaide_<VERSION>_arm64.deb \
+  dist/teaide-<VERSION>-1.x86_64.rpm dist/teaide-<VERSION>-1.aarch64.rpm \
+  dist/teaide-<VERSION>-linux-amd64.tar.gz dist/teaide-<VERSION>-linux-arm64.tar.gz _build/default/scripts/install.sh
+```
+
+It logs in as `scripts/cloud-sign-in.sh` does (`ubuntu@84.12.19.186`, `~/.ssh/teaide_cloud`, the host key from
+`infra/cloud/known_hosts`), installs the files root-owned, 0644, points `latest` at the version, writes both
+`SHA256SUMS` on the host, and checks each URL's `Content-Length` against the file. Any subset may be published; the
+stable names and the checksums follow what is there. `scripts/deploy-cloud.sh` replaces the landing with
+`rsync --delete` but leaves `download/` alone.
 
 ## CI and releases
 
@@ -316,7 +401,7 @@ Third-party actions are pinned by commit, and every job has only `contents: read
   cannot start a command.
 - **Release** (`release.yml`), on a tag `v<VERSION>` or by hand: the tag must match `VERSION`, and `CHANGELOG.md` must
   have an entry for it (`scripts/release-notes.sh`), which becomes the release's notes. It builds the macOS app
-  (`scripts/package-mac.sh`: the disk image and the zip), the `.deb` and the tarball natively on amd64 and arm64
+  (`scripts/package-mac.sh`: the disk image and the zip), the `.deb`, the `.rpm` and the tarball natively on amd64 and arm64
   (`scripts/package-linux.sh`), the cloud server for both (`scripts/package-cloud.sh`: `teaide-cloud-linux-amd64` and
   `-arm64`) and `install.sh`, writes `SHA256SUMS` over all of them, and creates the GitHub Release. Run by hand from a
   branch, or on a tag with the mode `dry-run`, it builds everything and keeps it as the run's artifact

@@ -54,9 +54,9 @@ let exchange (origin : Cloud_wire.Origin.t) ~path ?authorization request =
                            | Some _ -> String.concat "" (List.rev pieces))
                      in
                      let body = match chunked with true -> unchunk rest [] | false -> rest in
-                     match (String.split_on_char ' ' (String.trim (List.hd headers)), Yojson.Safe.from_string body) with
-                     | _ :: status :: _, json when Option.is_some (int_of_string_opt status) -> Ok (int_of_string status, json)
-                     | _, _ -> garbled "no status line"
+                     match (Status.of_line (List.hd headers), Yojson.Safe.from_string body) with
+                     | Some status, json -> Ok (status, json)
+                     | None, _ -> garbled "no status line"
                      | exception Yojson.Json_error report -> garbled ("the body is not JSON: " ^ report))))
             (function
               | Unix.Unix_error (code, _, _) -> Lwt.return_error (`Http (Unreachable (Unix.error_message code)))

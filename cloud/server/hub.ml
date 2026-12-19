@@ -97,8 +97,8 @@ let hear t ~now link message =
               ~some:(fun found -> List.map (fun told -> Send { link = told; message = Closed { stream } }) [ found.opener; found.answerer ])
               (Streams.find_opt key t.streams)
           in
-          ({ t with streams = Streams.remove key t.streams }, refuse (Rate_limited { retry_after }) :: closing)
-      | Short { retry_after }, (Serve _ | Open _ | Close _) -> (t, [ refuse (Rate_limited { retry_after }) ])
+          ({ t with streams = Streams.remove key t.streams }, refuse (Rate_limited { retry_after = Duration.to_seconds retry_after }) :: closing)
+      | Short { retry_after }, (Serve _ | Open _ | Close _) -> (t, [ refuse (Rate_limited { retry_after = Duration.to_seconds retry_after }) ])
       | Taken bucket, message -> (
           let t = { t with buckets = Budgets.add account bucket t.buckets } in
           let ends stream = Option.bind (Streams.find_opt (Cloud_wire.Stream.Id.to_string stream) t.streams) (fun found -> match found.opener = link || found.answerer = link with true -> Some found | false -> None) in

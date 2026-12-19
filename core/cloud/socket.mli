@@ -4,7 +4,7 @@ type t
 
 type error =
   | Unreachable of string
-  | Refused of { status : int; body : string }  (** The server answered the upgrade with this status. *)
+  | Refused of { status : Status.t; body : string }  (** The server answered the upgrade with this status. *)
 
 val connect : Cloud_wire.Origin.t -> path:string -> authorization:string -> (t, [> `Socket of error ]) result Lwt.t
 val send : t -> string -> unit Lwt.t

@@ -1,7 +1,7 @@
 open Lwt.Syntax
 
 type t = { line : Line.t; lock : Lwt_mutex.t }
-type error = Unreachable of string | Refused of { status : int; body : string }
+type error = Unreachable of string | Refused of { status : Status.t; body : string }
 
 let write t opcode payload =
   let frame opcode payload =
@@ -83,9 +83,9 @@ let connect (origin : Cloud_wire.Origin.t) ~path ~authorization =
                 | Some _ | None -> headers length)
           in
           let* length = headers None in
-          let code = Option.bind status (fun status -> match String.split_on_char ' ' status with _ :: code :: _ -> int_of_string_opt code | _ -> None) in
+          let code = Option.bind status Status.of_line in
           match code with
-          | Some 101 -> Lwt.return_ok { line; lock = Lwt_mutex.create () }
+          | Some (Named Switching_protocols) -> Lwt.return_ok { line; lock = Lwt_mutex.create () }
           | other ->
               let* body =
                 Option.fold ~none:(Lwt.return "")
@@ -95,7 +95,7 @@ let connect (origin : Cloud_wire.Origin.t) ~path ~authorization =
                   length
               in
               let* () = Line.close line in
-              Lwt.return_error (`Socket (Refused { status = Option.value other ~default:0; body })))
+              Lwt.return_error (`Socket (Refused { status = Option.value other ~default:(Status.of_code 0); body })))
         (fun failure ->
           let* () = Line.close line in
           Lwt.return_error (`Socket (Unreachable (match failure with Unix.Unix_error (code, _, _) -> Unix.error_message code | other -> Printexc.to_string other))))

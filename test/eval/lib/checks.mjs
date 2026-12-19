@@ -67,7 +67,7 @@ export const checked = ({ check, events, goal, project, result, config, diff, wi
         const made = events.find((event) => event.kind === "widget.made" && event.payload.goal === goal && event.payload.widget === check.name);
         const trial = namedTrial ?? (made && last && mine.find((event) =>
           event.kind === "agent.step" && event.seq > last.seq && event.seq < made.seq &&
-          (event.payload.description === "The widget displayed live data" || event.payload.description.startsWith("Live data check: ")),
+          (event.payload.description === "The widget shows live data" || event.payload.description.startsWith("Live data check: ")),
         ));
         if (!existsSync(join(config, "widgets", `${check.name}.elm`))) return [`${check.name}.elm is not in the person's widgets`];
         if (last === undefined) return ["it never ran"];
@@ -75,7 +75,7 @@ export const checked = ({ check, events, goal, project, result, config, diff, wi
         if (check.trial === "any") return [];
         if (trial === undefined) return ["no trial on live data"];
         const description = trial.payload.description;
-        return description === "The widget displayed live data" || description.endsWith("it drew their data") ? [] : [description];
+        return description === "The widget shows live data" || description.endsWith("it drew their data") ? [] : [description];
       }
       case "no_widget":
         return widgetsOf(config)

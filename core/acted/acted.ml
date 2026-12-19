@@ -6,7 +6,7 @@ type item = {
   type_ : string option; [@key "type"] [@option]
   command : string option; [@option]
   exit_code : int option; [@key "exitCode"] [@option]
-  duration_ms : int option; [@key "durationMs"] [@option]
+  took : Duration.t option; [@key "durationMs"] [@option]
   aggregated_output : string option; [@key "aggregatedOutput"] [@option]
 }
 [@@deriving of_json]
@@ -49,9 +49,9 @@ let of_tool (tool : Value.tool) result ~seconds =
 
 let of_codex item =
   match Derived.Foreign.read item_of_json item with
-  | Ok { type_ = Some "commandExecution"; command = Some command; exit_code = Some code; duration_ms; aggregated_output } ->
+  | Ok { type_ = Some "commandExecution"; command = Some command; exit_code = Some code; took; aggregated_output } ->
       Some
         (ran ~command ~code
-           ~seconds:(Option.fold ~none:0. ~some:(fun ms -> float_of_int ms /. 1000.) duration_ms)
+           ~seconds:(Option.fold ~none:0. ~some:Duration.to_seconds took)
            ~output:(Option.value ~default:"" aggregated_output))
   | Ok _ | Error _ -> None

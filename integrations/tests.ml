@@ -356,7 +356,7 @@ let servers : (string * (unit -> Tool.t list)) list =
           {
             run = run.id;
             started = run.started;
-            ms = int_of_float ((Unix.gettimeofday () -. run.started) *. 1000.);
+            ms = Duration.to_ms (Duration.between run.started (Unix.gettimeofday ()));
             state =
               (match (run.halt, going, run.watch) with
               | Halt, _, _ -> Stopped

@@ -11,16 +11,16 @@ let requests handler request =
     Telemetry.Metric.record Cloud_request
       (Mtime.Span.to_float_ns (Mtime_clock.count counter) /. 1e6)
       (("http.request.method", `String (method_name request))
-      :: ("http.response.status_code", `Int status)
+      :: ("http.response.status_code", `Int (Status.code status))
       :: Option.fold ~none:[] ~some:(fun route -> [ ("http.route", `String route) ]) (Dream.field request routed))
   in
   Lwt.try_bind
     (fun () -> handler request)
     (fun response ->
-      recorded (Dream.status_to_int (Dream.status response));
+      recorded (Status.of_code (Dream.status_to_int (Dream.status response)));
       Lwt.return response)
     (fun failure ->
-      recorded 500;
+      recorded (Status.of_named Internal_error);
       Lwt.reraise failure)
 
 let route template handler request =
@@ -35,9 +35,13 @@ let route template handler request =
     (fun span ->
       Lwt.map
         (fun response ->
-          let status = Dream.status_to_int (Dream.status response) in
-          Telemetry.Span.set span [ ("http.response.status_code", `Int status) ];
-          ignore (Telemetry.Span.outcome span Fun.id (if status >= 500 then Error (Printf.sprintf "status %d" status) else Ok ()));
+          let status = Status.of_code (Dream.status_to_int (Dream.status response)) in
+          Telemetry.Span.set span [ ("http.response.status_code", `Int (Status.code status)) ];
+          ignore
+            (Telemetry.Span.outcome span Fun.id
+               (match Status.kind status with
+               | Server_error -> Error (Printf.sprintf "status %d" (Status.code status))
+               | Informational | Successful | Redirection | Client_error | Nonstandard -> Ok ()));
           response)
         (handler request))
 

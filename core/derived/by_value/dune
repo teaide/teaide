@@ -1,0 +1,34 @@
+; The ratchet of meaning kept in bare values (AGENTS.md) that by_string and by_number do not count: strings looked up or
+; keyed, chars, unit-less waits, bool arguments and what a deriver writes, counted per file against baseline; @runtest
+; fails when a count rises or the baseline is stale
+(library
+ (name by_value)
+ (modules by_value)
+ (libraries compiler-libs.common)
+ (preprocess
+  (pps ppx_enumerate ppx_string_conv)))
+
+(executable
+ (name main)
+ (modules main)
+ (libraries cmdliner by_value))
+
+(test
+ (name test_by_value)
+ (modules test_by_value)
+ (libraries by_value pbt qcheck-core))
+
+(rule
+ (alias runtest)
+ (deps
+  (source_tree ../../../cloud)
+  (source_tree ../../../core)
+  (source_tree ../../../infra)
+  (source_tree ../../../integrations)
+  (source_tree ../../../protocol)
+  (source_tree ../../../release)
+  baseline
+  allowed
+  (sandbox always))
+ (action
+  (run %{exe:main.exe} check ../../.. baseline allowed)))

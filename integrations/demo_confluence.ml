@@ -87,7 +87,7 @@ type create_comment = {
 
 let confluence (atlassian : World.Atlassian.t) (world : World.Confluence.t) =
   let pages = ref world.pages in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let space_id (space : World.Confluence.space) =
     string_of_int (65537 + Option.value ~default:0 (List.find_index (fun (other : World.Confluence.space) -> other.key = space.key) world.spaces))
   in

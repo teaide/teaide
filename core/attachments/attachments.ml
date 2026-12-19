@@ -58,7 +58,7 @@ let stored ~folder ~file bytes =
         Error (`Attachment (Unwritable { path; report })))
 
 let kept ~folder (upload : Protocol.chat_upload) =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let refuse error = Error (`Attachment error) in
   let name =
     let plain = String.map (fun c -> if Char.code c < 32 || c = '/' || c = '\\' then ' ' else c) upload.name in

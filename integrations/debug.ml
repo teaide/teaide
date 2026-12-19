@@ -510,7 +510,7 @@ let debug () =
       Changes { schema = launched_jsonschema; of_json = launched_of_json } reading_to_json
       (fun { name; language; program; command; args; cwd; stop_on_entry } ->
         Result.map_error failure
-          (let ( let* ) = Result.bind in
+          (let open Result.Syntax in
            let* target =
              match (program, command) with
              | Some program, None ->
@@ -535,7 +535,7 @@ let debug () =
       Changes { schema = attached_jsonschema; of_json = attached_of_json } reading_to_json
       (fun ({ language; port; pid; name } : attached) ->
         Result.map_error failure
-          (let ( let* ) = Result.bind in
+          (let open Result.Syntax in
            let* language = Debug_adapter.of_name language in
            let* process =
              match (port, pid) with

@@ -24,7 +24,7 @@ let saved shelf clip ~pcm ~recorded =
     ~some:(fun path ->
       Result.map_error explained
         (Result.map
-           (fun () -> Clip.make ~id:clip ~duration:(Clip.Duration.of_pcm (String.length pcm)) ~recorded)
+           (fun () -> Clip.make ~id:clip ~duration:(Clip.of_pcm (String.length pcm)) ~recorded)
            (Store.Storage.written shelf.storage shelf.quota path (Dictation.wav pcm))))
     (place clip)
 
@@ -37,12 +37,12 @@ let listed shelf =
   | exception Sys_error _ -> []
   | names ->
       List.sort
-        (fun (one : Clip.t) (other : Clip.t) -> Float.compare other.recorded one.recorded)
+        (fun (one : Clip.t) (other : Clip.t) -> Instant.compare other.recorded one.recorded)
         (List.filter_map
            (fun name ->
              Option.bind (Option.bind (Filename.chop_suffix_opt ~suffix:".wav" name) Clip.Id.of_string) (fun id ->
                  match Unix.lstat (Filename.concat folder name) with
-                 | { st_kind = S_REG; st_size; st_mtime; _ } -> Some (Clip.make ~id ~duration:(Clip.Duration.of_pcm (st_size - 44)) ~recorded:st_mtime)
+                 | { st_kind = S_REG; st_size; st_mtime; _ } -> Some (Clip.make ~id ~duration:(Clip.of_pcm (st_size - 44)) ~recorded:(Instant.of_seconds st_mtime))
                  | _ | (exception Unix.Unix_error _) -> None))
            (Array.to_list names))
 

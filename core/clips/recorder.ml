@@ -49,7 +49,7 @@ let moves widget events =
               | Clip_started -> Some (Opened id)
               | Clip_stopping -> None
               | Clip_saved { milliseconds } ->
-                  Option.map (fun duration -> Saved (Clip.make ~id ~duration ~recorded:event.ts)) (Clip.Duration.of_milliseconds milliseconds)
+                  Some (Saved (Clip.make ~id ~duration:(Duration.of_ms milliseconds) ~recorded:(Instant.of_seconds event.ts)))
               | Clip_failed { report } -> Some (Failed { clip = id; report })
               | Clip_deleted -> Some (Deleted id))
       | _ -> None)

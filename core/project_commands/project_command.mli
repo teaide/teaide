@@ -36,7 +36,7 @@ type answer = {
   stdout : string;
   stderr : string;
   exit_code : int;
-  duration_ms : int;
+  took : Duration.t;
   timed_out : timeout option;
   staged : staged option;  (** The diff that waits for the person's review. *)
   dropped : string list option;  (** The files a command that only reads wrote in its sealed copy. *)
@@ -45,7 +45,7 @@ type answer = {
 val answer_to_json : answer -> Yojson.Basic.t
 
 (** The answer to the call from what the contained run printed, with nothing of the files it wrote. *)
-val answered : call -> output:string -> ending:Contained.ending -> duration_ms:int -> answer
+val answered : call -> output:string -> ending:Contained.ending -> took:Duration.t -> answer
 
 (** When the declarations were last hosted as the [Commands] integration. *)
 type stamp = Unhosted | Hosted of float option

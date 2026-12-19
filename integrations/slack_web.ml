@@ -297,15 +297,16 @@ let tools (call : call) =
         ];
       run =
         (fun arguments ->
-          Result.bind (channel arguments) (fun room ->
-              Result.bind (By_fields.given arguments "message_ts") (fun ts ->
-                  Result.bind
-                    (call "conversations.replies"
-                       ([ ("channel", field "id" room); ("ts", ts); ("limit", string_of_int (By_fields.number arguments "limit" ~default:100)) ] @ passed arguments [ "cursor" ]))
-                    (fun reply ->
-                      match listed "messages" reply with
-                      | parent :: replies -> Ok (Wire.thread_to_json { channel = summary room; messages = message parent :: List.map (threaded ts) replies } :> Yojson.Safe.t)
-                      | [] -> Error (Tool.unknown "message" (`Named ts))))));
+          let open Result.Syntax in
+          let* room = channel arguments in
+          let* ts = By_fields.given arguments "message_ts" in
+          let* reply =
+            call "conversations.replies"
+              ([ ("channel", field "id" room); ("ts", ts); ("limit", string_of_int (By_fields.number arguments "limit" ~default:100)) ] @ passed arguments [ "cursor" ])
+          in
+          match listed "messages" reply with
+          | parent :: replies -> Ok (Wire.thread_to_json { channel = summary room; messages = message parent :: List.map (threaded ts) replies } :> Yojson.Safe.t)
+          | [] -> Error (Tool.unknown "message" (`Named ts)));
     };
     {
       name = "slack_search_public";
@@ -435,10 +436,13 @@ let tools (call : call) =
         ];
       run =
         (fun arguments ->
-          Result.bind (By_fields.given arguments "channel_id") (fun id ->
-              Result.bind (By_fields.given arguments "message_ts") (fun ts ->
-                  Result.bind (By_fields.given arguments "emoji") (fun emoji ->
-                      Result.map (fun _ -> (Wire.accepted_to_json { ok = true } :> Yojson.Safe.t)) (call "reactions.add" [ ("channel", id); ("timestamp", ts); ("name", emoji) ])))));
+          let open Result.Syntax in
+          let* id = By_fields.given arguments "channel_id" in
+          let* ts = By_fields.given arguments "message_ts" in
+          let* emoji = By_fields.given arguments "emoji" in
+          let+ _ = call "reactions.add" [ ("channel", id); ("timestamp", ts); ("name", emoji) ] in
+          (Wire.accepted_to_json { ok = true } :> Yojson.Safe.t));
+
     };
     {
       name = "slack_read_workspace";

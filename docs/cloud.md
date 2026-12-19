@@ -48,6 +48,20 @@ Every provider goes the same way, so the core never holds a provider's secret an
 
 A sign-in works for 15 minutes and is answered to its core once. Pending sign-ins live in the server's memory: a restart forgets them and the person starts again. The pages are small static HTML with no script, `no-store` and `no-referrer`.
 
+### Limits
+
+Every endpoint anyone may call goes through a token bucket per client (`cloud/server/gate.ml`, on the relay's `Limit`): the client is the peer's address, an IPv6 address's /64, and the last `X-Forwarded-For` entry only when the peer is `127.0.0.1` (Caddy, which replaces what a client sends there). Over its bucket a call gets 429 `rate_limited` with `Retry-After` in whole seconds and `retry_after` in the body. The hosted numbers are `Service.launch`:
+
+| What | Endpoints | Limit |
+| --- | --- | --- |
+| Calls that leave state | `POST /sign-in/start`, `POST /challenge`, `POST /signin` | 20 at once, then one every 3 s, per client |
+| Other open calls | `GET /`, `GET /sign-in/providers`, `POST /sign-in/poll`, `POST /sign-in/cancel`, `GET /sign-in/<page>`, `GET /sign-in/<page>/continue`, `GET`/`POST /sign-in/callback/<provider>`, `POST /session` | 120 at once, then one every 250 ms, per client |
+| Clients tracked | both kinds together | 16384 buckets; a full bucket is forgotten when room is needed, and clients beyond that share one bucket a kind |
+| Sign-ins under way | the server's memory | 10000; past that a start gets 503 `sign_ins_full` with `Retry-After` until the oldest expires |
+| The relay | `/link`, per account (authenticated) | 4 MiB/s, 16 MiB at once (Threat model, Floods) |
+
+A full table refuses a new sign-in rather than evicting the oldest: a started sign-in is a code a person is already reading, and evicting it would let a flood break every sign-in in progress, while a refusal only delays new ones and is said at once. The authenticated endpoints (`/devices`, `/devices/<id>/revoke`, `/link`) have no per-client limit. `test/pbt/cloud/pbt_cloud_limits.ml` checks the bucket never admits more than its burst plus its rate over any window, the table's bound, the addresses, the cap, and the handler's 429 and 503.
+
 ### Configuring sign-in
 
 Client ids and secrets live in a JSON file the operator writes on the server's machine, never in this repository: `teaide-cloud --config FILE` or `TEAIDE_CLOUD_CONFIG=FILE`. `--base-url URL` (or `base_url` in the file) is the server's public origin, which the callbacks start with; on the hosted server the machine definition passes `Release.cloud_origin`. Only the providers in the file are offered; Apple stays off until it is there.
@@ -128,7 +142,7 @@ A link never outlives its peer:
 - **Signing in.** A person proves who they are to their provider; the server trusts an ID token because it got it straight from the provider's token endpoint over TLS (OpenID Core §3.1.3.7), and checks HS256 signatures with the client secret where a provider uses them; RS256 signatures are not checked (no RSA without an LGPL bignum). PKCE, a state that works once and the nonce stop a code or a token from another session. The code on the page and in the sheet lets the person see that the page is the one their own TeaIDE opened; a page with another code, or one nobody started, says to close it. The poll secret never leaves the core and the server keeps only its digest. With `--local-sign-in` anyone who reaches the server signs in by name: never on a server beyond the machine.
 - **A lost device.** Run `teaide cloud revoke` from another device; revoking this very device from its own CLI forgets `cloud.json` too. Its sessions are deleted, its challenges are dropped, and its open links close at once (`Hub.revoked`).
 - **Telemetry.** With an OTLP endpoint set (off by default), the server sends its spans, metrics and logs to the operator's backend: routes, outcomes, providers, counts and the opaque ids of accounts and devices, never a session, a poll secret, a code, OAuth state, a client secret, an email, a provider's id for a person, a name, a key, stream data or an address (`docs/observability.md`, "Cloud server"; `test/pbt/cloud/pbt_cloud_telemetry.ml` checks every exported byte against the secrets its flows used). A core's request carries `traceparent` only when the core records the span it is made under.
-- **Floods.** Each account has a token bucket: 4 MiB/s with a 16 MiB burst. Every message costs 256 octets plus its data. A frame over budget closes its stream at both ends and gets `rate_limited` with `retry_after`.
+- **Floods.** Each account has a token bucket: 4 MiB/s with a 16 MiB burst. Every message costs 256 octets plus its data. A frame over budget closes its stream at both ends and gets `rate_limited` with `retry_after`. The endpoints anyone may call are limited per client, and the sign-ins under way are capped (Signing in, Limits).
 
 ## The phone's browser through the cloud
 

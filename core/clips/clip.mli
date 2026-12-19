@@ -12,18 +12,7 @@ module Id : sig
   val equal : t -> t -> bool
 end
 
-(** How long a clip plays, in whole milliseconds, never negative. *)
-module Duration : sig
-  type t
+type t = private { id : Id.t; duration : Duration.t  (** As long as its 16 kHz mono 16-bit sound plays. *); recorded : Instant.t }
 
-  val of_milliseconds : int -> t option
-
-  (** Of 16 kHz mono 16-bit PCM: two bytes a sample. *)
-  val of_pcm : int -> t
-
-  val milliseconds : t -> int
-end
-
-type t = private { id : Id.t; duration : Duration.t; recorded : float  (** Seconds since the epoch. *) }
-
-val make : id:Id.t -> duration:Duration.t -> recorded:float -> t
+val of_pcm : int -> Duration.t
+val make : id:Id.t -> duration:Duration.t -> recorded:Instant.t -> t

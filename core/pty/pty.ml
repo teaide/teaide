@@ -43,6 +43,7 @@ let route hub ~path ~query =
       (Integration.Hub.call hub ~integration:"terminal" ~tool arguments)
   in
   let serve target socket =
+    let open Lwt.Syntax in
     let say json = Collab.Socket.send socket (Collab.Socket.Text (Yojson.Basic.to_string json)) in
     let refused refusal =
       let refused : Wire.problem =
@@ -63,19 +64,19 @@ let route hub ~path ~query =
       in
       let rec downstream () =
         let head = Bytes.create 5 in
-        Lwt.bind (Lwt_io.read_into_exactly input head 0 5) (fun () ->
-            let payload = Bytes.create (Int32.to_int (Bytes.get_int32_be head 1)) in
-            Lwt.bind (Lwt_io.read_into_exactly input payload 0 (Bytes.length payload)) (fun () ->
-                let text = Bytes.to_string payload in
-                match Bytes.get head 0 with
-                | 'a' -> Lwt.bind (say (Wire.attached_to_json { attached = { id; title = text } })) downstream
-                | 'o' -> Lwt.bind (Collab.Socket.send socket (Collab.Socket.Binary text)) downstream
-                | 'x' ->
-                    Lwt.map
-                      (fun () -> `Ours)
-                      (say (Wire.exited_to_json { exited = { code = int_of_string_opt text } }))
-                | 'u' -> refused (Refused "unknown_session")
-                | _ -> downstream ()))
+        let* () = Lwt_io.read_into_exactly input head 0 5 in
+        let payload = Bytes.create (Int32.to_int (Bytes.get_int32_be head 1)) in
+        let* () = Lwt_io.read_into_exactly input payload 0 (Bytes.length payload) in
+        let text = Bytes.to_string payload in
+        match Bytes.get head 0 with
+        | 'a' -> Lwt.bind (say (Wire.attached_to_json { attached = { id; title = text } })) downstream
+        | 'o' -> Lwt.bind (Collab.Socket.send socket (Collab.Socket.Binary text)) downstream
+        | 'x' ->
+            Lwt.map
+              (fun () -> `Ours)
+              (say (Wire.exited_to_json { exited = { code = int_of_string_opt text } }))
+        | 'u' -> refused (Refused "unknown_session")
+        | _ -> downstream ()
       in
       let rec upstream () =
         Lwt.bind (Collab.Socket.receive socket) (function
@@ -99,10 +100,11 @@ let route hub ~path ~query =
         (fun () ->
           Lwt.catch
             (fun () ->
-              Lwt.bind (Lwt_unix.connect fd (Unix.ADDR_INET (Unix.inet_addr_loopback, port))) (fun () ->
-                  Lwt_unix.setsockopt fd Unix.TCP_NODELAY true;
-                  Lwt.bind (Lwt_io.write output (key ^ " " ^ id ^ "\n")) (fun () ->
-                      Lwt.bind (Lwt_io.flush output) (fun () -> Lwt.pick [ downstream (); upstream () ]))))
+              let* () = Lwt_unix.connect fd (Unix.ADDR_INET (Unix.inet_addr_loopback, port)) in
+              Lwt_unix.setsockopt fd Unix.TCP_NODELAY true;
+              let* () = Lwt_io.write output (key ^ " " ^ id ^ "\n") in
+              let* () = Lwt_io.flush output in
+              Lwt.pick [ downstream (); upstream () ])
             (function
               | Unix.Unix_error (error, _, _) -> refused (Unreachable (Wire.stream_failure_to_json { stream = Unix.error_message error } :> Yojson.Safe.t))
               | End_of_file -> Lwt.return `Ours
@@ -119,17 +121,20 @@ let route hub ~path ~query =
                   Result.fold ~ok:(fun ({ id } : Wire.identified) -> Ok id) ~error:(fun _ -> Error (Unreachable answer)) (Derived.read Wire.identified_of_json answer)))
             (call "pty_open" (Wire.opening_to_json { cols; rows; cwd } :> Yojson.Safe.t))
     in
-    Lwt.bind
-      (Lwt.bind opened (function
-        | Error refusal -> refused refusal
-        | Ok id ->
-            Lwt.bind (call "pty_stream" (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)) (function
-              | Error refusal -> refused refusal
-              | Ok answer -> (
-                  match Derived.read Wire.stream_of_json answer with
-                  | Ok { port; key } -> relay id port key
-                  | Error _ -> refused (Unreachable answer)))))
-      (function `Ours -> Collab.Socket.close socket Collab.Socket.Done | `Theirs -> Lwt.return_unit)
+    let* ending =
+      let* opened = opened in
+      match opened with
+      | Error refusal -> refused refusal
+      | Ok id -> (
+          let* streamed = call "pty_stream" (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t) in
+          match streamed with
+          | Error refusal -> refused refusal
+          | Ok answer -> (
+              match Derived.read Wire.stream_of_json answer with
+              | Ok { port; key } -> relay id port key
+              | Error _ -> refused (Unreachable answer)))
+    in
+    match ending with `Ours -> Collab.Socket.close socket Collab.Socket.Done | `Theirs -> Lwt.return_unit
   in
   let prefix = "/pty/" in
   Option.map serve

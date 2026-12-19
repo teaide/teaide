@@ -61,7 +61,7 @@ let () =
   | Some dir -> (
       match
         Site.make ~policies:[ `No_root_login; `No_lockout; `Listeners_reachable; `Minimal_exposure ]
-          [ default_node [ Profile.runner ~repository:"https://github.com/jongleb/teaide" ~name:"teaide-runner" ] ]
+          [ default_node [ Profile.runner ~repository:"https://github.com/teaide/teaide-private" ~name:"teaide-runner" ] ]
       with
       | Ok site -> Site.write ~dir site
       | Error (`Site e) ->

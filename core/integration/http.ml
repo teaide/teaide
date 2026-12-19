@@ -1,6 +1,6 @@
 open Jsonkit.Primitives
 
-type response = { status : int; headers : (string * string) list; body : string }
+type response = { status : Status.t; headers : (string * string) list; body : string }
 type error = Unreachable of string [@name "unreachable"] [@@deriving to_json] [@@compact_variants]
 
 (** Whether the reader of a stream still wants it. *)
@@ -46,7 +46,7 @@ let exchange ~headers ?body meth url receive configure =
         configure handle;
         Curl.perform handle
       with
-      | () -> Ok (Curl.get_responsecode handle, List.rev !lines)
+      | () -> Ok (Status.of_code (Curl.get_responsecode handle), List.rev !lines)
       | exception Curl.CurlException (_, _, reason) -> Error (`Http (Unreachable reason)))
 
 type redirects = Follow | Stay
@@ -76,8 +76,8 @@ let stream ~headers url deliver =
              (fun (status, headers) -> { status; headers; body = Buffer.contents refused })
              (exchange ~headers Api.Get url
                 (fun handle chunk ->
-                  match Curl.get_responsecode handle with
-                  | 200 ->
+                  match Status.of_code (Curl.get_responsecode handle) with
+                  | Named Success ->
                       Lwt_preemptive.run_in_main (fun () ->
                           deliver chunk;
                           Lwt.return_unit)

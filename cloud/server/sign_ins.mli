@@ -1,4 +1,4 @@
-(** The sign-ins under way on this server, in memory: started, shown, sent to a provider, settled, collected once. *)
+(** The sign-ins under way on this server, in memory and never more than [most] alive at once: started, shown, sent to a provider, settled, collected once. *)
 
 (** The page's own secret, in its URL: [in_] and 32 hex digits. *)
 module Page : Cloud_wire.Ident.S
@@ -17,9 +17,12 @@ type pending = { page : Page.t; code : Cloud_wire.User_code.t; way : Cloud_wire.
 
 type t
 
-val empty : t
+val empty : most:int -> t
 
-val start : t -> now:float -> random:(int -> string) -> Cloud_wire.Pending.way -> t * pending * Cloud_wire.Pending.Poll.t
+val start :
+  t -> now:float -> random:(int -> string) -> Cloud_wire.Pending.way -> (t * pending * Cloud_wire.Pending.Poll.t, [> `Problem of Cloud_wire.Problem.t ]) result
+
+val held : t -> pending list
 
 val shown : t -> now:float -> Page.t -> (pending, [> `Problem of Cloud_wire.Problem.t ]) result
 

@@ -28,6 +28,7 @@
   qrc
   melange
   dream
+  ipaddr
   sqlite3
   sqlgg
   kdf

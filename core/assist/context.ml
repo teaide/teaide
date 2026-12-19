@@ -261,8 +261,11 @@ let resolve ~project ~hub ~recall log items =
     | Url { url } ->
         Lwt.map
           (function
-            | Ok (response : Integration.Http.response) when response.status >= 200 && response.status < 300 -> Ok response.body
-            | Ok response -> Error (`Context (Unfetched { index; url = Capability.Url.to_string url; report = "HTTP " ^ string_of_int response.status }))
+            | Ok (response : Integration.Http.response) -> (
+                match Status.kind response.status with
+                | Successful -> Ok response.body
+                | Informational | Redirection | Client_error | Server_error | Nonstandard ->
+                    Error (`Context (Unfetched { index; url = Capability.Url.to_string url; report = "HTTP " ^ string_of_int (Status.code response.status) })))
             | Error (`Http (Integration.Http.Unreachable report)) -> Error (`Context (Unfetched { index; url = Capability.Url.to_string url; report })))
           (Integration.Http.request Get (Capability.Url.to_string url))
     | Goal { goal = Goal_id key as goal } -> (

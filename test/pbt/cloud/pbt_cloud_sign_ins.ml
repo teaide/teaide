@@ -62,7 +62,7 @@ let machine =
              (2, map (fun seconds -> Wait seconds) (oneof_list [ 1.; 60.; 899.; 901. ]));
            ]))
     (fun steps ->
-      let t = ref Cloud_server.Sign_ins.empty and now = ref 1000. and known = ref [||] and failed = ref [] in
+      let t = ref (Cloud_server.Sign_ins.empty ~most:64) and now = ref 1000. and known = ref [||] and failed = ref [] in
       let expect what holds = match holds with true -> () | false -> failed := what :: !failed in
       let nth n = match n < Array.length !known with true -> Some !known.(n) | false -> None in
       let live sign_in = sign_in.until > !now in
@@ -70,13 +70,15 @@ let machine =
       List.iter
         (fun step ->
           match step with
-          | Start ->
-              let next, pending, poll = Cloud_server.Sign_ins.start !t ~now:!now ~random:Cloud_seal.Entropy.octets (With Github) in
-              expect "a sign-in starts shown, for 15 minutes" (pending.step = Shown && pending.until = !now +. 900.);
-              expect "its code reads back" (Option.fold ~none:false ~some:(User_code.equal pending.code) (User_code.of_string (User_code.to_string pending.code)));
-              t := next;
-              Array.iter (fun sign_in -> match live sign_in with true -> () | false -> sign_in.stage <- Gone) !known;
-              known := Array.append !known [| { page = pending.page; poll; until = pending.until; stage = Shown; states = [] } |]
+          | Start -> (
+              match Cloud_server.Sign_ins.start !t ~now:!now ~random:Cloud_seal.Entropy.octets (With Github) with
+              | Error _ -> expect "a start with room is never refused" false
+              | Ok (next, pending, poll) ->
+                  expect "a sign-in starts shown, for 15 minutes" (pending.step = Shown && pending.until = !now +. 900.);
+                  expect "its code reads back" (Option.fold ~none:false ~some:(User_code.equal pending.code) (User_code.of_string (User_code.to_string pending.code)));
+                  t := next;
+                  Array.iter (fun sign_in -> match live sign_in with true -> () | false -> sign_in.stage <- Gone) !known;
+                  known := Array.append !known [| { page = pending.page; poll; until = pending.until; stage = Shown; states = [] } |])
           | Show n ->
               Option.iter
                 (fun sign_in ->

@@ -1,4 +1,4 @@
-type response = { status : int; headers : (string * string) list; body : string }
+type response = { status : Status.t; headers : (string * string) list; body : string }
 type request = Get of { url : string; headers : string list } | Post of { url : string; headers : string list; form : (string * string) list }
 
 let form pairs =
@@ -43,6 +43,6 @@ let fetch request =
                 String.length chunk);
             Curl.perform handle
           with
-          | () -> Ok { status = Curl.get_responsecode handle; headers = List.rev !lines; body = Buffer.contents received }
+          | () -> Ok { status = Status.of_code (Curl.get_responsecode handle); headers = List.rev !lines; body = Buffer.contents received }
           | exception Curl.CurlException (_, _, reason) -> Error (`Fetch reason)))
     ()

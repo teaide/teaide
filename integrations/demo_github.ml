@@ -1236,7 +1236,7 @@ let tools ~root (world : World.Github.t) =
     if String.lowercase_ascii owner = String.lowercase_ascii owner_name && String.lowercase_ascii repo = String.lowercase_ascii repo_name then Ok ()
     else Error (missing "repository" (Tool.Named (owner ^ "/" ^ repo)))
   in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let page ?at ?size items =
     let size = Derived.Number.value ~default:30 size and at = Derived.Number.value ~default:1 at in
     List.filteri (fun index _ -> index >= (at - 1) * size && index < at * size) items

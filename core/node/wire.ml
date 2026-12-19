@@ -40,91 +40,91 @@ let send t text =
     (fun _ -> Lwt.return_unit)
 
 let connect ~heard ~port ~token =
+  let open Lwt.Syntax in
   let read_message input =
     let bytes length =
       let buffer = Bytes.create length in
       Lwt.map (fun () -> Bytes.to_string buffer) (Lwt_io.read_into_exactly input buffer 0 length)
     in
     let rec next pieces =
-      Lwt.bind (bytes 2) (fun head ->
-          let fin = Char.code head.[0] land 0x80 <> 0 and opcode = Char.code head.[0] land 0x0f in
-          let masked = Char.code head.[1] land 0x80 <> 0 in
-          let length =
-            match Char.code head.[1] land 0x7f with
-            | 126 -> Lwt.map (fun b -> (Char.code b.[0] lsl 8) lor Char.code b.[1]) (bytes 2)
-            | 127 -> Lwt.map (fun b -> Int64.to_int (String.get_int64_be b 0)) (bytes 8)
-            | short -> Lwt.return short
-          in
-          Lwt.bind length (fun length ->
-              Lwt.bind (if masked then bytes 4 else Lwt.return "") (fun mask ->
-                  Lwt.bind (bytes length) (fun payload ->
-                      let payload = if masked then String.mapi (fun at c -> Char.chr (Char.code c lxor Char.code mask.[at land 3])) payload else payload in
-                      match (opcode, fin) with
-                      | 0x8, _ -> Lwt.return_none
-                      | (0x1 | 0x0), true -> Lwt.return_some (String.concat "" (List.rev (payload :: pieces)))
-                      | (0x1 | 0x0), false -> next (payload :: pieces)
-                      | _ -> next pieces))))
+      let* head = bytes 2 in
+      let fin = Char.code head.[0] land 0x80 <> 0 and opcode = Char.code head.[0] land 0x0f in
+      let masked = Char.code head.[1] land 0x80 <> 0 in
+      let* length =
+        match Char.code head.[1] land 0x7f with
+        | 126 -> Lwt.map (fun b -> (Char.code b.[0] lsl 8) lor Char.code b.[1]) (bytes 2)
+        | 127 -> Lwt.map (fun b -> Int64.to_int (String.get_int64_be b 0)) (bytes 8)
+        | short -> Lwt.return short
+      in
+      let* mask = if masked then bytes 4 else Lwt.return "" in
+      let* payload = bytes length in
+      let payload = if masked then String.mapi (fun at c -> Char.chr (Char.code c lxor Char.code mask.[at land 3])) payload else payload in
+      match (opcode, fin) with
+      | 0x8, _ -> Lwt.return_none
+      | (0x1 | 0x0), true -> Lwt.return_some (String.concat "" (List.rev (payload :: pieces)))
+      | (0x1 | 0x0), false -> next (payload :: pieces)
+      | _ -> next pieces
     in
     Lwt.catch (fun () -> next []) (fun _ -> Lwt.return_none) in
   let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
   Lwt.catch
     (fun () ->
-      Lwt.bind (Lwt_unix.connect socket (Unix.ADDR_INET (Unix.inet_addr_loopback, port))) (fun () ->
-          (try Lwt_unix.setsockopt socket Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
-          let input = Lwt_io.of_fd ~mode:Lwt_io.input socket and output = Lwt_io.of_fd ~mode:Lwt_io.output socket in
-          let key = Base64.encode_exn (random_bytes 16) in
-          Lwt.bind
-            (Lwt_io.write output
-               (Printf.sprintf
-                  "GET /ws?token=%s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nOrigin: http://127.0.0.1:%d\r\n\r\n"
-                  token port key port))
-            (fun () ->
-              Lwt.bind (Lwt_io.flush output) (fun () ->
-                  Lwt.bind (Lwt_io.read_line_opt input) (fun status ->
-                      let rec headers () = Lwt.bind (Lwt_io.read_line_opt input) (function Some "" | Some "\r" | None -> Lwt.return_unit | Some _ -> headers ()) in
-                      match Option.map String.trim status with
-                      | Some line when String.starts_with ~prefix:"HTTP/1.1 101" line ->
-                          Lwt.bind (headers ()) (fun () ->
-                              let ended, finish = Lwt.wait () in
-                              let t =
-                                { output; waiting = Hashtbl.create 16; commands = Lwt_mutex.create (); problem = None; counter = 0; ended }
-                              in
-                              let rec listen () =
-                                Lwt.bind (read_message input) (function
-                                  | None ->
-                                      Hashtbl.iter
-                                        (fun _ -> function
-                                          | Answer resolver -> Lwt.wakeup_later resolver (Error (`Wire Closed))
-                                          | Barrier (_, resolver) -> Lwt.wakeup_later resolver ())
-                                        t.waiting;
-                                      Hashtbl.reset t.waiting;
-                                      Lwt.wakeup_later finish ();
-                                      Lwt.return_unit
-                                  | Some text ->
-                                      (match Option.bind (Result.to_option (Derived.parsed frame_of_json text)) (fun frame -> Option.bind frame.reply (fun reply -> Result.to_option (Protocol.reply_parsed reply))) with
-                                      | None -> ()
-                                      | Some reply -> (
-                                          let settled call = Hashtbl.remove t.waiting call in
-                                          match reply with
-                                          | Tool_answered { call; result } when Hashtbl.mem t.waiting call -> (
-                                              match Hashtbl.find t.waiting call with
-                                              | Answer resolver -> settled call; Lwt.wakeup_later resolver (Ok result)
-                                              | Barrier (_, resolver) -> settled call; Lwt.wakeup_later resolver ())
-                                          | Tool_refused { call; problem } when Hashtbl.mem t.waiting call -> (
-                                              match Hashtbl.find t.waiting call with
-                                              | Answer resolver -> settled call; Lwt.wakeup_later resolver (Error (`Refused problem))
-                                              | Barrier (_, resolver) -> settled call; Lwt.wakeup_later resolver ())
-                                          | Problem { problem } ->
-                                              Option.iter (fun seen -> seen := Some problem) t.problem;
-                                              heard reply
-                                          | _ -> heard reply));
-                                      listen ())
-                              in
-                              Lwt.async listen;
-                              Lwt.return_ok t)
-                      | Some line ->
-                          Lwt.bind (Lwt_unix.close socket) (fun () -> Lwt.return_error (`Wire (Refused line)))
-                      | None -> Lwt.bind (Lwt_unix.close socket) (fun () -> Lwt.return_error (`Wire Closed)))))))
+      let* () = Lwt_unix.connect socket (Unix.ADDR_INET (Unix.inet_addr_loopback, port)) in
+      (try Lwt_unix.setsockopt socket Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
+      let input = Lwt_io.of_fd ~mode:Lwt_io.input socket and output = Lwt_io.of_fd ~mode:Lwt_io.output socket in
+      let key = Base64.encode_exn (random_bytes 16) in
+      let* () =
+        Lwt_io.write output
+          (Printf.sprintf
+            "GET /ws?token=%s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nOrigin: http://127.0.0.1:%d\r\n\r\n"
+            token port key port)
+      in
+      let* () = Lwt_io.flush output in
+      let* status = Lwt_io.read_line_opt input in
+      let rec headers () = Lwt.bind (Lwt_io.read_line_opt input) (function Some "" | Some "\r" | None -> Lwt.return_unit | Some _ -> headers ()) in
+      match Option.map (fun line -> (String.trim line, Status.of_line line)) status with
+      | Some (_, Some (Named Switching_protocols)) ->
+          let* () = headers () in
+          let ended, finish = Lwt.wait () in
+          let t =
+            { output; waiting = Hashtbl.create 16; commands = Lwt_mutex.create (); problem = None; counter = 0; ended }
+          in
+          let rec listen () =
+            Lwt.bind (read_message input) (function
+              | None ->
+                  Hashtbl.iter
+                    (fun _ -> function
+                      | Answer resolver -> Lwt.wakeup_later resolver (Error (`Wire Closed))
+                      | Barrier (_, resolver) -> Lwt.wakeup_later resolver ())
+                    t.waiting;
+                  Hashtbl.reset t.waiting;
+                  Lwt.wakeup_later finish ();
+                  Lwt.return_unit
+              | Some text ->
+                  (match Option.bind (Result.to_option (Derived.parsed frame_of_json text)) (fun frame -> Option.bind frame.reply (fun reply -> Result.to_option (Protocol.reply_parsed reply))) with
+                  | None -> ()
+                  | Some reply -> (
+                      let settled call = Hashtbl.remove t.waiting call in
+                      match reply with
+                      | Tool_answered { call; result } when Hashtbl.mem t.waiting call -> (
+                          match Hashtbl.find t.waiting call with
+                          | Answer resolver -> settled call; Lwt.wakeup_later resolver (Ok result)
+                          | Barrier (_, resolver) -> settled call; Lwt.wakeup_later resolver ())
+                      | Tool_refused { call; problem } when Hashtbl.mem t.waiting call -> (
+                          match Hashtbl.find t.waiting call with
+                          | Answer resolver -> settled call; Lwt.wakeup_later resolver (Error (`Refused problem))
+                          | Barrier (_, resolver) -> settled call; Lwt.wakeup_later resolver ())
+                      | Problem { problem } ->
+                          Option.iter (fun seen -> seen := Some problem) t.problem;
+                          heard reply
+                      | _ -> heard reply));
+                  listen ())
+          in
+          Lwt.async listen;
+          Lwt.return_ok t
+      | Some (line, _) ->
+          Lwt.bind (Lwt_unix.close socket) (fun () -> Lwt.return_error (`Wire (Refused line)))
+      | None -> Lwt.bind (Lwt_unix.close socket) (fun () -> Lwt.return_error (`Wire Closed)))
     (fun failure ->
       Lwt.bind (Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit)) (fun () ->
           Lwt.return_error
