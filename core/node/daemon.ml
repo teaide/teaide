@@ -52,7 +52,7 @@ type machine = {
 
 type hosts = { hosts : machine list } [@@deriving to_json]
 type reached = { host : machine; remote : Derived.Foreign.t } [@@deriving to_json]
-type offline = { code : string; host : machine } [@@deriving to_json]
+type offline = { code : Fault.Code.t; host : machine } [@@deriving to_json]
 
 type status = {
   protocol : int;
@@ -245,7 +245,7 @@ let rec running t project =
       match project.core with
       | Running { port; token; _ } -> Lwt.return_ok (port, token)
       | Failed problem -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some problem })
-      | Starting _ | Ended -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some "it did not start" }))
+      | Starting _ | Ended -> Lwt.return_error (Fault.json { (Fault.coded Core_late) with project = Some project.id; report = Some "it did not start" }))
   | Ended ->
       launch t project;
       running t project
@@ -884,7 +884,7 @@ let run home ~executable =
             match host_of t text with
             | None -> Lwt.return_error (Fault.json { (Fault.coded Unknown_host) with host = Some text })
             | Some host when (match request with Files _ -> Option.map Link.state host.link <> Some Link.Up | _ -> false) ->
-                Lwt.return_error (offline_to_json { code = "host_offline"; host = described host } :> Yojson.Safe.t)
+                Lwt.return_error (offline_to_json { code = Host_offline; host = described host } :> Yojson.Safe.t)
             | Some host -> (
                 let* answer = ask t host request in
                 match (request, answer) with

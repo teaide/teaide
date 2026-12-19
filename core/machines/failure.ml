@@ -29,7 +29,10 @@ let of_json ~host json =
   | Some
       ( Bad_id | Bad_request | Bad_value | Bad_user | Bad_host | Bad_port | Bad_path | Unbracketed_ipv6 | Build_unreadable | Bundle_failed | Core_failed
       | Core_refused | Daemon_failed | Disconnected | Extra_argument | Failed | Folder_missing | Host_offline | Missing_argument | Missing_value
-      | Not_a_directory | Target_empty | Tool_refused | Unknown_flag | Unknown_host | Unknown_project | Unknown_verb )
+      | Not_a_directory | Target_empty | Tool_refused | Unknown_flag | Unknown_host | Unknown_project | Unknown_verb
+      | Already_a_repository | Bad_jump | Bad_target | Clone_failed | Command_failed | Core_late | Folder_not_empty | Git_failed | Name_taken | No_project
+      | Not_a_branch | Not_a_folder | Not_a_name | Only_agents_ask | Only_agents_branch | Only_agents_move | Only_agents_unbranch | Only_agents_work
+      | Outside_search_roots | Project_access_declined | Scratch_command | Unknown_machine | Unsafe_remote_home )
   | None ->
       Refused { code = fault.code; report = match report with "" -> Yojson.Safe.to_string json | report -> report }
 

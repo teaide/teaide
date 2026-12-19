@@ -9,7 +9,7 @@ type room = Launcher of { started_in : string } | Project
 
 (** Why a call did nothing, with what its code needs beside it. *)
 type refusal = {
-  code : string;
+  code : Fault.Code.t;
   name : string option; [@option] [@drop_default]
   path : string option; [@option] [@drop_default]
   url : string option; [@option] [@drop_default]
@@ -192,7 +192,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
   in
   let daemon ?host request =
     Option.fold
-      ~none:(refused { (refusal "no_daemon") with fix = Some "start this project with teaide open, so the daemon runs it" })
+      ~none:(refused { (refusal No_daemon) with fix = Some "start this project with teaide open, so the daemon runs it" })
       ~some:(fun socket ->
         let* answered = Client.request ~socket ?host request in
         match (answered, room) with
@@ -326,12 +326,12 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
   let cloned url wanted =
     let taken path = Sys.file_exists path && ((not (Sys.is_directory path)) || Sys.readdir path <> [||]) in
     match List.find_opt (fun path -> not (taken path)) (wanted :: List.init 98 (fun at -> Printf.sprintf "%s-%d" wanted (at + 2))) with
-    | None -> refused { (refusal "folder_not_empty") with path = Some wanted }
+    | None -> refused { (refusal Folder_not_empty) with path = Some wanted }
     | Some folder ->
         let* () = Lwt.catch (fun () -> Lwt_unix.mkdir (Filename.dirname folder) 0o755) (fun _ -> Lwt.return_unit) in
         let* cloned = run_git (Filename.dirname folder) [ "clone"; "--"; url; folder ] in
         Result.fold
-          ~error:(fun report -> refused { (refusal "clone_failed") with url = Some url; report = Some report })
+          ~error:(fun report -> refused { (refusal Clone_failed) with url = Some url; report = Some report })
           ~ok:(fun () -> daemon (Open { folder }))
           cloned
   in
@@ -393,18 +393,18 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
             let* answer = allowed folder in
             (match answer with
             | `Allowed -> looked tried asked ~given
-            | `Declined -> refused { (refusal "project_access_declined") with path = Some path })
+            | `Declined -> refused { (refusal Project_access_declined) with path = Some path })
         | [] ->
-            refused { (refusal "outside_search_roots") with path = Some path;
+            refused { (refusal Outside_search_roots) with path = Some path;
                        fix = Some "Ask the person in this chat for a folder TeaIDE can access." })
-    | Error (Not_a_folder path) -> refused { (refusal "not_a_folder") with path = Some path }
-    | Error (Not_a_name name) -> refused { (refusal "not_a_name") with name = Some name }
-    | Error (Not_a_branch name) -> refused { (refusal "not_a_branch") with name = Some name }
+    | Error (Not_a_folder path) -> refused { (refusal Not_a_folder) with path = Some path }
+    | Error (Not_a_name name) -> refused { (refusal Not_a_name) with name = Some name }
+    | Error (Not_a_branch name) -> refused { (refusal Not_a_branch) with name = Some name }
     | Ok (Listing folder | Open folder | Find { under = Some folder; _ }) when access folder = `Ask ->
         let* answer = allowed folder in
         (match answer with
         | `Allowed -> looked tried asked ~given
-        | `Declined -> refused { (refusal "project_access_declined") with path = Some (Projects.Scope.path folder) })
+        | `Declined -> refused { (refusal Project_access_declined) with path = Some (Projects.Scope.path folder) })
     | Ok (Find { name; under }) ->
         let reached paths = List.filter_map (fun path -> Option.map Projects.Scope.path (Projects.Scope.place scope path)) paths in
         let known = reached (Lazy.force known) in
@@ -493,7 +493,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
             in
             match List.find_opt (fun (recorded : row) -> recorded.line = Some line) recorded with
             | Some recorded -> Lwt.return (answered (Option.value ~default:0 recorded.code) (Option.value ~default:"" recorded.output))
-            | None -> refused { (refusal "scratch_command") with line = Some line; fix = Some "a scratch run answers only the commands its TEAIDE_COMMAND_STUB file names" })
+            | None -> refused { (refusal Scratch_command) with line = Some line; fix = Some "a scratch run answers only the commands its TEAIDE_COMMAND_STUB file names" })
         | Person { home } ->
             Lwt.catch
               (fun () ->
@@ -504,14 +504,14 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
                     let output = out ^ err in
                     let output = match String.length output > 65_536 with true -> String.sub output 0 65_536 | false -> output in
                     answered (match status with Unix.WEXITED code -> code | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 124) output))
-              (fun failure -> refused { (refusal "command_failed") with line = Some line; report = Some (Printexc.to_string failure) }))
+              (fun failure -> refused { (refusal Command_failed) with line = Some line; report = Some (Printexc.to_string failure) }))
     | Ok (Open place) -> open_folder (Projects.Scope.path place)
     | Ok (Clone { url; into }) -> cloned url (Projects.Scope.path into)
-    | Ok (Ask _) -> only_agents "only_agents_ask" "an agent's call asks the person in its chat"
-    | Ok (Move _) -> only_agents "only_agents_move" "an agent's call moves the chat it works for"
-    | Ok (Work _) -> only_agents "only_agents_work" "a chat's turn starts work on its request"
-    | Ok (Worktree _) -> only_agents "only_agents_branch" "an agent's call moves the chat it works for into a new worktree"
-    | Ok (Unworktree _) -> only_agents "only_agents_unbranch" "an agent's call removes a worktree of the project its chat is in"
+    | Ok (Ask _) -> only_agents Only_agents_ask "an agent's call asks the person in its chat"
+    | Ok (Move _) -> only_agents Only_agents_move "an agent's call moves the chat it works for"
+    | Ok (Work _) -> only_agents Only_agents_work "a chat's turn starts work on its request"
+    | Ok (Worktree _) -> only_agents Only_agents_branch "an agent's call moves the chat it works for into a new worktree"
+    | Ok (Unworktree _) -> only_agents Only_agents_unbranch "an agent's call removes a worktree of the project its chat is in"
   in
   let here () ~given:_ =
     let checkout = Recent.read root in
@@ -622,16 +622,16 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     let step name arguments next =
       Lwt.bind (run_git root arguments) (function
         | Ok () -> next ()
-        | Error report -> refused { (refusal "git_failed") with step = Some name; report = Some report })
+        | Error report -> refused { (refusal Git_failed) with step = Some name; report = Some report })
     in
     match (room, (Recent.read root).branch) with
-    | Launcher _, _ -> refused (refusal "no_project")
-    | Project, (On _ | Detached _) -> refused { (refusal "already_a_repository") with path = Some root }
+    | Launcher _, _ -> refused (refusal No_project)
+    | Project, (On _ | Detached _) -> refused { (refusal Already_a_repository) with path = Some root }
     | Project, (Unborn _ | No_repository) ->
         step "init" [ "init" ] (fun () ->
             Result.fold
               ~error:(fun (`Local_state report | `Project_ignores report) ->
-                refused { (refusal "git_failed") with step = Some "ignore"; report = Some report })
+                refused { (refusal Git_failed) with step = Some "ignore"; report = Some report })
               ~ok:(fun () ->
                 step "add" [ "add"; "-A" ] (fun () ->
                     step "commit" [ "commit"; "--allow-empty"; "-m"; "Start the repository" ] (fun () ->
@@ -664,7 +664,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
       (suggestions_to_json { suggestions = Suggestion.derive (failing @ markers) } :> Yojson.Safe.t)
   in
   let hosting () ~given:_ =
-    let* answered = Option.fold ~none:(refused (refusal "no_daemon")) ~some:(fun socket -> Client.request ~socket Hosts) socket in
+    let* answered = Option.fold ~none:(refused (refusal No_daemon)) ~some:(fun socket -> Client.request ~socket Hosts) socket in
     let remote = Result.fold ~ok:(fun json -> Option.value ~default:[] (lists json).hosts) ~error:(fun _ -> []) answered in
     let local = { id = "local"; name = Unix.gethostname (); state = (match answered with Ok _ -> "connected" | Error _ -> "no_daemon") } in
     Lwt.return_ok (hosts_to_json { hosts = Foreign (machine_to_json local) :: remote } :> Yojson.Safe.t)
@@ -676,7 +676,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
     | Some project, None when Some project = id || project = root -> here ()
     | project, host ->
         Option.fold
-          ~none:(refused { (refusal "missing_argument") with argument = Some "project" })
+          ~none:(refused { (refusal Missing_argument) with argument = Some "project" })
           ~some:(fun project -> daemon ?host (Call { project; integration; tool; arguments }))
           project
   in
@@ -691,7 +691,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
   let connecting { target; accept_new; remote_home } ~given:_ =
     match (Target.parse (Derived.Words.said target), Option.map Remote_home.parse (Derived.Words.spoken remote_home)) with
     | Error (`Target error), _ -> Lwt.return_error (Target.json_of_error error)
-    | Ok _, Some (Error (`Remote_home (Remote_home.Unsafe found))) -> refused { (refusal "unsafe_remote_home") with remote_home = Some found }
+    | Ok _, Some (Error (`Remote_home (Remote_home.Unsafe found))) -> refused { (refusal Unsafe_remote_home) with remote_home = Some found }
     | Ok target, ((None | Some (Ok _)) as home) ->
         daemon (Connect { target; config = None; home = Option.map Result.get_ok home; trust = Cli.trusting accept_new; jump = []; env = [] })
   in

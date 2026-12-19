@@ -818,14 +818,14 @@ let started_core t ~name folder =
   let unopened cause report = { named = name; cause; report } in
   let classified error =
     let detail = match error with `Client (Integration.Client.Tool_failed { error; _ }) -> Some error | _ -> None in
-    let field key = Option.bind detail (fun json -> Yojson.Safe.Util.(to_string_option (member key json))) in
-    let report = Option.value (field "report") ~default:(Yojson.Basic.pretty_to_string (Integration.Hub.error_to_json error)) in
-    match (field "code", field "report") with
-    | Some "core_failed", Some "it did not start" -> unopened Protocol.Core_late report
-    | Some "core_failed", _ -> unopened Protocol.Core_stopped report
-    | Some ("daemon_unreachable" | "no_daemon"), _ -> unopened Protocol.Daemon_silent report
-    | Some "unknown_project", _ -> unopened Protocol.Project_unknown report
-    | Some _, _ | None, _ -> unopened Protocol.Open_failed report
+    let fault = Option.bind detail Node.Fault.read in
+    let report = Option.value (Option.bind fault (fun (fault : Node.Fault.t) -> fault.report)) ~default:(Yojson.Basic.pretty_to_string (Integration.Hub.error_to_json error)) in
+    match Option.bind fault (fun (fault : Node.Fault.t) -> Derived.Word.read Node.Fault.Code.of_json fault.code) with
+    | Some Core_late -> unopened Protocol.Core_late report
+    | Some Core_failed -> unopened Protocol.Core_stopped report
+    | Some (Daemon_unreachable | No_daemon) -> unopened Protocol.Daemon_silent report
+    | Some Unknown_project -> unopened Protocol.Project_unknown report
+    | Some _ | None -> unopened Protocol.Open_failed report
   in
   let+ opened = Lwt.catch
     (fun () -> Lwt.map (Result.map_error classified) (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (Wire.open_folder_to_json { folder } :> Yojson.Safe.t)))

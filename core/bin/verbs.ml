@@ -161,7 +161,10 @@ let ending_of failure =
   | Some (Missing_argument | Bad_request) -> Usage
   | Some
       ( Bad_id | Bad_value | Bad_user | Bad_host | Bad_port | Bad_path | Unbracketed_ipv6 | Build_unreadable | Bundle_failed | Core_failed | Core_refused
-      | Daemon_failed | Disconnected | Extra_argument | Failed | Host_offline | Missing_value | Target_empty | Unknown_flag | Unknown_verb )
+      | Daemon_failed | Disconnected | Extra_argument | Failed | Host_offline | Missing_value | Target_empty | Unknown_flag | Unknown_verb
+      | Already_a_repository | Bad_jump | Bad_target | Clone_failed | Command_failed | Core_late | Folder_not_empty | Git_failed | Name_taken | No_project
+      | Not_a_branch | Not_a_folder | Not_a_name | Only_agents_ask | Only_agents_branch | Only_agents_move | Only_agents_unbranch | Only_agents_work
+      | Outside_search_roots | Project_access_declined | Scratch_command | Unknown_machine | Unsafe_remote_home )
   | None ->
       Failed
 
