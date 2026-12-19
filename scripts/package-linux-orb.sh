@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Linux release from a Mac with OrbStack: the shell here (it needs the pinned Dartea), the programs in one
-# Ubuntu 24.04 machine per processor, then dist/teaide-<VERSION>-linux-<arch>.tar.gz, dist/teaide_<VERSION>_<arch>.deb
-# and dist/SHA256SUMS. docs/release.md, "Linux".
+# Ubuntu 24.04 machine per processor, then dist/teaide-<VERSION>-linux-<arch>.tar.gz, dist/teaide_<VERSION>_<arch>.deb,
+# dist/teaide-<VERSION>-1.<x86_64|aarch64>.rpm and dist/SHA256SUMS. docs/release.md, "Linux".
 #
 #   scripts/package-linux-orb.sh [--no-build] [MACHINE:ARCH ...]
 #
@@ -54,10 +54,11 @@ for spec in $machines; do
     cd "$HOME/teaide-src"
     TEAIDE_OPAM_SWITCH=teaide scripts/package-linux.sh --assets "$1/_build/default"
     version=$(tr -d " \n" < VERSION)
-    cp "dist/teaide-$version-linux-$2.tar.gz" "dist/teaide_${version}_$2.deb" "$1/dist/"
+    case "$2" in amd64) rpm_arch=x86_64 ;; arm64) rpm_arch=aarch64 ;; esac
+    cp "dist/teaide-$version-linux-$2.tar.gz" "dist/teaide_${version}_$2.deb" "dist/teaide-$version-1.$rpm_arch.rpm" "$1/dist/"
   ' sh "$root" "$arch"
 done
 
-(cd "$root/dist" && find . -maxdepth 1 -type f \( -name 'teaide-*.tar.gz' -o -name 'teaide_*.deb' -o -name 'TeaIDE-*.dmg' -o -name 'TeaIDE-*.zip' \) -exec shasum -a 256 {} + | sed 's|  \./|  |' | sort -k 2 > SHA256SUMS)
+(cd "$root/dist" && find . -maxdepth 1 -type f \( -name 'teaide-*.tar.gz' -o -name 'teaide_*.deb' -o -name 'teaide-*.rpm' -o -name 'TeaIDE-*.dmg' -o -name 'TeaIDE-*.zip' \) -exec shasum -a 256 {} + | sed 's|  \./|  |' | sort -k 2 > SHA256SUMS)
 echo "package-linux-orb: $root/dist/SHA256SUMS"
 cat "$root/dist/SHA256SUMS"

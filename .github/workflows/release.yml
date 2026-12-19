@@ -1,5 +1,5 @@
 # A release (docs/release.md, "CI and releases"): on a tag v<VERSION>, the macOS app (ad hoc signed, or with a
-# Developer ID and notarised once those secrets exist), the Linux .deb and tarball for amd64 and arm64, the cloud server
+# Developer ID and notarised once those secrets exist), the Linux .deb, .rpm and tarball for amd64 and arm64, the cloud server
 # for both, SHA256SUMS over all of them and install.sh, published as a GitHub Release whose notes are CHANGELOG.md's
 # entry for VERSION. Run by hand (workflow_dispatch) it builds the same files as an artifact and publishes only when
 # run on a tag with mode "publish"; from a branch, and on a push to a branch that changes how releases are built, it
@@ -210,6 +210,7 @@ jobs:
           path: |
             dist/teaide-*-linux-${{ matrix.arch }}.tar.gz
             dist/teaide_*_${{ matrix.arch }}.deb
+            dist/teaide-*-1.*.rpm
             dist/teaide-cloud-linux-${{ matrix.arch }}
             dist/install.sh
           if-no-files-found: error
@@ -249,7 +250,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           for file in "TeaIDE-$VERSION.dmg" "TeaIDE-$VERSION-macos-arm64.zip" install.sh \
             "teaide-$VERSION-linux-amd64.tar.gz" "teaide-$VERSION-linux-arm64.tar.gz" \
-            "teaide_${VERSION}_amd64.deb" "teaide_${VERSION}_arm64.deb" teaide-cloud-linux-amd64 teaide-cloud-linux-arm64; do
+            "teaide_${VERSION}_amd64.deb" "teaide_${VERSION}_arm64.deb" \
+            "teaide-${VERSION}-1.x86_64.rpm" "teaide-${VERSION}-1.aarch64.rpm" teaide-cloud-linux-amd64 teaide-cloud-linux-arm64; do
             [ -f "$file" ] || { echo "::error::the release has no $file"; exit 1; }
           done
         env:
