@@ -633,8 +633,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
               | Api_refused { code; message } -> "api_refused " ^ code ^ " " ^ message
               | Replay_unmatched { cue } -> "replay_unmatched " ^ cue
               | Replay_exhausted { cue; turn } -> Printf.sprintf "replay_exhausted %s %d" cue turn
-              | Replay_for_agents_only -> "replay_for_agents_only"
-              | Helper_on_plan -> "helper_on_plan")
+              | (Replay_for_agents_only | Helper_on_plan) as bare -> Derived.Word.said Protocol.model_fault_to_json bare)
           | _ -> "")
         result)
   @@

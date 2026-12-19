@@ -131,7 +131,7 @@ core/mcp/api/listen.ml 0 1 0
 core/mcp/api/reference.ml 0 0 4
 core/mcp/api/said.ml 0 5 9
 core/mcp/server/mcp_server.ml 11 0 0
-core/model/model.ml 22 6 3
+core/model/model.ml 22 6 2
 core/model/model_profile.ml 6 2 1
 core/model/recording.ml 1 0 0
 core/model_file/model_file.ml 0 0 5
