@@ -2760,6 +2760,9 @@ view event drawn =
                 ChatAnswered answer ->
                     [ Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text) ]
 
+                ChatActivity activity ->
+                    [ Ui.Chat.Activity activity.steps ]
+
                 ChatActed done ->
                     case done.action of
                         Protocol.ActionRead read ->
