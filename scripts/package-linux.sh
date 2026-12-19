@@ -120,7 +120,7 @@ if [ "$deb" = yes ]; then
 Package: teaide
 Version: $version
 Architecture: $arch
-Maintainer: Gleb <10594395+jongleb@users.noreply.github.com>
+Maintainer: TeaIDE team <noreply@teaide.dev>
 Installed-Size: $size
 Depends: $depends
 Recommends: git, xdg-utils
