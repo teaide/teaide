@@ -74,7 +74,7 @@ let error_word = Gen.(map (String.concat "_") (list_size (int_range 1 3) (string
 let refusals_are_errors =
   Test.make ~name:"ok:false becomes a slack_<error> failure naming the method" ~count:(Pbt.count 300) ~print:Fun.id error_word (fun error ->
       match Slack_web.answer "conversations.history" (`Assoc [ ("ok", `Bool false); ("error", `String error) ]) with
-      | Error { Tool.code; id = `String "conversations.history"; text } -> code = "slack_" ^ error && text <> ""
+      | Error { Tool.code; id = Tool.Named "conversations.history"; text } -> code = "slack_" ^ error && text <> ""
       | Error _ | Ok _ -> false)
 
 let refusals_reach_tools =

@@ -462,7 +462,7 @@ let slack { World.Slack.me; users; channels } =
   in
   let channel arguments =
     Result.bind (By_fields.given arguments "channel_id") (fun id ->
-        Option.to_result ~none:(Tool.unknown "channel" (`String id)) (List.find_opt (fun (channel : World.Slack.channel) -> channel.id = id) !channels))
+        Option.to_result ~none:(Tool.unknown "channel" (`Named id)) (List.find_opt (fun (channel : World.Slack.channel) -> channel.id = id) !channels))
   in
   let profile (user : World.Slack.user) =
     (Wire.slack_user_to_json {
@@ -499,7 +499,7 @@ let slack { World.Slack.me; users; channels } =
   let thread arguments (channel : World.Slack.channel) =
     Option.fold ~none:(Ok `Channel)
       ~some:(fun parent ->
-        Option.to_result ~none:(Tool.unknown "message" (`String parent))
+        Option.to_result ~none:(Tool.unknown "message" (`Named parent))
           (Option.map
              (fun _ -> `Thread (parent, By_fields.flag arguments "reply_broadcast" ~set:`Broadcast ~unset:`Thread_only))
              (List.find_opt (fun (message : World.Slack.message) -> message.post.ts = parent) channel.messages)))
@@ -646,7 +646,7 @@ let slack { World.Slack.me; users; channels } =
         (fun arguments ->
           Result.bind (channel arguments) (fun (channel : World.Slack.channel) ->
               Result.bind (By_fields.given arguments "message_ts") (fun ts ->
-                  Option.to_result ~none:(Tool.unknown "message" (`String ts))
+                  Option.to_result ~none:(Tool.unknown "message" (`Named ts))
                     (Option.map
                        (fun (parent : World.Slack.message) ->
                          (Wire.slack_thread_to_json {
@@ -706,7 +706,7 @@ let slack { World.Slack.me; users; channels } =
       run =
         (fun arguments ->
           let id = Option.value ~default:me (By_fields.text arguments "user_id") in
-          Option.to_result ~none:(Tool.unknown "user" (`String id))
+          Option.to_result ~none:(Tool.unknown "user" (`Named id))
             (Option.map (fun user -> (Wire.slack_user_info_to_json {
                 user = Derived.Foreign.taken (profile user);
               } :> Yojson.Safe.t)) (List.find_opt (fun (user : World.Slack.user) -> user.id = id) users)));
@@ -815,7 +815,7 @@ let gdrive { World.Gdrive.me; files } =
   in
   let found arguments =
     Result.bind (By_fields.given arguments "fileId") (fun id ->
-        Option.to_result ~none:(Tool.unknown "file" (`String id)) (List.find_opt (fun (file : World.Gdrive.file) -> file.id = id) !files))
+        Option.to_result ~none:(Tool.unknown "file" (`Named id)) (List.find_opt (fun (file : World.Gdrive.file) -> file.id = id) !files))
   in
   let clause = Str.regexp "^ *\\([A-Za-z]+\\) +\\(contains\\|!=\\|=\\) +'\\(.*\\)' *$" in
   [
@@ -851,7 +851,7 @@ let gdrive { World.Gdrive.me; files } =
                             | _ -> true
                           in
                           Ok (fun file -> keeps file && test file)
-                        else Error { Tool.code = "invalid_query"; id = `String part; text = "Cannot read the clause " ^ part })
+                        else Error { Tool.code = "invalid_query"; id = Tool.Named part; text = "Cannot read the clause " ^ part })
                     )
                   (Ok (fun _ -> true))
                   (Str.split (Str.regexp_case_fold " +and +") query)
@@ -1009,7 +1009,7 @@ let gmail { World.Gmail.labels; threads; _ } =
       run =
         (fun arguments ->
           Result.bind (By_fields.given arguments "threadId") (fun id ->
-              Option.to_result ~none:(Tool.unknown "thread" (`String id))
+              Option.to_result ~none:(Tool.unknown "thread" (`Named id))
                 (Option.map
                    (fun (found : World.Gmail.thread) ->
                      let changed =
@@ -1077,7 +1077,7 @@ let gmail { World.Gmail.labels; threads; _ } =
       run =
         (fun arguments ->
           Result.bind (By_fields.given arguments "threadId") (fun id ->
-              Option.to_result ~none:(Tool.unknown "thread" (`String id)) (Option.map thread (List.find_opt (fun (thread : World.Gmail.thread) -> thread.id = id) !threads))));
+              Option.to_result ~none:(Tool.unknown "thread" (`Named id)) (Option.map thread (List.find_opt (fun (thread : World.Gmail.thread) -> thread.id = id) !threads))));
     };
     {
       name = "list_labels";
@@ -1138,7 +1138,7 @@ let gmail { World.Gmail.labels; threads; _ } =
           let replied =
             Option.fold ~none:(Ok None)
               ~some:(fun id ->
-                Option.to_result ~none:(Tool.unknown "message" (`String id))
+                Option.to_result ~none:(Tool.unknown "message" (`Named id))
                   (List.find_map
                      (fun (thread : World.Gmail.thread) ->
                        Option.map (fun message -> Some (thread, message)) (List.find_opt (fun (message : World.Gmail.message) -> message.id = id) thread.messages))
@@ -1220,7 +1220,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
   in
   let found arguments =
     Result.bind (By_fields.given arguments "eventId") (fun id ->
-        Option.to_result ~none:(Tool.unknown "event" (`String id)) (List.find_opt (fun (event : World.Calendar.event) -> event.id = id) !events))
+        Option.to_result ~none:(Tool.unknown "event" (`Named id)) (List.find_opt (fun (event : World.Calendar.event) -> event.id = id) !events))
   in
   let replaced (changed : World.Calendar.event) =
     events := List.map (fun (other : World.Calendar.event) -> if other.id = changed.id then changed else other) !events;
@@ -1426,7 +1426,7 @@ let calendar { World.Calendar.me; time_zone; calendars = primary, others; events
                     | "accepted" -> Ok World.Calendar.Accepted
                     | "tentative" -> Ok World.Calendar.Tentative
                     | "declined" -> Ok World.Calendar.Declined
-                    | other -> Error { Tool.code = "invalid_response"; id = `String other; text = "No response status " ^ other }))));
+                    | other -> Error { Tool.code = "invalid_response"; id = Tool.Named other; text = "No response status " ^ other }))));
     };
   ]
 
@@ -1467,7 +1467,7 @@ let zoom { World.Zoom.meetings } =
       | Ok _ | Error _ -> By_fields.given arguments "meetingId"
     in
     Result.bind id (fun id ->
-        Option.to_result ~none:(Tool.unknown "meeting" (`String id))
+        Option.to_result ~none:(Tool.unknown "meeting" (`Named id))
           (List.find_opt (fun (meeting : World.Zoom.meeting) -> string_of_int meeting.id = id || Printf.sprintf "uuid-%d" meeting.id = id) meetings))
   in
   let paging = [ By_fields.optional "page_size" `Integer "How many results"; By_fields.optional "next_page_token" `String "Pagination token" ] in
@@ -1562,7 +1562,7 @@ let zoom { World.Zoom.meetings } =
       run =
         (fun arguments ->
           Result.bind (found arguments) (fun (meeting : World.Zoom.meeting) ->
-              Option.to_result ~none:(Tool.unknown "recording" (`Int meeting.id))
+              Option.to_result ~none:(Tool.unknown "recording" (`Numbered meeting.id))
                 (Option.map
                    (fun (recap : World.Zoom.recap) ->
                      let transcript =
@@ -1600,13 +1600,13 @@ let discord { World.Discord.guild; server; me; members; channels } =
   in
   let channel arguments =
     Result.bind (By_fields.given arguments "channelId") (fun id ->
-        Option.to_result ~none:(Tool.unknown "channel" (`String id)) (List.find_opt (fun (channel : World.Discord.channel) -> channel.id = id) !channels))
+        Option.to_result ~none:(Tool.unknown "channel" (`Named id)) (List.find_opt (fun (channel : World.Discord.channel) -> channel.id = id) !channels))
   in
   let kept (changed : World.Discord.channel) = channels := List.map (fun (other : World.Discord.channel) -> if other.id = changed.id then changed else other) !channels in
   let on_message arguments change =
     Result.bind (channel arguments) (fun (channel : World.Discord.channel) ->
         Result.bind (By_fields.given arguments "messageId") (fun id ->
-            Option.to_result ~none:(Tool.unknown "message" (`String id))
+            Option.to_result ~none:(Tool.unknown "message" (`Named id))
               (Option.map
                  (fun found ->
                    let changed = change found in
@@ -1618,7 +1618,7 @@ let discord { World.Discord.guild; server; me; members; channels } =
                  (List.find_opt (fun (message : World.Discord.message) -> message.id = id) channel.messages))))
   in
   let guilded arguments k =
-    Result.bind (By_fields.given arguments "guildId") (fun id -> if id = guild then Ok (k ()) else Error (Tool.unknown "server" (`String id)))
+    Result.bind (By_fields.given arguments "guildId") (fun id -> if id = guild then Ok (k ()) else Error (Tool.unknown "server" (`Named id)))
   in
   let reacting = [ By_fields.required "channelId" `String "Channel id"; By_fields.required "messageId" `String "Message id"; By_fields.required "emoji" `String "Emoji" ] in
   let reacted arguments step =

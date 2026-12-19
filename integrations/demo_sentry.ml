@@ -635,7 +635,7 @@ let tools (world : World.Sentry.t) =
   let failure code id message = Stdlib.Error { Tool.code; id; text = message } in
   let organization arguments k =
     match By_fields.text arguments "organizationSlug" with
-    | Some slug when slug <> world.organization -> failure "unknown_organization" (`String slug) ("No organization " ^ slug)
+    | Some slug when slug <> world.organization -> failure "unknown_organization" (Tool.Named slug) ("No organization " ^ slug)
     | _ -> k ()
   in
   let required_organization arguments k =
@@ -650,8 +650,8 @@ let tools (world : World.Sentry.t) =
           | None, None -> None
         in
         Option.fold
-          ~none:(failure "missing_argument" (`String "issueId") "Missing argument issueId or issueUrl")
-          ~some:(fun id -> Option.fold ~none:(Stdlib.Error (Tool.unknown "issue" (`String id))) ~some:k (List.find_opt (fun (issue : issue) -> issue.id = id) world.issues))
+          ~none:(failure "missing_argument" (Tool.Named "issueId") "Missing argument issueId or issueUrl")
+          ~some:(fun id -> Option.fold ~none:(Stdlib.Error (Tool.unknown "issue" (`Named id))) ~some:k (List.find_opt (fun (issue : issue) -> issue.id = id) world.issues))
           wanted)
   in
   let sample (issue : issue) i =
@@ -751,7 +751,7 @@ let tools (world : World.Sentry.t) =
     | "forDuration" -> counted "forDuration" "ignoreDurationMinutes"
     | "untilOccurrenceCount" -> counted "untilOccurrenceCount" "ignoreCount"
     | "untilUserCount" -> counted "untilUserCount" "ignoreUserCount"
-    | other -> failure "invalid_ignore_mode" (`String other) ("No ignore mode " ^ other)
+    | other -> failure "invalid_ignore_mode" (Tool.Named other) ("No ignore mode " ^ other)
   in
   let commit_json (commit : commit) =
     (Wire.suspect_to_json {
@@ -962,8 +962,8 @@ let tools (world : World.Sentry.t) =
               let events = List.init (min 100 issue.events) (sample issue) in
               let chosen =
                 match By_fields.text arguments "eventId" with
-                | None -> Option.to_result ~none:(Tool.unknown "event" (`String issue.id)) (List.nth_opt events 0)
-                | Some wanted -> Option.to_result ~none:(Tool.unknown "event" (`String wanted)) (List.find_opt (fun (id, _, _, _) -> id = wanted) events)
+                | None -> Option.to_result ~none:(Tool.unknown "event" (`Named issue.id)) (List.nth_opt events 0)
+                | Some wanted -> Option.to_result ~none:(Tool.unknown "event" (`Named wanted)) (List.find_opt (fun (id, _, _, _) -> id = wanted) events)
               in
               Result.map
                 (fun (id, moment, user, tags) ->
@@ -1193,7 +1193,7 @@ let tools (world : World.Sentry.t) =
           found arguments (fun issue ->
               Result.bind (By_fields.given arguments "tagKey") (fun key ->
                   Option.fold
-                    ~none:(Stdlib.Error (Tool.unknown "tag" (`String key)))
+                    ~none:(Stdlib.Error (Tool.unknown "tag" (`Named key)))
                     ~some:(fun values ->
                       Ok
                         (Wire.tag_result_to_json {
@@ -1304,12 +1304,12 @@ let tools (world : World.Sentry.t) =
                 | Some "resolved", _, None -> Ok (Some (Fixed None, "set_resolved", None))
                 | Some "resolved", _, Some version ->
                     if List.exists (fun release -> release.version = version) world.releases then Ok (Some (Fixed (Some version), "set_resolved_in_release", Some version))
-                    else Stdlib.Error (Tool.unknown "release" (`String version))
-                | _, _, Some version -> failure "release_needs_resolved" (`String version) "inRelease needs status resolved"
+                    else Stdlib.Error (Tool.unknown "release" (`Named version))
+                | _, _, Some version -> failure "release_needs_resolved" (Tool.Named version) "inRelease needs status resolved"
                 | Some "resolvedInNextRelease", _, None -> Ok (Some (Fixed latest, "set_resolved_in_release", latest))
                 | Some "unresolved", _, None -> Ok (Some (Open, "set_unresolved", None))
                 | (Some "ignored", _, None | None, Some _, None) -> Result.map (fun mode -> Some (Muted mode, "set_ignored", Some mode)) (ignored arguments)
-                | Some other, _, None -> failure "invalid_status" (`String other) ("No status " ^ other)
+                | Some other, _, None -> failure "invalid_status" (Tool.Named other) ("No status " ^ other)
                 | None, None, None -> Ok None
               in
               let assignee =
@@ -1319,13 +1319,13 @@ let tools (world : World.Sentry.t) =
                 | Some (`String who) -> (
                     match String.split_on_char ':' who with
                     | [ "user"; id ] ->
-                        Option.fold ~none:(Stdlib.Error (Tool.unknown "assignee" (`String who))) ~some:(fun (member : member) -> Ok (Some (Some member.name)))
+                        Option.fold ~none:(Stdlib.Error (Tool.unknown "assignee" (`Named who))) ~some:(fun (member : member) -> Ok (Some (Some member.name)))
                           (List.find_opt (fun (member : member) -> member.id = id) people)
                     | [ "team"; id ] ->
-                        Option.fold ~none:(Stdlib.Error (Tool.unknown "assignee" (`String who))) ~some:(fun (slug, _) -> Ok (Some (Some slug)))
+                        Option.fold ~none:(Stdlib.Error (Tool.unknown "assignee" (`Named who))) ~some:(fun (slug, _) -> Ok (Some (Some slug)))
                           (List.find_opt (fun (slug, number) -> slug = id || number = id) world.teams)
-                    | _ -> Stdlib.Error (Tool.unknown "assignee" (`String who)))
-                | Some other -> Stdlib.Error (Tool.unknown "assignee" (`String (Yojson.Safe.to_string other)))
+                    | _ -> Stdlib.Error (Tool.unknown "assignee" (`Named who)))
+                | Some other -> Stdlib.Error (Tool.unknown "assignee" (`Named (Yojson.Safe.to_string other)))
               in
               let priority =
                 match By_fields.text arguments "priority" with
@@ -1333,7 +1333,7 @@ let tools (world : World.Sentry.t) =
                 | Some "high" -> Ok (Some High)
                 | Some "medium" -> Ok (Some Medium)
                 | Some "low" -> Ok (Some Low)
-                | Some other -> failure "invalid_priority" (`String other) ("No priority " ^ other)
+                | Some other -> failure "invalid_priority" (Tool.Named other) ("No priority " ^ other)
               in
               Result.bind status (fun status ->
                   Result.bind assignee (fun assignee ->
@@ -1428,7 +1428,7 @@ let tools (world : World.Sentry.t) =
           required_organization arguments (fun () ->
               Result.bind (By_fields.given arguments "releaseVersion") (fun version ->
                   Option.fold
-                    ~none:(Stdlib.Error (Tool.unknown "release" (`String version)))
+                    ~none:(Stdlib.Error (Tool.unknown "release" (`Named version)))
                     ~some:(fun (release : release) ->
                       let short = match String.index_opt version '@' with Some at -> String.sub version (at + 1) (String.length version - at - 1) | None -> version in
                       let wanted key listed = By_fields.flag arguments key ~set:(`List listed) ~unset:`Null in

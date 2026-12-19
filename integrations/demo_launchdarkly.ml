@@ -109,18 +109,18 @@ let tools (world : World.Launchdarkly.t) =
     let t = Unix.gmtime (Unix.time ()) in
     Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
   in
-  let failure code id text = { Tool.code; id = `String id; text } in
-  let project key = if key = world.project then Ok () else Error (Tool.unknown "project" (`String key)) in
+  let failure code id text = { Tool.code; id = Tool.Named id; text } in
+  let project key = if key = world.project then Ok () else Error (Tool.unknown "project" (`Named key)) in
   let environment wanted =
-    Option.to_result ~none:(Tool.unknown "environment" (`String wanted))
+    Option.to_result ~none:(Tool.unknown "environment" (`Named wanted))
       (List.find_map
          (fun (key, name) -> if key = wanted || String.lowercase_ascii name = String.lowercase_ascii wanted then Some key else None)
          world.environments)
   in
   let found key =
-    Option.to_result ~none:(Tool.unknown "flag" (`String key)) (List.find_opt (fun (flag : World.Launchdarkly.flag) -> flag.key = key) !flags)
+    Option.to_result ~none:(Tool.unknown "flag" (`Named key)) (List.find_opt (fun (flag : World.Launchdarkly.flag) -> flag.key = key) !flags)
   in
-  let serving (flag : World.Launchdarkly.flag) env = Option.to_result ~none:(Tool.unknown "environment" (`String env)) (List.assoc_opt env flag.environments) in
+  let serving (flag : World.Launchdarkly.flag) env = Option.to_result ~none:(Tool.unknown "environment" (`Named env)) (List.assoc_opt env flag.environments) in
   let summary (flag : World.Launchdarkly.flag) (served : World.Launchdarkly.serving) =
     {
       key = flag.key; name = flag.name; kind = "boolean"; tags = flag.tags; temporary = true; archived = false; deprecated = false;

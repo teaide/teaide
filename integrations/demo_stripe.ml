@@ -226,7 +226,7 @@ let tools (world : World.Stripe.t) =
     let rec at i = i + n <= String.length text && (String.sub text i n = word || at (i + 1)) in
     at 0
   in
-  let failure code id text = { Tool.code; id = `String id; text } in
+  let failure code id text = { Tool.code; id = Tool.Named id; text } in
   let list url data = (Wire.listing_to_json {
       object_ = "list";
       data = Derived.Foreign.taken (`List data);

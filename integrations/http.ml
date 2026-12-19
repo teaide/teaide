@@ -13,11 +13,11 @@ type error =
 let failure = function
   | (`Tool _ | `Files _) as wrong -> Files.failure wrong
   | `Http (Not_loopback url) ->
-      { Tool.code = "not_loopback"; id = `String url; text = "Requests go only to this machine (127.0.0.1, localhost, [::1]): " ^ url }
-  | `Http (Header_malformed line) -> { Tool.code = "header_malformed"; id = `String line; text = "A header needs a colon: " ^ line }
+      { Tool.code = "not_loopback"; id = Tool.Named url; text = "Requests go only to this machine (127.0.0.1, localhost, [::1]): " ^ url }
+  | `Http (Header_malformed line) -> { Tool.code = "header_malformed"; id = Tool.Named line; text = "A header needs a colon: " ^ line }
   | `Http (Unreachable ({ url; report; _ } as unreachable)) ->
-      { Tool.code = "unreachable"; id = unreachable_to_json unreachable; text = Printf.sprintf "No answer from %s: %s" url report }
-  | `Http Curl_missing -> { Tool.code = "curl_missing"; id = `Null; text = "curl is not on PATH" }
+      { Tool.code = "unreachable"; id = Tool.Described (unreachable_to_json unreachable); text = Printf.sprintf "No answer from %s: %s" url report }
+  | `Http Curl_missing -> { Tool.code = "curl_missing"; id = Tool.Nothing; text = "curl is not on PATH" }
 
 (** A route as a client reads it. *)
 type described = { meth : string; [@key "method"] path : string; file : string; line : int; column : int; handler : string } [@@deriving to_json]

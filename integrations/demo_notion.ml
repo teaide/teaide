@@ -252,7 +252,7 @@ let tools { World.Notion.pages; databases; discussions } =
   let discussions = ref discussions in
   let found raw =
     let id = key raw in
-    Option.to_result ~none:(Tool.unknown "page" (`String raw)) (List.find_opt (fun ((page : World.Notion.page), _) -> page.id = id) !pages)
+    Option.to_result ~none:(Tool.unknown "page" (`Named raw)) (List.find_opt (fun ((page : World.Notion.page), _) -> page.id = id) !pages)
   in
   let changed (page : World.Notion.page) body =
     pages := List.map (fun (((other : World.Notion.page), _) as kept) -> if other.id = page.id then (page, body) else kept) !pages
@@ -443,7 +443,7 @@ let tools { World.Notion.pages; databases; discussions } =
   let discussion_url (discussion : World.Notion.discussion) = Printf.sprintf "discussion://%s/%s/%s" discussion.page discussion.page discussion.id in
   let discussion_by raw =
     let id = List.nth (List.rev (String.split_on_char '/' raw)) 0 in
-    Option.to_result ~none:(Tool.unknown "discussion" (`String raw)) (List.find_opt (fun (discussion : World.Notion.discussion) -> discussion.id = id) !discussions)
+    Option.to_result ~none:(Tool.unknown "discussion" (`Named raw)) (List.find_opt (fun (discussion : World.Notion.discussion) -> discussion.id = id) !discussions)
   in
   [
     {
@@ -569,16 +569,16 @@ let tools { World.Notion.pages; databases; discussions } =
           in
           let source =
             match (data.mode, data.query) with
-            | Some "rows", _ -> Option.to_result ~none:{ Tool.code = "missing_argument"; id = `String "data_source_url"; text = "Missing data.data_source_url" } data.data_source_url
+            | Some "rows", _ -> Option.to_result ~none:{ Tool.code = "missing_argument"; id = Tool.Named "data_source_url"; text = "Missing data.data_source_url" } data.data_source_url
             | (Some "sql" | None), Some query -> (
                 match Str.string_match (Str.regexp_case_fold "^ *select +\\* +from +[\"\\[]\\([^]\"]*\\)[]\"] *\\(limit +[0-9]+ *\\)?;? *$") query 0 with
                 | true -> Ok (Str.matched_group 1 query)
-                | false -> Error { Tool.code = "unsupported_query"; id = `String query; text = "The demo data sources only answer SELECT * FROM \"collection://…\"" })
-            | Some other, _ -> Error { Tool.code = "unsupported_mode"; id = `String other; text = "The demo data sources answer the rows and sql modes" }
-            | None, None -> Error { Tool.code = "missing_argument"; id = `String "data.query"; text = "Missing data.query" }
+                | false -> Error { Tool.code = "unsupported_query"; id = Tool.Named query; text = "The demo data sources only answer SELECT * FROM \"collection://…\"" })
+            | Some other, _ -> Error { Tool.code = "unsupported_mode"; id = Tool.Named other; text = "The demo data sources answer the rows and sql modes" }
+            | None, None -> Error { Tool.code = "missing_argument"; id = Tool.Named "data.query"; text = "Missing data.query" }
           in
           Result.bind source (fun source ->
-              Result.bind (Option.to_result ~none:(Tool.unknown "data_source" (`String source)) (database_by (key source))) (fun database ->
+              Result.bind (Option.to_result ~none:(Tool.unknown "data_source" (`Named source)) (database_by (key source))) (fun database ->
                   let filters = Option.fold ~none:[] ~some:(fun (filter : Wire.Read.filter) -> Option.value ~default:[] filter.filters) data.filter in
                   let kept =
                     List.fold_left
@@ -596,7 +596,7 @@ let tools { World.Notion.pages; databases; discussions } =
                             | Some ("status_is" | "enum_is" | "string_is") -> Ok (List.filter (fun entry -> value entry = wanted) kept)
                             | Some ("status_is_not" | "enum_is_not" | "string_is_not") -> Ok (List.filter (fun entry -> value entry <> wanted) kept)
                             | Some "string_contains" -> Ok (List.filter (fun entry -> contains (value entry) wanted) kept)
-                            | other -> Error { Tool.code = "unsupported_filter"; id = `String (Option.value ~default:"" other); text = "The demo data sources filter by is, is not and contains" }))
+                            | other -> Error { Tool.code = "unsupported_filter"; id = Tool.Named (Option.value ~default:"" other); text = "The demo data sources filter by is, is not and contains" }))
                       (Ok (rows database)) filters
                   in
                   let limit = Option.value ~default:100 data.limit in
@@ -627,8 +627,8 @@ let tools { World.Notion.pages; databases; discussions } =
             | Some page, _, _ -> Result.map (fun ((page : World.Notion.page), _) -> World.Notion.Under page.id) (found page)
             | None, Some source, _ ->
                 let source = if String.starts_with ~prefix:"collection://" source then source else "collection://" ^ source in
-                Option.to_result ~none:(Tool.unknown "data_source" (`String source)) (Option.map (fun (database : World.Notion.database) -> World.Notion.Row database.id) (database_by source))
-            | None, None, Some id -> Option.to_result ~none:(Tool.unknown "database" (`String id)) (Option.map (fun (database : World.Notion.database) -> World.Notion.Row database.id) (database_by (key id)))
+                Option.to_result ~none:(Tool.unknown "data_source" (`Named source)) (Option.map (fun (database : World.Notion.database) -> World.Notion.Row database.id) (database_by source))
+            | None, None, Some id -> Option.to_result ~none:(Tool.unknown "database" (`Named id)) (Option.map (fun (database : World.Notion.database) -> World.Notion.Row database.id) (database_by (key id)))
             | None, None, None -> Ok World.Notion.Workspace
           in
           Result.bind parent (fun parent ->
@@ -636,7 +636,7 @@ let tools { World.Notion.pages; databases; discussions } =
               | Some (_ :: _ as specs) -> Ok (Wire.created_pages_to_json {
                   pages = Derived.Foreign.taken (`List (List.map (fun spec -> created ~parent (Derived.Foreign.given spec)) specs));
                 } :> Yojson.Safe.t)
-              | _ -> Error { Tool.code = "missing_argument"; id = `String "pages"; text = "Missing argument pages" }));
+              | _ -> Error { Tool.code = "missing_argument"; id = Tool.Named "pages"; text = "Missing argument pages" }));
     };
     {
       name = "notion-update-page";
@@ -691,7 +691,7 @@ let tools { World.Notion.pages; databases; discussions } =
                             Option.fold ~none:(text, old :: missed) ~some:(fun text -> (text, missed)) (if old = "" then None else replaced ~all text old next))
                           (body, []) updates
                       in
-                      if List.length missed = List.length updates then Error { Tool.code = "no_match"; id = `String (String.concat ", " missed); text = "No content update matched the page" }
+                      if List.length missed = List.length updates then Error { Tool.code = "no_match"; id = Tool.Named (String.concat ", " missed); text = "No content update matched the page" }
                       else (
                         changed touched body';
                         Ok (answer (List.rev_map (fun old -> "No match for " ^ old) missed)))
@@ -708,8 +708,8 @@ let tools { World.Notion.pages; databases; discussions } =
                           changed touched (if at_start then content ^ "\n" ^ body else if body = "" then content else body ^ "\n" ^ content);
                           answer [])
                         (By_fields.given arguments "content")
-                  | Some other -> Error { Tool.code = "unsupported_command"; id = `String other; text = "The demo pages take update_properties, update_content, replace_content and insert_content" }
-                  | None -> Error { Tool.code = "missing_argument"; id = `String "command"; text = "Missing argument command" })));
+                  | Some other -> Error { Tool.code = "unsupported_command"; id = Tool.Named other; text = "The demo pages take update_properties, update_content, replace_content and insert_content" }
+                  | None -> Error { Tool.code = "missing_argument"; id = Tool.Named "command"; text = "Missing argument command" })));
     };
     {
       name = "notion-get-comments";
@@ -795,7 +795,7 @@ let tools { World.Notion.pages; databases; discussions } =
                               ~some:(fun selection ->
                                 let start = List.hd (Str.split_delim (Str.regexp_string "...") selection) in
                                 Option.to_result
-                                  ~none:{ Tool.code = "no_match"; id = `String selection; text = "The selection is not on the page" }
+                                  ~none:{ Tool.code = "no_match"; id = Tool.Named selection; text = "The selection is not on the page" }
                                   (List.find_opt (fun line -> start <> "" && contains line start) (String.split_on_char '\n' body)
                                   |> Option.map (fun line -> Str.global_replace (Str.regexp "^\\(- \\[[ x]\\] \\|- \\|## \\|> \\)") "" line)))
                               (By_fields.text arguments "selection_with_ellipsis")

@@ -245,7 +245,7 @@ let tools (world : World.Datadog.t) =
           }
         in
         match queries with
-        | [] -> Error { Tool.code = "missing_argument"; id = `String "queries"; text = "Missing argument queries" }
+        | [] -> Error { Tool.code = "missing_argument"; id = Tool.Named "queries"; text = "Missing argument queries" }
         | first :: more ->
             let ({ query; expression; metric; unit; points } : series) = answered first in
             Ok { query; expression; metric; unit; points; more = List.map answered more; url = world.site ^ "/metric/explorer" });
@@ -275,7 +275,7 @@ let tools (world : World.Datadog.t) =
       (fun ({ sql_query = sql; filter; _ } : analyze_logs) ->
         let grouped = List.find_opt (fun column -> mentions sql ("group by " ^ column)) [ "service"; "status"; "host" ] in
         Option.fold
-          ~none:(Error { Tool.code = "unsupported_sql"; id = `String sql; text = "Only GROUP BY service, status or host is answered" })
+          ~none:(Error { Tool.code = "unsupported_sql"; id = Tool.Named sql; text = "Only GROUP BY service, status or host is answered" })
           ~some:(fun column ->
             let value (log : World.Datadog.log) = match column with "service" -> log.service | "status" -> log.status | _ -> log.host in
             let counts =
@@ -307,7 +307,7 @@ let tools (world : World.Datadog.t) =
       ~answer:dashboard_detail_jsonschema Tool.Reads { schema = get_dashboard_jsonschema; of_json = get_dashboard_of_json } dashboard_detail_to_json
       (fun ({ dashboard_id = id; _ } : get_dashboard) ->
         Option.fold
-          ~none:(Error (Tool.unknown "dashboard" (`String id)))
+          ~none:(Error (Tool.unknown "dashboard" (`Named id)))
           ~some:(fun (dashboard : World.Datadog.dashboard) ->
             let widgets =
               List.mapi

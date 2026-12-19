@@ -1,0 +1,8 @@
+(copy_files# ../../../integrations/{tool,by_fields,world,files,files_search,lsp_text,lsp_json,codeowners,git,demo_sentry,demo_grafana,demo_pagerduty,demo_stripe,demo_ops,demo_github,taxonomy,taxonomy_github}.ml)
+
+(test
+ (name pbt_demos)
+ (modules :standard)
+ (libraries pbt qcheck-core derived jsonkit yojson unix re)
+ (preprocess
+  (pps jsonkit.ppx)))

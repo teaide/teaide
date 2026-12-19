@@ -286,7 +286,7 @@ let tools (world : World.Grafana.t) =
   in
   let found arguments k =
     Result.bind (By_fields.given arguments "uid") (fun uid ->
-        Option.fold ~none:(Error (Tool.unknown "dashboard" (`String uid))) ~some:k (List.find_opt (fun (dashboard : dashboard) -> dashboard.uid = uid) world.dashboards))
+        Option.fold ~none:(Error (Tool.unknown "dashboard" (`Named uid))) ~some:k (List.find_opt (fun (dashboard : dashboard) -> dashboard.uid = uid) world.dashboards))
   in
   let default_source = List.nth_opt world.datasources 0 in
   let source_json =
@@ -562,7 +562,7 @@ let tools (world : World.Grafana.t) =
           Result.bind (By_fields.given arguments "datasourceUid") (fun uid ->
               Result.bind (By_fields.given arguments "expr") (fun expr ->
                   Result.bind (By_fields.given arguments "endTime") (fun _ ->
-                      if not (List.exists (fun (source : datasource) -> source.uid = uid) world.datasources) then Error (Tool.unknown "datasource" (`String uid))
+                      if not (List.exists (fun (source : datasource) -> source.uid = uid) world.datasources) then Error (Tool.unknown "datasource" (`Named uid))
                       else
                         let series = series_of expr and start = Demo_sentry.seconds world.start in
                         let metric = pairs (("__name__", series.metric) :: series.labels) in
@@ -585,7 +585,7 @@ let tools (world : World.Grafana.t) =
                                 } :> Yojson.Safe.t) ]);
                                 } :> Yojson.Safe.t))
                               (By_fields.given arguments "startTime")
-                        | other -> Error { Tool.code = "invalid_query_type"; id = `String other; text = "invalid query type: " ^ other }))));
+                        | other -> Error { Tool.code = "invalid_query_type"; id = Tool.Named other; text = "invalid query type: " ^ other }))));
     };
     {
       name = "list_prometheus_metric_names";
@@ -648,7 +648,7 @@ let tools (world : World.Grafana.t) =
             | "get" ->
                 Result.bind (By_fields.given arguments "rule_uid") (fun uid ->
                     Option.fold
-                      ~none:(Error (Tool.unknown "rule" (`String uid)))
+                      ~none:(Error (Tool.unknown "rule" (`Named uid)))
                       ~some:(fun (rule : rule) ->
                         Ok
                           (Wire.rule_to_json
@@ -657,7 +657,7 @@ let tools (world : World.Grafana.t) =
                                                model = { expr = rule.expr } } ] }
                             :> Yojson.Safe.t))
                       (List.find_opt (fun (rule : rule) -> rule.uid = uid) world.rules))
-            | other -> Error { Tool.code = "unsupported_operation"; id = `String other; text = "unsupported operation " ^ other }));
+            | other -> Error { Tool.code = "unsupported_operation"; id = Tool.Named other; text = "unsupported operation " ^ other }));
     };
     {
       name = "alerting_silences_read";
@@ -684,8 +684,8 @@ let tools (world : World.Grafana.t) =
                         all))
             | "get" ->
                 Result.bind (By_fields.given arguments "silence_id") (fun id ->
-                    Option.to_result ~none:(Tool.unknown "silence" (`String id)) (Option.map silence_json (Hashtbl.find_opt silences id)))
-            | other -> Error { Tool.code = "unsupported_operation"; id = `String other; text = "unsupported operation " ^ other }));
+                    Option.to_result ~none:(Tool.unknown "silence" (`Named id)) (Option.map silence_json (Hashtbl.find_opt silences id)))
+            | other -> Error { Tool.code = "unsupported_operation"; id = Tool.Named other; text = "unsupported operation " ^ other }));
     };
     {
       name = "alerting_silences_write";
@@ -722,7 +722,7 @@ let tools (world : World.Grafana.t) =
                               | _ -> Ok (Printf.sprintf "silence-%03d" (Hashtbl.length silences + 1))
                             in
                             Result.bind id (fun id ->
-                                if matchers = [] then Error { Tool.code = "missing_argument"; id = `String "matchers"; text = "Missing argument matchers" }
+                                if matchers = [] then Error { Tool.code = "missing_argument"; id = Tool.Named "matchers"; text = "Missing argument matchers" }
                                 else begin
                                   Hashtbl.replace silences id
                                     { id; matchers; starts; ends; comment; author = Option.value ~default:"grafana-assistant" (By_fields.text arguments "created_by"); standing = `Active };
@@ -733,7 +733,7 @@ let tools (world : World.Grafana.t) =
             | "delete" ->
                 Result.bind (By_fields.given arguments "silence_id") (fun id ->
                     Option.fold
-                      ~none:(Error (Tool.unknown "silence" (`String id)))
+                      ~none:(Error (Tool.unknown "silence" (`Named id)))
                       ~some:(fun silence ->
                         Hashtbl.replace silences id { silence with standing = `Expired };
                         Ok (Wire.silence_removed_to_json {
@@ -741,7 +741,7 @@ let tools (world : World.Grafana.t) =
                             silence_id = id;
                           } :> Yojson.Safe.t))
                       (Hashtbl.find_opt silences id))
-            | other -> Error { Tool.code = "unsupported_operation"; id = `String other; text = "unsupported operation " ^ other }));
+            | other -> Error { Tool.code = "unsupported_operation"; id = Tool.Named other; text = "unsupported operation " ^ other }));
     };
     {
       name = "generate_deeplink";
@@ -764,6 +764,6 @@ let tools (world : World.Grafana.t) =
                   Result.bind dashboard (fun uid ->
                       Result.map (fun panel -> `String (Printf.sprintf "%s/d/%s?viewPanel=%d" world.site uid panel)) (By_fields.given_number arguments "panelId"))
               | "explore" -> Result.map (fun uid -> `String (world.site ^ "/explore?left=" ^ uid)) (By_fields.given arguments "datasourceUid")
-              | other -> Error { Tool.code = "unsupported_resource"; id = `String other; text = "unsupported resource type " ^ other }));
+              | other -> Error { Tool.code = "unsupported_resource"; id = Tool.Named other; text = "unsupported resource type " ^ other }));
     };
   ]

@@ -78,32 +78,32 @@ let rec failure error =
       in
       {
         Tool.code = "server_stopped";
-        id = stopped_to_json { server; reason = stop; tail };
+        id = Tool.Described (stopped_to_json { server; reason = stop; tail });
         text = Printf.sprintf "The %s language server stopped: %s%s" server said (after tail);
       }
   | Unstartable { program; report } ->
       {
         Tool.code = "server_unstartable";
-        id = unstartable_to_json { program; report };
+        id = Tool.Described (unstartable_to_json { program; report });
         text = Printf.sprintf "Cannot start %s: %s" program report;
       }
   | Refused { server; message } ->
       {
         Tool.code = "server_refused";
-        id = refused_to_json { server; message };
+        id = Tool.Described (refused_to_json { server; message });
         text = Printf.sprintf "The %s language server: %s" server message;
       }
   | Silent { server; meth; seconds } ->
       {
         Tool.code = "server_timeout";
-        id = silent_to_json { server; meth; seconds };
+        id = Tool.Described (silent_to_json { server; meth; seconds });
         text = Printf.sprintf "The %s language server did not answer %s in %.0f s" server meth seconds;
       }
   | Unready { server; cause; tail } ->
       let inner = failure cause in
       {
         Tool.code = "server_unready";
-        id = unready_to_json { server; cause = Derived.Foreign.of_json (Tool.coded inner); tail };
+        id = Tool.Described (unready_to_json { server; cause = Derived.Foreign.of_json (Tool.coded inner); tail });
         text = Printf.sprintf "The %s language server did not start: %s%s" server inner.text (after tail);
       }
 

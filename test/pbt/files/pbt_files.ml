@@ -173,6 +173,12 @@ let () =
               let as_json = asked (`Int limit) (`Bool caseless) (`List (List.map (fun path -> `String path) paths)) in
               let as_text = asked (`String (string_of_int limit)) (`String (string_of_bool caseless)) (`String (String.concat "\n" paths)) in
               as_json = as_text || Test.fail_reportf "as JSON %s, as text %s" (Result.fold ~ok:Fun.id ~error:Fun.id as_json) (Result.fold ~ok:Fun.id ~error:Fun.id as_text)));
+      Test.make ~name:"a failure goes to a client as its code and an id of null, a name, a number or its own value, as before"
+        ~count:(Pbt.count 200)
+        Gen.(pair Pbt.key (oneof [ return (Tool.Nothing, `Null); map (fun name -> (Tool.Named name, `String name)) Pbt.utf8; map (fun n -> (Tool.Numbered n, `Int n)) int; map (fun json -> (Tool.Described (Yojson.Safe.to_basic json), Yojson.Safe.to_basic json)) Pbt.json ]))
+        (fun (code, (id, written)) ->
+          let said = Tool.coded { code; id; text = "" } in
+          Yojson.Basic.equal said (`Assoc [ ("code", `String code); ("id", written) ]) || Test.fail_reportf "%s" (Yojson.Basic.to_string said));
       Test.make ~name:"a call without a required argument is refused as missing_argument, naming the first the tool declares" ~count:1 Gen.unit
         (fun () ->
           List.for_all
@@ -187,7 +193,7 @@ let () =
               | [] -> true
               | first :: _ -> (
                   match tool.run (`Assoc []) with
-                  | Error { code = "missing_argument"; id = `String key; _ } -> key = first || Test.fail_reportf "%s names %s, not %s" tool.name key first
+                  | Error { code = "missing_argument"; id = Named key; _ } -> key = first || Test.fail_reportf "%s names %s, not %s" tool.name key first
                   | Ok _ | Error _ -> Test.fail_reportf "%s answers a call without %s" tool.name (String.concat ", " required)))
             (Files.tools (Filename.temp_dir "teaide-pbt-required" "")));
     ]

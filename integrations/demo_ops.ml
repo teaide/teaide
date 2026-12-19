@@ -1,11 +1,34 @@
 open Jsonkit.Primitives
 
-module Wire = struct
-  type point = {
-    time : string;
-    value : float;
-  }
-  [@@deriving to_json]
+let mentions text word =
+  let text = String.lowercase_ascii text and word = String.lowercase_ascii word in
+  let n = String.length word in
+  let rec at i = i + n <= String.length text && (String.sub text i n = word || at (i + 1)) in
+  at 0
+
+(** Vercel as its MCP server answers. *)
+module Vercel_wire = struct
+  (** Vercel's [readyState]. *)
+  type state = Queued [@name "QUEUED"] | Building [@name "BUILDING"] | Ready [@name "READY"] | Error [@name "ERROR"] | Canceled [@name "CANCELED"]
+  [@@deriving json] [@@compact_variants]
+
+  (** Which environment a deployment or a variable serves. *)
+  type target = Production [@name "production"] | Preview [@name "preview"] [@@deriving json, jsonschema] [@@compact_variants]
+
+  (** How Vercel keeps a variable's value. *)
+  type secrecy = Sensitive [@name "sensitive"] | Encrypted [@name "encrypted"] | Plain [@name "plain"] [@@deriving json, jsonschema] [@@compact_variants]
+
+  (** What a deployment runs on. *)
+  type runtime = Lambdas [@name "LAMBDAS"] [@@deriving to_json] [@@compact_variants]
+
+  (** Where a project's code lives. *)
+  type host = Github [@name "github"] [@@deriving to_json] [@@compact_variants]
+
+  (** A person's role in a team. *)
+  type role = Team_owner [@name "OWNER"] [@@deriving to_json] [@@compact_variants]
+
+  (** Which stream a build log line came on. *)
+  type stream = Command [@name "command"] | Stdout [@name "stdout"] | Stderr [@name "stderr"] [@@deriving to_json] [@@compact_variants]
 
   type commit_meta = {
     github_commit_ref : string; [@key "githubCommitRef"]
@@ -17,657 +40,45 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type creator = {
-    uid : string;
-    username : string;
-  }
+  type creator = { uid : string; username : string } [@@deriving to_json]
+
+  type repository_link = { type_ : host; [@key "type"] org : string; repo : string; production_branch : string [@key "productionBranch"] }
   [@@deriving to_json]
 
-  type repository_link = {
-    type_ : string; [@key "type"]
-    org : string;
-    repo : string;
-    production_branch : string; [@key "productionBranch"]
-  }
-  [@@deriving to_json]
+  type build_log = { created : int; type_ : stream; [@key "type"] text : string } [@@deriving to_json]
+  type membership = { role : role } [@@deriving to_json]
+  type pagination = { count : int; next : unit; prev : unit } [@@deriving to_json]
 
-  type build_log = {
-    created : int;
-    type_ : string; [@key "type"]
-    text : string;
-  }
-  [@@deriving to_json]
+  type logs = { deployment_id : string; [@key "deploymentId"] ready_state : state; [@key "readyState"] logs : build_log list } [@@deriving to_json]
 
-  type membership = {
-    role : string;
-  }
-  [@@deriving to_json]
-
-  type pagination = {
-    count : int;
-    next : unit;
-    prev : unit;
-  }
-  [@@deriving to_json]
-
-  type vercel_logs = {
-    deployment_id : string; [@key "deploymentId"]
-    ready_state : string; [@key "readyState"]
-    logs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type vercel_domain = {
+  type domain = {
     name : string;
     apex_name : string; [@key "apexName"]
     project_id : string; [@key "projectId"]
-    redirect : Derived.Foreign.t;
-    redirect_status_code : Derived.Foreign.t; [@key "redirectStatusCode"]
-    git_branch : Derived.Foreign.t; [@key "gitBranch"]
+    redirect : string option;
+    redirect_status_code : int option; [@key "redirectStatusCode"]
+    git_branch : string option; [@key "gitBranch"]
     verified : bool;
     created_at : int; [@key "createdAt"]
     updated_at : int; [@key "updatedAt"]
   }
   [@@deriving to_json]
 
-  type vercel_envs = {
-    envs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type environment_created = {
-    created : Derived.Foreign.t;
-    failed : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type kube_resource_row = {
-    name : string; [@key "Name"]
-    namespace : string; [@key "Namespace"]
-    status : string; [@key "Status"]
-    age : string; [@key "Age"]
-    labels : string; [@key "Labels"]
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-  }
-  [@@deriving to_json]
-
-  type kube_pod_row = {
-    name : string; [@key "Name"]
-    ready : string; [@key "Ready"]
-    status : string; [@key "Status"]
-    restarts : string; [@key "Restarts"]
-    age : string; [@key "Age"]
-    ip : string; [@key "IP"]
-    node : string; [@key "Node"]
-    nominated_node : string; [@key "Nominated Node"]
-    readiness_gates : string; [@key "Readiness Gates"]
-    namespace : string; [@key "Namespace"]
-  }
-  [@@deriving to_json]
-
-  type kube_deployment_row = {
-    name : string; [@key "Name"]
-    ready : string; [@key "Ready"]
-    up_to_date : int; [@key "Up-to-date"]
-    available : int; [@key "Available"]
-    age : string; [@key "Age"]
-    namespace : string; [@key "Namespace"]
-  }
-  [@@deriving to_json]
-
-  type app_label = {
-    app : string;
-  }
-  [@@deriving to_json]
-
-  type deployment_strategy = {
-    type_ : string; [@key "type"]
-  }
-  [@@deriving to_json]
-
-  type template_spec = {
-    containers : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type container = {
-    name : string;
-    image : string;
-  }
-  [@@deriving to_json]
-
-  type deployment_status = {
-    replicas : int;
-    ready_replicas : int; [@key "readyReplicas"]
-    available_replicas : int; [@key "availableReplicas"]
-    updated_replicas : int; [@key "updatedReplicas"]
-    conditions : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type condition = {
-    type_ : string; [@key "type"]
-    status : string;
-    reason : string;
-    message : string;
-  }
-  [@@deriving to_json]
-
-  type waiting = {
-    reason : string;
-    message : string;
-  }
-  [@@deriving to_json]
-
-  type running = {
-    started_at : string; [@key "startedAt"]
-  }
-  [@@deriving to_json]
-
-  type terminated = {
-    reason : string;
-    exit_code : int; [@key "exitCode"]
-    finished_at : string; [@key "finishedAt"]
-  }
-  [@@deriving to_json]
-
-  type pod_labels = {
-    app : string;
-    pod_template_hash : string; [@key "pod-template-hash"]
-  }
-  [@@deriving to_json]
-
-  type owner_reference = {
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-    name : string;
-  }
-  [@@deriving to_json]
-
-  type pod_spec = {
-    node_name : string; [@key "nodeName"]
-    containers : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type pod_status = {
-    phase : string;
-    pod_ip : string; [@key "podIP"]
-    start_time : string; [@key "startTime"]
-    container_statuses : Derived.Foreign.t; [@key "containerStatuses"]
-  }
-  [@@deriving to_json]
-
-  type container_status = {
-    name : string;
-    image : string;
-    ready : bool;
-    restart_count : int; [@key "restartCount"]
-    state : Derived.Foreign.t;
-    last_state : Derived.Foreign.t; [@key "lastState"]
-  }
-  [@@deriving to_json]
-
-  type kube_table = {
-    columns : Derived.Foreign.t;
-    items : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type kube_namespaced_row = {
-    name : string; [@key "Name"]
-    status : string; [@key "Status"]
-    age : string; [@key "Age"]
-    labels : string; [@key "Labels"]
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-  }
-  [@@deriving to_json]
-
-  type resource_usage = {
-    namespace : string; [@key "Namespace"]
-    name : string; [@key "Name"]
-    cpu : string; [@key "CPU"]
-    memory : string; [@key "Memory"]
-  }
-  [@@deriving to_json]
-
-  type kube_event = {
-    namespace : string; [@key "Namespace"]
-    timestamp : string; [@key "Timestamp"]
-    type_ : string; [@key "Type"]
-    reason : string; [@key "Reason"]
-    involved_object : string; [@key "InvolvedObject"]
-    message : string; [@key "Message"]
-  }
-  [@@deriving to_json]
-
-  type kube_namespace = {
-    name : string; [@key "Name"]
-    status : string; [@key "Status"]
-    age : string; [@key "Age"]
-  }
-  [@@deriving to_json]
-
-  type scaled_meta = {
-    name : string;
-    namespace : string;
-  }
-  [@@deriving to_json]
-
-  type scaled_spec = {
-    replicas : int;
-  }
-  [@@deriving to_json]
-
-  type scaled_status = {
-    replicas : int;
-    selector : string;
-  }
-  [@@deriving to_json]
-
-  type postgres_count = {
-    count : int;
-  }
-  [@@deriving to_json]
-
-  type postgres_object_name = {
-    name : string;
-  }
-  [@@deriving to_json]
-
-  type postgres_description = {
-    schema_name : Derived.Foreign.t;
-    object_name : string;
-    object_type : string;
-    owner : string;
-    comment : unit;
-    columns : Derived.Foreign.t;
-    constraints : Derived.Foreign.t;
-    indexes : Derived.Foreign.t;
-    triggers : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type postgres_column = {
-    column_name : string;
-    data_type : string;
-    ordinal_position : int;
-    is_not_nullable : bool;
-    column_default : Derived.Foreign.t;
-    column_comment : unit;
-  }
-  [@@deriving to_json]
-
-  type postgres_constraint = {
-    constraint_name : string;
-    constraint_type : string;
-    constraint_definition : string;
-    constraint_columns : Derived.Foreign.t;
-    foreign_key_referenced_table : unit;
-    foreign_key_referenced_columns : unit;
-  }
-  [@@deriving to_json]
-
-  type postgres_foreign_key = {
-    constraint_name : string;
-    constraint_type : string;
-    constraint_definition : string;
-    constraint_columns : Derived.Foreign.t;
-    foreign_key_referenced_table : string;
-    foreign_key_referenced_columns : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type postgres_index = {
-    index_name : string;
-    index_definition : string;
-    is_unique : bool;
-    is_primary : bool;
-    index_method : string;
-    index_columns : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type postgres_object = {
-    schema_name : Derived.Foreign.t;
-    object_name : string;
-    object_details : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type postgres_index_stats = {
-    schema_name : Derived.Foreign.t;
-    table_name : string;
-    index_name : string;
-    index_type : string;
-    is_unique : bool;
-    is_primary : bool;
-    index_definition : string;
-    index_size_bytes : int;
-    index_scans : int;
-    tuples_read : int;
-    tuples_fetched : int;
-    is_used : bool;
-  }
-  [@@deriving to_json]
-
-  type postgres_table_stats = {
-    schema_name : Derived.Foreign.t;
-    table_name : string;
-    owner : string;
-    total_size_bytes : int;
-    seq_scan : int;
-    idx_scan : int;
-    idx_scan_ratio_percent : float;
-    live_rows : int;
-    dead_rows : int;
-    dead_row_ratio_percent : float;
-    n_tup_ins : int;
-    n_tup_upd : int;
-    n_tup_del : int;
-    last_vacuum : unit;
-    last_autovacuum : string;
-    last_autoanalyze : string;
-  }
-  [@@deriving to_json]
-
-  type postgres_connection_stats = {
-    pg_version : string;
-    is_replica : bool;
-    uptime : string;
-    max_connections : int;
-    current_connections : int;
-    active_connections : int;
-    pct_connections_used : float;
-  }
-  [@@deriving to_json]
-
-  type postgres_query_plan = {
-    query_plan : Derived.Foreign.t; [@key "QUERY PLAN"]
-  }
-  [@@deriving to_json]
-
-  type postgres_plan = {
-    plan : Derived.Foreign.t; [@key "Plan"]
-  }
-  [@@deriving to_json]
-
-  type ec2_state = {
-    code : int; [@key "Code"]
-    name : string; [@key "Name"]
-  }
-  [@@deriving to_json]
-
-  type ec2_placement = {
-    availability_zone : string; [@key "AvailabilityZone"]
-  }
-  [@@deriving to_json]
-
-  type aws_tag = {
-    key : string; [@key "Key"]
-    value : string; [@key "Value"]
-  }
-  [@@deriving to_json]
-
-  type instance_state_name = {
-    name : string; [@key "Name"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_alarm = {
-    alarm_name : string; [@key "AlarmName"]
-    alarm_description : string; [@key "AlarmDescription"]
-    state_value : string; [@key "StateValue"]
-    state_updated_timestamp : string; [@key "StateUpdatedTimestamp"]
-    state_reason : string; [@key "StateReason"]
-    namespace : string; [@key "Namespace"]
-    metric_name : string; [@key "MetricName"]
-    comparison_operator : string; [@key "ComparisonOperator"]
-    threshold : float; [@key "Threshold"]
-    period : int; [@key "Period"]
-    evaluation_periods : int; [@key "EvaluationPeriods"]
-  }
-  [@@deriving to_json]
-
-  type aws_identity = {
-    account : string; [@key "Account"]
-    arn : string; [@key "Arn"]
-    user_id : string; [@key "UserId"]
-  }
-  [@@deriving to_json]
-
-  type ec2_reservations = {
-    reservations : Derived.Foreign.t; [@key "Reservations"]
-  }
-  [@@deriving to_json]
-
-  type ec2_reservation = {
-    reservation_id : string; [@key "ReservationId"]
-    instances : Derived.Foreign.t; [@key "Instances"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_alarms = {
-    metric_alarms : Derived.Foreign.t; [@key "MetricAlarms"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_series = {
-    label : string; [@key "Label"]
-    datapoints : Derived.Foreign.t; [@key "Datapoints"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_point = {
-    timestamp : string; [@key "Timestamp"]
-    average : float; [@key "Average"]
-    unit : string; [@key "Unit"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_metrics = {
-    metrics : Derived.Foreign.t; [@key "Metrics"]
-  }
-  [@@deriving to_json]
-
-  type cloudwatch_metric = {
-    namespace : string; [@key "Namespace"]
-    metric_name : string; [@key "MetricName"]
-    dimensions : Derived.Foreign.t; [@key "Dimensions"]
-  }
-  [@@deriving to_json]
-
-  type aws_functions = {
-    functions : Derived.Foreign.t; [@key "Functions"]
-  }
-  [@@deriving to_json]
-
-  type aws_function = {
-    function_name : string; [@key "FunctionName"]
-    function_arn : string; [@key "FunctionArn"]
-    runtime : string; [@key "Runtime"]
-    memory_size : int; [@key "MemorySize"]
-    timeout : int; [@key "Timeout"]
-    last_modified : string; [@key "LastModified"]
-  }
-  [@@deriving to_json]
-
-  type s3_buckets = {
-    buckets : Derived.Foreign.t; [@key "Buckets"]
-  }
-  [@@deriving to_json]
-
-  type s3_bucket = {
-    name : string; [@key "Name"]
-    creation_date : string; [@key "CreationDate"]
-  }
-  [@@deriving to_json]
-
-  type aws_regions = {
-    regions : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type aws_region = {
-    region_id : string;
-    region_long_name : string;
-  }
-  [@@deriving to_json]
-
-  type aws_call = {
-    service_name : string;
-    operation_name : string;
-    region_name : string;
-    status : string;
-  }
-  [@@deriving to_json]
-
-  type aws_result = {
-    return_value : Derived.Foreign.t;
-    api_calls : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type aws_results = {
-    return_value : Derived.Foreign.t;
-    api_calls : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_zone = {
+  type environment = {
     id : string;
-    name : string;
-    status : string;
-    plan : string;
-    requests : int;
-    threats : int;
-    last_purge : string;
+    key : string;
+    kind : secrecy; [@key "type"]
+    target : target list;
+    configuration_id : unit; [@key "configurationId"]
+    created_at : int; [@key "createdAt"]
+    updated_at : int; [@key "updatedAt"]
+    project_id : string; [@key "projectId"]
+    value : string option; [@option] [@drop_default]
   }
   [@@deriving to_json]
 
-  type cloudflare_zones = {
-    zones : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_analytics = {
-    zone : string;
-    requests : Derived.Foreign.t;
-    errors : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_workers = {
-    workers : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_worker = {
-    name : string;
-    route : string;
-    requests : int;
-    errors : int;
-    updated : string;
-  }
-  [@@deriving to_json]
-
-  type cloudflare_purge = {
-    zone : Derived.Foreign.t;
-    purged : string;
-  }
-  [@@deriving to_json]
-
-  type actions_run = {
-    id : int;
-    name : string;
-    branch : string;
-    pr : Derived.Foreign.t;
-    event : string;
-    status : string;
-    conclusion : Derived.Foreign.t;
-    actor : string;
-    duration : int;
-    started : string;
-  }
-  [@@deriving to_json]
-
-  type actions_job = {
-    id : int;
-    name : string;
-    status : string;
-    conclusion : Derived.Foreign.t;
-    duration : int;
-    failed_step : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type actions_runs = {
-    workflow_runs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type actions_jobs = {
-    jobs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type actions_log = {
-    job_id : int;
-    lines : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type docker_image = {
-    id : string;
-    tags : Derived.Foreign.t;
-    short_id : string;
-    labels : Derived.Foreign.t;
-    repo_tags : Derived.Foreign.t;
-    repo_digests : Derived.Foreign.t;
-    created : string;
-    size : int;
-  }
-  [@@deriving to_json]
-
-  type docker_port = {
-    host_ip : string; [@key "HostIp"]
-    host_port : string; [@key "HostPort"]
-  }
-  [@@deriving to_json]
-
-  type docker_labels = {
-    com_docker_compose_service : string; [@key "com.docker.compose.service"]
-  }
-  [@@deriving to_json]
-
-  type docker_state = {
-    status : string; [@key "Status"]
-    running : bool; [@key "Running"]
-    exit_code : int; [@key "ExitCode"]
-    started_at : string; [@key "StartedAt"]
-    finished_at : string; [@key "FinishedAt"]
-    error : string; [@key "Error"]
-  }
-  [@@deriving to_json]
-
-  type docker_config = {
-    hostname : string;
-    user : string;
-    image : string;
-  }
-  [@@deriving to_json]
-
-  type docker_result = {
-    result : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type docker_logs = {
-    logs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
+  type envs = { envs : environment list } [@@deriving to_json]
+  type environment_created = { created : environment; failed : unit list } [@@deriving to_json]
 
   type deployment = {
     id : string option; [@option] [@drop_default]
@@ -676,10 +87,10 @@ module Wire = struct
     url : string;
     created : int option; [@option] [@drop_default]
     created_at : int; [@key "createdAt"]
-    state : string option; [@option] [@drop_default]
-    ready_state : string; [@key "readyState"]
-    kind : string; [@key "type"]
-    target : string option;
+    state : state option; [@option] [@drop_default]
+    ready_state : state; [@key "readyState"]
+    kind : runtime; [@key "type"]
+    target : target option;
     project_id : string; [@key "projectId"]
     creator : creator;
     meta : commit_meta;
@@ -693,37 +104,7 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type environment = {
-    id : string;
-    key : string;
-    kind : string; [@key "type"]
-    target : string list;
-    configuration_id : unit; [@key "configurationId"]
-    created_at : int; [@key "createdAt"]
-    updated_at : int; [@key "updatedAt"]
-    project_id : string; [@key "projectId"]
-    value : string option; [@option] [@drop_default]
-  }
-  [@@deriving to_json]
-
-  type docker_container = {
-    id : string;
-    name : string;
-    short_id : string;
-    image : docker_image option;
-    status : string;
-    labels : docker_labels;
-    ports : docker_port list Derived.Keyed.t;
-    created : string;
-    state : docker_state;
-    restart_count : int;
-    networks : string list;
-    mounts : Derived.Foreign.t list;
-    config : docker_config;
-  }
-  [@@deriving to_json]
-
-  type vercel_project = {
+  type project = {
     id : string;
     name : string;
     account_id : string; [@key "accountId"]
@@ -735,166 +116,144 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type vercel_teams = {
-    teams : Derived.Foreign.t;
-    pagination : pagination;
-  }
-  [@@deriving to_json]
+  type team = { id : string; slug : string; name : string; membership : membership } [@@deriving to_json]
+  type teams = { teams : team list; pagination : pagination } [@@deriving to_json]
+  type projects = { projects : project list; pagination : pagination } [@@deriving to_json]
+  type deployments = { deployments : deployment list; pagination : pagination } [@@deriving to_json]
+  type domains = { domains : domain list; pagination : pagination } [@@deriving to_json]
 
-  type vercel_team = {
-    id : string;
-    slug : string;
-    name : string;
-    membership : membership;
-  }
-  [@@deriving to_json]
+  (** The environments a variable or a deployment is for, as a list or one name. *)
+  module Targets = struct
+    type t = Targets of target list
 
-  type vercel_projects = {
-    projects : Derived.Foreign.t;
-    pagination : pagination;
-  }
-  [@@deriving to_json]
+    let of_json json =
+      match list_of_json string_of_json json with
+      | names -> Targets (List.filter_map (fun name -> match target_of_json (string_to_json name) with target -> Some target | exception Jsonkit.Of_json_error _ -> None) names)
+      | exception Jsonkit.Of_json_error _ -> Targets [ target_of_json json ]
 
-  type vercel_deployments = {
-    deployments : Derived.Foreign.t;
-    pagination : pagination;
-  }
-  [@@deriving to_json]
+    let t_jsonschema = Derived.alternatives [ list_jsonschema target_jsonschema; target_jsonschema ]
+  end
 
-  type vercel_domains = {
-    domains : Derived.Foreign.t;
-    pagination : pagination;
-  }
-  [@@deriving to_json]
+  (** The states list_deployments keeps, written as one comma-separated text. *)
+  module States = struct
+    type t = States of state list
 
-  type deployment_meta = {
-    name : string;
-    namespace : string;
-    labels : app_label;
-    creation_timestamp : string; [@key "creationTimestamp"]
-    generation : int;
-  }
-  [@@deriving to_json]
+    let of_json json =
+      States
+        (List.filter_map
+           (fun word -> match state_of_json (string_to_json word) with state -> Some state | exception Jsonkit.Of_json_error _ -> None)
+           (String.split_on_char ',' (string_of_json json)))
 
-  type deployment_selector = {
-    match_labels : app_label; [@key "matchLabels"]
-  }
-  [@@deriving to_json]
+    let t_jsonschema = string_jsonschema
+  end
 
-  type template_meta = {
-    labels : app_label;
-  }
-  [@@deriving to_json]
+  type limited = { limit : Derived.Number.t option [@option] [@description "Maximum number of teams"] } [@@deriving of_json, jsonschema]
 
-  type waiting_state = {
-    waiting : waiting;
+  type projects_wanted = {
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+    search : string option; [@option] [@description "Search projects by the name field"]
+    limit : Derived.Number.t option; [@option] [@description "Limit the number of projects returned"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type running_state = {
-    running : running;
+  type project_wanted = {
+    id_or_name : string; [@key "idOrName"] [@description "The unique project identifier or the project name"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type terminated_state = {
-    terminated : terminated;
+  type deployments_wanted = {
+    project_id : string option; [@key "projectId"] [@option] [@description "Filter deployments from the given ID or name"]
+    target : target option; [@option] [@description "Filter deployments based on the environment"]
+    state : States.t option; [@option] [@description "Filter deployments based on their state (BUILDING, ERROR, INITIALIZING, QUEUED, READY, CANCELED)"]
+    branch : string option; [@option] [@description "Filter deployments based on the branch name"]
+    limit : Derived.Number.t option; [@option] [@description "Maximum number of deployments to list from a request"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type pod_meta = {
-    name : string;
-    namespace : string;
-    labels : pod_labels;
-    creation_timestamp : string; [@key "creationTimestamp"]
-    owner_references : Derived.Foreign.t; [@key "ownerReferences"]
+  type deployment_wanted = {
+    id_or_url : string; [@key "idOrUrl"] [@description "The unique identifier or hostname of the deployment"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type ec2_instance = {
-    instance_id : string; [@key "InstanceId"]
-    instance_type : string; [@key "InstanceType"]
-    state : ec2_state; [@key "State"]
-    placement : ec2_placement; [@key "Placement"]
-    private_ip_address : string; [@key "PrivateIpAddress"]
-    launch_time : string; [@key "LaunchTime"]
-    tags : Derived.Foreign.t; [@key "Tags"]
+  type logs_wanted = {
+    id_or_url : string; [@key "idOrUrl"] [@description "The unique identifier or hostname of the deployment"]
+    team_id : string; [@key "teamId"] [@description "The team ID or slug"]
+    limit : Derived.Number.t option; [@option] [@description "Maximum number of log lines to return"]
+    errors_only : Derived.Flag.t option; [@key "errorsOnly"] [@option] [@description "Return only error, stderr, exit, and fatal events"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type instance_state_change = {
-    instance_id : string; [@key "InstanceId"]
-    previous_state : instance_state_name; [@key "PreviousState"]
-    current_state : instance_state_name; [@key "CurrentState"]
+  type domains_wanted = {
+    id_or_name : string; [@key "idOrName"] [@description "The unique project identifier or the project name"]
+    production : Derived.Flag.t option; [@option] [@description "Only production domains when true"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type pod_template = {
-    metadata : template_meta;
-    spec : template_spec;
+  type envs_wanted = {
+    id_or_name : string; [@key "idOrName"] [@description "The unique project identifier or the project name"]
+    git_branch : string option; [@key "gitBranch"] [@option] [@description "Git branch of preview variables"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type kube_scaled_deployment = {
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-    metadata : scaled_meta;
-    spec : scaled_spec;
-    status : scaled_status;
+  type new_env = {
+    key : string option; [@option] [@description "The variable's name"]
+    value : string option; [@option] [@description "Its value"]
+    kind : secrecy option; [@key "type"] [@option] [@description "How Vercel keeps it"]
+    target : Targets.t option; [@option] [@description "The environments it is for"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type kube_pod = {
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-    metadata : pod_meta;
-    spec : pod_spec;
-    status : pod_status;
+  type env_created = {
+    id_or_name : string; [@key "idOrName"] [@description "The unique project identifier or the project name"]
+    upsert : Derived.Flag.t option; [@option] [@description "Allow override of environment variable if it already exists"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+    request_body : new_env; [@key "requestBody"] [@description "{ key, value, type: plain | encrypted | sensitive, target: [production, preview] }"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
 
-  type deployment_spec = {
-    replicas : int;
-    selector : deployment_selector;
-    strategy : deployment_strategy;
-    template : pod_template;
-  }
-  [@@deriving to_json]
+  type git_source = { ref_ : string option [@key "ref"] [@option] [@description "The branch"] } [@@deriving of_json, jsonschema]
 
-  type kube_deployment = {
-    api_version : string; [@key "apiVersion"]
-    kind : string;
-    metadata : deployment_meta;
-    spec : deployment_spec;
-    status : deployment_status;
+  type new_deployment = {
+    name : string option; [@option] [@description "The project's name"]
+    deployment_id : string option; [@key "deploymentId"] [@option] [@description "The deployment to redeploy"]
+    target : Targets.t option; [@option] [@description "production or preview"]
+    git_source : git_source option; [@key "gitSource"] [@option] [@description "Where the code comes from"]
   }
-  [@@deriving to_json]
+  [@@deriving of_json, jsonschema]
+
+  type deployment_created = {
+    force_new : string option; [@key "forceNew"] [@option] [@description "Set to 1 to bypass deployment deduplication"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+    request_body : new_deployment; [@key "requestBody"] [@description "{ name, deploymentId, target: production | preview, gitSource: { ref } }"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type canceled = {
+    id : string; [@description "The unique identifier of the deployment"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type promoted = {
+    project_id : string; [@key "projectId"] [@description "The project ID"]
+    deployment_id : string; [@key "deploymentId"] [@description "The deployment ID"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type rolled_back = {
+    project_id : string; [@key "projectId"] [@description "The project ID"]
+    deployment_id : string; [@key "deploymentId"] [@description "The ID of the deployment to rollback to"]
+    description : string option; [@option] [@description "The reason for the rollback"]
+    team_id : string option; [@key "teamId"] [@option] [@description "Team ID or slug"]
+  }
+  [@@deriving of_json, jsonschema]
 end
-
-let keyed fields =
-  (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.map (fun (name, value) -> (name, Derived.Foreign.taken value)) fields)) :> Yojson.Safe.t)
-
-let empty () = (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)
-
-let series ~start:(hour, minute) ~step values =
-  `List
-    (List.mapi
-       (fun i value ->
-         let at = (hour * 60) + minute + (i * step) in
-         (Wire.point_to_json {
-             time = (Printf.sprintf "%02d:%02d" (at / 60 mod 24) (at mod 60));
-             value = value;
-           } :> Yojson.Safe.t))
-       values)
-
-let clock () =
-  let now = Unix.localtime (Unix.time ()) in
-  Printf.sprintf "%02d:%02d" now.tm_hour now.tm_min
-
-let mentions text word =
-  let text = String.lowercase_ascii text and word = String.lowercase_ascii word in
-  let n = String.length word in
-  let rec at i = i + n <= String.length text && (String.sub text i n = word || at (i + 1)) in
-  at 0
 
 let vercel (world : World.Vercel.t) =
   let open World.Vercel in
@@ -922,8 +281,9 @@ let vercel (world : World.Vercel.t) =
   let state d =
     Option.fold ~none:d.state ~some:(fun (at, final) -> if now () < at then Building else final) (Hashtbl.find_opt settling d.id)
   in
-  let state_name d = match state d with Queued -> "QUEUED" | Building -> "BUILDING" | Ready -> "READY" | Error -> "ERROR" | Canceled -> "CANCELED" in
-  let target_name target = match target with Production -> "production" | Preview -> "preview" in
+  let said : World.Vercel.state -> Vercel_wire.state = function Queued -> Queued | Building -> Building | Ready -> Ready | Error -> Error | Canceled -> Canceled in
+  let aimed : World.Vercel.target -> Vercel_wire.target = function Production -> Production | Preview -> Preview in
+  let meant : Vercel_wire.target -> World.Vercel.target = function Production -> Production | Preview -> Preview in
   let url d = String.concat "-" [ d.project; String.lowercase_ascii (String.sub d.id 4 (String.length d.id - 4)); team.slug ] ^ ".vercel.app" in
   let username d = String.lowercase_ascii d.author in
   let current p =
@@ -944,7 +304,7 @@ let vercel (world : World.Vercel.t) =
       (project_of d)
   in
   let failure_of d = List.find_opt (fun f -> f.failed = d.id) !failures in
-  let summary d : Wire.deployment =
+  let summary d : Vercel_wire.deployment =
     let org, repo =
       Option.fold ~none:(team.slug, d.project)
         ~some:(fun p -> match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo))
@@ -963,10 +323,10 @@ let vercel (world : World.Vercel.t) =
       url = url d;
       created = Some created;
       created_at = created;
-      state = Some (state_name d);
-      ready_state = state_name d;
-      kind = "LAMBDAS";
-      target = (match d.target with Production -> Some "production" | Preview -> None);
+      state = Some (said (state d));
+      ready_state = said (state d);
+      kind = Lambdas;
+      target = (match d.target with Production -> Some Production | Preview -> None);
       project_id = Option.fold ~none:"" ~some:(fun p -> p.project_id) (project_of d);
       creator = { uid = "usr_" ^ username d; username = username d };
       meta =
@@ -981,7 +341,7 @@ let vercel (world : World.Vercel.t) =
       error_message = None;
     }
   in
-  let described d : Wire.deployment =
+  let described d : Vercel_wire.deployment =
     let aliases = serving d in
     let error_code, error_message =
       match state d, failure_of d with
@@ -991,94 +351,77 @@ let vercel (world : World.Vercel.t) =
     { (summary d) with id = Some d.id; uid = None; created = None; state = None;
       alias = Some aliases; alias_assigned = Some (aliases <> []); error_code; error_message }
   in
-  let detail d = (Wire.deployment_to_json (described d) :> Yojson.Safe.t) in
-  let project_json p =
+  let project_json p : Vercel_wire.project =
     let latest = List.filteri (fun i _ -> i < 3) (List.filter (fun d -> d.project = p.name) !deployments) in
     let org, repo = match String.split_on_char '/' p.repo with [ org; repo ] -> (org, repo) | _ -> (team.slug, p.repo) in
-    (Wire.vercel_project_to_json {
-        id = p.project_id;
-        name = p.name;
-        account_id = team.team_id;
-        framework = p.framework;
-        updated_at = (epoch p.updated);
-        link = {
-          type_ = "github";
-          org = org;
-          repo = repo;
-          production_branch = "main";
-        };
-        latest_deployments = List.map summary latest;
-        targets = Derived.Keyed.Keyed (Option.fold ~none:[] ~some:(fun d -> [ ("production", described d) ]) (current p));
-      } :> Yojson.Safe.t)
+    {
+      id = p.project_id;
+      name = p.name;
+      account_id = team.team_id;
+      framework = p.framework;
+      updated_at = epoch p.updated;
+      link = { type_ = Github; org; repo; production_branch = "main" };
+      latest_deployments = List.map summary latest;
+      targets = Derived.Keyed.Keyed (Option.fold ~none:[] ~some:(fun d -> [ ("production", described d) ]) (current p));
+    }
   in
-  let teamed arguments =
+  let pagination count : Vercel_wire.pagination = { count; next = (); prev = () } in
+  let teamed team_id =
     Option.fold ~none:(Ok team)
-      ~some:(fun given -> if given = team.team_id || given = team.slug then Ok team else Error (Tool.unknown "team" (`String given)))
-      (By_fields.text arguments "teamId")
+      ~some:(fun given -> if given = team.team_id || given = team.slug then Ok team else Error (Tool.unknown "team" (`Named given)))
+      team_id
   in
   let project_named wanted =
-    Option.to_result ~none:(Tool.unknown "project" (`String wanted)) (List.find_opt (fun p -> p.project_id = wanted || p.name = wanted) world.projects)
+    Option.to_result ~none:(Tool.unknown "project" (`Named wanted)) (List.find_opt (fun p -> p.project_id = wanted || p.name = wanted) world.projects)
   in
-  let project arguments key = Result.bind (teamed arguments) (fun _ -> Result.bind (By_fields.given arguments key) project_named) in
-  let deployment arguments key =
-    Result.bind (teamed arguments) (fun _ ->
-        Result.bind (By_fields.given arguments key) (fun wanted ->
-            Option.to_result ~none:(Tool.unknown "deployment" (`String wanted))
-              (List.find_opt (fun d -> d.id = wanted || url d = wanted || "https://" ^ url d = wanted) !deployments)))
+  let project team_id wanted = Result.bind (teamed team_id) (fun _ -> project_named wanted) in
+  let deployment team_id wanted =
+    Result.bind (teamed team_id) (fun _ ->
+        Option.to_result ~none:(Tool.unknown "deployment" (`Named wanted)) (List.find_opt (fun d -> d.id = wanted || url d = wanted || "https://" ^ url d = wanted) !deployments))
   in
-  let env_json p env =
-    let kind = match env.secrecy with Sensitive -> "sensitive" | Encrypted -> "encrypted" | Plain -> "plain" in
-    (Wire.environment_to_json
-       {
-         id = "env_" ^ String.concat "" (String.split_on_char '_' (String.lowercase_ascii env.key));
-         key = env.key;
-         kind;
-         target = List.map target_name env.targets;
-         configuration_id = ();
-         created_at = epoch env.updated;
-         updated_at = epoch env.updated;
-         project_id = p.project_id;
-         value = (match env.secrecy with Plain -> Some env.value | Encrypted | Sensitive -> None);
-       }
-      :> Yojson.Safe.t)
+  let env_json p env : Vercel_wire.environment =
+    {
+      id = "env_" ^ String.concat "" (String.split_on_char '_' (String.lowercase_ascii env.key));
+      key = env.key;
+      kind = (match env.secrecy with Sensitive -> Sensitive | Encrypted -> Encrypted | Plain -> Plain);
+      target = List.map aimed env.targets;
+      configuration_id = ();
+      created_at = epoch env.updated;
+      updated_at = epoch env.updated;
+      project_id = p.project_id;
+      value = (match env.secrecy with Plain -> Some env.value | Encrypted | Sensitive -> None);
+    }
   in
-  let body arguments = Option.value ~default:(empty ()) (By_fields.field arguments "requestBody") in
-  let targets_of json =
-    match By_fields.field json "target" with
-    | Some (`List names) -> List.filter_map (function `String "production" -> Some Production | `String "preview" -> Some Preview | _ -> None) names
-    | Some (`String "production") -> [ Production ]
-    | Some (`String "preview") -> [ Preview ]
-    | Some _ | None -> []
-  in
+  let targets_of = Option.fold ~none:[] ~some:(fun (Vercel_wire.Targets.Targets targets) -> List.map meant targets) in
   let log_lines d =
-    let start =
+    let start : (Vercel_wire.stream * string) list =
       [
-        ("command", "Cloning github.com/" ^ Option.fold ~none:d.project ~some:(fun p -> p.repo) (project_of d) ^ " (Branch: " ^ d.branch ^ ", Commit: " ^ d.sha ^ ")");
-        ("stdout", "Running \"vercel build\"");
-        ("stdout", "Installing dependencies...");
-        ("command", "Running \"npm run build\"");
+        (Command, "Cloning github.com/" ^ Option.fold ~none:d.project ~some:(fun p -> p.repo) (project_of d) ^ " (Branch: " ^ d.branch ^ ", Commit: " ^ d.sha ^ ")");
+        (Stdout, "Running \"vercel build\"");
+        (Stdout, "Installing dependencies...");
+        (Command, "Running \"npm run build\"");
       ]
     in
-    let rest =
+    let rest : (Vercel_wire.stream * string) list =
       match (state d, failure_of d) with
       | Error, Some f ->
           List.map
             (fun line ->
-              ( (if List.exists (fun prefix -> String.starts_with ~prefix line) [ "Error"; "❌"; "Type error"; "Failed"; "    at"; "./"; "src/" ] then "stderr" else "stdout"),
+              ( (if List.exists (fun prefix -> String.starts_with ~prefix line) [ "Error"; "❌"; "Type error"; "Failed"; "    at"; "./"; "src/" ] then Vercel_wire.Stderr else Vercel_wire.Stdout),
                 line ))
             f.log
-      | Error, None -> [ ("stderr", "Error: Command \"npm run build\" exited with 1") ]
-      | Building, _ | Queued, _ -> [ ("stdout", "Creating an optimized production build ...") ]
-      | Canceled, _ -> [ ("stdout", "Build canceled by " ^ username d) ]
+      | Error, None -> [ (Stderr, "Error: Command \"npm run build\" exited with 1") ]
+      | Building, _ | Queued, _ -> [ (Stdout, "Creating an optimized production build ...") ]
+      | Canceled, _ -> [ (Stdout, "Build canceled by " ^ username d) ]
       | Ready, _ ->
           [
-            ("stdout", Printf.sprintf "Compiled successfully in %ds" (max 1 (d.seconds - 12)));
-            ("stdout", "Collecting page data ...");
-            ("stdout", "Deploying outputs...");
-            ("stdout", "Deployment completed");
+            (Stdout, Printf.sprintf "Compiled successfully in %ds" (max 1 (d.seconds - 12)));
+            (Stdout, "Collecting page data ...");
+            (Stdout, "Deploying outputs...");
+            (Stdout, "Deployment completed");
           ]
     in
-    List.mapi (fun i (kind, text) : Wire.build_log -> { created = stamp d + 4000 + (i * 900); type_ = kind; text }) (start @ rest)
+    List.mapi (fun i (kind, text) : Vercel_wire.build_log -> { created = stamp d + 4000 + (i * 900); type_ = kind; text }) (start @ rest)
   in
   let redeploy source target =
     incr made;
@@ -1109,308 +452,401 @@ let vercel (world : World.Vercel.t) =
     deployments := fresh :: !deployments;
     fresh
   in
-  let point arguments way =
-    Result.bind (project arguments "projectId") (fun p ->
-        Result.bind (deployment arguments "deploymentId") (fun d ->
+  let point team_id project_id deployment_id way =
+    Result.bind (project team_id project_id) (fun p ->
+        Result.bind (deployment team_id deployment_id) (fun d ->
             match (d.project = p.name, state d, way, d.target) with
-            | false, _, _, _ -> Error (Tool.unknown "deployment" (`String d.id))
+            | false, _, _, _ -> Error (Tool.unknown "deployment" (`Named d.id))
             | true, Ready, `Promote, _ | true, Ready, `Rollback, Production ->
                 Hashtbl.replace pointers p.name d.id;
-                Ok ((empty ()))
-            | true, _, _, _ -> Error { Tool.code = "not_promotable"; id = `String d.id; text = "Only a ready deployment can serve production" }))
+                Ok Derived.Empty.Empty
+            | true, _, _, _ -> Error { Tool.code = "not_promotable"; id = Tool.Named d.id; text = "Only a ready deployment can serve production" }))
   in
-  let team_field = By_fields.optional "teamId" `String "Team ID or slug" in
+  let required key = Option.to_result ~none:{ Tool.code = "missing_argument"; id = Tool.Named key; text = "Missing argument " ^ key } in
   [
-    {
-      By_fields.name = "list_teams";
-      about = "List the teams you can access.";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "limit" `Integer "Maximum number of teams" ];
-      run =
-        (fun _ ->
-          Ok
-            (Wire.vercel_teams_to_json {
-                teams = Derived.Foreign.taken (`List
-                     [
-                       (Wire.vercel_team_to_json {
-                           id = team.team_id;
-                           slug = team.slug;
-                           name = team.team_name;
-                           membership = {
-                             role = "OWNER";
-                           };
-                         } :> Yojson.Safe.t);
-                     ]);
-                pagination = {
-                  count = 1;
-                  next = ();
-                  prev = ();
-                };
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "list_projects";
-      about = "List projects in your account or selected team.";
-      access = Tool.Reads;
-      fields = [ team_field; By_fields.optional "search" `String "Search projects by the name field"; By_fields.optional "limit" `String "Limit the number of projects returned" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun _ ->
-              let shown = List.filter (fun p -> Option.fold ~none:true ~some:(fun words -> mentions p.name words) (By_fields.text arguments "search")) world.projects in
-              (Wire.vercel_projects_to_json {
-                  projects = Derived.Foreign.taken (`List (List.map project_json shown));
-                  pagination = {
-                    count = (List.length shown);
-                    next = ();
-                    prev = ();
-                  };
-                } :> Yojson.Safe.t))
-            (teamed arguments));
-    };
-    {
-      name = "get_project";
-      about = "Get a project by ID or name, including its configuration.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; team_field ];
-      run = (fun arguments -> Result.map project_json (project arguments "idOrName"));
-    };
-    {
-      name = "list_deployments";
-      about = "List deployments, optionally filtered by project.";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.optional "projectId" `String "Filter deployments from the given ID or name";
-          By_fields.optional "target" `String "Filter deployments based on the environment";
-          By_fields.optional "state" `String "Filter deployments based on their state (BUILDING, ERROR, INITIALIZING, QUEUED, READY, CANCELED)";
-          By_fields.optional "branch" `String "Filter deployments based on the branch name";
-          By_fields.optional "limit" `Integer "Maximum number of deployments to list from a request";
-          team_field;
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (teamed arguments) (fun _ ->
-              Result.map
-                (fun within ->
-                  let keeps d =
-                    Option.fold ~none:true ~some:(fun p -> p.name = d.project) within
-                    && Option.fold ~none:true ~some:(fun wanted -> wanted = target_name d.target) (By_fields.text arguments "target")
-                    && Option.fold ~none:true ~some:(fun wanted -> List.mem (state_name d) (String.split_on_char ',' wanted)) (By_fields.text arguments "state")
-                    && Option.fold ~none:true ~some:(fun wanted -> wanted = d.branch) (By_fields.text arguments "branch")
-                  in
-                  let shown =
-                    List.filteri
-                      (fun i _ -> i < By_fields.number arguments "limit" ~default:20)
-                      (List.sort (fun a b -> compare (stamp b) (stamp a)) (List.filter keeps !deployments))
-                  in
-                  (Wire.vercel_deployments_to_json {
-                      deployments = Derived.Foreign.of_json (list_to_json Wire.deployment_to_json (List.map summary shown));
-                      pagination = {
-                        count = (List.length shown);
-                        next = ();
-                        prev = ();
-                      };
-                    } :> Yojson.Safe.t))
-                (Option.fold ~none:(Ok None) ~some:(fun wanted -> Result.map Option.some (project_named wanted)) (By_fields.text arguments "projectId"))));
-    };
-    {
-      name = "get_deployment";
-      about = "Get a deployment by ID or hostname.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "idOrUrl" `String "The unique identifier or hostname of the deployment"; team_field ];
-      run = (fun arguments -> Result.map detail (deployment arguments "idOrUrl"));
-    };
-    {
-      name = "get_deployment_build_logs";
-      about = "Get the build logs for a deployment by ID or URL, to investigate why a build failed.";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.required "idOrUrl" `String "The unique identifier or hostname of the deployment";
-          By_fields.required "teamId" `String "The team ID or slug";
-          By_fields.optional "limit" `Integer "Maximum number of log lines to return";
-          By_fields.optional "errorsOnly" `Boolean "Return only error, stderr, exit, and fatal events";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given arguments "teamId") (fun _ ->
-              Result.map
-                (fun d ->
-                  let lines =
-                    By_fields.flag arguments "errorsOnly"
-                      ~set:(List.filter (fun (line : Wire.build_log) -> line.type_ = "stderr") (log_lines d))
-                      ~unset:(log_lines d)
-                  in
-                  let limit = By_fields.number arguments "limit" ~default:100 in
-                  (Wire.vercel_logs_to_json {
-                      deployment_id = d.id;
-                      ready_state = (state_name d);
-                      logs = Derived.Foreign.of_json (list_to_json Wire.build_log_to_json (List.filteri (fun i _ -> i >= List.length lines - limit) lines));
-                    } :> Yojson.Safe.t))
-                (deployment arguments "idOrUrl")));
-    };
-    {
-      name = "list_project_domains";
-      about = "Retrieve project domains by project by id or name.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; By_fields.optional "production" `String "Only production domains when true"; team_field ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun p ->
-              let shown =
-                List.filter
-                  (fun domain -> By_fields.text arguments "production" <> Some "true" || domain.serves = Production_domain)
-                  p.domains
-              in
-              let created = epoch p.updated - (86_400_000 * 30) in
-              (Wire.vercel_domains_to_json {
-                  domains = Derived.Foreign.taken (`List
-                      (List.map
-                         (fun domain ->
-                           let apex = match List.rev (String.split_on_char '.' domain.domain) with top :: name :: _ -> name ^ "." ^ top | _ -> domain.domain in
-                           (Wire.vercel_domain_to_json {
-                               name = domain.domain;
-                               apex_name = apex;
-                               project_id = p.project_id;
-                               redirect = Derived.Foreign.taken (match domain.serves with Redirect target -> `String target | Production_domain | Branch _ -> `Null);
-                               redirect_status_code = Derived.Foreign.taken (match domain.serves with Redirect _ -> `Int 308 | Production_domain | Branch _ -> `Null);
-                               git_branch = Derived.Foreign.taken (match domain.serves with Branch branch -> `String branch | Production_domain | Redirect _ -> `Null);
-                               verified = true;
-                               created_at = created;
-                               updated_at = created;
-                             } :> Yojson.Safe.t))
-                         shown));
-                  pagination = {
-                    count = (List.length shown);
-                    next = ();
-                    prev = ();
-                  };
-                } :> Yojson.Safe.t))
-            (project arguments "idOrName"));
-    };
-    {
-      name = "filter_project_envs";
-      about = "Retrieve the environment variables of a project by id or name.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "idOrName" `String "The unique project identifier or the project name"; By_fields.optional "gitBranch" `String "Git branch of preview variables"; team_field ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun p -> (Wire.vercel_envs_to_json {
-                envs = Derived.Foreign.taken (`List (List.map (env_json p) (Option.value ~default:[] (Hashtbl.find_opt envs p.name))));
-              } :> Yojson.Safe.t))
-            (project arguments "idOrName"));
-    };
-    {
-      name = "create_project_env";
-      about = "Create one or more environment variables.";
-      access = Tool.Changes;
-      fields =
-        [
-          By_fields.required "idOrName" `String "The unique project identifier or the project name";
-          By_fields.optional "upsert" `String "Allow override of environment variable if it already exists";
-          team_field;
-          By_fields.required "requestBody" `Object "{ key, value, type: plain | encrypted | sensitive, target: [production, preview] }";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (project arguments "idOrName") (fun p ->
-              let wanted = body arguments in
-              Result.bind (By_fields.given wanted "key") (fun key ->
-                  Result.bind (By_fields.given wanted "value") (fun value ->
-                      match targets_of wanted with
-                      | [] -> Error { Tool.code = "missing_argument"; id = `String "target"; text = "Missing argument target" }
-                      | targets ->
-                          let present = Option.value ~default:[] (Hashtbl.find_opt envs p.name) in
-                          let clashes env = env.key = key && List.exists (fun target -> List.mem target env.targets) targets in
-                          if List.exists clashes present && By_fields.text arguments "upsert" <> Some "true" then
-                            Error { Tool.code = "env_exists"; id = `String key; text = "The variable already exists in that environment" }
-                          else
-                            let secrecy = match By_fields.text wanted "type" with Some "sensitive" -> Sensitive | Some "plain" -> Plain | _ -> Encrypted in
-                            let t = Unix.gmtime (Unix.time ()) in
-                            let today = Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min in
-                            let created = { key; value; targets; secrecy; updated = today } in
-                            let kept =
-                              List.filter_map
-                                (fun env ->
-                                  if env.key <> key then Some env
-                                  else match List.filter (fun target -> not (List.mem target targets)) env.targets with [] -> None | rest -> Some { env with targets = rest })
-                                present
-                            in
-                            Hashtbl.replace envs p.name (kept @ [ created ]);
-                            Ok (Wire.environment_created_to_json {
-                                created = Derived.Foreign.taken (env_json p created);
-                                failed = Derived.Foreign.taken (`List []);
-                              } :> Yojson.Safe.t)))));
-    };
-    {
-      name = "create_deployment";
-      about = "Create a deployment from a Git source, or redeploy an existing one with requestBody.deploymentId.";
-      access = Tool.Changes;
-      fields =
-        [
-          By_fields.optional "forceNew" `String "Set to 1 to bypass deployment deduplication";
-          team_field;
-          By_fields.required "requestBody" `Object "{ name, deploymentId, target: production | preview, gitSource: { ref } }";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (teamed arguments) (fun _ ->
-              let wanted = body arguments in
-              let target_or source = match targets_of wanted with target :: _ -> target | [] -> source.target in
-              match By_fields.text wanted "deploymentId" with
-              | Some id ->
-                  Result.map
-                    (fun source -> detail (redeploy source (target_or source)))
-                    (Option.to_result ~none:(Tool.unknown "deployment" (`String id)) (List.find_opt (fun d -> d.id = id) !deployments))
-              | None ->
-                  Result.bind (By_fields.given wanted "name") (fun name ->
-                      let branch = Option.value ~default:"main" (Option.bind (By_fields.field wanted "gitSource") (fun source -> By_fields.text source "ref")) in
-                      Result.map
-                        (fun source -> detail (redeploy source (target_or source)))
-                        (Option.to_result ~none:(Tool.unknown "branch" (`String branch))
-                           (List.find_opt (fun d -> d.project = name && d.branch = branch) (List.sort (fun a b -> compare (stamp b) (stamp a)) !deployments))))));
-    };
-    {
-      name = "cancel_deployment";
-      about = "Cancel a deployment.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "id" `String "The unique identifier of the deployment"; team_field ];
-      run =
-        (fun arguments ->
-          Result.bind (deployment arguments "id") (fun d ->
-              match state d with
-              | Building | Queued ->
-                  let canceled = { d with state = Canceled } in
-                  Hashtbl.remove settling d.id;
-                  deployments := List.map (fun other -> if other.id = d.id then canceled else other) !deployments;
-                  Ok (detail canceled)
-              | Ready | Error | Canceled -> Error { Tool.code = "not_cancelable"; id = `String d.id; text = "Only a queued or building deployment can be canceled" }));
-    };
-    {
-      name = "request_promote";
-      about = "Point production traffic to a given deployment.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "projectId" `String "The project ID"; By_fields.required "deploymentId" `String "The deployment ID"; team_field ];
-      run = (fun arguments -> point arguments `Promote);
-    };
-    {
-      name = "request_rollback";
-      about = "Point production traffic to a previous production deployment by ID.";
-      access = Tool.Changes;
-      fields =
-        [
-          By_fields.required "projectId" `String "The project ID";
-          By_fields.required "deploymentId" `String "The ID of the deployment to rollback to";
-          By_fields.optional "description" `String "The reason for the rollback";
-          team_field;
-        ];
-      run = (fun arguments -> point arguments `Rollback);
-    };
+    Tool.typed ~name:"list_teams" ~about:"List the teams you can access." Tool.Reads
+      { Derived.schema = Vercel_wire.limited_jsonschema; of_json = Vercel_wire.limited_of_json } Vercel_wire.teams_to_json
+      (fun (_ : Vercel_wire.limited) ->
+        Ok { Vercel_wire.teams = [ { id = team.team_id; slug = team.slug; name = team.team_name; membership = { role = Team_owner } } ]; pagination = pagination 1 });
+    Tool.typed ~name:"list_projects" ~about:"List projects in your account or selected team." Tool.Reads
+      { Derived.schema = Vercel_wire.projects_wanted_jsonschema; of_json = Vercel_wire.projects_wanted_of_json } Vercel_wire.projects_to_json
+      (fun ({ team_id; search; _ } : Vercel_wire.projects_wanted) ->
+        Result.map
+          (fun _ ->
+            let shown = List.filter (fun p -> Option.fold ~none:true ~some:(fun words -> mentions p.name words) search) world.projects in
+            { Vercel_wire.projects = List.map project_json shown; pagination = pagination (List.length shown) })
+          (teamed team_id));
+    Tool.typed ~name:"get_project" ~about:"Get a project by ID or name, including its configuration." Tool.Reads
+      { Derived.schema = Vercel_wire.project_wanted_jsonschema; of_json = Vercel_wire.project_wanted_of_json } Vercel_wire.project_to_json
+      (fun ({ id_or_name; team_id } : Vercel_wire.project_wanted) -> Result.map project_json (project team_id id_or_name));
+    Tool.typed ~name:"list_deployments" ~about:"List deployments, optionally filtered by project." Tool.Reads
+      { Derived.schema = Vercel_wire.deployments_wanted_jsonschema; of_json = Vercel_wire.deployments_wanted_of_json } Vercel_wire.deployments_to_json
+      (fun ({ project_id; target; state = states; branch; limit; team_id } : Vercel_wire.deployments_wanted) ->
+        Result.bind (teamed team_id) (fun _ ->
+            Result.map
+              (fun within ->
+                let keeps d =
+                  Option.fold ~none:true ~some:(fun p -> p.name = d.project) within
+                  && Option.fold ~none:true ~some:(fun wanted -> wanted = aimed d.target) target
+                  && Option.fold ~none:true ~some:(fun (Vercel_wire.States.States wanted) -> List.mem (said (state d)) wanted) states
+                  && Option.fold ~none:true ~some:(fun wanted -> wanted = d.branch) branch
+                in
+                let shown =
+                  List.filteri (fun i _ -> i < Derived.Number.value ~default:20 limit) (List.sort (fun a b -> compare (stamp b) (stamp a)) (List.filter keeps !deployments))
+                in
+                { Vercel_wire.deployments = List.map summary shown; pagination = pagination (List.length shown) })
+              (Option.fold ~none:(Ok None) ~some:(fun wanted -> Result.map Option.some (project_named wanted)) project_id)));
+    Tool.typed ~name:"get_deployment" ~about:"Get a deployment by ID or hostname." Tool.Reads
+      { Derived.schema = Vercel_wire.deployment_wanted_jsonschema; of_json = Vercel_wire.deployment_wanted_of_json } Vercel_wire.deployment_to_json
+      (fun ({ id_or_url; team_id } : Vercel_wire.deployment_wanted) -> Result.map described (deployment team_id id_or_url));
+    Tool.typed ~name:"get_deployment_build_logs" ~about:"Get the build logs for a deployment by ID or URL, to investigate why a build failed." Tool.Reads
+      { Derived.schema = Vercel_wire.logs_wanted_jsonschema; of_json = Vercel_wire.logs_wanted_of_json } Vercel_wire.logs_to_json
+      (fun ({ id_or_url; team_id; limit; errors_only } : Vercel_wire.logs_wanted) ->
+        Result.map
+          (fun d : Vercel_wire.logs ->
+            let lines = Derived.Flag.fold ~on:(List.filter (fun (line : Vercel_wire.build_log) -> line.type_ = Stderr) (log_lines d)) ~off:(log_lines d) errors_only in
+            let limit = Derived.Number.value ~default:100 limit in
+            { deployment_id = d.id; ready_state = said (state d); logs = List.filteri (fun i _ -> i >= List.length lines - limit) lines })
+          (deployment (Some team_id) id_or_url));
+    Tool.typed ~name:"list_project_domains" ~about:"Retrieve project domains by project by id or name." Tool.Reads
+      { Derived.schema = Vercel_wire.domains_wanted_jsonschema; of_json = Vercel_wire.domains_wanted_of_json } Vercel_wire.domains_to_json
+      (fun ({ id_or_name; production; team_id } : Vercel_wire.domains_wanted) ->
+        Result.map
+          (fun p ->
+            let shown = List.filter (fun domain -> Derived.Flag.fold ~on:(domain.serves = Production_domain) ~off:true production) p.domains in
+            let created = epoch p.updated - (86_400_000 * 30) in
+            {
+              Vercel_wire.domains =
+                List.map
+                  (fun domain : Vercel_wire.domain ->
+                    let apex = match List.rev (String.split_on_char '.' domain.domain) with top :: name :: _ -> name ^ "." ^ top | _ -> domain.domain in
+                    {
+                      name = domain.domain;
+                      apex_name = apex;
+                      project_id = p.project_id;
+                      redirect = (match domain.serves with Redirect target -> Some target | Production_domain | Branch _ -> None);
+                      redirect_status_code = (match domain.serves with Redirect _ -> Some 308 | Production_domain | Branch _ -> None);
+                      git_branch = (match domain.serves with Branch branch -> Some branch | Production_domain | Redirect _ -> None);
+                      verified = true;
+                      created_at = created;
+                      updated_at = created;
+                    })
+                  shown;
+              pagination = pagination (List.length shown);
+            })
+          (project team_id id_or_name));
+    Tool.typed ~name:"filter_project_envs" ~about:"Retrieve the environment variables of a project by id or name." Tool.Reads
+      { Derived.schema = Vercel_wire.envs_wanted_jsonschema; of_json = Vercel_wire.envs_wanted_of_json } Vercel_wire.envs_to_json
+      (fun ({ id_or_name; team_id; _ } : Vercel_wire.envs_wanted) ->
+        Result.map (fun p -> { Vercel_wire.envs = List.map (env_json p) (Option.value ~default:[] (Hashtbl.find_opt envs p.name)) }) (project team_id id_or_name));
+    Tool.typed ~name:"create_project_env" ~about:"Create one or more environment variables." Tool.Changes
+      { Derived.schema = Vercel_wire.env_created_jsonschema; of_json = Vercel_wire.env_created_of_json } Vercel_wire.environment_created_to_json
+      (fun ({ id_or_name; upsert; team_id; request_body = wanted } : Vercel_wire.env_created) ->
+        Result.bind (project team_id id_or_name) (fun p ->
+            Result.bind (required "key" wanted.key) (fun key ->
+                Result.bind (required "value" wanted.value) (fun value ->
+                    match targets_of wanted.target with
+                    | [] -> Error { Tool.code = "missing_argument"; id = Tool.Named "target"; text = "Missing argument target" }
+                    | targets ->
+                        let present = Option.value ~default:[] (Hashtbl.find_opt envs p.name) in
+                        let clashes env = env.key = key && List.exists (fun target -> List.mem target env.targets) targets in
+                        if List.exists clashes present && Derived.Flag.fold ~on:`Override ~off:`Keep upsert = `Keep then
+                          Error { Tool.code = "env_exists"; id = Tool.Named key; text = "The variable already exists in that environment" }
+                        else
+                          let secrecy = match wanted.kind with Some Sensitive -> Sensitive | Some Plain -> Plain | Some Encrypted | None -> Encrypted in
+                          let t = Unix.gmtime (Unix.time ()) in
+                          let today = Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min in
+                          let created = { key; value; targets; secrecy; updated = today } in
+                          let kept =
+                            List.filter_map
+                              (fun env ->
+                                if env.key <> key then Some env
+                                else match List.filter (fun target -> not (List.mem target targets)) env.targets with [] -> None | rest -> Some { env with targets = rest })
+                              present
+                          in
+                          Hashtbl.replace envs p.name (kept @ [ created ]);
+                          Ok { Vercel_wire.created = env_json p created; failed = [] }))));
+    Tool.typed ~name:"create_deployment" ~about:"Create a deployment from a Git source, or redeploy an existing one with requestBody.deploymentId." Tool.Changes
+      { Derived.schema = Vercel_wire.deployment_created_jsonschema; of_json = Vercel_wire.deployment_created_of_json } Vercel_wire.deployment_to_json
+      (fun ({ team_id; request_body = wanted; _ } : Vercel_wire.deployment_created) ->
+        Result.bind (teamed team_id) (fun _ ->
+            let target_or source = match targets_of wanted.target with target :: _ -> target | [] -> source.target in
+            match wanted.deployment_id with
+            | Some id ->
+                Result.map
+                  (fun source -> described (redeploy source (target_or source)))
+                  (Option.to_result ~none:(Tool.unknown "deployment" (`Named id)) (List.find_opt (fun d -> d.id = id) !deployments))
+            | None ->
+                Result.bind (required "name" wanted.name) (fun name ->
+                    let branch = Option.value ~default:"main" (Option.bind wanted.git_source (fun (source : Vercel_wire.git_source) -> source.ref_)) in
+                    Result.map
+                      (fun source -> described (redeploy source (target_or source)))
+                      (Option.to_result ~none:(Tool.unknown "branch" (`Named branch))
+                         (List.find_opt (fun d -> d.project = name && d.branch = branch) (List.sort (fun a b -> compare (stamp b) (stamp a)) !deployments))))));
+    Tool.typed ~name:"cancel_deployment" ~about:"Cancel a deployment." Tool.Changes
+      { Derived.schema = Vercel_wire.canceled_jsonschema; of_json = Vercel_wire.canceled_of_json } Vercel_wire.deployment_to_json
+      (fun ({ id; team_id } : Vercel_wire.canceled) ->
+        Result.bind (deployment team_id id) (fun d ->
+            match state d with
+            | Building | Queued ->
+                let canceled = { d with state = Canceled } in
+                Hashtbl.remove settling d.id;
+                deployments := List.map (fun other -> if other.id = d.id then canceled else other) !deployments;
+                Ok (described canceled)
+            | Ready | Error | Canceled -> Error { Tool.code = "not_cancelable"; id = Tool.Named d.id; text = "Only a queued or building deployment can be canceled" }));
+    Tool.typed ~name:"request_promote" ~about:"Point production traffic to a given deployment." Tool.Changes
+      { Derived.schema = Vercel_wire.promoted_jsonschema; of_json = Vercel_wire.promoted_of_json } Derived.Empty.to_json
+      (fun ({ project_id; deployment_id; team_id } : Vercel_wire.promoted) -> point team_id project_id deployment_id `Promote);
+    Tool.typed ~name:"request_rollback" ~about:"Point production traffic to a previous production deployment by ID." Tool.Changes
+      { Derived.schema = Vercel_wire.rolled_back_jsonschema; of_json = Vercel_wire.rolled_back_of_json } Derived.Empty.to_json
+      (fun ({ project_id; deployment_id; team_id; _ } : Vercel_wire.rolled_back) -> point team_id project_id deployment_id `Rollback);
   ]
 
+
+(** Kubernetes as its MCP server answers. *)
+module Kube_wire = struct
+  (** The API group and version an object belongs to. *)
+  type api_version = V1 [@name "v1"] | Apps_v1 [@name "apps/v1"] | Autoscaling_v1 [@name "autoscaling/v1"] [@@deriving to_json] [@@compact_variants]
+
+  (** What kind of object a row or an object is. *)
+  type kind = Pod | Namespace | Deployment | Replica_set [@name "ReplicaSet"] | Scale [@@deriving to_json] [@@compact_variants]
+
+  (** How a deployment replaces its pods. *)
+  type strategy_kind = Rolling_update [@name "RollingUpdate"] [@@deriving to_json] [@@compact_variants]
+
+  (** A condition's kind. *)
+  type condition_kind = Available [@@deriving to_json] [@@compact_variants]
+
+  (** Whether a condition holds. *)
+  type truth = Holds [@name "True"] | Fails [@name "False"] [@@deriving to_json] [@@compact_variants]
+
+  (** A namespace's phase. *)
+  type namespace_phase = Active [@@deriving to_json] [@@compact_variants]
+
+  (** A pod's phase. *)
+  type pod_phase = Running [@@deriving to_json] [@@compact_variants]
+
+  (** How much an event matters. *)
+  type severity = Normal | Warning [@@deriving to_json] [@@compact_variants]
+
+  type resource_row = {
+    name : string; [@key "Name"]
+    namespace : string; [@key "Namespace"]
+    status : string; [@key "Status"]
+    age : string; [@key "Age"]
+    labels : string; [@key "Labels"]
+    api_version : api_version; [@key "apiVersion"]
+    kind : kind;
+  }
+  [@@deriving to_json]
+
+  type pod_row = {
+    name : string; [@key "Name"]
+    ready : string; [@key "Ready"]
+    status : string; [@key "Status"]
+    restarts : string; [@key "Restarts"]
+    age : string; [@key "Age"]
+    ip : string; [@key "IP"]
+    node : string; [@key "Node"]
+    nominated_node : string; [@key "Nominated Node"]
+    readiness_gates : string; [@key "Readiness Gates"]
+    namespace : string; [@key "Namespace"]
+  }
+  [@@deriving to_json]
+
+  type deployment_row = {
+    name : string; [@key "Name"]
+    ready : string; [@key "Ready"]
+    up_to_date : int; [@key "Up-to-date"]
+    available : int; [@key "Available"]
+    age : string; [@key "Age"]
+    namespace : string; [@key "Namespace"]
+  }
+  [@@deriving to_json]
+
+  type namespaced_row = {
+    name : string; [@key "Name"]
+    status : namespace_phase; [@key "Status"]
+    age : string; [@key "Age"]
+    labels : string; [@key "Labels"]
+    api_version : api_version; [@key "apiVersion"]
+    kind : kind;
+  }
+  [@@deriving to_json]
+
+  type namespace_row = { name : string; [@key "Name"] status : namespace_phase; [@key "Status"] age : string [@key "Age"] } [@@deriving to_json]
+
+  type usage = { namespace : string; [@key "Namespace"] name : string; [@key "Name"] cpu : string; [@key "CPU"] memory : string [@key "Memory"] }
+  [@@deriving to_json]
+
+  type event = {
+    namespace : string; [@key "Namespace"]
+    timestamp : string; [@key "Timestamp"]
+    type_ : severity; [@key "Type"]
+    reason : string; [@key "Reason"]
+    involved_object : string; [@key "InvolvedObject"]
+    message : string; [@key "Message"]
+  }
+  [@@deriving to_json]
+
+  type 'row table = { columns : string list; items : 'row list } [@@deriving to_json]
+
+  type app_label = { app : string } [@@deriving to_json]
+  type container = { name : string; image : string } [@@deriving to_json]
+  type condition = { type_ : condition_kind; [@key "type"] status : truth; reason : string; message : string } [@@deriving to_json]
+  type waiting = { reason : string; message : string } [@@deriving to_json]
+  type running = { started_at : string [@key "startedAt"] } [@@deriving to_json]
+  type terminated = { reason : string; exit_code : int; [@key "exitCode"] finished_at : string [@key "finishedAt"] } [@@deriving to_json]
+  type waiting_state = { waiting : waiting } [@@deriving to_json]
+  type running_state = { running : running } [@@deriving to_json]
+  type terminated_state = { terminated : terminated } [@@deriving to_json]
+
+  (** Where a container stands, or nothing when it never stopped before. *)
+  type container_state = Waiting of waiting | Up of running | Terminated of terminated | Never
+
+  let container_state_to_json = function
+    | Waiting waiting -> waiting_state_to_json { waiting }
+    | Up running -> running_state_to_json { running }
+    | Terminated terminated -> terminated_state_to_json { terminated }
+    | Never -> Derived.Empty.to_json Derived.Empty.Empty
+
+  type container_status = {
+    name : string;
+    image : string;
+    ready : bool;
+    restart_count : int; [@key "restartCount"]
+    state : container_state;
+    last_state : container_state; [@key "lastState"]
+  }
+  [@@deriving to_json]
+
+  type pod_labels = { app : string; pod_template_hash : string [@key "pod-template-hash"] } [@@deriving to_json]
+  type owner_reference = { api_version : api_version; [@key "apiVersion"] kind : kind; name : string } [@@deriving to_json]
+
+  type pod_meta = {
+    name : string;
+    namespace : string;
+    labels : pod_labels;
+    creation_timestamp : string; [@key "creationTimestamp"]
+    owner_references : owner_reference list; [@key "ownerReferences"]
+  }
+  [@@deriving to_json]
+
+  type pod_spec = { node_name : string; [@key "nodeName"] containers : container list } [@@deriving to_json]
+
+  type pod_status = {
+    phase : pod_phase;
+    pod_ip : string; [@key "podIP"]
+    start_time : string; [@key "startTime"]
+    container_statuses : container_status list; [@key "containerStatuses"]
+  }
+  [@@deriving to_json]
+
+  type pod = { api_version : api_version; [@key "apiVersion"] kind : kind; metadata : pod_meta; spec : pod_spec; status : pod_status } [@@deriving to_json]
+
+  type deployment_meta = {
+    name : string;
+    namespace : string;
+    labels : app_label;
+    creation_timestamp : string; [@key "creationTimestamp"]
+    generation : int;
+  }
+  [@@deriving to_json]
+
+  type selector = { match_labels : app_label [@key "matchLabels"] } [@@deriving to_json]
+  type strategy = { type_ : strategy_kind [@key "type"] } [@@deriving to_json]
+  type template_meta = { labels : app_label } [@@deriving to_json]
+  type template_spec = { containers : container list } [@@deriving to_json]
+  type template = { metadata : template_meta; spec : template_spec } [@@deriving to_json]
+  type deployment_spec = { replicas : int; selector : selector; strategy : strategy; template : template } [@@deriving to_json]
+
+  type deployment_status = {
+    replicas : int;
+    ready_replicas : int; [@key "readyReplicas"]
+    available_replicas : int; [@key "availableReplicas"]
+    updated_replicas : int; [@key "updatedReplicas"]
+    conditions : condition list;
+  }
+  [@@deriving to_json]
+
+  type deployment = {
+    api_version : api_version; [@key "apiVersion"]
+    kind : kind;
+    metadata : deployment_meta;
+    spec : deployment_spec;
+    status : deployment_status;
+  }
+  [@@deriving to_json]
+
+  type scaled_meta = { name : string; namespace : string } [@@deriving to_json]
+  type scaled_spec = { replicas : int } [@@deriving to_json]
+  type scaled_status = { replicas : int; selector : string } [@@deriving to_json]
+
+  type scaled = { api_version : api_version; [@key "apiVersion"] kind : kind; metadata : scaled_meta; spec : scaled_spec; status : scaled_status }
+  [@@deriving to_json]
+
+  type limited = { limit : Derived.Number.t option [@option] [@description "Maximum number of items to return"] } [@@deriving of_json, jsonschema]
+
+  type selected = {
+    label_selector : string option; [@key "labelSelector"] [@option] [@description "Kubernetes label selector (e.g. 'app=myapp')"]
+    field_selector : string option; [@key "fieldSelector"] [@option] [@description "Kubernetes field selector"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type in_namespace = {
+    namespace : string; [@description "Namespace to list pods from"]
+    label_selector : string option; [@key "labelSelector"] [@option] [@description "Kubernetes label selector"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type pod_wanted = { name : string; [@description "Name of the Pod"] namespace : string option [@option] [@description "Namespace"] } [@@deriving of_json, jsonschema]
+
+  type logs_wanted = {
+    name : string; [@description "Name of the Pod to get the logs from"]
+    namespace : string option; [@option] [@description "Namespace"]
+    container : string option; [@option] [@description "Name of the Pod container to get the logs from"]
+    previous : Derived.Flag.t option; [@option] [@description "Return previous terminated container logs"]
+    tail : Derived.Number.t option; [@option] [@description "Number of lines to retrieve from the end of the logs"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type pod_deleted = { name : string; [@description "Name of the Pod to delete"] namespace : string option [@option] [@description "Namespace"] }
+  [@@deriving of_json, jsonschema]
+
+  type top_wanted = {
+    namespace : string option; [@option] [@description "Namespace"]
+    all_namespaces : Derived.Flag.t option; [@option] [@description "Whether to include all namespaces"]
+    name : string option; [@option] [@description "Name of the Pod"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type events_wanted = { namespace : string option [@option] [@description "Namespace"] } [@@deriving of_json, jsonschema]
+
+  type resources_wanted = {
+    api_version : string; [@key "apiVersion"] [@description "apiVersion of the resources (examples of valid apiVersion are: v1, apps/v1, networking.k8s.io/v1)"]
+    kind : string; [@description "kind of the resources (examples of valid kind are: Pod, Service, Deployment, Ingress)"]
+    namespace : string option; [@option] [@description "Namespace"]
+    label_selector : string option; [@key "labelSelector"] [@option] [@description "Optional Kubernetes label selector"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type resource_wanted = {
+    api_version : string; [@key "apiVersion"] [@description "apiVersion of the resource"]
+    kind : string; [@description "kind of the resource"]
+    name : string; [@description "Name of the resource"]
+    namespace : string option; [@option] [@description "Namespace"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type scale_wanted = {
+    api_version : string; [@key "apiVersion"] [@description "apiVersion of the resource"]
+    kind : string; [@description "kind of the resource"]
+    name : string; [@description "Name of the resource"]
+    namespace : string option; [@option] [@description "Namespace"]
+    scale : Derived.Number.t option; [@option] [@description "Optional scale to update the resource's replica count to; omit it to only read the scale"]
+  }
+  [@@deriving of_json, jsonschema]
+end
 
 (** A pod the demo cluster runs for a deployment, as it stands now. *)
 type pod = {
@@ -1460,450 +896,453 @@ let kubernetes (world : World.Kubernetes.t) =
   let all () = List.concat_map pods world.deployments in
   let status pod = match pod.pod_health with Some (Crashing { reason; _ }) -> reason | Some (Restarted _) | None -> "Running" in
   let serving pod = match pod.pod_health with Some (Crashing _) -> `Down | Some (Restarted _) | None -> `Up in
-  let in_namespace arguments (d : deployment) = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = d.namespace) (By_fields.text arguments "namespace") in
-  let labelled arguments (d : deployment) =
-    Option.fold ~none:true ~some:(fun selector -> selector = "" || selector = "app=" ^ d.name || selector = "app.kubernetes.io/name=" ^ d.name) (By_fields.text arguments "labelSelector")
+  let in_namespace namespace (d : deployment) = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = d.namespace) namespace in
+  let labelled label_selector (d : deployment) =
+    Option.fold ~none:true ~some:(fun selector -> selector = "" || selector = "app=" ^ d.name || selector = "app.kubernetes.io/name=" ^ d.name) label_selector
   in
-  let find arguments =
-    Result.bind (By_fields.given arguments "name") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "pod" (`String wanted))
-          (List.find_opt (fun pod -> pod.pod_name = wanted && in_namespace arguments pod.deployment) (all ())))
+  let find namespace wanted =
+    Option.to_result ~none:(Tool.unknown "pod" (`Named wanted)) (List.find_opt (fun pod -> pod.pod_name = wanted && in_namespace namespace pod.deployment) (all ()))
   in
-  let named arguments =
-    Result.bind (By_fields.given arguments "name") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "deployment" (`String wanted)) (List.find_opt (fun d -> d.name = wanted && in_namespace arguments d) world.deployments))
+  let named namespace wanted =
+    Option.to_result ~none:(Tool.unknown "deployment" (`Named wanted)) (List.find_opt (fun d -> d.name = wanted && in_namespace namespace d) world.deployments)
   in
-  let app_row pod =
-    (Wire.kube_resource_row_to_json {
-        name = pod.pod_name;
-        namespace = pod.deployment.namespace;
-        status = "Running";
-        age = pod.pod_age;
-        labels = ("app=" ^ pod.deployment.name ^ ",pod-template-hash=" ^ pod.deployment.hash);
-        api_version = "v1";
-        kind = "Pod";
-      } :> Yojson.Safe.t)
+  let app_row pod : Kube_wire.resource_row =
+    {
+      name = pod.pod_name;
+      namespace = pod.deployment.namespace;
+      status = "Running";
+      age = pod.pod_age;
+      labels = "app=" ^ pod.deployment.name ^ ",pod-template-hash=" ^ pod.deployment.hash;
+      api_version = V1;
+      kind = Pod;
+    }
   in
-  let app_columns = `List (List.map (fun c -> `String c) [ "Name"; "Namespace"; "Status"; "Age"; "Labels"; "apiVersion"; "kind" ]) in
-  let pod_row pod =
-    (Wire.kube_pod_row_to_json {
-        name = pod.pod_name;
-        ready = (match serving pod with `Up -> "1/1" | `Down -> "0/1");
-        status = (status pod);
-        restarts = (if pod.restarts = 0 then "0" else Printf.sprintf "%d (%s ago)" pod.restarts (match serving pod with `Up -> "41m" | `Down -> "2m"));
-        age = pod.pod_age;
-        ip = pod.ip;
-        node = pod.node;
-        nominated_node = "<none>";
-        readiness_gates = "<none>";
-        namespace = pod.deployment.namespace;
-      } :> Yojson.Safe.t)
+  let app_columns = [ "Name"; "Namespace"; "Status"; "Age"; "Labels"; "apiVersion"; "kind" ] in
+  let pod_row pod : Kube_wire.pod_row =
+    {
+      name = pod.pod_name;
+      ready = (match serving pod with `Up -> "1/1" | `Down -> "0/1");
+      status = status pod;
+      restarts = (if pod.restarts = 0 then "0" else Printf.sprintf "%d (%s ago)" pod.restarts (match serving pod with `Up -> "41m" | `Down -> "2m"));
+      age = pod.pod_age;
+      ip = pod.ip;
+      node = pod.node;
+      nominated_node = "<none>";
+      readiness_gates = "<none>";
+      namespace = pod.deployment.namespace;
+    }
   in
   let deployment_ready d = List.length (List.filter_map (fun pod -> match serving pod with `Up -> Some pod | `Down -> None) (pods d)) in
-  let deployment_row d =
+  let deployment_row d : Kube_wire.deployment_row =
     let wanted = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
-    (Wire.kube_deployment_row_to_json {
-        name = d.name;
-        ready = (Printf.sprintf "%d/%d" (deployment_ready d) wanted);
-        up_to_date = wanted;
-        available = (deployment_ready d);
-        age = d.age;
-        namespace = d.namespace;
-      } :> Yojson.Safe.t)
+    { name = d.name; ready = Printf.sprintf "%d/%d" (deployment_ready d) wanted; up_to_date = wanted; available = deployment_ready d; age = d.age; namespace = d.namespace }
   in
-  let deployment_object d =
+  let deployment_object d : Kube_wire.deployment =
     let wanted = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
     let available = deployment_ready d in
-    (Wire.kube_deployment_to_json {
-        api_version = "apps/v1";
-        kind = "Deployment";
-        metadata = {
-          name = d.name;
-          namespace = d.namespace;
-          labels = {
-            app = d.name;
-          };
-          creation_timestamp = (stamp d.age);
-          generation = 3;
-        };
-        spec = {
+    let met = available >= wanted in
+    {
+      api_version = Apps_v1;
+      kind = Deployment;
+      metadata = { name = d.name; namespace = d.namespace; labels = { app = d.name }; creation_timestamp = stamp d.age; generation = 3 };
+      spec =
+        {
           replicas = wanted;
-          selector = {
-            match_labels = {
-              app = d.name;
-            };
-          };
-          strategy = {
-            type_ = "RollingUpdate";
-          };
-          template = {
-            metadata = {
-              labels = {
-                app = d.name;
-              };
-            };
-            spec = {
-              containers = Derived.Foreign.taken (`List [ (Wire.container_to_json {
-                        name = d.name;
-                        image = d.image;
-                      } :> Yojson.Safe.t) ]);
-            };
-          };
+          selector = { match_labels = { app = d.name } };
+          strategy = { type_ = Rolling_update };
+          template = { metadata = { labels = { app = d.name } }; spec = { containers = [ { name = d.name; image = d.image } ] } };
         };
-        status = {
+      status =
+        {
           replicas = wanted;
           ready_replicas = available;
           available_replicas = available;
           updated_replicas = wanted;
-          conditions = Derived.Foreign.taken (`List
-                  [
-                    (Wire.condition_to_json {
-                        type_ = "Available";
-                        status = (if available >= wanted then "True" else "False");
-                        reason = (if available >= wanted then "MinimumReplicasAvailable" else "MinimumReplicasUnavailable");
-                        message = (if available >= wanted then "Deployment has minimum availability." else "Deployment does not have minimum availability.");
-                      } :> Yojson.Safe.t);
-                  ]);
+          conditions =
+            [
+              {
+                type_ = Available;
+                status = (if met then Holds else Fails);
+                reason = (if met then "MinimumReplicasAvailable" else "MinimumReplicasUnavailable");
+                message = (if met then "Deployment has minimum availability." else "Deployment does not have minimum availability.");
+              };
+            ];
         };
-      } :> Yojson.Safe.t)
+    }
   in
-  let pod_object ({ deployment = d; pod_name = name; pod_health = health; restarts; pod_age = age; node; ip; _ } as pod) =
-    let state =
+  let pod_object ({ deployment = d; pod_name = name; pod_health = health; restarts; pod_age = age; node; ip; _ } as pod) : Kube_wire.pod =
+    let state : Kube_wire.container_state =
       match health with
-      | Some (Crashing { reason; _ }) -> (Wire.waiting_state_to_json {
-          waiting = {
-            reason = reason;
-            message = ("back-off 5m0s restarting failed container=" ^ d.name ^ " pod=" ^ name);
-          };
-        } :> Yojson.Safe.t)
-      | Some (Restarted _) | None -> (Wire.running_state_to_json {
-          running = {
-            started_at = (stamp age);
-          };
-        } :> Yojson.Safe.t)
+      | Some (Crashing { reason; _ }) -> Waiting { reason; message = "back-off 5m0s restarting failed container=" ^ d.name ^ " pod=" ^ name }
+      | Some (Restarted _) | None -> Up { started_at = stamp age }
     in
-    let last =
+    let last : Kube_wire.container_state =
       match health with
-      | Some (Crashing { exit_code; _ }) -> (Wire.terminated_state_to_json {
-          terminated = {
-            reason = "Error";
-            exit_code = exit_code;
-            finished_at = clock;
-          };
-        } :> Yojson.Safe.t)
-      | Some (Restarted _) -> (Wire.terminated_state_to_json {
-          terminated = {
-            reason = "OOMKilled";
-            exit_code = 137;
-            finished_at = (stamp "41m");
-          };
-        } :> Yojson.Safe.t)
-      | None -> (empty ())
+      | Some (Crashing { exit_code; _ }) -> Terminated { reason = "Error"; exit_code; finished_at = clock }
+      | Some (Restarted _) -> Terminated { reason = "OOMKilled"; exit_code = 137; finished_at = stamp "41m" }
+      | None -> Never
     in
-    (Wire.kube_pod_to_json {
-        api_version = "v1";
-        kind = "Pod";
-        metadata = {
-          name = name;
+    {
+      api_version = V1;
+      kind = Pod;
+      metadata =
+        {
+          name;
           namespace = d.namespace;
-          labels = {
-            app = d.name;
-            pod_template_hash = d.hash;
-          };
-          creation_timestamp = (stamp age);
-          owner_references = Derived.Foreign.taken (`List [ (Wire.owner_reference_to_json {
-                  api_version = "apps/v1";
-                  kind = "ReplicaSet";
-                  name = (d.name ^ "-" ^ d.hash);
-                } :> Yojson.Safe.t) ]);
+          labels = { app = d.name; pod_template_hash = d.hash };
+          creation_timestamp = stamp age;
+          owner_references = [ { api_version = Apps_v1; kind = Replica_set; name = d.name ^ "-" ^ d.hash } ];
         };
-        spec = {
-          node_name = node;
-          containers = Derived.Foreign.taken (`List [ (Wire.container_to_json {
-            name = d.name;
-            image = d.image;
-          } :> Yojson.Safe.t) ]);
-        };
-        status = {
-          phase = "Running";
+      spec = { node_name = node; containers = [ { name = d.name; image = d.image } ] };
+      status =
+        {
+          phase = Running;
           pod_ip = ip;
-          start_time = (stamp age);
-          container_statuses = Derived.Foreign.taken (`List
-                  [
-                    (Wire.container_status_to_json {
-                        name = d.name;
-                        image = d.image;
-                        ready = (serving pod = `Up);
-                        restart_count = restarts;
-                        state = Derived.Foreign.taken (state);
-                        last_state = Derived.Foreign.taken (last);
-                      } :> Yojson.Safe.t);
-                  ]);
+          start_time = stamp age;
+          container_statuses = [ { name = d.name; image = d.image; ready = (serving pod = `Up); restart_count = restarts; state; last_state = last } ];
         };
-      } :> Yojson.Safe.t)
+    }
   in
-  let resource arguments =
-    Result.bind (By_fields.given arguments "apiVersion") (fun api ->
-        Result.map (fun kind -> (api, kind)) (By_fields.given arguments "kind"))
-  in
-  let unsupported api kind = { Tool.code = "unsupported_resource"; id = `String (api ^ "/" ^ kind); text = "The demo cluster serves v1 Pod, v1 Namespace and apps/v1 Deployment" } in
-  let namespace_field = By_fields.optional "namespace" `String "Namespace" in
-  let deleted pod =
-    let d = pod.deployment and i = pod.slot in
-    incr made;
-    Hashtbl.replace replaced (d.name, i) fresh.(!made mod Array.length fresh);
-    `String "Pod deleted successfully"
+  let unsupported api kind = Error { Tool.code = "unsupported_resource"; id = Tool.Named (api ^ "/" ^ kind); text = "The demo cluster serves v1 Pod, v1 Namespace and apps/v1 Deployment" } in
+  let resource api kind =
+    match (api, kind) with
+    | "v1", "Pod" -> Ok `Pod
+    | "apps/v1", "Deployment" -> Ok `Deployment
+    | "v1", "Namespace" -> Ok `Namespace
+    | _ -> unsupported api kind
   in
   [
-    {
-      By_fields.name = "namespaces_list";
-      about = "List all the Kubernetes namespaces in the current cluster";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "limit" `Integer "Maximum number of items to return" ];
-      run =
-        (fun _ ->
-          Ok
-            (Wire.kube_table_to_json {
-                columns = Derived.Foreign.taken (app_columns);
-                items = Derived.Foreign.taken (`List
-                     (List.map
-                        (fun (name, age) ->
-                          (Wire.kube_namespaced_row_to_json {
-                              name = name;
-                              status = "Active";
-                              age = age;
-                              labels = ("kubernetes.io/metadata.name=" ^ name);
-                              api_version = "v1";
-                              kind = "Namespace";
-                            } :> Yojson.Safe.t))
-                        world.namespaces));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "pods_list";
-      about = "List all the Kubernetes pods in the current cluster from all namespaces";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "labelSelector" `String "Kubernetes label selector (e.g. 'app=myapp')"; By_fields.optional "fieldSelector" `String "Kubernetes field selector" ];
-      run =
-        (fun arguments ->
-          Ok
-            (Wire.kube_table_to_json {
-                columns = Derived.Foreign.taken (app_columns);
-                items = Derived.Foreign.taken (`List (List.map app_row (List.filter (fun pod -> labelled arguments pod.deployment) (all ()))));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "pods_list_in_namespace";
-      about = "List all the Kubernetes pods in the specified namespace in the current cluster";
-      access = Tool.Reads;
-      fields = [ By_fields.required "namespace" `String "Namespace to list pods from"; By_fields.optional "labelSelector" `String "Kubernetes label selector" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun _ ->
-              (Wire.kube_table_to_json {
-                  columns = Derived.Foreign.taken (app_columns);
-                  items = Derived.Foreign.taken (`List (List.map app_row (List.filter (fun pod -> in_namespace arguments pod.deployment && labelled arguments pod.deployment) (all ()))));
-                } :> Yojson.Safe.t))
-            (By_fields.given arguments "namespace"));
-    };
-    {
-      name = "pods_get";
-      about = "Get a Kubernetes Pod in the current or provided namespace with the provided name";
-      access = Tool.Reads;
-      fields = [ By_fields.required "name" `String "Name of the Pod"; namespace_field ];
-      run = (fun arguments -> Result.map pod_object (find arguments));
-    };
-    {
-      name = "pods_log";
-      about = "Get the logs of a Kubernetes Pod in the current or provided namespace with the provided name";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.required "name" `String "Name of the Pod to get the logs from";
-          namespace_field;
-          By_fields.optional "container" `String "Name of the Pod container to get the logs from";
-          By_fields.optional "previous" `Boolean "Return previous terminated container logs";
-          By_fields.optional "tail" `Integer "Number of lines to retrieve from the end of the logs";
-        ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun { deployment = d; _ } ->
-              let lines = Option.value ~default:world.quiet (List.assoc_opt d.name world.logs) in
-              let tail = By_fields.number arguments "tail" ~default:100 in
-              `String (String.concat "\n" (List.filteri (fun i _ -> i >= List.length lines - tail) lines)))
-            (find arguments));
-    };
-    {
-      name = "pods_delete";
-      about = "Delete a Kubernetes Pod in the current or provided namespace with the provided name";
-      access = Tool.Changes;
-      fields = [ By_fields.required "name" `String "Name of the Pod to delete"; namespace_field ];
-      run = (fun arguments -> Result.map deleted (find arguments));
-    };
-    {
-      name = "pods_top";
-      about = "List the resource consumption (CPU and memory) as recorded by the Kubernetes Metrics Server for the specified Kubernetes Pods";
-      access = Tool.Reads;
-      fields = [ namespace_field; By_fields.optional "all_namespaces" `Boolean "Whether to include all namespaces"; By_fields.optional "name" `String "Name of the Pod" ];
-      run =
-        (fun arguments ->
-          Ok
-            (Wire.kube_table_to_json {
-                columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) [ "Namespace"; "Name"; "CPU"; "Memory" ]));
-                items = Derived.Foreign.taken (`List
-                     (List.map
-                        (fun ({ deployment = d; slot = i; pod_name = name; _ } as pod) ->
-                          let weight = String.length d.name + (i * 3) in
-                          (Wire.resource_usage_to_json {
-                              namespace = d.namespace;
-                              name = name;
-                              cpu = (match serving pod with `Up -> Printf.sprintf "%dm" (weight * 7) | `Down -> "1m");
-                              memory = (match serving pod with `Up -> Printf.sprintf "%dMi" (weight * 19) | `Down -> "12Mi");
-                            } :> Yojson.Safe.t))
-                        (List.filter
-                           (fun { deployment = d; pod_name = name; _ } ->
-                             (By_fields.flag arguments "all_namespaces" ~set:true ~unset:(in_namespace arguments d))
-                             && Option.fold ~none:true ~some:(fun wanted -> wanted = name) (By_fields.text arguments "name"))
-                           (all ()))));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "events_list";
-      about = "List all the Kubernetes events in the current cluster from all namespaces";
-      access = Tool.Reads;
-      fields = [ namespace_field ];
-      run =
-        (fun arguments ->
-          let rows =
-            List.filter_map
-              (fun event ->
-                Option.bind (List.find_opt (fun d -> d.name = event.about && in_namespace arguments d) world.deployments) (fun d ->
-                    Option.map
-                      (fun { pod_name = name; node; _ } ->
-                        let filled =
-                          List.fold_left
-                            (fun text (key, value) ->
-                              match String.split_on_char '{' text with
-                              | [] -> text
-                              | first :: rest ->
-                                  first
-                                  ^ String.concat ""
-                                      (List.map
-                                         (fun part ->
-                                           if String.starts_with ~prefix:(key ^ "}") part then value ^ String.sub part (String.length key + 1) (String.length part - String.length key - 1)
-                                           else "{" ^ part)
-                                         rest))
-                            event.message
-                            [ ("pod", name); ("node", node) ]
-                        in
-                        (Wire.kube_event_to_json {
-                            namespace = d.namespace;
-                            timestamp = (stamp event.age);
-                            type_ = (match event.severity with Normal -> "Normal" | Warning -> "Warning");
-                            reason = event.reason;
-                            involved_object = ("Pod/" ^ name);
-                            message = (if event.count > 1 then Printf.sprintf "%s (x%d over %s)" filled event.count event.age else filled);
-                          } :> Yojson.Safe.t))
-                      (List.nth_opt (pods d) event.pod)))
-              world.events
-          in
-          Ok (Wire.kube_table_to_json {
-              columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) [ "Namespace"; "Timestamp"; "Type"; "Reason"; "InvolvedObject"; "Message" ]));
-              items = Derived.Foreign.taken (`List rows);
-            } :> Yojson.Safe.t));
-    };
-    {
-      name = "resources_list";
-      about = "List Kubernetes resources and objects in the current cluster by providing their apiVersion and kind and optionally the namespace and label selector";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.required "apiVersion" `String "apiVersion of the resources (examples of valid apiVersion are: v1, apps/v1, networking.k8s.io/v1)";
-          By_fields.required "kind" `String "kind of the resources (examples of valid kind are: Pod, Service, Deployment, Ingress)";
-          namespace_field;
-          By_fields.optional "labelSelector" `String "Optional Kubernetes label selector";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (resource arguments) (fun (api, kind) ->
-              match (api, kind) with
-              | "v1", "Pod" -> Ok (`List (List.map pod_row (List.filter (fun pod -> in_namespace arguments pod.deployment && labelled arguments pod.deployment) (all ()))))
-              | "apps/v1", "Deployment" -> Ok (`List (List.map deployment_row (List.filter (fun d -> in_namespace arguments d && labelled arguments d) world.deployments)))
-              | "v1", "Namespace" -> Ok (`List (List.map (fun (name, age) -> (Wire.kube_namespace_to_json {
-                  name = name;
-                  status = "Active";
-                  age = age;
-                } :> Yojson.Safe.t)) world.namespaces))
-              | _ -> Error (unsupported api kind)));
-    };
-    {
-      name = "resources_get";
-      about = "Get a Kubernetes resource in the current cluster by providing its apiVersion, kind, optionally the namespace, and its name";
-      access = Tool.Reads;
-      fields = [ By_fields.required "apiVersion" `String "apiVersion of the resource"; By_fields.required "kind" `String "kind of the resource"; By_fields.required "name" `String "Name of the resource"; namespace_field ];
-      run =
-        (fun arguments ->
-          Result.bind (resource arguments) (fun (api, kind) ->
-              match (api, kind) with
-              | "v1", "Pod" -> Result.map pod_object (find arguments)
-              | "apps/v1", "Deployment" -> Result.map deployment_object (named arguments)
-              | _ -> Error (unsupported api kind)));
-    };
-    {
-      name = "resources_scale";
-      about = "Get or update the scale of a Kubernetes resource in the current cluster by providing its apiVersion, kind, name, and optionally the namespace";
-      access = Tool.Changes;
-      fields =
-        [
-          By_fields.required "apiVersion" `String "apiVersion of the resource";
-          By_fields.required "kind" `String "kind of the resource";
-          By_fields.required "name" `String "Name of the resource";
-          namespace_field;
-          By_fields.optional "scale" `Integer "Optional scale to update the resource's replica count to; omit it to only read the scale";
-        ];
-      run =
-        (fun arguments ->
-          Result.bind (resource arguments) (fun (api, kind) ->
-              match (api, kind) with
-              | "apps/v1", "Deployment" ->
-                  Result.bind (named arguments) (fun d ->
-                      let set =
-                        match By_fields.field arguments "scale" with
-                        | None | Some `Null -> Ok ()
-                        | _ ->
-                            Result.bind (By_fields.given_number arguments "scale") (fun count ->
-                                if count < 0 || count > Array.length suffixes then Error { Tool.code = "out_of_range"; id = `Int count; text = "The demo cluster allows 0 to 8 replicas" }
-                                else Ok (Hashtbl.replace replicas d.name count))
+    Tool.typed ~name:"namespaces_list" ~about:"List all the Kubernetes namespaces in the current cluster" Tool.Reads { Derived.schema = Kube_wire.limited_jsonschema; of_json = Kube_wire.limited_of_json }
+      (Kube_wire.table_to_json Kube_wire.namespaced_row_to_json)
+      (fun (_ : Kube_wire.limited) ->
+        Ok
+          {
+            Kube_wire.columns = app_columns;
+            items =
+              List.map
+                (fun (name, age) : Kube_wire.namespaced_row ->
+                  { name; status = Active; age; labels = "kubernetes.io/metadata.name=" ^ name; api_version = V1; kind = Namespace })
+                world.namespaces;
+          });
+    Tool.typed ~name:"pods_list" ~about:"List all the Kubernetes pods in the current cluster from all namespaces" Tool.Reads { Derived.schema = Kube_wire.selected_jsonschema; of_json = Kube_wire.selected_of_json }
+      (Kube_wire.table_to_json Kube_wire.resource_row_to_json)
+      (fun ({ label_selector; _ } : Kube_wire.selected) ->
+        Ok { Kube_wire.columns = app_columns; items = List.map app_row (List.filter (fun pod -> labelled label_selector pod.deployment) (all ())) });
+    Tool.typed ~name:"pods_list_in_namespace" ~about:"List all the Kubernetes pods in the specified namespace in the current cluster" Tool.Reads { Derived.schema = Kube_wire.in_namespace_jsonschema; of_json = Kube_wire.in_namespace_of_json }
+      (Kube_wire.table_to_json Kube_wire.resource_row_to_json)
+      (fun ({ namespace; label_selector } : Kube_wire.in_namespace) ->
+        Ok
+          {
+            Kube_wire.columns = app_columns;
+            items = List.map app_row (List.filter (fun pod -> in_namespace (Some namespace) pod.deployment && labelled label_selector pod.deployment) (all ()));
+          });
+    Tool.typed ~name:"pods_get" ~about:"Get a Kubernetes Pod in the current or provided namespace with the provided name" Tool.Reads { Derived.schema = Kube_wire.pod_wanted_jsonschema; of_json = Kube_wire.pod_wanted_of_json } Kube_wire.pod_to_json
+      (fun ({ name; namespace } : Kube_wire.pod_wanted) -> Result.map pod_object (find namespace name));
+    Tool.typed ~name:"pods_log" ~about:"Get the logs of a Kubernetes Pod in the current or provided namespace with the provided name" Tool.Reads { Derived.schema = Kube_wire.logs_wanted_jsonschema; of_json = Kube_wire.logs_wanted_of_json } string_to_json
+      (fun ({ name; namespace; tail; _ } : Kube_wire.logs_wanted) ->
+        Result.map
+          (fun { deployment = d; _ } ->
+            let lines = Option.value ~default:world.quiet (List.assoc_opt d.name world.logs) in
+            let tail = Derived.Number.value ~default:100 tail in
+            String.concat "\n" (List.filteri (fun i _ -> i >= List.length lines - tail) lines))
+          (find namespace name));
+    Tool.typed ~name:"pods_delete" ~about:"Delete a Kubernetes Pod in the current or provided namespace with the provided name" Tool.Changes { Derived.schema = Kube_wire.pod_deleted_jsonschema; of_json = Kube_wire.pod_deleted_of_json } string_to_json
+      (fun ({ name; namespace } : Kube_wire.pod_deleted) ->
+        Result.map
+          (fun pod ->
+            incr made;
+            Hashtbl.replace replaced (pod.deployment.name, pod.slot) fresh.(!made mod Array.length fresh);
+            "Pod deleted successfully")
+          (find namespace name));
+    Tool.typed ~name:"pods_top" ~about:"List the resource consumption (CPU and memory) as recorded by the Kubernetes Metrics Server for the specified Kubernetes Pods" Tool.Reads { Derived.schema = Kube_wire.top_wanted_jsonschema; of_json = Kube_wire.top_wanted_of_json }
+      (Kube_wire.table_to_json Kube_wire.usage_to_json)
+      (fun ({ namespace; all_namespaces; name = only } : Kube_wire.top_wanted) ->
+        Ok
+          {
+            Kube_wire.columns = [ "Namespace"; "Name"; "CPU"; "Memory" ];
+            items =
+              List.map
+                (fun ({ deployment = d; slot = i; pod_name = name; _ } as pod) : Kube_wire.usage ->
+                  let weight = String.length d.name + (i * 3) in
+                  {
+                    namespace = d.namespace;
+                    name;
+                    cpu = (match serving pod with `Up -> Printf.sprintf "%dm" (weight * 7) | `Down -> "1m");
+                    memory = (match serving pod with `Up -> Printf.sprintf "%dMi" (weight * 19) | `Down -> "12Mi");
+                  })
+                (List.filter
+                   (fun { deployment = d; pod_name = name; _ } ->
+                     Derived.Flag.fold ~on:true ~off:(in_namespace namespace d) all_namespaces && Option.fold ~none:true ~some:(fun wanted -> wanted = name) only)
+                   (all ()));
+          });
+    Tool.typed ~name:"events_list" ~about:"List all the Kubernetes events in the current cluster from all namespaces" Tool.Reads { Derived.schema = Kube_wire.events_wanted_jsonschema; of_json = Kube_wire.events_wanted_of_json }
+      (Kube_wire.table_to_json Kube_wire.event_to_json)
+      (fun ({ namespace } : Kube_wire.events_wanted) ->
+        let rows =
+          List.filter_map
+            (fun event ->
+              Option.bind (List.find_opt (fun d -> d.name = event.about && in_namespace namespace d) world.deployments) (fun d ->
+                  Option.map
+                    (fun { pod_name = name; node; _ } : Kube_wire.event ->
+                      let filled =
+                        List.fold_left
+                          (fun text (key, value) ->
+                            match String.split_on_char '{' text with
+                            | [] -> text
+                            | first :: rest ->
+                                first
+                                ^ String.concat ""
+                                    (List.map
+                                       (fun part ->
+                                         if String.starts_with ~prefix:(key ^ "}") part then value ^ String.sub part (String.length key + 1) (String.length part - String.length key - 1)
+                                         else "{" ^ part)
+                                       rest))
+                          event.message
+                          [ ("pod", name); ("node", node) ]
                       in
-                      Result.map
-                        (fun () ->
-                          let count = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
-                          (Wire.kube_scaled_deployment_to_json {
-                              api_version = "autoscaling/v1";
-                              kind = "Scale";
-                              metadata = {
-                                name = d.name;
-                                namespace = d.namespace;
-                              };
-                              spec = {
-                                replicas = count;
-                              };
-                              status = {
-                                replicas = count;
-                                selector = ("app=" ^ d.name);
-                              };
-                            } :> Yojson.Safe.t))
-                        set)
-              | _ -> Error (unsupported api kind)));
-    };
+                      {
+                        namespace = d.namespace;
+                        timestamp = stamp event.age;
+                        type_ = (match event.severity with Normal -> Normal | Warning -> Warning);
+                        reason = event.reason;
+                        involved_object = "Pod/" ^ name;
+                        message = (if event.count > 1 then Printf.sprintf "%s (x%d over %s)" filled event.count event.age else filled);
+                      })
+                    (List.nth_opt (pods d) event.pod)))
+            world.events
+        in
+        Ok { Kube_wire.columns = [ "Namespace"; "Timestamp"; "Type"; "Reason"; "InvolvedObject"; "Message" ]; items = rows });
+    Tool.typed ~name:"resources_list" ~about:"List Kubernetes resources and objects in the current cluster by providing their apiVersion and kind and optionally the namespace and label selector" Tool.Reads { Derived.schema = Kube_wire.resources_wanted_jsonschema; of_json = Kube_wire.resources_wanted_of_json } Fun.id
+      (fun ({ api_version; kind; namespace; label_selector } : Kube_wire.resources_wanted) ->
+        Result.map
+          (function
+            | `Pod -> list_to_json Kube_wire.pod_row_to_json (List.map pod_row (List.filter (fun pod -> in_namespace namespace pod.deployment && labelled label_selector pod.deployment) (all ())))
+            | `Deployment -> list_to_json Kube_wire.deployment_row_to_json (List.map deployment_row (List.filter (fun d -> in_namespace namespace d && labelled label_selector d) world.deployments))
+            | `Namespace -> list_to_json Kube_wire.namespace_row_to_json (List.map (fun (name, age) : Kube_wire.namespace_row -> { name; status = Active; age }) world.namespaces))
+          (resource api_version kind));
+    Tool.typed ~name:"resources_get" ~about:"Get a Kubernetes resource in the current cluster by providing its apiVersion, kind, optionally the namespace, and its name" Tool.Reads { Derived.schema = Kube_wire.resource_wanted_jsonschema; of_json = Kube_wire.resource_wanted_of_json } Fun.id
+      (fun ({ api_version; kind; name; namespace } : Kube_wire.resource_wanted) ->
+        Result.bind (resource api_version kind) (function
+          | `Pod -> Result.map (fun pod -> Kube_wire.pod_to_json (pod_object pod)) (find namespace name)
+          | `Deployment -> Result.map (fun d -> Kube_wire.deployment_to_json (deployment_object d)) (named namespace name)
+          | `Namespace -> unsupported api_version kind));
+    Tool.typed ~name:"resources_scale" ~about:"Get or update the scale of a Kubernetes resource in the current cluster by providing its apiVersion, kind, name, and optionally the namespace" Tool.Changes { Derived.schema = Kube_wire.scale_wanted_jsonschema; of_json = Kube_wire.scale_wanted_of_json } Kube_wire.scaled_to_json
+      (fun ({ api_version; kind; name; namespace; scale } : Kube_wire.scale_wanted) ->
+        Result.bind (resource api_version kind) (function
+          | `Pod | `Namespace -> unsupported api_version kind
+          | `Deployment ->
+              Result.bind (named namespace name) (fun d ->
+                  let set =
+                    Option.fold ~none:(Ok ())
+                      ~some:(fun (Derived.Number.Number count) ->
+                        if count < 0 || count > Array.length suffixes then Error { Tool.code = "out_of_range"; id = Tool.Numbered count; text = "The demo cluster allows 0 to 8 replicas" }
+                        else Ok (Hashtbl.replace replicas d.name count))
+                      scale
+                  in
+                  Result.map
+                    (fun () : Kube_wire.scaled ->
+                      let count = Option.value ~default:0 (Hashtbl.find_opt replicas d.name) in
+                      {
+                        api_version = Autoscaling_v1;
+                        kind = Scale;
+                        metadata = { name = d.name; namespace = d.namespace };
+                        spec = { replicas = count };
+                        status = { replicas = count; selector = "app=" ^ d.name };
+                      })
+                    set)));
   ]
+
+
+(** Google's MCP Toolbox for Postgres as it answers. *)
+module Pg_wire = struct
+  (** The one schema the demo database has. *)
+  type schema = Public [@name "public"] [@@deriving to_json] [@@compact_variants]
+
+  (** What a listed object is. *)
+  type object_type = Table [@name "TABLE"] [@@deriving to_json] [@@compact_variants]
+
+  (** What a constraint enforces. *)
+  type constraint_type = Primary_key [@name "PRIMARY KEY"] | Unique_key [@name "UNIQUE"] | Foreign_key [@name "FOREIGN KEY"] [@@deriving to_json] [@@compact_variants]
+
+  (** How an index is stored. *)
+  type index_method = Btree [@name "btree"] [@@deriving to_json] [@@compact_variants]
+
+  (** How a plan reads a table. *)
+  type node_type = Index_scan [@name "Index Scan"] | Seq_scan [@name "Seq Scan"] [@@deriving to_json] [@@compact_variants]
+
+  let cell_to_json (cell : World.Postgres.cell) =
+    match cell with
+    | Text text -> string_to_json text
+    | Whole number -> int_to_json number
+    | Truth truth -> bool_to_json truth
+    | Nothing -> unit_to_json ()
+    | Document json -> json
+
+  type count = { count : int } [@@deriving to_json]
+  type object_name = { name : string } [@@deriving to_json]
+
+  type column = {
+    column_name : string;
+    data_type : string;
+    ordinal_position : int;
+    is_not_nullable : bool;
+    column_default : string option;
+    column_comment : unit;
+  }
+  [@@deriving to_json]
+
+  type unique = {
+    constraint_name : string;
+    constraint_type : constraint_type;
+    constraint_definition : string;
+    constraint_columns : string list;
+    foreign_key_referenced_table : unit;
+    foreign_key_referenced_columns : unit;
+  }
+  [@@deriving to_json]
+
+  type foreign = {
+    constraint_name : string;
+    constraint_type : constraint_type;
+    constraint_definition : string;
+    constraint_columns : string list;
+    foreign_key_referenced_table : string;
+    foreign_key_referenced_columns : string list;
+  }
+  [@@deriving to_json]
+
+  (** A constraint, as the toolbox lists it. *)
+  type constraint_ = Unique of unique | Foreign of foreign
+
+  let constraint__to_json = function Unique unique -> unique_to_json unique | Foreign foreign -> foreign_to_json foreign
+
+  type index = {
+    index_name : string;
+    index_definition : string;
+    is_unique : bool;
+    is_primary : bool;
+    index_method : index_method;
+    index_columns : string list;
+  }
+  [@@deriving to_json]
+
+  type description = {
+    schema_name : schema;
+    object_name : string;
+    object_type : object_type;
+    owner : string;
+    comment : unit;
+    columns : column list;
+    constraints : constraint_ list;
+    indexes : index list;
+    triggers : unit list;
+  }
+  [@@deriving to_json]
+
+  (** What list_tables tells of a table: its name only, or all of it. *)
+  type details = Named of object_name | Described of description
+
+  let details_to_json = function Named named -> object_name_to_json named | Described described -> description_to_json described
+
+  type listed = { schema_name : schema; object_name : string; object_details : details } [@@deriving to_json]
+
+  type index_stats = {
+    schema_name : schema;
+    table_name : string;
+    index_name : string;
+    index_type : index_method;
+    is_unique : bool;
+    is_primary : bool;
+    index_definition : string;
+    index_size_bytes : int;
+    index_scans : int;
+    tuples_read : int;
+    tuples_fetched : int;
+    is_used : bool;
+  }
+  [@@deriving to_json]
+
+  type table_stats = {
+    schema_name : schema;
+    table_name : string;
+    owner : string;
+    total_size_bytes : int;
+    seq_scan : int;
+    idx_scan : int;
+    idx_scan_ratio_percent : float;
+    live_rows : int;
+    dead_rows : int;
+    dead_row_ratio_percent : float;
+    n_tup_ins : int;
+    n_tup_upd : int;
+    n_tup_del : int;
+    last_vacuum : unit;
+    last_autovacuum : string;
+    last_autoanalyze : string;
+  }
+  [@@deriving to_json]
+
+  type connection_stats = {
+    pg_version : string;
+    is_replica : bool;
+    uptime : string;
+    max_connections : int;
+    current_connections : int;
+    active_connections : int;
+    pct_connections_used : float;
+  }
+  [@@deriving to_json]
+
+  type node = {
+    node_type : node_type; [@key "Node Type"]
+    relation_name : string; [@key "Relation Name"]
+    index_name : string option; [@key "Index Name"] [@option] [@drop_default]
+    startup_cost : float; [@key "Startup Cost"]
+    total_cost : float; [@key "Total Cost"]
+    plan_rows : int; [@key "Plan Rows"]
+    index_cond : string option; [@key "Index Cond"] [@option] [@drop_default]
+    filter : string option; [@key "Filter"] [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type plan = { plan : node [@key "Plan"] } [@@deriving to_json]
+  type query_plan = { query_plan : plan list [@key "QUERY PLAN"] } [@@deriving to_json]
+
+  (** How much list_tables tells of each table. *)
+  type output_format = Simple [@name "simple"] | Detailed [@name "detailed"] [@@deriving of_json, jsonschema] [@@compact_variants]
+
+  type tables_wanted = {
+    table_names : string option; [@option] [@description "Optional: A comma-separated list of table names. If empty, details for all tables will be listed."]
+    output_format : output_format option; [@option] [@description "Optional: Use 'simple' for names only or 'detailed' for full info."]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type indexes_wanted = {
+    schema_name : string option; [@option] [@description "Optional: a text to filter results by schema name."]
+    table_name : string option; [@option] [@description "Optional: a text to filter results by table name."]
+    index_name : string option; [@option] [@description "Optional: a text to filter results by index name."]
+    only_unused : Derived.Flag.t option; [@option] [@description "Optional: If true, only returns indexes that have never been used."]
+    limit : Derived.Number.t option; [@option] [@description "Optional: The maximum number of rows to return. Default is 50"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type stats_wanted = {
+    schema_name : string option; [@option] [@description "Optional: A specific schema name to filter by"]
+    table_name : string option; [@option] [@description "Optional: A specific table name to filter by"]
+    owner : string option; [@option] [@description "Optional: A specific owner to filter by"]
+    sort_by : string option; [@option] [@description "Optional: The column to sort by"]
+    limit : Derived.Number.t option; [@option] [@description "Optional: The maximum number of results to return"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type plan_wanted = { query : string [@description "The SQL statement for which you want to generate plan (omit the EXPLAIN keyword)."] } [@@deriving of_json, jsonschema]
+  type sql_wanted = { sql : string [@description "The sql to execute."] } [@@deriving of_json, jsonschema]
+end
 
 let postgres (world : World.Postgres.t) =
   let open World.Postgres in
   let tables = ref world.tables in
-  let failure code id text = { Tool.code; id = `String id; text } in
+  let failure code id text = { Tool.code; id = Tool.Named id; text } in
   let named name = Option.to_result ~none:(failure "undefined_table" name ("relation \"" ^ name ^ "\" does not exist")) (List.find_opt (fun t -> t.table = name) !tables) in
   let tokens sql =
     let n = String.length sql in
@@ -1934,14 +1373,14 @@ let postgres (world : World.Postgres.t) =
     in
     read 0 []
   in
-  let shown value = match value with `String text -> text | `Int number -> string_of_int number | `Bool truth -> string_of_bool truth | `Null -> "" | other -> Yojson.Safe.to_string other in
+  let shown value = match value with Text text -> text | Whole number -> string_of_int number | Truth truth -> string_of_bool truth | Nothing -> "" | Document json -> Yojson.Basic.to_string json in
   let literal token =
     match token with
-    | `Text text -> Some (`String text)
-    | `Number number -> Some (`Int number)
-    | `Name "true" -> Some (`Bool true)
-    | `Name "false" -> Some (`Bool false)
-    | `Name "null" -> Some `Null
+    | `Text text -> Some (Text text)
+    | `Number number -> Some (Whole number)
+    | `Name "true" -> Some (Truth true)
+    | `Name "false" -> Some (Truth false)
+    | `Name "null" -> Some Nothing
     | _ -> None
   in
   let column_of table name =
@@ -1968,18 +1407,18 @@ let postgres (world : World.Postgres.t) =
       Result.bind (column_of table column) (fun index -> Result.map (fun (more, after) -> ((fun row -> test (List.nth row index)) :: more, after)) (continue rest))
     and continue rest = match rest with `Name "and" :: more -> conditions table more | _ -> Ok ([], rest) in
     match words with
-    | `Name column :: `Name "is" :: `Name "null" :: rest -> condition column (fun value -> value = `Null) rest
-    | `Name column :: `Name "is" :: `Name "not" :: `Name "null" :: rest -> condition column (fun value -> value <> `Null) rest
+    | `Name column :: `Name "is" :: `Name "null" :: rest -> condition column (fun value -> value = Nothing) rest
+    | `Name column :: `Name "is" :: `Name "not" :: `Name "null" :: rest -> condition column (fun value -> value <> Nothing) rest
     | `Name column :: `Name ("like" | "ilike") :: `Text pattern :: rest -> condition column (fun value -> matches pattern (shown value)) rest
     | `Name column :: `Symbol op :: value :: rest -> (
         match literal value with
         | None -> Error (failure "syntax_error" column "expected a value after the operator")
         | Some wanted ->
-            let order value = match (value, wanted) with `Int a, `Int b -> compare a b | _ -> compare (shown value) (shown wanted) in
+            let order value = match (value, wanted) with Whole a, Whole b -> compare a b | _ -> compare (shown value) (shown wanted) in
             let test =
               match op with
-              | "=" -> Some (fun value -> shown value = shown wanted && value <> `Null)
-              | "<>" | "!=" -> Some (fun value -> shown value <> shown wanted && value <> `Null)
+              | "=" -> Some (fun value -> shown value = shown wanted && value <> Nothing)
+              | "<>" | "!=" -> Some (fun value -> shown value <> shown wanted && value <> Nothing)
               | "<" -> Some (fun value -> order value < 0)
               | ">" -> Some (fun value -> order value > 0)
               | "<=" -> Some (fun value -> order value <= 0)
@@ -2036,18 +1475,15 @@ let postgres (world : World.Postgres.t) =
                             Result.map
                               (fun index ->
                                 let values = List.sort_uniq compare (List.map (fun row -> List.nth row index) rows) in
-                                `List
-                                  (page
-                                     (List.map
-                                        (fun value -> keyed [ (column, value); ("count", `Int (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
-                                        values)))
+                                page
+                                  (List.map
+                                     (fun value -> Derived.Keyed.Keyed [ (column, value); ("count", Whole (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
+                                     values))
                               (column_of table column)
-                        | None, [ `Count ] -> Ok (`List [ (Wire.postgres_count_to_json {
-                            count = (List.length rows);
-                          } :> Yojson.Safe.t) ])
+                        | None, [ `Count ] -> Ok [ Derived.Keyed.Keyed [ ("count", Whole (List.length rows)) ] ]
                         | None, picked ->
                             Result.map
-                              (fun columns -> `List (List.map (fun row -> keyed (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows)))
+                              (fun columns -> List.map (fun row -> Derived.Keyed.Keyed (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows))
                               (List.fold_right
                                  (fun pick kept ->
                                    Result.bind kept (fun rest ->
@@ -2073,7 +1509,7 @@ let postgres (world : World.Postgres.t) =
             Result.bind (assignments rest []) (fun (sets, rest) ->
                 Result.bind (filtered table rest) (fun (hit, _) ->
                     changed table (List.map (fun row -> if List.memq row hit then List.mapi (fun i value -> Option.value ~default:value (List.assoc_opt i sets)) row else row) table.rows);
-                    Ok (`List []))))
+                    Ok [])))
     | _ -> Error (failure "syntax_error" "UPDATE" "syntax error in UPDATE")
   in
   let delete words =
@@ -2083,7 +1519,7 @@ let postgres (world : World.Postgres.t) =
             Result.map
               (fun (hit, _) ->
                 changed table (List.filter (fun row -> not (List.memq row hit)) table.rows);
-                `List [])
+                [])
               (filtered table rest))
     | _ -> Error (failure "syntax_error" "DELETE" "syntax error in DELETE")
   in
@@ -2095,432 +1531,419 @@ let postgres (world : World.Postgres.t) =
         | `Name "delete" :: rest -> Result.map (fun rows -> (`Change, rows)) (delete rest)
         | _ -> Error (failure "syntax_error" sql "the demo database runs SELECT, UPDATE and DELETE"))
   in
-  let constraint_kind index = match index.uniqueness with Primary -> "PRIMARY KEY" | Unique -> "UNIQUE" | Lookup -> "" in
   let definition table index =
     Printf.sprintf "CREATE %sINDEX %s ON public.%s USING btree (%s)" (match index.uniqueness with Primary | Unique -> "UNIQUE " | Lookup -> "") index.index table.table (String.concat ", " index.on)
   in
   let scans table index = (String.length table.table * 1931 + String.length index.index * 377 + List.length table.rows * 59) mod 90_000 in
-  let schema = `String "public" in
   [
-    {
-      By_fields.name = "list_tables";
-      about = "Lists detailed schema information (object type, columns, constraints, indexes, triggers, owner, comment) as JSON for user-created tables of " ^ world.database ^ ".";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.optional "table_names" `String "Optional: A comma-separated list of table names. If empty, details for all tables will be listed.";
-          By_fields.optional "output_format" `String "Optional: Use 'simple' for names only or 'detailed' for full info.";
-        ];
-      run =
-        (fun arguments ->
-          let wanted = List.filter (fun name -> name <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" (By_fields.text arguments "table_names")))) in
-          let shown = List.filter (fun t -> wanted = [] || List.mem t.table wanted) (List.sort (fun a b -> compare a.table b.table) !tables) in
-          match By_fields.text arguments "output_format" with
-          | Some ("simple" | "detailed") | None ->
-              Ok
-                (`List
-                   (List.map
-                      (fun table ->
-                        let details =
-                          if By_fields.text arguments "output_format" = Some "simple" then (Wire.postgres_object_name_to_json {
-                              name = table.table;
-                            } :> Yojson.Safe.t)
-                          else
-                            (Wire.postgres_description_to_json {
-                                schema_name = Derived.Foreign.taken (schema);
-                                object_name = table.table;
-                                object_type = "TABLE";
-                                owner = world.database;
-                                comment = ();
-                                columns = Derived.Foreign.taken (`List
-                                    (List.mapi
-                                       (fun i c ->
-                                         (Wire.postgres_column_to_json {
-                                             column_name = c.column;
-                                             data_type = c.kind;
-                                             ordinal_position = (i + 1);
-                                             is_not_nullable = (c.nullability = Not_null);
-                                             column_default = Derived.Foreign.taken (Option.fold ~none:`Null ~some:(fun d -> `String d) c.default);
-                                             column_comment = ();
-                                           } :> Yojson.Safe.t))
-                                       table.columns));
-                                constraints = Derived.Foreign.taken (`List
-                                    (List.filter_map
-                                       (fun index ->
-                                         match index.uniqueness with
-                                         | Lookup -> None
-                                         | Primary | Unique ->
-                                             Some
-                                               (Wire.postgres_constraint_to_json {
-                                                   constraint_name = index.index;
-                                                   constraint_type = (constraint_kind index);
-                                                   constraint_definition = (constraint_kind index ^ " (" ^ String.concat ", " index.on ^ ")");
-                                                   constraint_columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) index.on));
-                                                   foreign_key_referenced_table = ();
-                                                   foreign_key_referenced_columns = ();
-                                                 } :> Yojson.Safe.t))
-                                       table.indexes
-                                    @ List.map
-                                        (fun r ->
-                                          (Wire.postgres_foreign_key_to_json {
-                                              constraint_name = r.constraint_name;
-                                              constraint_type = "FOREIGN KEY";
-                                              constraint_definition = (Printf.sprintf "FOREIGN KEY (%s) REFERENCES %s(%s) ON UPDATE CASCADE ON DELETE CASCADE" r.from r.target r.target_column);
-                                              constraint_columns = Derived.Foreign.taken (`List [ `String r.from ]);
-                                              foreign_key_referenced_table = r.target;
-                                              foreign_key_referenced_columns = Derived.Foreign.taken (`List [ `String r.target_column ]);
-                                            } :> Yojson.Safe.t))
-                                        table.references));
-                                indexes = Derived.Foreign.taken (`List
-                                    (List.map
-                                       (fun index ->
-                                         (Wire.postgres_index_to_json {
-                                             index_name = index.index;
-                                             index_definition = (definition table index);
-                                             is_unique = (index.uniqueness <> Lookup);
-                                             is_primary = (index.uniqueness = Primary);
-                                             index_method = "btree";
-                                             index_columns = Derived.Foreign.taken (`List (List.map (fun c -> `String c) index.on));
-                                           } :> Yojson.Safe.t))
-                                       table.indexes));
-                                triggers = Derived.Foreign.taken (`List []);
-                              } :> Yojson.Safe.t)
-                        in
-                        (Wire.postgres_object_to_json {
-                            schema_name = Derived.Foreign.taken (schema);
-                            object_name = table.table;
-                            object_details = Derived.Foreign.taken (details);
-                          } :> Yojson.Safe.t))
-                      shown))
-          | Some other -> Error (failure "invalid_output_format" other "output_format must be 'simple' or 'detailed'"));
-    };
-    {
-      name = "list_indexes";
-      about = "Lists available user indexes in the database, with their size and usage.";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.optional "schema_name" `String "Optional: a text to filter results by schema name.";
-          By_fields.optional "table_name" `String "Optional: a text to filter results by table name.";
-          By_fields.optional "index_name" `String "Optional: a text to filter results by index name.";
-          By_fields.optional "only_unused" `Boolean "Optional: If true, only returns indexes that have never been used.";
-          By_fields.optional "limit" `Integer "Optional: The maximum number of rows to return. Default is 50";
-        ];
-      run =
-        (fun arguments ->
-          let keeps key value = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = value) (By_fields.text arguments key) in
-          let rows =
-            List.concat_map
-              (fun table ->
-                List.map
-                  (fun index ->
-                    let used = scans table index in
-                    (table, index, used))
-                  table.indexes)
-              !tables
-            |> List.filter (fun (table, index, used) ->
-                   keeps "table_name" table.table && keeps "index_name" index.index && keeps "schema_name" "public"
-                   && By_fields.flag arguments "only_unused" ~set:(used = 0) ~unset:true)
-            |> List.filteri (fun i _ -> i < By_fields.number arguments "limit" ~default:50)
-          in
-          Ok
-            (`List
-               (List.map
-                  (fun (table, index, used) ->
-                    (Wire.postgres_index_stats_to_json {
-                        schema_name = Derived.Foreign.taken (schema);
-                        table_name = table.table;
-                        index_name = index.index;
-                        index_type = "btree";
-                        is_unique = (index.uniqueness <> Lookup);
-                        is_primary = (index.uniqueness = Primary);
-                        index_definition = (definition table index);
-                        index_size_bytes = (16384 + (List.length table.rows * 8192));
-                        index_scans = used;
-                        tuples_read = (used * 3);
-                        tuples_fetched = (used * 2);
-                        is_used = (used > 0);
-                      } :> Yojson.Safe.t))
-                  rows)));
-    };
-    {
-      name = "list_table_stats";
-      about = "Lists table statistics: size, scans, live and dead rows, and maintenance times.";
-      access = Tool.Reads;
-      fields =
-        [
-          By_fields.optional "schema_name" `String "Optional: A specific schema name to filter by";
-          By_fields.optional "table_name" `String "Optional: A specific table name to filter by";
-          By_fields.optional "owner" `String "Optional: A specific owner to filter by";
-          By_fields.optional "sort_by" `String "Optional: The column to sort by";
-          By_fields.optional "limit" `Integer "Optional: The maximum number of results to return";
-        ];
-      run =
-        (fun arguments ->
-          Ok
-            (`List
-               (List.filter_map
+    Tool.typed ~name:"list_tables"
+      ~about:("Lists detailed schema information (object type, columns, constraints, indexes, triggers, owner, comment) as JSON for user-created tables of " ^ world.database ^ ".")
+      Tool.Reads { Derived.schema = Pg_wire.tables_wanted_jsonschema; of_json = Pg_wire.tables_wanted_of_json } (list_to_json Pg_wire.listed_to_json)
+      (fun ({ table_names; output_format } : Pg_wire.tables_wanted) ->
+        let wanted = List.filter (fun name -> name <> "") (List.map String.trim (String.split_on_char ',' (Option.value ~default:"" table_names))) in
+        let shown = List.filter (fun t -> wanted = [] || List.mem t.table wanted) (List.sort (fun a b -> compare a.table b.table) !tables) in
+        Ok
+          (List.map
+             (fun table : Pg_wire.listed ->
+               let details : Pg_wire.details =
+                 match output_format with
+                 | Some Simple -> Named { name = table.table }
+                 | Some Detailed | None ->
+                     Described
+                       {
+                         schema_name = Public;
+                         object_name = table.table;
+                         object_type = Table;
+                         owner = world.database;
+                         comment = ();
+                         columns =
+                           List.mapi
+                             (fun i c : Pg_wire.column ->
+                               { column_name = c.column; data_type = c.kind; ordinal_position = i + 1; is_not_nullable = (c.nullability = Not_null); column_default = c.default; column_comment = () })
+                             table.columns;
+                         constraints =
+                           List.filter_map
+                             (fun index ->
+                               Option.map
+                                 (fun ((kind : Pg_wire.constraint_type), said) : Pg_wire.constraint_ ->
+                                   Unique
+                                     {
+                                       constraint_name = index.index;
+                                       constraint_type = kind;
+                                       constraint_definition = said ^ " (" ^ String.concat ", " index.on ^ ")";
+                                       constraint_columns = index.on;
+                                       foreign_key_referenced_table = ();
+                                       foreign_key_referenced_columns = ();
+                                     })
+                                 (match index.uniqueness with Primary -> Some (Primary_key, "PRIMARY KEY") | Unique -> Some (Unique_key, "UNIQUE") | Lookup -> None))
+                             table.indexes
+                           @ List.map
+                               (fun r : Pg_wire.constraint_ ->
+                                 Foreign
+                                   {
+                                     constraint_name = r.constraint_name;
+                                     constraint_type = Foreign_key;
+                                     constraint_definition = Printf.sprintf "FOREIGN KEY (%s) REFERENCES %s(%s) ON UPDATE CASCADE ON DELETE CASCADE" r.from r.target r.target_column;
+                                     constraint_columns = [ r.from ];
+                                     foreign_key_referenced_table = r.target;
+                                     foreign_key_referenced_columns = [ r.target_column ];
+                                   })
+                               table.references;
+                         indexes =
+                           List.map
+                             (fun index : Pg_wire.index ->
+                               {
+                                 index_name = index.index;
+                                 index_definition = definition table index;
+                                 is_unique = index.uniqueness <> Lookup;
+                                 is_primary = index.uniqueness = Primary;
+                                 index_method = Btree;
+                                 index_columns = index.on;
+                               })
+                             table.indexes;
+                         triggers = [];
+                       }
+               in
+               { schema_name = Public; object_name = table.table; object_details = details })
+             shown));
+    Tool.typed ~name:"list_indexes" ~about:"Lists available user indexes in the database, with their size and usage." Tool.Reads
+      { Derived.schema = Pg_wire.indexes_wanted_jsonschema; of_json = Pg_wire.indexes_wanted_of_json } (list_to_json Pg_wire.index_stats_to_json)
+      (fun ({ schema_name; table_name; index_name; only_unused; limit } : Pg_wire.indexes_wanted) ->
+        let keeps wanted value = Option.fold ~none:true ~some:(fun wanted -> wanted = "" || wanted = value) wanted in
+        Ok
+          (List.concat_map (fun table -> List.map (fun index -> (table, index, scans table index)) table.indexes) !tables
+          |> List.filter (fun (table, index, used) ->
+                 keeps table_name table.table && keeps index_name index.index && keeps schema_name "public" && Derived.Flag.fold ~on:(used = 0) ~off:true only_unused)
+          |> List.filteri (fun i _ -> i < Derived.Number.value ~default:50 limit)
+          |> List.map (fun (table, index, used) : Pg_wire.index_stats ->
+                 {
+                   schema_name = Public;
+                   table_name = table.table;
+                   index_name = index.index;
+                   index_type = Btree;
+                   is_unique = index.uniqueness <> Lookup;
+                   is_primary = index.uniqueness = Primary;
+                   index_definition = definition table index;
+                   index_size_bytes = 16384 + (List.length table.rows * 8192);
+                   index_scans = used;
+                   tuples_read = used * 3;
+                   tuples_fetched = used * 2;
+                   is_used = used > 0;
+                 })));
+    Tool.typed ~name:"list_table_stats" ~about:"Lists table statistics: size, scans, live and dead rows, and maintenance times." Tool.Reads
+      { Derived.schema = Pg_wire.stats_wanted_jsonschema; of_json = Pg_wire.stats_wanted_of_json } (list_to_json Pg_wire.table_stats_to_json)
+      (fun ({ table_name; _ } : Pg_wire.stats_wanted) ->
+        Ok
+          (List.filter_map
+             (fun table ->
+               if Option.fold ~none:false ~some:(fun wanted -> wanted <> table.table) table_name then None
+               else
+                 let live = List.length table.rows in
+                 let seq = 40 + (live * 13) and idx = List.fold_left (fun sum index -> sum + scans table index) 0 table.indexes in
+                 Some
+                   {
+                     Pg_wire.schema_name = Public;
+                     table_name = table.table;
+                     owner = world.database;
+                     total_size_bytes = 24576 + (live * 8192);
+                     seq_scan = seq;
+                     idx_scan = idx;
+                     idx_scan_ratio_percent = (if seq + idx = 0 then 0. else Float.round (float_of_int idx *. 10000. /. float_of_int (seq + idx)) /. 100.);
+                     live_rows = live;
+                     dead_rows = live / 3;
+                     dead_row_ratio_percent = (if live = 0 then 0. else Float.round (float_of_int (live / 3) *. 10000. /. float_of_int live) /. 100.);
+                     n_tup_ins = live;
+                     n_tup_upd = live * 2;
+                     n_tup_del = 0;
+                     last_vacuum = ();
+                     last_autovacuum = "2026-11-18 06:12:40+00";
+                     last_autoanalyze = "2026-11-18 08:41:02+00";
+                   })
+             !tables));
+    Tool.typed ~name:"database_overview" ~about:"Fetches the current state of the PostgreSQL server: version, whether it is a replica, uptime and connections." Tool.Reads
+      Derived.nothing (list_to_json Pg_wire.connection_stats_to_json)
+      (fun () ->
+        Ok
+          [
+            {
+              Pg_wire.pg_version = world.version;
+              is_replica = false;
+              uptime = "12 days 03:14:09.52";
+              max_connections = 100;
+              current_connections = 92;
+              active_connections = 37;
+              pct_connections_used = 92.0;
+            };
+          ]);
+    Tool.typed ~name:"get_query_plan" ~about:"Generate the execution plan of a statement (EXPLAIN in JSON)." Tool.Reads
+      { Derived.schema = Pg_wire.plan_wanted_jsonschema; of_json = Pg_wire.plan_wanted_of_json } (list_to_json Pg_wire.query_plan_to_json)
+      (fun ({ query } : Pg_wire.plan_wanted) ->
+        Result.bind (tokens query) (fun words ->
+            let rec from words = match words with `Name "from" :: `Name table :: rest -> Some (table, rest) | _ :: rest -> from rest | [] -> None in
+            match from words with
+            | None -> Error (failure "syntax_error" query "no FROM clause to plan")
+            | Some (name, rest) ->
+                Result.map
                   (fun table ->
-                    if Option.fold ~none:false ~some:(fun wanted -> wanted <> table.table) (By_fields.text arguments "table_name") then None
-                    else
-                      let live = List.length table.rows in
-                      let seq = 40 + (live * 13) and idx = List.fold_left (fun sum index -> sum + scans table index) 0 table.indexes in
-                      Some
-                        (Wire.postgres_table_stats_to_json {
-                            schema_name = Derived.Foreign.taken (schema);
-                            table_name = table.table;
-                            owner = world.database;
-                            total_size_bytes = (24576 + (live * 8192));
-                            seq_scan = seq;
-                            idx_scan = idx;
-                            idx_scan_ratio_percent = (if seq + idx = 0 then 0. else Float.round (float_of_int idx *. 10000. /. float_of_int (seq + idx)) /. 100.);
-                            live_rows = live;
-                            dead_rows = (live / 3);
-                            dead_row_ratio_percent = (if live = 0 then 0. else Float.round (float_of_int (live / 3) *. 10000. /. float_of_int live) /. 100.);
-                            n_tup_ins = live;
-                            n_tup_upd = (live * 2);
-                            n_tup_del = 0;
-                            last_vacuum = ();
-                            last_autovacuum = "2026-11-18 06:12:40+00";
-                            last_autoanalyze = "2026-11-18 08:41:02+00";
-                          } :> Yojson.Safe.t))
-                  !tables)));
-    };
-    {
-      name = "database_overview";
-      about = "Fetches the current state of the PostgreSQL server: version, whether it is a replica, uptime and connections.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (`List
-               [
-                 (Wire.postgres_connection_stats_to_json {
-                     pg_version = world.version;
-                     is_replica = false;
-                     uptime = "12 days 03:14:09.52";
-                     max_connections = 100;
-                     current_connections = 92;
-                     active_connections = 37;
-                     pct_connections_used = 92.0;
-                   } :> Yojson.Safe.t);
-               ]));
-    };
-    {
-      name = "get_query_plan";
-      about = "Generate the execution plan of a statement (EXPLAIN in JSON).";
-      access = Tool.Reads;
-      fields = [ By_fields.required "query" `String "The SQL statement for which you want to generate plan (omit the EXPLAIN keyword)." ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given arguments "query") (fun query ->
-              Result.bind (tokens query) (fun words ->
-                  let rec from words = match words with `Name "from" :: `Name table :: rest -> Some (table, rest) | _ :: rest -> from rest | [] -> None in
-                  match from words with
-                  | None -> Error (failure "syntax_error" query "no FROM clause to plan")
-                  | Some (name, rest) ->
-                      Result.map
-                        (fun table ->
-                          let filter = match rest with `Name "where" :: `Name column :: _ -> Some column | _ -> None in
-                          let index = Option.bind filter (fun column -> List.find_opt (fun index -> List.nth_opt index.on 0 = Some column) table.indexes) in
-                          let rows = List.length table.rows in
-                          let node =
-                            match (index, filter) with
-                            | Some index, Some column ->
-                                [
-                                  ("Node Type", `String "Index Scan");
-                                  ("Relation Name", `String table.table);
-                                  ("Index Name", `String index.index);
-                                  ("Startup Cost", `Float 0.15);
-                                  ("Total Cost", `Float 8.17);
-                                  ("Plan Rows", `Int 1);
-                                  ("Index Cond", `String (Printf.sprintf "(%s = $1)" column));
-                                ]
-                            | None, Some column ->
-                                [
-                                  ("Node Type", `String "Seq Scan");
-                                  ("Relation Name", `String table.table);
-                                  ("Startup Cost", `Float 0.);
-                                  ("Total Cost", `Float (float_of_int (rows * 2) +. 1.));
-                                  ("Plan Rows", `Int (max 1 (rows / 4)));
-                                  ("Filter", `String (Printf.sprintf "(%s = $1)" column));
-                                ]
-                            | _ ->
-                                [ ("Node Type", `String "Seq Scan"); ("Relation Name", `String table.table); ("Startup Cost", `Float 0.); ("Total Cost", `Float (float_of_int rows +. 1.)); ("Plan Rows", `Int rows) ]
-                          in
-                          `List [ (Wire.postgres_query_plan_to_json {
-                              query_plan = Derived.Foreign.taken (`List [ (Wire.postgres_plan_to_json {
-                              plan = Derived.Foreign.taken (keyed node);
-                            } :> Yojson.Safe.t) ]);
-                            } :> Yojson.Safe.t) ])
-                        (named name))));
-    };
-    {
-      name = "execute_sql";
-      about = "Use this tool to execute a single SQL statement. The demo database runs SELECT (WHERE, GROUP BY, ORDER BY, LIMIT, OFFSET), UPDATE and DELETE.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "sql" `String "The sql to execute." ];
-      run = (fun arguments -> Result.bind (By_fields.given arguments "sql") (fun sql -> Result.map snd (statement sql)));
-    };
+                    let filter = match rest with `Name "where" :: `Name column :: _ -> Some column | _ -> None in
+                    let index = Option.bind filter (fun column -> List.find_opt (fun index -> List.nth_opt index.on 0 = Some column) table.indexes) in
+                    let rows = List.length table.rows in
+                    let node : Pg_wire.node =
+                      match (index, filter) with
+                      | Some index, Some column ->
+                          { node_type = Index_scan; relation_name = table.table; index_name = Some index.index; startup_cost = 0.15; total_cost = 8.17; plan_rows = 1;
+                            index_cond = Some (Printf.sprintf "(%s = $1)" column); filter = None }
+                      | None, Some column ->
+                          { node_type = Seq_scan; relation_name = table.table; index_name = None; startup_cost = 0.; total_cost = float_of_int (rows * 2) +. 1.;
+                            plan_rows = max 1 (rows / 4); index_cond = None; filter = Some (Printf.sprintf "(%s = $1)" column) }
+                      | _ ->
+                          { node_type = Seq_scan; relation_name = table.table; index_name = None; startup_cost = 0.; total_cost = float_of_int rows +. 1.; plan_rows = rows;
+                            index_cond = None; filter = None }
+                    in
+                    [ { Pg_wire.query_plan = [ { plan = node } ] } ])
+                  (named name)));
+    Tool.typed ~name:"execute_sql"
+      ~about:"Use this tool to execute a single SQL statement. The demo database runs SELECT (WHERE, GROUP BY, ORDER BY, LIMIT, OFFSET), UPDATE and DELETE." Tool.Changes
+      { Derived.schema = Pg_wire.sql_wanted_jsonschema; of_json = Pg_wire.sql_wanted_of_json }
+      (list_to_json (Derived.Keyed.to_json Pg_wire.cell_to_json))
+      (fun ({ sql } : Pg_wire.sql_wanted) -> Result.map snd (statement sql));
   ]
 
+
+(** The AWS MCP server as it answers. *)
+module Aws_wire = struct
+  (** Where an EC2 instance stands. *)
+  type instance_state = Pending [@name "pending"] | Running [@name "running"] | Stopping [@name "stopping"] | Stopped [@name "stopped"]
+  [@@deriving to_json] [@@compact_variants]
+
+  (** How an alarm compares its metric with the threshold. *)
+  type comparison =
+    | Below [@name "LessThanThreshold"]
+    | At_least [@name "GreaterThanOrEqualToThreshold"]
+    | At_most [@name "LessThanOrEqualToThreshold"]
+    | Above [@name "GreaterThanThreshold"]
+  [@@deriving to_json] [@@compact_variants]
+
+  (** How an API call of a script went. *)
+  type outcome = Succeeded [@name "success"] [@@deriving to_json] [@@compact_variants]
+
+  type state = { code : int; [@key "Code"] name : instance_state [@key "Name"] } [@@deriving to_json]
+  type placement = { availability_zone : string [@key "AvailabilityZone"] } [@@deriving to_json]
+  type tag = { key : string; [@key "Key"] value : string [@key "Value"] } [@@deriving to_json]
+
+  type instance = {
+    instance_id : string; [@key "InstanceId"]
+    instance_type : string; [@key "InstanceType"]
+    state : state; [@key "State"]
+    placement : placement; [@key "Placement"]
+    private_ip_address : string; [@key "PrivateIpAddress"]
+    launch_time : string; [@key "LaunchTime"]
+    tags : tag list; [@key "Tags"]
+  }
+  [@@deriving to_json]
+
+  type reservation = { reservation_id : string; [@key "ReservationId"] instances : instance list [@key "Instances"] } [@@deriving to_json]
+  type reservations = { reservations : reservation list [@key "Reservations"] } [@@deriving to_json]
+  type state_name = { name : instance_state [@key "Name"] } [@@deriving to_json]
+
+  type change = { instance_id : string; [@key "InstanceId"] previous_state : state_name; [@key "PreviousState"] current_state : state_name [@key "CurrentState"] }
+  [@@deriving to_json]
+
+  type starting = { starting_instances : change list [@key "StartingInstances"] } [@@deriving to_json]
+  type stopping = { stopping_instances : change list [@key "StoppingInstances"] } [@@deriving to_json]
+
+  type alarm = {
+    alarm_name : string; [@key "AlarmName"]
+    alarm_description : string; [@key "AlarmDescription"]
+    state_value : string; [@key "StateValue"]
+    state_updated_timestamp : string; [@key "StateUpdatedTimestamp"]
+    state_reason : string; [@key "StateReason"]
+    namespace : string; [@key "Namespace"]
+    metric_name : string; [@key "MetricName"]
+    comparison_operator : comparison; [@key "ComparisonOperator"]
+    threshold : float; [@key "Threshold"]
+    period : int; [@key "Period"]
+    evaluation_periods : int; [@key "EvaluationPeriods"]
+  }
+  [@@deriving to_json]
+
+  type alarms = { metric_alarms : alarm list [@key "MetricAlarms"] } [@@deriving to_json]
+  type identity = { account : string; [@key "Account"] arn : string; [@key "Arn"] user_id : string [@key "UserId"] } [@@deriving to_json]
+  type point = { timestamp : string; [@key "Timestamp"] average : float; [@key "Average"] unit : string [@key "Unit"] } [@@deriving to_json]
+  type series = { label : string; [@key "Label"] datapoints : point list [@key "Datapoints"] } [@@deriving to_json]
+  type metric = { namespace : string; [@key "Namespace"] metric_name : string; [@key "MetricName"] dimensions : unit list [@key "Dimensions"] } [@@deriving to_json]
+  type metrics = { metrics : metric list [@key "Metrics"] } [@@deriving to_json]
+
+  type lambda = {
+    function_name : string; [@key "FunctionName"]
+    function_arn : string; [@key "FunctionArn"]
+    runtime : string; [@key "Runtime"]
+    memory_size : int; [@key "MemorySize"]
+    timeout : int; [@key "Timeout"]
+    last_modified : string; [@key "LastModified"]
+  }
+  [@@deriving to_json]
+
+  type functions = { functions : lambda list [@key "Functions"] } [@@deriving to_json]
+  type bucket = { name : string; [@key "Name"] creation_date : string [@key "CreationDate"] } [@@deriving to_json]
+  type buckets = { buckets : bucket list [@key "Buckets"] } [@@deriving to_json]
+  type region = { region_id : string; region_long_name : string } [@@deriving to_json]
+  type regions = { regions : region list } [@@deriving to_json]
+
+  (** What one call_boto3 answers. *)
+  type answer =
+    | Identity of identity
+    | Described of reservations
+    | Started of starting
+    | Halted of stopping
+    | Rebooted
+    | Alarms of alarms
+    | Series of series
+    | Metrics of metrics
+    | Functions of functions
+    | Buckets of buckets
+
+  let answer_to_json = function
+    | Identity identity -> identity_to_json identity
+    | Described reservations -> reservations_to_json reservations
+    | Started starting -> starting_to_json starting
+    | Halted stopping -> stopping_to_json stopping
+    | Rebooted -> Derived.Empty.to_json Derived.Empty.Empty
+    | Alarms alarms -> alarms_to_json alarms
+    | Series series -> series_to_json series
+    | Metrics metrics -> metrics_to_json metrics
+    | Functions functions -> functions_to_json functions
+    | Buckets buckets -> buckets_to_json buckets
+
+  type call = { service_name : string; operation_name : string; region_name : string; status : outcome } [@@deriving to_json]
+
+  (** What a script returns: one call's answer, or a dict of them by the names it gave. *)
+  type returned = One of answer | Several of answer Derived.Keyed.t
+
+  let returned_to_json = function One answer -> answer_to_json answer | Several several -> Derived.Keyed.to_json answer_to_json several
+
+  type result = { return_value : returned; api_calls : call list } [@@deriving to_json]
+
+  (** The params of a call_boto3 the demo account reads; any other is let be. *)
+  module Params = struct
+    open Derived.Lenient
+
+    type t = {
+      instance_ids : Derived.Foreign.t list option; [@key "InstanceIds"] [@option]
+      state_value : string option; [@key "StateValue"] [@option]
+      metric_name : string option; [@key "MetricName"] [@option]
+    }
+    [@@deriving of_json]
+  end
+
+  type script = { code : string [@description "Python code to execute"] } [@@deriving of_json, jsonschema]
+end
+
 let aws (world : World.Aws.t) =
-  let states = Hashtbl.of_seq (List.to_seq (List.map (fun id -> (id, "stopped")) world.stopped)) in
-  let state id = Option.value ~default:"running" (Hashtbl.find_opt states id) in
-  let failure code id text = { Tool.code; id = `String id; text } in
-  let instance (id, name, kind, zone, _) =
-    (Wire.ec2_instance_to_json {
-        instance_id = id;
-        instance_type = kind;
-        state = {
-          code = (match state id with "running" -> 16 | "pending" -> 0 | "stopping" -> 64 | _ -> 80);
-          name = (state id);
-        };
-        placement = {
-          availability_zone = zone;
-        };
-        private_ip_address = (Printf.sprintf "10.0.%d.%d" (Char.code zone.[String.length zone - 1] - 96) (10 + (Hashtbl.hash id mod 200)));
-        launch_time = "2026-11-06T07:12:00Z";
-        tags = Derived.Foreign.taken (`List [ (Wire.aws_tag_to_json {
-            key = "Name";
-            value = name;
-          } :> Yojson.Safe.t) ]);
-      } :> Yojson.Safe.t)
+  let states = Hashtbl.of_seq (List.to_seq (List.map (fun id -> (id, Aws_wire.Stopped)) world.stopped)) in
+  let state id = Option.value ~default:Aws_wire.Running (Hashtbl.find_opt states id) in
+  let failure code id text = { Tool.code; id = Tool.Named id; text } in
+  let instance (id, name, kind, zone, _) : Aws_wire.instance =
+    {
+      instance_id = id;
+      instance_type = kind;
+      state = { code = (match state id with Running -> 16 | Pending -> 0 | Stopping -> 64 | Stopped -> 80); name = state id };
+      placement = { availability_zone = zone };
+      private_ip_address = Printf.sprintf "10.0.%d.%d" (Char.code zone.[String.length zone - 1] - 96) (10 + (Hashtbl.hash id mod 200));
+      launch_time = "2026-11-06T07:12:00Z";
+      tags = [ { key = "Name"; value = name } ];
+    }
   in
-  let ids params =
-    match By_fields.field params "InstanceIds" with
-    | Some (`List (_ :: _ as given)) ->
+  let ids (params : Aws_wire.Params.t) =
+    match params.instance_ids with
+    | Some (_ :: _ as given) ->
         List.fold_right
-          (fun id found ->
+          (fun (Derived.Foreign.Foreign id) found ->
             Result.bind found (fun rest ->
-                match id with
-                | `String id when List.exists (fun (known, _, _, _, _) -> known = id) world.instances -> Ok (id :: rest)
-                | other -> Error (failure "InvalidInstanceID.NotFound" (Yojson.Safe.to_string other) "The instance ID does not exist")))
+                match string_of_json id with
+                | known when List.exists (fun (instance, _, _, _, _) -> instance = known) world.instances -> Ok (known :: rest)
+                | _ | (exception Jsonkit.Of_json_error _) -> Error (failure "InvalidInstanceID.NotFound" (Yojson.Basic.to_string id) "The instance ID does not exist")))
           given (Ok [])
-    | _ -> Error (failure "MissingParameter" "InstanceIds" "The request must contain the parameter InstanceIds")
+    | Some [] | None -> Error (failure "MissingParameter" "InstanceIds" "The request must contain the parameter InstanceIds")
   in
-  let moved params key ~from ~into =
+  let moved params ~from ~into =
     Result.map
-      (fun found ->
-        let changes =
-          List.map
-            (fun id ->
-              let before = state id in
-              if List.mem before from then Hashtbl.replace states id into;
-              (Wire.instance_state_change_to_json {
-                  instance_id = id;
-                  previous_state = {
-                    name = before;
-                  };
-                  current_state = {
-                    name = (state id);
-                  };
-                } :> Yojson.Safe.t))
-            found
-        in
-        keyed [ (key, `List changes) ])
+      (List.map (fun id : Aws_wire.change ->
+           let before = state id in
+           if List.mem before from then Hashtbl.replace states id into;
+           { instance_id = id; previous_state = { name = before }; current_state = { name = state id } }))
       (ids params)
   in
-  let alarm (name, alarm_state, namespace, metric, threshold, since) =
+  let alarm (name, alarm_state, namespace, metric, threshold, since) : Aws_wire.alarm =
     let comparison, limit =
       match String.split_on_char ' ' threshold with
       | op :: number :: _ ->
-          ( (match op with "<" -> "LessThanThreshold" | ">=" -> "GreaterThanOrEqualToThreshold" | "<=" -> "LessThanOrEqualToThreshold" | _ -> "GreaterThanThreshold"),
+          ( (match op with "<" -> Aws_wire.Below | ">=" -> At_least | "<=" -> At_most | _ -> Above),
             Scanf.sscanf_opt number "%f" Fun.id |> Option.value ~default:0. )
-      | _ -> ("GreaterThanThreshold", 0.)
+      | _ -> (Above, 0.)
     in
-    (Wire.cloudwatch_alarm_to_json {
-        alarm_name = name;
-        alarm_description = (metric ^ " " ^ threshold);
-        state_value = alarm_state;
-        state_updated_timestamp = ("2026-11-18T" ^ since ^ ":00Z");
-        state_reason = (if alarm_state = "ALARM" then "Threshold Crossed: 1 datapoint was " ^ threshold else "Insufficient Data: 1 datapoint was unknown");
-        namespace = namespace;
-        metric_name = metric;
-        comparison_operator = comparison;
-        threshold = limit;
-        period = 300;
-        evaluation_periods = 1;
-      } :> Yojson.Safe.t)
+    {
+      alarm_name = name;
+      alarm_description = metric ^ " " ^ threshold;
+      state_value = alarm_state;
+      state_updated_timestamp = "2026-11-18T" ^ since ^ ":00Z";
+      state_reason = (if alarm_state = "ALARM" then "Threshold Crossed: 1 datapoint was " ^ threshold else "Insufficient Data: 1 datapoint was unknown");
+      namespace;
+      metric_name = metric;
+      comparison_operator = comparison;
+      threshold = limit;
+      period = 300;
+      evaluation_periods = 1;
+    }
   in
-  let operation service name params =
+  let operation service name (params : Aws_wire.Params.t) : (Aws_wire.answer, Tool.failure) result =
     match (String.lowercase_ascii service, name) with
-    | "sts", "GetCallerIdentity" ->
-        Ok (Wire.aws_identity_to_json {
-            account = world.account_id;
-            arn = ("arn:aws:iam::" ^ world.account_id ^ ":user/" ^ world.account);
-            user_id = "AIDAEXAMPLETEAIDE";
-          } :> Yojson.Safe.t)
-    | "ec2", "DescribeInstances" -> Ok (Wire.ec2_reservations_to_json {
-        reservations = Derived.Foreign.taken (`List [ (Wire.ec2_reservation_to_json {
-        reservation_id = "r-0demo";
-        instances = Derived.Foreign.taken (`List (List.map instance world.instances));
-      } :> Yojson.Safe.t) ]);
-      } :> Yojson.Safe.t)
-    | "ec2", "StartInstances" -> moved params "StartingInstances" ~from:[ "stopped" ] ~into:"running"
-    | "ec2", "StopInstances" -> moved params "StoppingInstances" ~from:[ "running" ] ~into:"stopped"
-    | "ec2", "RebootInstances" -> Result.map (fun _ -> (empty ())) (ids params)
+    | "sts", "GetCallerIdentity" -> Ok (Identity { account = world.account_id; arn = "arn:aws:iam::" ^ world.account_id ^ ":user/" ^ world.account; user_id = "AIDAEXAMPLETEAIDE" })
+    | "ec2", "DescribeInstances" -> Ok (Described { reservations = [ { reservation_id = "r-0demo"; instances = List.map instance world.instances } ] })
+    | "ec2", "StartInstances" -> Result.map (fun changes -> Aws_wire.Started { starting_instances = changes }) (moved params ~from:[ Stopped ] ~into:Running)
+    | "ec2", "StopInstances" -> Result.map (fun changes -> Aws_wire.Halted { stopping_instances = changes }) (moved params ~from:[ Running ] ~into:Stopped)
+    | "ec2", "RebootInstances" -> Result.map (fun _ -> Aws_wire.Rebooted) (ids params)
     | "cloudwatch", "DescribeAlarms" ->
-        let wanted = By_fields.text params "StateValue" in
-        Ok (Wire.cloudwatch_alarms_to_json {
-            metric_alarms = Derived.Foreign.taken (`List (List.map alarm (List.filter (fun (_, s, _, _, _, _) -> Option.fold ~none:true ~some:(fun w -> w = s) wanted) world.alarms)));
-          } :> Yojson.Safe.t)
+        Ok (Alarms { metric_alarms = List.map alarm (List.filter (fun (_, s, _, _, _, _) -> Option.fold ~none:true ~some:(fun w -> w = s) params.state_value) world.alarms) })
     | "cloudwatch", "GetMetricStatistics" ->
         let fallback, others = world.metrics in
-        let asked = By_fields.text params "MetricName" in
         let _, _, metric, unit, values =
-          Option.value ~default:fallback (Option.bind asked (fun asked -> List.find_opt (fun (_, _, metric, _, _) -> metric = asked) (fallback :: others)))
+          Option.value ~default:fallback (Option.bind params.metric_name (fun asked -> List.find_opt (fun (_, _, metric, _, _) -> metric = asked) (fallback :: others)))
         in
         Ok
-          (Wire.cloudwatch_series_to_json {
-              label = metric;
-              datapoints = Derived.Foreign.taken (`List
-                   (List.mapi
-                      (fun i value ->
-                        (Wire.cloudwatch_point_to_json {
-                            timestamp = (Printf.sprintf "2026-11-18T%02d:%02d:00Z" (8 + (i / 6)) (i mod 6 * 10));
-                            average = value;
-                            unit = unit;
-                          } :> Yojson.Safe.t))
-                      values));
-            } :> Yojson.Safe.t)
+          (Series
+             {
+               label = metric;
+               datapoints =
+                 List.mapi
+                   (fun i value : Aws_wire.point -> { timestamp = Printf.sprintf "2026-11-18T%02d:%02d:00Z" (8 + (i / 6)) (i mod 6 * 10); average = value; unit })
+                   values;
+             })
     | "cloudwatch", "ListMetrics" ->
         let fallback, others = world.metrics in
-        Ok
-          (Wire.cloudwatch_metrics_to_json {
-              metrics = Derived.Foreign.taken (`List (List.map (fun (_, namespace, metric, _, _) -> (Wire.cloudwatch_metric_to_json {
-                 namespace = namespace;
-                 metric_name = metric;
-                 dimensions = Derived.Foreign.taken (`List []);
-               } :> Yojson.Safe.t)) (fallback :: others)));
-            } :> Yojson.Safe.t)
+        Ok (Metrics { metrics = List.map (fun (_, namespace, metric, _, _) : Aws_wire.metric -> { namespace; metric_name = metric; dimensions = [] }) (fallback :: others) })
     | "lambda", "ListFunctions" ->
         Ok
-          (Wire.aws_functions_to_json {
-              functions = Derived.Foreign.taken (`List
-                   (List.map
-                      (fun (f : World.Aws.lambda) ->
-                        (Wire.aws_function_to_json {
-                            function_name = f.function_name;
-                            function_arn = (String.concat ":" [ "arn:aws:lambda"; world.region; world.account_id; "function"; f.function_name ]);
-                            runtime = f.runtime;
-                            memory_size = f.memory;
-                            timeout = f.timeout;
-                            last_modified = f.modified;
-                          } :> Yojson.Safe.t))
-                      world.functions));
-            } :> Yojson.Safe.t)
-    | "s3", "ListBuckets" ->
-        Ok (Wire.s3_buckets_to_json {
-            buckets = Derived.Foreign.taken (`List (List.map (fun (b : World.Aws.bucket) -> (Wire.s3_bucket_to_json {
-            name = b.bucket;
-            creation_date = b.created;
-          } :> Yojson.Safe.t)) world.buckets));
-          } :> Yojson.Safe.t)
+          (Functions
+             {
+               functions =
+                 List.map
+                   (fun (f : World.Aws.lambda) : Aws_wire.lambda ->
+                     {
+                       function_name = f.function_name;
+                       function_arn = String.concat ":" [ "arn:aws:lambda"; world.region; world.account_id; "function"; f.function_name ];
+                       runtime = f.runtime;
+                       memory_size = f.memory;
+                       timeout = f.timeout;
+                       last_modified = f.modified;
+                     })
+                   world.functions;
+             })
+    | "s3", "ListBuckets" -> Ok (Buckets { buckets = List.map (fun (b : World.Aws.bucket) : Aws_wire.bucket -> { name = b.bucket; creation_date = b.created }) world.buckets })
     | _ -> Error (failure "unsupported_operation" (service ^ ":" ^ name) "The demo account answers a few EC2, CloudWatch, Lambda, S3 and STS operations")
   in
   let calls code =
+    let nothing : Aws_wire.Params.t = { instance_ids = None; state_value = None; metric_name = None } in
     let n = String.length code in
     let find_from i needle =
       let m = String.length needle in
@@ -2549,16 +1972,16 @@ let aws (world : World.Aws.t) =
           | Some stop -> (
               let arguments = String.sub code inside (stop - inside) in
               let params =
-                Option.fold ~none:(Ok ((empty ())))
+                Option.fold ~none:(Ok nothing)
                   ~some:(fun at ->
                     let text = String.sub arguments (at + 7) (String.length arguments - at - 7) in
                     match Yojson.Safe.from_string (String.trim text) with
-                    | json -> Ok json
+                    | json -> Ok (Result.value ~default:nothing (Derived.read Aws_wire.Params.of_json json))
                     | exception Yojson.Json_error _ -> (
                         match String.rindex_opt text '}' with
                         | Some last -> (
                             match Yojson.Safe.from_string (String.sub text 0 (last + 1)) with
-                            | json -> Ok json
+                            | json -> Ok (Result.value ~default:nothing (Derived.read Aws_wire.Params.of_json json))
                             | exception Yojson.Json_error report -> Error (failure "SyntaxError" "params" report))
                         | None -> Error (failure "SyntaxError" "params" "params must be a dict literal")))
                   (let needle = "params=" in
@@ -2574,264 +1997,276 @@ let aws (world : World.Aws.t) =
     scan 0 []
   in
   [
-    {
-      By_fields.name = "aws___list_regions";
-      about = "Retrieve a list of all AWS regions, including their identifiers and names.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (Wire.aws_regions_to_json {
-                regions = Derived.Foreign.taken (`List
-                     (List.map
-                        (fun (id, name) -> (Wire.aws_region_to_json {
-                            region_id = id;
-                            region_long_name = name;
-                          } :> Yojson.Safe.t))
-                        [ ("us-east-1", "US East (N. Virginia)"); ("us-west-2", "US West (Oregon)"); ("eu-central-1", "Europe (Frankfurt)"); ("eu-west-1", "Europe (Ireland)"); ("ap-northeast-1", "Asia Pacific (Tokyo)") ]));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "aws___run_script";
-      about =
-        "Execute Python code with AWS API access via `await call_boto3(service_name=..., operation_name=..., params={...})`. The demo account runs scripts whose result is one call_boto3 call, or a dict of them, with string-literal names and a JSON dict of params.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "code" `String "Python code to execute" ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given arguments "code") (fun code ->
-              Result.bind (calls code) (fun found ->
-                  let answers =
-                    List.fold_right
-                      (fun (key, service, name, params) rest -> Result.bind rest (fun rest -> Result.map (fun answer -> (key, service, name, answer) :: rest) (operation service name params)))
-                      found (Ok [])
-                  in
-                  Result.bind answers (fun answers ->
-                      let api_calls =
-                        `List (List.map (fun (_, service, name, _) -> (Wire.aws_call_to_json {
-                            service_name = service;
-                            operation_name = name;
-                            region_name = world.region;
-                            status = "success";
-                          } :> Yojson.Safe.t)) answers)
-                      in
-                      match answers with
-                      | [] -> Error (failure "no_api_calls" "call_boto3" "The script calls no AWS API")
-                      | [ (None, _, _, answer) ] -> Ok (Wire.aws_result_to_json {
-                          return_value = Derived.Foreign.taken (answer);
-                          api_calls = Derived.Foreign.taken (api_calls);
-                        } :> Yojson.Safe.t)
-                      | several ->
-                          Ok
-                            (Wire.aws_results_to_json {
-                                return_value = Derived.Foreign.taken (keyed (List.mapi (fun i (key, _, _, answer) -> (Option.value ~default:(string_of_int i) key, answer)) several));
-                                api_calls = Derived.Foreign.taken (api_calls);
-                              } :> Yojson.Safe.t)))));
-    };
+    Tool.typed ~name:"aws___list_regions" ~about:"Retrieve a list of all AWS regions, including their identifiers and names." Tool.Reads Derived.nothing Aws_wire.regions_to_json
+      (fun () ->
+        Ok
+          {
+            Aws_wire.regions =
+              List.map
+                (fun (id, name) : Aws_wire.region -> { region_id = id; region_long_name = name })
+                [ ("us-east-1", "US East (N. Virginia)"); ("us-west-2", "US West (Oregon)"); ("eu-central-1", "Europe (Frankfurt)"); ("eu-west-1", "Europe (Ireland)"); ("ap-northeast-1", "Asia Pacific (Tokyo)") ];
+          });
+    Tool.typed ~name:"aws___run_script"
+      ~about:
+        "Execute Python code with AWS API access via `await call_boto3(service_name=..., operation_name=..., params={...})`. The demo account runs scripts whose result is one call_boto3 call, or a dict of them, with string-literal names and a JSON dict of params."
+      Tool.Changes { Derived.schema = Aws_wire.script_jsonschema; of_json = Aws_wire.script_of_json } Aws_wire.result_to_json
+      (fun ({ code } : Aws_wire.script) ->
+        Result.bind (calls code) (fun found ->
+            let answers =
+              List.fold_right
+                (fun (key, service, name, params) rest -> Result.bind rest (fun rest -> Result.map (fun answer -> (key, service, name, answer) :: rest) (operation service name params)))
+                found (Ok [])
+            in
+            Result.bind answers (fun answers ->
+                let api_calls =
+                  List.map (fun (_, service, name, _) : Aws_wire.call -> { service_name = service; operation_name = name; region_name = world.region; status = Succeeded }) answers
+                in
+                match answers with
+                | [] -> Error (failure "no_api_calls" "call_boto3" "The script calls no AWS API")
+                | [ (None, _, _, answer) ] -> Ok { Aws_wire.return_value = One answer; api_calls }
+                | several ->
+                    Ok
+                      {
+                        Aws_wire.return_value = Several (Keyed (List.mapi (fun i (key, _, _, answer) -> (Option.value ~default:(string_of_int i) key, answer)) several));
+                        api_calls;
+                      })));
   ]
 
+
+(** Cloudflare as its MCP server answers. *)
+module Cloudflare_wire = struct
+  (** Where a zone stands. *)
+  type zone_status = Active [@name "active"] [@@deriving to_json] [@@compact_variants]
+
+  type zone = { id : string; name : string; status : zone_status; plan : string; requests : int; threats : int; last_purge : string } [@@deriving to_json]
+  type zones = { zones : zone list } [@@deriving to_json]
+  type point = { time : string; value : float } [@@deriving to_json]
+  type analytics = { zone : string; requests : point list; errors : point list } [@@deriving to_json]
+  type worker = { name : string; route : string; requests : int; errors : int; updated : string } [@@deriving to_json]
+  type workers = { workers : worker list } [@@deriving to_json]
+  type purge = { zone : zone; purged : string } [@@deriving to_json]
+  type analytics_wanted = { zone : string option [@option] [@description "Domain; the account's first zone by default"] } [@@deriving of_json, jsonschema]
+
+  type purge_wanted = { zone : string; [@description "Domain"] path : string option [@option] [@description "Path; without it, the whole cache"] }
+  [@@deriving of_json, jsonschema]
+end
+
 let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
+  let clock () =
+    let now = Unix.localtime (Unix.time ()) in
+    Printf.sprintf "%02d:%02d" now.tm_hour now.tm_min
+  in
   let ((_, main, _, traffic, _) as first), others = zones in
   let purged = Hashtbl.create 5 in
-  let zone (id, name, plan, requests, threats) =
-    (Wire.cloudflare_zone_to_json {
-        id = id;
-        name = name;
-        status = "active";
-        plan = plan;
-        requests = requests;
-        threats = threats;
-        last_purge = (Option.value ~default:"yesterday 18:12" (Hashtbl.find_opt purged name));
-      } :> Yojson.Safe.t)
+  let zone (id, name, plan, requests, threats) : Cloudflare_wire.zone =
+    { id; name; status = Active; plan; requests; threats; last_purge = Option.value ~default:"yesterday 18:12" (Hashtbl.find_opt purged name) }
   in
-  let found name = Option.to_result ~none:(Tool.unknown "zone" (`String name)) (List.find_opt (fun (_, n, _, _, _) -> n = name) (first :: others)) in
+  let found name = Option.to_result ~none:(Tool.unknown "zone" (`Named name)) (List.find_opt (fun (_, n, _, _, _) -> n = name) (first :: others)) in
+  let series values =
+    List.mapi
+      (fun i value : Cloudflare_wire.point ->
+        let at = (8 * 60) + (i * 10) in
+        { time = Printf.sprintf "%02d:%02d" (at / 60 mod 24) (at mod 60); value })
+      values
+  in
   [
-    {
-      By_fields.name = "zones_list";
-      about = "Zones of the account with traffic for the last day.";
-      access = Tool.Reads;
-      fields = [];
-      run = (fun _ -> Ok (Wire.cloudflare_zones_to_json {
-          zones = Derived.Foreign.taken (`List (List.map zone (first :: others)));
-        } :> Yojson.Safe.t));
-    };
-    {
-      name = "get_zone_analytics";
-      about = "Zone requests and 5xx over two hours in 10-minute steps.";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "zone" `String ("Domain, " ^ main ^ " by default") ];
-      run =
-        (fun arguments ->
-          let name = Option.value ~default:main (By_fields.text arguments "zone") in
-          Result.map
-            (fun (_, _, _, daily, _) ->
-              let scaled values = List.map (fun value -> Float.round (value *. float_of_int daily /. float_of_int traffic)) values in
-              (Wire.cloudflare_analytics_to_json {
-                  zone = name;
-                  requests = Derived.Foreign.taken (series ~start:(8, 0) ~step:10 (scaled requests));
-                  errors = Derived.Foreign.taken (series ~start:(8, 0) ~step:10 (scaled errors));
-                } :> Yojson.Safe.t))
-            (found name));
-    };
-    {
-      name = "workers_list";
-      about = "Cloudflare Workers in the account.";
-      access = Tool.Reads;
-      fields = [];
-      run =
-        (fun _ ->
-          Ok
-            (Wire.cloudflare_workers_to_json {
-                workers = Derived.Foreign.taken (`List
-                     (List.map
-                        (fun (name, route, requests, errors, updated) ->
-                          (Wire.cloudflare_worker_to_json {
-                              name = name;
-                              route = route;
-                              requests = requests;
-                              errors = errors;
-                              updated = updated;
-                            } :> Yojson.Safe.t))
-                        workers));
-              } :> Yojson.Safe.t));
-    };
-    {
-      name = "purge_cache";
-      about = "Purge a zone's cache entirely or for one path.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "zone" `String "Domain"; By_fields.optional "path" `String "Path; without it, the whole cache" ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given arguments "zone") (fun name ->
-              Result.map
-                (fun chosen ->
-                  Hashtbl.replace purged name (clock ());
-                  (Wire.cloudflare_purge_to_json {
-                      zone = Derived.Foreign.taken (zone chosen);
-                      purged = (Option.value ~default:"everything" (By_fields.text arguments "path"));
-                    } :> Yojson.Safe.t))
-                (found name)));
-    };
+    Tool.typed ~name:"zones_list" ~about:"Zones of the account with traffic for the last day." Tool.Reads Derived.nothing Cloudflare_wire.zones_to_json (fun () ->
+        Ok { Cloudflare_wire.zones = List.map zone (first :: others) });
+    Tool.typed ~name:"get_zone_analytics" ~about:"Zone requests and 5xx over two hours in 10-minute steps." Tool.Reads
+      { Derived.schema = Cloudflare_wire.analytics_wanted_jsonschema; of_json = Cloudflare_wire.analytics_wanted_of_json } Cloudflare_wire.analytics_to_json
+      (fun ({ zone } : Cloudflare_wire.analytics_wanted) ->
+        let name = Option.value ~default:main zone in
+        Result.map
+          (fun (_, _, _, daily, _) ->
+            let scaled values = List.map (fun value -> Float.round (value *. float_of_int daily /. float_of_int traffic)) values in
+            { Cloudflare_wire.zone = name; requests = series (scaled requests); errors = series (scaled errors) })
+          (found name));
+    Tool.typed ~name:"workers_list" ~about:"Cloudflare Workers in the account." Tool.Reads Derived.nothing Cloudflare_wire.workers_to_json (fun () ->
+        Ok { Cloudflare_wire.workers = List.map (fun (name, route, requests, errors, updated) : Cloudflare_wire.worker -> { name; route; requests; errors; updated }) workers });
+    Tool.typed ~name:"purge_cache" ~about:"Purge a zone's cache entirely or for one path." Tool.Changes
+      { Derived.schema = Cloudflare_wire.purge_wanted_jsonschema; of_json = Cloudflare_wire.purge_wanted_of_json } Cloudflare_wire.purge_to_json
+      (fun ({ zone = name; path } : Cloudflare_wire.purge_wanted) ->
+        Result.map
+          (fun chosen ->
+            Hashtbl.replace purged name (clock ());
+            { Cloudflare_wire.zone = zone chosen; purged = Option.value ~default:"everything" path })
+          (found name));
   ]
+
+(** GitHub Actions as the demo answers. *)
+module Actions_wire = struct
+  (** Where a run or a job stands. *)
+  type status = Queued [@name "queued"] | In_progress [@name "in_progress"] | Completed [@name "completed"] [@@deriving to_json] [@@compact_variants]
+
+  (** How a finished run or job ended. *)
+  type conclusion = Success [@name "success"] | Failure [@name "failure"] | Cancelled [@name "cancelled"] [@@deriving to_json] [@@compact_variants]
+
+  type run = {
+    id : int;
+    name : string;
+    branch : string;
+    pr : int option;
+    event : string;
+    status : status;
+    conclusion : conclusion option;
+    actor : string;
+    duration : int;
+    started : string;
+  }
+  [@@deriving to_json]
+
+  type job = { id : int; name : string; status : status; conclusion : conclusion option; duration : int; failed_step : string option } [@@deriving to_json]
+  type runs = { workflow_runs : run list } [@@deriving to_json]
+  type jobs = { jobs : job list } [@@deriving to_json]
+  type log = { job_id : int; lines : string list } [@@deriving to_json]
+  type runs_wanted = { branch : string option [@option] [@description "Branch, e.g. main"] } [@@deriving of_json, jsonschema]
+  type run_wanted = { run_id : Derived.Number.t [@description "Run id"] } [@@deriving of_json, jsonschema]
+  type job_wanted = { job_id : Derived.Number.t [@description "Job id"] } [@@deriving of_json, jsonschema]
+end
 
 let actions { World.Actions.repository; runs; run_states; jobs; job_states; failures } =
   let run_states = Hashtbl.of_seq (List.to_seq run_states) in
   let job_states = Hashtbl.of_seq (List.to_seq job_states) in
-  let run (id, name, branch, pr, event, actor, duration, started) =
-    let status, conclusion =
+  let run (id, name, branch, pr, event, actor, duration, started) : Actions_wire.run =
+    let ((status, conclusion) : Actions_wire.status * Actions_wire.conclusion option) =
       match Option.value ~default:`Queued (Hashtbl.find_opt run_states id) with
-      | `Queued -> ("queued", `Null)
-      | `In_progress -> ("in_progress", `Null)
-      | `Success -> ("completed", `String "success")
-      | `Failure -> ("completed", `String "failure")
-      | `Cancelled -> ("completed", `String "cancelled")
+      | `Queued -> (Queued, None)
+      | `In_progress -> (In_progress, None)
+      | `Success -> (Completed, Some Success)
+      | `Failure -> (Completed, Some Failure)
+      | `Cancelled -> (Completed, Some Cancelled)
     in
-    (Wire.actions_run_to_json {
-        id = id;
-        name = name;
-        branch = branch;
-        pr = Derived.Foreign.taken (Option.fold ~none:`Null ~some:(fun number -> `Int number) pr);
-        event = event;
-        status = status;
-        conclusion = Derived.Foreign.taken (conclusion);
-        actor = actor;
-        duration = duration;
-        started = started;
-      } :> Yojson.Safe.t)
+    { id; name; branch; pr; event; status; conclusion; actor; duration; started }
   in
-  let job (id, _, name, duration) =
-    let status, conclusion, step =
+  let job (id, _, name, duration) : Actions_wire.job =
+    let ((status, conclusion, failed_step) : Actions_wire.status * Actions_wire.conclusion option * string option) =
       match Option.value ~default:`Queued (Hashtbl.find_opt job_states id) with
-      | `Queued -> ("queued", `Null, `Null)
-      | `In_progress -> ("in_progress", `Null, `Null)
-      | `Success -> ("completed", `String "success", `Null)
-      | `Failed_at step -> ("completed", `String "failure", `String step)
+      | `Queued -> (Queued, None, None)
+      | `In_progress -> (In_progress, None, None)
+      | `Success -> (Completed, Some Success, None)
+      | `Failed_at step -> (Completed, Some Failure, Some step)
     in
-    (Wire.actions_job_to_json {
-        id = id;
-        name = name;
-        status = status;
-        conclusion = Derived.Foreign.taken (conclusion);
-        duration = duration;
-        failed_step = Derived.Foreign.taken (step);
-      } :> Yojson.Safe.t)
+    { id; name; status; conclusion; duration; failed_step }
   in
-  let found arguments =
-    Result.bind (By_fields.given_number arguments "run_id") (fun id ->
-        Option.to_result ~none:(Tool.unknown "run" (`Int id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) runs))
-  in
+  let found id = Option.to_result ~none:(Tool.unknown "run" (`Numbered id)) (List.find_opt (fun (i, _, _, _, _, _, _, _) -> i = id) runs) in
   [
-    {
-      By_fields.name = "list_workflow_runs";
-      about = "GitHub Actions runs in " ^ repository ^ ", newest first.";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "branch" `String "Branch, e.g. main" ];
-      run =
-        (fun arguments ->
-          let keeps (_, _, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) (By_fields.text arguments "branch") in
-          Ok (Wire.actions_runs_to_json {
-              workflow_runs = Derived.Foreign.taken (`List (List.map run (List.filter keeps runs)));
-            } :> Yojson.Safe.t));
-    };
-    {
-      name = "list_workflow_jobs";
-      about = "Jobs of one run.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "run_id" `Integer "Run id" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun (id, _, _, _, _, _, _, _) -> (Wire.actions_jobs_to_json {
-                jobs = Derived.Foreign.taken (`List (List.map job (List.filter (fun (_, owner, _, _) -> owner = id) jobs)));
-              } :> Yojson.Safe.t))
-            (found arguments));
-    };
-    {
-      name = "get_job_logs";
-      about = "Job log.";
-      access = Tool.Reads;
-      fields = [ By_fields.required "job_id" `Integer "Job id" ];
-      run =
-        (fun arguments ->
-          Result.bind (By_fields.given_number arguments "job_id") (fun id ->
-              Option.to_result ~none:(Tool.unknown "job" (`Int id))
-                (Option.map
-                   (fun (_, _, name, _) ->
-                     let lines =
-                       match Option.value ~default:`Queued (Hashtbl.find_opt job_states id) with
-                       | `Failed_at step -> Option.value ~default:[ "Running " ^ step; "Failed" ] (List.assoc_opt step failures)
-                       | `Success -> [ "Running " ^ name; "All checks passed" ]
-                       | `In_progress -> [ "Running " ^ name ^ "…" ]
-                       | `Queued -> [ "Waiting for a runner…" ]
-                     in
-                     (Wire.actions_log_to_json {
-                         job_id = id;
-                         lines = Derived.Foreign.taken (`List (List.map (fun line -> `String line) lines));
-                       } :> Yojson.Safe.t))
-                   (List.find_opt (fun (i, _, _, _) -> i = id) jobs))));
-    };
-    {
-      name = "rerun_failed_jobs";
-      about = "Rerun the failed jobs of a run.";
-      access = Tool.Changes;
-      fields = [ By_fields.required "run_id" `Integer "Run id" ];
-      run =
-        (fun arguments ->
-          Result.bind (found arguments) (fun ((id, _, _, _, _, _, _, _) as found) ->
-              match Hashtbl.find_opt run_states id with
-              | Some `Failure ->
-                  Hashtbl.replace run_states id `In_progress;
-                  List.iter
-                    (fun (job, owner, _, _) ->
-                      match Hashtbl.find_opt job_states job with
-                      | Some (`Failed_at _) when owner = id -> Hashtbl.replace job_states job `In_progress
-                      | _ -> ())
-                    jobs;
-                  Ok (run found)
-              | _ -> Error { Tool.code = "no_failed_jobs"; id = `Int id; text = Printf.sprintf "Run %d has no failed jobs" id }));
-    };
+    Tool.typed ~name:"list_workflow_runs" ~about:("GitHub Actions runs in " ^ repository ^ ", newest first.") Tool.Reads
+      { Derived.schema = Actions_wire.runs_wanted_jsonschema; of_json = Actions_wire.runs_wanted_of_json } Actions_wire.runs_to_json
+      (fun ({ branch = wanted } : Actions_wire.runs_wanted) ->
+        let keeps (_, _, branch, _, _, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> wanted = branch) wanted in
+        Ok { Actions_wire.workflow_runs = List.map run (List.filter keeps runs) });
+    Tool.typed ~name:"list_workflow_jobs" ~about:"Jobs of one run." Tool.Reads
+      { Derived.schema = Actions_wire.run_wanted_jsonschema; of_json = Actions_wire.run_wanted_of_json } Actions_wire.jobs_to_json
+      (fun ({ run_id = Number wanted } : Actions_wire.run_wanted) ->
+        Result.map (fun (id, _, _, _, _, _, _, _) -> { Actions_wire.jobs = List.map job (List.filter (fun (_, owner, _, _) -> owner = id) jobs) }) (found wanted));
+    Tool.typed ~name:"get_job_logs" ~about:"Job log." Tool.Reads
+      { Derived.schema = Actions_wire.job_wanted_jsonschema; of_json = Actions_wire.job_wanted_of_json } Actions_wire.log_to_json
+      (fun ({ job_id = Number id } : Actions_wire.job_wanted) ->
+        Option.to_result ~none:(Tool.unknown "job" (`Numbered id))
+          (Option.map
+             (fun (_, _, name, _) ->
+               let lines =
+                 match Option.value ~default:`Queued (Hashtbl.find_opt job_states id) with
+                 | `Failed_at step -> Option.value ~default:[ "Running " ^ step; "Failed" ] (List.assoc_opt step failures)
+                 | `Success -> [ "Running " ^ name; "All checks passed" ]
+                 | `In_progress -> [ "Running " ^ name ^ "…" ]
+                 | `Queued -> [ "Waiting for a runner…" ]
+               in
+               { Actions_wire.job_id = id; lines })
+             (List.find_opt (fun (i, _, _, _) -> i = id) jobs)));
+    Tool.typed ~name:"rerun_failed_jobs" ~about:"Rerun the failed jobs of a run." Tool.Changes
+      { Derived.schema = Actions_wire.run_wanted_jsonschema; of_json = Actions_wire.run_wanted_of_json } Actions_wire.run_to_json
+      (fun ({ run_id = Number wanted } : Actions_wire.run_wanted) ->
+        Result.bind (found wanted) (fun ((id, _, _, _, _, _, _, _) as found) ->
+            match Hashtbl.find_opt run_states id with
+            | Some `Failure ->
+                Hashtbl.replace run_states id `In_progress;
+                List.iter
+                  (fun (job, owner, _, _) -> match Hashtbl.find_opt job_states job with Some (`Failed_at _) when owner = id -> Hashtbl.replace job_states job `In_progress | _ -> ())
+                  jobs;
+                Ok (run found)
+            | _ -> Error { Tool.code = "no_failed_jobs"; id = Tool.Numbered id; text = Printf.sprintf "Run %d has no failed jobs" id }));
   ]
+
+
+(** The Docker MCP server as it answers. *)
+module Docker_wire = struct
+  (** Where a container stands. *)
+  type status = Running [@name "running"] | Exited [@name "exited"] | Removed [@name "removed"] [@@deriving to_json] [@@compact_variants]
+
+  type image = {
+    id : string;
+    tags : string list;
+    short_id : string;
+    labels : Derived.Empty.t;
+    repo_tags : string list;
+    repo_digests : string list;
+    created : string;
+    size : int;
+  }
+  [@@deriving to_json]
+
+  type port = { host_ip : string; [@key "HostIp"] host_port : string [@key "HostPort"] } [@@deriving to_json]
+  type labels = { com_docker_compose_service : string [@key "com.docker.compose.service"] } [@@deriving to_json]
+
+  type state = {
+    status : status; [@key "Status"]
+    running : bool; [@key "Running"]
+    exit_code : int; [@key "ExitCode"]
+    started_at : string; [@key "StartedAt"]
+    finished_at : string; [@key "FinishedAt"]
+    error : string; [@key "Error"]
+  }
+  [@@deriving to_json]
+
+  type config = { hostname : string; user : string; image : string } [@@deriving to_json]
+
+  type container = {
+    id : string;
+    name : string;
+    short_id : string;
+    image : image option;
+    status : status;
+    labels : labels;
+    ports : port list Derived.Keyed.t;
+    created : string;
+    state : state;
+    restart_count : int;
+    networks : string list;
+    mounts : unit list;
+    config : config;
+  }
+  [@@deriving to_json]
+
+  type 'item result = { result : 'item list } [@@deriving to_json]
+  type logs = { logs : string list } [@@deriving to_json]
+
+  type containers_wanted = {
+    all : Derived.Flag.t option; [@option] [@description "Show all containers (default shows just running)"]
+    filters : Derived.Foreign.t option; [@option] [@description "Filter containers"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type images_wanted = {
+    name : string option; [@option] [@description "Filter images by repository name"]
+    all : Derived.Flag.t option; [@option] [@description "Show all images (default hides intermediate)"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type logs_wanted = {
+    container_id : string; [@description "Container ID or name"]
+    tail : Derived.Number.t option; [@option] [@description "Number of lines to show from the end"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type container_wanted = { container_id : string [@description "Container ID or name"] } [@@deriving of_json, jsonschema]
+
+  type removal = {
+    container_id : string; [@description "Container ID or name"]
+    force : Derived.Flag.t option; [@option] [@description "Force remove the container"]
+  }
+  [@@deriving of_json, jsonschema]
+end
 
 let docker { World.Docker.containers; states; images; logs; quiet } =
   let states = Hashtbl.of_seq (List.to_seq states) in
@@ -2859,26 +2294,25 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
   let bytes size =
     Scanf.sscanf_opt size "%d%s" (fun n unit -> match unit with "GB" -> n * 1_000_000_000 | "MB" -> n * 1_000_000 | "kB" -> n * 1000 | _ -> n) |> Option.value ~default:0
   in
-  let image_record (id, repository, tag, size, created) : Wire.docker_image =
+  let image_record (id, repository, tag, size, created) : Docker_wire.image =
     let full = id ^ String.make (max 0 (71 - String.length id)) '0' in
     {
       id = full;
-      tags = Derived.Foreign.of_json (list_to_json string_to_json [ repository ^ ":" ^ tag ]);
+      tags = [ repository ^ ":" ^ tag ];
       short_id = String.sub full 0 (min (String.length full) 17);
-      labels = Derived.Foreign.of_json (Derived.Empty.to_json Derived.Empty.Empty);
-      repo_tags = Derived.Foreign.of_json (list_to_json string_to_json [ repository ^ ":" ^ tag ]);
-      repo_digests = Derived.Foreign.of_json (list_to_json string_to_json []);
+      labels = Empty;
+      repo_tags = [ repository ^ ":" ^ tag ];
+      repo_digests = [];
       created = ago created;
       size = bytes size;
     }
   in
-  let image_json image = (Wire.docker_image_to_json (image_record image) :> Yojson.Safe.t) in
   let state id = Option.value ~default:(`Up "2 hours") (Hashtbl.find_opt states id) in
-  let described (id, name, image, ports) : Wire.docker_container =
+  let described (id, name, image, ports) : Docker_wire.container =
     let status, running, exit_code, started_at, finished_at =
       match state id with
-      | `Up since -> ("running", true, 0, ago since, "0001-01-01T00:00:00Z")
-      | `Exited (code, when_) -> ("exited", false, code, ago "2 hours", ago when_)
+      | `Up since -> (Docker_wire.Running, true, 0, ago since, "0001-01-01T00:00:00Z")
+      | `Exited (code, when_) -> (Exited, false, code, ago "2 hours", ago when_)
     in
     let bindings =
       List.filter_map
@@ -2886,7 +2320,7 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
           match String.split_on_char '>' binding with
           | [ host; inner ] -> (
               match String.split_on_char ':' (String.sub host 0 (String.length host - 1)) with
-              | [ host_ip; host_port ] -> Some (inner, [ ({ host_ip; host_port } : Wire.docker_port) ])
+              | [ host_ip; host_port ] -> Some (inner, [ ({ host_ip; host_port } : Docker_wire.port) ])
               | _ -> None)
           | _ -> None)
         (List.filter (fun part -> part <> "") (String.split_on_char ',' (String.concat "" (String.split_on_char ' ' ports))))
@@ -2907,111 +2341,68 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
       config = { hostname = id; user = ""; image };
     }
   in
-  let container found = (Wire.docker_container_to_json (described found) :> Yojson.Safe.t) in
   let present () = List.filter (fun (id, _, _, _) -> not (Hashtbl.mem removed id)) containers in
-  let found arguments =
-    Result.bind (By_fields.given arguments "container_id") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "container" (`String wanted))
-          (List.find_opt (fun (id, name, _, _) -> id = wanted || name = wanted || String.starts_with ~prefix:id wanted) (present ())))
+  let found wanted =
+    Option.to_result ~none:(Tool.unknown "container" (`Named wanted))
+      (List.find_opt (fun (id, name, _, _) -> id = wanted || name = wanted || String.starts_with ~prefix:id wanted) (present ()))
   in
-  let id_field = By_fields.required "container_id" `String "Container ID or name" in
   [
-    {
-      By_fields.name = "list_containers";
-      about = "List all Docker containers";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "all" `Boolean "Show all containers (default shows just running)"; By_fields.optional "filters" `Object "Filter containers" ];
-      run =
-        (fun arguments ->
-          let shown =
-            List.filter
-              (fun (id, _, _, _) -> By_fields.flag arguments "all" ~set:true ~unset:(match state id with `Up _ -> true | `Exited _ -> false))
-              (present ())
-          in
-          Ok (Wire.docker_result_to_json {
-              result = Derived.Foreign.taken (`List (List.map container shown));
-            } :> Yojson.Safe.t));
-    };
-    {
-      name = "list_images";
-      about = "List Docker images";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "name" `String "Filter images by repository name"; By_fields.optional "all" `Boolean "Show all images (default hides intermediate)" ];
-      run =
-        (fun arguments ->
-          let keeps (_, repository, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> mentions repository wanted) (By_fields.text arguments "name") in
-          Ok (Wire.docker_result_to_json {
-              result = Derived.Foreign.taken (`List (List.map image_json (List.filter keeps images)));
-            } :> Yojson.Safe.t));
-    };
-    {
-      name = "fetch_container_logs";
-      about = "Fetch logs for a Docker container";
-      access = Tool.Reads;
-      fields = [ id_field; By_fields.optional "tail" `Integer "Number of lines to show from the end" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun (_, name, _, _) ->
-              let lines = Option.value ~default:quiet (List.assoc_opt name logs) in
-              let tail = By_fields.number arguments "tail" ~default:100 in
-              (Wire.docker_logs_to_json {
-                  logs = Derived.Foreign.taken (`List (List.map (fun line -> `String line) (List.filteri (fun i _ -> i >= List.length lines - tail) lines)));
-                } :> Yojson.Safe.t))
-            (found arguments));
-    };
-    {
-      name = "start_container";
-      about = "Start a Docker container";
-      access = Tool.Changes;
-      fields = [ id_field ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun ((id, _, _, _) as found) ->
-              Hashtbl.replace states id (`Up "0 minutes");
-              Hashtbl.replace restarts id (1 + Option.value ~default:0 (Hashtbl.find_opt restarts id));
-              container found)
-            (found arguments));
-    };
-    {
-      name = "stop_container";
-      about = "Stop a Docker container";
-      access = Tool.Changes;
-      fields = [ id_field ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun ((id, _, _, _) as found) ->
-              Hashtbl.replace states id (`Exited (0, "0 minutes ago"));
-              container found)
-            (found arguments));
-    };
-    {
-      name = "remove_container";
-      about = "Remove a Docker container";
-      access = Tool.Changes;
-      fields = [ id_field; By_fields.optional "force" `Boolean "Force remove the container" ];
-      run =
-        (fun arguments ->
-          Result.bind (found arguments) (fun ((id, name, _, _) as found) ->
-              match (state id, By_fields.flag arguments "force" ~set:`Force ~unset:`Gentle) with
-              | `Up _, `Gentle -> Error { Tool.code = "container_running"; id = `String name; text = "Stop the container before removing it, or force the removal" }
-              | `Exited _, _ | `Up _, `Force ->
-                  let last = described found in
-                  Hashtbl.replace removed id ();
-                  Ok (Wire.docker_container_to_json { last with status = "removed" } :> Yojson.Safe.t)));
-    };
+    Tool.typed ~name:"list_containers" ~about:"List all Docker containers" Tool.Reads
+      { Derived.schema = Docker_wire.containers_wanted_jsonschema; of_json = Docker_wire.containers_wanted_of_json } (Docker_wire.result_to_json Docker_wire.container_to_json)
+      (fun ({ all; _ } : Docker_wire.containers_wanted) ->
+        let shown = List.filter (fun (id, _, _, _) -> Derived.Flag.fold ~on:true ~off:(match state id with `Up _ -> true | `Exited _ -> false) all) (present ()) in
+        Ok { Docker_wire.result = List.map described shown });
+    Tool.typed ~name:"list_images" ~about:"List Docker images" Tool.Reads
+      { Derived.schema = Docker_wire.images_wanted_jsonschema; of_json = Docker_wire.images_wanted_of_json } (Docker_wire.result_to_json Docker_wire.image_to_json)
+      (fun ({ name; _ } : Docker_wire.images_wanted) ->
+        let keeps (_, repository, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> mentions repository wanted) name in
+        Ok { Docker_wire.result = List.map image_record (List.filter keeps images) });
+    Tool.typed ~name:"fetch_container_logs" ~about:"Fetch logs for a Docker container" Tool.Reads
+      { Derived.schema = Docker_wire.logs_wanted_jsonschema; of_json = Docker_wire.logs_wanted_of_json } Docker_wire.logs_to_json
+      (fun ({ container_id; tail } : Docker_wire.logs_wanted) ->
+        Result.map
+          (fun (_, name, _, _) ->
+            let lines = Option.value ~default:quiet (List.assoc_opt name logs) in
+            let tail = Derived.Number.value ~default:100 tail in
+            { Docker_wire.logs = List.filteri (fun i _ -> i >= List.length lines - tail) lines })
+          (found container_id));
+    Tool.typed ~name:"start_container" ~about:"Start a Docker container" Tool.Changes
+      { Derived.schema = Docker_wire.container_wanted_jsonschema; of_json = Docker_wire.container_wanted_of_json } Docker_wire.container_to_json
+      (fun ({ container_id } : Docker_wire.container_wanted) ->
+        Result.map
+          (fun ((id, _, _, _) as found) ->
+            Hashtbl.replace states id (`Up "0 minutes");
+            Hashtbl.replace restarts id (1 + Option.value ~default:0 (Hashtbl.find_opt restarts id));
+            described found)
+          (found container_id));
+    Tool.typed ~name:"stop_container" ~about:"Stop a Docker container" Tool.Changes
+      { Derived.schema = Docker_wire.container_wanted_jsonschema; of_json = Docker_wire.container_wanted_of_json } Docker_wire.container_to_json
+      (fun ({ container_id } : Docker_wire.container_wanted) ->
+        Result.map
+          (fun ((id, _, _, _) as found) ->
+            Hashtbl.replace states id (`Exited (0, "0 minutes ago"));
+            described found)
+          (found container_id));
+    Tool.typed ~name:"remove_container" ~about:"Remove a Docker container" Tool.Changes
+      { Derived.schema = Docker_wire.removal_jsonschema; of_json = Docker_wire.removal_of_json } Docker_wire.container_to_json
+      (fun ({ container_id; force } : Docker_wire.removal) ->
+        Result.bind (found container_id) (fun ((id, name, _, _) as found) ->
+            match (state id, Derived.Flag.fold ~on:`Force ~off:`Gentle force) with
+            | `Up _, `Gentle -> Error { Tool.code = "container_running"; id = Tool.Named name; text = "Stop the container before removing it, or force the removal" }
+            | `Exited _, _ | `Up _, `Force ->
+                let last = described found in
+                Hashtbl.replace removed id ();
+                Ok { last with status = Removed }));
   ]
 
-let servers (world : World.t) : (string * (unit -> By_fields.t list)) list =
+let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
   [
     ("vercel", fun () -> vercel world.World.vercel);
-    ("pagerduty", fun () -> Demo_pagerduty.tools world.World.pagerduty);
-    ("grafana", fun () -> Demo_grafana.tools world.World.grafana);
+    ("pagerduty", fun () -> List.map By_fields.tool (Demo_pagerduty.tools world.World.pagerduty));
+    ("grafana", fun () -> List.map By_fields.tool (Demo_grafana.tools world.World.grafana));
     ("kubernetes", fun () -> kubernetes world.World.kubernetes);
     ("postgres", fun () -> postgres world.World.postgres);
-    ("stripe", fun () -> Demo_stripe.tools world.World.stripe);
+    ("stripe", fun () -> List.map By_fields.tool (Demo_stripe.tools world.World.stripe));
     ("aws", fun () -> aws world.World.aws);
     ("cloudflare", fun () -> cloudflare world.World.cloudflare);
     ("actions", fun () -> actions world.World.actions);

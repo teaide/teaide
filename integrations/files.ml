@@ -29,19 +29,19 @@ let failure = function
   | `Files error ->
       let code, id, text =
         match error with
-        | Outside path -> ("outside_project", `String path, "Path is outside the project: " ^ path)
-        | Root path -> ("project_root", `String path, "Path points at the project root: " ^ path)
-        | Git_folder path -> ("git_folder", `String path, "The .git folder cannot be changed: " ^ path)
-        | Unreadable ({ path; report } as told) -> ("unreadable", reported_to_json told, "Cannot read " ^ path ^ ": " ^ report)
-        | Unwritable ({ path; report } as told) -> ("unwritable", reported_to_json told, "Cannot write " ^ path ^ ": " ^ report)
-        | Untrashable ({ path; report } as told) -> ("untrashable", reported_to_json told, "Cannot move " ^ path ^ " to the trash: " ^ report)
+        | Outside path -> ("outside_project", Tool.Named path, "Path is outside the project: " ^ path)
+        | Root path -> ("project_root", Tool.Named path, "Path points at the project root: " ^ path)
+        | Git_folder path -> ("git_folder", Tool.Named path, "The .git folder cannot be changed: " ^ path)
+        | Unreadable ({ path; report } as told) -> ("unreadable", Tool.Described (reported_to_json told), "Cannot read " ^ path ^ ": " ^ report)
+        | Unwritable ({ path; report } as told) -> ("unwritable", Tool.Described (reported_to_json told), "Cannot write " ^ path ^ ": " ^ report)
+        | Untrashable ({ path; report } as told) -> ("untrashable", Tool.Described (reported_to_json told), "Cannot move " ^ path ^ " to the trash: " ^ report)
         | Conflict ({ path; version } as now) ->
-            ("version_conflict", versioned_to_json now, "Conflict: " ^ path ^ " changed after the edit began (current version " ^ version ^ ")")
-        | Vanished path -> ("vanished", `String path, "Conflict: " ^ path ^ " no longer exists")
-        | Exists path -> ("exists", `String path, "Already exists: " ^ path)
-        | Uncreatable ({ path; report } as told) -> ("uncreatable", reported_to_json told, "Cannot create " ^ path ^ ": " ^ report)
-        | Not_directory path -> ("not_directory", `String path, "This is a file, not a folder: " ^ path)
-        | Unrenamable ({ path; report } as told) -> ("unrenamable", reported_to_json told, "Cannot rename " ^ path ^ ": " ^ report)
+            ("version_conflict", Tool.Described (versioned_to_json now), "Conflict: " ^ path ^ " changed after the edit began (current version " ^ version ^ ")")
+        | Vanished path -> ("vanished", Tool.Named path, "Conflict: " ^ path ^ " no longer exists")
+        | Exists path -> ("exists", Tool.Named path, "Already exists: " ^ path)
+        | Uncreatable ({ path; report } as told) -> ("uncreatable", Tool.Described (reported_to_json told), "Cannot create " ^ path ^ ": " ^ report)
+        | Not_directory path -> ("not_directory", Tool.Named path, "This is a file, not a folder: " ^ path)
+        | Unrenamable ({ path; report } as told) -> ("unrenamable", Tool.Described (reported_to_json told), "Cannot rename " ^ path ^ ": " ^ report)
       in
       { Tool.code; id; text }
 

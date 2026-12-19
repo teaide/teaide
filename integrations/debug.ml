@@ -317,40 +317,40 @@ let debug () =
   let failure = function
     | (`Tool _ | `Files _) as wrong -> Files.failure wrong
     | `Adapter (Debug_adapter.Unknown_language language) ->
-        { Tool.code = "unknown_language"; id = `String language; text = "No debug adapter for " ^ language ^ "; use node, python, ocaml or native" }
+        { Tool.code = "unknown_language"; id = Tool.Named language; text = "No debug adapter for " ^ language ^ "; use node, python, ocaml or native" }
     | `Adapter (Unguessable command) ->
-        { Tool.code = "language_unguessable"; id = `String command; text = "Cannot tell the language of " ^ command ^ "; pass language" }
-    | `Adapter Empty_command -> { Tool.code = "empty_command"; id = `Null; text = "Empty command" }
+        { Tool.code = "language_unguessable"; id = Tool.Named command; text = "Cannot tell the language of " ^ command ^ "; pass language" }
+    | `Adapter Empty_command -> { Tool.code = "empty_command"; id = Tool.Nothing; text = "Empty command" }
     | `Adapter (Command_unsupported { language; command }) ->
         {
           Tool.code = "command_unsupported";
-          id = unsupported_command_to_json { language = Debug_adapter.name language; command };
+          id = Tool.Described (unsupported_command_to_json { language = Debug_adapter.name language; command });
           text = Printf.sprintf "The %s adapter cannot run %s; pass program instead" (Debug_adapter.name language) command;
         }
     | `Adapter (Attach_unsupported { language; process }) ->
         let port, pid = match process with Debug_adapter.Port port -> (Some port, None) | Pid pid -> (None, Some pid) in
         {
           Tool.code = "attach_unsupported";
-          id = unattachable_to_json { language = Debug_adapter.name language; port; pid };
+          id = Tool.Described (unattachable_to_json { language = Debug_adapter.name language; port; pid });
           text = Printf.sprintf "The %s adapter cannot attach this way" (Debug_adapter.name language);
         }
-    | `Debug No_session -> { Tool.code = "no_session"; id = `Null; text = "No debug session; start one with debug_launch" }
-    | `Debug (Unknown_session id) -> Tool.unknown "session" (`Int id)
-    | `Debug No_target -> { Tool.code = "missing_program"; id = `Null; text = "Pass program or command" }
-    | `Debug Both_targets -> { Tool.code = "program_and_command"; id = `Null; text = "Pass program or command, not both" }
-    | `Debug No_process -> { Tool.code = "missing_port_or_pid"; id = `Null; text = "Pass port or pid" }
+    | `Debug No_session -> { Tool.code = "no_session"; id = Tool.Nothing; text = "No debug session; start one with debug_launch" }
+    | `Debug (Unknown_session id) -> Tool.unknown "session" (`Numbered id)
+    | `Debug No_target -> { Tool.code = "missing_program"; id = Tool.Nothing; text = "Pass program or command" }
+    | `Debug Both_targets -> { Tool.code = "program_and_command"; id = Tool.Nothing; text = "Pass program or command, not both" }
+    | `Debug No_process -> { Tool.code = "missing_port_or_pid"; id = Tool.Nothing; text = "Pass port or pid" }
     | `Debug (Bad_lines given) ->
-        { Tool.code = "invalid_lines"; id = Derived.Foreign.to_json given; text = "lines must be line numbers or {line, condition?, logMessage?}" }
+        { Tool.code = "invalid_lines"; id = Tool.Described (Derived.Foreign.to_json given); text = "lines must be line numbers or {line, condition?, logMessage?}" }
     | `Debug (Adapter_missing { language; needs; install }) ->
         {
           Tool.code = "adapter_missing";
-          id = missing_to_json { language = Debug_adapter.name language; needs; install };
+          id = Tool.Described (missing_to_json { language = Debug_adapter.name language; needs; install });
           text = Printf.sprintf "No %s debug adapter: %s is missing; install it with: %s" (Debug_adapter.name language) needs install;
         }
     | `Debug (Adapter_installing language) ->
         {
           Tool.code = "adapter_installing";
-          id = `String (Debug_adapter.name language);
+          id = Tool.Named (Debug_adapter.name language);
           text = Printf.sprintf "The %s debug adapter is being installed; try again shortly" (Debug_adapter.name language);
         }
     | `Debug (Adapter_install_failed { language; error }) ->
@@ -363,35 +363,35 @@ let debug () =
         in
         {
           Tool.code = "adapter_install_failed";
-          id = install_failed_to_json { language = Debug_adapter.name language; cause };
+          id = Tool.Described (install_failed_to_json { language = Debug_adapter.name language; cause });
           text = Printf.sprintf "Installing the %s debug adapter failed: %s" (Debug_adapter.name language) text;
         }
     | `Debug (Evaluate_unsupported language) ->
         {
           Tool.code = "evaluate_unsupported";
-          id = `String (Debug_adapter.name language);
+          id = Tool.Named (Debug_adapter.name language);
           text = Printf.sprintf "The %s debug adapter cannot evaluate expressions; read debug_variables instead" (Debug_adapter.name language);
         }
     | `Session (Debug_session.Unstartable { program; report }) ->
-        { Tool.code = "adapter_unstartable"; id = unstartable_to_json { program; report }; text = "Cannot start " ^ program ^ ": " ^ report }
-    | `Session (Unannounced { tail }) -> { Tool.code = "adapter_unannounced"; id = tailed_failure_to_json { tail }; text = "The debug adapter printed no port" }
+        { Tool.code = "adapter_unstartable"; id = Tool.Described (unstartable_to_json { program; report }); text = "Cannot start " ^ program ^ ": " ^ report }
+    | `Session (Unannounced { tail }) -> { Tool.code = "adapter_unannounced"; id = Tool.Described (tailed_failure_to_json { tail }); text = "The debug adapter printed no port" }
     | `Session (Unreachable { port; report }) ->
-        { Tool.code = "adapter_unreachable"; id = unreachable_to_json { port; report }; text = "Cannot reach the debug adapter: " ^ report }
+        { Tool.code = "adapter_unreachable"; id = Tool.Described (unreachable_to_json { port; report }); text = "Cannot reach the debug adapter: " ^ report }
     | `Session (Lost { tail }) ->
         {
           Tool.code = "adapter_exited";
-          id = tailed_failure_to_json { tail };
+          id = Tool.Described (tailed_failure_to_json { tail });
           text = "The debug adapter went away" ^ Option.fold ~none:"" ~some:(fun line -> ": " ^ line) tail;
         }
-    | `Session Not_stopped -> { Tool.code = "not_stopped"; id = `Null; text = "The program is not stopped" }
-    | `Session Not_running -> { Tool.code = "not_running"; id = `Null; text = "The program is not running" }
-    | `Session No_threads -> { Tool.code = "no_threads"; id = `Null; text = "The program has no threads to pause" }
-    | `Wire Debug_wire.Closed -> { Tool.code = "adapter_closed"; id = `Null; text = "The debug adapter closed the connection" }
-    | `Wire (Refused { command; message }) -> { Tool.code = "adapter_refused"; id = refused_to_json { command; message }; text = command ^ ": " ^ message }
+    | `Session Not_stopped -> { Tool.code = "not_stopped"; id = Tool.Nothing; text = "The program is not stopped" }
+    | `Session Not_running -> { Tool.code = "not_running"; id = Tool.Nothing; text = "The program is not running" }
+    | `Session No_threads -> { Tool.code = "no_threads"; id = Tool.Nothing; text = "The program has no threads to pause" }
+    | `Wire Debug_wire.Closed -> { Tool.code = "adapter_closed"; id = Tool.Nothing; text = "The debug adapter closed the connection" }
+    | `Wire (Refused { command; message }) -> { Tool.code = "adapter_refused"; id = Tool.Described (refused_to_json { command; message }); text = command ^ ": " ^ message }
     | `Wire (Silent { command; seconds }) ->
         {
           Tool.code = "adapter_timeout";
-          id = silent_to_json { command; seconds };
+          id = Tool.Described (silent_to_json { command; seconds });
           text = Printf.sprintf "The debug adapter did not answer %s in %.0f s" command seconds;
         }
   in

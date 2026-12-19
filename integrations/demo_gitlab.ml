@@ -148,7 +148,7 @@ let gitlab (world : World.Gitlab.t) =
   let user name : Wire.author = { username = String.lowercase_ascii name; name } in
   let project arguments key =
     let* given = By_fields.given arguments key in
-    if given = world.repository || given = "1" then Ok () else Error (Tool.unknown "project" (`String given))
+    if given = world.repository || given = "1" then Ok () else Error (Tool.unknown "project" (`Named given))
   in
   let run_name = function
     | World.Gitlab.Created -> "created"
@@ -236,7 +236,7 @@ let gitlab (world : World.Gitlab.t) =
   let request arguments =
     let* () = project arguments "project_id" in
     let* iid = By_fields.given_number arguments "merge_request_iid" in
-    Option.to_result ~none:(Tool.unknown "merge_request" (`Int iid)) (List.find_opt (fun (request : World.Gitlab.merge_request) -> request.iid = iid) !merge_requests)
+    Option.to_result ~none:(Tool.unknown "merge_request" (`Numbered iid)) (List.find_opt (fun (request : World.Gitlab.merge_request) -> request.iid = iid) !merge_requests)
   in
   let kept (changed : World.Gitlab.merge_request) =
     merge_requests := List.map (fun (request : World.Gitlab.merge_request) -> if request.iid = changed.iid then changed else request) !merge_requests;
@@ -244,7 +244,7 @@ let gitlab (world : World.Gitlab.t) =
   in
   let pipeline arguments =
     let* id = By_fields.given_number arguments "pipeline_id" in
-    Option.to_result ~none:(Tool.unknown "pipeline" (`Int id)) (List.find_opt (fun (pipeline : World.Gitlab.pipeline) -> pipeline.id = id) !pipelines)
+    Option.to_result ~none:(Tool.unknown "pipeline" (`Numbered id)) (List.find_opt (fun (pipeline : World.Gitlab.pipeline) -> pipeline.id = id) !pipelines)
   in
   let issue_info (issue : World.Gitlab.issue) : Wire.issue =
     {
@@ -267,12 +267,12 @@ let gitlab (world : World.Gitlab.t) =
   let issue arguments =
     let* () = project arguments "project_id" in
     let* iid = By_fields.given_number arguments "work_item_iid" in
-    Option.to_result ~none:(Tool.unknown "work_item" (`Int iid)) (List.find_opt (fun (issue : World.Gitlab.issue) -> issue.iid = iid) !issues)
+    Option.to_result ~none:(Tool.unknown "work_item" (`Numbered iid)) (List.find_opt (fun (issue : World.Gitlab.issue) -> issue.iid = iid) !issues)
   in
   let included arguments facet =
     match By_fields.field arguments "include" with Some (`List facets) -> List.mem (`String facet) facets | Some (`String given) -> given = facet | _ -> false
   in
-  let invalid key value = Error { Tool.code = "invalid_argument"; id = `String key; text = Printf.sprintf "%s cannot be %s" key value } in
+  let invalid key value = Error { Tool.code = "invalid_argument"; id = Tool.Named key; text = Printf.sprintf "%s cannot be %s" key value } in
   let project_field = By_fields.required "project_id" `String "Project id or full path" in
   let request_field = By_fields.required "merge_request_iid" `Integer "The merge request's iid" in
   [
@@ -419,7 +419,7 @@ let gitlab (world : World.Gitlab.t) =
           match (found.state, merge_status found) with
           | Merged, _ -> Ok (Wire.merge_request_to_json { (request_info found) with status = Some "already_merged" } :> Yojson.Safe.t)
           | Opened, "mergeable" -> Ok (Wire.merge_request_to_json { (request_info (kept { found with state = Merged; updated = now () })) with status = Some "merged" } :> Yojson.Safe.t)
-          | (Opened | Closed), status -> Error { Tool.code = "not_mergeable"; id = `String status; text = "The merge request cannot be merged: " ^ status });
+          | (Opened | Closed), status -> Error { Tool.code = "not_mergeable"; id = Tool.Named status; text = "The merge request cannot be merged: " ^ status });
     };
     {
       name = "save_merge_request";
@@ -522,7 +522,7 @@ let gitlab (world : World.Gitlab.t) =
         (fun arguments ->
           let* () = project arguments "id" in
           let* id = By_fields.given_number arguments "job_id" in
-          Option.to_result ~none:(Tool.unknown "job" (`Int id))
+          Option.to_result ~none:(Tool.unknown "job" (`Numbered id))
             (List.find_map
                (fun (pipeline : World.Gitlab.pipeline) ->
                  Option.map
@@ -566,7 +566,7 @@ let gitlab (world : World.Gitlab.t) =
                         (fun (job : World.Gitlab.job) -> match job.status with Running | Created -> { job with status = World.Gitlab.Canceled } | Success | Failed | Canceled | Skipped -> job)
                         found.jobs;
                   }
-            | ("retry" | "cancel"), status -> Error { Tool.code = "not_" ^ action ^ "able"; id = `String (run_name status); text = "A " ^ run_name status ^ " pipeline cannot take " ^ action }
+            | ("retry" | "cancel"), status -> Error { Tool.code = "not_" ^ action ^ "able"; id = Tool.Named (run_name status); text = "A " ^ run_name status ^ " pipeline cannot take " ^ action }
             | other, _ -> invalid "action" other
           in
           pipelines := List.map (fun (other : World.Gitlab.pipeline) -> if other.id = changed.id then changed else other) !pipelines;

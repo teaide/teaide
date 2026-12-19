@@ -848,7 +848,15 @@ module Postgres = struct
   (** A foreign key: a column of this table that points at another table's column. *)
   type reference = { constraint_name : string; from : string; target : string; target_column : string }
 
-  type table = { table : string; columns : column list; indexes : index list; references : reference list; rows : Yojson.Safe.t list list  (** In column order. *) }
+  (** One value in a row. *)
+  type cell =
+    | Text of string
+    | Whole of int
+    | Truth of bool
+    | Nothing  (** SQL NULL. *)
+    | Document of Yojson.Basic.t  (** A jsonb value, as its own type's derived codec writes it. *)
+
+  type table = { table : string; columns : column list; indexes : index list; references : reference list; rows : cell list list  (** In column order. *) }
 
   type t = { database : string; version : string; tables : table list }
 end
