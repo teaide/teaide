@@ -21,6 +21,7 @@
   digestif
   base64
   eqaf
+  decompress
   mirage-crypto
   mirage-crypto-ec
   mirage-crypto-rng
