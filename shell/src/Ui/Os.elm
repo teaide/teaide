@@ -2738,8 +2738,12 @@ appMark size source =
 waitingTile : { count : Int, rows : List { source : String, title : String, age : String }, sources : List { source : String, title : String }, change : Maybe { words : String, onUndo : msg } } -> Html msg
 waitingTile tile =
     let
-        more shown =
-            String.fromInt (max 0 (tile.count - shown))
+        more size prefix shown =
+            if tile.count > shown then
+                [ Html.span [ class size ] [ Html.text (prefix ++ String.fromInt (tile.count - shown) ++ " more") ] ]
+
+            else
+                []
     in
     Html.div [ class "hs-wait", attribute "aria-label" ("Waiting for you, " ++ String.fromInt tile.count ++ " items") ]
         [ Html.div [ class "hs-wait-head" ] [ Html.strong [] [ Html.text "Waiting for you" ], Html.span [ class "hs-wait-count" ] [ Html.text (String.fromInt tile.count) ] ]
@@ -2751,10 +2755,9 @@ waitingTile tile =
         , Html.div [ class "hs-wait-srcs" ]
             (Maybe.withDefault
                 (List.map (\source -> appMark "hs-wait-sm" source.source) tile.sources
-                    ++ [ Html.span [ class "hs-wait-names" ] [ Html.text (String.join ", " (List.map .title tile.sources)) ]
-                       , Html.span [ class "hs-wait-wide" ] [ Html.text ("· +" ++ more 4 ++ " more") ]
-                       , Html.span [ class "hs-wait-narrow" ] [ Html.text ("+" ++ more 3 ++ " more") ]
-                       ]
+                    ++ Html.span [ class "hs-wait-names" ] [ Html.text (String.join ", " (List.map .title tile.sources)) ]
+                    :: more "hs-wait-wide" "· +" 4
+                    ++ more "hs-wait-narrow" "+" 3
                 )
                 (Maybe.map
                     (\change ->
