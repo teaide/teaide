@@ -1,3 +1,4 @@
 # Strings that are other people's words or formats: the file, then the reason.
 core/derived/by_number/by_number.ml OCaml's own operator names and argument labels, which the ratchet of numbers looks for in the syntax tree
 core/derived/by_number/main.ml the ratchet's command words, check and write, and the test_ prefix of files it skips, as by_string's and by_hand's main
+core/elm_source/print.ml Elm's own syntax ("_", "()", brackets), which the printer writes
