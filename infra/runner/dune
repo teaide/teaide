@@ -1,0 +1,7 @@
+; The machine that runs TeaIDE's GitHub Actions jobs as a self-hosted runner, as Puppet written with puppetx.
+
+(executable
+ (name site)
+ (libraries puppetx)
+ (preprocess
+  (pps puppetx.ppx)))
