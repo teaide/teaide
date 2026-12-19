@@ -27,6 +27,15 @@ val redeem :
   result
 
 val holder : t -> string -> Registry.standing option
+
+(** The live offers, whose codes a phone through the cloud may prove. *)
+val waiting : t -> Registry.Offer.t list
+
+(** A phone through the cloud proved none of the live codes. *)
+val missed : t -> (unit, [> `Registry of Registry.refusal | `Pairing of error ]) result
+
+(** A paired device and its credential's fingerprint, which its streams through the cloud prove. *)
+val proof : t -> Protocol.device_id -> (Device.t * Credential.fingerprint) option
 val revoke : t -> by:Protocol.revoker -> Protocol.device_id -> (Device.t, [> `Registry of Registry.refusal | `Pairing of error ]) result
 val revoked : t -> Protocol.device_id -> unit Lwt.t
 val devices : t -> Device.t list

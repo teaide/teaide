@@ -207,6 +207,10 @@ let redeem t ~master ~code ~name =
           (paired.device, paired.credential))
         (locked t (fun registry -> Registry.redeem registry ~now:(Unix.gettimeofday ()) ~master ~code ~name)))
 
+let waiting t = Registry.waiting (Registry.restore ~random:t.random (read t)) ~now:(Unix.gettimeofday ())
+let missed t = Result.join (locked t (fun registry -> Ok (Registry.miss registry ~now:(Unix.gettimeofday ()))))
+let proof t id = Registry.proof (Registry.restore ~random:t.random (read t)) id
+
 let holder t presented = Registry.holder (Registry.restore ~random:t.random (read t)) presented
 
 let cut t (Protocol.Device_id id) =

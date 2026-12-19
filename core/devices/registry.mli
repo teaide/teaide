@@ -43,6 +43,15 @@ val restore : random:(int -> string) -> state -> t
 val offer : t -> now:float -> replaces:string option -> Offer.t
 val redeem : t -> now:float -> master:string -> code:string -> name:Collab.Person.Name.t -> (paired, [> `Registry of refusal ]) result
 val holder : t -> string -> standing option
+
+(** A wrong code typed where no offer could be told apart (a phone's stream that opened under no live code): it counts as {!redeem}'s do. *)
+val miss : t -> now:float -> (unit, [> `Registry of refusal ]) result
+
+(** The offers that a phone may still redeem. *)
+val waiting : t -> now:float -> Offer.t list
+
+(** A paired device and the fingerprint of its credential. *)
+val proof : t -> Protocol.device_id -> (Device.t * Credential.fingerprint) option
 val revoke : t -> Protocol.device_id -> (Device.t, [> `Registry of refusal ]) result
 val devices : t -> Device.t list
 val ledger : t -> (standing * Credential.fingerprint) list

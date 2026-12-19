@@ -49,6 +49,21 @@ let offer t ~now ~replaces =
   t.missed <- 0;
   fresh
 
+let miss t ~now =
+  t.missed <- t.missed + 1;
+  let live = List.exists (fun ((known : Offer.t), fate) -> fate = Waiting && known.expires >= now) t.offers in
+  if t.missed >= misses && live then begin
+    t.offers <- List.map (fun (known, fate) -> (known, match fate with Waiting -> Withdrawn | other -> other)) t.offers;
+    t.missed <- 0;
+    Error (`Registry Locked)
+  end
+  else Error (`Registry Code_unknown)
+
+let waiting t ~now = List.filter_map (fun ((known : Offer.t), fate) -> match fate with Waiting when known.expires >= now -> Some known | Waiting | Redeemed | Withdrawn -> None) t.offers
+
+let proof t id =
+  List.find_map (fun (standing, fingerprint) -> match standing with Paired device when device.Device.id = id -> Some (device, fingerprint) | Paired _ | Revoked _ -> None) t.ledger
+
 let redeem t ~now ~master ~code ~name =
   let found =
     Result.fold ~error:(fun (`Pairing_code Pairing_code.Malformed) -> None)
@@ -58,16 +73,7 @@ let redeem t ~now ~master ~code ~name =
           t.offers)
       (Pairing_code.parse code)
   in
-  let missed () =
-    t.missed <- t.missed + 1;
-    let live = List.exists (fun ((known : Offer.t), fate) -> fate = Waiting && known.expires >= now) t.offers in
-    if t.missed >= misses && live then begin
-      t.offers <- List.map (fun (known, fate) -> (known, match fate with Waiting -> Withdrawn | other -> other)) t.offers;
-      t.missed <- 0;
-      Error (`Registry Locked)
-    end
-    else Error (`Registry Code_unknown)
-  in
+  let missed () = miss t ~now in
   match found with
   | None -> missed ()
   | Some (_, Redeemed) -> Error (`Registry Code_used)
