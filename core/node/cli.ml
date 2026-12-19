@@ -79,14 +79,7 @@ type t =
   | Cloud of cloud
   | Help
 
-type error =
-  | Unknown_verb of string
-  | Unknown_flag of { verb : string; flag : string }
-  | Missing_value of string
-  | Missing_argument of { verb : string; argument : string }
-  | Extra_argument of string
-  | Bad_value of { flag : string; value : string; expected : string }
-  | Bad_id of { expected : string; given : string }
+type error = Refused of string
 
 module Verb = struct
   type t =
@@ -210,7 +203,14 @@ module Cloud_verb = struct
   type t = Login [@name "login"] | Devices [@name "devices"] | Revoke [@name "revoke"] | Connect [@name "connect"] [@@deriving json] [@@compact_variants]
 end
 
-let grants = [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny); ("revoke", Protocol.Grant_revoked) ]
+(** How [teaide permit] says a grant. *)
+module Grant_word = struct
+  type t = Once [@name "once"] | Always [@name "always"] | Deny [@name "deny"] | Revoke [@name "revoke"]
+  [@@deriving json, enumerate] [@@compact_variants]
+
+  let grant = function Once -> Protocol.Once | Always -> Always | Deny -> Deny | Revoke -> Grant_revoked
+  let of_grant : Protocol.grant -> t = function Once -> Once | Always -> Always | Deny -> Deny | Grant_revoked -> Revoke
+end
 
 let usage =
   String.concat "\n"
@@ -255,402 +255,274 @@ let usage =
     ]
 
 let parse arguments =
+  let open Cmdliner in
   let said = Derived.Word.said Verb.to_json in
-  let flagged = Derived.Word.said Flag.to_json in
-  let fail error = Error (`Cli error) in
-  let ( let* ) = Result.bind in
-  let rec split verb (values, on, positional) = function
-    | [] -> Ok (List.rev values, on, List.rev positional)
-    | "--" :: rest -> Ok (List.rev values, on, List.rev_append positional rest)
-    | word :: rest when String.length word > 2 && String.starts_with ~prefix:"--" word -> (
-        let written = String.sub word 2 (String.length word - 2) in
-        let name, given =
-          Option.fold ~none:(written, None)
-            ~some:(fun at -> (String.sub written 0 at, Some (String.sub written (at + 1) (String.length written - at - 1))))
-            (String.index_opt written '=')
+  let spelled name = Derived.Word.said Flag.to_json name in
+  let parsed_as docv expected parse print =
+    Arg.Conv.make ~docv
+      ~parser:(fun given -> Option.to_result ~none:(Printf.sprintf "%S is not %s" given expected) (parse given))
+      ~pp:(fun formatter value -> Format.pp_print_string formatter (print value))
+      ()
+  in
+  let checked docv parse print =
+    Arg.Conv.make ~docv ~parser:parse ~pp:(fun formatter value -> Format.pp_print_string formatter (print value)) ()
+  in
+  let words print all = Arg.enum (List.map (fun value -> (print value, value)) all) in
+  let text name = Arg.(value & opt (some string) None & info [ spelled name ]) in
+  let needed name docv given = Arg.(required & opt (some given) None & info [ spelled name ] ~docv) in
+  let switch name off on = Arg.(value & vflag off [ (on, info [ spelled name ]) ]) in
+  let at place docv given = Arg.(required & pos place (some given) None & info [] ~docv) in
+  let maybe docv = Arg.(value & pos 0 (some string) None & info [] ~docv) in
+  let output = switch Json Text Json in
+  let scope = Term.(const (fun host project -> { host; project }) $ text Host $ text Project) in
+  let digits given = String.for_all (function '0' .. '9' -> true | _ -> false) given in
+  let id docv expected prefixes print =
+    parsed_as docv expected
+      (fun given ->
+        Option.map
+          (fun (_, make) -> make given)
+          (List.find_opt (fun (prefix, _) -> String.length given > 1 && given.[0] = prefix && digits (String.sub given 1 (String.length given - 1))) prefixes))
+      print
+  in
+  let item = id "ID" "a goal (g3) or an agent (a7)" [ ('g', fun given -> Goal given); ('a', fun given -> Agent given) ] (function Goal id | Agent id -> id) in
+  let goal = id "GOAL" "a goal (g3)" [ ('g', Fun.id) ] Fun.id in
+  let timeout =
+    Arg.(
+      value
+      & opt
+          (some
+             (parsed_as "S" "a whole number of seconds above 0"
+                (fun given -> match int_of_string_opt given with Some number when number > 0 && digits given -> Some number | Some _ | None -> None)
+                string_of_int))
+          None
+      & info [ spelled Timeout ])
+  in
+  let target = checked "DESTINATION" (fun given -> Result.map_error (fun (`Target error) -> Yojson.Safe.to_string (Target.json_of_error error)) (Target.parse given)) Target.to_string in
+  let cloud_name = parsed_as "NAME" "a name of 1 to 64 bytes, no control characters" Cloud_wire.Name.of_string Cloud_wire.Name.to_string in
+  let consent = switch Yes Ask_person Assume_yes in
+  let command verb term = Cmd.v (Cmd.info (said verb)) term in
+  let sub to_json verb term = Cmd.v (Cmd.info (Derived.Word.said to_json verb)) term in
+  let group verb commands = Cmd.group (Cmd.info (said verb)) commands in
+  let core =
+    Term.(
+      const (fun project shell packs mode page -> Core { project; shell; packs; mode; page })
+      $ maybe "FOLDER" $ text Shell $ text Packs
+      $ switch Safe Protocol.Full_stack Protocol.Safe_stack
+      $ switch Window Printed In_window)
+  in
+  let daemon =
+    group Daemon
+      [
+        sub Daemon_verb.to_json Daemon_verb.Start (Term.const (Daemon Start));
+        sub Daemon_verb.to_json Daemon_verb.Stop Term.(const (fun cores -> Daemon (Stop cores)) $ switch Keep_cores End_cores Keep_cores);
+        sub Daemon_verb.to_json Daemon_verb.Status (Term.const (Daemon Status));
+        sub Daemon_verb.to_json Daemon_verb.Run (Term.const (Daemon Run));
+        sub Daemon_verb.to_json Daemon_verb.Attach (Term.const (Daemon Attach));
+      ]
+  in
+  let remote =
+    Term.(
+      const (fun target config home trust jump env output -> Remote { remote = { target; config; home; trust; jump; env }; output })
+      $ at 0 "DESTINATION" target $ text Ssh_config
+      $ Arg.(
+          value
+          & opt
+              (some
+                 (checked "DIR"
+                    (fun given -> Result.map_error (fun (`Remote_home (Remote_home.Unsafe _)) -> "a folder of letters, digits, . _ / and -") (Remote_home.parse given))
+                    Remote_home.to_string))
+              None
+          & info [ spelled Remote_home ])
+      $ switch Accept_new Known_hosts Accept_new
+      $ Arg.(value & opt_all target [] & info [ spelled Jump ])
+      $ Arg.(
+          value
+          & opt_all
+              (checked "NAME=VALUE"
+                 (fun given ->
+                   Result.map_error
+                     (fun (`Remote_variable (Remote_variable.Unsafe _)) -> "NAME=VALUE, the value of letters, digits and . _ / : @ % + = , -")
+                     (Remote_variable.of_assignment given))
+                 (fun variable -> Remote_variable.name variable ^ "=" ^ Remote_variable.value variable))
+              []
+          & info [ spelled Env ])
+      $ output)
+  in
+  let mcp =
+    Term.(
+      term_result'
+        (const (fun project url token transport ->
+             match (project, url) with
+             | Some _, Some _ -> Error "either --project or --url, not both"
+             | None, Some url -> Ok (Mcp { core = At url; token; transport })
+             | project, None -> Ok (Mcp { core = Of_project project; token; transport }))
+        $ text Project $ text Url $ text Token $ switch Http Stdio Http))
+  in
+  let made =
+    group New
+      [
+        sub Made.to_json App
+          Term.(
+            const (fun name starter within -> New_app { name; starter; within })
+            $ at 0 "NAME" (parsed_as "NAME" "lowercase words joined by hyphens, such as star-field" Apps.App.Name.of_string Apps.App.Name.to_string)
+            $ Arg.(value & opt (words Apps.Starter.to_string Apps.Starter.all) Apps.Starter.View & info [ spelled Kind ])
+            $ text In);
+      ]
+  in
+  let evidence =
+    let day = parsed_as "YYYY-MM-DD" "a day written YYYY-MM-DD" Evidence.Day.of_string Evidence.Day.to_string in
+    group Evidence
+      [
+        sub Evidence_verb.to_json Export
+          Term.(
+            term_result'
+              (const (fun project from until format out standing authors ->
+                   Result.map
+                     (fun period ->
+                       Evidence_export
+                         {
+                           project;
+                           period;
+                           filters = { authors; standing };
+                           format =
+                             Option.value format
+                               ~default:
+                                 (Option.fold ~none:Evidence.Export.Json
+                                    ~some:(fun (Html_extension.Html | Htm) -> Evidence.Export.Html)
+                                    (Derived.Word.read Html_extension.of_json (Filename.extension out)));
+                           out;
+                         })
+                     (Result.map_error (fun (`Period error) -> Evidence.Period.explained error) (Evidence.Period.make ~from ~until)))
+              $ needed Project "P" Arg.string $ needed From "YYYY-MM-DD" day $ needed To "YYYY-MM-DD" day
+              $ Arg.(
+                  value
+                  & opt (some (words (Derived.Word.said Evidence.Export.format_to_json) Evidence.Export.all_of_format)) None
+                  & info [ spelled Format ])
+              $ needed Out "FILE" Arg.string
+              $ switch Merged Evidence.Pack.Any_standing Evidence.Pack.Merged_only
+              $ switch Agents Evidence.Pack.Any_author Evidence.Pack.Agents_only));
+        sub Evidence_verb.to_json Verify Term.(const (fun pack project -> Evidence_verify { pack; project }) $ at 0 "FILE" Arg.string $ text Project);
+      ]
+  in
+  let app =
+    let named = parsed_as "NAME" "an installed app's name, such as snake" Apps.App.Name.of_string Apps.App.Name.to_string in
+    group App
+      [
+        sub App_verb.to_json Pack Term.(const (fun folder out -> App (Pack { folder; out })) $ at 0 "FOLDER" Arg.string $ text Out);
+        sub App_verb.to_json Keygen Term.(const (fun key -> App (Keygen { key })) $ text Key);
+        sub App_verb.to_json Sign Term.(const (fun package key -> App (Sign { package; key })) $ at 0 "FILE" Arg.string $ text Key);
+        sub App_verb.to_json Install Term.(const (fun target consent -> App (Install { target; consent })) $ at 0 "TARGET" Arg.string $ consent);
+        sub App_verb.to_json Update Term.(const (fun name consent -> App (Update { name; consent })) $ maybe "NAME" $ consent);
+        sub App_verb.to_json Remove
+          Term.(
+            const (fun name data -> App (Remove { name; data }))
+            $ at 0 "NAME" named
+            $ Arg.(value & vflag Ask_about_data [ (Keep_data, info [ spelled Keep_data ]); (Delete_data, info [ spelled Delete_data ]) ]));
+        sub App_verb.to_json Publish
+          Term.(
+            const (fun package store title key -> App (Publish { package; store; title; key }))
+            $ at 0 "FILE" Arg.string $ needed Store "DIR" Arg.string $ text Title $ text Key);
+        sub App_verb.to_json List (Term.const (App Listed));
+      ]
+  in
+  let cloud =
+    group Cloud
+      [
+        sub Cloud_verb.to_json Login
+          Term.(
+            term_result'
+              (const (fun name provider email server device ->
+                   match (name, provider, email) with
+                   | Some name, None, None -> Ok (Cloud (Login { login = By_name name; server; device }))
+                   | None, Some provider, None -> Ok (Cloud (Login { login = In_browser (With provider); server; device }))
+                   | None, None, Some email -> Ok (Cloud (Login { login = In_browser (At_work email); server; device }))
+                   | None, None, None | Some _, Some _, _ | Some _, _, Some _ | _, Some _, Some _ -> Error "one of --with, --email or --name")
+              $ Arg.(value & opt (some cloud_name) None & info [ spelled Name ])
+              $ Arg.(value & opt (some (words Cloud_wire.Provider.to_string Cloud_wire.Provider.all)) None & info [ spelled With ])
+              $ Arg.(value & opt (some (parsed_as "WORK_EMAIL" "a work email address" Cloud_wire.Email.of_string Cloud_wire.Email.to_string)) None & info [ spelled Email ])
+              $ needed Server "URL" (parsed_as "URL" "an origin such as http://127.0.0.1:8790" Cloud_wire.Origin.of_string Cloud_wire.Origin.to_string)
+              $ Arg.(value & opt (some cloud_name) None & info [ spelled Device ])));
+        sub Cloud_verb.to_json Devices Term.(const (fun output -> Cloud (Devices output)) $ output);
+        sub Cloud_verb.to_json Revoke Term.(const (fun device -> Cloud (Revoke { device })) $ at 0 "DEVICE" cloud_name);
+        sub Cloud_verb.to_json Connect Term.(const (fun device route -> Cloud (Connect { device; route })) $ at 0 "DEVICE" cloud_name $ switch Relay Direct_first Relay_only);
+      ]
+  in
+  let teaide =
+    Cmd.group (Cmd.info "teaide")
+      [
+        command Core core;
+        daemon;
+        command Open Term.(const (fun folder host output -> Open { folder; host; output }) $ maybe "FOLDER" $ text Host $ output);
+        command Close Term.(const (fun project host -> Close { project; host }) $ at 0 "PROJECT" Arg.string $ text Host);
+        command Ls Term.(const (fun scope output -> Ls { scope; output }) $ scope $ output);
+        command Run
+          Term.(
+            const (fun goal scope timeout person output -> Run { goal; scope; timeout; person; output })
+            $ at 0 "GOAL" Arg.string $ scope $ timeout $ switch Wait_person Give_up Keep_waiting $ output);
+        command Attach Term.(const (fun item scope output -> Attach { item; scope; output }) $ at 0 "ID" item $ scope $ output);
+        command Logs Term.(const (fun item scope output -> Logs { item; scope; output }) $ at 0 "ID" item $ scope $ output);
+        command Send
+          Term.(
+            const (fun recipient text scope -> Send { recipient; text; scope })
+            $ at 0 "ID"
+                (id "ID" "a question (q12), an agent (a7) or a goal (g3)"
+                   [ ('q', fun given -> To_question given); ('a', fun given -> To_agent given); ('g', fun given -> To_goal given) ]
+                   (function To_question id | To_agent id | To_goal id -> id))
+            $ at 1 "TEXT" Arg.string $ scope);
+        command Wait Term.(const (fun goal scope timeout output -> Wait { goal; scope; timeout; output }) $ at 0 "GOAL" goal $ scope $ timeout $ output);
+        command Stop Term.(const (fun item scope -> Stop { item; scope }) $ at 0 "ID" item $ scope);
+        command Permit
+          Term.(
+            const (fun consent grant scope -> Permit { consent; grant = Grant_word.grant grant; scope })
+            $ at 0 "CONSENT" (id "CONSENT" "a consent (c42)" [ ('c', Fun.id) ] Fun.id)
+            $ at 1 "GRANT" (words (Derived.Word.said Grant_word.to_json) Grant_word.all)
+            $ scope);
+        command Threads
+          Term.(const (fun worktree branch scope output -> Threads { worktree; branch; scope; output }) $ text Worktree $ text Branch $ scope $ output);
+        command Thread Term.(const (fun thread scope output -> Thread { thread; scope; output }) $ at 0 "ID" Arg.string $ scope $ output);
+        command Usage Term.(const (fun scope output -> Usage { scope; output }) $ scope $ output);
+        command Sessions Term.(const (fun query scope output -> Sessions { query; scope; output }) $ text Query $ scope $ output);
+        command Rewind Term.(const (fun goal scope -> Rewind { goal; scope }) $ at 0 "GOAL" goal $ scope);
+        command Remote remote;
+        command Hosts Term.(const (fun output -> Hosts output) $ output);
+        command Disconnect Term.(const (fun host -> Disconnect { host }) $ at 0 "HOST" Arg.string);
+        command Version Term.(const (fun output -> Version output) $ output);
+        command Bundle Term.(const (fun out -> Bundle { out }) $ at 0 "FILE" Arg.string);
+        command Mcp mcp;
+        command Bring
+          Term.(
+            const (fun link project name email -> Bring { link; project; name; email }) $ at 0 "LINK" Arg.string $ text Project $ text Name $ text Email);
+        made;
+        evidence;
+        app;
+        cloud;
+        command Help (Term.const Help);
+      ]
+  in
+  let refused = Buffer.create 256 in
+  let err = Format.formatter_of_buffer refused in
+  let read given =
+    match Cmd.eval_value ~help:(Format.make_formatter (fun _ _ _ -> ()) ignore) ~err ~catch:false ~env:(fun _ -> None) ~argv:(Array.of_list ("teaide" :: given)) teaide with
+    | Ok (`Ok t) -> Ok t
+    | Ok (`Help | `Version) -> Ok Help
+    | Error (`Parse | `Term | `Exn) ->
+        Format.pp_print_flush err ();
+        let plain = Buffer.create 256 in
+        let rec walk at =
+          match (at < Buffer.length refused, at < Buffer.length refused && Buffer.nth refused at = '\027') with
+          | false, _ -> ()
+          | true, true -> walk (Option.fold ~none:(Buffer.length refused) ~some:(fun ending -> ending + 1) (String.index_from_opt (Buffer.contents refused) at 'm'))
+          | true, false ->
+              Buffer.add_char plain (Buffer.nth refused at);
+              walk (at + 1)
         in
-        match (Derived.Word.read Flag.of_json name, given) with
-        | None, _ -> fail (Unknown_flag { verb = said verb; flag = "--" ^ name })
-        | Some flag, Some value -> split verb ((flag, value) :: values, on, positional) rest
-        | Some ((Window | Http | Json | Accept_new | Keep_cores | Wait_person | Safe | Merged | Agents | Yes | Keep_data | Delete_data | Relay) as flag), None ->
-            split verb (values, flag :: on, positional) rest
-        | ( Some
-              (( Host | Project | Shell | Packs | Timeout | Worktree | Branch | Query | Ssh_config | Remote_home | Jump | Env | Url | Token | Name | Email | Kind | In
-               | From | To | Format | Out | Key | Store | Title | With | Server | Device ) as flag),
-            None ) -> (
-            match rest with value :: rest -> split verb ((flag, value) :: values, on, positional) rest | [] -> fail (Missing_value name)))
-    | word :: _ when String.length word > 1 && word.[0] = '-' -> fail (Unknown_flag { verb = said verb; flag = word })
-    | word :: rest -> split verb (values, on, word :: positional) rest
+        walk 0;
+        Error (`Cli (Refused (String.trim (Buffer.contents plain))))
   in
-  let verb, rest =
-    match arguments with
-    | [] -> (Verb.Core, [ "--" ^ flagged Window ])
-    | ("-h" | "--help") :: rest -> (Help, rest)
-    | first :: rest -> Option.fold ~none:(Verb.Core, arguments) ~some:(fun verb -> (verb, rest)) (Derived.Word.read Verb.of_json first)
-  in
-  let* values, on, positional = split verb ([], [], []) rest in
-  let allowed (known : Flag.t list) =
-    Option.fold ~none:(Ok ())
-      ~some:(fun flag -> fail (Unknown_flag { verb = said verb; flag = "--" ^ flagged flag }))
-      (List.find_opt (fun flag -> not (List.mem flag known)) (List.map fst values @ on))
-  in
-  let value flag = List.fold_left (fun found (name, given) -> if name = flag then Some given else found) None values in
-  let every flag = List.filter_map (fun (name, given) -> if name = flag then Some given else None) values in
-  let output = if List.mem Flag.Json on then Json else Text in
-  let scope = { host = value Flag.Host; project = value Project } in
-  let scoped = [ Flag.Host; Project; Json ] in
-  let exactly names k =
-    match (List.length positional - List.length names, positional) with
-    | 0, _ -> k positional
-    | more, _ when more > 0 -> fail (Extra_argument (List.nth positional (List.length names)))
-    | _ -> fail (Missing_argument { verb = said verb; argument = List.nth names (List.length positional) })
-  in
-  let at_most_one k =
-    match positional with [] -> k None | [ one ] -> k (Some one) | _ :: extra :: _ -> fail (Extra_argument extra)
-  in
-  let sub of_json =
-    match positional with
-    | [] -> `Nothing
-    | first :: rest -> Option.fold ~none:`Other ~some:(fun word -> `Said (word, rest)) (Derived.Word.read of_json first)
-  in
-  let id expected prefixes given =
-    let numbered prefix =
-      String.length given > 1 && given.[0] = prefix && String.for_all (function '0' .. '9' -> true | _ -> false) (String.sub given 1 (String.length given - 1))
-    in
-    match List.find_opt (fun (prefix, _) -> numbered prefix) prefixes with
-    | Some (_, make) -> Ok (make given)
-    | None -> fail (Bad_id { expected; given })
-  in
-  let item = id "a goal (g3) or an agent (a7)" [ ('g', fun given -> Goal given); ('a', fun given -> Agent given) ] in
-  let watched made =
-    let* () = allowed scoped in
-    exactly [ "goal or agent" ] (fun positional -> Result.map made (item (List.hd positional)))
-  in
-  let seconds =
-    Option.fold ~none:(Ok None) ~some:(fun given ->
-        match int_of_string_opt given with
-        | Some number when number > 0 && String.for_all (function '0' .. '9' -> true | _ -> false) given -> Ok (Some number)
-        | _ -> fail (Bad_value { flag = flagged Timeout; value = given; expected = "a whole number of seconds above 0" }))
-  in
-  match verb with
-  | Help -> Ok Help
-  | Core ->
-      let* () = allowed [ Shell; Packs; Safe; Window ] in
-      at_most_one (fun project ->
-          Ok
-            (Core
-               {
-                 project;
-                 shell = value Shell;
-                 packs = value Packs;
-                 mode = (match List.mem Flag.Safe on with true -> Protocol.Safe_stack | false -> Full_stack);
-                 page = (match List.mem Flag.Window on with true -> In_window | false -> Printed);
-               }))
-  | Daemon -> (
-      let expected = "start, stop, status, run or attach" in
-      match sub Daemon_verb.of_json with
-      | `Said (Start, []) ->
-          let* () = allowed [] in
-          Ok (Daemon Start)
-      | `Said (Stop, []) ->
-          let* () = allowed [ Keep_cores ] in
-          Ok (Daemon (Stop (if List.mem Flag.Keep_cores on then Keep_cores else End_cores)))
-      | `Said (Status, []) ->
-          let* () = allowed [] in
-          Ok (Daemon Status)
-      | `Said (Run, []) ->
-          let* () = allowed [] in
-          Ok (Daemon Run)
-      | `Said (Attach, []) ->
-          let* () = allowed [] in
-          Ok (Daemon Attach)
-      | `Nothing -> fail (Missing_argument { verb = said verb; argument = expected })
-      | `Said (_, extra :: _) -> fail (Extra_argument extra)
-      | `Other -> (
-          match positional with
-          | [ given ] -> fail (Bad_value { flag = said verb; value = given; expected })
-          | _ :: extra :: _ -> fail (Extra_argument extra)
-          | [] -> fail (Missing_argument { verb = said verb; argument = expected })))
-  | Open ->
-      let* () = allowed [ Host; Json ] in
-      at_most_one (fun folder -> Ok (Open { folder; host = value Host; output }))
-  | Close ->
-      let* () = allowed [ Host ] in
-      exactly [ "project" ] (fun positional -> Ok (Close { project = List.hd positional; host = value Host }))
-  | Ls ->
-      let* () = allowed scoped in
-      exactly [] (fun _ -> Ok (Ls { scope; output }))
-  | Run ->
-      let* () = allowed (Timeout :: Wait_person :: scoped) in
-      let* timeout = seconds (value Timeout) in
-      exactly [ "goal" ] (fun positional ->
-          Ok (Run { goal = List.hd positional; scope; timeout; person = (if List.mem Flag.Wait_person on then Keep_waiting else Give_up); output }))
-  | Attach -> watched (fun item -> Attach { item; scope; output })
-  | Logs -> watched (fun item -> Logs { item; scope; output })
-  | Send ->
-      let* () = allowed [ Host; Project ] in
-      exactly [ "question, agent or goal"; "text" ] (fun positional ->
-          let* recipient =
-            id "a question (q12), an agent (a7) or a goal (g3)"
-              [ ('q', fun given -> To_question given); ('a', fun given -> To_agent given); ('g', fun given -> To_goal given) ]
-              (List.hd positional)
-          in
-          Ok (Send { recipient; text = List.nth positional 1; scope }))
-  | Wait ->
-      let* () = allowed (Timeout :: scoped) in
-      let* timeout = seconds (value Timeout) in
-      exactly [ "goal" ] (fun positional ->
-          let* goal = id "a goal (g3)" [ ('g', fun given -> given) ] (List.hd positional) in
-          Ok (Wait { goal; scope; timeout; output }))
-  | Stop ->
-      let* () = allowed [ Host; Project ] in
-      exactly [ "goal or agent" ] (fun positional ->
-          let* item = item (List.hd positional) in
-          Ok (Stop { item; scope }))
-  | Permit ->
-      let* () = allowed [ Host; Project ] in
-      exactly [ "consent"; "once, always, deny or revoke" ] (fun positional ->
-          let* consent = id "a consent (c42)" [ ('c', fun given -> given) ] (List.hd positional) in
-          let given = List.nth positional 1 in
-          Option.fold
-            ~none:(fail (Bad_value { flag = "grant"; value = given; expected = "once, always, deny or revoke" }))
-            ~some:(fun grant -> Ok (Permit { consent; grant; scope }))
-            (List.assoc_opt given grants))
-  | Threads ->
-      let* () = allowed (Worktree :: Branch :: scoped) in
-      exactly [] (fun _ -> Ok (Threads { worktree = value Worktree; branch = value Branch; scope; output }))
-  | Thread ->
-      let* () = allowed scoped in
-      exactly [ "thread" ] (fun positional -> Ok (Thread { thread = List.hd positional; scope; output }))
-  | Sessions ->
-      let* () = allowed (Query :: scoped) in
-      exactly [] (fun _ -> Ok (Sessions { query = value Query; scope; output }))
-  | Rewind ->
-      let* () = allowed [ Host; Project ] in
-      exactly [ "goal" ] (fun positional ->
-          let* goal = id "a goal (g3)" [ ('g', fun given -> given) ] (List.hd positional) in
-          Ok (Rewind { goal; scope }))
-  | Usage ->
-      let* () = allowed scoped in
-      exactly [] (fun _ -> Ok (Usage { scope; output }))
-  | Remote ->
-      let* () = allowed [ Ssh_config; Remote_home; Accept_new; Jump; Env; Json ] in
-      let* jump =
-        List.fold_right (fun given known -> Result.bind known (fun known -> Result.map (fun hop -> hop :: known) (Target.parse given))) (every Flag.Jump) (Ok [])
-      in
-      let* env =
-        List.fold_right
-          (fun given known ->
-            Result.bind known (fun known ->
-                match Remote_variable.of_assignment given with
-                | Ok variable -> Ok (variable :: known)
-                | Error (`Remote_variable (Remote_variable.Unsafe _)) ->
-                    fail (Bad_value { flag = flagged Env; value = given; expected = "NAME=VALUE, the value of letters, digits and . _ / : @ % + = , -" })))
-          (every Flag.Env) (Ok [])
-      in
-      let* home =
-        Option.fold ~none:(Ok None)
-          ~some:(fun given ->
-            match Remote_home.parse given with
-            | Ok home -> Ok (Some home)
-            | Error (`Remote_home (Remote_home.Unsafe _)) ->
-                fail (Bad_value { flag = flagged Remote_home; value = given; expected = "a folder of letters, digits, . _ / and -" }))
-          (value Remote_home)
-      in
-      exactly [ "destination" ] (fun positional ->
-          let* target = Target.parse (List.hd positional) in
-          Ok
-            (Remote
-               {
-                 remote =
-                   {
-                     target;
-                     config = value Ssh_config;
-                     home;
-                     trust = (if List.mem Flag.Accept_new on then Accept_new else Known_hosts);
-                     jump;
-                     env;
-                   };
-                 output;
-               }))
-  | Hosts ->
-      let* () = allowed [ Json ] in
-      exactly [] (fun _ -> Ok (Hosts output))
-  | Disconnect ->
-      let* () = allowed [] in
-      exactly [ "host" ] (fun positional -> Ok (Disconnect { host = List.hd positional }))
-  | Version ->
-      let* () = allowed [ Json ] in
-      exactly [] (fun _ -> Ok (Version output))
-  | Bundle ->
-      let* () = allowed [] in
-      exactly [ "file" ] (fun positional -> Ok (Bundle { out = List.hd positional }))
-  | Mcp -> (
-      let* () = allowed [ Project; Url; Token; Http ] in
-      let transport = match List.mem Flag.Http on with true -> Http | false -> Stdio in
-      exactly [] @@ fun _ ->
-      match (value Project, value Url) with
-      | Some project, Some _ -> fail (Bad_value { flag = flagged Url; value = project; expected = "either --project or --url, not both" })
-      | None, Some url -> Ok (Mcp { core = At url; token = value Token; transport })
-      | project, None -> Ok (Mcp { core = Of_project project; token = value Token; transport }))
-  | Bring ->
-      let* () = allowed [ Project; Name; Email ] in
-      exactly [ "link" ] (fun positional -> Ok (Bring { link = List.hd positional; project = value Project; name = value Name; email = value Email }))
-  | New -> (
-      let* () = allowed [ Kind; In ] in
-      let kind = Option.value ~default:(Apps.Starter.to_string View) (value Kind) in
-      match (sub Made.of_json, Apps.Starter.of_string kind) with
-      | (`Said (App, [ name ])), Some starter ->
-          Option.fold
-            ~none:(fail (Bad_value { flag = flagged Name; value = name; expected = "lowercase words joined by hyphens, such as star-field" }))
-            ~some:(fun name -> Ok (New_app { name; starter; within = value In }))
-            (Apps.App.Name.of_string name)
-      | `Said (App, [ _ ]), None ->
-          fail (Bad_value { flag = flagged Kind; value = kind; expected = String.concat ", " (List.map Apps.Starter.to_string Apps.Starter.all) })
-      | `Said (App, []), _ -> fail (Missing_argument { verb = said verb; argument = "name" })
-      | `Nothing, _ -> fail (Missing_argument { verb = said verb; argument = Derived.Word.said Made.to_json App })
-      | `Said (App, _ :: _ :: _), _ | `Other, _ -> fail (Bad_value { flag = said verb; value = String.concat " " positional; expected = "app NAME" }))
-  | Evidence -> (
-      match sub Evidence_verb.of_json with
-      | `Said (Export, []) -> (
-          let* () = allowed [ Project; From; To; Format; Out; Merged; Agents ] in
-          let required flag = Option.fold ~none:(fail (Missing_value (flagged flag))) ~some:(fun given -> Ok given) (value flag) in
-          let day flag =
-            let* given = required flag in
-            Option.fold
-              ~none:(fail (Bad_value { flag = flagged flag; value = given; expected = "a day written YYYY-MM-DD" }))
-              ~some:(fun day -> Ok day) (Evidence.Day.of_string given)
-          in
-          let* project = required Project in
-          let* from = day From in
-          let* until = day To in
-          let* out = required Out in
-          let* format =
-            match value Format with
-            | Some given ->
-                Option.fold
-                  ~none:(fail (Bad_value { flag = flagged Format; value = given; expected = "json or html" }))
-                  ~some:(fun format -> Ok format) (Derived.Word.read Evidence.Export.format_of_json given)
-            | None ->
-                Ok
-                  (Option.fold ~none:Evidence.Export.Json
-                     ~some:(fun (Html_extension.Html | Htm) -> Evidence.Export.Html)
-                     (Derived.Word.read Html_extension.of_json (Filename.extension out)))
-          in
-          match Evidence.Period.make ~from ~until with
-          | Error (`Period error) -> fail (Bad_value { flag = flagged To; value = Evidence.Day.to_string until; expected = Evidence.Period.explained error })
-          | Ok period ->
-              Ok
-                (Evidence_export
-                   {
-                     project;
-                     period;
-                     filters =
-                       {
-                         authors = (match List.mem Flag.Agents on with true -> Agents_only | false -> Any_author);
-                         standing = (match List.mem Flag.Merged on with true -> Merged_only | false -> Any_standing);
-                       };
-                     format;
-                     out;
-                   }))
-      | `Said (Verify, [ pack ]) ->
-          let* () = allowed [ Project ] in
-          Ok (Evidence_verify { pack; project = value Project })
-      | `Said (Verify, []) -> fail (Missing_argument { verb = said verb; argument = "pack" })
-      | `Nothing -> fail (Missing_argument { verb = said verb; argument = "export or verify" })
-      | _ -> fail (Bad_value { flag = said verb; value = String.concat " " positional; expected = "export or verify FILE" }))
-  | App -> (
-      let consent = match List.mem Flag.Yes on with true -> Assume_yes | false -> Ask_person in
-      match sub App_verb.of_json with
-      | `Said (Pack, [ folder ]) ->
-          let* () = allowed [ Out ] in
-          Ok (App (Pack { folder; out = value Out }))
-      | `Said (Keygen, []) ->
-          let* () = allowed [ Key ] in
-          Ok (App (Keygen { key = value Key }))
-      | `Said (Sign, [ package ]) ->
-          let* () = allowed [ Key ] in
-          Ok (App (Sign { package; key = value Key }))
-      | `Said (Install, [ target ]) ->
-          let* () = allowed [ Yes ] in
-          Ok (App (Install { target; consent }))
-      | `Said (Update, ([] | [ _ ])) ->
-          let* () = allowed [ Yes ] in
-          Ok (App (Update { name = List.nth_opt positional 1; consent }))
-      | `Said (Remove, [ name ]) -> (
-          let* () = allowed [ Keep_data; Delete_data ] in
-          match (Apps.App.Name.of_string name, List.mem Flag.Keep_data on, List.mem Flag.Delete_data on) with
-          | None, _, _ -> fail (Bad_value { flag = flagged Name; value = name; expected = "an installed app's name, such as snake" })
-          | Some _, true, true -> fail (Bad_value { flag = flagged Keep_data; value = "--" ^ flagged Delete_data; expected = "one of --keep-data and --delete-data" })
-          | Some name, true, false -> Ok (App (Remove { name; data = Keep_data }))
-          | Some name, false, true -> Ok (App (Remove { name; data = Delete_data }))
-          | Some name, false, false -> Ok (App (Remove { name; data = Ask_about_data })))
-      | `Said (Publish, [ package ]) ->
-          let* () = allowed [ Store; Title; Key ] in
-          Option.fold ~none:(fail (Missing_value (flagged Store)))
-            ~some:(fun store -> Ok (App (Publish { package; store; title = value Title; key = value Key })))
-            (value Store)
-      | `Said (List, []) ->
-          let* () = allowed [] in
-          Ok (App Listed)
-      | `Nothing -> fail (Missing_argument { verb = said verb; argument = "pack, keygen, sign, install, update, remove, publish or list" })
-      | _ ->
-          fail
-            (Bad_value
-               {
-                 flag = said verb;
-                 value = String.concat " " positional;
-                 expected = "pack FOLDER, keygen, sign FILE, install TARGET, update [NAME], remove NAME, publish FILE or list";
-               }))
-  | Cloud -> (
-      let named flag given =
-        Option.fold
-          ~none:(fail (Bad_value { flag = flagged flag; value = given; expected = "a name of 1 to 64 bytes, no control characters" }))
-          ~some:(fun name -> Ok name) (Cloud_wire.Name.of_string given)
-      in
-      match sub Cloud_verb.of_json with
-      | `Said (Login, []) -> (
-          let* () = allowed [ Name; With; Email; Server; Device ] in
-          match ((value Name, value With, value Email), value Server) with
-          | (None, None, None), _ -> fail (Missing_value (flagged With))
-          | _, None -> fail (Missing_value (flagged Server))
-          | (Some _, Some _, _ | Some _, _, Some _ | _, Some _, Some _), _ -> fail (Bad_value { flag = flagged With; value = "several"; expected = "one of --with, --email or --name" })
-          | given, Some server ->
-              let* login =
-                match given with
-                | Some name, _, _ -> Result.map (fun name -> By_name name) (named Name name)
-                | _, Some word, _ ->
-                    Option.fold
-                      ~none:(fail (Bad_value { flag = flagged With; value = word; expected = "github, google, microsoft or apple" }))
-                      ~some:(fun provider -> Ok (In_browser (With provider)))
-                      (Cloud_wire.Provider.of_string word)
-                | _, _, Some text ->
-                    Option.fold
-                      ~none:(fail (Bad_value { flag = flagged Email; value = text; expected = "a work email address" }))
-                      ~some:(fun email -> Ok (In_browser (At_work email)))
-                      (Cloud_wire.Email.of_string text)
-                | None, None, None -> fail (Missing_value (flagged With))
-              in
-              let* server =
-                Option.fold
-                  ~none:(fail (Bad_value { flag = flagged Server; value = server; expected = "an origin such as http://127.0.0.1:8790" }))
-                  ~some:(fun server -> Ok server) (Cloud_wire.Origin.of_string server)
-              in
-              let* device = Option.fold ~none:(Ok None) ~some:(fun given -> Result.map Option.some (named Device given)) (value Device) in
-              Ok (Cloud (Login { login; server; device })))
-      | `Said (Devices, []) ->
-          let* () = allowed [ Json ] in
-          Ok (Cloud (Devices output))
-      | `Said (Revoke, [ device ]) ->
-          let* () = allowed [] in
-          let* device = named Device device in
-          Ok (Cloud (Revoke { device }))
-      | `Said (Connect, [ device ]) ->
-          let* () = allowed [ Relay ] in
-          let* device = named Device device in
-          Ok (Cloud (Connect { device; route = (match List.mem Flag.Relay on with true -> Relay_only | false -> Direct_first) }))
-      | `Nothing -> fail (Missing_argument { verb = said verb; argument = "login, devices, revoke or connect" })
-      | _ -> fail (Bad_value { flag = said verb; value = String.concat " " positional; expected = "login, devices, revoke DEVICE or connect DEVICE" }))
+  match arguments with
+  | [] -> Ok (Core { project = None; shell = None; packs = None; mode = Full_stack; page = In_window })
+  | ("-h" | "--help") :: _ -> Ok Help
+  | first :: _ -> read (Option.fold ~none:(said Core :: arguments) ~some:(fun _ -> arguments) (Derived.Word.read Verb.of_json first))
 
 let arguments t =
   let said = Derived.Word.said Verb.to_json in
@@ -659,12 +531,14 @@ let arguments t =
   let json = function Json -> [ flag Json ] | Text -> [] in
   let scope { host; project } = given Host host @ given Project project in
   let item = function Goal id | Agent id -> id in
-  let line verb flags positional =
-    (said verb :: flags) @ if List.exists (fun word -> String.starts_with ~prefix:"-" word) positional then "--" :: positional else positional
+  let path words flags positional =
+    words @ flags @ if List.exists (fun word -> String.starts_with ~prefix:"-" word) positional then "--" :: positional else positional
   in
+  let line verb flags positional = path [ said verb ] flags positional in
   let daemon verb flags = said Daemon :: Derived.Word.said Daemon_verb.to_json verb :: flags in
-  let app verb flags positional = line App flags (Derived.Word.said App_verb.to_json verb :: positional) in
-  let cloud verb flags positional = line Cloud flags (Derived.Word.said Cloud_verb.to_json verb :: positional) in
+  let app verb flags positional = path [ said App; Derived.Word.said App_verb.to_json verb ] flags positional in
+  let cloud verb flags positional = path [ said Cloud; Derived.Word.said Cloud_verb.to_json verb ] flags positional in
+  let evidence verb flags positional = path [ said Evidence; Derived.Word.said Evidence_verb.to_json verb ] flags positional in
   match t with
   | Help -> [ said Help ]
   | Core { project; shell; packs; mode; page } ->
@@ -694,7 +568,7 @@ let arguments t =
   | Send { recipient; text; scope = where } -> line Send (scope where) [ (match recipient with To_question id | To_agent id | To_goal id -> id); text ]
   | Wait { goal; scope = where; timeout; output } -> line Wait (scope where @ given Timeout (Option.map string_of_int timeout) @ json output) [ goal ]
   | Stop { item = which; scope = where } -> line Stop (scope where) [ item which ]
-  | Permit { consent; grant; scope = where } -> line Permit (scope where) [ consent; fst (List.find (fun (_, known) -> known = grant) grants) ]
+  | Permit { consent; grant; scope = where } -> line Permit (scope where) [ consent; Derived.Word.said Grant_word.to_json (Grant_word.of_grant grant) ]
   | Threads { worktree; branch; scope = where; output } -> line Threads (given Worktree worktree @ given Branch branch @ scope where @ json output) []
   | Thread { thread; scope = where; output } -> line Thread (scope where @ json output) [ thread ]
   | Usage { scope = where; output } -> line Usage (scope where @ json output) []
@@ -721,15 +595,15 @@ let arguments t =
         []
   | Bring { link; project; name; email } -> line Bring (given Project project @ given Name name @ given Email email) [ link ]
   | Evidence_export { project; period; filters; format; out } ->
-      line Evidence
+      evidence Export
         ([ flag Project; project; flag From; Evidence.Day.to_string period.from; flag To; Evidence.Day.to_string period.until ]
         @ (match filters.standing with Merged_only -> [ flag Merged ] | Any_standing -> [])
         @ (match filters.authors with Agents_only -> [ flag Agents ] | Any_author -> [])
         @ [ flag Format; Derived.Word.said Evidence.Export.format_to_json format; flag Out; out ])
-        [ Derived.Word.said Evidence_verb.to_json Export ]
-  | Evidence_verify { pack; project } -> line Evidence (given Project project) [ Derived.Word.said Evidence_verb.to_json Verify; pack ]
+        []
+  | Evidence_verify { pack; project } -> evidence Verify (given Project project) [ pack ]
   | New_app { name; starter; within } ->
-      line New ([ flag Kind; Apps.Starter.to_string starter ] @ given In within) [ Derived.Word.said Made.to_json App; Apps.App.Name.to_string name ]
+      path [ said New; Derived.Word.said Made.to_json App ] ([ flag Kind; Apps.Starter.to_string starter ] @ given In within) [ Apps.App.Name.to_string name ]
   | App verb -> (
       let yes = function Assume_yes -> [ flag Yes ] | Ask_person -> [] in
       match verb with
@@ -757,13 +631,4 @@ let arguments t =
       | Revoke { device } -> cloud Revoke [] [ Cloud_wire.Name.to_string device ]
       | Connect { device; route } -> cloud Connect (match route with Relay_only -> [ flag Relay ] | Direct_first -> []) [ Cloud_wire.Name.to_string device ])
 
-let json_of_error error =
-  Fault.json
-    (match error with
-    | Unknown_verb verb -> { (Fault.coded Unknown_verb) with verb = Some verb }
-    | Unknown_flag { verb; flag } -> { (Fault.coded Unknown_flag) with verb = Some verb; flag = Some flag }
-    | Missing_value flag -> { (Fault.coded Missing_value) with flag = Some flag }
-    | Missing_argument { verb; argument } -> { (Fault.coded Missing_argument) with verb = Some verb; argument = Some argument }
-    | Extra_argument given -> { (Fault.coded Extra_argument) with argument = Some given }
-    | Bad_value { flag; value; expected } -> { (Fault.coded Bad_value) with flag = Some flag; value = Some value; expected = Some expected }
-    | Bad_id { expected; given } -> { (Fault.coded Bad_id) with expected = Some expected; given = Some given })
+let json_of_error (Refused text) = Fault.json { (Fault.coded Bad_request) with text = Some text }

@@ -53,6 +53,9 @@ module Up = struct
     in
     (packet_to_json up_kind_to_json wire :> Yojson.Safe.t)
 
+  let said message =
+    Derived.Word.said up_kind_to_json (match message with Serve _ -> Serving | Open _ -> Opening | Frame _ -> Uploading | Close _ -> Closing)
+
   let of_json json =
     let ( let* ) = Result.bind in
     let* kind = kind up_kind_of_json json in

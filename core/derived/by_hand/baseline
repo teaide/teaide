@@ -1,6 +1,6 @@
 cloud/wire/decode.ml 1 4
 cloud/wire/ident.ml 1 0
-cloud/wire/kind.ml 1 2
+cloud/wire/kind.ml 0 2
 cloud/wire/name.ml 1 0
 cloud/wire/origin.ml 1 0
 cloud/wire/session.ml 1 0

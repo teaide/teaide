@@ -41,7 +41,16 @@ let route template handler request =
           response)
         (handler request))
 
-type failure = Crossed | Provider_refused | No_code | Way_off | Provider_unreachable | Unverified | Store_failed
+type failure =
+  | Crossed [@name "crossed"]
+  | Provider_refused [@name "provider_refused"]
+  | No_code [@name "no_code"]
+  | Way_off [@name "way_off"]
+  | Provider_unreachable [@name "provider_unreachable"]
+  | Unverified [@name "unverified"]
+  | Store_failed [@name "store_failed"]
+[@@deriving to_json] [@@compact_variants]
+
 type milestone = Started | Signed of Cloud_wire.Account.Id.t | Failed of failure
 
 let way = function
@@ -61,15 +70,7 @@ let sign_in asked milestone =
           Warning,
           [
             ( "teaide.cloud.sign_in.failure",
-              `String
-                (match failure with
-                | Crossed -> "crossed"
-                | Provider_refused -> "provider_refused"
-                | No_code -> "no_code"
-                | Way_off -> "way_off"
-                | Provider_unreachable -> "provider_unreachable"
-                | Unverified -> "unverified"
-                | Store_failed -> "store_failed") );
+              `String (Derived.Word.said failure_to_json failure) );
           ] )
   in
   Telemetry.Metric.add Cloud_sign_ins 1 [ way asked; ("teaide.cloud.sign_in.stage", `String stage) ];
@@ -81,7 +82,7 @@ let stored operation work =
   let named = ("teaide.cloud.store.operation", `String operation) in
   Telemetry.Span.run ~measure:{ histogram = Cloud_store; attributes = [ named ] } Nested ("store." ^ operation) [ named ] work
 
-type parting = Left | Silent | Send_failed
+type parting = Left [@name "left"] | Silent [@name "silent"] | Send_failed [@name "send_failed"] [@@deriving to_json] [@@compact_variants]
 
 let member_attributes (member : Member.t) = [ account member.account; device member.device.id ]
 
@@ -92,10 +93,10 @@ let joined member ~links =
 let parted member parting ~links =
   Telemetry.Metric.set Cloud_links links [];
   Telemetry.Log.write Info "link.parted"
-    (("teaide.cloud.link.parting", `String (match parting with Left -> "left" | Silent -> "silent" | Send_failed -> "send_failed")) :: member_attributes member)
+    (("teaide.cloud.link.parting", `String (Derived.Word.said parting_to_json parting)) :: member_attributes member)
 
 let heard member (message : Cloud_wire.Link.Up.t) hear hub =
-  let kind = match message with Serve _ -> "serve" | Open _ -> "open" | Frame _ -> "frame" | Close _ -> "close" in
+  let kind = Cloud_wire.Link.Up.said message in
   let counted ((_, actions) as heard) =
     List.iter
       (function

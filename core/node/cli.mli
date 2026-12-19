@@ -125,16 +125,10 @@ type t =
   | Cloud of cloud
   | Help
 
-type error =
-  | Unknown_verb of string
-  | Unknown_flag of { verb : string; flag : string }
-  | Missing_value of string  (** A flag given without its value. *)
-  | Missing_argument of { verb : string; argument : string }
-  | Extra_argument of string
-  | Bad_value of { flag : string; value : string; expected : string }
-  | Bad_id of { expected : string; given : string }
+(** A command line TeaIDE does not read, in the words of its reader. *)
+type error = Refused of string
 
-val parse : string list -> (t, [> `Cli of error | `Target of Target.error ]) result
+val parse : string list -> (t, [> `Cli of error ]) result
 val arguments : t -> string list
 val usage : string
 val json_of_error : error -> Yojson.Safe.t

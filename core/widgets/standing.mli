@@ -17,6 +17,8 @@ type presence = Present | Absent
 (** Whether its source can come back into this config folder: kept in the journal, or still in the other folder. *)
 type recovery = Recoverable | Unrecoverable
 
+val recovery_to_json : recovery -> Yojson.Basic.t
+
 (** The config folder a core runs with, its project, and whether a file is at a path. *)
 type here = { config : Config_folder.t; project : string; present : string -> presence }
 

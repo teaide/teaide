@@ -5,7 +5,7 @@ type phase = Spawned | Working of { step : int; doing : string } | Finished | Br
 type silence = Heard | Unheard of Protocol.agent_wait
 
 (** How an agent's tokens were counted: all as the provider reported them, or some estimated from the text's length. *)
-type tally = Reported | Partly_estimated
+type tally = Reported [@name "reported"] | Partly_estimated [@name "estimated"] [@@deriving to_json] [@@compact_variants]
 
 type agent = {
   id : string;
@@ -33,7 +33,7 @@ type waiting = {
 }
 
 (** Who a turn of a session came from: the person's words, or a hand-off the person asked for. *)
-type voice = Person | Handoff
+type voice = Person [@name "person"] | Handoff [@name "handoff"] [@@deriving to_json] [@@compact_variants]
 
 (** One turn of a session: its number, its words, who they came from and when. *)
 type turn = { number : int; said : string; voice : voice; at : float }
@@ -44,14 +44,38 @@ type note = { after : int; line : string; noted : float }
 (** What a goal's runs took together: model turns, fresh input tokens, cached input tokens, output tokens, seconds. *)
 type measure = { turns : int; input : int; cached : int; output : int; seconds : float }
 
+(** How a goal ended; one going on is written as the empty word. *)
+module Ending = struct
+  type t =
+    | Not_ended [@name ""]
+    | Done [@name "done"]
+    | Stopped [@name "stopped"]
+    | Over_budget [@name "over-budget"]
+    | No_work [@name "no-work"]
+    | Failed [@name "failed"]
+    | No_toolchain [@name "no-toolchain"]
+  [@@deriving to_json] [@@compact_variants]
+end
+
+(** What a goal changes: the person's TeaIDE or its project's code; written as the empty word until it is known. *)
+module Target = struct
+  type t = Unknown [@name ""] | Workspace [@name "workspace"] | Project [@name "project"] [@@deriving to_json] [@@compact_variants]
+end
+
+(** How a session stands in the list of sessions. *)
+module Session_standing = struct
+  type t = Needs_you [@name "needs-you"] | Running [@name "running"] | Done [@name "done"] | Failed [@name "failed"] | Stopped [@name "stopped"]
+  [@@deriving to_json] [@@compact_variants]
+end
+
 (** A goal as the log tells it: its words, its token budget and branch once agents run it, and how it ended. *)
 type goal = {
   id : string;
   text : string;
   budget : int;
   branch : string;
-  ended : string;
-  target : string;  (** "workspace" for the person's TeaIDE, "project" for its code, "" until it is known. *)
+  ended : Ending.t;
+  target : Target.t;
   turns : turn list;  (** The session's turns, oldest first: the goal's own words, then each follow-up. *)
   notes : note list;  (** Oldest first. *)
   made : string;  (** The widget its maker made last, or "". *)
@@ -62,7 +86,7 @@ type goal = {
 }
 
 (** An Ask thread as the log tells it: its first question, how its newest one stands, and when. *)
-type asking = { thread : string; title : string; standing : string; began : float; last : float }
+type asking = { thread : string; title : string; standing : Session_standing.t; began : float; last : float }
 
 (** What one agent did: its steps, how it ended, the rules it was given, the files it changed, and what the person
     answered it. *)
@@ -145,10 +169,10 @@ let fold events =
     let latest_turn id = Option.fold ~none:0 ~some:(fun (g : goal) -> List.fold_left (fun _ (turn : turn) -> turn.number) 0 g.turns) (List.find_opt (fun (g : goal) -> g.id = id) folded.goals) in
     match event.body with
     | Goal_created { goal = Goal_id id; text } ->
-        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; why = ""; over = 0; touched = event.ts; measured = None } ] }
+        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = Not_ended; target = Unknown; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; why = ""; over = 0; touched = event.ts; measured = None } ] }
     | Goal_followed { goal = Goal_id id; turn; text; target; _ } ->
         let voice = match target with Handed_off _ -> Handoff | To_goal | To_agent _ -> Person in
-        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = ""; why = ""; over = 0; turns = g.turns @ [ { number = turn; said = text; voice; at = event.ts } ] } else g) folded.goals }
+        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = Not_ended; why = ""; over = 0; turns = g.turns @ [ { number = turn; said = text; voice; at = event.ts } ] } else g) folded.goals }
     | Goal_rewound { goal = Goal_id id; turn } ->
         let dropped = List.filter_map (fun (a : agent) -> if a.goal = id && a.turn = turn then Some a.id else None) folded.agents in
         let gone key = List.mem key dropped in
@@ -177,17 +201,17 @@ let fold events =
           folded with
           threads =
             (match List.exists (fun (a : asking) -> a.thread = thread) folded.threads with
-            | true -> List.map (fun (a : asking) -> if a.thread = thread then { a with standing = "running"; last = event.ts } else a) folded.threads
-            | false -> folded.threads @ [ { thread; title = text; standing = "running"; began = event.ts; last = event.ts } ]);
+            | true -> List.map (fun (a : asking) -> if a.thread = thread then { a with standing = Running; last = event.ts } else a) folded.threads
+            | false -> folded.threads @ [ { thread; title = text; standing = Running; began = event.ts; last = event.ts } ]);
           asked_threads = (key, thread) :: folded.asked_threads;
         }
     | Question_answered { question = Question_id key; _ } | Question_failed { question = Question_id key; _ } ->
-        let standing = match event.body with Question_answered _ -> "done" | _ -> "failed" in
+        let standing : Session_standing.t = match event.body with Question_answered _ -> Done | _ -> Failed in
         Option.fold ~none:folded
           ~some:(fun thread -> { folded with threads = List.map (fun (a : asking) -> if a.thread = thread then { a with standing; last = event.ts } else a) folded.threads })
           (List.assoc_opt key folded.asked_threads)
     | Goal_routed { goal = Goal_id id; target; _ } ->
-        let target = match target with Workspace _ -> "workspace" | Project -> "project" in
+        let target : Target.t = match target with Workspace _ -> Workspace | Project -> Project in
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with target } else g) folded.goals }
     | Goal_launched { goal = Goal_id id; budget; branch; _ } ->
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with budget; branch } else g) folded.goals }
@@ -197,7 +221,7 @@ let fold events =
           folded with
           goals =
             List.map
-              (fun (g : goal) -> if g.id = id then { g with budget; ended = ""; why = ""; over = 0; notes = g.notes @ [ { after = latest_turn id; line; noted = event.ts } ] } else g)
+              (fun (g : goal) -> if g.id = id then { g with budget; ended = Not_ended; why = ""; over = 0; notes = g.notes @ [ { after = latest_turn id; line; noted = event.ts } ] } else g)
               folded.goals;
         }
     | Agent_resumed { agent = Agent_id key as id; _ } ->
@@ -216,14 +240,14 @@ let fold events =
         let none = { turns = 0; input = 0; cached = 0; output = 0; seconds = 0. } in
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with measured = Some (added (Option.value ~default:none g.measured)) } else g) folded.goals }
     | Goal_ended { goal = Goal_id id; ending } ->
-        let ended =
+        let ended : Ending.t =
           match ending with
-          | Completed _ -> "done"
-          | Stopped -> "stopped"
-          | Over_budget _ -> "over-budget"
-          | No_work _ -> "no-work"
-          | Plan_failed | Plan_empty | Isolation_failed _ | Plan_unreadable _ -> "failed"
-          | Toolchain_missing _ -> "no-toolchain"
+          | Completed _ -> Done
+          | Stopped -> Stopped
+          | Over_budget _ -> Over_budget
+          | No_work _ -> No_work
+          | Plan_failed | Plan_empty | Isolation_failed _ | Plan_unreadable _ -> Failed
+          | Toolchain_missing _ -> No_toolchain
         in
         let why = match ending with Toolchain_missing { switch; missing } -> Toolchain.remedy ~switch missing | _ -> "" in
         let over = match ending with Over_budget { over; _ } -> Option.value ~default:0 over | _ -> 0 in
@@ -356,6 +380,59 @@ let fold events =
 module Row = struct
   open Jsonkit.Primitives
 
+  (** How an agent stands, as its row says it. *)
+  module State = struct
+    type t =
+      | Needs_you [@name "needs-you"]
+      | Unresponsive [@name "unresponsive"]
+      | Queued [@name "queued"]
+      | Running [@name "running"]
+      | Done [@name "done"]
+      | Failed [@name "failed"]
+      | Stopped [@name "stopped"]
+    [@@deriving to_json] [@@compact_variants]
+  end
+
+  (** What the person did with a staged change. *)
+  module Verdict = struct
+    type t =
+      | Pending [@name "pending"]
+      | Accepted [@name "accepted"]
+      | Returned [@name "returned"]
+      | Rejected [@name "rejected"]
+      | Merged [@name "merged"]
+      | Conflicted [@name "conflicted"]
+    [@@deriving to_json] [@@compact_variants]
+  end
+
+  (** How a widget stands: where its file is, and whether it is built. *)
+  module Built = struct
+    type t =
+      | Dropped [@name "dropped"]
+      | Gone [@name "gone"]
+      | Elsewhere [@name "elsewhere"]
+      | Live [@name "live"]
+      | Building [@name "building"]
+      | Waiting [@name "waiting"]
+      | Failed [@name "failed"]
+    [@@deriving to_json] [@@compact_variants]
+  end
+
+  (** Whether a widget fills the screen or sits as a card. *)
+  module Shape = struct
+    type t = Screen [@name "screen"] | Card [@name "card"] [@@deriving to_json] [@@compact_variants]
+  end
+
+  (** How an interjection stands: waiting, let in, or reached its agent. *)
+  module Interjected = struct
+    type t = Waiting [@name "waiting"] | Let_in [@name "let-in"] | Reached [@name "reached"] [@@deriving to_json] [@@compact_variants]
+  end
+
+  (** A session of the list: a goal's, or an Ask thread's. *)
+  module Kind = struct
+    type t = Goal [@name "goal"] | Thread [@name "thread"] [@@deriving to_json] [@@compact_variants]
+  end
+
   (** Why an agent broke and what to do next. *)
   type fault = { said : string; next : string } [@@deriving to_json]
 
@@ -366,11 +443,11 @@ module Row = struct
     task : string;
     goal : string;
     parent : string;
-    state : string;
+    state : State.t;
     step : int;
     doing : string;
     tokens : int;
-    counted : string;
+    counted : tally;
     since : float;
     turns : int;
     reading : string list;
@@ -381,7 +458,7 @@ module Row = struct
   [@@deriving to_json]
 
   type decision = { id : string; agent : string; title : string; waiting : string; options : string list } [@@deriving to_json]
-  type turn = { number : int; text : string; voice : string; at : float } [@@deriving to_json]
+  type turn = { number : int; text : string; voice : voice; at : float } [@@deriving to_json]
   type note = { after : int; text : string; at : float } [@@deriving to_json]
   type measured = { turns : int; input : int; cached : int; output : int; seconds : float } [@@deriving to_json]
 
@@ -396,8 +473,8 @@ module Row = struct
     measured : measured option; [@option]
     budget : int;
     branch : string;
-    ended : string;
-    target : string;
+    ended : Ending.t;
+    target : Target.t;
     agents : int;
     done_ : int; [@key "done"]
     failed : int;
@@ -410,14 +487,14 @@ module Row = struct
 
   type budget = { tokens : int; running : int; waiting : int } [@@deriving to_json]
   type file = { path : string; added : int; removed : int } [@@deriving to_json]
-  type staged = { id : string; agent : string; claim : string; files : file list; verdict : string; note : string } [@@deriving to_json]
+  type staged = { id : string; agent : string; claim : string; files : file list; verdict : Verdict.t; note : string } [@@deriving to_json]
 
   type widget = {
     name : string;
-    built : string;
-    shape : string;
+    built : Built.t;
+    shape : Shape.t;
     path : string option; [@option] [@drop_default]
-    recovery : string option; [@option] [@drop_default]
+    recovery : Standing.recovery option; [@option] [@drop_default]
     integration : string option; [@option] [@drop_default]
   }
   [@@deriving to_json]
@@ -435,29 +512,39 @@ module Row = struct
     at : float;
     comment : string option; [@option]
     agent : string option; [@option]
-    standing : string;
+    standing : Interjected.t;
     reached : string option; [@option]
   }
   [@@deriving to_json]
 
   type wheel = { goal : string; holder : Derived.Foreign.t option; [@option] interjections : interjection list } [@@deriving to_json]
 
-  type session = { kind : string; id : string; title : string; standing : string; ended : string; target : string; turns : int; pinned : bool; since : float }
+  type session = {
+    kind : Kind.t;
+    id : string;
+    title : string;
+    standing : Session_standing.t;
+    ended : Ending.t;
+    target : Target.t;
+    turns : int;
+    pinned : bool;
+    since : float;
+  }
   [@@deriving to_json]
 end
 
 let sources ~standing events =
   let folded = fold events in
   let waits id = List.exists (fun (w : waiting) -> w.agent = id) folded.waiting in
-  let state (a : agent) =
+  let state (a : agent) : Row.State.t =
     match (a.phase, a.silence) with
-    | _ when waits a.id -> "needs-you"
-    | (Spawned | Working _), Unheard _ -> "unresponsive"
-    | Spawned, Heard -> "queued"
-    | Working _, Heard -> "running"
-    | Finished, _ -> "done"
-    | Broke _, _ -> "failed"
-    | Halted, _ -> "stopped"
+    | _ when waits a.id -> Needs_you
+    | (Spawned | Working _), Unheard _ -> Unresponsive
+    | Spawned, Heard -> Queued
+    | Working _, Heard -> Running
+    | Finished, _ -> Done
+    | Broke _, _ -> Failed
+    | Halted, _ -> Stopped
   in
   let rows to_json items = (Jsonkit.Primitives.list_to_json to_json items : Yojson.Basic.t :> Yojson.Safe.t) in
   let agents =
@@ -475,7 +562,7 @@ let sources ~standing events =
           step;
           doing;
           tokens = a.tokens;
-          counted = (match a.tally with Reported -> "reported" | Partly_estimated -> "estimated");
+          counted = a.tally;
           since = a.since;
           turns = a.turns;
           reading = a.reading;
@@ -515,7 +602,7 @@ let sources ~standing events =
                turns =
                  List.map
                    (fun (turn : turn) : Row.turn ->
-                     { number = turn.number; text = turn.said; voice = (match turn.voice with Person -> "person" | Handoff -> "handoff"); at = turn.at })
+                     { number = turn.number; text = turn.said; voice = turn.voice; at = turn.at })
                    turns;
                notes = List.map (fun (note : note) : Row.note -> { after = note.after; text = note.line; at = note.noted }) notes;
                made;
@@ -562,7 +649,7 @@ let sources ~standing events =
       (Row.budget_to_json
          {
            tokens = List.fold_left (fun sum a -> sum + a.tokens) 0 folded.agents;
-           running = List.length (List.filter (fun a -> state a = "running") folded.agents);
+           running = List.length (List.filter (fun a -> match state a with Running -> true | Needs_you | Unresponsive | Queued | Done | Failed | Stopped -> false) folded.agents);
            waiting = List.length folded.waiting;
          }
         :> Yojson.Safe.t) );
@@ -586,12 +673,12 @@ let sources ~standing events =
                files = List.map (fun (path, (added, removed)) : Row.file -> { path; added; removed }) files;
                verdict =
                  (match d.verdict with
-                 | Pending -> "pending"
-                 | Accepted -> "accepted"
-                 | Returned _ -> "returned"
-                 | Rejected -> "rejected"
-                 | Merged -> "merged"
-                 | Conflicted -> "conflicted");
+                 | Pending -> Pending
+                 | Accepted -> Accepted
+                 | Returned _ -> Returned
+                 | Rejected -> Rejected
+                 | Merged -> Merged
+                 | Conflicted -> Conflicted);
                note = (match d.verdict with Returned note -> note | Pending | Accepted | Rejected | Merged | Conflicted -> "");
              })
            folded.staged) );
@@ -601,19 +688,18 @@ let sources ~standing events =
            (fun (h : hosted) ->
              if List.mem h.name folded.packed then None
              else
-               let recovery : Standing.recovery -> string = function Recoverable -> "recoverable" | Unrecoverable -> "unrecoverable" in
-               let widget built : Row.widget =
-                 { name = h.name; built; shape = (match h.shape with `Screen -> "screen" | `Card -> "card"); path = None; recovery = None; integration = None }
+               let widget (built : Row.Built.t) : Row.widget =
+                 { name = h.name; built; shape = (match h.shape with `Screen -> Screen | `Card -> Card); path = None; recovery = None; integration = None }
                in
                Some
                  (match ((standing h : Standing.t), h.built) with
-                 | Dropped, _ -> widget "dropped"
-                 | Gone gone, _ -> { (widget "gone") with path = Some gone.path; recovery = Some (recovery gone.recovery) }
-                 | Elsewhere elsewhere, _ -> { (widget "elsewhere") with path = Some elsewhere.path; recovery = Some (recovery elsewhere.recovery) }
-                 | Here, Live -> widget "live"
-                 | Here, Building -> widget "building"
-                 | Here, Waiting integration -> { (widget "waiting") with integration = Some integration }
-                 | Here, Failed -> widget "failed"))
+                 | Dropped, _ -> widget Dropped
+                 | Gone gone, _ -> { (widget Gone) with path = Some gone.path; recovery = Some gone.recovery }
+                 | Elsewhere elsewhere, _ -> { (widget Elsewhere) with path = Some elsewhere.path; recovery = Some elsewhere.recovery }
+                 | Here, Live -> widget Live
+                 | Here, Building -> widget Building
+                 | Here, Waiting integration -> { (widget Waiting) with integration = Some integration }
+                 | Here, Failed -> widget Failed))
            folded.hosted) );
     ( "trails",
       rows Row.trail_to_json
@@ -649,7 +735,7 @@ let sources ~standing events =
                        at = said.at;
                        comment = (match said.source with Spoken -> None | From_comment { comment = Comment_id comment } -> Some comment);
                        agent = Option.map (fun (Protocol.Agent_id agent) -> agent) said.agent;
-                       standing = (match said.standing with Waiting -> "waiting" | Let_in _ -> "let-in" | Reached _ -> "reached");
+                       standing = (match said.standing with Waiting -> Waiting | Let_in _ -> Let_in | Reached _ -> Reached);
                        reached = (match said.standing with Reached (Agent_id agent) -> Some agent | Waiting | Let_in _ -> None);
                      })
                    (Sessions.Wheel.said wheel);
@@ -660,17 +746,17 @@ let sources ~standing events =
       let pinned session = List.mem session folded.pinned in
       let goal_row (g : goal) =
         let mine = List.filter (fun (a : agent) -> a.goal = g.id) folded.agents in
-        let standing =
+        let standing : Session_standing.t =
           match (g.ended, List.exists (fun (a : agent) -> waits a.id) mine) with
-          | "", true -> "needs-you"
-          | "", false -> "running"
-          | ("done" | "no-work"), _ -> "done"
-          | "failed", _ -> "failed"
-          | _, _ -> "stopped"
+          | Not_ended, true -> Needs_you
+          | Not_ended, false -> Running
+          | (Done | No_work), _ -> Done
+          | Failed, _ -> Failed
+          | (Stopped | Over_budget | No_toolchain), _ -> Stopped
         in
         ( (pinned (Protocol.Goal_session { goal = Goal_id g.id }), g.touched),
           ({
-             kind = "goal";
+             kind = Goal;
              id = g.id;
              title = g.text;
              standing;
@@ -685,12 +771,12 @@ let sources ~standing events =
       let thread_row (a : asking) =
         ( (pinned (Protocol.Thread_session { conversation = Conversation_id a.thread }), a.last),
           ({
-             kind = "thread";
+             kind = Thread;
              id = a.thread;
              title = a.title;
              standing = a.standing;
-             ended = "";
-             target = "";
+             ended = Not_ended;
+             target = Unknown;
              turns = 0;
              pinned = pinned (Protocol.Thread_session { conversation = Conversation_id a.thread });
              since = a.last;

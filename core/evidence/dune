@@ -2,4 +2,4 @@
  (name evidence)
  (public_name teaide.evidence)
  (libraries older protocol derived jsonkit yojson digestif unix)
- (preprocess (pps jsonkit.ppx)))
+ (preprocess (pps jsonkit.ppx ppx_enumerate)))

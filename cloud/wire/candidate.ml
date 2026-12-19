@@ -1,19 +1,18 @@
 open Jsonkit.Primitives
 
-type reach = Loopback | Lan | Public
+type reach = Loopback [@name "loopback"] | Lan [@name "lan"] | Public [@name "public"] [@@deriving json] [@@compact_variants]
 type t = { reach : reach; host : Unix.inet_addr; port : int }
 
 let make reach ~host ~port = match port with port when port >= 1 && port <= 65535 -> Some { reach; host; port } | _ -> None
 
-type wire = { reach : string; host : string; port : int } [@@deriving to_json]
+type wire = { reach : reach; host : string; port : int } [@@deriving to_json]
 
-let said = function Loopback -> "loopback" | Lan -> "lan" | Public -> "public"
-let to_json ({ reach; host; port } : t) = (wire_to_json { reach = said reach; host = Unix.string_of_inet_addr host; port } :> Yojson.Safe.t)
+let to_json ({ reach; host; port } : t) = (wire_to_json { reach; host = Unix.string_of_inet_addr host; port } :> Yojson.Safe.t)
 
 let of_json json =
   let ( let* ) = Result.bind in
   let* reach =
-    Decode.parsed "reach" ~expected:"loopback, lan or public" (fun text -> List.find_opt (fun reach -> String.equal (said reach) text) [ Loopback; Lan; Public ]) (Decode.string "reach" json)
+    Decode.parsed "reach" ~expected:"loopback, lan or public" (Derived.Word.read reach_of_json) (Decode.string "reach" json)
   in
   let* host =
     Decode.parsed "host" ~expected:"a numeric IP address"

@@ -187,8 +187,12 @@ module Called = struct
   type running = { command : string; lane : string } [@@deriving to_json]
   type turn = { number : int; text : string; agents : string list } [@@deriving to_json]
 
+  (** Where a goal's session stands, as [session] says it. *)
+  type standing = Starting [@name "starting"] | Running [@name "running"] | Needs_you [@name "needs-you"] | Ended [@name "ended"]
+  [@@deriving to_json] [@@compact_variants]
+
   (** A goal's session as [session] answers it. *)
-  type session = { goal : string; standing : string; turns : turn list; settings : Derived.Foreign.t; undo : Derived.Foreign.t option [@option] } [@@deriving to_json]
+  type session = { goal : string; standing : standing; turns : turn list; settings : Derived.Foreign.t; undo : Derived.Foreign.t option [@option] } [@@deriving to_json]
 
   let said of_json json = Result.to_option (Derived.read of_json json)
   let safe json = (json : Yojson.Basic.t :> Yojson.Safe.t)
@@ -3379,7 +3383,7 @@ let session t goal =
            (Called.session_to_json
               {
                 goal = key;
-                standing = (match session.standing with Starting -> "starting" | Running -> "running" | Needs_you _ -> "needs-you" | Ended _ -> "ended");
+                standing = (match session.standing with Starting -> Starting | Running -> Running | Needs_you _ -> Needs_you | Ended _ -> Ended);
                 turns =
                   List.map
                     (fun (turn : Sessions.Standing.turn) : Called.turn ->

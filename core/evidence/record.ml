@@ -11,7 +11,7 @@ type origin =
 
 type lines = Counted of { added : int; removed : int } | Not_shown
 type file = { path : string; lines : lines }
-type check_kind = Test | Command
+type check_kind = Test [@name "test"] | Command [@name "command"] [@@deriving to_json] [@@compact_variants]
 type check = { agent : string; command : string; code : int; kind : check_kind; at : float }
 type note = { agent : string; note : Protocol.agent_note }
 type steering = Plain | Steered of string list
@@ -361,13 +361,13 @@ let time t = match t.outcome with Merged { at; _ } -> at | Waiting | Accepted | 
 
 module Wire = struct
   type moment = { at : string; ts : float } [@@deriving to_json]
-  type turns = { step : string option; model : string; turns : int } [@@deriving to_json]
+  type turns = { step : Protocol.turn_step option; model : string; turns : int } [@@deriving to_json]
   type writer = { agent : string; title : string; turns : turns list } [@@deriving to_json]
   type ask = { by : Derived.Foreign.t option; at : string; ts : float; words : string } [@@deriving to_json]
   type agent = { written_by : string; goal : string; ask : ask; author : writer; above : writer list; branch : string option } [@@deriving to_json]
   type widget = { written_by : string; widget : string option; [@option] [@drop_default] } [@@deriving to_json]
   type file = { path : string; added : int option; removed : int option } [@@deriving to_json]
-  type check = { agent : string; command : string; code : int; kind : string; at : string; ts : float } [@@deriving to_json]
+  type check = { agent : string; command : string; code : int; kind : check_kind; at : string; ts : float } [@@deriving to_json]
 
   type note = {
     agent : string;
@@ -378,8 +378,8 @@ module Wire = struct
   }
   [@@deriving to_json]
 
-  type answer = { grant : string; by : Derived.Foreign.t option; at : string; ts : float } [@@deriving to_json]
-  type consent = { consent : string; agent : string; what : string; reach : string option; steered_by : string list option; answer : answer option } [@@deriving to_json]
+  type answer = { grant : Protocol.grant; by : Derived.Foreign.t option; at : string; ts : float } [@@deriving to_json]
+  type consent = { consent : string; agent : string; what : string; reach : Protocol.call_reach option; steered_by : string list option; answer : answer option } [@@deriving to_json]
   type independent = { independent : Derived.Foreign.t } [@@deriving to_json]
   type absent = { absent : string; insiders : Derived.Foreign.t list } [@@deriving to_json]
   type reversal = { change : string; commit : string; at : string; ts : float } [@@deriving to_json]
@@ -414,18 +414,7 @@ let to_json t =
     let turns =
       List.map
         (fun (turn : turns) ->
-          let step =
-            Option.map
-              (function
-                | Protocol.Planner_turn -> "planner"
-                | Part_turn -> "part"
-                | Maker_turn -> "maker"
-                | Critic_turn -> "critic"
-                | Arranger_turn -> "arranger"
-                | Question_turn -> "question")
-              turn.step
-          in
-          { Wire.step; model = turn.model; turns = turn.turns })
+          { Wire.step = turn.step; model = turn.model; turns = turn.turns })
         writer.turns
     in
     { agent = writer.agent; title = writer.title; turns }
@@ -455,7 +444,7 @@ let to_json t =
       (fun (check : check) ->
         {
           Wire.agent = check.agent; command = check.command; code = check.code;
-          kind = (match check.kind with Test -> "test" | Command -> "command"); at = iso check.at; ts = check.at;
+          kind = check.kind; at = iso check.at; ts = check.at;
         })
       t.checks
   in
@@ -475,12 +464,11 @@ let to_json t =
           match consent.answer with
           | Unanswered -> None
           | Answered { grant; by; at } ->
-              let grant = match grant with Once -> "once" | Always -> "always" | Deny -> "deny" | Grant_revoked -> "revoked" in
               Some { Wire.grant; by = Option.map person by; at = iso at; ts = at }
         in
         {
           Wire.consent = consent.id; agent = consent.agent; what = consent.what;
-          reach = Option.map (function Protocol.Call_reads -> "reads" | Call_changes -> "changes") consent.reach;
+          reach = consent.reach;
           steered_by = (match consent.steering with Plain -> None | Steered sources -> Some sources); answer;
         })
       t.consents

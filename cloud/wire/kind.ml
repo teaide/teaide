@@ -1,8 +1,8 @@
-type t = Phone | Computer
+type t = Phone [@name "phone"] | Computer [@name "computer"] [@@deriving json] [@@compact_variants]
 
-let to_string = function Phone -> "phone" | Computer -> "computer"
-let of_string text = List.find_opt (fun kind -> String.equal (to_string kind) text) [ Phone; Computer ]
-let to_json kind = `String (to_string kind)
+let to_string kind = Derived.Word.said to_json kind
+let of_string text = Derived.Word.read of_json text
+let to_json kind = (to_json kind :> Yojson.Safe.t)
 
 let of_json name json =
   let refused = Error (`Cloud_wire { Decode.at = name; expected = "phone or computer" }) in
