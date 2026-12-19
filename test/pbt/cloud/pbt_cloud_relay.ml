@@ -152,14 +152,15 @@ let round_trip =
       Result.is_ok
         (List.fold_left
            (fun state (way, text) ->
-             Result.bind state (fun (opener, answerer) ->
-                 let from, into = match way with `Out -> (opener, answerer) | `Back -> (answerer, opener) in
-                 Result.bind (Cloud_seal.Channel.seal from text) (fun (from, sealed) ->
-                     Result.bind (Cloud_seal.Channel.unseal into sealed) (fun (into, opened) ->
-                         match (String.equal opened text, way) with
-                         | false, _ -> Error (`Seal Cloud_seal.Channel.Forged)
-                         | true, `Out -> Ok (from, into)
-                         | true, `Back -> Ok (into, from)))))
+             let open Result.Syntax in
+             let* opener, answerer = state in
+             let from, into = match way with `Out -> (opener, answerer) | `Back -> (answerer, opener) in
+             let* from, sealed = Cloud_seal.Channel.seal from text in
+             let* into, opened = Cloud_seal.Channel.unseal into sealed in
+             match (String.equal opened text, way) with
+             | false, _ -> Error (`Seal Cloud_seal.Channel.Forged)
+             | true, `Out -> Ok (from, into)
+             | true, `Back -> Ok (into, from))
            (Ok (opener, answerer)) talk))
 
 let tamper =
