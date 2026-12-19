@@ -110,72 +110,90 @@ end
 
 let of_wire json =
   let misshaped part found = Error (`Frame (Misshaped { part; found = Yojson.Safe.to_string found })) in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let read part decoder json = Result.map_error (fun _ -> `Frame (Misshaped { part; found = "null" })) (Derived.read decoder json) in
   let at json = Derived.Foreign.given json in
   let text part = function `String value -> Ok value | other -> misshaped part other in
   let number part = function `Int value -> Ok value | `Float value when Float.is_integer value -> Ok (Float.to_int value) | other -> misshaped part other in
   let listed part read = function
-    | `List items -> List.fold_right (fun item rest -> Result.bind rest (fun rest -> Result.map (fun value -> value :: rest) (read item))) items (Ok [])
+    | `List items ->
+        List.fold_right
+          (fun item rest ->
+            let* rest = rest in
+            let+ value = read item in
+            value :: rest)
+          items (Ok [])
     | other -> misshaped part other
   in
   let rec grid = function
     | `List [ `String "Stack"; before; `String shown; after ] ->
-        Result.bind (listed "a stack" (text "a view") before) (fun before ->
-            Result.map (fun after -> Stack (before, shown, after)) (listed "a stack" (text "a view") after))
+        let* before = listed "a stack" (text "a view") before in
+        let+ after = listed "a stack" (text "a view") after in
+        Stack (before, shown, after)
     | `List [ `String "Split"; axis; first; second; rest ] ->
         let part = function
-          | `List [ weight; inner ] -> Result.bind (number "a weight" weight) (fun weight -> Result.map (fun inner -> (weight, inner)) (grid inner))
+          | `List [ weight; inner ] ->
+              let* weight = number "a weight" weight in
+              let+ inner = grid inner in
+              (weight, inner)
           | other -> misshaped "a part" other
         in
-        Result.bind (match axis with `String "Across" -> Ok Across | `String "Down" -> Ok Down | other -> misshaped "an axis" other) (fun axis ->
-            Result.bind (part first) (fun first ->
-                Result.bind (part second) (fun second -> Result.map (fun rest -> Split (axis, first, second, rest)) (listed "a split" part rest))))
+        let* axis = match axis with `String "Across" -> Ok Across | `String "Down" -> Ok Down | other -> misshaped "an axis" other in
+        let* first = part first in
+        let* second = part second in
+        let+ rest = listed "a split" part rest in
+        Split (axis, first, second, rest)
     | other -> misshaped "a grid" other
   in
   let dock json =
     let* input = read "a dock's grid" Read.dock_of_json json in
-    Result.bind
-      (match at input.grid with
+    let* grid =
+      match at input.grid with
       | `String "Nothing" -> Ok None
       | `List [ `String "Just"; inner ] -> Result.map Option.some (grid inner)
-      | other -> misshaped "a dock's grid" other)
-      (fun grid ->
-        Result.bind (number "a dock's size" (at input.size)) (fun size ->
-            Result.map
-              (fun shown -> { grid; size; shown })
-              (match at input.shown with `String "Shown" -> Ok Shown | `String "Hidden" -> Ok Hidden | other -> misshaped "a dock's shown" other)))
+      | other -> misshaped "a dock's grid" other
+    in
+    let* size = number "a dock's size" (at input.size) in
+    let+ shown = match at input.shown with `String "Shown" -> Ok Shown | `String "Hidden" -> Ok Hidden | other -> misshaped "a dock's shown" other in
+    { grid; size; shown }
   in
   let reference = ref_of_wire in
   let axis_of = function `String "Across" -> Ok Across | `String "Down" -> Ok Down | other -> misshaped "an axis" other in
   let tiler = function `String "Dwindle" -> Ok Dwindle | `String "Master" -> Ok Master | `String "Even" -> Ok Even | other -> misshaped "a tiler" other in
   let space json =
     let* input = read "a workspace's name" Read.space_of_json json in
-    Result.bind (text "a workspace's name" (at input.name)) (fun name ->
-        Result.bind
-          (match at input.tiling with
-          | `List [ `String "Tiled"; laid; axis ] -> Result.bind (tiler laid) (fun laid -> Result.map (fun axis -> Tiled (laid, axis)) (axis_of axis))
-          | `List [ `String "Monocle"; laid; axis ] -> Result.bind (tiler laid) (fun laid -> Result.map (fun axis -> Monocle (laid, axis)) (axis_of axis))
-          | other -> misshaped "a workspace's tiling" other)
-          (fun tiling ->
-            Result.bind
-              (listed "a workspace's tiles"
-                 (function
-                   | `List [ `String "ViewTile"; `String view ] -> Ok (View_tile view)
-                   | `List [ `String "DocumentTile"; ref_ ] -> Result.map (fun ref_ -> Document_tile ref_) (reference ref_)
-                   | other -> misshaped "a tile" other)
-                 (at input.tiles))
-              (fun tiles ->
-                Result.map
-                  (fun takes -> { name; tiling; tiles; takes })
-                  (listed "what a workspace takes"
-                     (function
-                       | `String "Files" -> Ok Files
-                       | `String "Reviews" -> Ok Reviews
-                       | `String "Screens" -> Ok Screens
-                       | `String "Places" -> Ok Places
-                       | other -> misshaped "a kind" other)
-                     (at input.takes)))))
+    let* name = text "a workspace's name" (at input.name) in
+    let* tiling =
+      match at input.tiling with
+      | `List [ `String "Tiled"; laid; axis ] ->
+          let* laid = tiler laid in
+          let+ axis = axis_of axis in
+          Tiled (laid, axis)
+      | `List [ `String "Monocle"; laid; axis ] ->
+          let* laid = tiler laid in
+          let+ axis = axis_of axis in
+          Monocle (laid, axis)
+      | other -> misshaped "a workspace's tiling" other
+    in
+    let* tiles =
+      listed "a workspace's tiles"
+        (function
+          | `List [ `String "ViewTile"; `String view ] -> Ok (View_tile view)
+          | `List [ `String "DocumentTile"; ref_ ] -> Result.map (fun ref_ -> Document_tile ref_) (reference ref_)
+          | other -> misshaped "a tile" other)
+        (at input.tiles)
+    in
+    let+ takes =
+      listed "what a workspace takes"
+        (function
+          | `String "Files" -> Ok Files
+          | `String "Reviews" -> Ok Reviews
+          | `String "Screens" -> Ok Screens
+          | `String "Places" -> Ok Places
+          | other -> misshaped "a kind" other)
+        (at input.takes)
+    in
+    { name; tiling; tiles; takes }
   in
   let pin = function
     | `List [ `String "ViewPin"; `String view ] -> Ok (View_pin view)
@@ -188,50 +206,54 @@ let of_wire json =
   in
   let pinned json =
     let* input = read "a pin" Read.pinned_of_json json in
-    Result.bind (pin (at input.pin)) (fun pin ->
-        Result.map
-          (fun size -> { pin; size })
-          (match at input.size with
-          | `String "Small" -> Ok Small
-          | `String "Medium" -> Ok Medium
-          | `String "Wide" -> Ok Wide
-          | `String "Large" -> Ok Large
-          | other -> misshaped "a tile's size" other))
+    let* pin = pin (at input.pin) in
+    let+ size =
+      match at input.size with
+      | `String "Small" -> Ok Small
+      | `String "Medium" -> Ok Medium
+      | `String "Wide" -> Ok Wide
+      | `String "Large" -> Ok Large
+      | other -> misshaped "a tile's size" other
+    in
+    { pin; size }
   in
   let group json =
     let* input = read "a group's name" Read.group_of_json json in
-    Result.bind (text "a group's name" (at input.name)) (fun name ->
-        Result.map (fun tiles -> { name; tiles }) (listed "a group's tiles" pinned (at input.tiles)))
+    let* name = text "a group's name" (at input.name) in
+    let+ tiles = listed "a group's tiles" pinned (at input.tiles) in
+    { name; tiles }
   in
   let home json =
     let* input = read "the dock" Read.home_of_json json in
-    Result.bind (listed "the dock" pin (at input.dock)) (fun dock ->
-        Result.map
-          (fun pages -> { dock; pages })
-          (listed "the home pages"
-             (function
-               | `List [ `String "Page"; widgets ] as found ->
-                   Result.bind (listed "a home page" pinned widgets) (fun widgets ->
-                       Option.fold ~none:(misshaped "a home page within its cells" found) ~some:Result.ok (Page.of_pinned widgets))
-               | other -> misshaped "a home page" other)
-             (at input.pages)))
+    let* dock = listed "the dock" pin (at input.dock) in
+    let+ pages =
+      listed "the home pages"
+        (function
+          | `List [ `String "Page"; widgets ] as found ->
+              let* widgets = listed "a home page" pinned widgets in
+              Option.fold ~none:(misshaped "a home page within its cells" found) ~some:Result.ok (Page.of_pinned widgets)
+          | other -> misshaped "a home page" other)
+        (at input.pages)
+    in
+    { dock; pages }
   in
   let* input = read "the rail" Read.frame_of_json json in
-  Result.bind (listed "the rail" (text "a view") (at input.rail)) (fun rail ->
-      Result.bind (listed "the rail's foot" (text "a view") (at input.foot)) (fun foot ->
-          Result.bind (dock (at input.left)) (fun left ->
-              Result.bind (dock (at input.right)) (fun right ->
-                  Result.bind (dock (at input.bottom)) (fun bottom ->
-                      Result.map
-                        (fun center -> { rail; foot; left; right; bottom; center })
-                        (match at input.center with
-                        | `List [ `String "Documents"; refs ] -> Result.map (fun refs -> Documents refs) (listed "the documents" reference refs)
-                        | `List [ `String "Welcome"; `String view ] -> Ok (Welcome view)
-                        | `List [ `String "Canvas"; `String view ] -> Ok (Canvas view)
-                        | `List [ `String "Tiles"; spaces ] -> Result.map (fun spaces -> Tiles spaces) (listed "the workspaces" space spaces)
-                        | `List [ `String "Start"; groups ] -> Result.map (fun groups -> Start groups) (listed "the start screen's groups" group groups)
-                        | `List [ `String "Home"; screen ] -> Result.map (fun screen -> Home screen) (home screen)
-                        | other -> misshaped "the centre" other))))))
+  let* rail = listed "the rail" (text "a view") (at input.rail) in
+  let* foot = listed "the rail's foot" (text "a view") (at input.foot) in
+  let* left = dock (at input.left) in
+  let* right = dock (at input.right) in
+  let* bottom = dock (at input.bottom) in
+  let+ center =
+    match at input.center with
+    | `List [ `String "Documents"; refs ] -> Result.map (fun refs -> Documents refs) (listed "the documents" reference refs)
+    | `List [ `String "Welcome"; `String view ] -> Ok (Welcome view)
+    | `List [ `String "Canvas"; `String view ] -> Ok (Canvas view)
+    | `List [ `String "Tiles"; spaces ] -> Result.map (fun spaces -> Tiles spaces) (listed "the workspaces" space spaces)
+    | `List [ `String "Start"; groups ] -> Result.map (fun groups -> Start groups) (listed "the start screen's groups" group groups)
+    | `List [ `String "Home"; screen ] -> Result.map (fun screen -> Home screen) (home screen)
+    | other -> misshaped "the centre" other
+  in
+  { rail; foot; left; right; bottom; center }
 
 let to_wire t =
   let dock (dock : dock) : Write.dock =

@@ -1021,8 +1021,12 @@ let attach home ~executable =
       let* () = Lwt_unix.connect fd (Unix.ADDR_UNIX (Home.socket home)) in
       let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
       let rec pump from into =
-        Lwt.bind (Lwt_io.read_line_opt from) (function
-          | None -> Lwt.return_unit
-          | Some line -> Lwt.bind (Lwt_io.write_line into line) (fun () -> Lwt.bind (Lwt_io.flush into) (fun () -> pump from into)))
+        let* line = Lwt_io.read_line_opt from in
+        match line with
+        | None -> Lwt.return_unit
+        | Some line ->
+            let* () = Lwt_io.write_line into line in
+            let* () = Lwt_io.flush into in
+            pump from into
       in
       Lwt.pick [ quietly (fun () -> pump Lwt_io.stdin output); quietly (fun () -> pump input Lwt_io.stdout) ]

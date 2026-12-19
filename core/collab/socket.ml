@@ -59,29 +59,24 @@ let receive t =
     Lwt.map (fun () -> buffer) (Lwt_io.read_into_exactly t.input buffer 0 length)
   in
   let frame () =
-    Lwt.bind (bytes 2) (fun head ->
-        let length =
-          match Char.code (Bytes.get head 1) land 0x7f with
-          | 126 -> Lwt.map (fun b -> Bytes.get_uint16_be b 0) (bytes 2)
-          | 127 -> Lwt.map (fun b -> Int64.to_int (Bytes.get_int64_be b 0)) (bytes 8)
-          | short -> Lwt.return short
-        in
-        Lwt.bind length (fun length ->
-            if length < 0 || length > limit then Lwt.fail_with "oversized frame"
-            else
-              Lwt.bind (bytes 4) (fun mask ->
-                  Lwt.map
-                    (fun payload ->
-                      Bytes.iteri
-                        (fun at c ->
-                          Bytes.set payload at (Char.chr (Char.code c lxor Char.code (Bytes.get mask (at land 3)))))
-                        payload;
-                      {
-                        opcode = Char.code (Bytes.get head 0) land 0x0f;
-                        final = (if Char.code (Bytes.get head 0) land 0x80 <> 0 then `Final else `Continued);
-                        payload = Bytes.to_string payload;
-                      })
-                    (bytes length))))
+    let open Lwt.Syntax in
+    let* head = bytes 2 in
+    let* length =
+      match Char.code (Bytes.get head 1) land 0x7f with
+      | 126 -> Lwt.map (fun b -> Bytes.get_uint16_be b 0) (bytes 2)
+      | 127 -> Lwt.map (fun b -> Int64.to_int (Bytes.get_int64_be b 0)) (bytes 8)
+      | short -> Lwt.return short
+    in
+    if length < 0 || length > limit then Lwt.fail_with "oversized frame"
+    else
+      let* mask = bytes 4 in
+      let+ payload = bytes length in
+      Bytes.iteri (fun at c -> Bytes.set payload at (Char.chr (Char.code c lxor Char.code (Bytes.get mask (at land 3))))) payload;
+      {
+        opcode = Char.code (Bytes.get head 0) land 0x0f;
+        final = (if Char.code (Bytes.get head 0) land 0x80 <> 0 then `Final else `Continued);
+        payload = Bytes.to_string payload;
+      }
   in
   let rec assemble started parts =
     Lwt.bind (frame ()) (fun { opcode; final; payload } ->

@@ -103,7 +103,7 @@ let to_json { id; conversation; stamp; author; change } =
   (Line.to_json { id; conversation; time = stamp.time; count = stamp.count; author; change = written change } :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let turn quoted turn = Ok (Turn { turn; quoted }) in
   let* { Line.id; conversation; time; count; author; change } =
     Result.map_error (fun (`Derived fault) -> `Event (Misread fault)) (Derived.read Line.of_json json)

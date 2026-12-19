@@ -542,30 +542,31 @@ let vercel (world : World.Vercel.t) =
     Tool.typed ~name:"create_project_env" ~about:"Create one or more environment variables." Tool.Changes
       { Derived.schema = Vercel_wire.env_created_jsonschema; of_json = Vercel_wire.env_created_of_json } Vercel_wire.environment_created_to_json
       (fun ({ id_or_name; upsert; team_id; request_body = wanted } : Vercel_wire.env_created) ->
-        Result.bind (project team_id id_or_name) (fun p ->
-            Result.bind (required "key" wanted.key) (fun key ->
-                Result.bind (required "value" wanted.value) (fun value ->
-                    match targets_of wanted.target with
-                    | [] -> Error { Tool.code = "missing_argument"; id = Tool.Named "target"; text = "Missing argument target" }
-                    | targets ->
-                        let present = Option.value ~default:[] (Hashtbl.find_opt envs p.name) in
-                        let clashes env = env.key = key && List.exists (fun target -> List.mem target env.targets) targets in
-                        if List.exists clashes present && Derived.Flag.fold ~on:`Override ~off:`Keep upsert = `Keep then
-                          Error { Tool.code = "env_exists"; id = Tool.Named key; text = "The variable already exists in that environment" }
-                        else
-                          let secrecy = match wanted.kind with Some Sensitive -> Sensitive | Some Plain -> Plain | Some Encrypted | None -> Encrypted in
-                          let t = Unix.gmtime (Unix.time ()) in
-                          let today = Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min in
-                          let created = { key; value; targets; secrecy; updated = today } in
-                          let kept =
-                            List.filter_map
-                              (fun env ->
-                                if env.key <> key then Some env
-                                else match List.filter (fun target -> not (List.mem target targets)) env.targets with [] -> None | rest -> Some { env with targets = rest })
-                              present
-                          in
-                          Hashtbl.replace envs p.name (kept @ [ created ]);
-                          Ok { Vercel_wire.created = env_json p created; failed = [] }))));
+        let open Result.Syntax in
+        let* p = project team_id id_or_name in
+        let* key = required "key" wanted.key in
+        let* value = required "value" wanted.value in
+        match targets_of wanted.target with
+        | [] -> Error { Tool.code = "missing_argument"; id = Tool.Named "target"; text = "Missing argument target" }
+        | targets ->
+            let present = Option.value ~default:[] (Hashtbl.find_opt envs p.name) in
+            let clashes env = env.key = key && List.exists (fun target -> List.mem target env.targets) targets in
+            if List.exists clashes present && Derived.Flag.fold ~on:`Override ~off:`Keep upsert = `Keep then
+              Error { Tool.code = "env_exists"; id = Tool.Named key; text = "The variable already exists in that environment" }
+            else
+              let secrecy = match wanted.kind with Some Sensitive -> Sensitive | Some Plain -> Plain | Some Encrypted | None -> Encrypted in
+              let t = Unix.gmtime (Unix.time ()) in
+              let today = Printf.sprintf "%04d-%02d-%02dT%02d:%02d" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min in
+              let created = { key; value; targets; secrecy; updated = today } in
+              let kept =
+                List.filter_map
+                  (fun env ->
+                    if env.key <> key then Some env
+                    else match List.filter (fun target -> not (List.mem target targets)) env.targets with [] -> None | rest -> Some { env with targets = rest })
+                  present
+              in
+              Hashtbl.replace envs p.name (kept @ [ created ]);
+              Ok { Vercel_wire.created = env_json p created; failed = [] });
     Tool.typed ~name:"create_deployment" ~about:"Create a deployment from a Git source, or redeploy an existing one with requestBody.deploymentId." Tool.Changes
       { Derived.schema = Vercel_wire.deployment_created_jsonschema; of_json = Vercel_wire.deployment_created_of_json } Vercel_wire.deployment_to_json
       (fun ({ team_id; request_body = wanted; _ } : Vercel_wire.deployment_created) ->
@@ -1443,73 +1444,76 @@ let postgres (world : World.Postgres.t) =
       | `Symbol "," :: rest -> projection rest acc
       | _ -> Error (failure "syntax_error" "SELECT" "syntax error in the select list")
     in
-    Result.bind (projection words []) (fun (picked, name, rest) ->
-        Result.bind (named name) (fun table ->
-            let names = List.map (fun c -> c.column) table.columns in
-            Result.bind (filtered table rest) (fun (rows, rest) ->
-                let grouped, rest = match rest with `Name "group" :: `Name "by" :: `Name column :: more -> (Some column, more) | _ -> (None, rest) in
-                let ordered, rest =
-                  match rest with
-                  | `Name "order" :: `Name "by" :: `Name column :: `Name "desc" :: more -> (Some (column, `Descending), more)
-                  | `Name "order" :: `Name "by" :: `Name column :: `Name "asc" :: more | `Name "order" :: `Name "by" :: `Name column :: more -> (Some (column, `Ascending), more)
-                  | _ -> (None, rest)
-                in
-                let limit, rest = match rest with `Name "limit" :: `Number n :: more -> (Some n, more) | _ -> (None, rest) in
-                let offset, rest = match rest with `Name "offset" :: `Number n :: more -> (n, more) | _ -> (0, rest) in
-                match rest with
-                | _ :: _ -> Error (failure "syntax_error" name "the demo database understands SELECT … FROM … WHERE … GROUP BY … ORDER BY … LIMIT … OFFSET …")
-                | [] ->
-                    Result.bind
-                      (Option.fold ~none:(Ok rows)
-                         ~some:(fun (column, direction) ->
-                           Result.map
-                             (fun index ->
-                               let sorted = List.stable_sort (fun a b -> compare (List.nth a index) (List.nth b index)) rows in
-                               match direction with `Ascending -> sorted | `Descending -> List.rev sorted)
-                             (column_of table column))
-                         ordered)
-                      (fun rows ->
-                        let page items = List.filteri (fun i _ -> i >= offset && Option.fold ~none:true ~some:(fun n -> i < offset + n) limit) items in
-                        match (grouped, picked) with
-                        | Some column, _ ->
-                            Result.map
-                              (fun index ->
-                                let values = List.sort_uniq compare (List.map (fun row -> List.nth row index) rows) in
-                                page
-                                  (List.map
-                                     (fun value -> Derived.Keyed.Keyed [ (column, value); ("count", Whole (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
-                                     values))
-                              (column_of table column)
-                        | None, [ `Count ] -> Ok [ Derived.Keyed.Keyed [ ("count", Whole (List.length rows)) ] ]
-                        | None, picked ->
-                            Result.map
-                              (fun columns -> List.map (fun row -> Derived.Keyed.Keyed (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows))
-                              (List.fold_right
-                                 (fun pick kept ->
-                                   Result.bind kept (fun rest ->
-                                       match pick with
-                                       | `All -> Ok (List.mapi (fun i key -> (key, i)) names @ rest)
-                                       | `Count -> Error (failure "grouping_error" "count" "count(*) needs GROUP BY next to other columns")
-                                       | `Column column -> Result.map (fun index -> (column, index) :: rest) (column_of table column)))
-                                 picked (Ok []))))))
+    let open Result.Syntax in
+    let* picked, name, rest = projection words [] in
+    let* table = named name in
+    let names = List.map (fun c -> c.column) table.columns in
+    let* rows, rest = filtered table rest in
+    let grouped, rest = match rest with `Name "group" :: `Name "by" :: `Name column :: more -> (Some column, more) | _ -> (None, rest) in
+    let ordered, rest =
+      match rest with
+      | `Name "order" :: `Name "by" :: `Name column :: `Name "desc" :: more -> (Some (column, `Descending), more)
+      | `Name "order" :: `Name "by" :: `Name column :: `Name "asc" :: more | `Name "order" :: `Name "by" :: `Name column :: more -> (Some (column, `Ascending), more)
+      | _ -> (None, rest)
+    in
+    let limit, rest = match rest with `Name "limit" :: `Number n :: more -> (Some n, more) | _ -> (None, rest) in
+    let offset, rest = match rest with `Name "offset" :: `Number n :: more -> (n, more) | _ -> (0, rest) in
+    match rest with
+    | _ :: _ -> Error (failure "syntax_error" name "the demo database understands SELECT … FROM … WHERE … GROUP BY … ORDER BY … LIMIT … OFFSET …")
+    | [] ->
+        let* rows =
+          Option.fold ~none:(Ok rows)
+            ~some:(fun (column, direction) ->
+              Result.map
+                (fun index ->
+                  let sorted = List.stable_sort (fun a b -> compare (List.nth a index) (List.nth b index)) rows in
+                  match direction with `Ascending -> sorted | `Descending -> List.rev sorted)
+                (column_of table column))
+            ordered
+        in
+        let page items = List.filteri (fun i _ -> i >= offset && Option.fold ~none:true ~some:(fun n -> i < offset + n) limit) items in
+        match (grouped, picked) with
+        | Some column, _ ->
+            Result.map
+              (fun index ->
+                let values = List.sort_uniq compare (List.map (fun row -> List.nth row index) rows) in
+                page
+                  (List.map
+                     (fun value -> Derived.Keyed.Keyed [ (column, value); ("count", Whole (List.length (List.filter (fun row -> List.nth row index = value) rows))) ])
+                     values))
+              (column_of table column)
+        | None, [ `Count ] -> Ok [ Derived.Keyed.Keyed [ ("count", Whole (List.length rows)) ] ]
+        | None, picked ->
+            let+ columns =
+              List.fold_right
+                (fun pick kept ->
+                  let* rest = kept in
+                  match pick with
+                  | `All -> Ok (List.mapi (fun i key -> (key, i)) names @ rest)
+                  | `Count -> Error (failure "grouping_error" "count" "count(*) needs GROUP BY next to other columns")
+                  | `Column column -> Result.map (fun index -> (column, index) :: rest) (column_of table column))
+                picked (Ok [])
+            in
+            List.map (fun row -> Derived.Keyed.Keyed (List.map (fun (key, index) -> (key, List.nth row index)) columns)) (page rows)
   in
   let changed table rows = tables := List.map (fun t -> if t.table = table.table then { t with rows } else t) !tables in
   let update words =
     match words with
     | `Name name :: `Name "set" :: rest ->
-        Result.bind (named name) (fun table ->
-            let rec assignments words acc =
-              match words with
-              | `Name column :: `Symbol "=" :: value :: more -> (
-                  match literal value with
-                  | None -> Error (failure "syntax_error" column "expected a value")
-                  | Some value -> Result.bind (column_of table column) (fun index -> match more with `Symbol "," :: more -> assignments more ((index, value) :: acc) | _ -> Ok ((index, value) :: acc, more)))
-              | _ -> Error (failure "syntax_error" "SET" "syntax error in SET")
-            in
-            Result.bind (assignments rest []) (fun (sets, rest) ->
-                Result.bind (filtered table rest) (fun (hit, _) ->
-                    changed table (List.map (fun row -> if List.memq row hit then List.mapi (fun i value -> Option.value ~default:value (List.assoc_opt i sets)) row else row) table.rows);
-                    Ok [])))
+        let open Result.Syntax in
+        let* table = named name in
+        let rec assignments words acc =
+          match words with
+          | `Name column :: `Symbol "=" :: value :: more -> (
+              match literal value with
+              | None -> Error (failure "syntax_error" column "expected a value")
+              | Some value -> Result.bind (column_of table column) (fun index -> match more with `Symbol "," :: more -> assignments more ((index, value) :: acc) | _ -> Ok ((index, value) :: acc, more)))
+          | _ -> Error (failure "syntax_error" "SET" "syntax error in SET")
+        in
+        let* sets, rest = assignments rest [] in
+        let* hit, _ = filtered table rest in
+        changed table (List.map (fun row -> if List.memq row hit then List.mapi (fun i value -> Option.value ~default:value (List.assoc_opt i sets)) row else row) table.rows);
+        Ok []
     | _ -> Error (failure "syntax_error" "UPDATE" "syntax error in UPDATE")
   in
   let delete words =

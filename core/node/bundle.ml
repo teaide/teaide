@@ -36,7 +36,7 @@ let folder ~executable part =
 let build_of_manifest manifest = Digestif.SHA256.(to_hex (digest_string manifest))
 
 let local ~executable =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let real path = try Unix.realpath path with Unix.Unix_error _ -> path in
   let program = real executable in
   let near = Integration.Hub.near program in

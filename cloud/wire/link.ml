@@ -57,7 +57,7 @@ module Up = struct
     Derived.Word.said up_kind_to_json (match message with Serve _ -> Serving | Open _ -> Opening | Frame _ -> Uploading | Close _ -> Closing)
 
   let of_json json =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* kind = kind up_kind_of_json json in
     match kind with
     | Serving ->
@@ -101,7 +101,7 @@ module Down = struct
     (packet_to_json down_kind_to_json wire :> Yojson.Safe.t)
 
   let of_json json =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* kind = kind down_kind_of_json json in
     match kind with
     | Present -> Result.map (fun peers -> Presence peers) (Decode.list "peers" Peer.of_json json)

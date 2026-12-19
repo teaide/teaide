@@ -43,12 +43,10 @@ module Wire = struct
 end
 
 let stored_device (entry : Wire.device) =
-  let ( let* ) value next = Option.bind value next in
-  let ( let+ ) value next = Option.map next value in
-  let* id = entry.device in
-  let* print = entry.fingerprint in
-  let+ fingerprint = Result.to_option (Credential.fingerprint_of_string print) in
-  (Protocol.Device_id id, fingerprint)
+  Option.bind entry.device (fun id ->
+      Option.map
+        (fun fingerprint -> (Protocol.Device_id id, fingerprint))
+        (Option.bind entry.fingerprint (fun print -> Result.to_option (Credential.fingerprint_of_string print))))
 
 let state_to_json (state : Registry.state) =
   let fate : Registry.fate -> string = function Waiting -> "waiting" | Redeemed -> "redeemed" | Withdrawn -> "withdrawn" in
@@ -82,8 +80,6 @@ let read t =
       | Ok state ->
           let number value = Option.value ~default:0 value in
           let items value = Option.value ~default:[] value in
-          let ( let* ) value next = Option.bind value next in
-          let ( let+ ) value next = Option.map next value in
           {
             issued = number state.issued;
             minted = number state.minted;
@@ -91,29 +87,28 @@ let read t =
             ledger =
               List.filter_map
                 (fun entry ->
-                  let* id, fingerprint = stored_device entry in
-                  match entry.standing with
-                  | Some "revoked" -> Some (Registry.Revoked id, fingerprint)
-                  | Some _ | None ->
-                      let* name = entry.name in
-                      let+ name = Result.to_option (Collab.Person.Name.of_string name) in
-                      (Registry.Paired (Device.make ~id ~name), fingerprint))
+                  Option.bind (stored_device entry) (fun (id, fingerprint) ->
+                      match entry.standing with
+                      | Some "revoked" -> Some (Registry.Revoked id, fingerprint)
+                      | Some _ | None ->
+                          Option.map
+                            (fun name -> (Registry.Paired (Device.make ~id ~name), fingerprint))
+                            (Option.bind entry.name (fun name -> Result.to_option (Collab.Person.Name.of_string name)))))
                 (items state.devices);
             offers =
               List.filter_map
                 (fun (entry : Wire.offer) ->
-                  let* pairing = entry.pairing in
-                  let* given = entry.code in
-                  let* code = Result.to_option (Pairing_code.parse given) in
-                  let* expires = entry.expires in
-                  let+ (kept : Registry.fate) =
+                  let code = Option.bind entry.code (fun given -> Result.to_option (Pairing_code.parse given)) in
+                  let (kept : Registry.fate option) =
                     match entry.fate with
                     | Some "waiting" -> Some Registry.Waiting
                     | Some "redeemed" -> Some Registry.Redeemed
                     | Some "withdrawn" -> Some Registry.Withdrawn
                     | Some _ | None -> None
                   in
-                  (Registry.Offer.make ~pairing ~code ~expires, kept))
+                  match (entry.pairing, code, entry.expires, kept) with
+                  | Some pairing, Some code, Some expires, Some kept -> Some (Registry.Offer.make ~pairing ~code ~expires, kept)
+                  | _ -> None)
                 (items state.offers);
           })
 

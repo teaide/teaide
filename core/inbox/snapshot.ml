@@ -112,7 +112,7 @@ let parse ~repository answers =
             match Derived.read Wire.envelopes_of_json json with Ok known -> Ok (Option.value ~default:[] (field known)) | Error _ -> misshaped part json)
         | None -> misshaped part json)
   in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let required part json = Option.to_result ~none:(`Snapshot (Misshaped { part; found = Yojson.Safe.to_string json })) in
   let* pull = Result.map_error (fun _ -> `Snapshot (Misshaped { part = "number"; found = Yojson.Safe.to_string answers.pull })) (Derived.read Wire.pull_of_json answers.pull) in
   let* number = required "number" answers.pull pull.number in

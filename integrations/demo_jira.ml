@@ -371,7 +371,7 @@ let jira (atlassian : World.Atlassian.t) (world : World.Jira.t) =
     issues := List.map (fun (issue : World.Jira.issue) -> if issue.key = changed.key then changed else issue) !issues;
     changed
   in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let edited (issue : World.Jira.issue) fields =
     let rec plain value =
       match Derived.Foreign.given value with

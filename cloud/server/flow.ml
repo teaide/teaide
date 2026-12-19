@@ -62,7 +62,7 @@ let identify config way target (sent : Sign_ins.sent) ~code ~apple_user ~now =
     let rec cut at = match at <= 64 && (at = String.length trimmed || Char.code trimmed.[at] land 0xc0 <> 0x80) with true -> at | false -> cut (at - 1) in
     Cloud_wire.Name.of_string (String.sub trimmed 0 (cut (min 64 (String.length trimmed))))
   in
-  let ( let* ) = Lwt_result.bind in
+  let open Lwt_result.Syntax in
   let redirect = Config.callback config way in
   let traded url form =
     Lwt.map

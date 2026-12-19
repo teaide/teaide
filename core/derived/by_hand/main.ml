@@ -24,7 +24,7 @@ let () =
                | false ->
                    if Filename.check_suffix name ".ml" && not (String.starts_with ~prefix:"test_" name) then [ (file, read (Filename.concat root file)) ] else [])
       in
-      let ( let* ) = Result.bind in
+      let open Result.Syntax in
       let found =
         let* allowances = By_hand.allowances (read allowed_file) in
         let* baseline = By_hand.baseline (read baseline_file) in

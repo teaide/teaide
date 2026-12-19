@@ -3,7 +3,7 @@ open Jsonkit.Primitives
 type t = { title : string; count : string; rows : Page.Row.t list } [@@deriving to_json]
 type error = Failed of { tool : string; said : string } | Unreadable of string
 
-let ( let* ) = Lwt_result.bind
+open Lwt_result.Syntax
 
 let asked call tool (arguments : Yojson.Basic.t) read =
   Lwt.map

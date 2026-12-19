@@ -50,7 +50,7 @@ let seal_text (seal : seal) =
     (sealed_to_json { schema = "teaide.seal/1"; author = seal.author; key = Key.Public.to_string seal.key; signature = Key.Signature.to_string seal.signature })
 
 let made files seal =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* content = Result.map_error (fun (`Tarball error) -> `Package (Archive (archive_error error))) (Tarball.write files) in
   let* app =
     match List.find_opt (fun (entry : Tarball.entry) -> entry.path = "app.json") files with
@@ -92,7 +92,7 @@ let pack folder =
       made (List.sort (fun (a : Tarball.entry) (b : Tarball.entry) -> String.compare a.path b.path) files) None)
 
 let of_bytes bytes =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* entries = Result.map_error (fun (`Tarball error) -> `Package (Archive (archive_error error))) (Tarball.read bytes) in
   let files, sealed = List.partition (fun (entry : Tarball.entry) -> entry.path <> sealing) entries in
   let* seal =

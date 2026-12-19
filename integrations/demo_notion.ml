@@ -577,35 +577,35 @@ let tools { World.Notion.pages; databases; discussions } =
             | Some other, _ -> Error { Tool.code = "unsupported_mode"; id = Tool.Named other; text = "The demo data sources answer the rows and sql modes" }
             | None, None -> Error { Tool.code = "missing_argument"; id = Tool.Named "data.query"; text = "Missing data.query" }
           in
-          Result.bind source (fun source ->
-              Result.bind (Option.to_result ~none:(Tool.unknown "data_source" (`Named source)) (database_by (key source))) (fun database ->
-                  let filters = Option.fold ~none:[] ~some:(fun (filter : Wire.Read.filter) -> Option.value ~default:[] filter.filters) data.filter in
-                  let kept =
-                    List.fold_left
-                      (fun kept filter ->
-                        Result.bind kept (fun kept ->
-                            let filter =
-                              default { Wire.Read.property = None; value = None; operator = None } (Derived.Foreign.read Wire.Read.predicate_of_json filter)
-                            in
-                            let property = Option.value ~default:"" filter.property in
-                            let wanted = Option.value ~default:"" (Option.bind filter.value (fun value -> value.value)) in
-                            let value entry =
-                              match List.assoc_opt property (row_fields entry database) with Some (`String text) -> text | _ -> ""
-                            in
-                            match filter.operator with
-                            | Some ("status_is" | "enum_is" | "string_is") -> Ok (List.filter (fun entry -> value entry = wanted) kept)
-                            | Some ("status_is_not" | "enum_is_not" | "string_is_not") -> Ok (List.filter (fun entry -> value entry <> wanted) kept)
-                            | Some "string_contains" -> Ok (List.filter (fun entry -> contains (value entry) wanted) kept)
-                            | other -> Error { Tool.code = "unsupported_filter"; id = Tool.Named (Option.value ~default:"" other); text = "The demo data sources filter by is, is not and contains" }))
-                      (Ok (rows database)) filters
-                  in
-                  let limit = Option.value ~default:100 data.limit in
-                  Result.map
-                    (fun kept -> (Wire.query_response_to_json {
-                        results = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i < limit) (List.map (fun entry -> row entry database) kept)));
-                        has_more = false;
-                      } :> Yojson.Safe.t))
-                    kept)));
+          let open Result.Syntax in
+          let* source = source in
+          let* database = Option.to_result ~none:(Tool.unknown "data_source" (`Named source)) (database_by (key source)) in
+          let filters = Option.fold ~none:[] ~some:(fun (filter : Wire.Read.filter) -> Option.value ~default:[] filter.filters) data.filter in
+          let kept =
+            List.fold_left
+              (fun kept filter ->
+                let* kept = kept in
+                let filter =
+                  default { Wire.Read.property = None; value = None; operator = None } (Derived.Foreign.read Wire.Read.predicate_of_json filter)
+                in
+                let property = Option.value ~default:"" filter.property in
+                let wanted = Option.value ~default:"" (Option.bind filter.value (fun value -> value.value)) in
+                let value entry =
+                  match List.assoc_opt property (row_fields entry database) with Some (`String text) -> text | _ -> ""
+                in
+                match filter.operator with
+                | Some ("status_is" | "enum_is" | "string_is") -> Ok (List.filter (fun entry -> value entry = wanted) kept)
+                | Some ("status_is_not" | "enum_is_not" | "string_is_not") -> Ok (List.filter (fun entry -> value entry <> wanted) kept)
+                | Some "string_contains" -> Ok (List.filter (fun entry -> contains (value entry) wanted) kept)
+                | other -> Error { Tool.code = "unsupported_filter"; id = Tool.Named (Option.value ~default:"" other); text = "The demo data sources filter by is, is not and contains" })
+              (Ok (rows database)) filters
+          in
+          let limit = Option.value ~default:100 data.limit in
+          let+ kept = kept in
+          (Wire.query_response_to_json {
+              results = Derived.Foreign.taken (`List (List.filteri (fun i _ -> i < limit) (List.map (fun entry -> row entry database) kept)));
+              has_more = false;
+            } :> Yojson.Safe.t));
     };
     {
       name = "notion-create-pages";
@@ -774,41 +774,37 @@ let tools { World.Notion.pages; databases; discussions } =
         ];
       run =
         (fun arguments ->
-          Result.bind (By_fields.given arguments "page_id") (fun raw ->
-              Result.bind (found raw) (fun ((page : World.Notion.page), body) ->
-                  Result.bind (By_fields.given arguments "markdown") (fun text ->
-                      let comment = { World.Notion.author = "You"; created = now (); text } in
-                      match By_fields.text arguments "discussion_id" with
-                      | Some wanted ->
-                          Result.map
-                            (fun (discussion : World.Notion.discussion) ->
-                              let grown = { discussion with comments = discussion.comments @ [ comment ] } in
-                              discussions := List.map (fun (other : World.Notion.discussion) -> if other.id = discussion.id then grown else other) !discussions;
-                              (Wire.comment_ref_to_json {
-                                  id = (Printf.sprintf "%s-%d" grown.id (List.length grown.comments));
-                                  discussion_id = (discussion_url grown);
-                                } :> Yojson.Safe.t))
-                            (discussion_by wanted)
-                      | None ->
-                          let anchor =
-                            Option.fold ~none:(Ok "")
-                              ~some:(fun selection ->
-                                let start = List.hd (Str.split_delim (Str.regexp_string "...") selection) in
-                                Option.to_result
-                                  ~none:{ Tool.code = "no_match"; id = Tool.Named selection; text = "The selection is not on the page" }
-                                  (List.find_opt (fun line -> start <> "" && contains line start) (String.split_on_char '\n' body)
-                                  |> Option.map (fun line -> Str.global_replace (Str.regexp "^\\(- \\[[ x]\\] \\|- \\|## \\|> \\)") "" line)))
-                              (By_fields.text arguments "selection_with_ellipsis")
-                          in
-                          Result.map
-                            (fun anchor ->
-                              let started = { World.Notion.id = Printf.sprintf "d%d" (List.length !discussions + 1); page = page.id; anchor; state = `Open; comments = [ comment ] } in
-                              discussions := !discussions @ [ started ];
-                              (Wire.comment_ref_to_json {
-                                  id = (started.id ^ "-1");
-                                  discussion_id = (discussion_url started);
-                                } :> Yojson.Safe.t))
-                            anchor))));
+          let open Result.Syntax in
+          let* raw = By_fields.given arguments "page_id" in
+          let* (page : World.Notion.page), body = found raw in
+          let* text = By_fields.given arguments "markdown" in
+          let comment = { World.Notion.author = "You"; created = now (); text } in
+          match By_fields.text arguments "discussion_id" with
+          | Some wanted ->
+              let+ (discussion : World.Notion.discussion) = discussion_by wanted in
+              let grown = { discussion with comments = discussion.comments @ [ comment ] } in
+              discussions := List.map (fun (other : World.Notion.discussion) -> if other.id = discussion.id then grown else other) !discussions;
+              (Wire.comment_ref_to_json {
+                  id = (Printf.sprintf "%s-%d" grown.id (List.length grown.comments));
+                  discussion_id = (discussion_url grown);
+                } :> Yojson.Safe.t)
+          | None ->
+              let+ anchor =
+                Option.fold ~none:(Ok "")
+                  ~some:(fun selection ->
+                    let start = List.hd (Str.split_delim (Str.regexp_string "...") selection) in
+                    Option.to_result
+                      ~none:{ Tool.code = "no_match"; id = Tool.Named selection; text = "The selection is not on the page" }
+                      (List.find_opt (fun line -> start <> "" && contains line start) (String.split_on_char '\n' body)
+                      |> Option.map (fun line -> Str.global_replace (Str.regexp "^\\(- \\[[ x]\\] \\|- \\|## \\|> \\)") "" line)))
+                  (By_fields.text arguments "selection_with_ellipsis")
+              in
+              let started = { World.Notion.id = Printf.sprintf "d%d" (List.length !discussions + 1); page = page.id; anchor; state = `Open; comments = [ comment ] } in
+              discussions := !discussions @ [ started ];
+              (Wire.comment_ref_to_json {
+                  id = (started.id ^ "-1");
+                  discussion_id = (discussion_url started);
+                } :> Yojson.Safe.t));
     };
     {
       name = "notion-set-discussion-resolved";

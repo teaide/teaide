@@ -16,7 +16,7 @@ let to_json ({ device; challenge; signature } : t) =
     :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* device = Device.Id.of_json "device" json in
   let* challenge = Challenge.of_json "challenge" json in
   let* signature =

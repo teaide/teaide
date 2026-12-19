@@ -10,7 +10,7 @@ type wire = { reach : reach; host : string; port : int } [@@deriving to_json]
 let to_json ({ reach; host; port } : t) = (wire_to_json { reach; host = Unix.string_of_inet_addr host; port } :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* reach =
     Decode.parsed "reach" ~expected:"loopback, lan or public" (Derived.Word.read reach_of_json) (Decode.string "reach" json)
   in

@@ -14,7 +14,7 @@ let to_json ({ device; origin; candidates } : t) =
     :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* device = Result.bind (Decode.field "device" json) Device.of_json in
   let* origin = Origin.of_json "origin" json in
   let* candidates = Decode.list "candidates" Candidate.of_json json in
