@@ -34,6 +34,9 @@ module Profile = struct
             admins;
             Admins.accounts ~group:admins [ ("ubuntu", operator :: operators) ];
             Ssh.server ~allow_groups:[ admins ] ();
+            Kernel.hardened;
+            Time.sync ();
+            Upgrades.unattended ();
             package "iptables-persistent" ~ensure:`Purged;
             package "netfilter-persistent" ~ensure:`Purged;
             exec "oracle reject rule" ~provider:`Shell
