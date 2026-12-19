@@ -14,7 +14,7 @@ type bond = { peer : string; box : string; key : string }
 
 type state = {
   offers : (Offer.t * fate) list;
-  missed : int;
+  missed : float list;
   minted : int;
   issued : int;
   ledger : (standing * Credential.fingerprint) list;
@@ -24,7 +24,7 @@ type state = {
 type t = {
   random : int -> string;
   mutable offers : (Offer.t * fate) list;
-  mutable missed : int;
+  mutable missed : float list;
   mutable minted : int;
   mutable issued : int;
   mutable ledger : (standing * Credential.fingerprint) list;
@@ -33,7 +33,7 @@ type t = {
 
 let lifetime = 300.
 let misses = 5
-let create ~random ~issued ~ledger = { random; offers = []; missed = 0; minted = 0; issued; ledger; bonds = [] }
+let create ~random ~issued ~ledger = { random; offers = []; missed = []; minted = 0; issued; ledger; bonds = [] }
 let state (t : t) : state = { offers = t.offers; missed = t.missed; minted = t.minted; issued = t.issued; ledger = t.ledger; bonds = t.bonds }
 
 let restore ~random (state : state) : t =
@@ -54,11 +54,12 @@ let offer t ~now ~replaces =
   fresh
 
 let miss t ~now =
-  t.missed <- t.missed + 1;
   let live = List.exists (fun ((known : Offer.t), fate) -> fate = Waiting && known.expires >= now) t.offers in
-  if t.missed >= misses && live then begin
+  let recent = List.filter (fun at -> at > now -. lifetime) t.missed in
+  t.missed <- (if live then now :: recent else recent);
+  if live && List.length t.missed >= misses then begin
     t.offers <- List.map (fun (known, fate) -> (known, match fate with Waiting -> Withdrawn | other -> other)) t.offers;
-    t.missed <- 0;
+    t.missed <- [];
     Error (`Registry Locked)
   end
   else Error (`Registry Code_unknown)
@@ -94,7 +95,7 @@ let redeem ?bond t ~now ~master ~code ~name =
       let device = Device.make ~id:(Protocol.Device_id (Printf.sprintf "d%d" t.issued)) ~name in
       let credential = Credential.mint ~random:t.random ~master in
       t.offers <- List.map (fun ((offer : Offer.t), fate) -> (offer, if offer.pairing = known.pairing then Redeemed else fate)) t.offers;
-      t.missed <- 0;
+      t.missed <- [];
       t.ledger <- (Paired device, Credential.fingerprint credential) :: t.ledger;
       Option.iter (fun bond -> t.bonds <- (device.id, bond credential) :: t.bonds) bond;
       Ok { device; credential; pairing = known.pairing }

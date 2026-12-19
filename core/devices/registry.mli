@@ -29,7 +29,7 @@ type bond = { peer : string; box : string; key : string }
 (** Everything the registry holds, as it is kept between the cores of one machine. *)
 type state = {
   offers : (Offer.t * fate) list;
-  missed : int;  (** Wrong codes in a row. *)
+  missed : float list;  (** When the wrong codes in a row were typed, newest first: only while a code was live, and only for the last {!lifetime}. *)
   minted : int;  (** Offers made so far, which names the next. *)
   issued : int;  (** Devices paired so far, which names the next. *)
   ledger : (standing * Credential.fingerprint) list;
@@ -45,14 +45,14 @@ val create : random:(int -> string) -> issued:int -> ledger:(standing * Credenti
 val state : t -> state
 val restore : random:(int -> string) -> state -> t
 
-(** A fresh code; wrong codes before it still count towards {!misses}, which only a pairing clears. *)
+(** A fresh code; wrong codes typed under a live code in the last {!lifetime} still count towards {!misses}: a pairing clears them, time forgets them. *)
 val offer : t -> now:float -> replaces:string option -> Offer.t
 
 (** With [bond], the device is bound to what the bond says its credential gives it through the cloud. *)
 val redeem : ?bond:(Credential.t -> bond) -> t -> now:float -> master:string -> code:string -> name:Collab.Person.Name.t -> (paired, [> `Registry of refusal ]) result
 val holder : t -> string -> standing option
 
-(** A wrong code typed where no offer could be told apart (a phone's stream that opened under no live code): it counts as {!redeem}'s do. *)
+(** A wrong code typed where no offer could be told apart (a phone's stream that opened under no live code): it counts as {!redeem}'s do, and only while a code is live. *)
 val miss : t -> now:float -> (unit, [> `Registry of refusal ]) result
 
 (** The offers that a phone may still redeem. *)

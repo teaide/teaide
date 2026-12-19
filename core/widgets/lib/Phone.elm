@@ -1,4 +1,4 @@
-module Phone exposing (Asked, Asking, Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), asked, asking, asks, decline, declined, pair, paired, reach, revoke, test, wifi)
+module Phone exposing (Asked, Asking, Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), asked, asking, decline, declined, pair, paired, reach, revoke, test, wifi)
 
 {-| The owner's phones and tablets, for a widget whose app.json holds `"devices": "see"` (the paired devices),
 `"devices": "pair"` (also pairing and unpairing) or `"devices": "reach"` (also the Wi-Fi switch) in its `rights`. A widget acts for the person who pressed it and never
@@ -96,7 +96,7 @@ paired toMsg =
     Live.listen "phone.paired" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list device) value)))
 
 
-{-| A phone that asked through the cloud to pair, with the live code this computer shows for it: `Phone.asked` follows them, `Phone.asks` reads them once; only for widgets let pair phones. -}
+{-| A phone that asked through the cloud to pair, with the live code this computer shows for it: `Phone.asked` follows them; only for widgets let pair phones, and never through MCP. -}
 type alias Asked =
     { pairing : String, name : String, code : String, expires : Float }
 
@@ -131,41 +131,6 @@ asking toMsg =
                 )
     in
     Live.listen "device.asked" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list one) value)))
-
-
-asks : Task Problem (List Asked)
-asks =
-    let
-        listed =
-            Decode.field "kind" Decode.string
-                |> Decode.andThen
-                    (\kind ->
-                        if kind == "pairing.asks" then
-                            Decode.at [ "payload", "asks" ]
-                                (Decode.list
-                                    (Decode.map4 (\pairing name code expires -> { pairing = pairing, name = name, code = code, expires = expires })
-                                        (Decode.field "pairing" Decode.string)
-                                        (Decode.field "name" Decode.string)
-                                        (Decode.field "code" Decode.string)
-                                        (Decode.field "expires" Decode.float)
-                                    )
-                                )
-
-                        else
-                            Decode.fail kind
-                    )
-    in
-    Elm.Kernel.Agent.call "phone.asks" (Encode.object [ ( "kind", Encode.string "device.asks" ), ( "payload", Encode.object [] ) ])
-        |> Agent.mapErr problem
-        |> Agent.andThen
-            (\answer ->
-                case Decode.decodeValue (Decode.index 0 listed) answer of
-                    Ok found ->
-                        Agent.succeed found
-
-                    Err _ ->
-                        Agent.fail (Failed "no asks came back")
-            )
 
 
 declined : (List String -> msg) -> Sub msg

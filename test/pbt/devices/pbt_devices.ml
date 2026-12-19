@@ -53,6 +53,22 @@ let () =
           List.for_all (fun answer -> answer = Some Devices.Registry.Code_unknown) early
           && List.rev late |> List.hd = Some Devices.Registry.Locked
           && List.for_all (fun answer -> answer = Some Devices.Registry.Code_unknown) after);
+      Test.make ~name:"wrong codes typed while no code was live, or longer ago than a code lives, never lock a fresh code" ~count:(Pbt.count 200)
+        Gen.(quad int (int_range 0 12) (int_range 1 (Devices.Registry.misses - 1)) (float_range 1. 10_000.))
+        (fun (seed, early, before, later) ->
+          let registry = registry seed in
+          let typo at = refusal (Devices.Registry.redeem registry ~now:at ~master:"m" ~code:"ZZZZ-ZZZZ" ~name:(named "Phone")) in
+          let unlive = List.init early (fun _ -> typo 0.) in
+          let _ = Devices.Registry.offer registry ~now:1. ~replaces:None in
+          let old = List.init before (fun _ -> typo 2.) in
+          let start = 2. +. Devices.Registry.lifetime +. later in
+          let fresh = Devices.Registry.offer registry ~now:start ~replaces:None in
+          let first = typo start in
+          let rest = List.init (Devices.Registry.misses - 2) (fun _ -> typo start) in
+          let last = typo start in
+          List.for_all (fun answer -> answer = Some Devices.Registry.Code_unknown) (unlive @ old @ (first :: rest))
+          && last = Some Devices.Registry.Locked
+          && refusal (Devices.Registry.redeem registry ~now:start ~master:"m" ~code:(code fresh) ~name:(named "Phone")) = Some Devices.Registry.Code_expired);
       Test.make ~name:"every wrong code is kept: a core that starts on the same home locks after the rest" ~count:(Pbt.count 20)
         Gen.(int_range 1 (Devices.Registry.misses - 1))
         (fun before ->

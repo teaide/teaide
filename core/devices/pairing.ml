@@ -40,7 +40,7 @@ module Wire = struct
   type state = {
     issued : int option; [@option]
     minted : int option; [@option]
-    missed : int option; [@option]
+    misses : float list option; [@option]
     devices : device list option; [@option]
     offers : offer list option; [@option]
   }
@@ -78,10 +78,10 @@ let state_to_json (state : Registry.state) =
       state.offers
   in
   Wire.state_to_json
-    { issued = Some state.issued; minted = Some state.minted; missed = Some state.missed; devices = Some devices; offers = Some offers }
+    { issued = Some state.issued; minted = Some state.minted; misses = Some state.missed; devices = Some devices; offers = Some offers }
 
 let read t =
-  let empty : Registry.state = { offers = []; missed = 0; minted = 0; issued = 0; ledger = []; bonds = [] } in
+  let empty : Registry.state = { offers = []; missed = []; minted = 0; issued = 0; ledger = []; bonds = [] } in
   match Yojson.Safe.from_file t.file with
   | exception (Sys_error _ | Yojson.Json_error _) -> empty
   | json -> (
@@ -93,7 +93,7 @@ let read t =
           {
             issued = number state.issued;
             minted = number state.minted;
-            missed = number state.missed;
+            missed = Option.value ~default:[] state.misses;
             ledger =
               List.filter_map
                 (fun entry ->
@@ -194,7 +194,7 @@ let create ~log ~session ~dir ~project =
     in
     Result.iter_error
       (fun (`Pairing (Unwritable report)) -> prerr_endline ("teaide: the paired devices were not moved to " ^ t.file ^ ": " ^ report))
-      (save t.file { offers = []; missed = 0; minted = 0; issued = List.length named; ledger; bonds = [] })
+      (save t.file { offers = []; missed = []; minted = 0; issued = List.length named; ledger; bonds = [] })
   in
   (match Sys.file_exists t.file with false -> imported () | true -> ());
   t

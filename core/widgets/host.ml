@@ -382,7 +382,6 @@ let hosted =
             ("phone.pair", Value.Irreversible { question = "pair a new phone or tablet with this computer"; declined = Value.V_string "declined" });
             ("phone.revoke", Value.Irreversible { question = "unpair a phone or tablet from this computer"; declined = Value.V_string "declined" });
             ("phone.decline", Value.Irreversible { question = "turn down a phone that asked to pair through the cloud"; declined = Value.V_string "declined" });
-            ("phone.asks", Value.Pure);
             ("phone.test", Value.Irreversible { question = "send a test notification to a paired phone or tablet"; declined = Value.V_string "declined" });
             ("phone.wifi", Value.Irreversible { question = "let phones on this Wi-Fi reach this computer, or stop them"; declined = Value.V_string "declined" });
           ];
