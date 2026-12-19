@@ -3,9 +3,7 @@
 
 (** What a count is of. *)
 type column =
-  | Strings
-      (** A string literal [List.mem] or [List.assoc] looks for, under [Some] or in a tuple compared against, given to a
-          partial [( = )], inside a computed [~prefix], at the head of a ["key:" ^] key, or a split matched by position. *)
+  | Strings  (** A word looked up, wrapped in a comparison, prefixed to a key, or a split matched by position. *)
   | Chars  (** A char literal matched on or compared against. *)
   | Units  (** A bare number given to a sleep or a timeout, where a [Duration.t] says its unit. *)
   | Bools  (** A [true] or [false] given to a function, where a variant names the choice. *)

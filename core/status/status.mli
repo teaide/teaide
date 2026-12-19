@@ -30,12 +30,7 @@ type t = private
 
 val of_code : int -> t
 val of_named : named -> t
-
-(** The status of a response's first line, such as [HTTP/1.1 101 Switching Protocols]. *)
 val of_line : string -> t option
-
 val code : t -> int
 val kind : t -> kind
-
-(** [200 OK], for after [HTTP/1.1 ]. *)
 val line : named -> string
