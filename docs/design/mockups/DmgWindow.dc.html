@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeaIDE · the disk image window</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#0b0b0b;color:#f4f4f4;font-family:'IBM Plex Sans',system-ui,sans-serif}
+.page{min-height:100vh;box-sizing:border-box;padding:56px 24px;display:flex;flex-direction:column;align-items:center;gap:32px}
+.page h1{margin:0;font-weight:400;font-size:20px;line-height:28px}
+.page p{margin:0;max-width:680px;font-size:14px;line-height:20px;color:#c6c6c6}
+.try{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.try a{font-size:13px;line-height:18px;padding:6px 12px;border-radius:14px;color:#c6c6c6;text-decoration:none;border:1px solid #393939}
+.try a:hover{color:#f4f4f4;border-color:#6f6f6f}
+.try a.cur{color:#f4f4f4;border-color:#4589ff}
+.try a:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.fit{width:680px;max-width:100%}
+.win{width:680px;border-radius:16px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.14),0 40px 80px -24px rgba(0,0,0,.9);transform-origin:top left}
+.bar{height:32px;display:flex;align-items:center;gap:8px;padding:0 14px;background:#2a2a2a;border-bottom:1px solid #1a1a1a;font:600 13px/32px -apple-system,system-ui,sans-serif;color:#dcdcdc}
+.win.light .bar{background:#ececec;border-bottom-color:#d6d6d6;color:#3a3a3a}
+.bar i{width:12px;height:12px;border-radius:50%;flex:none}
+.bar span{flex:1;text-align:center;margin-right:52px}
+.content{position:relative;width:680px;height:440px}
+.bg{position:absolute;left:0;top:0;width:680px;height:440px;overflow:hidden;background:radial-gradient(60% 90% at 50% 0%,rgba(15,98,254,.28),rgba(255,126,182,.08) 55%,transparent 80%),#111}
+.bg h2{position:absolute;left:0;right:0;top:40px;margin:0;text-align:center;font:400 20px/28px 'IBM Plex Sans',sans-serif;color:#f4f4f4}
+.bg .arrow{position:absolute;left:262px;top:156px;width:156px;height:24px}
+.bg .rule{position:absolute;left:40px;right:40px;top:280px;height:1px;background:rgba(255,255,255,.1)}
+.bg .first{position:absolute;left:40px;top:332px;width:440px}
+.bg .first small{display:block;font:400 12px/16px 'IBM Plex Sans',sans-serif;color:#a8a8a8}
+.bg .first b{display:block;margin-top:4px;font:400 13px/20px 'IBM Plex Sans',sans-serif;color:#c6c6c6}
+.item{position:absolute;width:160px;margin-left:-80px;display:flex;flex-direction:column;align-items:center;gap:4px;font:400 12px/15px -apple-system,system-ui,sans-serif;color:#fff}
+.win.light .item{color:#000}
+.item img,.item svg{width:112px;height:112px;display:block}
+.bare .bg{position:fixed;left:0;top:0;z-index:9}
+.bare > :not(.fit),.bare .bar,.bare .item{display:none}
+@media (max-width:760px){.page:not(.bare){padding:32px 16px}.page:not(.bare) .win{zoom:.52}.page:not(.bare) .fit{width:354px}}
+</style>
+</helmet>
+<main class="{{ pageClass }}">
+<h1>The disk image window</h1>
+<p>What opens when someone double-clicks TeaIDE-0.1.0.dmg. Finder draws the window, the three icons and their names; everything else is one background picture at 680 × 440 pt, rendered from this board at 1x and 2x by <code>packaging/macos/dmg-background.mjs</code>. Icons are 112 pt, Finder's text 12 pt, no toolbar, sidebar, path or status bar.</p>
+<nav class="try" aria-label="Try"><a class="{{ darkClass }}" href="?">In Finder, dark</a><a class="{{ lightClass }}" href="?appearance=light">In Finder, light</a><a href="?s=background">Background only</a></nav>
+<div class="fit">
+<div class="{{ winClass }}">
+<div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>TeaIDE 0.1.0</span></div>
+<div class="content">
+<div class="bg">
+<h2>Drag TeaIDE to Applications</h2>
+<svg class="arrow" viewBox="0 0 156 24" aria-hidden="true">
+<defs><linearGradient id="go" gradientUnits="userSpaceOnUse" x1="6" x2="148" y1="12" y2="12"><stop offset="0" stop-color="#4589ff" stop-opacity="0"/><stop offset=".55" stop-color="#78a9ff" stop-opacity=".7"/><stop offset="1" stop-color="#ff7eb6"/></linearGradient></defs>
+<path d="M6 12 H148" stroke="url(#go)" stroke-width="2" stroke-linecap="round" fill="none"/>
+<path d="M140 5 L148 12 L140 19" stroke="#ff7eb6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
+<div class="rule"></div>
+<div class="first"><small>First open on macOS 15 and later: open TeaIDE, choose Done, then</small><b>System Settings › Privacy &amp; Security › Open Anyway</b></div>
+</div>
+<div class="item" style="left:190px;top:112px"><img src="../../../packaging/macos/AppIcon.svg" alt=""><span>TeaIDE</span></div>
+<div class="item" style="left:490px;top:112px"><svg viewBox="0 0 112 112" aria-hidden="true"><path d="M10 26a6 6 0 0 1 6-6h26l8 8h46a6 6 0 0 1 6 6v8H10z" fill="#3d8fe0"/><rect x="10" y="34" width="92" height="62" rx="6" fill="#64aef5"/><path d="M56 46 L72 82 M56 46 L40 82 M46 70 H66" stroke="#2b78c8" stroke-width="5" stroke-linecap="round" fill="none"/></svg><span>Applications</span></div>
+<div class="item" style="left:590px;top:296px"><svg viewBox="0 0 112 112" aria-hidden="true"><path d="M26 8h44l22 22v74H26z" fill="#f4f4f4"/><path d="M70 8v22h22" fill="#d0d0d0"/><path d="M36 44h44M36 54h44M36 64h44M36 74h30" stroke="#a8a8a8" stroke-width="3"/></svg><span>First launch.txt</span></div>
+</div>
+</div>
+</div>
+<p>Geometry, in Finder's points from the content's top-left: TeaIDE at (190, 168), Applications at (490, 168), First launch.txt at (590, 352); the heading's top at 40, the arrow from 268 to 410 at 168, the hairline at 280 from 40 to 640, the first-open lines at 332 and 352. Colours are g100 with the landing's glow: #111 under <code>radial-gradient(60% 90% at 50% 0%, #0f62fe 28 %, #ff7eb6 8 %)</code>, text #f4f4f4, #c6c6c6 and #a8a8a8. Finder picks its own name colour: white in dark mode, black in light mode (see In Finder, light).</p>
+</main>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const q = new URLSearchParams(location.search);
+    const light = q.get('appearance') === 'light';
+    return {
+      pageClass: q.get('s') === 'background' ? 'page bare' : 'page',
+      winClass: light ? 'win light' : 'win',
+      darkClass: light ? '' : 'cur',
+      lightClass: light ? 'cur' : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

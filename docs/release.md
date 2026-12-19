@@ -38,6 +38,17 @@ Variants:
   again before handing the app on.
 - `scripts/package-mac.sh --no-build` packages what `_build` holds, and stops when that is a development build;
   `--no-dmg` stops at the app.
+
+The disk image opens as an installer window, drawn on the board `docs/design/mockups/DmgWindow.dc.html`: 680 × 440 pt,
+TeaIDE on the left and an Applications link on the right at 112 pt, an arrow between them, "Drag TeaIDE to
+Applications", the macOS 15 first-open path at the bottom beside `First launch.txt`, and TeaIDE's icon as the volume's.
+`node packaging/macos/dmg-background.mjs` renders the board's background (`?s=background`) at 1x and 2x with headless
+Chrome and packs both into `packaging/macos/dmg-background.tiff` (`tiffutil -cathidpicheck`), which Finder shows on
+Retina screens at 2x; run it after changing the board. `package-mac.sh` makes a writable image, has Finder lay the window
+out with AppleScript (bounds, icon view, icon and text size, positions, the background in a hidden `.background`
+folder, no toolbar, sidebar, path or status bar), waits for Finder's `.DS_Store`, and converts the image to a
+compressed one. Finder needs a logged-in session: GitHub's macOS runners have one; over plain SSH it fails. The first
+run on a Mac asks once whether the terminal may control Finder (System Settings › Privacy & Security › Automation).
 - A new version: change `VERSION`, add its entry to `CHANGELOG.md`, `make app`. The core, the start screen's footer,
   the About panel and the disk image's name all read it.
 
@@ -135,12 +146,13 @@ TeaIDE.app/Contents/
 
 ## First launch on another Mac
 
-1. Copy `TeaIDE-0.1.0.dmg` over, open it, and drag TeaIDE to Applications. `First launch.txt` in the image says the
-   same as this section.
+1. Copy `TeaIDE-0.1.0.dmg` over and open it: its window says "Drag TeaIDE to Applications", with an arrow from
+   TeaIDE to the Applications folder. `First launch.txt` in the image says the same as this section, and the
+   window's bottom line gives the macOS 15 path.
 2. The app is not signed by an identified developer or notarised yet, so macOS asks once:
+   - macOS 15 and later, where right-click → Open no longer passes: open TeaIDE once and choose Done, then
+     System Settings › Privacy & Security › "TeaIDE was blocked to protect your Mac" › Open Anyway, and confirm.
    - macOS 14 and earlier: right-click TeaIDE in Applications, choose Open, then Open in the dialog.
-   - macOS 15 and later, where right-click → Open no longer passes: open it once and choose Done, then System
-     Settings, Privacy & Security, "TeaIDE was blocked…", Open Anyway, and confirm.
    - Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/TeaIDE.app`.
 3. The start screen opens. Type a folder's path, `@` for a recent project, a git URL to clone, or `user@host`.
    Opening a folder for the first time asks whether to trust it.
