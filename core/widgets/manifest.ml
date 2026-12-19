@@ -124,7 +124,7 @@ let feeds t =
 type audio = Records | No_audio
 
 let audio t =
-  match List.exists (function Handler.Ceiling.Call "audio.record" -> true | Call _ | Module _ | Files _ | Commands | Hosts _ -> false) t.grants with
+  match List.mem (Handler.Ceiling.Call "audio.record") t.grants with
   | true -> Records
   | false -> No_audio
 

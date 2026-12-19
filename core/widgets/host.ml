@@ -286,6 +286,10 @@ type audience =
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
 type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id; manifest : Manifest.t }
 
+let audio_calls : (string * [ `Record | `Stop | `Delete ]) list = [ ("audio.record", `Record); ("audio.stop", `Stop); ("audio.delete", `Delete) ]
+
+let audio_sources : (string * [ `Recorder | `Clips ]) list = [ ("clip.changed", `Recorder); ("audio.clips", `Clips) ]
+
 let starter_module pack = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' pack))
 
 let wanted (t : t) (pack, viewer) =
@@ -385,7 +389,7 @@ let hosted =
             ("cloud.sign_out", Value.Irreversible { question = "sign this computer out of your TeaIDE account"; declined = Value.V_string "declined" });
             ("cloud.revoke", Value.Irreversible { question = "remove a device from your TeaIDE account"; declined = Value.V_string "declined" });
           ];
-      Device.hosted ~name:"Audio" ~source:Library.audio ~calls:[ ("audio.record", Value.Pure); ("audio.stop", Value.Pure); ("audio.delete", Value.Pure) ];
+      Device.hosted ~name:"Audio" ~source:Library.audio ~calls:(List.map (fun (name, _) -> (name, Value.Pure)) audio_calls);
       Device.hosted ~name:"Teaide"
        ~source:
          (String.concat "\n"
@@ -654,13 +658,14 @@ let data bus source =
       Some (refusal "no right to see paired devices: app.json grants no \"devices\" in rights")
   | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ] && Manifest.account bus.manifest = No_account ->
       Some (refusal "no right to see the account: app.json grants no \"account\" in rights")
-  | _ when (source = "clip.changed" || source = "audio.clips") && Manifest.audio bus.manifest = No_audio ->
-      Some (refusal "no right to record or play sound: app.json grants no \"audio\": \"acts\" in rights.modules")
-  | _ when source = "clip.changed" ->
-      fed Clips.Wire.recorder_to_json (Clips.Wire.of_recorder bus.widget (Clips.Recorder.of_log bus.widget (Log.since bus.host.log 0)))
-  | _ when source = "audio.clips" ->
-      fed (Jsonkit.Primitives.list_to_json Clips.Wire.clip_to_json)
-        (List.map (Clips.Wire.of_clip bus.widget) (Option.fold ~none:[] ~some:Clips.Shelf.listed (Clips.Shelf.of_widget ~config:bus.host.workspace.config bus.widget)))
+  | _ when List.mem_assoc source audio_sources -> (
+      match (List.assoc source audio_sources, Manifest.audio bus.manifest) with
+      | (`Recorder | `Clips), No_audio -> Some (refusal "no right to record or play sound: app.json grants no \"audio\": \"acts\" in rights.modules")
+      | `Recorder, Records ->
+          fed Clips.Wire.recorder_to_json (Clips.Wire.of_recorder bus.widget (Clips.Recorder.of_log bus.widget (Log.since bus.host.log 0)))
+      | `Clips, Records ->
+          fed (Jsonkit.Primitives.list_to_json Clips.Wire.clip_to_json)
+            (List.map (Clips.Wire.of_clip bus.widget) (Option.fold ~none:[] ~some:Clips.Shelf.listed (Clips.Shelf.of_widget ~config:bus.host.workspace.config bus.widget))))
   | _ when source = "phone.reach" ->
       let reach, origin = bus.host.workspace.reach () in
       fed Fed.reach_to_json
@@ -1002,13 +1007,13 @@ let ran bus program task =
             (Servers.Mounts.answered (Servers.Core.mounts bus.host.core) ~name:scheme ~caller:(let (Protocol.Widget_id widget) = bus.widget in Named ("widget " ^ widget))
                (if name = "schemes.list" then Scheme.List path else Scheme.Read path)))
         (Option.bind (field "scheme") (fun scheme -> Option.map (fun path -> (scheme, path)) (field "path")))
-    else if name = "audio.record" || name = "audio.stop" || name = "audio.delete" then
+    else if List.mem_assoc name audio_calls then
       let host = bus.host in
       let recorder () = Clips.Recorder.of_log bus.widget (Log.since host.log 0) in
-      match (name, bus.audience, recorder ()) with
+      match (List.assoc name audio_calls, bus.audience, recorder ()) with
       | _, Nobody, _ -> Lwt.return_error (Value.V_string "unattended")
       | _, _, _ when Manifest.audio bus.manifest = No_audio -> Lwt.return_error (Value.V_string "the manifest does not grant audio")
-      | "audio.record", Person _, state -> (
+      | `Record, Person _, state -> (
           let ask () =
             Lwt.map
               (function Device.Agrees -> Ok Value.V_unit | Device.Declines -> Error (Value.V_string "declined"))
@@ -1022,11 +1027,11 @@ let ran bus program task =
               | `Live -> Lwt.return_error (Value.V_string "busy")
               | `Abandoned -> ask ())
           | Idle | Opening _ | Stopped _ | Denied _ | Unavailable _ -> ask ())
-      | "audio.stop", Person _, Recording clip ->
+      | `Stop, Person _, Recording clip ->
           append host (Clip_changed { widget = bus.widget; clip = Clips.Clip.Id.to_protocol clip; change = Clip_stopping });
           Lwt.return_ok Value.V_unit
-      | "audio.stop", Person _, (Idle | Asking _ | Opening _ | Stopped _ | Denied _ | Unavailable _) -> Lwt.return_error (Value.V_string "missing")
-      | _, Person _, _ ->
+      | `Stop, Person _, (Idle | Asking _ | Opening _ | Stopped _ | Denied _ | Unavailable _) -> Lwt.return_error (Value.V_string "missing")
+      | `Delete, Person _, _ ->
           Lwt.return
             (match
                ( Option.bind

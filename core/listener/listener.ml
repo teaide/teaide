@@ -79,6 +79,8 @@ type cloud = {
   revoke : string -> (unit, Protocol.problem) result Lwt.t;
 }
 
+let clips_route = "/clips/"
+
 type clips = {
   capture : take:string -> Protocol.dictation_step -> (unit, Protocol.problem) result option;
   play : path:string -> key:string -> (string, [ `Forbidden | `Missing ]) result;
@@ -1270,7 +1272,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                         | Some (Some _), None -> respond output "404 Not Found" [] ""
                         | Some (Some _), Some png -> respond output "200 OK" [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
                         (fun () -> Lwt_io.flush output)
-                  | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/clips/" path ->
+                  | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:clips_route path ->
                       Lwt.bind
                         (match Option.map (fun (clips : clips) -> clips.play ~path ~key:(Option.value ~default:"" (Request.parameter "key" request))) clips with
                         | Some (Ok wav) -> (

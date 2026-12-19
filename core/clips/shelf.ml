@@ -57,11 +57,13 @@ let signed =
   in
   fun (Protocol.Widget_id widget) clip -> Digestif.SHA256.(to_hex (hmac_string ~key:(Lazy.force secret) (widget ^ "/" ^ Clip.Id.to_string clip)))
 
-let address (Protocol.Widget_id name as widget) clip = Printf.sprintf "clips/%s/%s.wav?key=%s" name (Clip.Id.to_string clip) (signed widget clip)
+let served_folder = "clips"
+
+let address (Protocol.Widget_id name as widget) clip = Printf.sprintf "%s/%s/%s.wav?key=%s" served_folder name (Clip.Id.to_string clip) (signed widget clip)
 
 let served ~config ~path ~key =
   match String.split_on_char '/' path with
-  | [ ""; "clips"; widget; file ] -> (
+  | [ _; folder; widget; file ] when String.equal folder served_folder -> (
       match Option.bind (Filename.chop_suffix_opt ~suffix:".wav" file) Clip.Id.of_string with
       | Some clip when Eqaf.equal key (signed (Protocol.Widget_id widget) clip) ->
           Option.fold ~none:(Error `Missing)
