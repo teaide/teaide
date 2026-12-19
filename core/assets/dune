@@ -1,0 +1,4 @@
+(library
+ (name assets)
+ (public_name teaide.assets)
+ (libraries decompress.gz decompress.de unix))
