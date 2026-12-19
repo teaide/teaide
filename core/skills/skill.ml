@@ -79,92 +79,94 @@ module Manifest = struct
                   | true -> Some (key, String.trim (String.sub line (colon + 1) (String.length line - colon - 1)))
                   | false -> None)
             in
-            let folded =
+            let open Result.Syntax in
+            let* pairs =
               List.fold_left
                 (fun gathered line ->
-                  Result.bind gathered (fun pairs ->
-                      let raw = match String.ends_with ~suffix:"\r" line with true -> String.sub line 0 (String.length line - 1) | false -> line in
-                      match (String.trim raw, pairs, raw <> "" && (raw.[0] = ' ' || raw.[0] = '\t')) with
-                      | "", _, _ -> Ok pairs
-                      | comment, _, _ when comment.[0] = '#' -> Ok pairs
-                      | item, (key, value, more) :: older, _ when String.starts_with ~prefix:"- " item || item = "-" ->
-                          Ok ((key, value, more @ [ `Item (String.trim (String.sub item 1 (String.length item - 1))) ]) :: older)
-                      | continued, (key, value, more) :: older, true -> Ok ((key, value, more @ [ `Line continued ]) :: older)
-                      | _, _, true -> Error (`Manifest (Not_a_key (String.trim raw)))
-                      | _, _, false ->
-                          Option.fold
-                            ~none:(Error (`Manifest (Not_a_key raw)))
-                            ~some:(fun (key, value) ->
-                              match List.exists (fun (known, _, _) -> known = key) pairs with
-                              | true -> Error (`Manifest (Repeated key))
-                              | false -> Ok ((key, value, []) :: pairs))
-                            (key_of raw)))
+                  let* pairs = gathered in
+                  let raw = match String.ends_with ~suffix:"\r" line with true -> String.sub line 0 (String.length line - 1) | false -> line in
+                  match (String.trim raw, pairs, raw <> "" && (raw.[0] = ' ' || raw.[0] = '\t')) with
+                  | "", _, _ -> Ok pairs
+                  | comment, _, _ when comment.[0] = '#' -> Ok pairs
+                  | item, (key, value, more) :: older, _ when String.starts_with ~prefix:"- " item || item = "-" ->
+                      Ok ((key, value, more @ [ `Item (String.trim (String.sub item 1 (String.length item - 1))) ]) :: older)
+                  | continued, (key, value, more) :: older, true -> Ok ((key, value, more @ [ `Line continued ]) :: older)
+                  | _, _, true -> Error (`Manifest (Not_a_key (String.trim raw)))
+                  | _, _, false ->
+                      Option.fold
+                        ~none:(Error (`Manifest (Not_a_key raw)))
+                        ~some:(fun (key, value) ->
+                          match List.exists (fun (known, _, _) -> known = key) pairs with
+                          | true -> Error (`Manifest (Repeated key))
+                          | false -> Ok ((key, value, []) :: pairs))
+                        (key_of raw))
                 (Ok []) front
             in
-            Result.bind folded (fun pairs ->
-                let scalar key =
-                  Option.map
-                    (fun (_, value, more) ->
-                      let lines = List.map (function `Item item -> "- " ^ item | `Line line -> line) more in
-                      match value with
-                      | ">" | ">-" | ">+" | "|" | "|-" | "|+" -> String.concat " " lines
-                      | value -> String.concat " " (unquoted value :: lines))
-                    (List.find_opt (fun (known, _, _) -> known = key) pairs)
-                in
-                let globs =
-                  Option.fold ~none:[]
-                    ~some:(fun (_, value, more) ->
-                      let split flow =
-                        let depth = ref 0 and quote = ref None and current = Buffer.create 16 and parts = ref [] in
-                        String.iter
-                          (fun c ->
-                            match (c, !quote) with
-                            | ('"' | '\''), None ->
-                                quote := Some c;
-                                Buffer.add_char current c
-                            | c, Some open_ when c = open_ ->
-                                quote := None;
-                                Buffer.add_char current c
-                            | '{', None ->
-                                incr depth;
-                                Buffer.add_char current c
-                            | '}', None ->
-                                decr depth;
-                                Buffer.add_char current c
-                            | ',', None when !depth <= 0 ->
-                                parts := Buffer.contents current :: !parts;
-                                Buffer.clear current
-                            | c, _ -> Buffer.add_char current c)
-                          flow;
-                        List.rev (Buffer.contents current :: !parts)
-                      in
-                      let inline =
-                        match value with
-                        | "" -> []
-                        | flow when String.starts_with ~prefix:"[" flow && String.ends_with ~suffix:"]" flow -> split (String.sub flow 1 (String.length flow - 2))
-                        | plain -> split plain
-                      in
-                      List.filter (fun glob -> glob <> "")
-                        (List.map (fun part -> unquoted (String.trim part)) (inline @ List.filter_map (function `Item item -> Some item | `Line _ -> None) more)))
-                    (List.find_opt (fun (known, _, _) -> known = "globs") pairs)
-                in
-                match (scalar "name", scalar "description") with
-                | None, _ -> Error (`Manifest (Missing "name"))
-                | _, None -> Error (`Manifest (Missing "description"))
-                | Some written, Some description ->
-                    Option.fold
-                      ~none:(Error (`Manifest (Bad_name written)))
-                      ~some:(fun name ->
-                        Result.bind
-                          (List.fold_right
-                             (fun glob parsed ->
-                               Result.bind parsed (fun kept ->
-                                   match Assist.Glob.parse glob with
-                                   | Ok parsed -> Ok (parsed :: kept)
-                                   | Error (`Glob _) -> Error (`Manifest (Bad_glob glob))))
-                             globs (Ok []))
-                          (fun globs -> Result.map (fun manifest -> (manifest, body)) (make ~name ~description ~globs)))
-                      (Name.of_string (String.trim written)))))
+            let scalar key =
+              Option.map
+                (fun (_, value, more) ->
+                  let lines = List.map (function `Item item -> "- " ^ item | `Line line -> line) more in
+                  match value with
+                  | ">" | ">-" | ">+" | "|" | "|-" | "|+" -> String.concat " " lines
+                  | value -> String.concat " " (unquoted value :: lines))
+                (List.find_opt (fun (known, _, _) -> known = key) pairs)
+            in
+            let globs =
+              Option.fold ~none:[]
+                ~some:(fun (_, value, more) ->
+                  let split flow =
+                    let depth = ref 0 and quote = ref None and current = Buffer.create 16 and parts = ref [] in
+                    String.iter
+                      (fun c ->
+                        match (c, !quote) with
+                        | ('"' | '\''), None ->
+                            quote := Some c;
+                            Buffer.add_char current c
+                        | c, Some open_ when c = open_ ->
+                            quote := None;
+                            Buffer.add_char current c
+                        | '{', None ->
+                            incr depth;
+                            Buffer.add_char current c
+                        | '}', None ->
+                            decr depth;
+                            Buffer.add_char current c
+                        | ',', None when !depth <= 0 ->
+                            parts := Buffer.contents current :: !parts;
+                            Buffer.clear current
+                        | c, _ -> Buffer.add_char current c)
+                      flow;
+                    List.rev (Buffer.contents current :: !parts)
+                  in
+                  let inline =
+                    match value with
+                    | "" -> []
+                    | flow when String.starts_with ~prefix:"[" flow && String.ends_with ~suffix:"]" flow -> split (String.sub flow 1 (String.length flow - 2))
+                    | plain -> split plain
+                  in
+                  List.filter (fun glob -> glob <> "")
+                    (List.map (fun part -> unquoted (String.trim part)) (inline @ List.filter_map (function `Item item -> Some item | `Line _ -> None) more)))
+                (List.find_opt (fun (known, _, _) -> known = "globs") pairs)
+            in
+            match (scalar "name", scalar "description") with
+            | None, _ -> Error (`Manifest (Missing "name"))
+            | _, None -> Error (`Manifest (Missing "description"))
+            | Some written, Some description ->
+                Option.fold
+                  ~none:(Error (`Manifest (Bad_name written)))
+                  ~some:(fun name ->
+                    let* globs =
+                      List.fold_right
+                        (fun glob parsed ->
+                          let* kept = parsed in
+                          match Assist.Glob.parse glob with
+                          | Ok parsed -> Ok (parsed :: kept)
+                          | Error (`Glob _) -> Error (`Manifest (Bad_glob glob)))
+                        globs (Ok [])
+                    in
+                    let+ manifest = make ~name ~description ~globs in
+                    (manifest, body))
+                  (Name.of_string (String.trim written))))
     | _ -> Error (`Manifest No_front_matter)
 
   let render t ~body =

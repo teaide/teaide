@@ -34,15 +34,15 @@ let run arguments input =
   Lwt.catch
     (fun () ->
       Lwt_process.with_process_full ("security", Array.of_list ("security" :: arguments)) (fun process ->
-          Lwt.bind (Lwt_io.write process#stdin input) (fun () ->
-              Lwt.bind (Lwt_io.close process#stdin) (fun () ->
-                  Lwt.bind (Lwt_io.read process#stdout) (fun out ->
-                      Lwt.bind (Lwt_io.read process#stderr) (fun _ ->
-                          Lwt.map
-                            (function
-                              | Unix.WEXITED code -> Ok (code, out)
-                              | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Ok (128 + signal, out))
-                            process#status))))))
+          let open Lwt.Syntax in
+          let* () = Lwt_io.write process#stdin input in
+          let* () = Lwt_io.close process#stdin in
+          let* out = Lwt_io.read process#stdout in
+          let* _ = Lwt_io.read process#stderr in
+          let+ status = process#status in
+          match status with
+          | Unix.WEXITED code -> Ok (code, out)
+          | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Ok (128 + signal, out)))
     (fun error -> Lwt.return_error (`Keychain (Unavailable (Printexc.to_string error))))
 
 let find account =

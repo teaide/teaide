@@ -509,24 +509,27 @@ let rec connect t entry =
                         (fun login -> Needs_auth { login; server })
                         (Oauth.authorize discovery client ~redirect:(origin ^ "/oauth/callback"))))
         in
+        let open Lwt.Syntax in
         let rec tried grant renewal =
-          Lwt.bind (opened (endpoint (Option.bind grant (Oauth.access ~now:(Unix.gettimeofday ()))))) (function
-            | Error (`Client (Client.Unauthorized challenge)) -> (
-                match (Option.bind grant Oauth.refreshed, renewal) with
-                | Some refreshing, `Renewable ->
-                    Lwt.bind refreshing (function
-                      | Ok fresh ->
-                          Lwt.bind (Vault.store (vault entry) account (Yojson.Safe.to_string (Oauth.json_of_grant fresh))) (fun _ ->
-                              tried (Some fresh) `Final)
-                      | Error _ -> login challenge)
-                | (Some _ | None), (`Renewable | `Final) -> login challenge)
-            | other -> Lwt.return other)
+          let* answer = opened (endpoint (Option.bind grant (Oauth.access ~now:(Unix.gettimeofday ())))) in
+          match answer with
+          | Error (`Client (Client.Unauthorized challenge)) -> (
+              match (Option.bind grant Oauth.refreshed, renewal) with
+              | Some refreshing, `Renewable -> (
+                  let* refreshed = refreshing in
+                  match refreshed with
+                  | Ok fresh ->
+                      let* _ = Vault.store (vault entry) account (Yojson.Safe.to_string (Oauth.json_of_grant fresh)) in
+                      tried (Some fresh) `Final
+                  | Error _ -> login challenge)
+              | (Some _ | None), (`Renewable | `Final) -> login challenge)
+          | other -> Lwt.return other
         in
-        Lwt.bind (Vault.find (vault entry) account) (fun found ->
-            tried
-              (Option.bind (Result.value ~default:None found) (fun text ->
-                   match Yojson.Safe.from_string text with exception Yojson.Json_error _ -> None | json -> Oauth.grant_of_json json))
-              `Renewable)
+        let* found = Vault.find (vault entry) account in
+        tried
+          (Option.bind (Result.value ~default:None found) (fun text ->
+               match Yojson.Safe.from_string text with exception Yojson.Json_error _ -> None | json -> Oauth.grant_of_json json))
+          `Renewable
   in
   let linked (transport : Config.transport) =
     match transport with

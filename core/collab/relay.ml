@@ -172,25 +172,26 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
           role = person.role;
         }
     in
-    Lwt.bind
-      (Lwt.bind (say (Protocol.Replied admitted)) (fun () -> Option.fold ~none:Lwt.return_unit ~some:(fun door -> say (Protocol.Replied door.admitted)) door))
-      (fun () ->
-        let forwarding = Lwt.catch (fun () -> forward 0) (fun _ -> Lwt.return_unit) in
-        let rec told seen conversations =
-          Lwt.bind (conversations.recorded seen) (fun (seen, replies) ->
-              Lwt.bind
-                (Lwt_list.iter_s
-                   (fun reply -> say (Protocol.Replied reply))
-                   (match reach with Whole -> replies | Held held -> List.filter_map held.replies replies))
-                (fun () -> told seen conversations))
-        in
-        let telling =
-          Option.fold ~none:Lwt.return_unit ~some:(fun conversations -> Lwt.catch (fun () -> told 0 conversations) (fun _ -> Lwt.return_unit)) t.conversations
-        in
-        Lwt.finalize listen (fun () ->
-            Lwt.cancel forwarding;
-            Lwt.cancel telling;
-            Lwt.return_unit))
+    let open Lwt.Syntax in
+    let* () = say (Protocol.Replied admitted) in
+    let* () = Option.fold ~none:Lwt.return_unit ~some:(fun door -> say (Protocol.Replied door.admitted)) door in
+    let forwarding = Lwt.catch (fun () -> forward 0) (fun _ -> Lwt.return_unit) in
+    let rec told seen conversations =
+      let* seen, replies = conversations.recorded seen in
+      let* () =
+        Lwt_list.iter_s
+          (fun reply -> say (Protocol.Replied reply))
+          (match reach with Whole -> replies | Held held -> List.filter_map held.replies replies)
+      in
+      told seen conversations
+    in
+    let telling =
+      Option.fold ~none:Lwt.return_unit ~some:(fun conversations -> Lwt.catch (fun () -> told 0 conversations) (fun _ -> Lwt.return_unit)) t.conversations
+    in
+    Lwt.finalize listen (fun () ->
+        Lwt.cancel forwarding;
+        Lwt.cancel telling;
+        Lwt.return_unit)
   in
   let share doc hand sight person socket =
     let key = Doc.key doc in
@@ -208,24 +209,26 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
     | Error (`Room _ | `Store _) -> Socket.close socket Socket.Refused
     | Ok room ->
         let told people = match doc with Doc.Session -> t.present people | Doc.File _ -> () in
-        Lwt.bind (Room.join room person socket hand sight) (fun peer ->
-            let rec listen () =
-              Lwt.bind (Socket.receive socket) (function
-                | None -> Lwt.return_unit
-                | Some (Socket.Binary bytes) ->
-                    Lwt.bind (Room.receive room peer bytes) (fun () ->
-                        told (Room.present_people room);
-                        listen ())
-                | Some (Socket.Text _) -> listen ())
-            in
-            Lwt.finalize listen (fun () ->
-                (match Room.leave room peer with
-                | Room.Deserted ->
-                    Room.close room;
-                    Hashtbl.remove t.rooms key;
-                    told []
-                | Room.Occupied -> told (Room.present_people room));
-                Lwt.return_unit))
+        let open Lwt.Syntax in
+        let* peer = Room.join room person socket hand sight in
+        let rec listen () =
+          let* received = Socket.receive socket in
+          match received with
+          | None -> Lwt.return_unit
+          | Some (Socket.Binary bytes) ->
+              let* () = Room.receive room peer bytes in
+              told (Room.present_people room);
+              listen ()
+          | Some (Socket.Text _) -> listen ()
+        in
+        Lwt.finalize listen (fun () ->
+            (match Room.leave room peer with
+            | Room.Deserted ->
+                Room.close room;
+                Hashtbl.remove t.rooms key;
+                told []
+            | Room.Occupied -> told (Room.present_people room));
+            Lwt.return_unit)
   in
   let header name = List.assoc_opt name headers in
   let prefix = "/collab/" in
