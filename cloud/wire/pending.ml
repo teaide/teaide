@@ -27,7 +27,15 @@ type offer = { providers : Provider.t list; at_work : at_work; local : local }
 
 let lifetime = 900.
 
-type way_wire = { provider : string option; [@option] [@drop_default] email : string option [@option] [@drop_default] } [@@deriving json]
+(** Where the browser goes once a sign-in is done: the page that says to return to TeaIDE, or the phone app. *)
+type back = Core [@name "core"] | App [@name "app"] [@@deriving json] [@@compact_variants]
+
+type way_wire = {
+  provider : string option; [@option] [@drop_default]
+  email : string option; [@option] [@drop_default]
+  back : back option; [@option] [@drop_default]
+}
+[@@deriving json]
 type started_wire = { code : string; page : string; poll : string; left : int } [@@deriving json]
 type poll_wire = { poll : string } [@@deriving json]
 (** Where a polled sign-in stands. *)
@@ -46,17 +54,21 @@ let refused ~at ~expected = Error (`Cloud_wire { Decode.at; expected })
 let way_to_json way =
   (way_wire_to_json
      (match way with
-     | With provider -> { provider = Some (Provider.to_string provider); email = None }
-     | At_work email -> { provider = None; email = Some (Email.to_string email) })
+     | With provider -> { provider = Some (Provider.to_string provider); email = None; back = None }
+     | At_work email -> { provider = None; email = Some (Email.to_string email); back = None })
     :> Yojson.Safe.t)
 
-let way_of_json json =
-  Result.bind (read way_wire_of_json ~at:"way" ~expected:"a provider or an email" json) (function
-    | { provider = Some word; email = None } ->
-        Option.fold ~none:(refused ~at:"provider" ~expected:"github, google, microsoft or apple") ~some:(fun provider -> Ok (With provider)) (Provider.of_string word)
-    | { provider = None; email = Some text } ->
-        Option.fold ~none:(refused ~at:"email" ~expected:"an email address") ~some:(fun email -> Ok (At_work email)) (Email.of_string text)
-    | { provider = Some _; email = Some _ } | { provider = None; email = None } -> refused ~at:"way" ~expected:"a provider or an email, one of them")
+let started_way_of_json json =
+  Result.bind (read way_wire_of_json ~at:"way" ~expected:"a provider or an email" json) (fun (wire : way_wire) ->
+      let back = Option.value wire.back ~default:Core in
+      match wire with
+      | { provider = Some word; email = None; _ } ->
+          Option.fold ~none:(refused ~at:"provider" ~expected:"github, google, microsoft or apple") ~some:(fun provider -> Ok (With provider, back)) (Provider.of_string word)
+      | { provider = None; email = Some text; _ } ->
+          Option.fold ~none:(refused ~at:"email" ~expected:"an email address") ~some:(fun email -> Ok (At_work email, back)) (Email.of_string text)
+      | { provider = Some _; email = Some _; _ } | { provider = None; email = None; _ } -> refused ~at:"way" ~expected:"a provider or an email, one of them")
+
+let way_of_json json = Result.map fst (started_way_of_json json)
 
 let started_to_json ({ code; page; poll; left } : started) = (started_wire_to_json { code = User_code.to_string code; page; poll = Poll.to_string poll; left } :> Yojson.Safe.t)
 

@@ -13,14 +13,14 @@ type step =
   | Signed of Cloud_wire.Sign_in.answer  (** Verified; waits for its core. *)
   | Failed of string
 
-type pending = { page : Page.t; code : Cloud_wire.User_code.t; way : Cloud_wire.Pending.way; step : step; until : float }
+type pending = { page : Page.t; code : Cloud_wire.User_code.t; way : Cloud_wire.Pending.way; back : Cloud_wire.Pending.back; step : step; until : float }
 
 type t
 
 val empty : most:int -> t
 
 val start :
-  t -> now:float -> random:(int -> string) -> Cloud_wire.Pending.way -> (t * pending * Cloud_wire.Pending.Poll.t, [> `Problem of Cloud_wire.Problem.t ]) result
+  t -> now:float -> random:(int -> string) -> ?back:Cloud_wire.Pending.back -> Cloud_wire.Pending.way -> (t * pending * Cloud_wire.Pending.Poll.t, [> `Problem of Cloud_wire.Problem.t ]) result
 
 val held : t -> pending list
 

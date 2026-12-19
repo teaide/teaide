@@ -8,7 +8,7 @@ let pair () =
 let proof =
   Gen.oneof
     [
-      Gen.map Cloud_seal.Channel.Proof.pairing (Gen.string_size ~gen:(Gen.oneofl (List.of_seq (String.to_seq "0123456789ABCDEFGHJKMNPQRSTVWXYZ"))) (Gen.return 8));
+      Gen.map Cloud_seal.Channel.Proof.pairing (Gen.string_size ~gen:(Gen.oneof_list (List.of_seq (String.to_seq "0123456789ABCDEFGHJKMNPQRSTVWXYZ"))) (Gen.return 8));
       Gen.map (fun text -> Option.get (Cloud_seal.Channel.Proof.fingerprint Digestif.SHA256.(to_raw_string (digest_string text)))) Gen.string;
     ]
 

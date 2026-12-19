@@ -1,6 +1,7 @@
 let () =
   let port = ref Release.cloud_port and interface = ref "127.0.0.1" and database = ref "teaide-cloud.sqlite" and idle = ref 60. in
   let config = ref (Sys.getenv_opt "TEAIDE_CLOUD_CONFIG") and base = ref None and local = ref Cloud_wire.Pending.No_local in
+  let app = ref None in
   let telemetry = ref (Option.bind (Sys.getenv_opt "TEAIDE_CLOUD_TELEMETRY") (function "" -> None | path -> Some path)) in
   Arg.parse
     [
@@ -13,13 +14,18 @@ let () =
       ( "--telemetry",
         Arg.String (fun path -> telemetry := Some path),
         "FILE  OTEL_* settings, one NAME=value a line, for those the environment does not set (TEAIDE_CLOUD_TELEMETRY; docs/observability.md)" );
+      ("--app-origin", Arg.String (fun url -> app := Some url), "URL  the phone app's origin (https://app.teaide.dev): CORS answers it alone, and a sign-in it starts returns to it");
       ("--local-sign-in", Arg.Unit (fun () -> local := Cloud_wire.Pending.Local_offered), " also sign in by name alone, with no proof: for tests and local development only");
     ]
     (fun extra -> raise (Arg.Bad ("unexpected argument " ^ extra)))
-    "teaide-cloud [--port PORT] [--interface ADDRESS] [--db FILE] [--idle SECONDS] [--config FILE] [--base-url URL] [--telemetry FILE] [--local-sign-in]: the TeaIDE cloud (accounts, their devices, rendezvous, relay)";
+    "teaide-cloud [--port PORT] [--interface ADDRESS] [--db FILE] [--idle SECONDS] [--config FILE] [--base-url URL] [--app-origin URL] [--telemetry FILE] [--local-sign-in]: the TeaIDE cloud (accounts, their devices, rendezvous, relay)";
   let base = Option.value !base ~default:(Printf.sprintf "http://%s:%d" !interface !port) in
   let configured =
-    Option.fold ~none:(Ok (Cloud_server.Config.bare ~base ~local:!local)) ~some:(fun path -> Cloud_server.Config.read ~path ~base ~local:!local) !config
+    Result.bind
+      (Option.fold ~none:(Ok (Cloud_server.Config.bare ~base ~local:!local)) ~some:(fun path -> Cloud_server.Config.read ~path ~base ~local:!local) !config)
+      (fun config ->
+        Option.fold !app ~none:(Ok config) ~some:(fun given ->
+            Option.fold (Cloud_wire.Origin.of_string given) ~none:(Error (`Config ("--app-origin " ^ given ^ " is not an origin"))) ~some:(fun origin -> Ok (Cloud_server.Config.serving config origin))))
   in
   let settings = Option.fold ~none:(Ok None) ~some:(fun path -> Result.map Option.some (Telemetry.Server.Settings.read path)) !telemetry in
   match (Cloud_server.Store.open_ !database, configured, settings) with

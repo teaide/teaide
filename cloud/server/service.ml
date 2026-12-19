@@ -67,6 +67,13 @@ let handler store (config : Config.t) limits ~idle =
       ~some:(fun bearer -> Store.principal store ~now:(Unix.gettimeofday ()) bearer)
       (Option.bind (Dream.header request "Authorization") Cloud_wire.Session.of_authorization)
   in
+  let app_origin = Option.map Cloud_wire.Origin.to_string config.app in
+  let from_app request = Option.bind (Dream.header request "Origin") (fun sent -> Option.bind app_origin (fun app -> match String.equal sent app with true -> Some app | false -> None)) in
+  let after (pending : Sign_ins.pending) page =
+    match (pending.back, app_origin) with
+    | App, Some app -> Dream.respond ~status:`See_Other ~headers:[ ("Location", app ^ "/#signed"); ("Cache-Control", "no-store") ] ""
+    | (App | Core), _ -> page ()
+  in
   let account_of = function Store.Owner (account : Cloud_wire.Account.t) -> account.id | Member member -> member.account in
   let held (link : Hub.link) socket = List.find_opt (fun found -> found == socket) (Option.to_list (Hashtbl.find_opt sockets (link :> int))) in
   let rec perform actions =
@@ -106,8 +113,8 @@ let handler store (config : Config.t) limits ~idle =
     Telemetry.Metric.set Cloud_streams (Hub.streams next) [];
     perform actions
   in
-  let link (member : Member.t) =
-    Dream.websocket (fun websocket ->
+  let link (member : Member.t) headers =
+    Dream.websocket ~headers (fun websocket ->
         let next, joined, actions = Hub.join !hub member in
         let socket = { websocket; lock = Lwt_mutex.create (); member } in
         let named = Cloud_wire.Name.to_string member.device.name in
@@ -193,11 +200,32 @@ let handler store (config : Config.t) limits ~idle =
                     Dream.log "sign-in: %s signed in %s with %s" (Sign_ins.Page.to_string pending.page) (Cloud_wire.Account.Id.to_string answer.account.id) (Cloud_wire.Via.to_string answer.via);
                     Observe.sign_in pending.way (Signed answer.account.id);
                     sign_ins := Sign_ins.settle !sign_ins pending.page (Signed answer);
-                    html Pages.signed)))
+                    after pending (fun () -> html Pages.signed))))
   in
   let get path handler = Dream.get path (Observe.route path handler) in
   let post path handler = Dream.post path (Observe.route path handler) in
+  let shared handler request =
+    match (from_app request, Dream.method_ request) with
+    | Some app, `OPTIONS ->
+        Dream.respond ~status:`No_Content
+          ~headers:
+            [
+              ("Access-Control-Allow-Origin", app);
+              ("Access-Control-Allow-Methods", "GET, POST");
+              ("Access-Control-Allow-Headers", "Authorization, Content-Type");
+              ("Access-Control-Max-Age", "600");
+              ("Vary", "Origin");
+            ]
+          ""
+    | Some app, _ ->
+        let* response = handler request in
+        Dream.add_header response "Access-Control-Allow-Origin" app;
+        Dream.add_header response "Vary" "Origin";
+        Lwt.return response
+    | None, _ -> handler request
+  in
   Observe.requests
+  @@ shared
   @@ Dream.router
     [
       get "/" (anyone Asking (fun _ ->
@@ -212,9 +240,9 @@ let handler store (config : Config.t) limits ~idle =
                  | Local_offered -> Store.sign_in store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets (Dev asked.name) ~name:asked.name))));
       get "/sign-in/providers" (anyone Asking (fun _ -> reply (Cloud_wire.Pending.offer_to_json (Config.offer config))));
       post "/sign-in/start" (anyone Starting (fun request ->
-          let* asked = body request Cloud_wire.Pending.way_of_json in
+          let* asked = body request Cloud_wire.Pending.started_way_of_json in
           answered Cloud_wire.Pending.started_to_json
-            (Result.bind asked (fun way ->
+            (Result.bind asked (fun (way, back) ->
                  Telemetry.Span.run Nested "sign_in.start" [ Observe.way way ] (fun span ->
                      Telemetry.Span.outcome span code
                        (Result.map
@@ -229,7 +257,7 @@ let handler store (config : Config.t) limits ~idle =
                               left = int_of_float Cloud_wire.Pending.lifetime;
                             })
                           (Result.bind (Flow.target config way) (fun _ ->
-                               Sign_ins.start !sign_ins ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets way))))))));
+                               Sign_ins.start !sign_ins ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets ~back way))))))));
       post "/sign-in/poll" (anyone Asking (fun request ->
           let* asked = body request Cloud_wire.Pending.poll_of_json in
           answered Cloud_wire.Pending.polled_to_json
@@ -249,7 +277,7 @@ let handler store (config : Config.t) limits ~idle =
           match Option.to_result ~none:(`Problem Cloud_wire.Problem.Sign_in_unknown) (Sign_ins.Page.of_string (Dream.param request "page")) |> Fun.flip Result.bind (Sign_ins.shown !sign_ins ~now:(Unix.gettimeofday ())) with
           | Ok { step = Shown | Sent _; code; way; page; _ } ->
               html (Pages.waiting ~code ~way ~continue:(config.base ^ "/sign-in/" ^ Sign_ins.Page.to_string page ^ "/continue"))
-          | Ok { step = Signed _; _ } -> html Pages.signed
+          | Ok ({ step = Signed _; _ } as pending) -> after pending (fun () -> html Pages.signed)
           | Ok { step = Failed report; _ } -> html (Pages.failed report)
           | Error (`Problem Cloud_wire.Problem.Sign_in_expired) -> html ~status:`Gone Pages.expired
           | Error (`Problem _) -> html ~status:`Not_Found Pages.unknown));
@@ -330,8 +358,18 @@ let handler store (config : Config.t) limits ~idle =
                  Telemetry.Span.run Nested "session.prove" [ Observe.device proof.device ] (fun span ->
                      Telemetry.Span.outcome span code (Store.prove store ~now:(Unix.gettimeofday ()) ~random:Cloud_seal.Entropy.octets proof))))));
       get "/link" (fun request ->
-          match principal request with
-          | Ok (Store.Member member) -> link member
-          | Ok (Owner _) -> refuse (`Problem Cloud_wire.Problem.Unauthenticated)
-          | Error failure -> refuse failure);
+          let offered = Option.fold ~none:[] ~some:(fun header -> List.map String.trim (String.split_on_char ',' header)) (Dream.header request "Sec-WebSocket-Protocol") in
+          let carried =
+            match offered with
+            | [ "teaide.link.v0"; session ] -> Option.map (fun session -> (Cloud_wire.Session.Device session, [ ("Sec-WebSocket-Protocol", "teaide.link.v0") ])) (Cloud_wire.Session.device_of_string session)
+            | _ -> None
+          in
+          let admitted =
+            Option.fold carried ~none:(principal request) ~some:(fun (bearer, _) -> Store.principal store ~now:(Unix.gettimeofday ()) bearer)
+          in
+          match (Option.map (fun _ -> from_app request) (Dream.header request "Origin"), admitted) with
+          | Some None, _ -> refuse (`Problem Cloud_wire.Problem.Unauthenticated)
+          | (None | Some (Some _)), Ok (Store.Member member) -> link member (Option.fold ~none:[] ~some:snd carried)
+          | (None | Some (Some _)), Ok (Owner _) -> refuse (`Problem Cloud_wire.Problem.Unauthenticated)
+          | (None | Some (Some _)), Error failure -> refuse failure);
     ]
