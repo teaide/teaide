@@ -232,9 +232,7 @@ let function_name tool =
     List.filter (fun word -> word <> "") (String.split_on_char '_' (String.map (fun c -> if c = '-' || c = '.' then '_' else c) tool))
   in
   let joined = String.concat "" (List.mapi (fun i word -> if i = 0 then String.uncapitalize_ascii word else String.capitalize_ascii word) words) in
-  if List.mem joined [ "type"; "module"; "if"; "then"; "else"; "case"; "of"; "let"; "in"; "import"; "exposing"; "as"; "port"; "where"; "effect" ]
-  then joined ^ "_"
-  else joined
+  match Elm_source.Lower.of_string joined with Error (`Lower (Reserved _)) -> joined ^ "_" | Ok _ | Error (`Lower (Misshaped _)) -> joined
 
 let relinked t entry link =
   entry.link <- link;
@@ -380,33 +378,47 @@ let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) 
          "Arguments (Encode.object):";
        ]
       @ (match fields with [] -> [ "    none" ] | _ :: _ -> fields)
-      @ Option.fold ~none:[]
-          ~some:(fun example ->
-            let cut = clipped (Yojson.Safe.to_string example) 900 in
-            let safe = Buffer.create (String.length cut) in
-            String.iteri
-              (fun i c ->
-                Buffer.add_char safe c;
-                if i + 1 < String.length cut && ((c = '-' && cut.[i + 1] = '}') || (c = '{' && cut.[i + 1] = '-')) then Buffer.add_char safe ' ')
-              cut;
-            [ "Example answer (Decode.Value):"; "    " ^ Buffer.contents safe ])
-          example)
+      @ Option.fold ~none:[] ~some:(fun example -> [ "Example answer (Decode.Value):"; "    " ^ clipped (Yojson.Safe.to_string example) 900 ]) example)
   in
+  let open Elm_source in
   let functions =
     List.concat_map
       (fun (((tool : Client.tool), _) as described_tool) ->
-        let name = function_name tool.name and call = Surface.call_name ~module_name:(module_name config.name) tool.name in
-        let action =
-          Printf.sprintf "{-| %s\n-}\n%s : Encode.Value -> Task String Decode.Value\n%s arguments =\n    Elm.Kernel.Agent.call %S arguments\n"
-            (described described_tool) name name call
-        in
-        let feed =
-          Printf.sprintf
-            "{-| Live data of %s: it arrives again whenever it changes.\n-}\n%sFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg\n%sFeed arguments toMsg =\n    Live.listen (%S ++ Encode.encode 0 arguments) toMsg\n"
-            name name name
-            ("mcp:" ^ config.name ^ "/" ^ tool.name ^ "?")
-        in
-        match tool.access with Reads -> [ (name, action); (name ^ "Feed", feed) ] | Changes -> [ (name, action) ])
+        Result.fold ~error:(fun _ -> [])
+          ~ok:(fun name ->
+                let named suffix = Lower.known (Lower.to_string name ^ suffix) in
+                let encode_value = Build.named ~qualifier:"Encode" "Value" [] and decode_value = Build.named ~qualifier:"Decode" "Value" [] in
+                let action =
+                  Declaration.Value
+                    {
+                      doc = Some (described described_tool);
+                      annotation = Some (Type.Function (encode_value, Build.named "Task" [ Build.named "String" []; decode_value ]));
+                      name;
+                      arguments = [ Build.bound "arguments" ];
+                      body =
+                        Build.apply (Build.value "Elm.Kernel.Agent" "call")
+                          [ String (Surface.call_name ~module_name:(module_name config.name) tool.name); Build.variable "arguments" ];
+                    }
+                and message = Type.Variable (Lower.known "msg") in
+                let feed =
+                  Declaration.Value
+                    {
+                      doc = Some ("Live data of " ^ Lower.to_string name ^ ": it arrives again whenever it changes.");
+                      annotation = Some (Build.arrows [ encode_value; Type.Function (decode_value, message) ] (Build.named "Sub" [ message ]));
+                      name = named "Feed";
+                      arguments = [ Build.bound "arguments"; Build.bound "toMsg" ];
+                      body =
+                        Build.apply (Build.value "Live" "listen")
+                          [
+                            Append
+                              ( String ("mcp:" ^ config.name ^ "/" ^ tool.name ^ "?"),
+                                Build.apply (Build.value "Encode" "encode") [ Int 0; Build.variable "arguments" ] );
+                            Build.variable "toMsg";
+                          ];
+                    }
+                in
+                match tool.access with Reads -> [ (name, action); (named "Feed", feed) ] | Changes -> [ (name, action) ])
+          (Lower.of_string (function_name tool.name)))
       tools
   in
   let typed =
@@ -415,26 +427,35 @@ let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) 
          (fun ((tool : Client.tool), _) -> Option.map (fun answer -> { Typed.call = function_name tool.name; access = tool.access; answer }) tool.answer)
          tools)
   in
-  Device.hosted ~name:(module_name config.name)
-    ~source:
-      (Printf.sprintf
-         "module %s exposing (%s)\n\n{-| %s (%s): the integration's calls over MCP.\n-}\n\nimport Agent exposing (Task)\n%simport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n\n\n%s%s"
-         (module_name config.name)
-         (String.concat ", " (List.map fst functions @ typed.exposed))
-         config.title config.category
-         (match typed.exposed with [] -> "" | _ :: _ -> "import Feed exposing (Feed)\n")
-         (String.concat "\n\n" (List.map snd functions))
-         (match typed.exposed with
-         | [] -> ""
-         | _ :: _ -> "\n\n-- Typed answers\n\n\n" ^ typed.outline ^ "\n\n" ^ Typed.coders_heading ^ "\n\n\n" ^ typed.coders))
-    ~calls:
-      (List.map
-         (fun ((tool : Client.tool), _) ->
-           ( Surface.call_name ~module_name:(module_name config.name) tool.name,
-             match tool.access with
-             | Reads -> Value.Pure
-             | Changes -> Value.Irreversible { question = config.name ^ ": " ^ tool.name; declined = Value.V_string "The person did not allow the call." } ))
-         tools)
+  Result.bind
+    (Result.map_error (fun (`Module_name error) -> Module_name.show_error error) (Module_name.of_string (module_name config.name)))
+    (fun name ->
+              Device.hosted ~name:(module_name config.name)
+                ~source:
+                  (File.print
+                     {
+                       name;
+                       exposing =
+                         (match List.map (fun (name, _) -> Exposing.Value name) functions @ typed.exposed with
+                         | [] -> Everything
+                         | first :: rest -> Only (first, rest));
+                       doc = Some (config.title ^ " (" ^ config.category ^ "): the integration's calls over MCP.");
+                       imports =
+                         [ Build.import ~exposing:(Only (Build.exposed_type "Task", [])) "Agent" ]
+                         @ (match typed.exposed with [] -> [] | _ :: _ -> [ Build.import ~exposing:(Only (Build.exposed_type "Feed", [])) "Feed" ])
+                         @ [ Build.import ~alias:"Decode" "Json.Decode"; Build.import ~alias:"Encode" "Json.Encode"; Build.import "Live" ];
+                       declarations =
+                         List.map snd functions
+                         @ (match typed.exposed with [] -> [] | _ :: _ -> (Declaration.Comment "Typed answers" :: typed.outline) @ typed.coders);
+                     })
+                ~calls:
+                  (List.map
+                     (fun ((tool : Client.tool), _) ->
+                       ( Surface.call_name ~module_name:(module_name config.name) tool.name,
+                         match tool.access with
+                         | Reads -> Value.Pure
+                         | Changes -> Value.Irreversible { question = config.name ^ ": " ^ tool.name; declined = Value.V_string "The person did not allow the call." } ))
+                     tools))
 
 let rec connect t entry =
   entry.attempt <- entry.attempt + 1;
@@ -716,26 +737,57 @@ let start ~project ~path =
         Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
           (Device.hosted ~name:"Integration"
              ~source:
-               "module Integration exposing (Use(..), set, connect)\n\n\
-                {-| The project's integrations: switching them between demo, live and off, and signing in to them. Their secrets never pass through a program: the person types them into the shell's own field.\n\
-                -}\n\n\
-                import Agent exposing (Task)\n\n\n\
-                {-| Which server an integration runs: the demo double, the real one, or none.\n\
-                -}\n\
-                type Use\n    = Demo\n    | Live\n    | Off\n\n\n\
-                set : String -> Use -> Task String ()\n\
-                set name use =\n\
-               \    Elm.Kernel.Agent.call \"integration.set\"\n\
-               \        { name = name\n\
-               \        , use =\n\
-               \            case use of\n\
-               \                Demo ->\n                    \"demo\"\n\n\
-               \                Live ->\n                    \"live\"\n\n\
-               \                Off ->\n                    \"off\"\n\
-               \        }\n\n\n\
-                connect : String -> Task String ()\n\
-                connect name =\n\
-               \    Elm.Kernel.Agent.call \"integration.connect\" name\n"
+               (let open Elm_source in
+                let task = Build.named "Task" [ Build.named "String" []; Type.Unit ] and text = Build.named "String" [] in
+                File.print
+                  {
+                    name = Module_name.known "Integration";
+                    exposing = Only (Build.exposed_open "Use", [ Build.exposed_value "set"; Build.exposed_value "connect" ]);
+                    doc =
+                      Some
+                        "The project's integrations: switching them between demo, live and off, and signing in to them. Their secrets never pass through a program: the person types them into the shell's own field.";
+                    imports = [ Build.import ~exposing:(Only (Build.exposed_type "Task", [])) "Agent" ];
+                    declarations =
+                      [
+                        Custom
+                          {
+                            doc = Some "Which server an integration runs: the demo double, the real one, or none.";
+                            name = Upper.known "Use";
+                            constructors =
+                              ( { name = Upper.known "Demo"; arguments = [] },
+                                [ { name = Upper.known "Live"; arguments = [] }; { name = Upper.known "Off"; arguments = [] } ] );
+                          };
+                        Value
+                          {
+                            doc = None;
+                            annotation = Some (Build.arrows [ text; Build.named "Use" [] ] task);
+                            name = Lower.known "set";
+                            arguments = [ Build.bound "name"; Build.bound "use" ];
+                            body =
+                              Build.apply (Build.value "Elm.Kernel.Agent" "call")
+                                [
+                                  String "integration.set";
+                                  Record
+                                    [
+                                      (Lower.known "name", Build.variable "name");
+                                      ( Lower.known "use",
+                                        Case
+                                          ( Build.variable "use",
+                                            (Build.matching "Demo" [], String "demo"),
+                                            [ (Build.matching "Live" [], String "live"); (Build.matching "Off" [], String "off") ] ) );
+                                    ];
+                                ];
+                          };
+                        Value
+                          {
+                            doc = None;
+                            annotation = Some (Type.Function (text, task));
+                            name = Lower.known "connect";
+                            arguments = [ Build.bound "name" ];
+                            body = Build.apply (Build.value "Elm.Kernel.Agent" "call") [ String "integration.connect"; Build.variable "name" ];
+                          };
+                      ];
+                  })
              ~calls:[ ("integration.set", Value.Pure); ("integration.connect", Value.Pure) ]);
       cache = Hashtbl.create 32;
       wanted = Hashtbl.create 32;

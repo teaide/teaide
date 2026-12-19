@@ -104,26 +104,67 @@ let rec kept (shape : Integration.Schema.t) (json : Yojson.Safe.t) : Yojson.Safe
   | _, value -> value
 
 let program (tools : Integration.Typed.tool list) (picked : Integration.Typed.tool) =
+  let open Elm_source in
   let typed = Integration.Typed.declared tools in
+  let value name annotation arguments body = Declaration.Value { doc = None; annotation; name = Lower.known name; arguments; body } in
+  let message = Type.Variable (Lower.known "msg") and encode_value = Build.named ~qualifier:"Encode" "Value" [] and decode_value = Build.named ~qualifier:"Decode" "Value" [] in
   let stubs =
     List.concat_map
       (fun (tool : Integration.Typed.tool) ->
         [
-          Printf.sprintf "%s : Encode.Value -> Task String Decode.Value\n%s _ =\n    Agent.fail \"stub\"\n" tool.call tool.call;
-          Printf.sprintf "%sFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg\n%sFeed _ _ =\n    Sub.none\n" tool.call tool.call;
+          value tool.call
+            (Some (Type.Function (encode_value, Build.named "Task" [ Build.named "String" []; decode_value ])))
+            [ Anything ]
+            (Build.apply (Build.value "Agent" "fail") [ String "stub" ]);
+          value (tool.call ^ "Feed")
+            (Some (Build.arrows [ encode_value; Type.Function (decode_value, message) ] (Build.named "Sub" [ message ])))
+            [ Anything; Anything ] (Build.value "Sub" "none");
         ])
       tools
   in
-  String.concat "\n\n"
-    ([
-       "module Trip exposing (main)\n\nimport Agent exposing (Task)\nimport Feed exposing (Feed)\nimport Json.Decode as Decode\nimport Json.Encode as Encode\nimport Live\n";
-       Printf.sprintf
-         "main =\n    Live.program\n        { init = ( Encode.null, Cmd.none )\n        , update = \\value _ -> ( roundTrip value, Cmd.none )\n        , view = \\model -> model\n        , subscriptions = \\_ -> Sub.none\n        }\n";
-       Printf.sprintf
-         "roundTrip : Decode.Value -> Encode.Value\nroundTrip value =\n    case Decode.decodeValue %s value of\n        Ok answer ->\n            Encode.object [ ( \"ok\", %s answer ) ]\n\n        Err error ->\n            Encode.object [ ( \"error\", Encode.string (Decode.errorToString error) ) ]\n"
-         (Integration.Typed.decoder picked.call) (Integration.Typed.encoder picked.call);
-     ]
-    @ stubs @ [ typed.outline; typed.coders ])
+  let answered key answer = Expr.List [ Tuple (String key, answer, None) ] in
+  File.print
+    {
+      name = Module_name.known "Trip";
+      exposing = Only (Build.exposed_value "main", []);
+      doc = None;
+      imports =
+        [
+          Build.import ~exposing:(Only (Build.exposed_type "Task", [])) "Agent";
+          Build.import ~exposing:(Only (Build.exposed_type "Feed", [])) "Feed";
+          Build.import ~alias:"Decode" "Json.Decode";
+          Build.import ~alias:"Encode" "Json.Encode";
+          Build.import "Live";
+        ];
+      declarations =
+        [
+          value "main" None []
+            (Build.apply (Build.value "Live" "program")
+               [
+                 Record
+                   [
+                     (Lower.known "init", Tuple (Build.value "Encode" "null", Build.value "Cmd" "none", None));
+                     ( Lower.known "update",
+                       Lambda (Build.bound "value", [ Anything ], Tuple (Build.apply (Build.variable "roundTrip") [ Build.variable "value" ], Build.value "Cmd" "none", None)) );
+                     (Lower.known "view", Lambda (Build.bound "model", [], Build.variable "model"));
+                     (Lower.known "subscriptions", Lambda (Anything, [], Build.value "Sub" "none"));
+                   ];
+               ]);
+          value "roundTrip"
+            (Some (Type.Function (decode_value, encode_value)))
+            [ Build.bound "value" ]
+            (Case
+               ( Build.apply (Build.value "Decode" "decodeValue") [ Build.variable (Integration.Typed.decoder picked.call); Build.variable "value" ],
+                 ( Build.matching "Ok" [ Build.bound "answer" ],
+                   Build.apply (Build.value "Encode" "object") [ answered "ok" (Build.apply (Build.variable (Integration.Typed.encoder picked.call)) [ Build.variable "answer" ]) ] ),
+                 [
+                   ( Build.matching "Err" [ Build.bound "error" ],
+                     Build.apply (Build.value "Encode" "object")
+                       [ answered "error" (Build.apply (Build.value "Encode" "string") [ Build.apply (Build.value "Decode" "errorToString") [ Build.variable "error" ] ]) ] );
+                 ] ));
+        ]
+        @ stubs @ typed.outline @ typed.coders;
+    }
 
 let () =
   let main = { Value.module_name = "Trip"; name = "main" } in
