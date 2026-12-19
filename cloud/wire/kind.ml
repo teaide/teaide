@@ -1,7 +1,7 @@
 type t = Phone | Computer
 
 let to_string = function Phone -> "phone" | Computer -> "computer"
-let of_string = function "phone" -> Some Phone | "computer" -> Some Computer | _ -> None
+let of_string text = List.find_opt (fun kind -> String.equal (to_string kind) text) [ Phone; Computer ]
 let to_json kind = `String (to_string kind)
 
 let of_json name json =

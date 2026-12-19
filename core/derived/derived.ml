@@ -180,6 +180,11 @@ module Texts = struct
   let t_jsonschema : Yojson.Basic.t = `Assoc [ ("type", `String "array"); ("items", `Assoc [ ("type", `String "string") ]) ]
 end
 
+module Word = struct
+  let read of_json word = Result.to_option (taken of_json (`String word))
+  let said to_json word = match to_json word with `String word -> word | json -> Yojson.Basic.to_string json
+end
+
 let alternatives schemas : Yojson.Basic.t = `Assoc [ ("anyOf", `List schemas) ]
 
 module One_of (Set : sig

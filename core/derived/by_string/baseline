@@ -1,16 +1,10 @@
 cloud/server/config.ml 1 2
 cloud/server/flow.ml 1 0
 cloud/server/main.ml 1 0
-cloud/wire/candidate.ml 3 0
 cloud/wire/email.ml 0 2
 cloud/wire/identity.ml 2 0
-cloud/wire/kind.ml 2 0
-cloud/wire/link.ml 10 0
 cloud/wire/origin.ml 4 5
-cloud/wire/pending.ml 8 0
-cloud/wire/problem.ml 17 0
 cloud/wire/session.ml 0 1
-cloud/wire/via.ml 2 0
 core/acted/acted.ml 2 1
 core/agents/agents.ml 77 20
 core/apps/app.ml 38 16
@@ -131,7 +125,7 @@ core/model/model_profile.ml 6 2
 core/model/recording.ml 1 0
 core/native_session/native_session.ml 0 1
 core/node/bundle.ml 0 4
-core/node/cli.ml 61 3
+core/node/cli.ml 3 2
 core/node/client.ml 1 0
 core/node/control.ml 2 0
 core/node/daemon.ml 10 0

@@ -147,6 +147,13 @@ end) : sig
   val t_jsonschema : Yojson.Basic.t
 end
 
+(** A word of a closed set read and written by its variant's derived codec, [[@name]] giving each constructor's word and
+    [[@@compact_variants]] writing it bare. *)
+module Word : sig
+  val read : (Yojson.Basic.t -> 'a) -> string -> 'a option
+  val said : ('a -> Yojson.Basic.t) -> 'a -> string
+end
+
 (** An object with no fields, such as the arguments of a tool that takes none. *)
 val no_fields : Yojson.Safe.t
 

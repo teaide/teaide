@@ -7,14 +7,13 @@ let make reach ~host ~port = match port with port when port >= 1 && port <= 6553
 
 type wire = { reach : string; host : string; port : int } [@@deriving to_json]
 
-let to_json ({ reach; host; port } : t) =
-  let reach = match reach with Loopback -> "loopback" | Lan -> "lan" | Public -> "public" in
-  (wire_to_json { reach; host = Unix.string_of_inet_addr host; port } :> Yojson.Safe.t)
+let said = function Loopback -> "loopback" | Lan -> "lan" | Public -> "public"
+let to_json ({ reach; host; port } : t) = (wire_to_json { reach = said reach; host = Unix.string_of_inet_addr host; port } :> Yojson.Safe.t)
 
 let of_json json =
   let ( let* ) = Result.bind in
   let* reach =
-    Decode.parsed "reach" ~expected:"loopback, lan or public" (function "loopback" -> Some Loopback | "lan" -> Some Lan | "public" -> Some Public | _ -> None) (Decode.string "reach" json)
+    Decode.parsed "reach" ~expected:"loopback, lan or public" (fun text -> List.find_opt (fun reach -> String.equal (said reach) text) [ Loopback; Lan; Public ]) (Decode.string "reach" json)
   in
   let* host =
     Decode.parsed "host" ~expected:"a numeric IP address"

@@ -1,0 +1,5 @@
+(test
+ (name pbt_derived)
+ (preprocess
+  (pps jsonkit.ppx))
+ (libraries pbt derived jsonkit yojson qcheck-core))

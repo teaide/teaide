@@ -1,4 +1,4 @@
-type format = Json | Html
+type format = Json [@name "json"] | Html [@name "html"] [@@deriving json] [@@compact_variants]
 
 type error = Unreadable of Journal.error | Unwritable of { path : string; report : string } | Unordered of Period.error | Not_a_day of string
 
