@@ -135,9 +135,10 @@ let told () =
     | Sign_in_failed -> [ ("state", str "sign-in-failed") ]
     | Choosing { who; macs } ->
         [ ("state", str "choosing"); ("account", str who.account); ("via", str who.via); ("phone", str who.named); ("macs", Js.Json.array (Array.of_list (List.map (fun found -> obj (mac found)) macs))) ]
-    | Asking found -> ("state", str "asking") :: mac found
+    | Asking found -> ("state", str "asking") :: ("phone", str (device_name ())) :: mac found
     | Pairing { mac = found; refused } ->
         ("state", str "pairing")
+        :: ("phone", str (device_name ()))
         :: ("refused", str (match refused with None -> "" | Some Wrong -> "wrong" | Some Expired -> "expired" | Some Locked -> "locked" | Some Unknown -> "unknown"))
         :: mac found
     | Connecting found -> ("state", str "connecting") :: mac found

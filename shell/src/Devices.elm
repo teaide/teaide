@@ -1,6 +1,6 @@
-module Devices exposing (Actions, Device, Hearing(..), Minted, Offer(..), apply, empty, offered, skeleton, view)
+module Devices exposing (Actions, Ask, Device, Hearing(..), Minted, Offer(..), apply, asked, empty, live, offered, skeleton, view)
 
-{-| Paired phones and tablets, folded from the log, and the owner's "Phones and tablets" modal: the list with Revoke and a test notification, and pairing a new device by a QR code.
+{-| Paired phones and tablets, folded from the log, the phones that ask through the cloud to reach this computer, and the owner's "Phones and tablets" modal: the list with Revoke and a test notification, and pairing a new device by a QR code.
 -}
 
 import Html exposing (Html)
@@ -23,6 +23,12 @@ type Hearing
 
 type alias Device =
     { id : DeviceId, name : String, hearing : Hearing }
+
+
+{-| A phone signed in as the owner that asks through the cloud to reach this computer: its pairing, its name, the code to type on it, and when the code runs out (epoch seconds).
+-}
+type alias Ask =
+    { pairing : String, name : String, code : String, expires : Float }
 
 
 {-| A pairing offer as the core minted it.
@@ -78,6 +84,27 @@ apply event devices =
 
         _ ->
             devices
+
+
+asked : Event -> List Ask -> List Ask
+asked event asks =
+    case event.body of
+        DeviceAsked ask ->
+            List.filter (\known -> known.pairing /= ask.pairing && known.name /= ask.name) asks ++ [ ask ]
+
+        DevicePaired paired ->
+            List.filter (\known -> known.pairing /= paired.pairing) asks
+
+        DeviceDeclined declined ->
+            List.filter (\known -> known.pairing /= declined.pairing) asks
+
+        _ ->
+            asks
+
+
+live : Float -> List Ask -> List Ask
+live now asks =
+    List.filter (\known -> known.expires > now) asks
 
 
 offered : Event -> Offer -> Offer

@@ -155,6 +155,7 @@ type alias HomeParts msg =
     , more : msg
     , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
     , nudge : Maybe { about : String, glyph : String, question : String, said : String, primary : Ui.Os.Action msg, secondary : Ui.Os.Action msg }
+    , pairing : Maybe { key : String, about : String, from : String, question : String, said : String, code : String, lasting : { before : String, clock : Ui.Os.Clock, after : String }, presses : List (Ui.Os.Press msg) }
     , roster : Maybe (Chats.Roster msg)
     , guest : Maybe { whose : String, host : String, project : String, onLeave : msg }
     }
@@ -1086,6 +1087,7 @@ view handlers parts arrangement layout desktop =
                         , more = found.more
                         , history = found.history
                         , nudge = found.nudge
+                        , pairing = found.pairing
                         , account =
                             { marker = Widget.surface "Devices"
                             , sheet =

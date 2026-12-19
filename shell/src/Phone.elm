@@ -361,7 +361,7 @@ view wrap pairing =
                     Ui.Os.Ready
 
         codeField code =
-            Ui.Os.field { slot = "pairing-code-input", label = "Pairing code", kind = Ui.Os.CodeField, value = code, placeholder = "XXXX-XXXX", helper = "", onInput = wrap << Coded }
+            Ui.Os.field { slot = "pairing-code-input", label = "Pairing code", kind = Ui.Os.CodeField, value = code, placeholder = "XXXX-XXXX", under = Ui.Os.Unsaid, onInput = wrap << Coded }
     in
     case pairing of
         Asked asked ->
@@ -378,7 +378,7 @@ view wrap pairing =
                         , heading = "Pair this phone with TeaIDE"
                         , body =
                             [ codeField asked.code
-                            , Ui.Os.field { slot = "pairing-name-input", label = "Name of this phone", kind = Ui.Os.NameField, value = asked.name, placeholder = "", helper = "Shown on your computer, where you can revoke it.", onInput = wrap << Named }
+                            , Ui.Os.field { slot = "pairing-name-input", label = "Name of this phone", kind = Ui.Os.NameField, value = asked.name, placeholder = "", under = Ui.Os.Helped "Shown on your computer, where you can revoke it.", onInput = wrap << Named }
                             ]
                                 ++ refusal asked.step
                                 ++ [ Ui.Os.helper "This phone gets a sign-in of its own, kept by the browser and never shown." ]

@@ -377,6 +377,7 @@ let hosted =
           [
             ("phone.pair", Value.Irreversible { question = "pair a new phone or tablet with this computer"; declined = Value.V_string "declined" });
             ("phone.revoke", Value.Irreversible { question = "unpair a phone or tablet from this computer"; declined = Value.V_string "declined" });
+            ("phone.decline", Value.Irreversible { question = "turn down a phone that asked to pair through the cloud"; declined = Value.V_string "declined" });
             ("phone.test", Value.Irreversible { question = "send a test notification to a paired phone or tablet"; declined = Value.V_string "declined" });
             ("phone.wifi", Value.Irreversible { question = "let phones on this Wi-Fi reach this computer, or stop them"; declined = Value.V_string "declined" });
           ];
@@ -856,7 +857,7 @@ let data bus source =
               { chat = Chat_api.Presence.chat host.presence; minutes = Chat_api.Presence.minutes host.presence ~at ~minute:host.minute; turn = snd !(host.turned) }
         | In_chats { section = { listening = Deaf; _ }; _ } | Not_in_chats ->
             refusal "no access to chats: the person has not let this widget into their chats (app.json chat.listens, then their Allow)")
-  | _ when List.mem source [ "browser.pinned"; "browser.pin_resolved"; "browser.driven"; "bar.placed" ] ->
+  | _ when List.mem source [ "browser.pinned"; "browser.pin_resolved"; "browser.driven"; "bar.placed"; "device.asked"; "device.declined" ] ->
       Some (`List (List.filter_map (fun event -> if Protocol.event_kind event = source then Some (Protocol.event_to_json event) else None) (Log.since bus.host.log 0)))
   | _ when String.starts_with ~prefix:"room." source ->
       Some

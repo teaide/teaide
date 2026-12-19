@@ -42,8 +42,11 @@ module Ui.Os exposing
     , Leader(..)
     , Phrase(..)
     , FieldKind(..)
+    , Under(..)
     , Readiness(..)
     , Submit
+    , Placing(..)
+    , Overline(..)
     , Line(..)
     , Mode(..)
     , More(..)
@@ -107,6 +110,16 @@ module Ui.Os exposing
     , field
     , phoneCard
     , phoneScreen
+    , phonePage
+    , pageTitle
+    , said
+    , live
+    , informed
+    , signIn
+    , machines
+    , helperLink
+    , submitted
+    , codeCard
     , guestPage
     , helper
     , connecting
@@ -416,11 +429,34 @@ type FieldKind
     | CodeField
 
 
-{-| Whether a screen's button takes a press now, or waits for the answer to the last one.
+{-| What a field says under itself: nothing, a helper line, or why its value is wrong.
+-}
+type Under
+    = Unsaid
+    | Helped String
+    | Invalid String
+
+
+{-| Whether a screen's button takes a press now, waits for the answer to the last one, or waits for what it needs typed.
 -}
 type Readiness
     = Ready
     | Answering
+    | Unfilled
+
+
+{-| Where a phone page's blocks sit: from the top, or in the middle while it waits.
+-}
+type Placing
+    = FromTop
+    | InMiddle
+
+
+{-| What stands over a phone page's heading: nothing, or the online computer it is about, by its words.
+-}
+type Overline
+    = Bare
+    | Online String
 
 
 {-| The one button of a phone's own screen: its id, label, weight, readiness and what pressing it does.
@@ -2219,8 +2255,8 @@ type Titled
     | Titled String
 
 
-ways : { title : Titled, ways : List { brand : Brand, label : String, onPress : msg } } -> Html msg
-ways shown =
+brandMark : Brand -> Html msg
+brandMark brand =
     let
         drawn viewBox paths =
             VirtualDom.nodeNS "http://www.w3.org/2000/svg"
@@ -2243,33 +2279,36 @@ ways shown =
                     )
                     paths
                 )
+    in
+    case brand of
+        GitHubBrand ->
+            drawn "0 0 32 32" [ ( "", "M16,2a14,14,0,0,0-4.43,27.28c.7.13,1-.3,1-.67s0-1.21,0-2.38c-3.89.84-4.71-1.88-4.71-1.88A3.71,3.71,0,0,0,6.24,22.3c-1.27-.86.1-.85.1-.85A2.94,2.94,0,0,1,8.48,22.9a3,3,0,0,0,4.08,1.16,2.93,2.93,0,0,1,.88-1.87c-3.1-.36-6.37-1.56-6.37-6.92a5.4,5.4,0,0,1,1.44-3.76,5,5,0,0,1,.14-3.7s1.17-.38,3.85,1.43a13.3,13.3,0,0,1,7,0c2.67-1.81,3.84-1.43,3.84-1.43a5,5,0,0,1,.14,3.7,5.4,5.4,0,0,1,1.44,3.76c0,5.38-3.27,6.56-6.39,6.91a3.33,3.33,0,0,1,.95,2.59c0,1.87,0,3.38,0,3.84s.25.81,1,.67A14,14,0,0,0,16,2Z" ) ]
 
-        mark brand =
-            case brand of
-                GitHubBrand ->
-                    drawn "0 0 32 32" [ ( "", "M16,2a14,14,0,0,0-4.43,27.28c.7.13,1-.3,1-.67s0-1.21,0-2.38c-3.89.84-4.71-1.88-4.71-1.88A3.71,3.71,0,0,0,6.24,22.3c-1.27-.86.1-.85.1-.85A2.94,2.94,0,0,1,8.48,22.9a3,3,0,0,0,4.08,1.16,2.93,2.93,0,0,1,.88-1.87c-3.1-.36-6.37-1.56-6.37-6.92a5.4,5.4,0,0,1,1.44-3.76,5,5,0,0,1,.14-3.7s1.17-.38,3.85,1.43a13.3,13.3,0,0,1,7,0c2.67-1.81,3.84-1.43,3.84-1.43a5,5,0,0,1,.14,3.7,5.4,5.4,0,0,1,1.44,3.76c0,5.38-3.27,6.56-6.39,6.91a3.33,3.33,0,0,1,.95,2.59c0,1.87,0,3.38,0,3.84s.25.81,1,.67A14,14,0,0,0,16,2Z" ) ]
+        GoogleBrand ->
+            drawn "0 0 24 24"
+                [ ( "#4285F4", "M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" )
+                , ( "#34A853", "M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" )
+                , ( "#FBBC05", "M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" )
+                , ( "#EA4335", "M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" )
+                ]
 
-                GoogleBrand ->
-                    drawn "0 0 24 24"
-                        [ ( "#4285F4", "M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" )
-                        , ( "#34A853", "M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" )
-                        , ( "#FBBC05", "M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" )
-                        , ( "#EA4335", "M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" )
-                        ]
+        AppleBrand ->
+            drawn "0 0 24 24" [ ( "", "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" ) ]
 
-                AppleBrand ->
-                    drawn "0 0 24 24" [ ( "", "M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" ) ]
+        MicrosoftBrand ->
+            drawn "0 0 21 21" [ ( "#f25022", "M1 1h9v9H1z" ), ( "#7fba00", "M11 1h9v9h-9z" ), ( "#00a4ef", "M1 11h9v9H1z" ), ( "#ffb900", "M11 11h9v9h-9z" ) ]
 
-                MicrosoftBrand ->
-                    drawn "0 0 21 21" [ ( "#f25022", "M1 1h9v9H1z" ), ( "#7fba00", "M11 1h9v9h-9z" ), ( "#00a4ef", "M1 11h9v9H1z" ), ( "#ffb900", "M11 11h9v9h-9z" ) ]
+        WorkBrand ->
+            drawn "0 0 32 32" [ ( "", "M24,14H22V8A6,6,0,0,0,10,8v6H8a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V16A2,2,0,0,0,24,14ZM12,8a4,4,0,0,1,8,0v6H12ZM24,28H8V16H24Z" ) ]
 
-                WorkBrand ->
-                    drawn "0 0 32 32" [ ( "", "M24,14H22V8A6,6,0,0,0,10,8v6H8a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H24a2,2,0,0,0,2-2V16A2,2,0,0,0,24,14ZM12,8a4,4,0,0,1,8,0v6H12ZM24,28H8V16H24Z" ) ]
 
+ways : { title : Titled, ways : List { brand : Brand, label : String, onPress : msg } } -> Html msg
+ways shown =
+    let
         buttons =
             Html.div [ class "hs-ways" ]
                 (List.map
-                    (\way -> Html.button [ class "hs-press hs-press-medium hs-press-bordered hs-way", attribute "type" "button", attribute "data-press" way.label, tapped way.onPress ] [ mark way.brand, Html.text way.label ])
+                    (\way -> Html.button [ class "hs-press hs-press-medium hs-press-bordered hs-way", attribute "type" "button", attribute "data-press" way.label, tapped way.onPress ] [ brandMark way.brand, Html.text way.label ])
                     shown.ways
                 )
     in
@@ -2554,9 +2593,18 @@ paragraph phrases =
         )
 
 
-field : { slot : String, label : String, kind : FieldKind, value : String, placeholder : String, helper : String, onInput : String -> msg } -> Html msg
+field : { slot : String, label : String, kind : FieldKind, value : String, placeholder : String, under : Under, onInput : String -> msg } -> Html msg
 field shown =
-    Html.label [ class "hs-field" ]
+    Html.label
+        [ class
+            (case shown.under of
+                Invalid _ ->
+                    "hs-field hs-field-bad"
+
+                _ ->
+                    "hs-field"
+            )
+        ]
         (Html.span [ class "hs-field-label" ] [ Html.text shown.label ]
             :: Html.input
                 ([ id shown.slot
@@ -2580,13 +2628,24 @@ field shown =
                             CodeField ->
                                 [ attribute "autocomplete" "one-time-code", attribute "autocapitalize" "characters", attribute "spellcheck" "false" ]
                        )
+                    ++ (case shown.under of
+                            Invalid _ ->
+                                [ attribute "aria-invalid" "true" ]
+
+                            _ ->
+                                []
+                       )
                 )
                 []
-            :: (if String.isEmpty shown.helper then
-                    []
+            :: (case shown.under of
+                    Unsaid ->
+                        []
 
-                else
-                    [ Html.span [ class "hs-helper" ] [ Html.text shown.helper ] ]
+                    Helped words ->
+                        [ Html.span [ class "hs-helper" ] [ Html.text words ] ]
+
+                    Invalid why ->
+                        [ Html.span [ class "hs-field-error", attribute "role" "alert" ] [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "error--filled"), class "hs-glyph", attribute "aria-hidden" "true" ] [], Html.span [] [ Html.text why ] ] ]
                )
         )
 
@@ -2603,10 +2662,20 @@ submitted button =
                 Outlined ->
                     "hs-press hs-press-whole hs-press-bordered"
 
-                _ ->
+                Light ->
+                    "hs-press hs-press-whole hs-press-quiet"
+
+                Risky ->
+                    "hs-press hs-press-whole hs-press-risky"
+
+                Destroys ->
+                    "hs-press hs-press-whole hs-press-destroying"
+
+                Plain ->
                     "hs-press hs-press-whole hs-press-plain"
             )
          , attribute "type" "button"
+         , attribute "data-press" button.label
          ]
             ++ (case button.readiness of
                     Ready ->
@@ -2614,6 +2683,9 @@ submitted button =
 
                     Answering ->
                         [ attribute "disabled" "", attribute "aria-busy" "true" ]
+
+                    Unfilled ->
+                        [ attribute "disabled" "" ]
                )
         )
         [ Html.text button.label ]
@@ -2668,6 +2740,91 @@ phoneScreen shown =
             ++ shown.body
             ++ [ submitted shown.submit ]
         )
+
+
+phonePage : { label : String, placing : Placing, body : List (Html msg) } -> Html msg
+phonePage shown =
+    Html.section
+        [ class
+            (case shown.placing of
+                FromTop ->
+                    "hs-phone-screen hs-phone-web"
+
+                InMiddle ->
+                    "hs-phone-screen hs-phone-web hs-phone-mid"
+            )
+        , attribute "aria-label" shown.label
+        ]
+        shown.body
+
+
+pageTitle : Overline -> String -> Html msg
+pageTitle over heading =
+    case over of
+        Bare ->
+            Html.h2 [] [ Html.text heading ]
+
+        Online words ->
+            Html.div [] [ Html.p [ class "hs-phone-label" ] [ Html.span [ class "hs-online" ] [ Html.text words ] ], Html.h2 [] [ Html.text heading ] ]
+
+
+said : String -> Html msg
+said words =
+    Html.p [] [ Html.text words ]
+
+
+live : String -> Html msg
+live words =
+    Html.div [ class "hs-live", attribute "role" "status" ] [ Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] [], Html.span [] [ Html.text words ] ]
+
+
+informed : { lead : String, said : String } -> Html msg
+informed shown =
+    Html.div [ class "hs-obstacle hs-informed" ]
+        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "information--filled/20"), class "hs-glyph", attribute "aria-hidden" "true" ] []
+        , Html.div [ class "hs-obstacle-text" ] [ Html.p [] [ Html.b [] [ Html.text shown.lead ], Html.text (" " ++ shown.said) ] ]
+        ]
+
+
+signIn : { slot : String, brand : Brand, label : String, onPress : msg } -> Html msg
+signIn way =
+    Html.button [ id way.slot, class "hs-press hs-press-whole hs-press-lead hs-way", attribute "type" "button", attribute "data-press" way.label, tapped way.onPress ] [ brandMark way.brand, Html.text way.label ]
+
+
+machines : List { key : String, title : String, status : String, onPick : msg } -> Html msg
+machines rows =
+    Html.div [ class "hs-list" ]
+        (List.map
+            (\row ->
+                Html.button [ class "hs-row hs-row-go", attribute "type" "button", attribute "data-machine" row.key, attribute "data-row" row.title, tapped row.onPick ]
+                    [ glyph "laptop"
+                    , Html.span [ class "hs-row-text" ] [ Html.span [] [ Html.text row.title ], Html.small [] [ Html.span [ class "hs-online" ] [ Html.text row.status ] ] ]
+                    , glyph "chevron--right"
+                    ]
+            )
+            rows
+        )
+
+
+helperLink : { said : String, label : String, link : String } -> Html msg
+helperLink shown =
+    Html.p [ class "hs-helper" ] [ Html.text (shown.said ++ " "), Html.a [ class "hs-helper-link", Html.Attributes.href shown.link, attribute "target" "_blank", attribute "rel" "noopener" ] [ Html.text shown.label ] ]
+
+
+codeCard : { key : String, about : String, from : String, question : String, said : String, code : String, lasting : { before : String, clock : Clock, after : String }, presses : List (Press msg) } -> Html msg
+codeCard card =
+    Html.section [ class "hs-decision hs-rising hs-code-card", attribute "aria-label" card.question, attribute "data-pairing" card.key ]
+        [ Html.div []
+            [ Html.p [ class "hs-decision-about" ] [ Html.text card.about, Html.span [ class "hs-decision-from" ] [ Html.text card.from ] ]
+            , Html.h2 [ class "hs-decision-question" ] [ Html.text card.question ]
+            , Html.p [ class "hs-nudge-said" ] [ Html.text card.said ]
+            ]
+        , Html.div [ class "hs-code" ]
+            [ Html.span [ class "hs-scan-code", attribute "data-code" card.code ] [ Html.text card.code ]
+            , Html.p [ class "hs-helper" ] [ Html.text card.lasting.before, clock card.lasting.clock, Html.text card.lasting.after ]
+            ]
+        , presses card.presses
+        ]
 
 
 helper : String -> Html msg
