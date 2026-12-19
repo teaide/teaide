@@ -34,7 +34,17 @@ module Profile = struct
             admins;
             Admins.accounts ~group:admins [ ("ubuntu", operator :: operators) ];
             Ssh.server ~allow_groups:[ admins ] ();
+            package "iptables-persistent" ~ensure:`Purged;
+            package "netfilter-persistent" ~ensure:`Purged;
+            exec "oracle reject rule" ~provider:`Shell
+              ~command:"/usr/sbin/iptables -D INPUT -j REJECT --reject-with icmp-host-prohibited"
+              ~guard:(`Onlyif "/usr/sbin/iptables -C INPUT -j REJECT --reject-with icmp-host-prohibited");
             Firewall.ufw [ `Tcp 22; `Tcp 80; `Tcp 443 ];
+            exec "swap file" ~provider:`Shell
+              ~command:"/usr/bin/fallocate -l 2G /swapfile && /usr/bin/chmod 600 /swapfile && /usr/sbin/mkswap /swapfile && /usr/sbin/swapon /swapfile"
+              ~guard:(`Creates {%path|/swapfile|});
+            exec "swap at boot" ~provider:`Shell ~command:"/usr/bin/printf '/swapfile none swap sw 0 0\\n' >> /etc/fstab"
+              ~guard:(`Unless "/usr/bin/grep -q '^/swapfile ' /etc/fstab");
             account;
             data_dir;
             owned backups;

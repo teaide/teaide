@@ -1,5 +1,5 @@
-# The cloud server's deploy (docs/dev.md, "The cloud, locally", and docs/release.md, "CI and releases"): the arm64
-# server (scripts/package-cloud.sh), the puppetx site rendered (infra/cloud), then over SSH the numbered steps of
+# The cloud server's deploy (docs/dev.md, "The cloud, locally", and docs/release.md, "CI and releases"): the server for
+# the host's processor (the variable CLOUD_ARCH, amd64 or arm64; arm64 when unset) (scripts/package-cloud.sh), the puppetx site rendered (infra/cloud), then over SSH the numbered steps of
 # docs/dev.md: Puppet on the host, the binary installed, `puppet apply`, every library the binary links checked, the
 # unit restarted, and /sign-in/providers answering. By hand, and after a published release. Without the secrets
 # CLOUD_HOST and CLOUD_SSH_KEY it skips cleanly. A push that changes the server's machinery only checks it: the server
@@ -68,10 +68,10 @@ jobs:
           fi
 
   server:
-    name: The arm64 server
+    name: The server for the host's processor
     needs: gate
     if: needs.gate.outputs.mode == 'deploy' || needs.gate.outputs.mode == 'check'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.CLOUD_ARCH == 'amd64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -110,8 +110,8 @@ jobs:
       - name: Keep the server
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: teaide-cloud-linux-arm64
-          path: dist/teaide-cloud-linux-arm64
+          name: teaide-cloud-server
+          path: dist/teaide-cloud-linux-${{ vars.CLOUD_ARCH == 'amd64' && 'amd64' || 'arm64' }}
           if-no-files-found: error
           retention-days: 7
 
@@ -218,6 +218,7 @@ jobs:
       ORIGIN: ${{ needs.server.outputs.origin }}
       PORT: ${{ needs.server.outputs.port }}
       CERTIFICATES: ${{ inputs.certificates || 'acme' }}
+      ARCH: ${{ vars.CLOUD_ARCH == 'amd64' && 'amd64' || 'arm64' }}
     steps:
       - name: The server and the site
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -244,15 +245,20 @@ jobs:
           esac
           printf 'Host cloud\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking %s\n  BatchMode yes\n  ConnectTimeout 20\n' \
             "$address" "$user" "$checking" > "$HOME/.ssh/config"
-          [ "$(ssh cloud uname -m)" = aarch64 ] || { echo "::error::the host is not arm64; this deploys the arm64 server"; exit 1; }
+          case "$(ssh cloud uname -m)" in
+            aarch64) host_arch=arm64 ;;
+            x86_64) host_arch=amd64 ;;
+            *) host_arch=other ;;
+          esac
+          [ "$host_arch" = "$ARCH" ] || { echo "::error::the host is $host_arch and this deploys the $ARCH server: set the variable CLOUD_ARCH to the host's processor"; exit 1; }
 
       - name: 2. Puppet on the host
         run: ssh cloud 'command -v puppet >/dev/null || { sudo apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q puppet; }'
 
       - name: 3. The binary
         run: |
-          scp "$RUNNER_TEMP/deploy/teaide-cloud-linux-arm64/teaide-cloud-linux-arm64" cloud:teaide-cloud-linux-arm64
-          ssh cloud 'sudo install -m 0755 teaide-cloud-linux-arm64 /usr/local/bin/teaide-cloud && rm teaide-cloud-linux-arm64'
+          scp "$RUNNER_TEMP/deploy/teaide-cloud-server/teaide-cloud-linux-$ARCH" cloud:teaide-cloud
+          ssh cloud 'sudo install -m 0755 teaide-cloud /usr/local/bin/teaide-cloud && rm teaide-cloud'
 
       - name: 5. puppet apply (the config.json of step 4 is placed by hand)
         run: |
