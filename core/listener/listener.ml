@@ -1289,12 +1289,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                             match Option.map (fun range -> Scanf.sscanf_opt range "bytes=%u-%s%!" (fun first last -> (first, int_of_string_opt last))) (Request.header "range" request) with
                             | Some (Some (first, last)) when first < whole ->
                                 let last = min (whole - 1) (Option.value ~default:(whole - 1) last) in
-                                respond output "206 Partial Content"
+                                respond output Status.Partial_content
                                   (("Content-Range", Printf.sprintf "bytes %d-%d/%d" first last whole) :: kept)
                                   (String.sub wav first (max 0 (last - first + 1)))
-                            | Some _ | None -> respond output "200 OK" kept wav)
-                        | Some (Error `Missing) -> respond output "404 Not Found" [] ""
-                        | Some (Error `Forbidden) | None -> respond output "403 Forbidden" [] "")
+                            | Some _ | None -> respond output Status.Success kept wav)
+                        | Some (Error `Missing) -> respond output Status.Not_found [] ""
+                        | Some (Error `Forbidden) | None -> respond output Status.Forbidden [] "")
                         (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/attachments/" path ->
                       let name = String.sub path 13 (String.length path - 13) in

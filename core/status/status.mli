@@ -7,6 +7,7 @@ type named =
   | Created
   | Accepted
   | No_content
+  | Partial_content
   | Found
   | Not_modified
   | Bad_request

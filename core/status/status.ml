@@ -4,6 +4,7 @@ type named =
   | Created [@value 201] [@rename "Created"]
   | Accepted [@value 202] [@rename "Accepted"]
   | No_content [@value 204] [@rename "No Content"]
+  | Partial_content [@value 206] [@rename "Partial Content"]
   | Found [@value 302] [@rename "Found"]
   | Not_modified [@value 304] [@rename "Not Modified"]
   | Bad_request [@value 400] [@rename "Bad Request"]
