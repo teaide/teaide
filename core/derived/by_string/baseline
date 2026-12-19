@@ -1,300 +1,330 @@
-cloud/server/config.ml 1 2
-cloud/server/flow.ml 1 0
-cloud/server/main.ml 1 0
-cloud/wire/email.ml 0 2
-cloud/wire/identity.ml 2 0
-cloud/wire/origin.ml 4 5
-cloud/wire/session.ml 0 1
-core/acted/acted.ml 2 1
-core/agents/agents.ml 77 20
-core/apps/app.ml 26 16
-core/assets/assets.ml 0 7
-core/assist/context.ml 0 2
-core/assist/glob.ml 1 2
-core/assist/rules.ml 10 9
-core/attachments/attachments.ml 16 3
-core/bin/app_verbs.ml 7 0
-core/bin/cloud_verbs.ml 1 1
-core/bin/main.ml 10 2
-core/bin/mcp_verb.ml 8 2
-core/bin/seen.ml 3 2
-core/bin/verbs.ml 24 1
-core/brief/brief.ml 8 14
-core/bringing/guest.ml 3 2
-core/brought/placement.ml 3 0
-core/browse/cdp.ml 1 1
-core/browse/page.ml 22 6
-core/browse/selector.ml 2 4
-core/browse/tools.ml 0 1
-core/capability/capability.ml 18 2
-core/chat/event.ml 1 1
-core/chat/home.ml 0 4
-core/chat/index.ml 0 1
-core/chat/sheet.ml 0 1
-core/chat_api/subject.ml 0 1
-core/chats/chats.ml 2 0
-core/claude/claude.ml 8 3
-core/cloud/http.ml 0 1
-core/cloud/line.ml 1 0
-core/cloud/socket.ml 2 1
-core/cloud/tunnel.ml 1 0
-core/code/files.ml 1 1
-core/code/history.ml 1 0
-core/code/index.ml 21 0
-core/code/language.ml 14 0
-core/code/outline.ml 5 9
-core/code/repo_map.ml 4 0
-core/code/symbol.ml 0 1
-core/code/symbols.ml 2 1
-core/code/tool.ml 1 0
-core/collab/awareness.ml 0 2
-core/collab/doc.ml 1 1
-core/collab/origin.ml 2 0
-core/collab/relay.ml 2 0
-core/collab/room.ml 0 2
-core/collab/threads.ml 1 0
-core/collab/update.ml 2 0
-core/consent/consent.ml 28 3
-core/converse/converse.ml 12 2
-core/derived/by_hand/by_hand.ml 21 2
-core/derived/by_hand/main.ml 5 1
-core/derived/by_string/by_string.ml 17 2
-core/derived/by_string/main.ml 5 1
-core/derived/derived.ml 4 2
-core/design/browser.ml 3 3
-core/design/colour.ml 1 6
-core/design/critic.ml 5 2
-core/design/critique.ml 40 3
-core/design/csv.ml 1 0
-core/design/scale.ml 0 5
-core/design/search.ml 7 2
-core/design/shot.ml 0 1
-core/design/styles.ml 1 0
-core/design/target.ml 4 6
-core/design/workflow.ml 0 2
-core/devices/lan.ml 0 1
-core/devices/pairing.ml 4 0
-core/dictation/dictation.ml 2 5
-core/edits/edits.ml 1 0
-core/evidence/asked.ml 16 1
-core/evidence/journal.ml 0 1
-core/evidence/pack.ml 4 0
-core/evidence/record.ml 1 2
-core/evidence/report.ml 0 1
-core/inbox/attribution.ml 0 2
-core/inbox/pulls.ml 1 3
-core/inbox/snapshot.ml 14 8
-core/integration/bridge.ml 13 0
-core/integration/client.ml 3 9
-core/integration/config.ml 0 2
-core/integration/form.ml 5 0
-core/integration/http.ml 0 1
-core/integration/hub.ml 10 5
-core/integration/keychain.ml 4 1
-core/integration/mcp_host.ml 4 0
-core/integration/oauth.ml 4 2
-core/integration/openapi.ml 20 3
-core/integration/probe/probe.ml 7 0
-core/integration/schema.ml 8 1
-core/integration/typed.ml 0 3
-core/integration/yaml.ml 14 8
-core/lanes/catchup.ml 1 0
-core/lanes/definitions.ml 4 5
-core/lanes/repo.ml 2 3
-core/lanes/tasks.ml 1 0
-core/layers/desktop.ml 57 0
-core/layers/proposal.ml 0 1
-core/layers/stack.ml 1 5
-core/layout/arranging.ml 3 4
-core/layout/frame.ml 48 1
-core/layout/layer.ml 0 1
-core/listener/listener.ml 24 17
-core/log/log.ml 0 1
-core/machines/failure.ml 3 0
-core/machines/known.ml 0 2
-core/machines/known_hosts.ml 1 4
-core/machines/registry.ml 12 1
-core/machines/ssh_config.ml 15 3
-core/maker/maker.ml 20 5
-core/mcp/api/call.ml 1 0
-core/mcp/api/listen.ml 0 1
-core/mcp/api/said.ml 0 5
-core/mcp/server/mcp_server.ml 11 0
-core/model/model.ml 22 6
-core/model/model_profile.ml 6 2
-core/model/recording.ml 1 0
-core/native_session/native_session.ml 0 1
-core/node/bundle.ml 0 4
-core/node/cli.ml 3 2
-core/node/client.ml 1 0
-core/node/control.ml 2 0
-core/node/daemon.ml 3 0
-core/node/discovery.ml 1 6
-core/node/files.ml 2 4
-core/node/home.ml 1 0
-core/node/model_status.ml 8 1
-core/node/proxy.ml 0 1
-core/node/recent.ml 0 2
-core/node/remote_home.ml 0 1
-core/node/remote_variable.ml 0 1
-core/node/served.ml 9 13
-core/node/suggestion.ml 0 4
-core/node/target.ml 4 7
-core/node/window.ml 2 1
-core/node/wire.ml 2 1
-core/older/older.ml 1 0
-core/onboarding/access.ml 0 1
-core/onboarding/host.ml 0 5
-core/onboarding/org.ml 4 2
-core/onboarding/progress.ml 0 1
-core/openid/discovery.ml 0 1
-core/openid/id_token.ml 7 1
-core/openid/p8.ml 2 2
-core/organization/organization.ml 19 2
-core/plan/plan.ml 15 6
-core/project_commands/project_command.ml 5 4
-core/projects/checkout.ml 3 3
-core/projects/core.ml 0 1
-core/projects/lookup.ml 5 3
-core/projects/ownership.ml 2 11
-core/projects/project.ml 1 0
-core/projects/scope.ml 4 3
-core/pty/pty.ml 3 1
-core/push/subscription.ml 1 3
-core/reach/shell_reach.ml 29 9
-core/relay/relay.ml 4 2
-core/rooms/rooms.ml 5 0
-core/roster/roster.ml 14 4
-core/route/route.ml 2 2
-core/runtimes/claude_live.ml 3 0
-core/runtimes/codex_server.ml 1 1
-core/runtimes/wire.ml 1 1
-core/self/accepted.ml 4 3
-core/self/catalogue.ml 2 5
-core/self/directory.ml 0 2
-core/self/drawn.ml 13 0
-core/self/names.ml 1 5
-core/self/new_app.ml 28 1
-core/self/ref.ml 1 0
-core/self/slice.ml 25 0
-core/self/summoning.ml 73 8
-core/served/served.ml 1 2
-core/servers/servers.ml 5 1
-core/sessions/command_line.ml 0 2
-core/sessions/words.ml 17 5
-core/shell_grant/shell_grant.ml 7 4
-core/skills/catalog.ml 1 1
-core/skills/skill.ml 10 20
-core/staging/staging.ml 3 1
-core/store/asked.ml 2 1
-core/store/catalog.ml 0 1
-core/store/first.ml 35 3
-core/store/growth.ml 1 0
-core/store/index.ml 2 0
-core/store/package.ml 2 1
-core/store/page.ml 0 2
-core/store/proposal.ml 0 1
-core/store/service.ml 4 1
-core/store/sources.ml 0 8
-core/store/storage.ml 0 3
-core/store/tarball.ml 1 3
-core/streaming/chat_completions.ml 5 2
-core/streaming/claude_code.ml 5 0
-core/streaming/lines.ml 1 1
-core/streaming/messages.ml 1 4
-core/switches/switch.ml 0 1
-core/switches/wanted.ml 11 1
-core/team/asks.ml 23 2
-core/team/crew.ml 0 4
-core/team/door.ml 2 0
-core/team/handle.ml 2 3
-core/team/invite.ml 0 2
-core/team/member.ml 0 2
-core/team/policy.ml 0 1
-core/team/room.ml 3 0
-core/team/roster.ml 0 1
-core/team/sight.ml 2 2
-core/team/sso.ml 1 0
-core/team/vault.ml 1 0
-core/team/veil.ml 0 8
-core/telemetry/telemetry.ml 6 4
-core/toolchain/toolchain.ml 13 6
-core/trust/trust.ml 7 3
-core/tuning/tuning.ml 1 0
-core/waiting/clock.ml 3 0
-core/waiting/readers.ml 17 2
-core/web/web.ml 1 4
-core/widgets/aim.ml 2 1
-core/widgets/blueprint.ml 22 1
-core/widgets/config_folder.ml 1 0
-core/widgets/evidence.ml 1 0
-core/widgets/fault.ml 0 1
-core/widgets/host.ml 26 44
-core/widgets/layer.ml 3 0
-core/widgets/llms.ml 5 8
-core/widgets/manifest.ml 5 3
-core/widgets/replay.ml 1 1
-core/widgets/rows.ml 7 2
-core/widgets/scaffold.ml 4 1
-core/widgets/terminal_call.ml 12 1
-core/work/doc.ml 3 3
-core/work/event.ml 3 0
-core/work/jira.ml 11 2
-core/work/notion.ml 0 7
-core/work/sheet.ml 0 1
-core/work/store.ml 0 1
-core/workspace/workspace.ml 12 6
-core/worktree/worktree.ml 0 2
-integrations/by_fields.ml 1 0
-integrations/codeowners.ml 1 5
-integrations/debug.ml 0 3
-integrations/debug_adapter.ml 27 3
-integrations/debug_process.ml 0 1
-integrations/debug_session.ml 12 2
-integrations/debug_wire.ml 0 1
-integrations/demo_comms.ml 18 11
-integrations/demo_confluence.ml 10 0
-integrations/demo_datadog.ml 12 3
-integrations/demo_github.ml 101 19
-integrations/demo_gitlab.ml 12 3
-integrations/demo_grafana.ml 13 0
-integrations/demo_jira.ml 40 3
-integrations/demo_notion.ml 14 8
-integrations/demo_ops.ml 85 13
-integrations/demo_pagerduty.ml 2 7
-integrations/demo_sentry.ml 57 6
-integrations/demo_stripe.ml 20 6
-integrations/demo_work.ml 1 1
-integrations/files.ml 25 11
-integrations/files_search.ml 1 5
-integrations/git.ml 12 25
-integrations/http.ml 0 9
-integrations/http_routes.ml 2 7
-integrations/jql.ml 12 0
-integrations/kaiten.ml 0 3
-integrations/lsp.ml 0 2
-integrations/lsp_json.ml 0 1
-integrations/lsp_language.ml 24 0
-integrations/lsp_session.ml 3 3
-integrations/lsp_text.ml 0 1
-integrations/ocaml.ml 2 8
-integrations/ocaml_output.ml 8 2
-integrations/rpc.ml 4 0
-integrations/screen.ml 2 0
-integrations/session.ml 0 1
-integrations/slack_mention.ml 3 6
-integrations/slack_web.ml 21 1
-integrations/taxonomy.ml 12 2
-integrations/teaide_mcp.ml 4 0
-integrations/telemetry_server.ml 7 6
-integrations/terminal.ml 2 7
-integrations/tests.ml 3 1
-integrations/tests_case.ml 0 2
-integrations/tests_dune.ml 4 11
-integrations/tests_junit.ml 19 3
-integrations/tests_node.ml 2 3
-integrations/tests_project.ml 3 4
-integrations/tests_python.ml 1 3
-integrations/tests_text.ml 1 6
-protocol/schema/gen.ml 3 0
-protocol/schema/names.ml 0 1
+cloud/server/config.ml 1 2 0
+cloud/server/flow.ml 1 0 7
+cloud/server/main.ml 1 0 3
+cloud/server/observe.ml 0 0 17
+cloud/server/service.ml 0 0 4
+cloud/wire/candidate.ml 0 0 3
+cloud/wire/email.ml 0 2 0
+cloud/wire/identity.ml 2 0 1
+cloud/wire/kind.ml 0 0 2
+cloud/wire/origin.ml 4 5 2
+cloud/wire/provider.ml 0 0 8
+cloud/wire/session.ml 0 1 0
+cloud/wire/via.ml 0 0 4
+core/acted/acted.ml 2 1 0
+core/agents/agents.ml 77 20 46
+core/apps/app.ml 26 16 29
+core/assets/assets.ml 0 7 2
+core/assist/context.ml 0 2 0
+core/assist/glob.ml 1 2 0
+core/assist/rules.ml 10 9 0
+core/attachments/attachments.ml 16 3 3
+core/bin/app_verbs.ml 7 0 7
+core/bin/cloud_verbs.ml 1 1 1
+core/bin/main.ml 10 2 9
+core/bin/mcp_verb.ml 8 2 0
+core/bin/seen.ml 3 2 0
+core/bin/verbs.ml 24 1 4
+core/brief/brief.ml 8 14 0
+core/bringing/guest.ml 3 2 3
+core/bringing/link.ml 0 0 5
+core/brought/placement.ml 3 0 1
+core/browse/cdp.ml 1 1 1
+core/browse/page.ml 22 6 6
+core/browse/selector.ml 2 4 0
+core/browse/tools.ml 0 1 0
+core/capability/capability.ml 18 2 7
+core/chat/event.ml 1 1 0
+core/chat/home.ml 0 4 0
+core/chat/index.ml 0 1 1
+core/chat/recall.ml 0 0 8
+core/chat/sheet.ml 0 1 0
+core/chat/transcript.ml 0 0 2
+core/chat_api/activity.ml 0 0 5
+core/chat_api/subject.ml 0 1 10
+core/chats/chats.ml 2 0 3
+core/claude/claude.ml 8 3 2
+core/cloud/http.ml 0 1 3
+core/cloud/line.ml 1 0 0
+core/cloud/socket.ml 2 1 0
+core/cloud/tunnel.ml 1 0 4
+core/code/files.ml 1 1 0
+core/code/history.ml 1 0 0
+core/code/index.ml 21 0 0
+core/code/language.ml 14 0 0
+core/code/outline.ml 5 9 0
+core/code/repo_map.ml 4 0 0
+core/code/symbol.ml 0 1 0
+core/code/symbols.ml 2 1 0
+core/code/tool.ml 1 0 1
+core/collab/awareness.ml 0 2 1
+core/collab/colour.ml 0 0 16
+core/collab/doc.ml 1 1 1
+core/collab/origin.ml 2 0 0
+core/collab/person.ml 0 0 2
+core/collab/relay.ml 2 0 0
+core/collab/room.ml 0 2 0
+core/collab/threads.ml 1 0 0
+core/collab/update.ml 2 0 0
+core/consent/consent.ml 28 3 4
+core/converse/converse.ml 12 2 6
+core/derived/by_hand/by_hand.ml 21 2 0
+core/derived/by_hand/main.ml 5 1 0
+core/derived/by_string/by_string.ml 17 2 0
+core/derived/by_string/main.ml 5 1 0
+core/derived/derived.ml 4 2 0
+core/design/browser.ml 3 3 1
+core/design/colour.ml 1 6 0
+core/design/critic.ml 5 2 0
+core/design/critique.ml 40 3 30
+core/design/csv.ml 1 0 0
+core/design/scale.ml 0 5 0
+core/design/search.ml 7 2 6
+core/design/shot.ml 0 1 0
+core/design/styles.ml 1 0 0
+core/design/target.ml 4 6 0
+core/design/workflow.ml 0 2 0
+core/devices/lan.ml 0 1 0
+core/devices/pairing.ml 4 0 3
+core/devices/wifi.ml 0 0 2
+core/dictation/dictation.ml 2 5 0
+core/edits/edits.ml 1 0 0
+core/evidence/asked.ml 16 1 0
+core/evidence/exception.ml 0 0 5
+core/evidence/journal.ml 0 1 0
+core/evidence/pack.ml 4 0 6
+core/evidence/record.ml 1 2 14
+core/evidence/report.ml 0 1 26
+core/evidence/ruling.ml 0 0 4
+core/inbox/attribution.ml 0 2 7
+core/inbox/pulls.ml 1 3 0
+core/inbox/snapshot.ml 14 8 0
+core/integration/bridge.ml 13 0 2
+core/integration/client.ml 3 9 0
+core/integration/config.ml 0 2 0
+core/integration/form.ml 5 0 0
+core/integration/http.ml 0 1 0
+core/integration/hub.ml 10 5 8
+core/integration/keychain.ml 4 1 0
+core/integration/mcp_host.ml 4 0 0
+core/integration/oauth.ml 4 2 0
+core/integration/openapi.ml 20 3 0
+core/integration/probe/probe.ml 7 0 0
+core/integration/schema.ml 8 1 0
+core/integration/typed.ml 0 3 10
+core/integration/yaml.ml 14 8 0
+core/lanes/catchup.ml 1 0 2
+core/lanes/definitions.ml 4 5 0
+core/lanes/repo.ml 2 3 0
+core/lanes/tasks.ml 1 0 0
+core/layers/desktop.ml 57 0 6
+core/layers/proposal.ml 0 1 0
+core/layers/stack.ml 1 5 1
+core/layout/arranging.ml 3 4 4
+core/layout/frame.ml 48 1 22
+core/layout/layer.ml 0 1 0
+core/listener/listener.ml 24 17 2
+core/log/log.ml 0 1 0
+core/machines/failure.ml 3 0 7
+core/machines/known.ml 0 2 0
+core/machines/known_hosts.ml 1 4 0
+core/machines/registry.ml 12 1 8
+core/machines/ssh_config.ml 15 3 0
+core/maker/maker.ml 20 5 14
+core/mcp/api/call.ml 1 0 0
+core/mcp/api/listen.ml 0 1 0
+core/mcp/api/reference.ml 0 0 4
+core/mcp/api/said.ml 0 5 38
+core/mcp/server/mcp_server.ml 11 0 0
+core/model/model.ml 22 6 4
+core/model/model_profile.ml 6 2 1
+core/model/recording.ml 1 0 0
+core/model_file/model_file.ml 0 0 5
+core/native_session/native_session.ml 0 1 0
+core/node/bundle.ml 0 4 0
+core/node/cli.ml 3 2 0
+core/node/client.ml 1 0 0
+core/node/control.ml 2 0 4
+core/node/daemon.ml 3 0 2
+core/node/discovery.ml 1 6 0
+core/node/files.ml 2 4 0
+core/node/home.ml 1 0 0
+core/node/model_status.ml 8 1 0
+core/node/proxy.ml 0 1 0
+core/node/recent.ml 0 2 0
+core/node/remote_home.ml 0 1 0
+core/node/remote_variable.ml 0 1 0
+core/node/served.ml 9 13 0
+core/node/suggestion.ml 0 4 4
+core/node/target.ml 4 7 0
+core/node/window.ml 2 1 2
+core/node/wire.ml 2 1 0
+core/older/older.ml 1 0 0
+core/onboarding/access.ml 0 1 0
+core/onboarding/host.ml 0 5 0
+core/onboarding/org.ml 4 2 0
+core/onboarding/progress.ml 0 1 0
+core/openid/discovery.ml 0 1 0
+core/openid/id_token.ml 7 1 0
+core/openid/p8.ml 2 2 0
+core/organization/organization.ml 19 2 8
+core/plan/plan.ml 15 6 2
+core/project_commands/project_command.ml 5 4 4
+core/projects/checkout.ml 3 3 0
+core/projects/core.ml 0 1 0
+core/projects/lookup.ml 5 3 0
+core/projects/ownership.ml 2 11 0
+core/projects/project.ml 1 0 1
+core/projects/scope.ml 4 3 0
+core/pty/pty.ml 3 1 0
+core/push/delivery.ml 0 0 4
+core/push/subscription.ml 1 3 0
+core/reach/shell_reach.ml 29 9 3
+core/relay/relay.ml 4 2 0
+core/rooms/rooms.ml 5 0 2
+core/roster/roster.ml 14 4 3
+core/route/route.ml 2 2 0
+core/runtimes/claude_live.ml 3 0 0
+core/runtimes/codex_server.ml 1 1 0
+core/runtimes/wire.ml 1 1 0
+core/self/accepted.ml 4 3 0
+core/self/catalogue.ml 2 5 24
+core/self/directory.ml 0 2 0
+core/self/drawn.ml 13 0 0
+core/self/names.ml 1 5 0
+core/self/new_app.ml 28 1 0
+core/self/ref.ml 1 0 20
+core/self/slice.ml 25 0 0
+core/self/summoning.ml 73 8 23
+core/served/served.ml 1 2 0
+core/servers/servers.ml 5 1 0
+core/sessions/command_line.ml 0 2 0
+core/sessions/words.ml 17 5 0
+core/shell_grant/shell_grant.ml 7 4 4
+core/skills/catalog.ml 1 1 0
+core/skills/skill.ml 10 20 4
+core/staging/staging.ml 3 1 0
+core/store/asked.ml 2 1 0
+core/store/catalog.ml 0 1 0
+core/store/first.ml 35 3 0
+core/store/growth.ml 1 0 12
+core/store/index.ml 2 0 10
+core/store/key.ml 0 0 2
+core/store/package.ml 2 1 5
+core/store/page.ml 0 2 0
+core/store/proposal.ml 0 1 0
+core/store/service.ml 4 1 3
+core/store/sources.ml 0 8 0
+core/store/storage.ml 0 3 0
+core/store/tarball.ml 1 3 2
+core/store/verdict.ml 0 0 2
+core/streaming/chat_completions.ml 5 2 0
+core/streaming/claude_code.ml 5 0 0
+core/streaming/lines.ml 1 1 0
+core/streaming/messages.ml 1 4 0
+core/studio/studio.ml 0 0 4
+core/switches/offer.ml 0 0 2
+core/switches/switch.ml 0 1 0
+core/switches/wanted.ml 11 1 0
+core/team/asks.ml 23 2 0
+core/team/crew.ml 0 4 0
+core/team/door.ml 2 0 0
+core/team/handle.ml 2 3 0
+core/team/invite.ml 0 2 1
+core/team/member.ml 0 2 0
+core/team/policy.ml 0 1 0
+core/team/right.ml 0 0 8
+core/team/role.ml 0 0 4
+core/team/room.ml 3 0 0
+core/team/roster.ml 0 1 0
+core/team/seat.ml 0 0 3
+core/team/sight.ml 2 2 0
+core/team/sso.ml 1 0 0
+core/team/vault.ml 1 0 0
+core/team/veil.ml 0 8 1
+core/telemetry/telemetry.ml 6 4 13
+core/toolchain/toolchain.ml 13 6 0
+core/trust/trust.ml 7 3 0
+core/tuning/tuning.ml 1 0 0
+core/waiting/clock.ml 3 0 0
+core/waiting/readers.ml 17 2 15
+core/web/web.ml 1 4 0
+core/widgets/aim.ml 2 1 4
+core/widgets/blueprint.ml 22 1 1
+core/widgets/config_folder.ml 1 0 0
+core/widgets/evidence.ml 1 0 5
+core/widgets/fault.ml 0 1 3
+core/widgets/host.ml 26 44 31
+core/widgets/layer.ml 3 0 0
+core/widgets/llms.ml 5 8 0
+core/widgets/manifest.ml 5 3 0
+core/widgets/replay.ml 1 1 1
+core/widgets/rows.ml 7 2 33
+core/widgets/scaffold.ml 4 1 0
+core/widgets/terminal_call.ml 12 1 0
+core/work/doc.ml 3 3 0
+core/work/event.ml 3 0 5
+core/work/jira.ml 11 2 0
+core/work/notion.ml 0 7 0
+core/work/sheet.ml 0 1 0
+core/work/store.ml 0 1 0
+core/workspace/workspace.ml 12 6 0
+core/worktree/worktree.ml 0 2 1
+integrations/by_fields.ml 1 0 0
+integrations/codeowners.ml 1 5 5
+integrations/debug.ml 0 3 0
+integrations/debug_adapter.ml 27 3 8
+integrations/debug_process.ml 0 1 0
+integrations/debug_session.ml 12 2 2
+integrations/debug_wire.ml 0 1 0
+integrations/demo_comms.ml 18 11 4
+integrations/demo_confluence.ml 10 0 0
+integrations/demo_datadog.ml 12 3 3
+integrations/demo_github.ml 101 19 5
+integrations/demo_gitlab.ml 12 3 11
+integrations/demo_grafana.ml 13 0 7
+integrations/demo_jira.ml 40 3 4
+integrations/demo_launchdarkly.ml 0 0 3
+integrations/demo_linear.ml 0 0 5
+integrations/demo_notion.ml 14 8 4
+integrations/demo_ops.ml 85 13 9
+integrations/demo_pagerduty.ml 2 7 5
+integrations/demo_posthog.ml 0 0 2
+integrations/demo_sentry.ml 57 6 8
+integrations/demo_stripe.ml 20 6 2
+integrations/demo_work.ml 1 1 0
+integrations/files.ml 25 11 0
+integrations/files_search.ml 1 5 0
+integrations/git.ml 12 25 3
+integrations/http.ml 0 9 7
+integrations/http_routes.ml 2 7 0
+integrations/jql.ml 12 0 0
+integrations/kaiten.ml 0 3 0
+integrations/lsp.ml 0 2 0
+integrations/lsp_json.ml 0 1 0
+integrations/lsp_language.ml 24 0 5
+integrations/lsp_session.ml 3 3 4
+integrations/lsp_text.ml 0 1 0
+integrations/ocaml.ml 2 8 0
+integrations/ocaml_output.ml 8 2 0
+integrations/rpc.ml 4 0 0
+integrations/screen.ml 2 0 0
+integrations/session.ml 0 1 0
+integrations/slack_mention.ml 3 6 0
+integrations/slack_web.ml 21 1 0
+integrations/taxonomy.ml 12 2 0
+integrations/teaide_mcp.ml 4 0 0
+integrations/telemetry_server.ml 7 6 7
+integrations/terminal.ml 2 7 0
+integrations/tests.ml 3 1 0
+integrations/tests_case.ml 0 2 6
+integrations/tests_dune.ml 4 11 2
+integrations/tests_junit.ml 19 3 0
+integrations/tests_node.ml 2 3 2
+integrations/tests_project.ml 3 4 0
+integrations/tests_python.ml 1 3 0
+integrations/tests_text.ml 1 6 0
+protocol/schema/elm_out.ml 0 0 8
+protocol/schema/gen.ml 3 0 0
+protocol/schema/names.ml 0 1 0
+protocol/schema/ocaml_out.ml 0 0 10

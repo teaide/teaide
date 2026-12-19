@@ -31,7 +31,9 @@ let () =
           let told =
             List.iter (fun (change : By_string.change) ->
                 let (Rose { file; was; now } | Fell { file; was; now }) = change in
-                prerr_endline (Printf.sprintf "strings: %s matched %d, now %d; compared %d, now %d" file was.matched now.matched was.compared now.compared))
+                prerr_endline
+                  (Printf.sprintf "strings: %s matched %d, now %d; compared %d, now %d; printed %d, now %d" file was.matched now.matched was.compared now.compared
+                     was.printed now.printed))
           in
           match (mode, rose, changes) with
           | "check", [], [] -> ()
@@ -44,7 +46,7 @@ let () =
                 "a fixed set of values is a variant (with [@name] for its wire form), a string with rules an abstract type with a smart constructor (AGENTS.md); these counts may only fall. Other people's words or formats go to `allowed` with the reason"
           | "write", [], _ ->
               Out_channel.with_open_bin baseline_file (fun channel -> Out_channel.output_string channel (By_string.to_baseline counts));
-              let { By_string.matched; compared } = By_string.total counts in
-              Printf.printf "strings: matched %d, compared %d\n" matched compared
+              let { By_string.matched; compared; printed } = By_string.total counts in
+              Printf.printf "strings: matched %d, compared %d, printed %d\n" matched compared printed
           | _ -> failed "the mode is check or write"))
   | _ -> failed "usage: main.exe (check|write) <root> <baseline> <allowed>"
