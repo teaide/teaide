@@ -14,6 +14,7 @@ type t =
   | Challenge_unknown  (** Never issued, already used, or expired. *)
   | Signature_invalid
   | Rate_limited of { retry_after : float }
+  | Sign_ins_full of { retry_after : float }  (** The server holds its most sign-ins under way; the oldest ends in [retry_after] seconds. *)
   | Peer_offline of Device.Id.t  (** No live device of the account serves under this id. *)
   | Stream_unknown of Stream.Id.t
   | Stream_taken of Stream.Id.t

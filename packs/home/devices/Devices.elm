@@ -142,7 +142,7 @@ update msg model =
                         ++ ". Ask your company’s admin to set SSO up, or go back and continue with another way."
 
                 Cloud.NotAnEmail ->
-                    "Type your work email, like gleb@company.com."
+                    "Type your work email, like max@example.com."
 
                 Cloud.NotSigningIn ->
                     "No sign-in waits for the browser any more."

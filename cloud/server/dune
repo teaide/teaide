@@ -1,9 +1,12 @@
 (library
  (name cloud_server)
- (modules member store limit hub say config sign_ins flow pages observe service listen)
+ (modules member store limit gate hub say config sign_ins flow pages observe service listen)
  (libraries
   cloud_wire
   cloud_seal
+  duration
+  status
+  ipaddr
   openid
   re
   cloud_sql
@@ -26,7 +29,7 @@
   lwt
   lwt.unix
   unix)
- (preprocess (per_module ((pps jsonkit.ppx) service config flow observe))))
+ (preprocess (per_module ((pps jsonkit.ppx) service config flow observe) ((pps ppx_deriving.ord) gate))))
 
 (executable
  (name main)

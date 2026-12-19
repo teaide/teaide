@@ -1538,7 +1538,7 @@ const sheets = (st) => {
       <div class="field"><span class="lbl">At work</span>${way(G.locked, 'Continue with SSO', 'account-sso')}</div>
       <p class="helper">TeaIDE gets your name, email and picture only, never your repositories or files.</p>`);
     if (st.signedOut === 'sso') return frame(`<div><h2>Sign in with SSO</h2></div><p class="lede">Your company’s sign-in opens in the browser: Okta, Microsoft Entra, Google Workspace or another SAML or OIDC provider.</p>
-      <div class="field"><label>Work email</label><span class="input">gleb@company.com</span><span class="helper">Your company’s admin sets SSO up once for its domain.</span></div>
+      <div class="field"><label>Work email</label><span class="input">max@example.com</span><span class="helper">Your company’s admin sets SSO up once for its domain.</span></div>
       <div class="actions">${btnAct('sec', 'Back', 'step', 'account-out')}${btnAct('pri', 'Continue', 'step', 'account-code')}</div>`);
     if (st.signedOut === 'code') return frame(`<div><h2>Finish in your browser</h2></div><p class="lede">The sign-in page opened in your browser. Check that it shows this code, then sign in there. This sheet closes by itself.</p>
       <div class="sec-block"><span class="pcode">WDJB-MJHT</span><span class="helper">It works for 15 minutes.</span></div>

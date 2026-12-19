@@ -113,7 +113,7 @@ let () =
     List.iter (keep "frame data") case.frames;
     let store = Result.get_ok (Cloud_server.Store.open_ (Filename.concat folder "cloud.sqlite")) in
     let stop, stopping = Lwt.wait () in
-    let server = Dream.serve ~interface:"127.0.0.1" ~port:cloud_port ~stop (Cloud_server.Service.handler store idp.config { rate = 1048576.; burst = 1048576. } ~idle:60.) in
+    let server = Dream.serve ~interface:"127.0.0.1" ~port:cloud_port ~stop (Cloud_server.Service.handler store idp.config { Cloud_server.Service.launch with relay = { rate = 1048576.; burst = 1048576. } } ~idle:60.) in
     let provider = Dream.serve ~interface:"127.0.0.1" ~port:fake_port ~stop idp.routes in
     let origin = Option.get (Cloud_wire.Origin.of_string base) in
     let fetched request =
