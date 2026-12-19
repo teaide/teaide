@@ -138,7 +138,7 @@ end
 
 let gitlab (world : World.Gitlab.t) =
   let merge_requests = ref world.merge_requests and pipelines = ref world.pipelines and issues = ref world.issues in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let web = "https://gitlab.com/" ^ world.repository in
   let now () =
     let at = Unix.gmtime (Unix.time ()) in

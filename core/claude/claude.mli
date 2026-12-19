@@ -30,7 +30,8 @@ type prefix = { file : string; text : string }
     switches that keep the person's CLAUDE.md and memory out; [--safe-mode] keeps the rest of their setup out. *)
 type run = { argv : string list; environment : string array; prefix : prefix; input : string }
 
-val run : t -> folder:string -> environment:string array -> ?stable:string -> system:string -> Llm.message list -> run
+(** A bare run of TeaIDE's own helper on the person's Claude Code, which only a development build may make. *)
+val run : t -> development:Build.development -> folder:string -> environment:string array -> ?stable:string -> system:string -> Llm.message list -> run
 
 val transcript : Llm.message list -> string
 

@@ -33,7 +33,7 @@ let open_ ~folder =
 let ledger t = t.ledger
 
 let stamp t =
-  t.clock <- Chat.Stamp.next t.clock ~now:(int_of_float (Unix.gettimeofday () *. 1000.));
+  t.clock <- Chat.Stamp.next t.clock ~now:(Instant.to_ms (Instant.now ()));
   t.clock
 
 let record t events =

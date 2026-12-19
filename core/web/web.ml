@@ -6,9 +6,58 @@ type readable = { title : string; text : string }
 type backend = Stubbed of string option | Endpoint of string | Claude_code of string | Unavailable
 type error = No_search | Unrecorded of string | Unreached of string | Answered of int | Unreadable of string | Not_text of string
 
+(** Why a call of the web's tools was refused, as a program reads it. *)
+module Code = struct
+  type t =
+    | No_search_backend [@name "no_search_backend"]
+    | Scratch_web [@name "scratch_web"]
+    | Unreachable [@name "unreachable"]
+    | Http_status [@name "http_status"]
+    | Unreadable_results [@name "unreadable_results"]
+    | Not_text [@name "not_text"]
+    | Unknown_tool [@name "unknown_tool"]
+    | Malformed_arguments [@name "malformed_arguments"]
+    | Not_a_url [@name "not_a_url"]
+    | Asked_in_a_turn [@name "asked_in_a_turn"]
+  [@@deriving to_json] [@@compact_variants]
+end
+
+(** A named character reference of HTML that pages use, by the character it stands for. *)
+module Entity = struct
+  type t =
+    | Amp [@name "amp"]
+    | Lt [@name "lt"]
+    | Gt [@name "gt"]
+    | Quot [@name "quot"]
+    | Apos [@name "apos"]
+    | Nbsp [@name "nbsp"]
+    | Mdash [@name "mdash"]
+    | Ndash [@name "ndash"]
+    | Hellip [@name "hellip"]
+    | Rsquo [@name "rsquo"]
+    | Lsquo [@name "lsquo"]
+    | Rdquo [@name "rdquo"]
+    | Ldquo [@name "ldquo"]
+  [@@deriving of_json] [@@compact_variants]
+end
+
+(** A page's media type that TeaIDE reads: markup it takes the text of, or text it takes as it came. *)
+module Media = struct
+  type t =
+    | Html [@name "text/html"]
+    | Xhtml [@name "application/xhtml+xml"]
+    | Json [@name "application/json"]
+    | Plain [@name "text/plain"]
+    | Markdown [@name "text/markdown"]
+    | Csv [@name "text/csv"]
+    | Text_xml [@name "text/xml"]
+    | Xml [@name "application/xml"]
+  [@@deriving of_json] [@@compact_variants]
+end
+
 (** A refusal as a program reads it: its code, and what that code carries. *)
 type refusal = {
-  code : string;
+  code : Code.t;
   asked : string option; [@option] [@drop_default]
   url : string option; [@option] [@drop_default]
   report : string option; [@option] [@drop_default]
@@ -22,7 +71,7 @@ type found = { query : string; results : hit list } [@@deriving to_json]
 type read = { url : string; title : string; words : int; text : string } [@@deriving to_json]
 
 let backend () =
-  let set name = Option.bind (Sys.getenv_opt name) (function "" -> None | value -> Some value) in
+  let set name = Option.bind (Sys.getenv_opt name) (fun value -> Option.map (fun _ -> value) (Derived.Words.of_string value)) in
   let file text = match String.starts_with ~prefix:"file://" text with true -> String.sub text 7 (String.length text - 7) | false -> text in
   match (set "TEAIDE_WEB_STUB", set "TEAIDE_PROJECT_SEARCH_ROOTS", set "TEAIDE_WEB_SEARCH") with
   | Some stub, _, _ -> Stubbed (Some (file stub))
@@ -49,24 +98,24 @@ let readable html =
           | '&', Some stop when stop - i <= 10 -> (
               let entity = String.sub text (i + 1) (stop - i - 1) in
               let code =
-                match entity with
-                | "amp" -> Some 38
-                | "lt" -> Some 60
-                | "gt" -> Some 62
-                | "quot" -> Some 34
-                | "apos" -> Some 39
-                | "nbsp" -> Some 32
-                | "mdash" -> Some 0x2014
-                | "ndash" -> Some 0x2013
-                | "hellip" -> Some 0x2026
-                | "rsquo" -> Some 0x2019
-                | "lsquo" -> Some 0x2018
-                | "rdquo" -> Some 0x201D
-                | "ldquo" -> Some 0x201C
-                | _ when String.length entity > 2 && entity.[0] = '#' && (entity.[1] = 'x' || entity.[1] = 'X') ->
+                match Derived.Word.read Entity.of_json entity with
+                | Some Amp -> Some 38
+                | Some Lt -> Some 60
+                | Some Gt -> Some 62
+                | Some Quot -> Some 34
+                | Some Apos -> Some 39
+                | Some Nbsp -> Some 32
+                | Some Mdash -> Some 0x2014
+                | Some Ndash -> Some 0x2013
+                | Some Hellip -> Some 0x2026
+                | Some Rsquo -> Some 0x2019
+                | Some Lsquo -> Some 0x2018
+                | Some Rdquo -> Some 0x201D
+                | Some Ldquo -> Some 0x201C
+                | None when String.length entity > 2 && entity.[0] = '#' && (entity.[1] = 'x' || entity.[1] = 'X') ->
                     int_of_string_opt ("0x" ^ String.sub entity 2 (String.length entity - 2))
-                | _ when String.length entity > 1 && entity.[0] = '#' -> int_of_string_opt (String.sub entity 1 (String.length entity - 1))
-                | _ -> None
+                | None when String.length entity > 1 && entity.[0] = '#' -> int_of_string_opt (String.sub entity 1 (String.length entity - 1))
+                | None -> None
               in
               match Option.bind code (fun code -> match Uchar.is_valid code with true -> Some (Uchar.of_int code) | false -> None) with
               | Some uchar ->
@@ -86,9 +135,8 @@ let readable html =
     String.concat "\n"
       (List.filter_map
          (fun line ->
-           match String.concat " " (List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.map (function '\t' | '\r' | '\012' -> ' ' | c -> c) line))) with
-           | "" -> None
-           | line -> Some line)
+           let line = String.concat " " (List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.map (function '\t' | '\r' | '\012' -> ' ' | c -> c) line))) in
+           Option.map (fun _ -> line) (Derived.Words.of_string line))
          (String.split_on_char '\n' text)) in
   let lower = String.lowercase_ascii html and n = String.length html in
   let rec found at needle =
@@ -202,9 +250,9 @@ let search backend query =
       Result.bind
         (Result.map_error (fun (`Http (Integration.Http.Unreachable report)) -> `Web (Unreached report)) answered)
         (fun (response : Integration.Http.response) ->
-          match (response.status / 100, Yojson.Safe.from_string response.body) with
-          | 2, json -> Ok (hits json)
-          | _, _ -> Error (`Web (Answered response.status))
+          match (Status.kind response.status, Yojson.Safe.from_string response.body) with
+          | Successful, json -> Ok (hits json)
+          | (Informational | Redirection | Client_error | Server_error | Nonstandard), _ -> Error (`Web (Answered (Status.code response.status)))
           | exception Yojson.Json_error report -> Error (`Web (Unreadable report)))
   | Claude_code program ->
       let argv =
@@ -254,28 +302,28 @@ let fetch backend url =
         (fun (response : Integration.Http.response) ->
           let media = String.lowercase_ascii (List.hd (String.split_on_char ';' (Option.value ~default:"text/html" (Integration.Http.header response "content-type")))) in
           let body = String.sub response.body 0 (min (String.length response.body) 4_000_000) in
-          match (response.status / 100, media) with
-          | 2, ("text/html" | "application/xhtml+xml") -> Ok (readable body)
-          | 2, ("application/json" | "text/plain" | "text/markdown" | "text/csv" | "text/xml" | "application/xml") -> Ok { title = Capability.Url.shown url; text = body }
-          | 2, other -> Error (`Web (Not_text other))
-          | _, _ -> Error (`Web (Answered response.status)))
+          match (Status.kind response.status, Derived.Word.read Media.of_json media) with
+          | Successful, Some (Html | Xhtml) -> Ok (readable body)
+          | Successful, Some (Json | Plain | Markdown | Csv | Text_xml | Xml) -> Ok { title = Capability.Url.shown url; text = body }
+          | Successful, None -> Error (`Web (Not_text media))
+          | (Informational | Redirection | Client_error | Server_error | Nonstandard), _ -> Error (`Web (Answered (Status.code response.status))))
 
-let refused code = { code; asked = None; url = None; report = None; status = None; media = None; fix = None }
+let refused (code : Code.t) = { code; asked = None; url = None; report = None; status = None; media = None; fix = None }
 
 let json_of_error error =
   (refusal_to_json
      (match error with
      | No_search ->
          {
-           (refused "no_search_backend") with
+           (refused No_search_backend) with
            fix = Some "TeaIDE searches with Claude Code when it is on the path, or with a SearXNG-compatible endpoint set in TEAIDE_WEB_SEARCH";
          }
      | Unrecorded what ->
-         { (refused "scratch_web") with asked = Some what; fix = Some "a scratch run answers only the searches and pages its TEAIDE_WEB_STUB file names" }
-     | Unreached report -> { (refused "unreachable") with report = Some report }
-     | Answered status -> { (refused "http_status") with status = Some status }
-     | Unreadable report -> { (refused "unreadable_results") with report = Some report }
-     | Not_text media -> { (refused "not_text") with media = Some media })
+         { (refused Scratch_web) with asked = Some what; fix = Some "a scratch run answers only the searches and pages its TEAIDE_WEB_STUB file names" }
+     | Unreached report -> { (refused Unreachable) with report = Some report }
+     | Answered status -> { (refused Http_status) with status = Some status }
+     | Unreadable report -> { (refused Unreadable_results) with report = Some report }
+     | Not_text media -> { (refused Not_text) with media = Some media })
     :> Yojson.Safe.t)
 
 let host hub backend =
@@ -295,9 +343,9 @@ let host hub backend =
                 text = String.sub page.text 0 (min (String.length page.text) 24_000);
               })
           (fetch backend url)
-    | Ok (Request _ | Use (Browse _)) | Error (Not_a_capability_call | No_origin) -> refusing (refused "unknown_tool")
-    | Error (Malformed report) -> refusing { (refused "malformed_arguments") with report = Some report }
-    | Error (Not_a_url url) -> refusing { (refused "not_a_url") with url = Some url; fix = Some "an http or https address" }
+    | Ok (Request _ | Use (Browse _)) | Error (Not_a_capability_call | No_origin) -> refusing (refused Unknown_tool)
+    | Error (Malformed report) -> refusing { (refused Malformed_arguments) with report = Some report }
+    | Error (Not_a_url url) -> refusing { (refused Not_a_url) with url = Some url; fix = Some "an http or https address" }
   in
   let never () = fst (Lwt.wait ()) in
   Result.bind
@@ -324,5 +372,5 @@ let host hub backend =
                (BrowserTools.open, read, click, type, screenshot, console, network), with why = the origin, such as 127.0.0.1:3000. Ask only when you need it to answer well; once allowed, its tools \
                work in this same turn. If the person says not now, answer from what you know and say you did not check."
             Reads Capability.Arguments.request
-            (fun _ ~given:_ -> refusing { (refused "asked_in_a_turn") with fix = Some "only an agent's or a question's call asks the person" });
+            (fun _ ~given:_ -> refusing { (refused Asked_in_a_turn) with fix = Some "only an agent's or a question's call asks the person" });
         ])

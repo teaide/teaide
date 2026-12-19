@@ -9,7 +9,8 @@
 #   SSH_CONFIG  an SSH config with a Host `cloud` that logs in without a prompt
 #   SERVER      the server binary for the host's processor (scripts/package-cloud.sh)
 #   SITE        the rendered puppetx site (infra/cloud: site.exe OUT)
-#   LANDING     the landing page for the release's domain (scripts/package-landing.sh OUT), served from /var/www/teaide
+#   LANDING     the landing page for the release's domain (scripts/package-landing.sh OUT), served from /var/www/teaide;
+#               its download/ folder is scripts/publish-download.sh's and stays
 #
 # The host name, origin, port and processor come from release/main.exe as NAME, ORIGIN, PORT and ARCH (amd64|arm64).
 # The single-quoted commands run on the host and expand there.
@@ -59,7 +60,7 @@ if [ -n "$landing" ]; then
   echo "deploy-cloud: the landing"
   on 'rm -rf landing'
   scp -q -r -F "$config" "$landing" cloud:landing
-  on 'sudo rsync -a --delete --chown=root:root --chmod=D755,F644 landing/ /var/www/teaide/ && rm -rf landing'
+  on 'sudo rsync -a --delete --exclude /download/ --chown=root:root --chmod=D755,F644 landing/ /var/www/teaide/ && rm -rf landing'
 fi
 
 echo "deploy-cloud: every library the server links is on the host"

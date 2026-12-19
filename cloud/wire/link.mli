@@ -11,6 +11,10 @@ module Up : sig
     | Close of { stream : Stream.Id.t }
 
   val to_json : t -> Yojson.Safe.t
+
+  (** The message's kind as the wire writes it: serve, open, frame or close. *)
+  val said : t -> string
+
   val of_json : Yojson.Safe.t -> (t, [> `Cloud_wire of Decode.error ]) result
   val batch_to_json : t list -> Yojson.Safe.t
   val batch_of_json : Yojson.Safe.t -> (t list, [> `Cloud_wire of Decode.error ]) result

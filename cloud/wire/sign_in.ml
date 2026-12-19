@@ -13,7 +13,7 @@ let answer_to_json ({ account; session; via } : answer) =
   (session_answer_to_json { account = Derived.Foreign.taken (Account.to_json account); session = Session.to_string session; via = Via.to_string via } :> Yojson.Safe.t)
 
 let answer_of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* account = Result.bind (Decode.field "account" json) Account.of_json in
   let* session = Session.account_of_json "session" json in
   let* via = Decode.parsed "via" ~expected:"github, google, microsoft, apple, sso or local" Via.of_string (Decode.string "via" json) in

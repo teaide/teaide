@@ -25,7 +25,7 @@ let wire ({ id; name; sign; box; kind } : t) =
 let to_json device = (wire_to_json (wire device) :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* id = Id.of_json "id" json in
   let* name = Name.of_json "name" json in
   let* sign = Public_key.Sign.of_json "sign" json in

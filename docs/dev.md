@@ -13,6 +13,26 @@ dune test                    # core tests
 dune exec teaide -- ~/some/project
 ```
 
+### Development and release builds
+
+The build decides which kind of TeaIDE it is, fixed when it is compiled (`core/build`): `dune build --profile release`
+makes a **release** build, any other profile (the default `dev`, so every local `dune build`, the playground and the
+tests) a **development** build. No setting or environment variable changes it.
+
+- **Development**: TeaIDE's own helpers (the widget maker, the critic, planners, parts, arrangers, design reviews and
+  any turn outside a chat's own session) may run on the Claude Code or Codex sign-in on this machine, so a Claude or
+  ChatGPT plan works for testing.
+- **Release**: what people download. Those helpers run only on an API key or another provider (the Anthropic API,
+  an OpenAI-compatible endpoint such as Groq, OpenRouter or a local model, a replay). Claude Code and Codex on the
+  person's own sign-in still answer their own chats, in their own session. A goal on a plan login is refused before it
+  starts, with "TeaIDE's own helpers, like the widget maker, need an API key or another model provider. With Claude
+  Max, Ultra or Team, a key is already paid for: Claude Console → API Keys." and **Set up a model**.
+
+In the code a bare run on a plan login needs `Build.development`, evidence only a development build has: `Claude.run`
+and Codex's `Ephemeral` thread take it, and `Model.helper` hands it out only in a development build. `scripts/build.sh
+--release` builds the release profile; `scripts/package-*.sh` build with it and stop when `_build` holds a development
+build. To try a release build beside the usual one: `dune build --profile release --build-dir _build_release @default`.
+
 ### The pinned Dartea
 
 The shell (`shell/www/main.js`) is compiled with one Dartea only: the one `shell/dartea.pin` names, `commit <hash>`

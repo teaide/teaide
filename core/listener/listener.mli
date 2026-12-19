@@ -5,7 +5,7 @@
 type call = { meth : string; path : string; query : (string * string) list; headers : (string * string) list; body : string }
 
 (** Their answer. *)
-type page = { status : string; headers : (string * string) list; body : string }
+type page = { status : Status.named; headers : (string * string) list; body : string }
 
 (** The organization's layer: who comes in ([door]); carrying out a ruling by a person holding the right to rule
     ([judge]: diffs, layer proposals, access requests, pull requests); connecting a person's own GitHub (answers their

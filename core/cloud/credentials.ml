@@ -20,7 +20,7 @@ let read ~config =
   | exception Sys_error _ when not (Sys.file_exists path) -> Ok Signed_out
   | exception Sys_error report -> Error (`Credentials (Unreadable { path; report }))
   | text -> (
-      let ( let* ) = Result.bind in
+      let open Result.Syntax in
       let parsed =
         match Yojson.Safe.from_string text with
         | exception Yojson.Json_error report -> Error report

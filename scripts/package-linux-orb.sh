@@ -31,7 +31,7 @@ if [ "$build" = yes ]; then
   export DARTEA
   command -v opam >/dev/null || fail "opam is missing"
   eval "$(opam env --switch="${TEAIDE_OPAM_SWITCH:-test54}" --set-switch)"
-  "$root/scripts/build.sh"
+  "$root/scripts/build.sh" --release
 fi
 mkdir -p "$root/dist"
 

@@ -26,7 +26,7 @@
   lwt
   lwt.unix
   unix)
- (preprocess (per_module ((pps jsonkit.ppx) service config flow))))
+ (preprocess (per_module ((pps jsonkit.ppx) service config flow observe))))
 
 (executable
  (name main)

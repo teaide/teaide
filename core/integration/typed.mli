@@ -7,8 +7,8 @@
 type tool = { call : string; access : Client.access; answer : Schema.t }
 
 (** What the typed answers add to a module: the names it exposes, its declarations up to the typed calls (what a
-    model reads), and the decoders and encoders after them. *)
-type t = { exposed : string list; outline : string; coders : string }
+    model reads), and the decoders and encoders after them, under [coders_heading]. *)
+type t = { exposed : Elm_source.Exposing.item list; outline : Elm_source.Declaration.t list; coders : Elm_source.Declaration.t list }
 
 val declared : tool list -> t
 

@@ -231,13 +231,22 @@ let parse text =
     Result.map_error
       (fun why ->
         { line = number; text = (if String.ends_with ~suffix:"\r" line then String.sub line 0 (String.length line - 1) else line); why })
-      (Result.bind (tokens line) (function
-        | [] -> Ok None
-        | pattern :: owners ->
-            Result.bind (Pattern.of_elements pattern) (fun pattern ->
-                Result.map
-                  (fun owners -> Some { pattern; owners; line = number })
-                  (List.fold_right (fun elements rest -> Result.bind (owner elements) (fun owner -> Result.map (List.cons owner) rest)) owners (Ok [])))))
+      (let open Result.Syntax in
+       let* parts = tokens line in
+       match parts with
+       | [] -> Ok None
+       | pattern :: owners ->
+           let* pattern = Pattern.of_elements pattern in
+           let+ owners =
+             List.fold_right
+               (fun elements rest ->
+                 let* owner = owner elements in
+                 let+ rest = rest in
+                 owner :: rest)
+               owners (Ok [])
+           in
+           Some { pattern; owners; line = number })
+
   in
   let rules, problems =
     List.fold_left

@@ -1,7 +1,7 @@
 type place = { config : string option; path : string option; source : string option; dropped : string list }
 type hosting = Hosted_here | Not_hosted
 type presence = Present | Absent
-type recovery = Recoverable | Unrecoverable
+type recovery = Recoverable [@name "recoverable"] | Unrecoverable [@name "unrecoverable"] [@@deriving to_json] [@@compact_variants]
 type here = { config : Config_folder.t; project : string; present : string -> presence }
 
 type t =

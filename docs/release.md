@@ -12,8 +12,9 @@ on the start screen; there is no terminal and no browser tab to keep open. The v
 make app
 ```
 
-`make app` runs `scripts/package-mac.sh`. It builds the core, the elements, the shell's kit and the shell with the
-pinned Dartea, compiles the launcher, assembles `dist/TeaIDE.app`, signs it ad hoc and makes `dist/TeaIDE-<VERSION>.dmg`
+`make app` runs `scripts/package-mac.sh`. It builds (`scripts/build.sh --release`, dune's release profile: a release
+build, whose own helpers run only on API keys and other providers, never on a plan login; `docs/dev.md`, "Development
+and release builds") the core, the elements, the shell's kit and the shell with the pinned Dartea, compiles the launcher, assembles `dist/TeaIDE.app`, signs it ad hoc and makes `dist/TeaIDE-<VERSION>.dmg`
 and `dist/TeaIDE-<VERSION>-macos-arm64.zip` (what the install script downloads), and writes `dist/SHA256SUMS`.
 It starts from a clean `dist/TeaIDE.app` each time, so it builds whatever the checkout holds. To rebuild the release from
 main:
@@ -35,7 +36,8 @@ Variants:
 - `make app-debug` (`scripts/package-mac.sh --debug --no-dmg`): a launcher whose page can be inspected (right-click,
   Inspect Element). Release builds cannot be. It replaces `dist/TeaIDE.app` but not the disk image; run `make app`
   again before handing the app on.
-- `scripts/package-mac.sh --no-build` packages what `_build` holds; `--no-dmg` stops at the app.
+- `scripts/package-mac.sh --no-build` packages what `_build` holds, and stops when that is a development build;
+  `--no-dmg` stops at the app.
 - A new version: change `VERSION`, add its entry to `CHANGELOG.md`, `make app`. The core, the start screen's footer,
   the About panel and the disk image's name all read it.
 
@@ -196,10 +198,11 @@ about half an hour the first time. Each machine copies the checkout (without `_b
 build; `MACHINE:ARCH` arguments name other machines.
 
 On Linux, `make linux` runs `scripts/package-linux.sh` for this machine's processor. Without options it builds
-everything here (`scripts/build.sh`: the elements, the kit, the shell with the pinned Dartea in `$DARTEA`, then the
-programs), as CI does on a runner of each processor; `--assets DIR` takes the shell, packs and skills from another
-machine's `_build/default` instead (they do not depend on the platform) and builds only the programs, as the OrbStack
-path does; `--no-build` packages what `_build` holds, `--no-deb` stops at the tarball. It is plain POSIX sh with no
+everything here (`scripts/build.sh --release`: the elements, the kit, the shell with the pinned Dartea in `$DARTEA`,
+then the programs, all in dune's release profile), as CI does on a runner of each processor; `--assets DIR` takes the
+shell, packs and skills from another machine's `_build/default` instead (they do not depend on the platform) and
+builds only the programs, with the release profile, as the OrbStack path does; `--no-build` packages what `_build`
+holds and stops when that is a development build, `--no-deb` stops at the tarball. It is plain POSIX sh with no
 OrbStack in it. `scripts/build-dartea.sh DIR` clones and builds the pinned Dartea where there is none.
 
 What it makes, in `dist/`:
@@ -282,14 +285,40 @@ matches.
   `/opt/teaide`, `/usr/local/bin/teaide` and `/usr/local/share`. Running it again replaces the version installed. It
   runs `teaide version` after installing and names the distribution's command for any missing library.
 
-Variables: `TEAIDE_DOWNLOAD_BASE`, where the release's files are (a placeholder until the hosting is chosen; GitHub
-Releases' `…/releases/latest/download` fits, since the script finds the versioned names in `SHA256SUMS`; `file://`
-works for tests); `TEAIDE_INSTALL=deb|tarball` to choose on Linux; `TEAIDE_PREFIX` for the tarball's folder, or on macOS the folder that
+Variables: `TEAIDE_DOWNLOAD_BASE`, where the release's files are (`https://teaide.dev/download/latest` by default,
+"Downloads" below; the script finds the versioned names in `SHA256SUMS`; `file://` works for tests); `TEAIDE_INSTALL=deb|tarball` to choose on Linux; `TEAIDE_PREFIX` for the tarball's folder, or on macOS the folder that
 gets `TeaIDE.app`.
 
 A release is published by CI from a tag ("CI and releases", below). By hand: `make app` on the Mac, `make linux`, then upload `dist/SHA256SUMS`, the `.zip`, the `.dmg`,
 both tarballs, both `.deb`s and `scripts/install.sh` to one place. Build the Mac app and the Linux packages into the
 same `dist/` (each run rewrites `SHA256SUMS` over all of them) and remove older versions' files first.
+
+### Downloads
+
+The release's files are served from the cloud host, by the landing's Caddy, at `https://teaide.dev/download/`
+(`/var/www/teaide/download/` on the host):
+
+| URL | What |
+|---|---|
+| `/download/TeaIDE.dmg` | the Mac disk image; the landing's "Download for Mac" links here |
+| `/download/teaide_amd64.deb`, `/download/teaide_arm64.deb` | the Ubuntu packages; the landing's "Linux" links to amd64 |
+| `/download/SHA256SUMS` | checksums of those three |
+| `/download/<VERSION>/` | every file under its versioned name, `install.sh` and their `SHA256SUMS` |
+| `/download/latest/` | a link to the newest `<VERSION>/`: the install script's download base (`Release.download_base`) |
+
+To publish, build (`make app`, `make linux`), then:
+
+```
+scripts/publish-download.sh dist/TeaIDE-<VERSION>.dmg dist/TeaIDE-<VERSION>-macos-arm64.zip \
+  dist/teaide_<VERSION>_amd64.deb dist/teaide_<VERSION>_arm64.deb \
+  dist/teaide-<VERSION>-linux-amd64.tar.gz dist/teaide-<VERSION>-linux-arm64.tar.gz _build/default/scripts/install.sh
+```
+
+It logs in as `scripts/cloud-sign-in.sh` does (`ubuntu@84.12.19.186`, `~/.ssh/teaide_cloud`, the host key from
+`infra/cloud/known_hosts`), installs the files root-owned, 0644, points `latest` at the version, writes both
+`SHA256SUMS` on the host, and checks each URL's `Content-Length` against the file. Any subset may be published; the
+stable names and the checksums follow what is there. `scripts/deploy-cloud.sh` replaces the landing with
+`rsync --delete` but leaves `download/` alone.
 
 ## CI and releases
 
@@ -303,7 +332,8 @@ Third-party actions are pinned by commit, and every job has only `contents: read
 
 - **CI** (`ci.yml`), on every push and pull request: Linux amd64 (`ubuntu-24.04`), Linux arm64 (`ubuntu-24.04-arm`) and
   macOS on Apple silicon (`macos-15`) each run `scripts/build.sh` (`dune build @default` with the shell) and
-  `dune build @runtest`. Linux amd64 also runs `test/e2e/workspace-home.mjs` in headless Chrome on replay agents, and
+  `dune build @runtest`; Linux arm64 and macOS then run `scripts/build.sh --release`, the release profile the packages
+  are built with. Linux amd64 also runs `test/e2e/workspace-home.mjs` in headless Chrome on replay agents, and
   keeps its screenshots when it fails. No live model and no other e2e suite runs in CI. `@runtest` runs with 65536 open
   files (a macOS runner starts with launchd's 256, which `test/pbt/layout/pbt_arrangement.ml` outgrows) and with git's
   auto-maintenance off (git 2.5x runs it detached after a commit, and its lock file lands in a test's project while

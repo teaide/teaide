@@ -4,5 +4,5 @@
 (library
  (name openid)
  (public_name teaide.openid)
- (libraries derived jsonkit yojson base64 digestif eqaf mirage-crypto-ec curl lwt lwt.unix threads.posix)
+ (libraries derived jsonkit yojson base64 digestif eqaf mirage-crypto-ec curl status lwt lwt.unix threads.posix)
  (preprocess (per_module ((pps jsonkit.ppx) jwt id_token discovery))))

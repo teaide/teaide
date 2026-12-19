@@ -66,9 +66,9 @@ let delivered t =
 
 let deliver ~home events =
   let folder = inbox home in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* () = made folder in
-  let path = Filename.concat folder (Ulid.to_string (Ulid.fresh ~time:(int_of_float (Unix.gettimeofday () *. 1000.))) ^ ".jsonl") in
+  let path = Filename.concat folder (Ulid.to_string (Ulid.fresh ~time:(Instant.to_ms (Instant.now ()))) ^ ".jsonl") in
   let temporary = Filename.concat folder ("." ^ Filename.basename path ^ ".part") in
   match
     Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 temporary (fun channel -> Out_channel.output_string channel (Sheet.write events));
@@ -107,7 +107,7 @@ let import t =
 let open_ ~home =
   let folder = Filename.concat home ".teaide" in
   let journal = Filename.concat (Filename.concat folder "chat") "journal.jsonl" in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* () = made (Filename.dirname journal) in
   let* text =
     match In_channel.with_open_bin journal In_channel.input_all with
@@ -150,7 +150,7 @@ let publish t ~secrets id =
         Result.fold ~ok:Either.left ~error:(fun (`Redaction refusal) -> Either.right (event.id, refusal)) (Redaction.published secrets event))
       events
   in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* () = made t.sheets in
   let attributes = Filename.concat t.sheets ".gitattributes" in
   match
@@ -175,7 +175,7 @@ let withdraw t id =
   | exception Sys_error report -> unwritable path report
 
 let stamp t =
-  let next = Stamp.next (Stamp.later t.last (Ledger.clock t.ledger)) ~now:(int_of_float (Unix.gettimeofday () *. 1000.)) in
+  let next = Stamp.next (Stamp.later t.last (Ledger.clock t.ledger)) ~now:(Instant.to_ms (Instant.now ())) in
   t.last <- next;
   next
 

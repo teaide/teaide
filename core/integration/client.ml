@@ -39,9 +39,9 @@ let authorization bearer = Option.fold ~none:[] ~some:(fun token -> [ "Authoriza
 
 let refused (response : Http.response) =
   match response.status with
-  | 401 -> `Client (Unauthorized (Oauth.challenge (Http.header response "www-authenticate")))
-  | 403 -> `Client Forbidden
-  | status -> `Client (Status status)
+  | Named Unauthorized -> `Client (Unauthorized (Oauth.challenge (Http.header response "www-authenticate")))
+  | Named Forbidden -> `Client Forbidden
+  | status -> `Client (Status (Status.code status))
 
 let answering = function Json_rpc.Answer { id = Foreign (`Int id); _ } | Refusal { id = Foreign (`Int id); _ } -> Some id | Answer _ | Refusal _ | Request _ | Notification _ -> None
 
@@ -122,7 +122,7 @@ let request t meth params =
         (Fun.flip Result.bind (fun (response : Http.response) ->
              Option.iter (fun id -> session := Some id) (Http.header response "mcp-session-id");
              match response.status with
-             | 200 ->
+             | Named Success ->
                  let bodies =
                    match Http.header response "content-type" with
                    | Some kind when String.starts_with ~prefix:"text/event-stream" kind ->
@@ -148,7 +148,7 @@ let request t meth params =
              Lwt.map
                (Fun.flip Result.bind (fun (response : Http.response) ->
                     match response.status with
-                    | 200 | 202 | 204 ->
+                    | Named (Success | Accepted | No_content) ->
                         dispatch waiting response.body;
                         Ok ()
                     | _ -> Error (refused response)))
@@ -257,8 +257,7 @@ let connect endpoint =
                   Lwt.bind (Lwt.choose [ drained; Lwt_unix.sleep 2. ]) (fun () ->
                       Lwt.map
                         (fun status ->
-                          let code = match status with Unix.WEXITED code -> code | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> 128 + abs signal in
-                          Exited { code; said = blanked (String.trim !tail) })
+                          Exited { code = Exit_status.code (Exit_status.of_unix status); said = blanked (String.trim !tail) })
                         (Lwt.catch (fun () -> process#status) (fun _ -> Lwt.return (Unix.WEXITED (-1))))))
             in
             Lwt.return_ok (Pipe { process; waiting; finished }))
@@ -292,7 +291,7 @@ let connect endpoint =
               (fun result ->
                 ended waiting;
                 Result.bind result (fun (response : Http.response) ->
-                    match response.status with 200 -> Error (`Client Closed) | _ -> Error (refused response)))
+                    match response.status with Named Success -> Error (`Client Closed) | _ -> Error (refused response)))
               (Http.finished stream);
             Lwt.map
               (fun () ->

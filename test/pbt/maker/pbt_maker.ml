@@ -139,7 +139,7 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
         (fun (Protocol.Widget_id name) ->
           answered
             (match next sights Sighted with
-            | Sighted -> Some { Widgets.Host.tree = `Null; fed = [ "todos" ]; silent = []; pressed = (fun _ _ -> None) }
+            | Sighted -> Some { Widgets.Host.tree = `Null; sources = [ ("todos", Gave_items) ]; pressed = (fun _ _ -> None) }
             | Unsighted -> None
             | Driven ->
                 let main = { Value.module_name = name; name = "main" } in
@@ -158,7 +158,7 @@ let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
                   (fun modules ->
                     Option.bind
                       (Result.to_option (Live.started (Interp.load ~budget:(Each 5_000_000) modules) main))
-                      (fun (live, _) -> Widgets.Host.seen live ~fed:[] ~silent:[]))));
+                      (fun (live, _) -> Widgets.Host.seen live ~sources:[]))));
       outlines = (fun () -> []);
       shoot =
         (fun _ ~label:_ _ ->
@@ -343,8 +343,67 @@ let () =
   Pbt.run
     [
       Test.make ~name:"maker: a render check reports live data only after a source has answered" ~count:1 Gen.unit (fun () ->
-          Maker.Trial.judged ~fed:[] ~silent:[] `Null = Rendered
-          && Maker.Trial.judged ~fed:[ "source" ] ~silent:[] `Null = Fine);
+          Maker.Trial.judged ~sources:[] ~hands:No_controls `Null = Rendered
+          && Maker.Trial.judged ~sources:[ ("source", Gave_items) ] ~hands:No_controls `Null = Fine);
+      Test.make
+        ~name:"maker: a widget whose lists are all empty never shows live data; with controls it waits for the person, without them it has no data yet"
+        ~count:(Pbt.count 300)
+        ~print:(fun (sources, hands) ->
+          String.concat ", "
+            (List.map
+               (fun (source, answer) ->
+                 source ^ "=" ^ match answer with Widgets.Host.Gave_items -> "items" | Gave_none -> "none" | Gave_state -> "state" | Unanswered -> "silent")
+               sources)
+          ^ match hands with Maker.Trial.Controls -> " with controls" | No_controls -> " without controls")
+        Gen.(
+          pair
+            (list_size (int_range 0 4)
+               (pair (oneof_list [ "audio.clips"; "audio.recorder"; "todos" ]) (oneof_list Widgets.Host.[ Gave_items; Gave_none; Gave_state; Unanswered ])))
+            (oneof_list Maker.Trial.[ Controls; No_controls ]))
+        (fun (sources, hands) ->
+          let has answer = List.exists (fun (_, given) -> given = answer) sources in
+          let emptied = has Gave_none && not (has Gave_items) in
+          match Maker.Trial.judged ~sources ~hands `Null with
+          | Rendered -> sources = [] || Test.fail_reportf "rendered with sources"
+          | Fine -> ((has Gave_items || has Gave_state) && (not emptied) && not (has Unanswered)) || Test.fail_reportf "live data with nothing in its lists"
+          | Awaits_person -> (hands = Controls && not (has Gave_items)) || Test.fail_reportf "waits for the person with data or no controls"
+          | Unfed -> (hands = No_controls && emptied && not (has Unanswered)) || Test.fail_reportf "no data yet, wrongly"
+          | Silent silent ->
+              (silent <> [] && List.for_all (fun source -> List.mem (source, Widgets.Host.Unanswered) sources) silent)
+              || Test.fail_reportf "silent sources that answered"
+          | trial -> Test.fail_reportf "judged %s" (Maker.Trial.describe trial));
+      Test.make ~name:"maker: the live-data check reaches an end on every run: seen, or overdue once its time is spent, and an end never moves"
+        ~count:(Pbt.count 500)
+        ~print:(fun signals -> String.concat " " (List.map (function Maker.Check.Saw n -> Printf.sprintf "saw %d" n | Waited d -> Printf.sprintf "waited %.1f" d) signals))
+        Gen.(list_size (int_range 0 12) (oneof [ map (fun n -> Maker.Check.Saw n) (int_range 0 9); map (fun d -> Maker.Check.Waited d) (float_range (-1.) 12.) ]))
+        (fun signals ->
+          let limit = 20. in
+          let ran =
+            List.fold_left
+              (fun check signal ->
+                match (check, Maker.Check.next ~limit check signal) with
+                | (Maker.Check.Seen _ | Overdue _), moved when moved <> check -> Test.fail_reportf "an ended check moved on"
+                | _, next -> next)
+              Maker.Check.begun signals
+          in
+          let spent = List.fold_left (fun spent -> function Maker.Check.Waited d -> spent +. Float.max 0. d | Saw _ -> spent) 0. signals in
+          let saw = List.exists (function Maker.Check.Saw _ -> true | Waited _ -> false) signals in
+          match (ran, Maker.Check.next ~limit ran (Waited limit), spent >= limit, saw) with
+          | Checking _, _, true, _ | Checking _, _, _, true -> Test.fail_reportf "still checking after %.1f s of %.1f" spent limit
+          | _, Checking _, _, _ -> Test.fail_reportf "still checking once the whole time is spent"
+          | (Seen _ | Overdue _ | Checking _), (Seen _ | Overdue _), _, _ -> true);
+      Test.make ~name:"maker: every live-data check it begins ends in a trial before anything else is told" ~count:(Pbt.count 40) ~print:shown plans (fun plan ->
+          let observed = observed { plan with stop = Not_stopped } in
+          let rec ended = function
+            | Progress (Trying _) :: Progress (Tried _) :: rest -> ended rest
+            | Progress (Trying _) :: _ -> false
+            | _ :: rest -> ended rest
+            | [] -> true
+          in
+          match observed.ended with
+          | Ended _ when ended observed.told -> true
+          | Ended _ -> Test.fail_reportf "a live-data check began and never ended"
+          | Stopped | Cut _ -> true);
       Test.make ~name:"maker: changing a widget cannot write a different module on the final attempt" ~count:1 Gen.unit (fun () ->
           let run =
             observed

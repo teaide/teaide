@@ -30,8 +30,15 @@ let lifetime = 900.
 type way_wire = { provider : string option; [@option] [@drop_default] email : string option [@option] [@drop_default] } [@@deriving json]
 type started_wire = { code : string; page : string; poll : string; left : int } [@@deriving json]
 type poll_wire = { poll : string } [@@deriving json]
-type polled_wire = { state : string; signed : Derived.Foreign.t option [@option] [@drop_default] } [@@deriving json]
-type offer_wire = { providers : string list; sso : string; local : string } [@@deriving json]
+(** Where a polled sign-in stands. *)
+type state = Waiting_state [@name "waiting"] | Signed_state [@name "signed"] [@@deriving json] [@@compact_variants]
+
+type polled_wire = { state : state; signed : Derived.Foreign.t option [@option] [@drop_default] } [@@deriving json]
+
+(** Whether a server offers a way of signing in. *)
+type offered = Offered [@name "offered"] | Not_offered [@name "none"] [@@deriving json] [@@compact_variants]
+
+type offer_wire = { providers : string list; sso : offered; local : offered } [@@deriving json]
 
 let read reader ~at ~expected json = Result.map_error (fun (`Derived _) -> `Cloud_wire { Decode.at; expected }) (Derived.read reader json)
 let refused ~at ~expected = Error (`Cloud_wire { Decode.at; expected })
@@ -69,34 +76,31 @@ let poll_of_json json =
 let polled_to_json polled =
   (polled_wire_to_json
      (match polled with
-     | Waiting -> { state = "waiting"; signed = None }
-     | Signed answer -> { state = "signed"; signed = Some (Derived.Foreign.taken (Sign_in.answer_to_json answer)) })
+     | Waiting -> { state = Waiting_state; signed = None }
+     | Signed answer -> { state = Signed_state; signed = Some (Derived.Foreign.taken (Sign_in.answer_to_json answer)) })
     :> Yojson.Safe.t)
 
 let polled_of_json json =
   Result.bind (read polled_wire_of_json ~at:"state" ~expected:"waiting or signed" json) (function
-    | { state = "waiting"; signed = None } -> Ok Waiting
-    | { state = "signed"; signed = Some answer } -> Result.map (fun answer -> Signed answer) (Sign_in.answer_of_json (Derived.Foreign.given answer))
-    | _ -> refused ~at:"state" ~expected:"waiting, or signed with its answer")
+    | { state = Waiting_state; signed = None } -> Ok Waiting
+    | { state = Signed_state; signed = Some answer } -> Result.map (fun answer -> Signed answer) (Sign_in.answer_of_json (Derived.Foreign.given answer))
+    | { state = Waiting_state; signed = Some _ } | { state = Signed_state; signed = None } -> refused ~at:"state" ~expected:"waiting, or signed with its answer")
 
 let offer_to_json ({ providers; at_work; local } : offer) =
   (offer_wire_to_json
      {
        providers = List.map Provider.to_string providers;
-       sso = (match at_work with Sso_offered -> "offered" | No_sso -> "none");
-       local = (match local with Local_offered -> "offered" | No_local -> "none");
+       sso = (match at_work with Sso_offered -> Offered | No_sso -> Not_offered);
+       local = (match local with Local_offered -> Offered | No_local -> Not_offered);
      }
     :> Yojson.Safe.t)
 
 let offer_of_json json =
   Result.bind (read offer_wire_of_json ~at:"providers" ~expected:"the ways a server offers" json) (fun (wire : offer_wire) ->
       let providers = List.filter_map Provider.of_string wire.providers in
-      match (wire.sso, wire.local) with
-      | ("offered" | "none"), ("offered" | "none") ->
-          Ok
-            {
-              providers = List.filter (fun provider -> List.mem provider providers) Provider.all;
-              at_work = (match wire.sso with "offered" -> Sso_offered | _ -> No_sso);
-              local = (match wire.local with "offered" -> Local_offered | _ -> No_local);
-            }
-      | _ -> refused ~at:"sso" ~expected:"offered or none")
+      Ok
+        {
+          providers = List.filter (fun provider -> List.mem provider providers) Provider.all;
+          at_work = (match wire.sso with Offered -> Sso_offered | Not_offered -> No_sso);
+          local = (match wire.local with Offered -> Local_offered | Not_offered -> No_local);
+        })

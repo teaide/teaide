@@ -12,7 +12,7 @@ type item = private
   | Commit of { hash : string }
   | Diff of { path : string }  (** A file's working changes against the last commit. *)
   | Problem of { path : string; line : int; message : string }
-  | Url of { url : string }
+  | Url of { url : Capability.Url.t }
   | Tool of { integration : string; tool : string; arguments : Yojson.Safe.t }  (** A reading tool's answer. *)
   | Goal of { goal : Protocol.goal_id }
   | Conversation of { conversation : Protocol.conversation_id }  (** An Ask conversation's turns. *)

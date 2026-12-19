@@ -2760,6 +2760,9 @@ view event drawn =
                 ChatAnswered answer ->
                     [ Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text) ]
 
+                ChatActivity activity ->
+                    [ Ui.Chat.Activity activity.steps ]
+
                 ChatActed done ->
                     case done.action of
                         Protocol.ActionRead read ->
@@ -3053,6 +3056,14 @@ view event drawn =
 
                 Unconfigured SetupUntrusted ->
                     Ui.Chat.Doing "Sending"
+
+                Unconfigured HelpersNeedKey ->
+                    Ui.Chat.Blocked
+                        { title = "An API key is needed"
+                        , body = Agents.modelFaultText Protocol.HelperOnPlan
+                        , snippets = []
+                        , way = Just { label = "Set up a model", onPress = event ModelNeeded }
+                        }
 
                 Unconfigured (SetupUnreadable unreadable) ->
                     Ui.Chat.Blocked { title = "The model file needs a look", body = ".teaide/model.json could not be read: " ++ unreadable.report, snippets = [], way = Nothing }

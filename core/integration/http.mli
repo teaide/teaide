@@ -1,7 +1,7 @@
 (** HTTP over libcurl, off the main thread. *)
 
 (** What a server answered; header names are lowercase. *)
-type response = { status : int; headers : (string * string) list; body : string }
+type response = { status : Status.t; headers : (string * string) list; body : string }
 
 type error = Unreachable of string  (** libcurl gave up, with its reason. *)
 

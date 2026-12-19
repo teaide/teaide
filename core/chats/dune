@@ -1,4 +1,4 @@
 (library
  (name chats)
  (public_name teaide.chats)
- (libraries protocol chat widgets plan sessions self lanes))
+ (libraries duration protocol chat widgets plan sessions self lanes))

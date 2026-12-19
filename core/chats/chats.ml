@@ -348,7 +348,7 @@ let of_events events threads =
   List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events; rooms = Lanes.Room.of_events events; room_wants = [] } events
 
 let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
-let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
+let seconds (stamp : Chat.Stamp.t) = Duration.to_seconds (Duration.of_ms stamp.time)
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
 
 (** Where a picked thread's later words go (docs/home.md, Chats). *)
@@ -496,7 +496,7 @@ let shown t session =
           (fun entry -> (item.at, entry))
           (match item.said with
           | Words { text; attachments; by } -> Some (Protocol.Chat_said { text; attachments = attached attachments; by })
-          | Step _ -> None
+          | Step { text; _ } -> Some (Chat_activity { steps = [ text ] })
           | Acted action -> Some (Chat_acted { action })
           | Message { text; _ } | Summary text | Asked text -> Some (Chat_answered { text })
           | Failure reason -> Some (Chat_failed_reply { reason })
@@ -552,7 +552,33 @@ let shown t session =
         | Acted action -> [ (at, Chat_acted { action }) ])
       c.turns
   in
-  let gathered entries = List.map snd (List.stable_sort (fun (one, _) (other, _) -> Float.compare one other) (entries @ failures)) in
+  let gathered entries =
+    List.rev
+      (List.fold_left
+         (fun merged entry ->
+           match (entry, merged) with
+           | Protocol.Chat_activity { steps = later }, Protocol.Chat_activity { steps } :: earlier -> Protocol.Chat_activity { steps = steps @ later } :: earlier
+           | entry, merged -> entry :: merged)
+         []
+         (List.map snd (List.stable_sort (fun (one, _) (other, _) -> Float.compare one other) (entries @ failures))))
+  in
+  let unrepeated (state : Protocol.chat_state) entries =
+    match state with
+    | Chat_working { step = Some live; _ } ->
+        snd
+          (List.fold_right
+             (fun entry (seeking, kept) ->
+               match (seeking, entry) with
+               | `Seeking, Protocol.Chat_activity { steps } -> (
+                   ( `Found,
+                     match List.rev steps with
+                     | [ last ] when last = live -> kept
+                     | last :: done_ when last = live -> Protocol.Chat_activity { steps = List.rev done_ } :: kept
+                     | _ -> entry :: kept ))
+               | (`Seeking | `Found), entry -> (seeking, entry :: kept))
+             entries (`Seeking, []))
+    | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> entries
+  in
   match (session : Protocol.session_ref) with
   | Thread_session { conversation = id } ->
       Option.map
@@ -568,7 +594,8 @@ let shown t session =
              title = c.title;
              state;
              entries =
-               handed
+               unrepeated state
+               @@ handed
                  (gathered
                     (thread_entries c
                     @ Option.fold ~none:[] ~some:(fun (room : Lanes.Room.t) -> room.lines) (Lanes.Room.find t.rooms id)
@@ -591,7 +618,7 @@ let shown t session =
              session;
              title = g.text;
              state;
-             entries = gathered (goal_entries g);
+             entries = unrepeated state (gathered (goal_entries g));
              queued;
              place = None;
              filing = None;

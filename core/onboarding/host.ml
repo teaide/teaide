@@ -15,8 +15,7 @@ type t = {
   changed : unit Lwt_condition.t;
 }
 
-let now () = Unix.gettimeofday ()
-let millis () = int_of_float (now () *. 1000.)
+let millis () = Instant.to_ms (Instant.now ())
 let append t body = ignore (Log.append t.log ~session:t.session body)
 
 let import t =
@@ -610,7 +609,7 @@ let start log ~session ~config ~owner hub =
         (fun () -> Result.map (fun () -> t) (Integration.Hub.host hub ~name:"onboarding" ~title:"Onboarding" ~category:"TeaIDE" ~changed (onboarding_tools t))))
 
 let rec run t =
-  Lwt.bind (Lwt_unix.sleep 2.) (fun () ->
+  Lwt.bind (Duration.sleep (Duration.of_seconds 2.)) (fun () ->
       t.org <- Org.read ~folder:t.folder;
       (match Work.Store.refresh t.store with [] -> () | _ :: _ -> Lwt_condition.broadcast t.changed ());
       import t;

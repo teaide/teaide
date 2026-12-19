@@ -126,7 +126,14 @@ end
 
 module Metric = struct
   type counter = Ws_frames | Ws_bytes | Widget_trees | Widget_patches | Cloud_relayed | Cloud_rate_limited | Cloud_sign_ins
-  type histogram = Integration_call | Mcp_tool | Widget_update | Widget_view | Cloud_request | Cloud_store
+  type histogram =
+    | Integration_call [@name "teaide.integration.call.duration"]
+    | Mcp_tool [@name "teaide.mcp.tool.duration"]
+    | Widget_update [@name "teaide.widget.update.duration"]
+    | Widget_view [@name "teaide.widget.view.duration"]
+    | Cloud_request [@name "teaide.cloud.request.duration"]
+    | Cloud_store [@name "teaide.cloud.store.duration"]
+  [@@deriving to_json] [@@compact_variants]
   type gauge = Cloud_links | Cloud_streams
 
   let add counter amount attributes =
@@ -143,16 +150,7 @@ module Metric = struct
     Registry.count name unit_ attributes (float amount)
 
   let record histogram milliseconds attributes =
-    let name =
-      match histogram with
-      | Integration_call -> "teaide.integration.call.duration"
-      | Mcp_tool -> "teaide.mcp.tool.duration"
-      | Widget_update -> "teaide.widget.update.duration"
-      | Widget_view -> "teaide.widget.view.duration"
-      | Cloud_request -> "teaide.cloud.request.duration"
-      | Cloud_store -> "teaide.cloud.store.duration"
-    in
-    Registry.spread name
+    Registry.spread (Derived.Word.said histogram_to_json histogram)
       [ 1.; 2.; 5.; 10.; 25.; 50.; 100.; 250.; 500.; 1000.; 2500.; 5000.; 10000.; 30000. ]
       attributes milliseconds
 

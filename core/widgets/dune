@@ -2,6 +2,7 @@
  (name widgets)
  (public_name teaide.widgets)
  (libraries
+  elm_source
   protocol
   dartea.diagnostic
   toolchain
@@ -48,7 +49,7 @@
   clips)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) evidence host proposals replay rows scaffold terminal_call thoughts))))
+   ((pps jsonkit.ppx) evidence host proposals replay rows scaffold standing terminal_call thoughts))))
 
 (rule
  (targets library.ml)

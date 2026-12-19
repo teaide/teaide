@@ -575,8 +575,11 @@ let slack { World.Slack.me; users; channels } =
     ]
   in
   let outgoing arguments k =
-    Result.bind (channel arguments) (fun channel ->
-        Result.bind (By_fields.given arguments "message") (fun text -> Result.bind (thread arguments channel) (fun thread -> k channel text thread)))
+    let open Result.Syntax in
+    let* channel = channel arguments in
+    let* text = By_fields.given arguments "message" in
+    let* thread = thread arguments channel in
+    k channel text thread
   in
   [
     {

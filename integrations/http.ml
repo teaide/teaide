@@ -45,7 +45,7 @@ type tested = {
 type header = { name : string; value : string } [@@deriving to_json]
 
 (** What the app answered. *)
-type answered = { status : int; reason : string; headers : header list; body : string; bytes : int; ms : int } [@@deriving to_json]
+type answered = { status : int; reason : string; headers : header list; body : string; bytes : int; took : Duration.t [@key "ms"] } [@@deriving to_json]
 
 (** An HTTP method; a model may write it in any case. *)
 type meth =
@@ -175,7 +175,7 @@ let http () =
                           (match lines with _ :: rest -> rest | [] -> []);
                       body = Terminal.utf8 (if String.length body > limit then String.sub body 0 limit else body);
                       bytes = String.length body;
-                      ms = int_of_float (Float.round (seconds *. 1000.));
+                      took = Duration.of_seconds seconds;
                     }))
   in
   [

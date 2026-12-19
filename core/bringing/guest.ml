@@ -28,7 +28,7 @@ let run ~project ~author ~answers ~say ~relayed link =
       let* socket = Cloud.Socket.connect origin ~path:"/room/link" ~authorization:"TeaIDE-Link" in
       match socket with
       | Error (`Socket (Cloud.Socket.Unreachable report)) -> Lwt.return_error (`Guest (Unreachable report))
-      | Error (`Socket (Refused { status; body })) -> Lwt.return_error (`Guest (Refused (Printf.sprintf "%d %s" status body)))
+      | Error (`Socket (Refused { status; body })) -> Lwt.return_error (`Guest (Refused (Printf.sprintf "%d %s" (Status.code status) body)))
       | Ok socket -> (
           let invite, key = Team.Invite.link_key code in
           let carrier = { Cloud.Tunnel.send = Cloud.Socket.send socket; receive = (fun () -> Cloud.Socket.receive socket); close = (fun () -> Cloud.Socket.close socket) } in

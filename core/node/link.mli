@@ -12,7 +12,7 @@ type 'response state =
 type ('request, 'response) action =
   | Transmit of { id : int; request : 'request }
   | Deliver of { id : int; response : 'response }
-  | Dial of { attempt : int; after : float }  (** Dial again after this many seconds. *)
+  | Dial of { attempt : int; after : Duration.t }  (** Dial again after this long. *)
 
 type 'response event =
   | Dialed  (** The caller started dialing. *)

@@ -46,7 +46,7 @@ let parse query =
   let keyword token name = match token with Text text -> String.uppercase_ascii text = name | Quoted _ | Symbol _ -> false in
   let shown = function Text text | Quoted text | Symbol text -> text in
   let fail = function [] -> Error Ended | token :: _ -> Error (Unexpected (shown token)) in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let rec single = function
     | Symbol "(" :: rest ->
         let rec items acc rest =

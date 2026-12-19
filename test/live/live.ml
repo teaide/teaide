@@ -40,8 +40,9 @@ let () =
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
       Lwt_main.run
-        (Lwt.bind
-           (Listener.start ~root ~log
+        (let open Lwt.Syntax in
+         let* started =
+           Listener.start ~root ~log
               {
                 relay = Relay.opened ~reach:(fun _ -> Lwt.return_ok Projects.Core.Here) ~ready:(fun _ -> Lwt.return_unit) ~connect:Relay.wire;
                 handle = (fun ~by:_ ~runs:_ ~reply:_ _ -> Lwt.return_unit);
@@ -69,22 +70,22 @@ let () =
                 pages = [];
                 secret = (fun ~integration ~variable _ -> Lwt.return_error (Protocol.Secret_refused { integration; variable; report = "no integrations here" }));
                 use = (fun ~integration _ -> Lwt.return_error (Protocol.Integration_unchanged { integration; report = "no integrations here" }));
-              })
-           (fun started ->
-             Printf.printf "%s\n%!" started.url;
-             Option.iter (fun host -> Lwt.async (fun () -> Widgets.Host.run host)) host;
-             Lwt.bind
-               (Option.fold
-                  ~none:(Lwt_unix.sleep (Float.max 1.0 (pace *. 4.)))
-                  ~some:(fun _ -> Lwt.map ignore (Lwt_io.read_line_opt Lwt_io.stdin))
-                  host)
-               (fun () ->
-                 Lwt.bind
-                   (Lwt_list.iter_s
-                      (fun body ->
-                        ignore (Log.append log ~session body);
-                        Lwt_unix.sleep pace)
-                      script)
-                   (fun () ->
-                     print_endline "script done";
-                     started.stopped))))
+              }
+         in
+         Printf.printf "%s\n%!" started.url;
+         Option.iter (fun host -> Lwt.async (fun () -> Widgets.Host.run host)) host;
+         let* () =
+           Option.fold
+             ~none:(Lwt_unix.sleep (Float.max 1.0 (pace *. 4.)))
+             ~some:(fun _ -> Lwt.map ignore (Lwt_io.read_line_opt Lwt_io.stdin))
+             host
+         in
+         let* () =
+           Lwt_list.iter_s
+             (fun body ->
+               ignore (Log.append log ~session body);
+               Lwt_unix.sleep pace)
+             script
+         in
+         print_endline "script done";
+         started.stopped)

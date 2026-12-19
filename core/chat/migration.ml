@@ -1,5 +1,5 @@
 let events ~(identity : Home.identity) ~asker log =
-  let millis (event : Protocol.event) = int_of_float (event.ts *. 1000.) in
+  let millis (event : Protocol.event) = Duration.to_ms (Duration.of_seconds event.ts) in
   let derived (event : Protocol.event) seed =
     Ulid.make ~time:(millis event)
       ~entropy:(Digestif.SHA256.to_raw_string (Digestif.SHA256.digest_string (String.concat "/" [ Ulid.to_string identity.checkout; seed ])))

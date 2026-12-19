@@ -2,14 +2,6 @@ open Jsonkit.Primitives
 
 type call = integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t
 
-let integration : Protocol.waiting_source -> string = function
-  | From_sentry -> "sentry"
-  | From_github -> "github"
-  | From_linear -> "linear"
-  | From_datadog -> "datadog"
-  | From_stripe -> "stripe"
-  | From_grafana -> "grafana"
-
 let title : Protocol.waiting_source -> string = function
   | From_sentry -> "Sentry"
   | From_github -> "GitHub"
@@ -34,7 +26,7 @@ let source_of : Protocol.waiting_kind -> Protocol.waiting_source = function
 let item ~kind ~key ~scope ~title ~meta ~at ~link : Protocol.waiting_item =
   let source = source_of kind in
   {
-    key = integration source ^ ":" ^ key;
+    key = Protocol.waiting_source_name source ^ ":" ^ key;
     kind;
     source;
     scope;
@@ -200,8 +192,8 @@ let asked (call : call) source ~tool reader arguments =
   Lwt.map
     (fun answer ->
       Result.bind answer (fun json ->
-          Result.map_error (fun (`Derived _) -> integration source ^ "." ^ tool ^ " answered in another shape") (Derived.read reader json)))
-    (call ~integration:(integration source) ~tool arguments)
+          Result.map_error (fun (`Derived _) -> Protocol.waiting_source_name source ^ "." ^ tool ^ " answered in another shape") (Derived.read reader json)))
+    (call ~integration:(Protocol.waiting_source_name source) ~tool arguments)
 
 let clipped room text = match String.length text > room with true -> String.sub text 0 (room - 1) ^ "…" | false -> text
 let lines ?(most = 20) text = List.filteri (fun index _ -> index < most) (List.filter (fun line -> String.trim line <> "") (String.split_on_char '\n' text))

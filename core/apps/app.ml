@@ -245,7 +245,7 @@ module Chat = struct
   let act_to_string = function Say -> "chat.say" | Rule_changes -> "changes.rule"
 
   let make ~opens ~previews ~listening ~appears ~acts =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let word text = text <> "" && String.length text <= 40 && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) text in
     let line text = String.trim text <> "" && String.length text <= 200 && not (String.contains text '\n') in
     let* () = once "chat.opens" Chat_api.Subject.kind_to_string (List.map (fun (opener : opener) -> opener.subject) opens) in
@@ -302,7 +302,7 @@ module Chat = struct
       :> Yojson.Safe.t)
 
   let of_json json =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let each field expected parsed = function
       | None -> Ok []
       | Some value ->
@@ -417,7 +417,7 @@ module Bar = struct
           :> Yojson.Safe.t)
 
   let of_json json : (Chat_api.Bar.t, _) result =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* (bar : Wire.bar) = shaped "bar" [ "knows"; "shows" ] Wire.bar_of_json json in
     let* time =
       match Option.map (fun knows -> Option.map (List.map text_of) (items_of knows)) bar.knows with
@@ -472,7 +472,7 @@ module Server = struct
   let registry_name = function Npm -> "npm" | Pypi -> "pypi"
 
   let of_json json =
-    let ( let* ) = Result.bind in
+    let open Result.Syntax in
     let* (server : Wire.server) =
       shaped "server" [ "name"; "npm"; "pypi"; "version"; "args"; "secrets"; "uses"; "network"; "browser"; "files"; "url"; "sign_in" ] Wire.server_of_json json
     in
@@ -635,10 +635,13 @@ end
 
 type network = No_network | Hosts of string * string list
 type files = No_files | Files of Handler.Ceiling.access
-type commands = No_commands | Commands
-type people = No_people | See_people | Invite_people
-type devices = No_devices | See_devices | Pair_devices | Reach_devices
-type account = No_account | See_account | Sign_in_account
+type commands = No_commands [@name "none"] | Commands [@name "run"] [@@deriving json] [@@compact_variants]
+type people = No_people [@name "none"] | See_people [@name "see"] | Invite_people [@name "invite"] [@@deriving json] [@@compact_variants]
+
+type devices = No_devices [@name "none"] | See_devices [@name "see"] | Pair_devices [@name "pair"] | Reach_devices [@name "reach"]
+[@@deriving json] [@@compact_variants]
+
+type account = No_account [@name "none"] | See_account [@name "see"] | Sign_in_account [@name "sign-in"] [@@deriving json] [@@compact_variants]
 
 type rights = {
   modules : (string * Handler.Ceiling.access) list;
@@ -666,7 +669,7 @@ type t = {
 }
 
 let rights ~modules ~calls ~files ~commands ~network ~people ~devices ~account =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let named text =
     let part index word =
       word <> ""
@@ -717,7 +720,7 @@ let rights ~modules ~calls ~files ~commands ~network ~people ~devices ~account =
   Ok { modules = List.sort compare modules; calls = List.sort compare calls; files; commands; network; people; devices; account }
 
 let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~bar ~entries =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let* () =
     match (List.find_map (function Kind.Server | Filesystem as kind -> Some kind | View | Canvas | Agent | Layer | Game -> None) (fst kinds :: snd kinds), scheme) with
     | Some _, Some _ | None, None -> Ok ()
@@ -757,15 +760,18 @@ let to_json t =
            modules = Keyed (List.map (fun (name, access) -> (name, access_to_string access)) t.rights.modules);
            calls = t.rights.calls;
            files = (match t.rights.files with No_files -> "none" | Files access -> access_to_string access);
-           commands = (match t.rights.commands with No_commands -> "none" | Commands -> "run");
+           commands = Derived.Word.said commands_to_json t.rights.commands;
            network =
              Foreign
                (match t.rights.network with
                | No_network -> Jsonkit.Primitives.string_to_json "none"
                | Hosts (first, rest) -> Wire.listed_to_json { hosts = first :: rest });
-           people = (match t.rights.people with No_people -> None | See_people -> Some "see" | Invite_people -> Some "invite");
-           devices = (match t.rights.devices with No_devices -> None | See_devices -> Some "see" | Pair_devices -> Some "pair" | Reach_devices -> Some "reach");
-           account = (match t.rights.account with No_account -> None | See_account -> Some "see" | Sign_in_account -> Some "sign-in");
+           people = (match t.rights.people with No_people -> None | (See_people | Invite_people) as people -> Some (Derived.Word.said people_to_json people));
+           devices =
+             (match t.rights.devices with
+             | No_devices -> None
+             | (See_devices | Pair_devices | Reach_devices) as devices -> Some (Derived.Word.said devices_to_json devices));
+           account = (match t.rights.account with No_account -> None | (See_account | Sign_in_account) as account -> Some (Derived.Word.said account_to_json account));
          };
        server = Option.map (fun server -> Derived.Foreign.taken (Server.to_json server)) t.server;
        chat = (match t.chat = Chat.none with true -> None | false -> Some (Derived.Foreign.taken (Chat.to_json t.chat)));
@@ -775,7 +781,7 @@ let to_json t =
     :> Yojson.Safe.t)
 
 let of_json json =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let text field expected parsed value = Option.fold ~none:(misshaped field expected) ~some:Result.ok (Option.bind (text_of value) parsed) in
   let texts field expected parsed value =
     Option.fold ~none:(misshaped field ("a list of " ^ expected))
@@ -828,7 +834,7 @@ let of_json json =
       given.files
   in
   let* commands =
-    Option.fold ~none:(Ok No_commands) ~some:(text "rights.commands" "none or run" (function "none" -> Some No_commands | "run" -> Some Commands | _ -> None)) given.commands
+    Option.fold ~none:(Ok No_commands) ~some:(text "rights.commands" "none or run" (Derived.Word.read commands_of_json)) given.commands
   in
   let* network =
     match Option.map (fun network -> (network, text_of network, Derived.Foreign.read (Derived.Keyed.of_json Derived.Foreign.of_json) network)) given.network with
@@ -842,17 +848,17 @@ let of_json json =
   in
   let* people =
     Option.fold ~none:(Ok No_people)
-      ~some:(text "rights.people" "none, see or invite" (function "none" -> Some No_people | "see" -> Some See_people | "invite" -> Some Invite_people | _ -> None))
+      ~some:(text "rights.people" "none, see or invite" (Derived.Word.read people_of_json))
       given.people
   in
   let* devices =
     Option.fold ~none:(Ok No_devices)
-      ~some:(text "rights.devices" "none, see, pair or reach" (function "none" -> Some No_devices | "see" -> Some See_devices | "pair" -> Some Pair_devices | "reach" -> Some Reach_devices | _ -> None))
+      ~some:(text "rights.devices" "none, see, pair or reach" (Derived.Word.read devices_of_json))
       given.devices
   in
   let* account =
     Option.fold ~none:(Ok No_account)
-      ~some:(text "rights.account" "none, see or sign-in" (function "none" -> Some No_account | "see" -> Some See_account | "sign-in" -> Some Sign_in_account | _ -> None))
+      ~some:(text "rights.account" "none, see or sign-in" (Derived.Word.read account_of_json))
       given.account
   in
   let* rights = rights ~modules ~calls ~files ~commands ~network ~people ~devices ~account in

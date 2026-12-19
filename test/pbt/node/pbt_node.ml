@@ -131,8 +131,14 @@ let shuffled =
           let flags, positional = groups rest in
           (flags, word :: positional)
     in
-    match arguments with
-    | verb :: rest ->
+    let words, rest =
+      match arguments with
+      | (("daemon" | "new" | "evidence" | "app" | "cloud") as verb) :: sub :: rest -> ([ verb; sub ], rest)
+      | verb :: rest -> ([ verb ], rest)
+      | [] -> ([], [])
+    in
+    match words with
+    | _ :: _ ->
         let flags, positional = groups rest in
         let rec mix flags positional =
           match (flags, positional) with
@@ -140,7 +146,7 @@ let shuffled =
           | rest, [] -> List.concat rest
           | flag :: flags, word :: words -> if Random.State.bool random then flag @ mix flags positional else word :: mix (flag :: flags) words
         in
-        verb :: mix flags positional
+        words @ mix flags positional
     | [] -> []
 
 let registry_property () =

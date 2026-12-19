@@ -1,7 +1,55 @@
 module Program = struct
-  type t = string
+  (** A program that only reads, with the arguments this reading lets through. *)
+  type reader =
+    | Ls [@name "ls"]
+    | Cat [@name "cat"]
+    | Head [@name "head"]
+    | Tail [@name "tail"]
+    | Grep [@name "grep"]
+    | Wc [@name "wc"]
+    | Diff [@name "diff"]
+    | Pwd [@name "pwd"]
+    | Echo [@name "echo"]
+    | Which [@name "which"]
+    | Stat [@name "stat"]
+    | Jq [@name "jq"]
+    | Rg [@name "rg"]
+    | Sort [@name "sort"]
+    | Tree [@name "tree"]
+    | File [@name "file"]
+    | Uniq [@name "uniq"]
+    | Find [@name "find"]
+    | Sed [@name "sed"]
+    | Awk [@name "awk"]
+  [@@deriving json] [@@compact_variants]
 
-  let to_string t = t
+  (** What git does that only reads. *)
+  module Git = struct
+    type t = Status [@name "status"] | Log [@name "log"] | Diff [@name "diff"] | Show [@name "show"] | Branch [@name "branch"] [@@deriving json] [@@compact_variants]
+  end
+
+  type t = Reads of reader | Git of Git.t
+
+  let to_string = function Reads reader -> Derived.Word.said reader_to_json reader | Git git -> "git " ^ Derived.Word.said Git.to_json git
+end
+
+(** A long option of sed, which a read-only sed may take. *)
+module Sed_option = struct
+  type t =
+    | Ends [@name "--"]
+    | Expression [@name "--expression"]
+    | Quiet [@name "--quiet"]
+    | Silent [@name "--silent"]
+    | Posix [@name "--posix"]
+    | Debug [@name "--debug"]
+    | Sandbox [@name "--sandbox"]
+    | Regexp_extended [@name "--regexp-extended"]
+    | Separate [@name "--separate"]
+    | Unbuffered [@name "--unbuffered"]
+    | Null_data [@name "--null-data"]
+    | Zero_terminated [@name "--zero-terminated"]
+    | Line_length [@name "--line-length"]
+  [@@deriving json] [@@compact_variants]
 end
 
 module Command = struct
@@ -19,6 +67,32 @@ module Command = struct
   type simple = { assigns : (string * word) list; words : word list; redirects : redirect list }
   type joint = Then | And | Or | Pipe
   type t = { first : simple; rest : (joint * simple) list }
+
+  (** A word the shell reserves for the compound commands this reading leaves outside. *)
+  type reserved =
+    | If [@name "if"]
+    | Then_word [@name "then"]
+    | Else [@name "else"]
+    | Elif [@name "elif"]
+    | Fi [@name "fi"]
+    | Do [@name "do"]
+    | Done [@name "done"]
+    | Case [@name "case"]
+    | Esac [@name "esac"]
+    | While [@name "while"]
+    | Until [@name "until"]
+    | For [@name "for"]
+    | In [@name "in"]
+    | Function [@name "function"]
+    | Select [@name "select"]
+    | Time [@name "time"]
+    | Coproc [@name "coproc"]
+    | Opening_brace [@name "{"]
+    | Closing_brace [@name "}"]
+    | Not [@name "!"]
+    | Opening_test [@name "[["]
+    | Closing_test [@name "]]"]
+  [@@deriving of_json] [@@compact_variants]
   type token = Word of (char * origin) list | Joint of joint | Newline | Redirect of int option * [ `Write | `Append | `Read | `Dup of side ]
 
   let parse text =
@@ -130,11 +204,9 @@ module Command = struct
           | [], Some assigned -> simple { current with assigns = current.assigns @ [ assigned ] } rest
           | [], None -> (
               let program = match chars with [] -> [ Literal "" ] | chars -> segments chars in
-              match rendered program with
-              | "if" | "then" | "else" | "elif" | "fi" | "do" | "done" | "case" | "esac" | "while" | "until" | "for" | "in" | "function" | "select" | "time"
-              | "coproc" | "{" | "}" | "!" | "[[" | "]]" ->
-                  raise Outside
-              | _ -> simple { current with words = [ program ] } rest)
+              match Derived.Word.read reserved_of_json (rendered program) with
+              | Some _ -> raise Outside
+              | None -> simple { current with words = [ program ] } rest)
           | _ :: _, _ -> simple { current with words = current.words @ [ (match chars with [] -> [ Literal "" ] | chars -> segments chars) ] } rest)
       | (Joint _ | Newline) :: _ | [] as rest -> (
           match current with { assigns = []; words = []; redirects = [] } -> raise Outside | _ -> (current, rest))
@@ -284,29 +356,31 @@ let of_command text =
   let sed args =
     let rec read scripts operands = function
       | [] -> (List.rev scripts, List.rev operands)
-      | "--" :: rest -> (List.rev scripts, List.rev operands @ rest)
-      | "--expression" :: script :: rest -> read (script :: scripts) operands rest
-      | ("--quiet" | "--silent" | "--posix" | "--debug" | "--sandbox" | "--regexp-extended" | "--separate" | "--unbuffered" | "--null-data" | "--zero-terminated") :: rest ->
-          read scripts operands rest
-      | "--line-length" :: _ :: rest -> read scripts operands rest
-      | arg :: rest when starts "--expression=" arg -> read (String.sub arg 13 (String.length arg - 13) :: scripts) operands rest
-      | arg :: rest when starts "--line-length=" arg -> read scripts operands rest
-      | arg :: _ when starts "--" arg -> raise Unsafe
-      | arg :: rest when String.length arg > 1 && arg.[0] = '-' ->
-          let rec cluster at =
-            match at < String.length arg with
-            | false -> read scripts operands rest
-            | true -> (
-                match arg.[at] with
-                | 'n' | 'r' | 'E' | 's' | 'u' | 'z' -> cluster (at + 1)
-                | 'e' when at + 1 < String.length arg -> read (String.sub arg (at + 1) (String.length arg - at - 1) :: scripts) operands rest
-                | 'e' -> (match rest with script :: rest -> read (script :: scripts) operands rest | [] -> raise Unsafe)
-                | 'l' when at + 1 < String.length arg -> read scripts operands rest
-                | 'l' -> (match rest with _ :: rest -> read scripts operands rest | [] -> raise Unsafe)
-                | _ -> raise Unsafe)
-          in
-          cluster 1
-      | operand :: rest -> read scripts (operand :: operands) rest
+      | arg :: rest -> (
+          match (Derived.Word.read Sed_option.of_json arg, rest) with
+          | Some Ends, rest -> (List.rev scripts, List.rev operands @ rest)
+          | Some Expression, script :: rest -> read (script :: scripts) operands rest
+          | Some (Quiet | Silent | Posix | Debug | Sandbox | Regexp_extended | Separate | Unbuffered | Null_data | Zero_terminated), rest -> read scripts operands rest
+          | Some Line_length, _ :: rest -> read scripts operands rest
+          | Some (Expression | Line_length), [] -> raise Unsafe
+          | None, rest when starts "--expression=" arg -> read (String.sub arg 13 (String.length arg - 13) :: scripts) operands rest
+          | None, rest when starts "--line-length=" arg -> read scripts operands rest
+          | None, _ when starts "--" arg -> raise Unsafe
+          | None, rest when String.length arg > 1 && arg.[0] = '-' ->
+              let rec cluster at =
+                match at < String.length arg with
+                | false -> read scripts operands rest
+                | true -> (
+                    match arg.[at] with
+                    | 'n' | 'r' | 'E' | 's' | 'u' | 'z' -> cluster (at + 1)
+                    | 'e' when at + 1 < String.length arg -> read (String.sub arg (at + 1) (String.length arg - at - 1) :: scripts) operands rest
+                    | 'e' -> (match rest with script :: rest -> read (script :: scripts) operands rest | [] -> raise Unsafe)
+                    | 'l' when at + 1 < String.length arg -> read scripts operands rest
+                    | 'l' -> (match rest with _ :: rest -> read scripts operands rest | [] -> raise Unsafe)
+                    | _ -> raise Unsafe)
+              in
+              cluster 1
+          | None, rest -> read scripts (arg :: operands) rest)
     in
     match read [] [] args with
     | [], [] -> raise Unsafe
@@ -334,53 +408,53 @@ let of_command text =
   in
   let read_only name args =
     let literals () = List.map (function [ Command.Literal arg ] -> arg | _ -> raise Unsafe) args in
-    match name with
-    | "ls" | "cat" | "head" | "tail" | "grep" | "wc" | "diff" | "pwd" | "echo" | "which" | "stat" | "jq" -> name
-    | "rg" ->
+    let reads reader = Program.Reads reader in
+    match Derived.Word.read Program.reader_of_json name with
+    | Some ((Ls | Cat | Head | Tail | Grep | Wc | Diff | Pwd | Echo | Which | Stat | Jq) as reader) -> reads reader
+    | Some Rg ->
         refusing ~short:"" ~long:[ "--pre"; "--hostname-bin" ] (literals ());
-        name
-    | "sort" ->
+        reads Rg
+    | Some Sort ->
         refusing ~short:"o" ~long:[ "--output"; "--compress-program" ] (literals ());
-        name
-    | "tree" ->
+        reads Sort
+    | Some Tree ->
         refusing ~short:"oR" ~long:[ "--output" ] (literals ());
-        name
-    | "file" ->
+        reads Tree
+    | Some File ->
         refusing ~short:"C" ~long:[ "--compile" ] (literals ());
-        name
-    | "uniq" -> (
+        reads File
+    | Some Uniq -> (
         let rec operands = function
           | [] -> []
           | "--" :: rest -> rest
           | arg :: rest when arg <> "-" && starts "-" arg -> operands rest
           | arg :: rest -> arg :: operands rest
         in
-        match operands (literals ()) with _ :: _ :: _ -> raise Unsafe | [] | [ _ ] -> name)
-    | "find" -> (
+        match operands (literals ()) with _ :: _ :: _ -> raise Unsafe | [] | [ _ ] -> reads Uniq)
+    | Some Find -> (
         match List.exists (fun arg -> List.mem arg [ "-exec"; "-execdir"; "-ok"; "-okdir"; "-delete"; "-fprint"; "-fprint0"; "-fprintf"; "-fls" ]) (literals ()) with
         | true -> raise Unsafe
-        | false -> name)
-    | "sed" ->
+        | false -> reads Find)
+    | Some Sed ->
         sed (literals ());
-        name
-    | "awk" ->
+        reads Sed
+    | Some Awk ->
         awk (literals ());
-        name
-    | "git" -> (
-        match literals () with
-        | "--no-pager" :: sub :: rest | sub :: rest -> (
-            match sub with
-            | "status" | "log" | "diff" | "show" ->
+        reads Awk
+    | None -> (
+        match (name, literals ()) with
+        | "git", ("--no-pager" :: sub :: rest | sub :: rest) -> (
+            match Derived.Word.read Program.Git.of_json sub with
+            | Some ((Status | Log | Diff | Show) as git) ->
                 refusing ~short:"" ~long:[ "--output"; "--ext-diff"; "--textconv" ] rest;
-                "git " ^ sub
-            | "branch"
+                Program.Git git
+            | Some Branch
               when List.for_all
                      (fun arg -> List.mem arg [ "-a"; "-r"; "-v"; "-vv"; "-l"; "--all"; "--remotes"; "--verbose"; "--list"; "--show-current"; "--no-color"; "--merged"; "--no-merged" ])
                      rest ->
-                "git branch"
-            | _ -> raise Unsafe)
-        | [] -> raise Unsafe)
-    | _ -> raise Unsafe
+                Program.Git Branch
+            | Some Branch | None -> raise Unsafe)
+        | _, _ -> raise Unsafe)
   in
   let programs (command : Command.t) =
     List.fold_left

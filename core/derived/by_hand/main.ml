@@ -1,10 +1,18 @@
+type mode = Check | Write
+
 let () =
   let failed why =
     prerr_endline ("json by hand: " ^ why);
     exit 1
   in
-  match Sys.argv with
-  | [| _; mode; root; baseline_file; allowed_file |] -> (
+  let read_line =
+    let open Cmdliner in
+    let file place docv = Arg.(required & pos place (some string) None & info [] ~docv) in
+    let line mode = Term.(const (fun root baseline_file allowed_file -> (mode, root, baseline_file, allowed_file)) $ file 0 "ROOT" $ file 1 "BASELINE" $ file 2 "ALLOWED") in
+    Cmd.eval_value (Cmd.group (Cmd.info "by_hand") [ Cmd.v (Cmd.info "check") (line Check); Cmd.v (Cmd.info "write") (line Write) ])
+  in
+  match read_line with
+  | Ok (`Ok (mode, root, baseline_file, allowed_file)) -> (
       let read path = In_channel.with_open_bin path In_channel.input_all in
       let rec sources folder =
         Sys.readdir (Filename.concat root folder)
@@ -16,7 +24,7 @@ let () =
                | false ->
                    if Filename.check_suffix name ".ml" && not (String.starts_with ~prefix:"test_" name) then [ (file, read (Filename.concat root file)) ] else [])
       in
-      let ( let* ) = Result.bind in
+      let open Result.Syntax in
       let found =
         let* allowances = By_hand.allowances (read allowed_file) in
         let* baseline = By_hand.baseline (read baseline_file) in
@@ -32,17 +40,17 @@ let () =
                 prerr_endline (Printf.sprintf "json by hand: %s built %d, now %d; taken %d, now %d" file was.built now.built was.taken now.taken))
           in
           match (mode, rose, changes) with
-          | "check", [], [] -> ()
-          | "check", [], _ :: _ ->
+          | Check, [], [] -> ()
+          | Check, [], _ :: _ ->
               told changes;
               failed
                 "the baseline is stale; lower it with `dune exec core/derived/by_hand/main.exe -- write . core/derived/by_hand/baseline core/derived/by_hand/allowed`"
-          | ("check" | "write"), _ :: _, _ ->
+          | (Check | Write), _ :: _, _ ->
               told rose;
               failed "JSON goes through [@@deriving json] (AGENTS.md); these counts may only fall. JSON with no type of ours goes to `allowed` with its reason"
-          | "write", [], _ ->
+          | Write, [], _ ->
               Out_channel.with_open_bin baseline_file (fun channel -> Out_channel.output_string channel (By_hand.to_baseline counts));
               let { By_hand.built; taken } = By_hand.total counts in
-              Printf.printf "json by hand: built %d, taken %d\n" built taken
-          | _ -> failed "the mode is check or write"))
-  | _ -> failed "usage: main.exe (check|write) <root> <baseline> <allowed>"
+              Printf.printf "json by hand: built %d, taken %d\n" built taken))
+  | Ok (`Help | `Version) -> ()
+  | Error (`Parse | `Term | `Exn) -> exit 2

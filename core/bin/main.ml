@@ -690,6 +690,7 @@ let () =
                 queue_finished item.number
                   (match !answered with
                   | Protocol.Chat_opened _ -> None
+                  | Problem { problem = Model_not_configured { setup = Helpers_need_key } } -> Some Model.helpers_need_key
                   | Problem { problem = Model_not_configured _ } -> Some "Choose a model before sending this message."
                   | Problem { problem = Correction_refused { report } } -> Some report
                   | _ -> Some "The core could not send this queued message.");
@@ -793,6 +794,7 @@ let () =
                   Lwt.bind
                     (Converse.unstarted converse session held
                        (match problem with
+                       | Model_not_configured { setup = Helpers_need_key } -> Model.helpers_need_key
                        | Model_not_configured _ -> "There is no model to answer with here yet. Choose one with the model chip, then send it again."
                        | other -> Yojson.Basic.to_string (Protocol.problem_to_json other)))
                     (fun () -> reply refused)

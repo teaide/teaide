@@ -9,7 +9,7 @@
 (executable
  (name main)
  (modules main)
- (libraries apiparity protocol_schema mcp_api))
+ (libraries cmdliner apiparity protocol_schema mcp_api))
 
 (test
  (name test_apiparity)

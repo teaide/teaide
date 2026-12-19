@@ -36,7 +36,7 @@ let folder ~executable part =
 let build_of_manifest manifest = Digestif.SHA256.(to_hex (digest_string manifest))
 
 let local ~executable =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let real path = try Unix.realpath path with Unix.Unix_error _ -> path in
   let program = real executable in
   let near = Integration.Hub.near program in
@@ -109,5 +109,5 @@ let probe_script ~home =
 let json_of_error error =
   Fault.json
     (match error with
-    | Part_missing part -> { (Fault.coded "build_incomplete") with missing = Some part }
-    | Unreadable { path; report } -> { (Fault.coded "build_unreadable") with path = Some path; report = Some report })
+    | Part_missing part -> { (Fault.coded Build_incomplete) with missing = Some part }
+    | Unreadable { path; report } -> { (Fault.coded Build_unreadable) with path = Some path; report = Some report })

@@ -187,8 +187,12 @@ module Called = struct
   type running = { command : string; lane : string } [@@deriving to_json]
   type turn = { number : int; text : string; agents : string list } [@@deriving to_json]
 
+  (** Where a goal's session stands, as [session] says it. *)
+  type standing = Starting [@name "starting"] | Running [@name "running"] | Needs_you [@name "needs-you"] | Ended [@name "ended"]
+  [@@deriving to_json] [@@compact_variants]
+
   (** A goal's session as [session] answers it. *)
-  type session = { goal : string; standing : string; turns : turn list; settings : Derived.Foreign.t; undo : Derived.Foreign.t option [@option] } [@@deriving to_json]
+  type session = { goal : string; standing : standing; turns : turn list; settings : Derived.Foreign.t; undo : Derived.Foreign.t option [@option] } [@@deriving to_json]
 
   let said of_json json = Result.to_option (Derived.read of_json json)
   let safe json = (json : Yojson.Basic.t :> Yojson.Safe.t)
@@ -1239,7 +1243,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                               (Project_command.answered call
                                                  ~output:(Option.fold ~none:"" ~some:(function Value.V_string out -> out | _ -> "") (List.find_map (function "out", value -> Some value | _ -> None) fields))
                                                  ~ending:(Exited number)
-                                                 ~duration_ms:(Float.to_int ((Unix.gettimeofday () -. started) *. 1000.)))
+                                                 ~took:(Duration.between started (Unix.gettimeofday ())))
                                              :> Yojson.Safe.t)),
                                       match Project_command.reach declared with Call_reads -> state | Call_changes -> after )
                               | performed -> performed)
@@ -2281,9 +2285,17 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
               let+ () = step "Building the widget" in
               noticed t agent (Began (Awaiting_tool { tool = "build" }))
           | Broke _ -> step "The widget failed to build. Retrying."
-          | Tried { trial = Fine; _ } -> step "The widget displayed live data"
+          | Trying _ -> step "Checking the widget on live data"
+          | Tried { trial = Fine; _ } -> step "The widget shows live data"
           | Tried { trial = Rendered; _ } -> step "The widget rendered"
+          | Tried { trial = Awaits_person; _ } -> step "The widget is live and waits for you to use it"
+          | Tried { trial = Unfed; _ } -> step "The widget is live and has no data yet"
+          | Tried { trial = Silent sources; _ } -> step ("The widget is live; no data came yet from " ^ String.concat ", " sources)
+          | Tried { trial = Unseen; _ } -> step "The widget runs, but what it shows could not be read"
+          | Tried { trial = Overdue seconds; _ } -> step (Printf.sprintf "The widget runs; its first screen did not come within %d seconds" seconds)
           | Tried { trial; _ } -> step ("Live data check: " ^ Maker.Trial.describe trial)
+          | Shooting { round = 0; _ } -> step "Checking the widget at a dock's and a tab's size"
+          | Shooting _ -> step "Checking the fixed widget at a dock's and a tab's size"
           | Reviewed { round; tally; _ } ->
               step
                 (Printf.sprintf "Checked the widget at a dock's and a tab's size%s: %s"
@@ -2412,7 +2424,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
           let made = Widgets.Layer.Name.widget name in
           let report =
             String.concat " "
-              ((match trial with Fine | Rendered | Silent _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
+              ((match trial with Fine | Rendered | Awaits_person | Unfed | Silent _ | Unseen | Overdue _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
           in
           let where =
             match place with
@@ -2971,8 +2983,8 @@ let start t ~where ~context ~by text =
       | Unclear -> ());
       launch t ~where ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
       goal)
-    (match (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context)), summons) with
-    | Ok model, _ -> Ok model
+    (match (Result.bind (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context))) (Model.helper Build.current), summons) with
+    | Ok helper, _ -> Ok (Model.helping helper)
     | Error _, Some _ -> Ok Model.absent
     | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
 
@@ -2992,7 +3004,9 @@ let continue_goal t ~by goal ~budget =
         (fun model ->
           append t (Goal_budget_raised { goal; previous = raised.from.budget; budget; by });
           launch t ~where:Core_folder ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
-        (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal)))))
+        (Result.map_error
+           (fun (`Model setup) -> Protocol.Model_not_configured { setup })
+           (Result.map Model.helping (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.helper Build.current)))))
 
 let stop_agent t (Protocol.Agent_id key as agent) =
   Result.map_error (fun () -> Protocol.Agent_not_running { agent }) (stopped t.agents key Person_stopped)
@@ -3185,7 +3199,9 @@ let followed t ~context ~author ~comment goal ~target ~chosen said =
           append t (Goal_followed { goal; turn = followable.next; text = said; target; by = author; comment });
           launch t ~where:Core_folder ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said; course; before; parent; title; chosen }) ~by:author;
           Followed { goal; turn = followable.next })
-        (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal))))
+        (Result.map_error
+           (fun (`Model setup) -> Protocol.Model_not_configured { setup })
+           (Result.map Model.helping (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.helper Build.current))))
 
 let send t ~by ~author ~context ~to_ ~mixed text =
   let events = Log.since t.log 0 in
@@ -3379,7 +3395,7 @@ let session t goal =
            (Called.session_to_json
               {
                 goal = key;
-                standing = (match session.standing with Starting -> "starting" | Running -> "running" | Needs_you _ -> "needs-you" | Ended _ -> "ended");
+                standing = (match session.standing with Starting -> Starting | Running -> Running | Needs_you _ -> Needs_you | Ended _ -> Ended);
                 turns =
                   List.map
                     (fun (turn : Sessions.Standing.turn) : Called.turn ->

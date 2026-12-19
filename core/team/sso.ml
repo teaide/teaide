@@ -131,7 +131,7 @@ let discovered t config =
   | None ->
       Lwt.map
         (function
-          | Ok ({ status = 200; body; _ } : Integration.Http.response) -> (
+          | Ok ({ status = Named Success; body; _ } : Integration.Http.response) -> (
               match Yojson.Safe.from_string body with
               | json -> (
                   match Derived.read (Wire.first_fields Wire.discovery_of_json) json with
@@ -141,7 +141,7 @@ let discovered t config =
                   | Ok _ -> Error (`Sso (Undiscovered "no endpoints"))
                   | Error _ -> Error (`Sso (Undiscovered "not an object")))
               | exception Yojson.Json_error report -> Error (`Sso (Undiscovered report)))
-          | Ok { status; _ } -> Error (`Sso (Undiscovered (Printf.sprintf "status %d" status)))
+          | Ok { status; _ } -> Error (`Sso (Undiscovered (Printf.sprintf "status %d" (Status.code status))))
           | Error (`Http (Integration.Http.Unreachable report)) -> Error (`Sso (Undiscovered report)))
         (Integration.Http.request ~headers:[ "Accept: application/json" ] Api.Get (config.issuer ^ "/.well-known/openid-configuration"))
 
@@ -174,7 +174,7 @@ let finish t config ~secret ~state ~code ~now =
       Lwt_result.bind (discovered t config) (fun (_, token) ->
           Lwt.map
             (function
-              | Ok ({ status = 200; body; _ } : Integration.Http.response) -> (
+              | Ok ({ status = Named Success; body; _ } : Integration.Http.response) -> (
                   match Yojson.Safe.from_string body with
                   | json -> (
                       match Derived.read (Wire.first_fields Wire.exchange_of_json) json with
@@ -182,7 +182,7 @@ let finish t config ~secret ~state ~code ~now =
                       | Ok _ -> Error (`Sso (Exchange_failed "no id_token"))
                       | Error _ -> Error (`Sso (Exchange_failed "not an object")))
                   | exception Yojson.Json_error report -> Error (`Sso (Exchange_failed report)))
-              | Ok { status; body; _ } -> Error (`Sso (Exchange_failed (Printf.sprintf "status %d: %s" status (if String.length body > 200 then String.sub body 0 200 else body))))
+              | Ok { status; body; _ } -> Error (`Sso (Exchange_failed (Printf.sprintf "status %d: %s" (Status.code status) (if String.length body > 200 then String.sub body 0 200 else body))))
               | Error (`Http (Integration.Http.Unreachable report)) -> Error (`Sso (Exchange_failed report)))
             (Integration.Http.request
                ~headers:[ "Content-Type: application/x-www-form-urlencoded"; "Accept: application/json" ]

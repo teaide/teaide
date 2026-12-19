@@ -47,7 +47,7 @@ type wire = {
 
 
 let verify expected token =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let failed error = Error (`Id_token error) in
   let* jwt = Result.map_error (function `Jwt Jwt.Malformed -> `Id_token Malformed | `Jwt Jwt.Bad_signature -> `Id_token Bad_signature) (Jwt.decode token) in
   let* () =

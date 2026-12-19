@@ -1,32 +1,33 @@
-type kind = View | Widget | Layout | Layer | Pack | Session | Agent | Person | File | Diff | Comment | Integration | Setting | Command | Evidence | Machine | Terminal | Thread | Budget | Store_app
+type kind =
+  | View [@name "view"]
+  | Widget [@name "widget"]
+  | Layout [@name "layout"]
+  | Layer [@name "layer"]
+  | Pack [@name "pack"]
+  | Session [@name "goal"]
+  | Agent [@name "agent"]
+  | Person [@name "person"]
+  | File [@name "file"]
+  | Diff [@name "diff"]
+  | Comment [@name "comment"]
+  | Integration [@name "integration"]
+  | Setting [@name "setting"]
+  | Command [@name "command"]
+  | Evidence [@name "evidence"]
+  | Machine [@name "machine"]
+  | Terminal [@name "terminal"]
+  | Thread [@name "thread"]
+  | Budget [@name "budget"]
+  | Store_app [@name "store"]
+[@@deriving json] [@@compact_variants]
 type t = { kind : kind; id : string }
 type error = Not_teaide of string | Unknown_kind of string | No_id of string | Bad_escape of string
 
 let kinds = [ View; Widget; Layout; Layer; Pack; Session; Agent; Person; File; Diff; Comment; Integration; Setting; Command; Evidence; Machine; Terminal; Thread; Budget; Store_app ]
 
-let word = function
-  | View -> "view"
-  | Widget -> "widget"
-  | Layout -> "layout"
-  | Layer -> "layer"
-  | Pack -> "pack"
-  | Session -> "goal"
-  | Agent -> "agent"
-  | Person -> "person"
-  | File -> "file"
-  | Diff -> "diff"
-  | Comment -> "comment"
-  | Integration -> "integration"
-  | Setting -> "setting"
-  | Command -> "command"
-  | Evidence -> "evidence"
-  | Machine -> "machine"
-  | Terminal -> "terminal"
-  | Thread -> "thread"
-  | Budget -> "budget"
-  | Store_app -> "store"
+let word kind = Derived.Word.said kind_to_json kind
 
-let kind_of_word named = List.find_opt (fun kind -> word kind = named) kinds
+let kind_of_word named = Derived.Word.read kind_of_json named
 let make kind id = match id with "" -> None | _ -> Some { kind; id }
 
 let to_uri { kind; id } =

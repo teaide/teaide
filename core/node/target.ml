@@ -51,8 +51,12 @@ let make ?user ?port ?path host =
         Error (`Target (Bad_path text))
     | known -> Ok known
   in
-  Result.bind user (fun user ->
-      Result.bind host (fun host -> Result.bind port (fun port -> Result.map (fun path -> { user; host; port; path }) path)))
+  let open Result.Syntax in
+  let* user = user in
+  let* host = host in
+  let* port = port in
+  let+ path = path in
+  { user; host; port; path }
 
 let parse text =
   let after prefix text =
@@ -95,31 +99,32 @@ let parse text =
   | _ -> (
       let url = after "ssh://" text in
       let body = Option.value ~default:text url in
-      Result.bind (user_and body) (fun (user, rest) ->
-          Result.bind (host_and rest) (fun (host, rest) ->
-              match (url, rest) with
-              | _, "" -> built ?user host
-              | Some _, _ when rest.[0] = '/' -> built ?user ~path:(below_port rest) host
-              | Some _, _ when rest.[0] = ':' -> (
-                  let rest = String.sub rest 1 (String.length rest - 1) in
-                  match String.index_opt rest '/' with
-                  | None -> Result.bind (port_of rest) (fun port -> built ?user ~port host)
-                  | Some at ->
-                      let port, path = cut at rest in
-                      Result.bind (port_of port) (fun port -> built ?user ~port ~path:(below_port ("/" ^ path)) host))
-              | None, _ when rest.[0] = ':' && String.length rest > 1 && rest.[1] = ':' ->
-                  Error (`Target (Unbracketed_ipv6 text))
-              | None, _ when rest.[0] = ':' -> (
-                  let rest = String.sub rest 1 (String.length rest - 1) in
-                  let digits = Option.value ~default:(String.length rest) (String.index_opt rest '/') in
-                  match (rest, all digit (String.sub rest 0 digits)) with
-                  | "", _ -> Error (`Target (Bad_path ""))
-                  | _, true when digits = String.length rest -> Result.bind (port_of rest) (fun port -> built ?user ~port host)
-                  | _, true ->
-                      let port, path = cut digits rest in
-                      Result.bind (port_of port) (fun port -> built ?user ~port ~path:(below_port ("/" ^ path)) host)
-                  | _, false -> built ?user ~path:(Option.value ~default:rest (after "./" rest)) host)
-              | _, _ -> Error (`Target (Bad_host rest)))))
+      let open Result.Syntax in
+      let* user, rest = user_and body in
+      let* host, rest = host_and rest in
+      match (url, rest) with
+      | _, "" -> built ?user host
+      | Some _, _ when rest.[0] = '/' -> built ?user ~path:(below_port rest) host
+      | Some _, _ when rest.[0] = ':' -> (
+          let rest = String.sub rest 1 (String.length rest - 1) in
+          match String.index_opt rest '/' with
+          | None -> Result.bind (port_of rest) (fun port -> built ?user ~port host)
+          | Some at ->
+              let port, path = cut at rest in
+              Result.bind (port_of port) (fun port -> built ?user ~port ~path:(below_port ("/" ^ path)) host))
+      | None, _ when rest.[0] = ':' && String.length rest > 1 && rest.[1] = ':' ->
+          Error (`Target (Unbracketed_ipv6 text))
+      | None, _ when rest.[0] = ':' -> (
+          let rest = String.sub rest 1 (String.length rest - 1) in
+          let digits = Option.value ~default:(String.length rest) (String.index_opt rest '/') in
+          match (rest, all digit (String.sub rest 0 digits)) with
+          | "", _ -> Error (`Target (Bad_path ""))
+          | _, true when digits = String.length rest -> Result.bind (port_of rest) (fun port -> built ?user ~port host)
+          | _, true ->
+              let port, path = cut digits rest in
+              Result.bind (port_of port) (fun port -> built ?user ~port ~path:(below_port ("/" ^ path)) host)
+          | _, false -> built ?user ~path:(Option.value ~default:rest (after "./" rest)) host)
+      | _, _ -> Error (`Target (Bad_host rest)))
 
 let host_text t = match t.host with Name text | Ipv4 text | Ipv6 text -> text
 
@@ -138,11 +143,11 @@ let key t = to_string { t with path = None }
 let ssh t = Option.fold ~none:[] ~some:(fun port -> [ "-p"; string_of_int port ]) t.port @ Option.fold ~none:[] ~some:(fun user -> [ "-l"; user ]) t.user
 
 let json_of_error error =
-  let coded code text = Fault.json { (Fault.coded code) with text = Some text } in
+  let coded (code : Fault.Code.t) text = Fault.json { (Fault.coded code) with text = Some text } in
   match error with
-  | Empty -> Fault.json (Fault.coded "target_empty")
-  | Bad_user text -> coded "bad_user" text
-  | Bad_host text -> coded "bad_host" text
-  | Bad_port text -> coded "bad_port" text
-  | Bad_path text -> coded "bad_path" text
-  | Unbracketed_ipv6 text -> coded "unbracketed_ipv6" text
+  | Empty -> Fault.json (Fault.coded Target_empty)
+  | Bad_user text -> coded Bad_user text
+  | Bad_host text -> coded Bad_host text
+  | Bad_port text -> coded Bad_port text
+  | Bad_path text -> coded Bad_path text
+  | Unbracketed_ipv6 text -> coded Unbracketed_ipv6 text

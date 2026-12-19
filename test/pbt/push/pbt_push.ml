@@ -492,7 +492,7 @@ let () =
           | Ok () -> status >= 200 && status < 300
           | Error (`Delivery Push.Delivery.Gone) -> status = 404 || status = 410
           | Error (`Delivery (Push.Delivery.Refused { status = refused; reason })) ->
-              refused = status && reason = "the reason" && (status < 200 || status >= 300) && status <> 404 && status <> 410
+              Status.code refused = status && reason = "the reason" && (status < 200 || status >= 300) && status <> 404 && status <> 410
           | Error (`Delivery (Push.Delivery.Unreachable _) | `Message _) -> false)
           && List.assoc_opt "ttl" headers = Some (string_of_int (max 0 ttl))
           && List.assoc_opt "urgency" headers

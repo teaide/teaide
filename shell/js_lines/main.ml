@@ -1,10 +1,18 @@
+type mode = Check | Write
+
 let () =
   let failed why =
     prerr_endline ("js lines: " ^ why);
     exit 1
   in
-  match Sys.argv with
-  | [| _; mode; root; baseline_file |] -> (
+  let read_line =
+    let open Cmdliner in
+    let file place docv = Arg.(required & pos place (some string) None & info [] ~docv) in
+    let line mode = Term.(const (fun root baseline_file -> (mode, root, baseline_file)) $ file 0 "ROOT" $ file 1 "BASELINE") in
+    Cmd.eval_value (Cmd.group (Cmd.info "js_lines") [ Cmd.v (Cmd.info "check") (line Check); Cmd.v (Cmd.info "write") (line Write) ])
+  in
+  match read_line with
+  | Ok (`Ok (mode, root, baseline_file)) -> (
       let read path = In_channel.with_open_bin path In_channel.input_all in
       let sources folder =
         Sys.readdir (Filename.concat root folder)
@@ -26,15 +34,15 @@ let () =
                 prerr_endline (Printf.sprintf "js lines: %s %d, now %d" file was now))
           in
           match (mode, rose, changes) with
-          | "check", [], [] -> ()
-          | "check", [], _ :: _ ->
+          | Check, [], [] -> ()
+          | Check, [], _ :: _ ->
               told changes;
               failed "the baseline is stale; lower it with `dune exec shell/js_lines/main.exe -- write . shell/js_lines/baseline`"
-          | ("check" | "write"), _ :: _, _ ->
+          | (Check | Write), _ :: _, _ ->
               told rose;
               failed "JavaScript is only a thin adapter for Elm (AGENTS.md); these counts may only fall. Put the logic in Elm or Melange"
-          | "write", [], _ ->
+          | Write, [], _ ->
               Out_channel.with_open_bin baseline_file (fun channel -> Out_channel.output_string channel (Js_lines.to_baseline counts));
-              Printf.printf "js lines: %d\n" (Js_lines.total counts)
-          | _ -> failed "the mode is check or write"))
-  | _ -> failed "usage: main.exe (check|write) <root> <baseline>"
+              Printf.printf "js lines: %d\n" (Js_lines.total counts)))
+  | Ok (`Help | `Version) -> ()
+  | Error (`Parse | `Term | `Exn) -> exit 2

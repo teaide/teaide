@@ -43,8 +43,9 @@ if [ "$build" = yes ]; then
   command -v opam >/dev/null || fail "opam is missing"
   eval "$(opam env --switch="${TEAIDE_OPAM_SWITCH:-test54}" --set-switch)"
   echo "package-mac: building TeaIDE $version (opam switch ${TEAIDE_OPAM_SWITCH:-test54}, Dartea $DARTEA)"
-  "$root/scripts/build.sh"
+  "$root/scripts/build.sh" --release
 fi
+grep -qx "let current = Release" "$built/core/build/build.ml" || fail "_build holds a development build, whose helpers may run on a plan login; build with scripts/build.sh --release"
 for part in core/bin/main.exe integrations/teaide_mcp.exe shell/www/index.html shell/www/main.js shell/www/host.js shell/www/kit.js packs/home skills; do
   [ -e "$built/$part" ] || fail "_build/default/$part is missing; build without --no-build"
 done

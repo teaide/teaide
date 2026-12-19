@@ -392,34 +392,48 @@ let hosted =
       Device.hosted ~name:"Audio" ~source:Library.audio ~calls:(List.map (fun (name, _) -> (name, Value.Pure)) audio_calls);
       Device.hosted ~name:"Teaide"
        ~source:
-         (String.concat "\n"
-            [
-              "module Teaide exposing (activeFileFeed, createWidget, openFile)";
-              "";
-              "{-| TeaIDE itself. createWidget writes Name.elm into the person's own widgets over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional), changes (optional: \"head\" or \"index\", to compare the file with its last commit or its staged version), commit (optional: a commit hash, to show what that commit changed in the file) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed, or with malformed. activeFileFeed follows the file open in the Code screen as { path }, path null when none is.";
-              "-}";
-              "";
-              "import Agent exposing (Task)";
-              "import Json.Decode as Decode";
-              "import Json.Encode as Encode";
-              "import Live";
-              "";
-              "";
-              "activeFileFeed : (Decode.Value -> msg) -> Sub msg";
-              "activeFileFeed toMsg =";
-              "    Live.listen \"teaide.active_file\" toMsg";
-              "";
-              "";
-              "createWidget : Encode.Value -> Task String Decode.Value";
-              "createWidget arguments =";
-              "    Elm.Kernel.Agent.call \"teaide.create_widget\" arguments";
-              "";
-              "";
-              "openFile : Encode.Value -> Task String Decode.Value";
-              "openFile arguments =";
-              "    Elm.Kernel.Agent.call \"teaide.open_file\" arguments";
-              "";
-            ])
+         (let open Elm_source in
+          let called name kernel =
+            Declaration.Value
+              {
+                doc = None;
+                annotation = Some (Type.Function (Build.named ~qualifier:"Encode" "Value" [], Build.named "Task" [ Build.named "String" []; Build.named ~qualifier:"Decode" "Value" [] ]));
+                name = Lower.known name;
+                arguments = [ Build.bound "arguments" ];
+                body = Build.apply (Build.value "Elm.Kernel.Agent" "call") [ String kernel; Build.variable "arguments" ];
+              }
+          in
+          File.print
+            {
+              name = Module_name.known "Teaide";
+              exposing = Only (Build.exposed_value "activeFileFeed", [ Build.exposed_value "createWidget"; Build.exposed_value "openFile" ]);
+              doc =
+                Some
+                  "TeaIDE itself. createWidget writes Name.elm into the person's own widgets over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional), changes (optional: \"head\" or \"index\", to compare the file with its last commit or its staged version), commit (optional: a commit hash, to show what that commit changed in the file) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed, or with malformed. activeFileFeed follows the file open in the Code screen as { path }, path null when none is.";
+              imports =
+                [
+                  Build.import ~exposing:(Only (Build.exposed_type "Task", [])) "Agent";
+                  Build.import ~alias:"Decode" "Json.Decode";
+                  Build.import ~alias:"Encode" "Json.Encode";
+                  Build.import "Live";
+                ];
+              declarations =
+                [
+                  Value
+                    {
+                      doc = None;
+                      annotation =
+                        Some
+                          (Type.Function
+                             (Type.Function (Build.named ~qualifier:"Decode" "Value" [], Variable (Lower.known "msg")), Build.named "Sub" [ Variable (Lower.known "msg") ]));
+                      name = Lower.known "activeFileFeed";
+                      arguments = [ Build.bound "toMsg" ];
+                      body = Build.apply (Build.value "Live" "listen") [ String "teaide.active_file"; Build.variable "toMsg" ];
+                    };
+                  called "createWidget" "teaide.create_widget";
+                  called "openFile" "teaide.open_file";
+                ];
+            })
        ~calls:
          [
            ("teaide.create_widget", Value.Irreversible { question = "teaide: create_widget"; declined = Value.V_string "declined" });
@@ -505,24 +519,45 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
                    ("Feed", Library.feed);
                    ("Auto", Library.auto);
                    ( "TeaideView",
-                     {elm|module TeaideView exposing (main)
-
-import Auto
-import Json.Decode as Decode
-import Json.Encode as Encode
-import Live
-import Widget
-
-
-main : Live.Program Decode.Value Decode.Value (Widget.Widget Decode.Value)
-main =
-    Live.program
-        { init = ( Encode.null, Cmd.none )
-        , update = \value _ -> ( value, Cmd.none )
-        , view = Auto.view
-        , subscriptions = \_ -> Live.listen "teaide.view" identity
-        }
-|elm} );
+                     let open Elm_source in
+                     File.print
+                       {
+                         name = Module_name.known "TeaideView";
+                         exposing = Only (Build.exposed_value "main", []);
+                         doc = None;
+                         imports =
+                           [ Build.import "Auto"; Build.import ~alias:"Decode" "Json.Decode"; Build.import ~alias:"Encode" "Json.Encode"; Build.import "Live"; Build.import "Widget" ];
+                         declarations =
+                           [
+                             Value
+                               {
+                                 doc = None;
+                                 annotation =
+                                   Some
+                                     (Build.named ~qualifier:"Live" "Program"
+                                        [
+                                          Build.named ~qualifier:"Decode" "Value" [];
+                                          Build.named ~qualifier:"Decode" "Value" [];
+                                          Build.named ~qualifier:"Widget" "Widget" [ Build.named ~qualifier:"Decode" "Value" [] ];
+                                        ]);
+                                 name = Lower.known "main";
+                                 arguments = [];
+                                 body =
+                                   Build.apply (Build.value "Live" "program")
+                                     [
+                                       Record
+                                         [
+                                           (Lower.known "init", Tuple (Build.value "Encode" "null", Build.value "Cmd" "none", None));
+                                           ( Lower.known "update",
+                                             Lambda (Build.bound "value", [ Anything ], Tuple (Build.variable "value", Build.value "Cmd" "none", None)) );
+                                           (Lower.known "view", Build.value "Auto" "view");
+                                           ( Lower.known "subscriptions",
+                                             Lambda (Anything, [], Build.apply (Build.value "Live" "listen") [ String "teaide.view"; Build.variable "identity" ]) );
+                                         ];
+                                     ];
+                               };
+                           ];
+                       } );
                  ]
                  ~entries:[ { Value.module_name = "TeaideView"; name = "main" } ])));
   }
@@ -696,7 +731,7 @@ let data bus source =
                ended = (match ended with Not_ended -> None | Expired -> Some "expired" | Failed _ -> Some "failed");
                report = (match ended with Failed report -> Some report | Not_ended | Expired -> None);
              }
-         | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (int_of_float (until *. 1000.)) }
+         | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (Duration.to_ms (Duration.of_seconds until)) }
          | Signed_in { name; device; via } -> { none with state = Signed_in; name = Some name; device = Some device; via = Some via })
   | _ when source = "cloud.owner" -> fed Fed.owner_to_json { name = bus.host.workspace.owner () }
   | _ when source = "cloud.devices" ->
@@ -2401,16 +2436,16 @@ let preview (t : t) ~scope ~source =
                         })
                 (candidate t name (Layers.Stack.modules proposed (Layers.Stack.size proposed)))))
 
-type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list; pressed : Yojson.Safe.t -> string option -> sighting option }
+type sighting = { tree : Yojson.Safe.t; sources : (string * answer) list; pressed : Yojson.Safe.t -> string option -> sighting option }
+and answer = Gave_items | Gave_none | Gave_state | Unanswered
 
-let rec seen live ~fed ~silent =
+let rec seen live ~sources =
   Option.bind (Result.to_option (Live.drawn live)) (fun value ->
       Option.map
         (fun tree ->
          {
            tree;
-           fed;
-           silent;
+           sources;
            pressed =
              (fun path text ->
                Option.bind (steps_of path) (fun steps ->
@@ -2419,7 +2454,7 @@ let rec seen live ~fed ~silent =
                         (Result.bind
                            (Live.message live ~view:value steps (Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text))
                            (Live.updated live)))
-                     (fun (pressed, _) -> seen pressed ~fed ~silent)));
+                     (fun (pressed, _) -> seen pressed ~sources)));
          })
         (Result.to_option (displayed value)))
 
@@ -2432,10 +2467,18 @@ let sighted t (Protocol.Widget_id name) ~patience =
     | None when late -> Lwt.return_none
     | Some { built = Running running; _ } -> (
         let sources = Result.fold ~ok:(List.map (fun (listening : Live.listening) -> listening.source)) ~error:(fun _ -> []) (Live.listening running.live) in
-        let fed, silent = List.partition (fun source -> List.mem_assoc source running.fed) sources in
-        match (silent, late) with
-        | [], _ | _ :: _, true -> Lwt.return (seen running.live ~fed ~silent)
-        | _ :: _, false -> Lwt.bind (Lwt_unix.sleep 0.25) look)
+        let bus = bus t name running.manifest in
+        let answered source =
+          match (List.mem_assoc source running.fed, Option.map (Derived.read (Derived.Lenient.list_of_json Fun.id)) (data bus source)) with
+          | false, _ -> (source, Unanswered)
+          | true, Some (Ok []) -> (source, Gave_none)
+          | true, Some (Ok (_ :: _)) -> (source, Gave_items)
+          | true, (Some (Error _) | None) -> (source, Gave_state)
+        in
+        let answers = List.map answered sources in
+        match (List.exists (fun (_, answer) -> answer = Unanswered) answers, late) with
+        | false, _ | true, true -> Lwt.return (seen running.live ~sources:answers)
+        | true, false -> Lwt.bind (Lwt_unix.sleep 0.25) look)
     | None -> Lwt.bind (Lwt_unix.sleep 0.25) look
   in
   look ()

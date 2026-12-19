@@ -146,7 +146,7 @@ let discover ~resource (challenge : challenge) =
   in
   let fetched of_json url =
     Lwt.map
-      (function Ok { Http.status = 200; body; _ } -> Result.to_option (Derived.parsed of_json body) | Ok _ | Error _ -> None)
+      (function Ok { Http.status = Named Success; body; _ } -> Result.to_option (Derived.parsed of_json body) | Ok _ | Error _ -> None)
       (Http.request ~headers:[ "Accept: application/json"; "MCP-Protocol-Version: 2025-06-18" ] Api.Get url)
   in
   let rec first of_json = function
@@ -206,7 +206,7 @@ let discover ~resource (challenge : challenge) =
                ])))
 
 let refusal endpoint (response : Http.response) =
-  `Oauth (Refused { endpoint; status = response.status; code = Option.bind (Result.to_option (Derived.parsed Theirs.refused_of_json response.body)) (fun refused -> refused.error) })
+  `Oauth (Refused { endpoint; status = Status.code response.status; code = Option.bind (Result.to_option (Derived.parsed Theirs.refused_of_json response.body)) (fun refused -> refused.error) })
 
 let authorize (discovery : discovery) client ~redirect =
   let registered =
@@ -219,9 +219,9 @@ let authorize (discovery : discovery) client ~redirect =
             Lwt.map
               (Fun.flip Result.bind (fun (response : Http.response) ->
                    match (response.status, Derived.parsed Theirs.registered_of_json response.body) with
-                   | (200 | 201), Ok json ->
+                   | Named (Success | Created), Ok json ->
                        Option.fold ~none:(Error (`Oauth (Malformed endpoint))) ~some:(fun id -> Ok { id; secret = json.client_secret }) json.client_id
-                   | (200 | 201), Error _ -> Error (`Oauth (Malformed endpoint))
+                   | Named (Success | Created), Error _ -> Error (`Oauth (Malformed endpoint))
                    | _ -> Error (refusal endpoint response)))
               (Http.request
                  ~headers:[ "Content-Type: application/json"; "Accept: application/json" ]
@@ -315,7 +315,7 @@ let exchanged ~endpoint ~resource registration fields kept =
   Lwt.map
     (Fun.flip Result.bind (fun (response : Http.response) ->
          match (response.status, Derived.parsed Theirs.tokens_of_json response.body) with
-         | 200, Ok json ->
+         | Named Success, Ok json ->
              Option.fold ~none:(Error (`Oauth (Malformed endpoint)))
                ~some:(fun access ->
                  Ok
@@ -331,7 +331,7 @@ let exchanged ~endpoint ~resource registration fields kept =
                      resource;
                    })
                json.access_token
-         | 200, Error _ -> Error (`Oauth (Malformed endpoint))
+         | Named Success, Error _ -> Error (`Oauth (Malformed endpoint))
          | _ -> Error (refusal endpoint response)))
     (Http.request
        ~headers:[ "Content-Type: application/x-www-form-urlencoded"; "Accept: application/json" ]

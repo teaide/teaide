@@ -4,4 +4,4 @@
  (name team)
  (public_name teaide.team)
  (libraries derived jsonkit protocol log chat integration openid teagent.api lwt lwt.unix unix yojson digestif.c eqaf base64)
- (preprocess (per_module ((pps jsonkit.ppx) policy roster invite asks sso veil))))
+ (preprocess (per_module ((pps jsonkit.ppx) policy right roster invite asks sso veil))))

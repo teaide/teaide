@@ -113,7 +113,7 @@ type issue_save = {
 let linear (world : World.Linear.t) =
   let issues = ref world.issues in
   let team_key, team_name = world.team in
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let same a b = String.lowercase_ascii a = String.lowercase_ascii b in
   let now () =
     let at = Unix.gmtime (Unix.time ()) in

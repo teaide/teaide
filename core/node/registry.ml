@@ -16,7 +16,7 @@ module Folder = struct
   let make ~real ~device ~inode = { real; device; inode }
 
   let json_of_error error =
-    Fault.json (match error with Missing path -> { (Fault.coded "folder_missing") with path = Some path } | Not_a_directory path -> { (Fault.coded "not_a_directory") with path = Some path })
+    Fault.json (match error with Missing path -> { (Fault.coded Folder_missing) with path = Some path } | Not_a_directory path -> { (Fault.coded Not_a_directory) with path = Some path })
 end
 
 type entry = { id : string; folder : Folder.t }

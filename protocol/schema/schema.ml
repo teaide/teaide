@@ -556,6 +556,7 @@ let protocol =
               case "command_missing" [];
               case "key_missing" [ field "variable" String ];
               case "setup_untrusted" [];
+              case "helpers_need_key" [];
             ];
         };
         {
@@ -570,6 +571,7 @@ let protocol =
               case "replay_unmatched" [ field "cue" String ];
               case "replay_exhausted" [ field "cue" String; field "turn" Int ];
               case "replay_for_agents_only" [];
+              case "helper_on_plan" [];
             ];
         };
         {
@@ -963,6 +965,7 @@ let protocol =
               named "said" "chat_said" [ field "text" String; field "attachments" (Option (List (Record "chat_attachment"))); field "by" (Option (Record "steerer")) ];
               named "answered" "chat_answered" [ field "text" String ];
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
+              named "activity" "chat_activity" [ field "steps" (List String) ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
               named "failed" "chat_failed_reply" [ field "reason" String ];
               named "workspaces" "chat_workspaces" [ field "project" String; field "choices" (List (Record "workspace_choice")); field "direct" (Option String) ];

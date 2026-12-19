@@ -337,8 +337,8 @@ The maintainer's question was whether a guest's agent should think on her own de
 - **Research.** A CHI 2026 study (arXiv 2601.12134, 10 pairs) found a shared AI beats a private AI per person. It reduces miscommunication, is the least disruptive (2.71 vs 6.18) and gives more social presence. The authors recommend that AI output be visible to both partners and that a personal suggestion can be moved into the shared space.
 
 **Decision (decided 2026-12-13): both ways, set per room.** Board L, states `agents` and `agents-bring`.
-- **The room's agent:** the owner's agent, seen by all, paid by the owner.
-- **People may bring their own:** the agent thinks on its owner's device, with their login, skills and memory, and its owner pays. Its tools act on the owner's project in its own lane, and its output is always in the room.
+- **The room's agent:** the owner's agent, seen by all, paid by the owner. It answers others only on his API key; on his Claude or ChatGPT plan it answers only him.
+- **People may bring their own:** the agent thinks on its owner's device, with their login or key, skills and memory, and its owner pays. On a login (a plan) it answers only its owner. Its tools act on the owner's project in its own lane, and its output is always in the room.
 - **The owner sets the rules:**
   - who answers when code runs (me / its owner / allowed in its lane);
   - project skills on or off;
@@ -348,7 +348,7 @@ The maintainer's question was whether a guest's agent should think on her own de
 
 ## Who answers in a room (board L, `to` and `to-pick`, built 2026-12-14)
 
-- **The To chip.** In a chat with two agents or more the composer leads with a To chip. Its default is the person's own agent, else the agent that answered last. Its list names each agent with where it thinks and who pays, then Everyone here. The choice is kept per chat in the person's own page.
+- **The To chip.** In a chat with two agents or more the composer leads with a To chip. Its default is the person's own agent, else the agent that answered last. Its list names each agent with where it thinks and who pays, then Everyone here. Words to an agent on someone else's plan are refused in the room with "This model runs on Asya's ChatGPT plan, which answers only Asya…"; only an agent on a key answers them. The choice is kept per chat in the person's own page.
 - **No @ in the words.** `chat.say` carries `addressed`, the chosen agent's key, through the same room path as an @mention. Typing @Name, or picking an agent of the room in the @ picker, moves the chip and leaves the words. An @Name of a set-up agent that is not in the room still calls it in.
 - **When it joins.** A brought agent's owner picks in Your agent: a summary (the default), the whole chat, or from now on. Every later turn reads what was said since its last one, and `room__read` reads any earlier message its owner may see. The owner's own lane agents read the same way, from a summary (docs/harness.md §9).
-- **Everyone here.** The plan has no routing of its own yet, so `Rooms.heard` sends the words to the agent whose claim they touch most: its holds, then the words of its task's title. With no such claim, they go to the room's own agent (the owner's, thinking on his machine), else to the first answerer.
+- **Everyone here.** The plan has no routing of its own yet, so `Rooms.heard` sends the words to the agent whose claim they touch most: its holds, then the words of its task's title. With no such claim, they go to the room's own agent (the owner's, thinking on his machine; a guest's words reach it only on his key), else to the first answerer.

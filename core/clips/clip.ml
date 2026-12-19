@@ -16,14 +16,8 @@ module Id = struct
   let equal one other = String.compare one other = 0
 end
 
-module Duration = struct
-  type t = int
+let of_pcm bytes = Duration.of_ms (bytes / 32)
 
-  let of_milliseconds count = match count >= 0 with true -> Some count | false -> None
-  let of_pcm bytes = max 0 bytes / 32
-  let milliseconds duration = duration
-end
-
-type t = { id : Id.t; duration : Duration.t; recorded : float }
+type t = { id : Id.t; duration : Duration.t; recorded : Instant.t }
 
 let make ~id ~duration ~recorded = { id; duration; recorded }

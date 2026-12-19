@@ -94,7 +94,7 @@ type t = {
   connect : connect option;
 }
 
-let ( let* ) = Result.bind
+open Result.Syntax
 
 let refined (wire : Wire.t) =
   let three what = function [ a; b; c ] -> Ok (a, b, c) | items -> Error (`Page (what ^ " must be three, not " ^ string_of_int (List.length items))) in

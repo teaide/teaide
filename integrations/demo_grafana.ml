@@ -559,33 +559,33 @@ let tools (world : World.Grafana.t) =
         ];
       run =
         (fun arguments ->
-          Result.bind (By_fields.given arguments "datasourceUid") (fun uid ->
-              Result.bind (By_fields.given arguments "expr") (fun expr ->
-                  Result.bind (By_fields.given arguments "endTime") (fun _ ->
-                      if not (List.exists (fun (source : datasource) -> source.uid = uid) world.datasources) then Error (Tool.unknown "datasource" (`Named uid))
-                      else
-                        let series = series_of expr and start = Demo_sentry.seconds world.start in
-                        let metric = pairs (("__name__", series.metric) :: series.labels) in
-                        let point i value = `List [ `Int (start + (i * 600)); `String (Printf.sprintf "%g" value) ] in
-                        match Option.value ~default:"range" (By_fields.text arguments "queryType") with
-                        | "instant" ->
-                            let last = List.length series.values - 1 in
-                            Ok (Wire.instant_response_to_json {
-                                data = Derived.Foreign.taken (`List [ (Wire.instant_series_to_json {
-                                metric = Derived.Foreign.taken (metric);
-                                value = Derived.Foreign.taken (point last (List.nth series.values last));
-                              } :> Yojson.Safe.t) ]);
-                              } :> Yojson.Safe.t)
-                        | "range" ->
-                            Result.map
-                              (fun _ -> (Wire.range_response_to_json {
-                                  data = Derived.Foreign.taken (`List [ (Wire.range_series_to_json {
-                                  metric = Derived.Foreign.taken (metric);
-                                  values = Derived.Foreign.taken (`List (List.mapi point series.values));
-                                } :> Yojson.Safe.t) ]);
-                                } :> Yojson.Safe.t))
-                              (By_fields.given arguments "startTime")
-                        | other -> Error { Tool.code = "invalid_query_type"; id = Tool.Named other; text = "invalid query type: " ^ other }))));
+          let open Result.Syntax in
+          let* uid = By_fields.given arguments "datasourceUid" in
+          let* expr = By_fields.given arguments "expr" in
+          let* _ = By_fields.given arguments "endTime" in
+          if not (List.exists (fun (source : datasource) -> source.uid = uid) world.datasources) then Error (Tool.unknown "datasource" (`Named uid))
+          else
+            let series = series_of expr and start = Demo_sentry.seconds world.start in
+            let metric = pairs (("__name__", series.metric) :: series.labels) in
+            let point i value = `List [ `Int (start + (i * 600)); `String (Printf.sprintf "%g" value) ] in
+            match Option.value ~default:"range" (By_fields.text arguments "queryType") with
+            | "instant" ->
+                let last = List.length series.values - 1 in
+                Ok (Wire.instant_response_to_json {
+                    data = Derived.Foreign.taken (`List [ (Wire.instant_series_to_json {
+                    metric = Derived.Foreign.taken (metric);
+                    value = Derived.Foreign.taken (point last (List.nth series.values last));
+                  } :> Yojson.Safe.t) ]);
+                  } :> Yojson.Safe.t)
+            | "range" ->
+                let+ _ = By_fields.given arguments "startTime" in
+                (Wire.range_response_to_json {
+                    data = Derived.Foreign.taken (`List [ (Wire.range_series_to_json {
+                    metric = Derived.Foreign.taken (metric);
+                    values = Derived.Foreign.taken (`List (List.mapi point series.values));
+                  } :> Yojson.Safe.t) ]);
+                  } :> Yojson.Safe.t)
+            | other -> Error { Tool.code = "invalid_query_type"; id = Tool.Named other; text = "invalid query type: " ^ other });
     };
     {
       name = "list_prometheus_metric_names";
@@ -713,23 +713,23 @@ let tools (world : World.Grafana.t) =
                         items
                   | _ -> []
                 in
-                Result.bind (By_fields.given arguments "starts_at") (fun starts ->
-                    Result.bind (By_fields.given arguments "ends_at") (fun ends ->
-                        Result.bind (By_fields.given arguments "comment") (fun comment ->
-                            let id =
-                              match operation with
-                              | "update" -> By_fields.given arguments "silence_id"
-                              | _ -> Ok (Printf.sprintf "silence-%03d" (Hashtbl.length silences + 1))
-                            in
-                            Result.bind id (fun id ->
-                                if matchers = [] then Error { Tool.code = "missing_argument"; id = Tool.Named "matchers"; text = "Missing argument matchers" }
-                                else begin
-                                  Hashtbl.replace silences id
-                                    { id; matchers; starts; ends; comment; author = Option.value ~default:"grafana-assistant" (By_fields.text arguments "created_by"); standing = `Active };
-                                  Ok (Wire.silence_created_to_json {
-                                      silence_id = id;
-                                    } :> Yojson.Safe.t)
-                                end))))
+                let open Result.Syntax in
+                let* starts = By_fields.given arguments "starts_at" in
+                let* ends = By_fields.given arguments "ends_at" in
+                let* comment = By_fields.given arguments "comment" in
+                let* id =
+                  match operation with
+                  | "update" -> By_fields.given arguments "silence_id"
+                  | _ -> Ok (Printf.sprintf "silence-%03d" (Hashtbl.length silences + 1))
+                in
+                if matchers = [] then Error { Tool.code = "missing_argument"; id = Tool.Named "matchers"; text = "Missing argument matchers" }
+                else begin
+                  Hashtbl.replace silences id
+                    { id; matchers; starts; ends; comment; author = Option.value ~default:"grafana-assistant" (By_fields.text arguments "created_by"); standing = `Active };
+                  Ok (Wire.silence_created_to_json {
+                      silence_id = id;
+                    } :> Yojson.Safe.t)
+                end
             | "delete" ->
                 Result.bind (By_fields.given arguments "silence_id") (fun id ->
                     Option.fold

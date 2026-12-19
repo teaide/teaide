@@ -1,3 +1,3 @@
 (tests
- (names pbt_tape pbt_claude pbt_profiles)
- (libraries pbt model protocol trust claude teagent.llm lwt lwt.unix unix yojson qcheck-core))
+ (names pbt_tape pbt_claude pbt_profiles pbt_helpers)
+ (libraries pbt build model model_file protocol trust claude teagent.llm lwt lwt.unix unix yojson qcheck-core))

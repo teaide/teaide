@@ -3,7 +3,6 @@
 (** An integration's tool called with its arguments: its answer, or why there is none. *)
 type call = integration:string -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t
 
-val integration : Protocol.waiting_source -> string
 val title : Protocol.waiting_source -> string
 
 val words : Protocol.waiting_kind -> string

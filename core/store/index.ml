@@ -1,17 +1,16 @@
 module Category = struct
-  type t = Developer_tools | Browser | Docs | Productivity | Games | Utilities
+  type t =
+    | Developer_tools [@name "developer-tools"]
+    | Browser [@name "browser"]
+    | Docs [@name "docs"]
+    | Productivity [@name "productivity"]
+    | Games [@name "games"]
+    | Utilities [@name "utilities"]
+  [@@deriving json] [@@compact_variants]
 
   let all = [ Developer_tools; Browser; Docs; Productivity; Games; Utilities ]
-
-  let to_string = function
-    | Developer_tools -> "developer-tools"
-    | Browser -> "browser"
-    | Docs -> "docs"
-    | Productivity -> "productivity"
-    | Games -> "games"
-    | Utilities -> "utilities"
-
-  let of_string text = List.find_opt (fun category -> to_string category = text) all
+  let to_string category = Derived.Word.said to_json category
+  let of_string text = Derived.Word.read of_json text
 end
 
 type release = { version : Apps.App.Version.t; hash : Package.Hash.t; file : string; size : int }
@@ -178,7 +177,7 @@ let print t =
   ^ "\n"
 
 let read ~trusted text =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let misshaped field = Error (`Index (Misshaped field)) in
   let parsed name parse text = Option.to_result ~none:(`Index (Misshaped name)) (parse text) in
   let nonempty name = function first :: rest -> Ok (first, rest) | [] -> misshaped name in
@@ -259,7 +258,7 @@ let listing package =
           | exception Yojson.Json_error report -> unlisted ("store.json is not JSON: " ^ report)))
 
 let published secret ~store existing package ~file ~icon ~screenshots =
-  let ( let* ) = Result.bind in
+  let open Result.Syntax in
   let key = Key.Secret.public secret in
   let* () = Option.fold ~none:(Ok ()) ~some:(fun (index : t) -> if Key.Public.equal index.key key then Ok () else Error (`Index Another_key)) existing in
   let* (listed : listing) = listing package in

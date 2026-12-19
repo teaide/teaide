@@ -1,5 +1,5 @@
 (library
  (name runtimes)
  (public_name teaide.runtimes)
- (libraries derived json_rpc jsonkit streaming claude native_session yojson lwt lwt.unix unix teagent.llm)
+ (libraries build derived json_rpc jsonkit streaming claude native_session yojson lwt lwt.unix unix teagent.llm)
  (preprocess (pps jsonkit.ppx)))

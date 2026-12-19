@@ -29,9 +29,21 @@ module Tree = struct
 end
 
 module Trial = struct
-  type t = Fine | Rendered | Garbled of string | Failing of string | Empty of string | Silent of string list
+  type t =
+    | Fine
+    | Rendered
+    | Awaits_person
+    | Unfed
+    | Garbled of string
+    | Failing of string
+    | Empty of string
+    | Silent of string list
+    | Unseen
+    | Overdue of int
 
-  let judged ~fed ~silent tree =
+  type hands = Controls | No_controls
+
+  let judged ~(sources : (string * Widgets.Host.answer) list) ~hands tree =
     let rec seen (json : Yojson.Safe.t) =
       let joined values = String.concat ": " (List.filter_map (fun value -> Option.bind value (function "" -> None | text -> Some text)) values) in
       match json with
@@ -52,22 +64,27 @@ module Trial = struct
       let rec at i = i + n <= String.length whole && (String.sub whole i n = piece || at (i + 1)) in
       at 0
     in
-    match
-      ( List.find_opt (contains "did not fit") errors,
-        errors,
-        List.find_map (function `Empty text -> Some text | `Error _ -> None) found,
-        fed,
-        silent )
-    with
-    | Some garbled, _, _, _, _ -> Garbled garbled
-    | None, first :: _, _, _, _ -> Failing first
-    | None, [], Some empty, _ :: _, _ -> Empty empty
-    | None, [], (Some _ | None), _, (_ :: _ as silent) -> Silent silent
-    | None, [], (Some _ | None), [], [] -> Rendered
-    | None, [], None, _ :: _, [] -> Fine
+    let silent = List.filter_map (function source, Widgets.Host.Unanswered -> Some source | _, (Gave_items | Gave_none | Gave_state) -> None) sources in
+    let given =
+      match List.map snd sources with
+      | [] -> `No_sources
+      | answers when List.mem Widgets.Host.Gave_items answers -> `Data
+      | answers when List.mem Widgets.Host.Gave_none answers -> `Nothing
+      | answers when List.mem Widgets.Host.Gave_state answers -> `Data
+      | _ :: _ -> `Nothing
+    in
+    match (List.find_opt (contains "did not fit") errors, errors, List.find_map (function `Empty text -> Some text | `Error _ -> None) found, given, silent, hands) with
+    | Some garbled, _, _, _, _, _ -> Garbled garbled
+    | None, first :: _, _, _, _, _ -> Failing first
+    | None, [], Some empty, `Data, _, _ -> Empty empty
+    | None, [], _, `Nothing, _, Controls -> Awaits_person
+    | None, [], _, (`Data | `Nothing), _ :: _, _ -> Silent silent
+    | None, [], _, `Nothing, [], No_controls -> Unfed
+    | None, [], _, `No_sources, _, _ -> Rendered
+    | None, [], None, `Data, [], _ -> Fine
 
   let retry = function
-    | Fine | Rendered | Silent _ -> None
+    | Fine | Rendered | Awaits_person | Unfed | Silent _ | Unseen | Overdue _ -> None
     | Garbled line ->
         Some
           ("The widget ran against the live integrations and its data did not fit: " ^ line
@@ -82,10 +99,28 @@ module Trial = struct
   let describe = function
     | Fine -> "it ran against the live integrations and drew their data"
     | Rendered -> "the widget rendered"
+    | Awaits_person -> "it is live and waits for the person's first action"
+    | Unfed -> "it is live and has no data yet"
+    | Unseen -> "what it shows could not be seen"
+    | Overdue seconds -> Printf.sprintf "its first screen did not come within %d seconds" seconds
     | Garbled line -> "on live data, the data did not fit: " ^ line
     | Failing shown -> "on live data, it shows an error: " ^ shown
     | Empty shown -> "on live data, it shows its empty state: " ^ shown
     | Silent sources -> "these sources had not answered yet: " ^ String.concat ", " sources
+end
+
+module Check = struct
+  type 'seen t = Checking of { waited : float } | Seen of 'seen | Overdue of { limit : float }
+  type 'seen signal = Saw of 'seen | Waited of float
+
+  let begun = Checking { waited = 0. }
+
+  let next ~limit check signal =
+    match (check, signal) with
+    | (Seen _ | Overdue _), _ -> check
+    | Checking _, Saw seen -> Seen seen
+    | Checking { waited }, Waited more when waited +. more >= limit -> Overdue { limit }
+    | Checking { waited }, Waited more -> Checking { waited = waited +. Float.max 0. more }
 end
 
 module Kernel = struct
@@ -137,7 +172,9 @@ type progress =
   | Answered of { attempt : int }
   | Wrote of { attempt : int; widget : Protocol.widget_id }
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
+  | Trying of { attempt : int; widget : Protocol.widget_id }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
+  | Shooting of { round : int; widget : Protocol.widget_id }
   | Reviewed of { round : int; widget : Protocol.widget_id; tally : Design.Rounds.tally }
   | Criticising of { round : int; widget : Protocol.widget_id }
   | Criticised of { round : int; widget : Protocol.widget_id; dismissed : int; seen : int }
@@ -373,22 +410,14 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
       (match String.length piece > 400 with true -> String.sub piece 0 400 ^ "…" | false -> piece)
   in
   let named source =
-    List.find_map
-      (fun line -> match String.split_on_char ' ' (String.trim line) with "module" :: name :: _ -> Widgets.Layer.Name.parsed name | _ -> None)
-      (String.split_on_char '\n' source)
+    Option.bind (Result.to_option (Elm_source.Header.read source)) (fun (header : Elm_source.Header.t) ->
+        Widgets.Layer.Name.parsed (Elm_source.Module_name.to_string header.name))
   in
   let fresh source =
     match (basis, named source) with
     | New_widget, Some name when List.mem name taken ->
-        let given = Widgets.Layer.Name.to_string (Widgets.Layer.Name.derived wish ~taken) in
-        let rec renamed = function
-          | [] -> []
-          | line :: rest -> (
-              match String.split_on_char ' ' (String.trim line) with
-              | "module" :: _ :: words -> String.concat " " ("module" :: given :: words) :: rest
-              | _ -> line :: renamed rest)
-        in
-        String.concat "\n" (renamed (String.split_on_char '\n' source))
+        Result.fold ~ok:Fun.id ~error:(fun (`Header _) -> source)
+          (Elm_source.Header.renamed (Elm_source.Module_name.known (Widgets.Layer.Name.to_string (Widgets.Layer.Name.derived wish ~taken))) source)
     | New_widget, (Some _ | None) | Changing _, _ -> source
   in
   let needed answer =
@@ -490,6 +519,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
     in
     let found = controls [] sighting.tree in
     let keys = List.filter_map (function `Key key, _ -> Some key | `Button, _ -> None) found in
+    ( (match found with [] -> Trial.No_controls | _ :: _ -> Trial.Controls),
     match (played, List.filter (fun arrow -> not (List.mem arrow keys)) arrows, found) with
     | None, _, _ -> Undriven
     | Some `Arrows, (_ :: _ as unbound), _ -> Missing ("it is played with the arrow keys, and it binds no " ^ String.concat ", " unbound ^ " (Widget.keys)")
@@ -499,14 +529,33 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
     | Some `Controls, _, _ :: _ ->
         List.fold_left
           (fun drive control -> match drive with Responds -> Responds | Missing _ | Undriven -> responds [ control ] "none of its keys or buttons changes what it shows")
-          Undriven found
+          Undriven found )
   in
   let tried widget (watch : watch) =
-    Lwt.map
-      (Option.fold
-         ~none:(Option.fold ~none:(Trial.Silent []) ~some:(fun failure -> Trial.Failing (explained failure)) (watch.failure ()), Undriven)
-         ~some:(fun (sighting : Widgets.Host.sighting) -> (Trial.judged ~fed:sighting.fed ~silent:sighting.silent sighting.tree, driven sighting)))
-      (anew (fun () -> bench.sight widget))
+    let limit = 20. in
+    let rec checking check =
+      match check with
+      | Check.Seen seen -> Lwt.return seen
+      | Overdue { limit } -> Lwt.return (Trial.Overdue (Float.to_int limit), Undriven)
+      | Checking { waited } ->
+          Lwt.bind
+            (Lwt.pick
+               [
+                 Lwt.map
+                   (fun sighting ->
+                     Check.Saw
+                       (Option.fold
+                          ~none:(Option.fold ~none:Trial.Unseen ~some:(fun failure -> Trial.Failing (explained failure)) (watch.failure ()), Undriven)
+                          ~some:(fun (sighting : Widgets.Host.sighting) ->
+                            let hands, drive = driven sighting in
+                            (Trial.judged ~sources:sighting.sources ~hands sighting.tree, drive))
+                          sighting))
+                   (bench.sight widget);
+                 Lwt.map (fun () -> Check.Waited (limit -. waited)) (Lwt_unix.sleep (limit -. waited));
+               ])
+            (fun signal -> checking (Check.next ~limit check signal))
+    in
+    anew (fun () -> checking Check.begun)
   in
   let reviewed name ~trial ~source ~history =
     let widget = Widgets.Layer.Name.widget name and (Protocol.Widget_id shown) = Widgets.Layer.Name.widget name in
@@ -556,6 +605,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
           Lwt.map (fun () -> Finished made) (on (Kept { round = best.round; widget }))
     in
     let rec round number source history versions =
+      let* () = on (Shooting { round = number; widget }) in
       let* shot = shots shown ~label:(Printf.sprintf "self-review %d" number) in
       match (shot, versions) with
       | Error (`Browser error), None ->
@@ -727,6 +777,7 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                       { told with shown }
                 | Built (Breaks failure) -> Lwt.return (Finished (Error (Protocol.Widget_build_failed { widget; attempts = number; failure })))
                 | Built Runs -> (
+                    let* () = on (Trying { attempt = number; widget }) in
                     let* trial, drive = tried widget watch in
                     let* () = on (Tried { attempt = number; widget; trial }) in
                     let kept = history @ [ Servers.Turn.model answer ] in
@@ -777,34 +828,25 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
       { emptiness = Unasked; shown = chosen; looked = 0; draft = (match basis with New_widget -> None | Changing { source; _ } -> Some source) }
   in
   let program name source =
-    let literal text =
-      let buffer = Buffer.create (String.length text + 2) in
-      Buffer.add_char buffer '"';
-      String.iter
-        (function
-          | '"' -> Buffer.add_string buffer "\\\""
-          | '\\' -> Buffer.add_string buffer "\\\\"
-          | '\n' -> Buffer.add_string buffer "\\n"
-          | '\r' -> Buffer.add_string buffer "\\r"
-          | '\t' -> Buffer.add_string buffer "\\t"
-          | '`' -> Buffer.add_string buffer "\\u{0060}"
-          | c when Char.code c < 0x20 -> Buffer.add_string buffer (Printf.sprintf "\\u{%04X}" (Char.code c))
-          | c -> Buffer.add_char buffer c)
-        text;
-      Buffer.add_char buffer '"';
-      Buffer.contents buffer
-    in
-    String.concat "\n"
-      [
-        "module Main exposing (main)";
-        "";
-        "import Agent exposing (..)";
-        "";
-        "";
-        "main : Task IoErr ()";
-        "main =";
-        "    writeIn layer " ^ literal (Widgets.Layer.Name.to_string name ^ ".elm") ^ " " ^ literal source;
-      ]
+    let open Elm_source in
+    File.print
+      {
+        name = Module_name.known "Main";
+        exposing = Only (Build.exposed_value "main", []);
+        doc = None;
+        imports = [ Build.import ~exposing:Everything "Agent" ];
+        declarations =
+          [
+            Value
+              {
+                doc = None;
+                annotation = Some (Build.named "Task" [ Build.named "IoErr" []; Unit ]);
+                name = Lower.known "main";
+                arguments = [];
+                body = Build.apply (Build.variable "writeIn") [ Build.variable "layer"; String (Widgets.Layer.Name.to_string name ^ ".elm"); String source ];
+              };
+          ];
+      }
   in
   let summary : (made, Protocol.problem) result -> string = function
     | Ok (Made { widget; _ }) -> "Made " ^ Widgets.Layer.Name.to_string widget ^ "."

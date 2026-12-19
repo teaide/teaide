@@ -2,7 +2,9 @@
  (name integration)
  (public_name teaide.integration)
  (libraries
+  elm_source
   derived
+  exit_status
   json_rpc
   jsonkit
   mcp_wire
@@ -12,6 +14,7 @@
   unix
   threads.posix
   curl
+  status
   digestif.c
   base64
   eqaf

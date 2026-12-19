@@ -250,26 +250,13 @@ let acting reach (entry : Catalogue.entry) action side =
       None
 
 let noun : Ref.kind -> string = function
-  | View -> "view"
-  | Widget -> "widget"
-  | Layout -> "layout"
-  | Layer -> "layer"
   | Pack -> "workspace"
   | Session -> "session"
-  | Agent -> "agent"
-  | Person -> "person"
-  | File -> "file"
   | Diff -> "change"
-  | Comment -> "comment"
-  | Integration -> "integration"
-  | Setting -> "setting"
-  | Command -> "command"
-  | Evidence -> "evidence"
-  | Machine -> "machine"
-  | Terminal -> "terminal"
-  | Thread -> "thread"
-  | Budget -> "budget"
   | Store_app -> "app in the store"
+  | ( View | Widget | Layout | Layer | Agent | Person | File | Comment | Integration | Setting | Command | Evidence | Machine | Terminal | Thread
+    | Budget ) as kind ->
+      Ref.word kind
 
 let read map ~within text =
   let reach, words = shared (said_words text) in

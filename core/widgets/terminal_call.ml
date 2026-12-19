@@ -25,13 +25,13 @@ module Told = struct
   type ran = {
     exit_code : int; [@key "exitCode"]
     output : string;
-    duration_ms : int; [@key "durationMs"]
+    took : Duration.t; [@key "durationMs"]
     timed_out : timed option; [@key "timedOut"] [@option]
     truncated : truncated option; [@option]
   }
   [@@deriving to_json]
 
-  type transcript = { exit_code : int; [@key "exitCode"] transcript : string; duration_ms : int; [@key "durationMs"] timed_out : timed option [@key "timedOut"] [@option] }
+  type transcript = { exit_code : int; [@key "exitCode"] transcript : string; took : Duration.t; [@key "durationMs"] timed_out : timed option [@key "timedOut"] [@option] }
   [@@deriving to_json]
 end
 
@@ -108,15 +108,15 @@ let run log ~session ~widget ~project reach order =
               {
                 exit_code = code;
                 output = ran.output ^ note;
-                duration_ms = ran.duration_ms;
+                took = ran.took;
                 timed_out;
                 truncated =
                   (match ran.printed > String.length ran.output with
                   | true -> Some { shown_bytes = String.length ran.output; total_bytes = ran.printed }
                   | false -> None);
               }
-        | Transcript -> Told.transcript_to_json { exit_code = code; transcript = ran.output ^ note; duration_ms = ran.duration_ms; timed_out }
-        | Typed call -> Project_command.answer_to_json (Project_command.answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms)
+        | Transcript -> Told.transcript_to_json { exit_code = code; transcript = ran.output ^ note; took = ran.took; timed_out }
+        | Typed call -> Project_command.answer_to_json (Project_command.answered call ~output:ran.output ~ending:ran.ending ~took:ran.took)
       in
       Ok (Value.V_json (Derived.merged ~own:[ "dropped"; "staged" ] (Told.fate_to_json fate) (told :> Yojson.Safe.t))))
     (Contained.run ~project ~seconds:order.seconds order.command)

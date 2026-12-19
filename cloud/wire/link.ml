@@ -5,7 +5,7 @@ type up_kind =
   | Opening [@name "open"]
   | Uploading [@name "frame"]
   | Closing [@name "close"]
-[@@deriving to_json] [@@compact_variants]
+[@@deriving json] [@@compact_variants]
 
 type down_kind =
   | Present [@name "presence"]
@@ -14,7 +14,7 @@ type down_kind =
   | Done [@name "closed"]
   | Rejected [@name "refused"]
   | Received [@name "taken"]
-[@@deriving to_json] [@@compact_variants]
+[@@deriving json] [@@compact_variants]
 
 type 'kind packet = {
   kind : 'kind;
@@ -32,7 +32,7 @@ let packet kind = { kind; origin = None; candidates = None; stream = None; peer 
 
 type batch = { batch : Derived.Foreign.t list } [@@deriving to_json]
 
-let unknown () = Error (`Cloud_wire { Decode.at = "kind"; expected = "a known link message" })
+let kind of_json json = Decode.parsed "kind" ~expected:"a known link message" (Derived.Word.read of_json) (Decode.string "kind" json)
 
 module Up = struct
   type t =
@@ -53,24 +53,26 @@ module Up = struct
     in
     (packet_to_json up_kind_to_json wire :> Yojson.Safe.t)
 
+  let said message =
+    Derived.Word.said up_kind_to_json (match message with Serve _ -> Serving | Open _ -> Opening | Frame _ -> Uploading | Close _ -> Closing)
+
   let of_json json =
-    let ( let* ) = Result.bind in
-    let* kind = Decode.string "kind" json in
+    let open Result.Syntax in
+    let* kind = kind up_kind_of_json json in
     match kind with
-    | "serve" ->
+    | Serving ->
         let* origin = Origin.of_json "origin" json in
         let* candidates = Decode.list "candidates" Candidate.of_json json in
         Ok (Serve { origin; candidates })
-    | "open" ->
+    | Opening ->
         let* stream = Stream.Id.of_json "stream" json in
         let* peer = Device.Id.of_json "peer" json in
         Ok (Open { stream; peer })
-    | "frame" ->
+    | Uploading ->
         let* stream = Stream.Id.of_json "stream" json in
         let* data = Decode.octets "data" json in
         Ok (Frame { stream; data })
-    | "close" -> Result.map (fun stream -> Close { stream }) (Stream.Id.of_json "stream" json)
-    | _ -> unknown ()
+    | Closing -> Result.map (fun stream -> Close { stream }) (Stream.Id.of_json "stream" json)
 
   let batch_to_json messages =
     (batch_to_json { batch = List.map (fun message -> Derived.Foreign.taken (to_json message)) messages } :> Yojson.Safe.t)
@@ -99,20 +101,19 @@ module Down = struct
     (packet_to_json down_kind_to_json wire :> Yojson.Safe.t)
 
   let of_json json =
-    let ( let* ) = Result.bind in
-    let* kind = Decode.string "kind" json in
+    let open Result.Syntax in
+    let* kind = kind down_kind_of_json json in
     match kind with
-    | "presence" -> Result.map (fun peers -> Presence peers) (Decode.list "peers" Peer.of_json json)
-    | "opened" ->
+    | Present -> Result.map (fun peers -> Presence peers) (Decode.list "peers" Peer.of_json json)
+    | Ready ->
         let* stream = Stream.Id.of_json "stream" json in
         let* peer = Device.Id.of_json "peer" json in
         Ok (Opened { stream; peer })
-    | "frame" ->
+    | Downloading ->
         let* stream = Stream.Id.of_json "stream" json in
         let* data = Decode.octets "data" json in
         Ok (Frame { stream; data })
-    | "closed" -> Result.map (fun stream -> Closed { stream }) (Stream.Id.of_json "stream" json)
-    | "refused" -> Result.map (fun problem -> Refused problem) (Result.bind (Decode.field "problem" json) Problem.of_json)
-    | "taken" -> Ok Taken
-    | _ -> unknown ()
+    | Done -> Result.map (fun stream -> Closed { stream }) (Stream.Id.of_json "stream" json)
+    | Rejected -> Result.map (fun problem -> Refused problem) (Result.bind (Decode.field "problem" json) Problem.of_json)
+    | Received -> Ok Taken
 end
