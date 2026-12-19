@@ -1,85 +1,5 @@
 open Jsonkit.Primitives
 
-module Wire = struct
-
-  type docker_image = {
-    id : string;
-    tags : Derived.Foreign.t;
-    short_id : string;
-    labels : Derived.Foreign.t;
-    repo_tags : Derived.Foreign.t;
-    repo_digests : Derived.Foreign.t;
-    created : string;
-    size : int;
-  }
-  [@@deriving to_json]
-
-  type docker_port = {
-    host_ip : string; [@key "HostIp"]
-    host_port : string; [@key "HostPort"]
-  }
-  [@@deriving to_json]
-
-  type docker_labels = {
-    com_docker_compose_service : string; [@key "com.docker.compose.service"]
-  }
-  [@@deriving to_json]
-
-  type docker_state = {
-    status : string; [@key "Status"]
-    running : bool; [@key "Running"]
-    exit_code : int; [@key "ExitCode"]
-    started_at : string; [@key "StartedAt"]
-    finished_at : string; [@key "FinishedAt"]
-    error : string; [@key "Error"]
-  }
-  [@@deriving to_json]
-
-  type docker_config = {
-    hostname : string;
-    user : string;
-    image : string;
-  }
-  [@@deriving to_json]
-
-  type docker_result = {
-    result : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type docker_logs = {
-    logs : Derived.Foreign.t;
-  }
-  [@@deriving to_json]
-
-  type docker_container = {
-    id : string;
-    name : string;
-    short_id : string;
-    image : docker_image option;
-    status : string;
-    labels : docker_labels;
-    ports : docker_port list Derived.Keyed.t;
-    created : string;
-    state : docker_state;
-    restart_count : int;
-    networks : string list;
-    mounts : Derived.Foreign.t list;
-    config : docker_config;
-  }
-  [@@deriving to_json]
-
-end
-
-let keyed fields =
-  (Derived.Keyed.to_json Derived.Foreign.to_json (Keyed (List.map (fun (name, value) -> (name, Derived.Foreign.taken value)) fields)) :> Yojson.Safe.t)
-
-let empty () = (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)
-
-let clock () =
-  let now = Unix.localtime (Unix.time ()) in
-  Printf.sprintf "%02d:%02d" now.tm_hour now.tm_min
-
 let mentions text word =
   let text = String.lowercase_ascii text and word = String.lowercase_ascii word in
   let n = String.length word in
@@ -2132,6 +2052,10 @@ module Cloudflare_wire = struct
 end
 
 let cloudflare { World.Cloudflare.zones; requests; errors; workers } =
+  let clock () =
+    let now = Unix.localtime (Unix.time ()) in
+    Printf.sprintf "%02d:%02d" now.tm_hour now.tm_min
+  in
   let ((_, main, _, traffic, _) as first), others = zones in
   let purged = Hashtbl.create 5 in
   let zone (id, name, plan, requests, threats) : Cloudflare_wire.zone =
@@ -2265,6 +2189,85 @@ let actions { World.Actions.repository; runs; run_states; jobs; job_states; fail
   ]
 
 
+(** The Docker MCP server as it answers. *)
+module Docker_wire = struct
+  (** Where a container stands. *)
+  type status = Running [@name "running"] | Exited [@name "exited"] | Removed [@name "removed"] [@@deriving to_json] [@@compact_variants]
+
+  type image = {
+    id : string;
+    tags : string list;
+    short_id : string;
+    labels : Derived.Empty.t;
+    repo_tags : string list;
+    repo_digests : string list;
+    created : string;
+    size : int;
+  }
+  [@@deriving to_json]
+
+  type port = { host_ip : string; [@key "HostIp"] host_port : string [@key "HostPort"] } [@@deriving to_json]
+  type labels = { com_docker_compose_service : string [@key "com.docker.compose.service"] } [@@deriving to_json]
+
+  type state = {
+    status : status; [@key "Status"]
+    running : bool; [@key "Running"]
+    exit_code : int; [@key "ExitCode"]
+    started_at : string; [@key "StartedAt"]
+    finished_at : string; [@key "FinishedAt"]
+    error : string; [@key "Error"]
+  }
+  [@@deriving to_json]
+
+  type config = { hostname : string; user : string; image : string } [@@deriving to_json]
+
+  type container = {
+    id : string;
+    name : string;
+    short_id : string;
+    image : image option;
+    status : status;
+    labels : labels;
+    ports : port list Derived.Keyed.t;
+    created : string;
+    state : state;
+    restart_count : int;
+    networks : string list;
+    mounts : unit list;
+    config : config;
+  }
+  [@@deriving to_json]
+
+  type 'item result = { result : 'item list } [@@deriving to_json]
+  type logs = { logs : string list } [@@deriving to_json]
+
+  type containers_wanted = {
+    all : Derived.Flag.t option; [@option] [@description "Show all containers (default shows just running)"]
+    filters : Derived.Foreign.t option; [@option] [@description "Filter containers"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type images_wanted = {
+    name : string option; [@option] [@description "Filter images by repository name"]
+    all : Derived.Flag.t option; [@option] [@description "Show all images (default hides intermediate)"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type logs_wanted = {
+    container_id : string; [@description "Container ID or name"]
+    tail : Derived.Number.t option; [@option] [@description "Number of lines to show from the end"]
+  }
+  [@@deriving of_json, jsonschema]
+
+  type container_wanted = { container_id : string [@description "Container ID or name"] } [@@deriving of_json, jsonschema]
+
+  type removal = {
+    container_id : string; [@description "Container ID or name"]
+    force : Derived.Flag.t option; [@option] [@description "Force remove the container"]
+  }
+  [@@deriving of_json, jsonschema]
+end
+
 let docker { World.Docker.containers; states; images; logs; quiet } =
   let states = Hashtbl.of_seq (List.to_seq states) in
   let removed = Hashtbl.create 2 in
@@ -2291,26 +2294,25 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
   let bytes size =
     Scanf.sscanf_opt size "%d%s" (fun n unit -> match unit with "GB" -> n * 1_000_000_000 | "MB" -> n * 1_000_000 | "kB" -> n * 1000 | _ -> n) |> Option.value ~default:0
   in
-  let image_record (id, repository, tag, size, created) : Wire.docker_image =
+  let image_record (id, repository, tag, size, created) : Docker_wire.image =
     let full = id ^ String.make (max 0 (71 - String.length id)) '0' in
     {
       id = full;
-      tags = Derived.Foreign.of_json (list_to_json string_to_json [ repository ^ ":" ^ tag ]);
+      tags = [ repository ^ ":" ^ tag ];
       short_id = String.sub full 0 (min (String.length full) 17);
-      labels = Derived.Foreign.of_json (Derived.Empty.to_json Derived.Empty.Empty);
-      repo_tags = Derived.Foreign.of_json (list_to_json string_to_json [ repository ^ ":" ^ tag ]);
-      repo_digests = Derived.Foreign.of_json (list_to_json string_to_json []);
+      labels = Empty;
+      repo_tags = [ repository ^ ":" ^ tag ];
+      repo_digests = [];
       created = ago created;
       size = bytes size;
     }
   in
-  let image_json image = (Wire.docker_image_to_json (image_record image) :> Yojson.Safe.t) in
   let state id = Option.value ~default:(`Up "2 hours") (Hashtbl.find_opt states id) in
-  let described (id, name, image, ports) : Wire.docker_container =
+  let described (id, name, image, ports) : Docker_wire.container =
     let status, running, exit_code, started_at, finished_at =
       match state id with
-      | `Up since -> ("running", true, 0, ago since, "0001-01-01T00:00:00Z")
-      | `Exited (code, when_) -> ("exited", false, code, ago "2 hours", ago when_)
+      | `Up since -> (Docker_wire.Running, true, 0, ago since, "0001-01-01T00:00:00Z")
+      | `Exited (code, when_) -> (Exited, false, code, ago "2 hours", ago when_)
     in
     let bindings =
       List.filter_map
@@ -2318,7 +2320,7 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
           match String.split_on_char '>' binding with
           | [ host; inner ] -> (
               match String.split_on_char ':' (String.sub host 0 (String.length host - 1)) with
-              | [ host_ip; host_port ] -> Some (inner, [ ({ host_ip; host_port } : Wire.docker_port) ])
+              | [ host_ip; host_port ] -> Some (inner, [ ({ host_ip; host_port } : Docker_wire.port) ])
               | _ -> None)
           | _ -> None)
         (List.filter (fun part -> part <> "") (String.split_on_char ',' (String.concat "" (String.split_on_char ' ' ports))))
@@ -2339,101 +2341,58 @@ let docker { World.Docker.containers; states; images; logs; quiet } =
       config = { hostname = id; user = ""; image };
     }
   in
-  let container found = (Wire.docker_container_to_json (described found) :> Yojson.Safe.t) in
   let present () = List.filter (fun (id, _, _, _) -> not (Hashtbl.mem removed id)) containers in
-  let found arguments =
-    Result.bind (By_fields.given arguments "container_id") (fun wanted ->
-        Option.to_result ~none:(Tool.unknown "container" (`Named wanted))
-          (List.find_opt (fun (id, name, _, _) -> id = wanted || name = wanted || String.starts_with ~prefix:id wanted) (present ())))
+  let found wanted =
+    Option.to_result ~none:(Tool.unknown "container" (`Named wanted))
+      (List.find_opt (fun (id, name, _, _) -> id = wanted || name = wanted || String.starts_with ~prefix:id wanted) (present ()))
   in
-  let id_field = By_fields.required "container_id" `String "Container ID or name" in
   [
-    {
-      By_fields.name = "list_containers";
-      about = "List all Docker containers";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "all" `Boolean "Show all containers (default shows just running)"; By_fields.optional "filters" `Object "Filter containers" ];
-      run =
-        (fun arguments ->
-          let shown =
-            List.filter
-              (fun (id, _, _, _) -> By_fields.flag arguments "all" ~set:true ~unset:(match state id with `Up _ -> true | `Exited _ -> false))
-              (present ())
-          in
-          Ok (Wire.docker_result_to_json {
-              result = Derived.Foreign.taken (`List (List.map container shown));
-            } :> Yojson.Safe.t));
-    };
-    {
-      name = "list_images";
-      about = "List Docker images";
-      access = Tool.Reads;
-      fields = [ By_fields.optional "name" `String "Filter images by repository name"; By_fields.optional "all" `Boolean "Show all images (default hides intermediate)" ];
-      run =
-        (fun arguments ->
-          let keeps (_, repository, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> mentions repository wanted) (By_fields.text arguments "name") in
-          Ok (Wire.docker_result_to_json {
-              result = Derived.Foreign.taken (`List (List.map image_json (List.filter keeps images)));
-            } :> Yojson.Safe.t));
-    };
-    {
-      name = "fetch_container_logs";
-      about = "Fetch logs for a Docker container";
-      access = Tool.Reads;
-      fields = [ id_field; By_fields.optional "tail" `Integer "Number of lines to show from the end" ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun (_, name, _, _) ->
-              let lines = Option.value ~default:quiet (List.assoc_opt name logs) in
-              let tail = By_fields.number arguments "tail" ~default:100 in
-              (Wire.docker_logs_to_json {
-                  logs = Derived.Foreign.taken (`List (List.map (fun line -> `String line) (List.filteri (fun i _ -> i >= List.length lines - tail) lines)));
-                } :> Yojson.Safe.t))
-            (found arguments));
-    };
-    {
-      name = "start_container";
-      about = "Start a Docker container";
-      access = Tool.Changes;
-      fields = [ id_field ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun ((id, _, _, _) as found) ->
-              Hashtbl.replace states id (`Up "0 minutes");
-              Hashtbl.replace restarts id (1 + Option.value ~default:0 (Hashtbl.find_opt restarts id));
-              container found)
-            (found arguments));
-    };
-    {
-      name = "stop_container";
-      about = "Stop a Docker container";
-      access = Tool.Changes;
-      fields = [ id_field ];
-      run =
-        (fun arguments ->
-          Result.map
-            (fun ((id, _, _, _) as found) ->
-              Hashtbl.replace states id (`Exited (0, "0 minutes ago"));
-              container found)
-            (found arguments));
-    };
-    {
-      name = "remove_container";
-      about = "Remove a Docker container";
-      access = Tool.Changes;
-      fields = [ id_field; By_fields.optional "force" `Boolean "Force remove the container" ];
-      run =
-        (fun arguments ->
-          Result.bind (found arguments) (fun ((id, name, _, _) as found) ->
-              match (state id, By_fields.flag arguments "force" ~set:`Force ~unset:`Gentle) with
-              | `Up _, `Gentle -> Error { Tool.code = "container_running"; id = Tool.Named name; text = "Stop the container before removing it, or force the removal" }
-              | `Exited _, _ | `Up _, `Force ->
-                  let last = described found in
-                  Hashtbl.replace removed id ();
-                  Ok (Wire.docker_container_to_json { last with status = "removed" } :> Yojson.Safe.t)));
-    };
+    Tool.typed ~name:"list_containers" ~about:"List all Docker containers" Tool.Reads
+      { Derived.schema = Docker_wire.containers_wanted_jsonschema; of_json = Docker_wire.containers_wanted_of_json } (Docker_wire.result_to_json Docker_wire.container_to_json)
+      (fun ({ all; _ } : Docker_wire.containers_wanted) ->
+        let shown = List.filter (fun (id, _, _, _) -> Derived.Flag.fold ~on:true ~off:(match state id with `Up _ -> true | `Exited _ -> false) all) (present ()) in
+        Ok { Docker_wire.result = List.map described shown });
+    Tool.typed ~name:"list_images" ~about:"List Docker images" Tool.Reads
+      { Derived.schema = Docker_wire.images_wanted_jsonschema; of_json = Docker_wire.images_wanted_of_json } (Docker_wire.result_to_json Docker_wire.image_to_json)
+      (fun ({ name; _ } : Docker_wire.images_wanted) ->
+        let keeps (_, repository, _, _, _) = Option.fold ~none:true ~some:(fun wanted -> mentions repository wanted) name in
+        Ok { Docker_wire.result = List.map image_record (List.filter keeps images) });
+    Tool.typed ~name:"fetch_container_logs" ~about:"Fetch logs for a Docker container" Tool.Reads
+      { Derived.schema = Docker_wire.logs_wanted_jsonschema; of_json = Docker_wire.logs_wanted_of_json } Docker_wire.logs_to_json
+      (fun ({ container_id; tail } : Docker_wire.logs_wanted) ->
+        Result.map
+          (fun (_, name, _, _) ->
+            let lines = Option.value ~default:quiet (List.assoc_opt name logs) in
+            let tail = Derived.Number.value ~default:100 tail in
+            { Docker_wire.logs = List.filteri (fun i _ -> i >= List.length lines - tail) lines })
+          (found container_id));
+    Tool.typed ~name:"start_container" ~about:"Start a Docker container" Tool.Changes
+      { Derived.schema = Docker_wire.container_wanted_jsonschema; of_json = Docker_wire.container_wanted_of_json } Docker_wire.container_to_json
+      (fun ({ container_id } : Docker_wire.container_wanted) ->
+        Result.map
+          (fun ((id, _, _, _) as found) ->
+            Hashtbl.replace states id (`Up "0 minutes");
+            Hashtbl.replace restarts id (1 + Option.value ~default:0 (Hashtbl.find_opt restarts id));
+            described found)
+          (found container_id));
+    Tool.typed ~name:"stop_container" ~about:"Stop a Docker container" Tool.Changes
+      { Derived.schema = Docker_wire.container_wanted_jsonschema; of_json = Docker_wire.container_wanted_of_json } Docker_wire.container_to_json
+      (fun ({ container_id } : Docker_wire.container_wanted) ->
+        Result.map
+          (fun ((id, _, _, _) as found) ->
+            Hashtbl.replace states id (`Exited (0, "0 minutes ago"));
+            described found)
+          (found container_id));
+    Tool.typed ~name:"remove_container" ~about:"Remove a Docker container" Tool.Changes
+      { Derived.schema = Docker_wire.removal_jsonschema; of_json = Docker_wire.removal_of_json } Docker_wire.container_to_json
+      (fun ({ container_id; force } : Docker_wire.removal) ->
+        Result.bind (found container_id) (fun ((id, name, _, _) as found) ->
+            match (state id, Derived.Flag.fold ~on:`Force ~off:`Gentle force) with
+            | `Up _, `Gentle -> Error { Tool.code = "container_running"; id = Tool.Named name; text = "Stop the container before removing it, or force the removal" }
+            | `Exited _, _ | `Up _, `Force ->
+                let last = described found in
+                Hashtbl.replace removed id ();
+                Ok { last with status = Removed }));
   ]
 
 let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
@@ -2447,5 +2406,5 @@ let servers (world : World.t) : (string * (unit -> Tool.t list)) list =
     ("aws", fun () -> aws world.World.aws);
     ("cloudflare", fun () -> cloudflare world.World.cloudflare);
     ("actions", fun () -> actions world.World.actions);
-    ("docker", fun () -> List.map By_fields.tool (docker world.World.docker));
+    ("docker", fun () -> docker world.World.docker);
   ]
