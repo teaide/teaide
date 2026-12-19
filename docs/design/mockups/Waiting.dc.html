@@ -187,7 +187,7 @@ const dock = (badge) => `<nav class="dock" aria-label="Dock">${[['chat', 'Chats'
 const home = () => {
   const typed = step === 'words';
   const rows = items().slice(0, 4).map((it) => `<div class="wrow">${mark(it)}<span class="t">${it.title}</span><span class="m">${it.when}</span></div>`).join('');
-  return `<div class="hometop"><span class="icon-label">${icon('worktree')} sqlgg · main</span><span><button class="gb">Gleb</button> <button class="gb">Edit home</button></span></div>
+  return `<div class="hometop"><span class="icon-label">${icon('worktree')} sqlgg · main</span><span><button class="gb">Greg</button> <button class="gb">Edit home</button></span></div>
   <div class="prompt"><div class="field ${typed ? 'typed' : ''}">${typed ? 'add Grafana alerts to Waiting for you, drop Stripe<span class="caret"></span>' : 'Tell an agent what to do…'}</div></div>
   <div class="grid">
     <button class="w wait" data-go="feed" aria-label="Waiting for you, ${items().length} items"><div class="wait-head"><strong>Waiting for you</strong><span class="count">${items().length}</span></div>

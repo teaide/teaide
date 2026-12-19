@@ -73,7 +73,7 @@ Generated from the protocol (`Mcp_api.Call`), by widget library module:
 | | `phone__revoke` | `{"device": "d-2"}` |
 | | `phone__test` | `{"device": "d-2"}` |
 | | `phone__wifi` | `{"switch": "on"}` |
-| Account | `cloud__sign_in` | `{"name": "Gleb’s MacBook"}` |
+| Account | `cloud__sign_in` | `{"name": "Greg’s MacBook"}` |
 | | `cloud__sign_out` | `{}` |
 | | `cloud__revoke` | `{"device": "d-5"}` |
 

@@ -96,7 +96,7 @@ body{margin:0;background:#161616}
 <span style="font-size:16px;font-weight:500">Check the posts admin on the dev server</span>
 <span style="font-size:12px;color:{{ stateColor }}">{{ stateWord }}</span>
 <span style="flex:1"></span>
-<sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span style="display:flex;gap:4px"><span class="av" role="img" aria-label="Gleb" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></span></sc-if>
+<sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span style="display:flex;gap:4px"><span class="av" role="img" aria-label="Greg" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></span></sc-if>
 </div>
 </div>
 <div data-feed="1" style="position:absolute;top:56px;left:0;right:0;bottom:96px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end">
@@ -188,7 +188,7 @@ body{margin:0;background:#161616}
 <div style="flex:1;min-width:0;height:32px;margin:0 8px;display:flex;align-items:center;gap:8px;padding:0 12px;background:#262626;border-radius:8px;overflow:hidden;white-space:nowrap">
 <span aria-hidden="true" style="font-size:12px">🔒</span><span class="mono" style="color:#f4f4f4">{{ url }}</span><span style="font-size:12px;color:#a8a8a8">· your dev server, this machine · signed in</span>
 </div>
-<sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span style="display:flex;gap:4px;margin-right:8px"><span class="av" role="img" aria-label="Gleb" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></span></sc-if>
+<sc-if value="{{ room }}" hint-placeholder-val="{{ false }}"><span style="display:flex;gap:4px;margin-right:8px"><span class="av" role="img" aria-label="Greg" style="background:#be95ff">G</span><span class="av" role="img" aria-label="Asya" style="background:#3ddbd9">A</span></span></sc-if>
 <span style="display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:16px;background:{{ chipBg }};font-size:13px;color:{{ chipColor }};white-space:nowrap"><span style="width:8px;height:8px;border-radius:50%;background:{{ chipDot }}"></span>{{ chip }}</span>
 <sc-if value="{{ youDrive }}" hint-placeholder-val="{{ false }}"><button class="pri" onClick="{{ handBack }}" style="height:32px;margin-left:8px">Hand back</button></sc-if>
 </div>
@@ -281,8 +281,8 @@ body{margin:0;background:#161616}
 </nav>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
-const INK = { gleb: '#be95ff', anna: '#3ddbd9' };
-const WHO = { gleb: 'Gleb', anna: 'Asya' };
+const INK = { greg: '#be95ff', anna: '#3ddbd9' };
+const WHO = { greg: 'Greg', anna: 'Asya' };
 const T = {
   form: { r: [56, 40, 848, 376], tag: 'form "New post"', sel: 'form.post-editor' },
   header: { r: [56, 40, 848, 44], tag: 'header', sel: 'header.editor-bar' },
@@ -309,7 +309,7 @@ const ANSWER = {
   publish: 'Pin 1 is button.publish on /admin/posts/new. It has no disabled attribute and no :disabled style, so with an empty Title a click still sends POST /api/posts and the server answers 422; the page shows nothing. The button is rendered in components/post-editor.tsx:42. The change is disabled={!title} there, with a :disabled style. This goal can\'t edit your files, so I haven\'t changed it.',
   title: 'Asya, pin 2 is input#title. It has maxlength="120", and nothing on the page says so: typing just stops at 120. Helper text under the field, "Up to 120 characters", would say it before anyone reaches the limit.'
 };
-const P1 = { n: 1, who: 'gleb', target: { id: 'publish' }, words: 'This shouldn\'t be clickable while the title is empty.', parts: ALL, status: 'answered' };
+const P1 = { n: 1, who: 'greg', target: { id: 'publish' }, words: 'This shouldn\'t be clickable while the title is empty.', parts: ALL, status: 'answered' };
 const P2 = { n: 2, who: 'anna', target: { id: 'title' }, words: 'Say how long a title can be.', parts: ALL, status: 'answered' };
 const BASE = { view: 'app', phase: 'done', step: 7, driver: 'agent', touched: '', page: 'new', pick: 'off', hover: null, band: null, target: null, chips: ALL, draft: '', pins: [], room: false, other: null, preset: '' };
 const PRESETS = {
@@ -402,7 +402,7 @@ class Component extends DCLogic {
   }
   send() {
     const s = this.state, n = s.pins.reduce((m, p) => Math.max(m, p.n), 0) + 1;
-    const pin = { n, who: 'gleb', target: s.target, words: (s.draft || '').trim(), parts: s.chips.slice(), status: 'reading' };
+    const pin = { n, who: 'greg', target: s.target, words: (s.draft || '').trim(), parts: s.chips.slice(), status: 'reading' };
     this.setState({ pins: s.pins.concat([pin]), pick: 'off', target: null, draft: '', hover: null });
     setTimeout(() => this.setState({ pins: this.state.pins.map((p) => p.n === n ? Object.assign({}, p, { status: 'answered' }) : p) }), 1600);
   }
@@ -441,9 +441,9 @@ class Component extends DCLogic {
       const o = ov(k);
       open.forEach((p) => o.mark(rectOf(p.target), INK[p.who], p.n));
       if (s.other && others) { o.box(T[s.other.hover].r, INK[s.other.who], 'solid'); o.tag(T[s.other.hover].r, INK[s.other.who], T[s.other.hover].tag); o.pointer(s.other.at, INK[s.other.who], WHO[s.other.who]); }
-      if (s.pick === 'on' && s.hover && !s.band) { const r = T[s.hover].r; o.box(r, INK.gleb, 'solid'); o.tag(r, INK.gleb, T[s.hover].tag + ' · ' + r[2] + ' × ' + r[3]); }
-      if (s.pick === 'on' && s.band) { const n = inside(s.band); o.box(s.band, INK.gleb, 'dashed'); o.tag(s.band, INK.gleb, 'Region · ' + n + (n === 1 ? ' element' : ' elements') + ' · ' + s.band[2] + ' × ' + s.band[3]); }
-      if (s.pick === 'pinned' && s.target) { const r = rectOf(s.target); o.box(r, INK.gleb, s.target.id ? 'solid' : 'dashed'); o.mark(r, INK.gleb, nextN); }
+      if (s.pick === 'on' && s.hover && !s.band) { const r = T[s.hover].r; o.box(r, INK.greg, 'solid'); o.tag(r, INK.greg, T[s.hover].tag + ' · ' + r[2] + ' × ' + r[3]); }
+      if (s.pick === 'on' && s.band) { const n = inside(s.band); o.box(s.band, INK.greg, 'dashed'); o.tag(s.band, INK.greg, 'Region · ' + n + (n === 1 ? ' element' : ' elements') + ' · ' + s.band[2] + ' × ' + s.band[3]); }
+      if (s.pick === 'pinned' && s.target) { const r = rectOf(s.target); o.box(r, INK.greg, s.target.id ? 'solid' : 'dashed'); o.mark(r, INK.greg, nextN); }
       return o.out;
     };
     const tr = s.target ? rectOf(s.target) : null;
@@ -456,7 +456,7 @@ class Component extends DCLogic {
       return 'position:absolute;left:0;top:0;width:960px;height:600px;transform-origin:0 0;transform:scale(.7) translate(' + (-x0) + 'px,' + (-y0) + 'px)';
     };
     const pinMsgs = s.pins.map((p) => {
-      const mine = p.who === 'gleb', r = rectOf(p.target), o = ov(0.7);
+      const mine = p.who === 'greg', r = rectOf(p.target), o = ov(0.7);
       if (p.status !== 'resolved') o.mark(r, INK[p.who], p.n);
       return {
         n: p.n, theirs: !mine, ink: INK[p.who], initial: WHO[p.who][0], name: WHO[p.who],
@@ -530,7 +530,7 @@ class Component extends DCLogic {
       chips, noChips: s.chips.length === 0,
       cancelPin: () => set({ pick: 'on', target: null, draft: '' }), send: () => this.send(),
       hasPins: open.length > 0, noPins: s.pins.length === 0, pinsHead: 'Pins · ' + open.length + ' open',
-      pinRows: open.map((p) => ({ n: p.n, ink: INK[p.who], name: WHO[p.who], sel: selOf(p.target), words: p.words || 'No words, only the element', answered: p.status === 'answered', status: p.status === 'reading' ? 'Checker is reading it' : 'Checker answered ' + (p.who === 'gleb' ? 'Gleb' : 'Asya') + ' ·', resolve: resolve(p.n) })),
+      pinRows: open.map((p) => ({ n: p.n, ink: INK[p.who], name: WHO[p.who], sel: selOf(p.target), words: p.words || 'No words, only the element', answered: p.status === 'answered', status: p.status === 'reading' ? 'Checker is reading it' : 'Checker answered ' + (p.who === 'greg' ? 'Greg' : 'Asya') + ' ·', resolve: resolve(p.n) })),
       pinMsgs, room: s.room,
       tries: [['', 'Story'], ['pick', 'Pick'], ['band', 'Pick a region'], ['picked', 'Picked'], ['sent', 'Sent'], ['sentapp', 'Sent · browser'], ['two', 'Two people'], ['twothread', 'Two people · chat']].map(([k, label]) => ({ label, on: s.preset === k, go: k === 'sentapp' ? goView('sent', 'app') : k === 'twothread' ? goView('two', 'thread') : go(k) }))
     };

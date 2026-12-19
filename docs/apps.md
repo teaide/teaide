@@ -45,7 +45,7 @@ TeaIDE publishes:
 **`app.json`.** An app is a folder with an `app.json`; a folder without one is a plain widget, and its manifest is still derived from its imports as before. `core/apps/app.ml` parses it at the boundary into `Apps.App.t` (strict: an unknown field, a repeated name or a misshaped value is refused with the field named) and prints it back the same:
 
 ```json
-{ "name": "star-field", "title": "Star field", "version": "0.1.0", "author": "gleb",
+{ "name": "star-field", "title": "Star field", "version": "0.1.0", "author": "greg",
   "kinds": [ "canvas" ],
   "rights": { "modules": { "listen": "reads", "jira": "acts" }, "calls": [ "teaide.open_file" ],
               "files": "none", "commands": "none", "network": "none" },
