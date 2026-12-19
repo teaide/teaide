@@ -63,4 +63,13 @@ let tampered =
       in
       refused flipped && refused (String.sub sealed 0 (String.length sealed - 1)) && replayed && elsewhere)
 
-let () = Pbt.run [ round_trip; tampered ]
+let subprotocols =
+  Test.make ~name:"a browser's /link subprotocols give its session only after ours, and only as two" ~count:(Pbt.count 300)
+    Gen.(pair (list_size (int_range 0 4) (string_size ~gen:printable (int_range 0 20))) (string_size ~gen:printable (int_range 0 30)))
+    (fun (words, session) ->
+      let ours = Cloud_wire.Link.offered [ Cloud_wire.Link.chosen; session ] in
+      let theirs = Cloud_wire.Link.offered words in
+      Option.equal String.equal ours (Some session)
+      && Option.equal String.equal theirs (match words with [ first; second ] when String.equal first Cloud_wire.Link.chosen -> Some second | _ -> None))
+
+let () = Pbt.run [ round_trip; tampered; subprotocols ]
