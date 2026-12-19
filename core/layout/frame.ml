@@ -249,116 +249,155 @@ let module_name ~pack ~name =
   camel (words pack) ^ "Layout" ^ match camel (words name) with "" -> "Saved" | named -> named
 
 let to_elm ~pack ~name t =
-  let quoted text =
-    let buffer = Buffer.create (String.length text + 2) in
-    Buffer.add_char buffer '"';
-    String.iter
-      (fun char ->
-        match char with
-        | '"' -> Buffer.add_string buffer "\\\""
-        | '\\' -> Buffer.add_string buffer "\\\\"
-        | '\n' -> Buffer.add_string buffer "\\n"
-        | '\r' -> Buffer.add_string buffer "\\r"
-        | '\t' -> Buffer.add_string buffer "\\t"
-        | char when Char.code char < 0x20 || Char.code char = 0x7f -> Buffer.add_string buffer (Printf.sprintf "\\u{%04X}" (Char.code char))
-        | char -> Buffer.add_char buffer char)
-      text;
-    Buffer.add_char buffer '"';
-    Buffer.contents buffer
-  in
-  let strings items = match items with [] -> "[]" | items -> "[ " ^ String.concat ", " (List.map quoted items) ^ " ]" in
-  let number value = if value < 0 then Printf.sprintf "(%d)" value else string_of_int value in
+  let open Elm_source in
+  let text value = Expr.String value in
+  let strings items = Expr.List (List.map text items) in
+  let made name arguments = Build.apply (Build.constructor name) arguments in
+  let widget name = Build.constructor ~qualifier:"Widget" name in
+  let axis = function Across -> widget "Across" | Down -> widget "Down" in
   let rec grid = function
-    | Stack (before, shown, after) -> Printf.sprintf "Stack %s %s %s" (strings before) (quoted shown) (strings after)
-    | Split (axis, first, second, rest) ->
-        let part (weight, inner) = Printf.sprintf "( %s, %s )" (number weight) (grid inner) in
-        Printf.sprintf "Split %s %s %s %s"
-          (match axis with Across -> "Widget.Across" | Down -> "Widget.Down")
-          (part first) (part second)
-          (match rest with [] -> "[]" | rest -> "[ " ^ String.concat ", " (List.map part rest) ^ " ]")
+    | Stack (before, shown, after) -> made "Stack" [ strings before; text shown; strings after ]
+    | Split (along, first, second, rest) ->
+        let part (weight, inner) = Expr.Tuple (Int weight, grid inner, None) in
+        made "Split" [ axis along; part first; part second; List (List.map part rest) ]
   in
   let dock (dock : dock) =
-    Printf.sprintf "{ grid = %s, size = %s, shown = %s }"
-      (Option.fold ~none:"Nothing" ~some:(fun inner -> "Just (" ^ grid inner ^ ")") dock.grid)
-      (number dock.size)
-      (match dock.shown with Shown -> "Shown" | Hidden -> "Hidden")
+    Expr.Record
+      [
+        (Lower.known "grid", Option.fold ~none:(Build.constructor "Nothing") ~some:(fun inner -> made "Just" [ grid inner ]) dock.grid);
+        (Lower.known "size", Int dock.size);
+        (Lower.known "shown", Build.constructor (match dock.shown with Shown -> "Shown" | Hidden -> "Hidden"));
+      ]
   in
   let reference = function
-    | File path -> "File " ^ quoted path
-    | Line (path, line) -> Printf.sprintf "Line %s %s" (quoted path) (number line)
-    | Review diff -> "Review " ^ quoted diff
-    | Newest_review -> "NewestReview"
-    | Hosted widget -> "Hosted " ^ quoted widget
-    | Agents_board -> "AgentsBoard"
-    | Gallery -> "Gallery"
-    | Projects -> "Projects"
-    | Store -> "Store"
+    | File path -> made "File" [ text path ]
+    | Line (path, line) -> made "Line" [ text path; Int line ]
+    | Review diff -> made "Review" [ text diff ]
+    | Newest_review -> Build.constructor "NewestReview"
+    | Hosted widget -> made "Hosted" [ text widget ]
+    | Agents_board -> Build.constructor "AgentsBoard"
+    | Gallery -> Build.constructor "Gallery"
+    | Projects -> Build.constructor "Projects"
+    | Store -> Build.constructor "Store"
   in
-  let listed items = match items with [] -> "[]" | items -> "[ " ^ String.concat ", " items ^ " ]" in
   let pin = function
-    | View_pin view -> "ViewPin " ^ quoted view
-    | Document_pin ref_ -> "DocumentPin (" ^ reference ref_ ^ ")"
-    | Command_pin command -> "CommandPin " ^ quoted command
-    | Agent_pin goal -> "AgentPin " ^ quoted goal
-    | Thread_pin thread -> "ThreadPin " ^ quoted thread
-    | Integration_pin integration -> "IntegrationPin " ^ quoted integration
+    | View_pin view -> made "ViewPin" [ text view ]
+    | Document_pin ref_ -> made "DocumentPin" [ reference ref_ ]
+    | Command_pin command -> made "CommandPin" [ text command ]
+    | Agent_pin goal -> made "AgentPin" [ text goal ]
+    | Thread_pin thread -> made "ThreadPin" [ text thread ]
+    | Integration_pin integration -> made "IntegrationPin" [ text integration ]
   in
   let pinned pinned =
-    Printf.sprintf "{ pin = %s, size = %s }" (pin pinned.pin)
-      (match pinned.size with Small -> "Widget.Small" | Medium -> "Widget.Medium" | Wide -> "Widget.Wide" | Large -> "Widget.Large")
+    Expr.Record
+      [
+        (Lower.known "pin", pin pinned.pin);
+        (Lower.known "size", widget (match pinned.size with Small -> "Small" | Medium -> "Medium" | Wide -> "Wide" | Large -> "Large"));
+      ]
   in
   let center =
     match t.center with
-    | Documents refs -> "Documents " ^ listed (List.map reference refs)
-    | Welcome view -> "Welcome " ^ quoted view
-    | Canvas view -> "Canvas " ^ quoted view
+    | Documents refs -> made "Documents" [ List (List.map reference refs) ]
+    | Welcome view -> made "Welcome" [ text view ]
+    | Canvas view -> made "Canvas" [ text view ]
     | Tiles spaces ->
-        let tiler = function Dwindle -> "Dwindle" | Master -> "Master" | Even -> "Even" in
-        let axis = function Across -> "Widget.Across" | Down -> "Widget.Down" in
-        "Tiles\n            "
-        ^ (match spaces with [] -> "[]" | _ -> "[ " ^ String.concat "\n            , " (List.map (fun (space : space) ->
-              Printf.sprintf "{ name = %s, tiling = %s, tiles = %s, takes = %s }" (quoted space.name)
-                (match space.tiling with Tiled (laid, along) -> Printf.sprintf "Tiled %s %s" (tiler laid) (axis along) | Monocle (laid, along) -> Printf.sprintf "Monocle %s %s" (tiler laid) (axis along))
-                (listed (List.map (function View_tile view -> "ViewTile " ^ quoted view | Document_tile ref_ -> "DocumentTile (" ^ reference ref_ ^ ")") space.tiles))
-                (listed (List.map (function Files -> "Files" | Reviews -> "Reviews" | Screens -> "Screens" | Places -> "Places") space.takes))) spaces) ^ "\n            ]")
+        let tiler = function Dwindle -> Build.constructor "Dwindle" | Master -> Build.constructor "Master" | Even -> Build.constructor "Even" in
+        made "Tiles"
+          [
+            List
+              (List.map
+                 (fun (space : space) ->
+                   Expr.Record
+                     [
+                       (Lower.known "name", text space.name);
+                       ( Lower.known "tiling",
+                         match space.tiling with
+                         | Tiled (laid, along) -> made "Tiled" [ tiler laid; axis along ]
+                         | Monocle (laid, along) -> made "Monocle" [ tiler laid; axis along ] );
+                       ( Lower.known "tiles",
+                         List (List.map (function View_tile view -> made "ViewTile" [ text view ] | Document_tile ref_ -> made "DocumentTile" [ reference ref_ ]) space.tiles) );
+                       ( Lower.known "takes",
+                         List
+                           (List.map
+                              (fun kind -> Build.constructor (match kind with Files -> "Files" | Reviews -> "Reviews" | Screens -> "Screens" | Places -> "Places"))
+                              space.takes) );
+                     ])
+                 spaces);
+          ]
     | Start groups ->
-        "Start\n            "
-        ^ (match groups with [] -> "[]" | _ -> "[ " ^ String.concat "\n            , " (List.map (fun group -> Printf.sprintf "{ name = %s, tiles = %s }" (quoted group.name) (listed (List.map pinned group.tiles))) groups) ^ "\n            ]")
+        made "Start"
+          [ List (List.map (fun group -> Expr.Record [ (Lower.known "name", text group.name); (Lower.known "tiles", List (List.map pinned group.tiles)) ]) groups) ]
     | Home screen ->
-        Printf.sprintf "Home\n            { dock = %s\n            , pages = List.filterMap Desktop.page %s\n            }" (listed (List.map pin screen.dock))
-          (listed (List.map (fun page -> listed (List.map pinned (Page.pinned page))) screen.pages))
+        made "Home"
+          [
+            Record
+              [
+                (Lower.known "dock", List (List.map pin screen.dock));
+                ( Lower.known "pages",
+                  Build.apply (Build.value "List" "filterMap")
+                    [ Build.value "Desktop" "page"; List (List.map (fun page -> Expr.List (List.map pinned (Page.pinned page))) screen.pages) ] );
+              ];
+          ]
   in
-  String.concat "\n"
-    [
-      Printf.sprintf "module %s exposing (layer, layout)" (module_name ~pack ~name);
-      "";
-      Printf.sprintf "{-| The layout %s over the %s pack, saved from your arrangement as code: a layer of your workspace" (quoted name) pack;
-      "program. Edit it like any Elm: the layout of the same name below it gives way to it, and deleting this file brings that";
-      "one back.";
-      "-}";
-      "";
-      "import Action exposing (Ref(..), Tiler(..))";
-      "import Desktop exposing (Center(..), Grid(..), Kind(..), Pin(..), Shown(..), Tile(..), Tiling(..))";
-      "import Layer";
-      "import Widget";
-      "";
-      "";
-      "layer : Layer.Layer msg";
-      "layer =";
-      Printf.sprintf "    Layer.make %s (\\_ desktop -> Layer.withLayout layout desktop)" (quoted ("Layout " ^ name));
-      "";
-      "";
-      "layout : Desktop.Layout";
-      "layout =";
-      Printf.sprintf "    { name = %s" (quoted name);
-      "    , frame =";
-      Printf.sprintf "        { rail = %s" (strings t.rail);
-      Printf.sprintf "        , foot = %s" (strings t.foot);
-      Printf.sprintf "        , left = %s" (dock t.left);
-      Printf.sprintf "        , right = %s" (dock t.right);
-      Printf.sprintf "        , bottom = %s" (dock t.bottom);
-      Printf.sprintf "        , center = %s" center;
-      "        }";
-      "    }";
-      "";
-    ]
+  Result.map
+    (fun module_name ->
+      File.print
+        {
+          name = module_name;
+          exposing = Only (Build.exposed_value "layer", [ Build.exposed_value "layout" ]);
+          doc =
+            Some
+              (Printf.sprintf
+                 "The layout \"%s\" over the %s pack, saved from your arrangement as code: a layer of your workspace\n\
+                  program. Edit it like any Elm: the layout of the same name below it gives way to it, and deleting this file brings that\n\
+                  one back."
+                 name pack);
+          imports =
+            [
+              Build.import ~exposing:(Only (Build.exposed_open "Ref", [ Build.exposed_open "Tiler" ])) "Action";
+              Build.import
+                ~exposing:(Only (Build.exposed_open "Center", List.map Build.exposed_open [ "Grid"; "Kind"; "Pin"; "Shown"; "Tile"; "Tiling" ]))
+                "Desktop";
+              Build.import "Layer";
+              Build.import "Widget";
+            ];
+          declarations =
+            [
+              Value
+                {
+                  doc = None;
+                  annotation = Some (Build.named ~qualifier:"Layer" "Layer" [ Variable (Lower.known "msg") ]);
+                  name = Lower.known "layer";
+                  arguments = [];
+                  body =
+                    Build.apply (Build.value "Layer" "make")
+                      [
+                        String ("Layout " ^ name);
+                        Lambda (Anything, [ Build.bound "desktop" ], Build.apply (Build.value "Layer" "withLayout") [ Build.variable "layout"; Build.variable "desktop" ]);
+                      ];
+                };
+              Value
+                {
+                  doc = None;
+                  annotation = Some (Build.named ~qualifier:"Desktop" "Layout" []);
+                  name = Lower.known "layout";
+                  arguments = [];
+                  body =
+                    Record
+                      [
+                        (Lower.known "name", String name);
+                        ( Lower.known "frame",
+                          Record
+                            [
+                              (Lower.known "rail", strings t.rail);
+                              (Lower.known "foot", strings t.foot);
+                              (Lower.known "left", dock t.left);
+                              (Lower.known "right", dock t.right);
+                              (Lower.known "bottom", dock t.bottom);
+                              (Lower.known "center", center);
+                            ] );
+                      ];
+                };
+            ];
+        })
+    (Module_name.of_string (module_name ~pack ~name))

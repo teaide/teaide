@@ -1,7 +1,7 @@
 (library
  (name layout)
  (public_name teaide.layout)
- (libraries derived older protocol log integration sessions self jsonkit lwt yojson)
+ (libraries elm_source derived older protocol log integration sessions self jsonkit lwt yojson)
  (preprocess
   (per_module
    ((pps jsonkit.ppx) arranging frame store))))
