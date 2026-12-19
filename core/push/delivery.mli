@@ -4,7 +4,7 @@ type urgency = Very_low | Low | Normal | High
 
 type failure =
   | Gone  (** 404 or 410: the subscription expired or was removed; the caller drops it. *)
-  | Refused of { status : int; reason : string }  (** Any other non-2xx answer, with the body. *)
+  | Refused of { status : Status.t; reason : string }  (** Any other non-2xx answer, with the body. *)
   | Unreachable of string  (** The push service could not be reached; carries libcurl's reason. *)
 
 val send :

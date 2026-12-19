@@ -1,0 +1,3 @@
+(test
+ (name pbt_status)
+ (libraries pbt status qcheck-core))

@@ -1243,7 +1243,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                               (Project_command.answered call
                                                  ~output:(Option.fold ~none:"" ~some:(function Value.V_string out -> out | _ -> "") (List.find_map (function "out", value -> Some value | _ -> None) fields))
                                                  ~ending:(Exited number)
-                                                 ~duration_ms:(Float.to_int ((Unix.gettimeofday () -. started) *. 1000.)))
+                                                 ~took:(Duration.between started (Unix.gettimeofday ())))
                                              :> Yojson.Safe.t)),
                                       match Project_command.reach declared with Call_reads -> state | Call_changes -> after )
                               | performed -> performed)

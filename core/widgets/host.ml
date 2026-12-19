@@ -731,7 +731,7 @@ let data bus source =
                ended = (match ended with Not_ended -> None | Expired -> Some "expired" | Failed _ -> Some "failed");
                report = (match ended with Failed report -> Some report | Not_ended | Expired -> None);
              }
-         | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (int_of_float (until *. 1000.)) }
+         | Signing_in { code; way; until } -> { none with state = Signing_in; code = Some code; way = Some way; until = Some (Duration.to_ms (Duration.of_seconds until)) }
          | Signed_in { name; device; via } -> { none with state = Signed_in; name = Some name; device = Some device; via = Some via })
   | _ when source = "cloud.owner" -> fed Fed.owner_to_json { name = bus.host.workspace.owner () }
   | _ when source = "cloud.devices" ->

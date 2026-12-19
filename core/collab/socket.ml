@@ -11,7 +11,7 @@ type frame = { opcode : int; final : [ `Final | `Continued ]; payload : string }
 
 let respond output status =
   Lwt.bind
-    (Lwt_io.write output (Printf.sprintf "HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" status))
+    (Lwt_io.write output (Printf.sprintf "HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" (Status.line status)))
     (fun () -> Lwt_io.flush output)
 
 let accept ~key input output =
@@ -22,8 +22,8 @@ let accept ~key input output =
   Lwt.bind
     (Lwt_io.write output
        (Printf.sprintf
-          "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n"
-          accept))
+          "HTTP/1.1 %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n"
+          (Status.line Switching_protocols) accept))
     (fun () -> Lwt.map (fun () -> { input; output; writing = Lwt_mutex.create (); phase = Open }) (Lwt_io.flush output))
 
 let write t opcode payload =

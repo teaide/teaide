@@ -82,8 +82,8 @@ let connect ~heard ~port ~token =
       let* () = Lwt_io.flush output in
       let* status = Lwt_io.read_line_opt input in
       let rec headers () = Lwt.bind (Lwt_io.read_line_opt input) (function Some "" | Some "\r" | None -> Lwt.return_unit | Some _ -> headers ()) in
-      match Option.map String.trim status with
-      | Some line when String.starts_with ~prefix:"HTTP/1.1 101" line ->
+      match Option.map (fun line -> (String.trim line, Status.of_line line)) status with
+      | Some (_, Some (Named Switching_protocols)) ->
           let* () = headers () in
           let ended, finish = Lwt.wait () in
           let t =
@@ -122,7 +122,7 @@ let connect ~heard ~port ~token =
           in
           Lwt.async listen;
           Lwt.return_ok t
-      | Some line ->
+      | Some (line, _) ->
           Lwt.bind (Lwt_unix.close socket) (fun () -> Lwt.return_error (`Wire (Refused line)))
       | None -> Lwt.bind (Lwt_unix.close socket) (fun () -> Lwt.return_error (`Wire Closed)))
     (fun failure ->

@@ -39,7 +39,7 @@ let () =
   let failures = ref [] in
   let expect what holds = match holds with true -> () | false -> failures := what :: !failures in
   let fetched request =
-    Lwt.map (function Ok (response : Openid.Fetch.response) -> response | Error (`Fetch report) -> { status = 0; headers = []; body = report }) (Openid.Fetch.fetch request)
+    Lwt.map (function Ok (response : Openid.Fetch.response) -> response | Error (`Fetch report) -> { status = Status.of_code 0; headers = []; body = report }) (Openid.Fetch.fetch request)
   in
   let contains needle haystack = Option.is_some (Re.exec_opt (Re.compile (Re.str needle)) haystack) in
   let grant_of body =
@@ -62,10 +62,10 @@ let () =
         let* page = Lwt_mvar.take browsed in
         expect (label ^ ": the browser opens the page the server named") (String.equal page started.page);
         let* shown = fetched (Get { url = page; headers = [] }) in
-        expect (label ^ ": the page shows the same code") (shown.status = 200 && contains (Cloud_wire.User_code.to_string started.code) shown.body);
+        expect (label ^ ": the page shows the same code") (Status.code shown.status = 200 && contains (Cloud_wire.User_code.to_string started.code) shown.body);
         let* sent = fetched (Get { url = page ^ "/continue"; headers = [] }) in
         let location = Option.value ~default:"" (List.assoc_opt "location" sent.headers) in
-        expect (label ^ ": continuing sends the browser to the provider") (sent.status = 303 && String.starts_with ~prefix:fake location);
+        expect (label ^ ": continuing sends the browser to the provider") (Status.code sent.status = 303 && String.starts_with ~prefix:fake location);
         expect (label ^ ": with PKCE") (contains "code_challenge_method=S256" location);
         let* granted = fetched (Get { url = location; headers = [] }) in
         let code, state = grant_of granted.body in
@@ -80,12 +80,12 @@ let () =
         let+ ended = match wanted with Still_waiting -> Lwt.map (fun () -> `Waiting) (Lwt_unix.sleep 0.5) | _ -> settled 100 in
         match (ended, wanted) with
         | `Signed (credentials : Cloud.Credentials.t), Signed_as { name; via } ->
-            expect (label ^ ": the page says signed in") (back.status = 200 && contains "signed in" back.body);
+            expect (label ^ ": the page says signed in") (Status.code back.status = 200 && contains "signed in" back.body);
             expect (label ^ ": signed in as " ^ name) (String.equal (Cloud_wire.Name.to_string credentials.account.name) name);
             expect (label ^ ": with " ^ Cloud_wire.Via.to_string via) (credentials.via = via)
-        | `Ended (Cloud.Account.Failed _), Ended_failed -> expect (label ^ ": the page says it failed") (back.status = 401)
+        | `Ended (Cloud.Account.Failed _), Ended_failed -> expect (label ^ ": the page says it failed") (Status.code back.status = 401)
         | `Waiting, Still_waiting ->
-            expect (label ^ ": a forged state is unknown") (back.status = 404);
+            expect (label ^ ": a forged state is unknown") (Status.code back.status = 404);
             expect (label ^ ": the sign-in still waits") (match Cloud.Account.attempt account with Pending _ -> true | Idle | Ended _ -> false);
             expect (label ^ ": and stops when asked") (Result.is_ok (Cloud.Account.stop account))
         | _ -> expect (label ^ ": ends as expected") false

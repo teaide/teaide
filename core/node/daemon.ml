@@ -52,7 +52,7 @@ type machine = {
 
 type hosts = { hosts : machine list } [@@deriving to_json]
 type reached = { host : machine; remote : Derived.Foreign.t } [@@deriving to_json]
-type offline = { code : string; host : machine } [@@deriving to_json]
+type offline = { code : Fault.Code.t; host : machine } [@@deriving to_json]
 
 type status = {
   protocol : int;
@@ -148,6 +148,8 @@ let save t =
     (`List (Hashtbl.fold (fun _ host known -> Control.envelope_to_json { id = host.key; host = None; request = Connect host.remote } :: known) t.hosts []))
 
 let living pid = match Unix.kill pid 0 with () -> `Alive | exception Unix.Unix_error _ -> `Gone
+let core_patience = Duration.of_seconds 120.
+
 let rec launch t (project : project) =
   let tail path = match In_channel.with_open_bin path In_channel.input_all with text -> String.sub text (max 0 (String.length text - 600)) (min 600 (String.length text)) | exception Sys_error _ -> "" in
   Option.iter
@@ -177,7 +179,7 @@ let rec launch t (project : project) =
                   | Some found -> Lwt.return_some (int_of_string (Re.Group.get found 1), Re.Group.get found 2)
                   | None -> first ()))
           in
-          let* started = Lwt.pick [ first (); Lwt.map (fun () -> None) (Lwt_unix.sleep 120.) ] in
+          let* started = Duration.timeout core_patience ~late:None (first ()) in
           match (started, project.core) with
           | Some (port, token), Starting current when current == settled ->
               let parent = Spawned process in
@@ -204,17 +206,17 @@ and exited t project parent =
   | Running { parent = current; _ }
     when match (current, parent) with Spawned a, Spawned b -> a == b | Adopted a, Adopted b -> a = b | _ -> false ->
       project.wire <- None;
-      let now = Unix.gettimeofday () in
-      project.restarts <- List.filter (fun at -> now -. at < 600.) project.restarts;
+      let now = Unix.gettimeofday () and window = Duration.of_seconds 600. in
+      project.restarts <- List.filter (fun at -> Duration.compare (Duration.between at now) window < 0) project.restarts;
       if List.length project.restarts >= 5 then (
-        project.core <- Failed "the core exited five times in ten minutes";
+        project.core <- Failed ("the core exited five times in " ^ Duration.said window);
         save t;
         Lwt.return_unit)
       else (
         project.restarts <- now :: project.restarts;
         project.core <- Ended;
         save t;
-        let* () = Lwt_unix.sleep 1. in
+        let* () = Duration.sleep (Duration.of_seconds 1.) in
         (match (project.core, Registry.find t.registry project.id) with Ended, Some _ -> launch t project | _ -> ());
         Lwt.return_unit)
   | Running _ | Starting _ | Failed _ | Ended -> Lwt.return_unit
@@ -227,7 +229,7 @@ let halt project =
   match previous with
   | Running { parent = Spawned process; _ } ->
       process#kill Sys.sigterm;
-      let* ended = Lwt.pick [ Lwt.map (fun _ -> `Ended) process#status; Lwt.map (fun () -> `Lingering) (Lwt_unix.sleep 5.) ] in
+      let* ended = Duration.timeout (Duration.of_seconds 5.) ~late:`Lingering (Lwt.map (fun _ -> `Ended) process#status) in
       (match ended with `Lingering -> process#kill Sys.sigkill | `Ended -> ());
       Lwt.return_unit
   | Running { parent = Adopted pid; _ } ->
@@ -239,11 +241,11 @@ let rec running t project =
   match project.core with
   | Running { port; token; _ } -> Lwt.return_ok (port, token)
   | Starting settled -> (
-      let* () = Lwt.pick [ settled; Lwt_unix.sleep 120. ] in
+      let* () = Duration.timeout core_patience ~late:() settled in
       match project.core with
       | Running { port; token; _ } -> Lwt.return_ok (port, token)
       | Failed problem -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some problem })
-      | Starting _ | Ended -> Lwt.return_error (Fault.json { (Fault.coded Core_failed) with project = Some project.id; report = Some "it did not start" }))
+      | Starting _ | Ended -> Lwt.return_error (Fault.json { (Fault.coded Core_late) with project = Some project.id; report = Some "it did not start" }))
   | Ended ->
       launch t project;
       running t project
@@ -368,7 +370,7 @@ let rec perform t host actions =
             (Hashtbl.find_opt host.waiters id)
       | Dial { after; _ } ->
           Lwt.async (fun () ->
-              let* () = Lwt_unix.sleep after in
+              let* () = Duration.sleep after in
               match Option.map Link.state host.link with
               | Some (Down _) ->
                   step t host Link.Dialed;
@@ -431,6 +433,7 @@ and master host =
           (match host.master with Some current when current == process -> host.master <- None | Some _ | None -> ());
           Option.iter (fun (channel : Lwt_process.process) -> channel#terminate) host.channel;
           Lwt.return_unit);
+      let patience = Duration.of_seconds 20. and pause = Duration.of_ms 200 in
       let rec wait waited =
         match Lwt.state process#status with
         | Lwt.Return status ->
@@ -441,14 +444,14 @@ and master host =
             let* up = check () in
             match up with
             | `Up -> Lwt.return_ok ()
-            | `Down when waited > 20. ->
+            | `Down when Duration.compare waited patience > 0 ->
                 process#terminate;
-                Lwt.return_error (Fault.json { (Fault.coded Host_unreachable) with host = Some host.key; report = Some "ssh did not connect in 20 s" })
+                Lwt.return_error (Fault.json { (Fault.coded Host_unreachable) with host = Some host.key; report = Some ("ssh did not connect in " ^ Duration.said patience) })
             | `Down ->
-                let* () = Lwt_unix.sleep 0.2 in
-                wait (waited +. 0.2))
+                let* () = Duration.sleep pause in
+                wait (Duration.add waited pause))
       in
-      wait 0.
+      wait Duration.zero
 
 and remote_home host = Option.fold ~none:".teaide" ~some:Remote_home.to_string host.remote.home
 
@@ -548,7 +551,7 @@ and channel t host upgrade =
           | Ok { hello } -> Lwt.return_some hello
           | Error (`Derived _) -> hello ()))
   in
-  let* greeted = Lwt.pick [ hello (); Lwt.map (fun () -> None) (Lwt_unix.sleep 30.) ] in
+  let* greeted = Duration.timeout (Duration.of_seconds 30.) ~late:None (hello ()) in
   match greeted with
   | None ->
       process#terminate;
@@ -570,9 +573,9 @@ and channel t host upgrade =
               (Lwt_io.write_line process#stdin (Yojson.Safe.to_string (Control.envelope_to_json { id = "upgrade"; host = None; request = Stop Keep_cores })))
               (fun () -> Lwt_io.flush process#stdin))
       in
-      let* _ = Lwt.pick [ Lwt.map ignore process#status; Lwt_unix.sleep 5. ] in
+      let* () = Duration.timeout (Duration.of_seconds 5.) ~late:() (Lwt.map ignore process#status) in
       process#terminate;
-      let* () = Lwt_unix.sleep 0.5 in
+      let* () = Duration.sleep (Duration.of_ms 500) in
       channel t host `Settled
   | Some _ ->
       let* () = Lwt_io.write_line process#stdin (Yojson.Basic.to_string (session_to_json { session = host.session })) in
@@ -792,7 +795,12 @@ let rec handle t (request : Control.request) =
             fresh
       in
       save t;
-      let* answered = Lwt.pick [ ask t host Status; Lwt.map (fun () -> Error (Fault.json { (Fault.coded Host_unreachable) with host = Some key; report = Some "no connection in 120 s" })) (Lwt_unix.sleep 120.) ] in
+      let patience = Duration.of_seconds 120. in
+      let* answered =
+        Duration.timeout patience
+          ~late:(Error (Fault.json { (Fault.coded Host_unreachable) with host = Some key; report = Some ("no connection in " ^ Duration.said patience) }))
+          (ask t host Status)
+      in
       match answered with
       | Ok remote_status -> Lwt.return_ok (reached_to_json { host = described host; remote = Derived.Foreign.taken remote_status } :> Yojson.Safe.t)
       | Error error -> Lwt.return_error error)
@@ -809,7 +817,7 @@ let rec handle t (request : Control.request) =
   | Files { folder; asked } -> Lwt.map (fun response -> Ok (Files.response_to_json response)) (Files.answered ~folder asked)
   | Stop cores ->
       Lwt.async (fun () ->
-          let* () = Lwt_unix.sleep 0.05 in
+          let* () = Duration.sleep (Duration.of_ms 50) in
           shutdown t cores);
       Lwt.return_ok (stopping_to_json { stopping = (match cores with End_cores -> "with its cores" | Keep_cores -> "leaving its cores running") } :> Yojson.Safe.t)
 
@@ -864,7 +872,7 @@ let run home ~executable =
                 project.core <- Running { parent; port; token };
                 project.wire <- Some wire;
                 let rec watch () =
-                  let* () = Lwt_unix.sleep 2. in
+                  let* () = Duration.sleep (Duration.of_seconds 2.) in
                   match living pid with `Alive -> watch () | `Gone -> exited t project parent
                 in
                 Lwt.async watch;
@@ -876,7 +884,7 @@ let run home ~executable =
             match host_of t text with
             | None -> Lwt.return_error (Fault.json { (Fault.coded Unknown_host) with host = Some text })
             | Some host when (match request with Files _ -> Option.map Link.state host.link <> Some Link.Up | _ -> false) ->
-                Lwt.return_error (offline_to_json { code = "host_offline"; host = described host } :> Yojson.Safe.t)
+                Lwt.return_error (offline_to_json { code = Host_offline; host = described host } :> Yojson.Safe.t)
             | Some host -> (
                 let* answer = ask t host request in
                 match (request, answer) with
@@ -999,16 +1007,17 @@ let start home ~executable =
           | _ -> Unix._exit 0)
         | child -> Lwt.map ignore (Lwt_unix.waitpid [] child)
       in
+      let patience = Duration.of_seconds 20. and pause = Duration.of_ms 100 in
       let rec poll waited =
         let* answered = Client.request ~socket Status in
         match answered with
         | Ok status -> Lwt.return_ok status
-        | Error _ when waited < 20. ->
-            let* () = Lwt_unix.sleep 0.1 in
-            poll (waited +. 0.1)
+        | Error _ when Duration.compare waited patience < 0 ->
+            let* () = Duration.sleep pause in
+            poll (Duration.add waited pause)
         | Error error -> Lwt.return_error error
       in
-      poll 0.
+      poll Duration.zero
 
 let attach home ~executable =
   let* started = start home ~executable in

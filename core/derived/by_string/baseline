@@ -64,7 +64,7 @@ core/collab/room.ml 0 2 0
 core/collab/threads.ml 1 0 0
 core/collab/update.ml 2 0 0
 core/consent/consent.ml 28 3 1
-core/converse/converse.ml 12 2 0
+core/converse/converse.ml 6 2 0
 core/derived/by_hand/by_hand.ml 21 2 0
 core/derived/by_hand/main.ml 0 1 0
 core/derived/by_string/by_string.ml 17 2 0
@@ -153,7 +153,7 @@ core/node/served.ml 9 13 0
 core/node/suggestion.ml 0 4 4
 core/node/target.ml 4 7 0
 core/node/window.ml 2 1 0
-core/node/wire.ml 2 1 0
+core/node/wire.ml 2 0 0
 core/older/older.ml 1 0 0
 core/onboarding/access.ml 0 1 0
 core/onboarding/host.ml 0 5 0

@@ -13,7 +13,7 @@ type t = {
   output : string;  (** Stdout and stderr together, valid UTF-8, at most 200 KiB of it. *)
   printed : int;  (** How many bytes it printed in all. *)
   ending : ending;
-  duration_ms : int;
+  took : Duration.t;
   written : Tools.change list;  (** What it wrote to its copy of the project, ignored files left out; never on disk. *)
 }
 

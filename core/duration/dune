@@ -1,0 +1,7 @@
+(library
+ (name duration)
+ (public_name teaide.duration)
+ (wrapped false)
+ (libraries jsonkit yojson unix lwt lwt.unix)
+ (preprocess
+  (pps ppx_deriving.ord)))

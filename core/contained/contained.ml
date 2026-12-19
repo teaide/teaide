@@ -1,5 +1,5 @@
 type ending = Exited of int | Stopped of int
-type t = { output : string; printed : int; ending : ending; duration_ms : int; written : Tools.change list }
+type t = { output : string; printed : int; ending : ending; took : Duration.t; written : Tools.change list }
 
 let workspace ~project = Os.workspace (Servers.granted ~project ~apis:[] ~untrusted:[])
 
@@ -19,7 +19,7 @@ let run ~project ~seconds command =
             decode (at + Uchar.utf_decode_length decoded)
       in
       decode 0;
-      let elapsed = Unix.gettimeofday () -. started in
+      let took = Duration.between started (Unix.gettimeofday ()) in
       let stopped = Printf.sprintf "teagent: the command ran out of its %d seconds and was stopped" seconds in
       let rec holds at =
         at + String.length stopped <= String.length ran.out
@@ -28,8 +28,8 @@ let run ~project ~seconds command =
       {
         output = Buffer.contents text;
         printed = String.length ran.out;
-        ending = (match elapsed >= float_of_int seconds && holds 0 with true -> Stopped seconds | false -> Exited ran.code);
-        duration_ms = int_of_float (elapsed *. 1000.);
+        ending = (match Duration.compare took (Duration.of_seconds (float_of_int seconds)) >= 0 && holds 0 with true -> Stopped seconds | false -> Exited ran.code);
+        took;
         written;
       })
     (Tools.contained

@@ -74,9 +74,10 @@ let answered_by t slot ~caller:_ request =
   Option.fold
     ~none:(Lwt.return (Scheme.Unavailable (Failure.explained No_daemon)))
     ~some:(fun socket ->
+      let patience = Duration.of_seconds 30. in
       Lwt.pick
         [
-          Lwt.map (fun () -> Scheme.Unavailable (slot.machine.alias ^ " did not answer in 30 s")) (Lwt_unix.sleep 30.);
+          Lwt.map (fun () -> Scheme.Unavailable (slot.machine.alias ^ " did not answer in " ^ Duration.said patience)) (Duration.sleep patience);
           Lwt.map
             (function
               | Ok json ->
@@ -131,13 +132,13 @@ let create log ~session ~project ~socket mounts =
   t
 
 let connect t (wish : wish) =
-  let refused code report = Lwt.return_error (`Machine (Failure.Refused { code; report })) in
+  let refused code report = Lwt.return_error (`Machine (Failure.Refused { code = Derived.Word.said Node.Fault.Code.to_json code; report })) in
   match
     ( Node.Target.parse wish.host,
       Option.fold ~none:(Ok []) ~some:(fun jump -> Result.map (fun hop -> [ hop ]) (Node.Target.parse jump)) (Option.bind wish.jump (function "" -> None | jump -> Some jump)) )
   with
-  | Error _, _ -> refused "bad_target" (wish.host ^ " is not user@host, user@host:port or an ssh alias")
-  | _, Error _ -> refused "bad_jump" (Option.value ~default:"" wish.jump ^ " is not a host to jump through")
+  | Error _, _ -> refused Bad_target (wish.host ^ " is not user@host, user@host:port or an ssh alias")
+  | _, Error _ -> refused Bad_jump (Option.value ~default:"" wish.jump ^ " is not a host to jump through")
   | Ok target, Ok jump -> (
       let alias = Node.Target.host_text target and key = Node.Target.key target in
       let mount = mounted_as alias and handle = handle_of alias in
@@ -147,10 +148,10 @@ let connect t (wish : wish) =
           List.exists (fun slot -> (mounted_as slot.machine.alias = mount || handle_of slot.machine.alias = handle) && slot.machine.alias <> alias) t.slots )
       with
       | None, _ -> Lwt.return_error (`Machine Failure.No_daemon)
-      | _, true -> refused "name_taken" ("/" ^ mount ^ " is another machine's mount already")
+      | _, true -> refused Name_taken ("/" ^ mount ^ " is another machine's mount already")
       | Some socket, false -> (
           match List.mem mount (Servers.Mounts.named t.mounts) && not (List.exists (fun slot -> slot.machine.alias = alias) t.slots) with
-          | true -> refused "name_taken" ("/" ^ mount ^ " is an app's mount already")
+          | true -> refused Name_taken ("/" ^ mount ^ " is an app's mount already")
           | false -> (
               let slot =
                 {
@@ -187,7 +188,7 @@ let connect t (wish : wish) =
 
 let disconnect t named =
   match List.find_opt (fun slot -> slot.machine.alias = named || slot.machine.key = named || mounted_as slot.machine.alias = named || handle_of slot.machine.alias = named) t.slots with
-  | None -> Lwt.return_error (`Machine (Failure.Refused { code = "unknown_machine"; report = named ^ " is not connected from here" }))
+  | None -> Lwt.return_error (`Machine (Failure.Refused { code = Derived.Word.said Node.Fault.Code.to_json Unknown_machine; report = named ^ " is not connected from here" }))
   | Some slot ->
       t.slots <- List.filter (fun known -> known != slot) t.slots;
       (match slot.now with

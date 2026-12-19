@@ -1,0 +1,3 @@
+(test
+ (name pbt_duration)
+ (libraries pbt duration yojson qcheck-core))

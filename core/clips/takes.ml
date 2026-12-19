@@ -1,10 +1,10 @@
 let takes : (string, (int, string) Hashtbl.t) Hashtbl.t = Hashtbl.create 2
 let lately : (string, float) Hashtbl.t = Hashtbl.create 2
-let most = Clip.Duration.of_pcm (15 * 60 * 32000)
+let most = Clip.of_pcm (15 * 60 * 32000)
 let bytes pieces = Hashtbl.fold (fun _ piece sum -> sum + String.length piece) pieces 0
 
 let heard clip =
-  Clip.Duration.of_pcm (Option.fold ~none:0 ~some:bytes (Hashtbl.find_opt takes (Clip.Id.to_string clip)))
+  Clip.of_pcm (Option.fold ~none:0 ~some:bytes (Hashtbl.find_opt takes (Clip.Id.to_string clip)))
 
 let captured log ~session ~config ~take step =
   Option.map
@@ -28,7 +28,7 @@ let captured log ~session ~config ~take step =
           match (Hashtbl.find_opt takes key, Base64.decode pcm) with
           | None, _ -> refused "This clip's sound was lost; record it again."
           | Some _, Error (`Msg report) -> refused report
-          | Some pieces, Ok piece when bytes pieces + String.length piece > 32 * Clip.Duration.milliseconds most -> refused "A clip holds at most 15 minutes."
+          | Some pieces, Ok piece when bytes pieces + String.length piece > 32 * Duration.to_ms most -> refused "A clip holds at most 15 minutes."
           | Some pieces, Ok piece ->
               Hashtbl.replace pieces number piece;
               Hashtbl.replace lately key (Unix.gettimeofday ());
@@ -38,8 +38,8 @@ let captured log ~session ~config ~take step =
             Option.fold ~none:"" ~some:(fun pieces -> String.concat "" (List.filter_map (Hashtbl.find_opt pieces) (List.init (max 0 chunks) Fun.id))) (Hashtbl.find_opt takes key)
           in
           ended
-            (match Option.map (fun shelf -> Shelf.saved shelf id ~pcm ~recorded:(Unix.gettimeofday ())) (Shelf.of_widget ~config widget) with
-            | Some (Ok saved) -> Clip_saved { milliseconds = Clip.Duration.milliseconds saved.duration }
+            (match Option.map (fun shelf -> Shelf.saved shelf id ~pcm ~recorded:(Instant.now ())) (Shelf.of_widget ~config widget) with
+            | Some (Ok saved) -> Clip_saved { milliseconds = Duration.to_ms saved.duration }
             | Some (Error (`Shelf report)) -> Clip_failed { report }
             | None -> Clip_failed { report = "This widget has no folder of its own to keep sound in." })
       | Take_cancel, (Asking asked | Opening asked | Recording asked) when Clip.Id.equal asked id ->

@@ -38,7 +38,7 @@ type truncated = { shown_bytes : int; [@key "shownBytes"] total_bytes : int [@ke
 type ran = {
   exit_code : int; [@key "exitCode"]
   output : string;
-  duration_ms : int; [@key "durationMs"]
+  took : Duration.t; [@key "durationMs"]
   timed_out : waited option; [@key "timedOut"]
   truncated : truncated option;
 }
@@ -103,7 +103,7 @@ let execute root ~seconds command =
       {
         exit_code = code;
         output = utf8 (Buffer.contents output);
-        duration_ms = int_of_float ((Unix.gettimeofday () -. started) *. 1000.);
+        took = Duration.between started (Unix.gettimeofday ());
         timed_out;
         truncated = (if total > limit then Some { shown_bytes = limit; total_bytes = total } else None);
       }
@@ -434,7 +434,7 @@ type terminal_run = {
 type transcript = {
   exit_code : int; [@key "exitCode"]
   transcript : string;
-  duration_ms : int; [@key "durationMs"]
+  took : Duration.t; [@key "durationMs"]
   timed_out : waited option; [@key "timedOut"]
 }
 [@@deriving to_json]
@@ -678,7 +678,7 @@ let terminal () =
                    ({
                       exit_code = (match ((Session.view session).state, timed_out) with Session.Ended { code; _ }, None -> code | _ -> 124);
                       transcript = String.concat "\n" (Session.transcript session);
-                      duration_ms = int_of_float ((Unix.gettimeofday () -. started) *. 1000.);
+                      took = Duration.between started (Unix.gettimeofday ());
                       timed_out;
                     }
                      : transcript))

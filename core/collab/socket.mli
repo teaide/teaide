@@ -12,4 +12,4 @@ val accept : key:string -> Lwt_io.input_channel -> Lwt_io.output_channel -> t Lw
 val receive : t -> message option Lwt.t
 val send : t -> message -> unit Lwt.t
 val close : t -> ending -> unit Lwt.t
-val respond : Lwt_io.output_channel -> string -> unit Lwt.t
+val respond : Lwt_io.output_channel -> Status.named -> unit Lwt.t

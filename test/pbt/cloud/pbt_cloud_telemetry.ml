@@ -117,7 +117,7 @@ let () =
     let provider = Dream.serve ~interface:"127.0.0.1" ~port:fake_port ~stop idp.routes in
     let origin = Option.get (Cloud_wire.Origin.of_string base) in
     let fetched request =
-      Lwt.map (function Ok (response : Openid.Fetch.response) -> response | Error (`Fetch report) -> { status = 0; headers = []; body = report }) (Openid.Fetch.fetch request)
+      Lwt.map (function Ok (response : Openid.Fetch.response) -> response | Error (`Fetch report) -> { status = Status.of_code 0; headers = []; body = report }) (Openid.Fetch.fetch request)
     in
     let found name text =
       Option.map (fun group -> Re.Group.get group 1) (Re.exec_opt (Re.compile (Re.seq [ Re.str name; Re.group (Re.rep1 (Re.compl [ Re.set "&\"" ])) ])) text)

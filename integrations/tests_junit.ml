@@ -93,7 +93,7 @@ let testcases text =
                 classname = Option.value ~default:"" (attribute "classname");
                 file = attribute "file";
                 line = Option.bind (attribute "line") int_of_string_opt;
-                ms = Option.map (fun seconds -> int_of_float (Float.round (seconds *. 1000.))) (Option.bind (attribute "time") float_of_string_opt);
+                ms = Option.map (fun seconds -> Duration.to_ms (Duration.of_seconds seconds)) (Option.bind (attribute "time") float_of_string_opt);
                 verdict = Passed;
               }
             in

@@ -1,3 +1,5 @@
-(dirs :standard \ spike node_modules infra dist)
+(dirs :standard \ spike node_modules dist)
+
+(data_only_dirs infra)
 
 (vendored_dirs vendor)

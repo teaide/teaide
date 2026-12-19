@@ -21,7 +21,7 @@ module Wire = struct
 end
 
 type call = { meth : string; path : string; query : (string * string) list; headers : (string * string) list; body : string }
-type page = { status : string; headers : (string * string) list; body : string }
+type page = { status : Status.named; headers : (string * string) list; body : string }
 
 type team = {
   door : Team.Door.t;
@@ -343,7 +343,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
       let assets = Assets.create ~root in
       let respond output status headers body =
         Lwt_io.write output
-          (Printf.sprintf "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" status
+          (Printf.sprintf "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" (Status.line status)
              (String.concat "" (List.map (fun (k, v) -> k ^ ": " ^ v ^ "\r\n") headers))
              (String.length body) body)
       in
@@ -566,18 +566,18 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
       in
       let serve_file output (request : Request.t) =
         match List.assoc_opt request.path commands.pages with
-        | Some text -> respond output "200 OK" [ ("Content-Type", "text/plain; charset=utf-8"); ("Cache-Control", "no-store"); ("X-Content-Type-Options", "nosniff") ] text
+        | Some text -> respond output Status.Success [ ("Content-Type", "text/plain; charset=utf-8"); ("Cache-Control", "no-store"); ("X-Content-Type-Options", "nosniff") ] text
         | None -> (
             match
               Assets.answer assets ~path:request.path ~accept_encoding:(Request.header "accept-encoding" request)
                 ~if_none_match:(Request.header "if-none-match" request)
             with
-            | Assets.Found { headers; body } -> respond output "200 OK" headers body
+            | Assets.Found { headers; body } -> respond output Status.Success headers body
             | Assets.Unchanged headers ->
                 Lwt_io.write output
-                  (Printf.sprintf "HTTP/1.1 304 Not Modified\r\n%sConnection: close\r\n\r\n"
+                  (Printf.sprintf "HTTP/1.1 %s\r\n%sConnection: close\r\n\r\n" (Status.line Not_modified)
                      (String.concat "" (List.map (fun (k, v) -> k ^ ": " ^ v ^ "\r\n") headers)))
-            | Assets.Missing -> respond output "404 Not Found" [] "")
+            | Assets.Missing -> respond output Status.Not_found [] "")
       in
       let devices side output (request : Request.t) =
         Option.fold
@@ -590,31 +590,31 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 | Some (Devices.Registry.Paired device) ->
                     let reached, _ = reach () in
                     let (Protocol.Device_id id) = device.id in
-                    answer output "200 OK"
+                    answer output Status.Success
                       (Wire.device_to_json
                          { device = id; name = Collab.Person.Name.to_string device.name;
                            push = Option.map (fun _ -> "/push-key") notifier; reach = Protocol.reach_name reached }
                        :> Yojson.Safe.t)
-                | Some (Devices.Registry.Revoked device) -> answer output "401 Unauthorized" (Wire.refusal (Credential_revoked { device }))
-                | None -> answer output "401 Unauthorized" (Wire.refusal Device_unpaired))
+                | Some (Devices.Registry.Revoked device) -> answer output Status.Unauthorized (Wire.refusal (Credential_revoked { device }))
+                | None -> answer output Status.Unauthorized (Wire.refusal Device_unpaired))
             | Request.Get, "/push-key", _ -> (
                 match (standing request, notifier) with
                 | Some (Devices.Registry.Paired _), Some notifier ->
                     Lwt.bind (notifier.key ()) (function
                       | Ok { key; note } ->
-                          answer output "200 OK" (Wire.push_to_json { key; note } :> Yojson.Safe.t)
-                      | Error reason -> answer output "503 Service Unavailable" (Wire.failure_to_json { reason } :> Yojson.Safe.t))
+                          answer output Status.Success (Wire.push_to_json { key; note } :> Yojson.Safe.t)
+                      | Error reason -> answer output Status.Unavailable (Wire.failure_to_json { reason } :> Yojson.Safe.t))
                 | Some (Devices.Registry.Paired _), None ->
-                    answer output "503 Service Unavailable" (Wire.failure_to_json { reason = "Push notifications are off in the core on your computer." } :> Yojson.Safe.t)
-                | Some (Devices.Registry.Revoked device), _ -> answer output "401 Unauthorized" (Wire.refusal (Credential_revoked { device }))
-                | None, _ -> answer output "401 Unauthorized" (Wire.refusal Device_unpaired))
+                    answer output Status.Unavailable (Wire.failure_to_json { reason = "Push notifications are off in the core on your computer." } :> Yojson.Safe.t)
+                | Some (Devices.Registry.Revoked device), _ -> answer output Status.Unauthorized (Wire.refusal (Credential_revoked { device }))
+                | None, _ -> answer output Status.Unauthorized (Wire.refusal Device_unpaired))
             | Request.Post body, "/pair", Some sent -> (
                 let given = Option.value ~default:{ Wire.Read.code = None; name = None } (Result.to_option (Derived.parsed Wire.Read.pairing_of_json body)) in
                 let code = Option.value ~default:"" given.code and name = Option.value ~default:"" given.name in
                 match Devices.Pairing.redeem pairing ~master:(Token.to_string token) ~code ~name with
                 | Ok (device, credential) ->
                     let (Protocol.Device_id id) = device.id in
-                    answer output "200 OK"
+                    answer output Status.Success
                       ~headers:
                         [
                           ( "Set-Cookie",
@@ -622,24 +622,24 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                             ^ if String.starts_with ~prefix:"https://" sent then "; Secure" else "" );
                         ]
                       (Wire.paired_to_json { device = id; name = Collab.Person.Name.to_string device.name } :> Yojson.Safe.t)
-                | Error (`Registry Devices.Registry.Code_unknown) -> answer output "400 Bad Request" (Wire.refusal Pairing_code_unknown)
-                | Error (`Registry Devices.Registry.Code_used) -> answer output "400 Bad Request" (Wire.refusal Pairing_code_used)
-                | Error (`Registry Devices.Registry.Code_expired) -> answer output "400 Bad Request" (Wire.refusal Pairing_code_expired)
-                | Error (`Registry Devices.Registry.Locked) -> answer output "429 Too Many Requests" (Wire.refusal Pairing_locked)
-                | Error (`Registry (Devices.Registry.Device_unknown device)) -> answer output "400 Bad Request" (Wire.refusal (Device_unknown { device }))
-                | Error (`Name Collab.Person.Name.Empty) -> answer output "400 Bad Request" (Wire.refusal Name_empty)
-                | Error (`Name Collab.Person.Name.Too_long) -> answer output "400 Bad Request" (Wire.refusal (Name_too_long { name }))
-                | Error (`Name Collab.Person.Name.Not_text) -> answer output "400 Bad Request" (Wire.refusal (Name_not_text { name }))
-                | Error (`Pairing (Devices.Pairing.Unwritable report)) -> answer output "500 Internal Server Error" (Wire.refusal (Pairing_unsaved { report })))
+                | Error (`Registry Devices.Registry.Code_unknown) -> answer output Status.Bad_request (Wire.refusal Pairing_code_unknown)
+                | Error (`Registry Devices.Registry.Code_used) -> answer output Status.Bad_request (Wire.refusal Pairing_code_used)
+                | Error (`Registry Devices.Registry.Code_expired) -> answer output Status.Bad_request (Wire.refusal Pairing_code_expired)
+                | Error (`Registry Devices.Registry.Locked) -> answer output Status.Too_many_requests (Wire.refusal Pairing_locked)
+                | Error (`Registry (Devices.Registry.Device_unknown device)) -> answer output Status.Bad_request (Wire.refusal (Device_unknown { device }))
+                | Error (`Name Collab.Person.Name.Empty) -> answer output Status.Bad_request (Wire.refusal Name_empty)
+                | Error (`Name Collab.Person.Name.Too_long) -> answer output Status.Bad_request (Wire.refusal (Name_too_long { name }))
+                | Error (`Name Collab.Person.Name.Not_text) -> answer output Status.Bad_request (Wire.refusal (Name_not_text { name }))
+                | Error (`Pairing (Devices.Pairing.Unwritable report)) -> answer output Status.Internal_error (Wire.refusal (Pairing_unsaved { report })))
             | Request.Post _, "/unpair", Some _ -> (
                 match phone request with
                 | Some device ->
                     ignore (Devices.Pairing.revoke pairing ~by:Protocol.By_device device.id);
-                    answer output "200 OK"
+                    answer output Status.Success
                       ~headers:[ ("Set-Cookie", "teaide_device=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict") ]
                       (Derived.Empty.to_json Derived.Empty.Empty :> Yojson.Safe.t)
-                | None -> answer output "401 Unauthorized" (Wire.refusal Device_unpaired))
-            | Request.Post _, ("/pair" | "/unpair"), None -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
+                | None -> answer output Status.Unauthorized (Wire.refusal Device_unpaired))
+            | Request.Post _, ("/pair" | "/unpair"), None -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output)
             | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
           pairing ()
       in
@@ -698,7 +698,10 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           | Phone own when own.id = device -> revoked By_device
           | Member _ | Phone _ -> Error Protocol.Owner_only
         in
-        let soon answer = Lwt.pick [ answer; Lwt.map (fun () -> Error (Protocol.Cloud_unreachable { report = "no answer in 10 s" })) (Lwt_unix.sleep 10.) ] in
+        let soon answer =
+          let patience = Duration.of_seconds 10. in
+          Duration.timeout patience ~late:(Error (Protocol.Cloud_unreachable { report = "no answer in " ^ Duration.said patience })) answer
+        in
         let rec runs asked =
           match Team.Admission.command member (Option.map now chat) (sees principal) asked with
           | Error refused -> Lwt.return_error refused
@@ -1079,8 +1082,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         Lwt.bind
           (Lwt_io.write output
              (Printf.sprintf
-                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n"
-                upgrade.accept))
+                "HTTP/1.1 %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n"
+                (Status.line Switching_protocols) upgrade.accept))
           (fun () ->
             Lwt.bind (Lwt_io.flush output) (fun () ->
                 Lwt.finalize
@@ -1164,7 +1167,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       | Declined -> refused (Protocol.Tool_failed { integration; tool; report = "the person declined" })
                       | Allowed ->
                           Lwt.async (fun () -> acts.dispatched command);
-                          Lwt.pick [ answered; Lwt.bind (Lwt_unix.sleep 300.) (fun () -> refused (Protocol.Tool_failed { integration; tool; report = "no answer in 300 s" })) ]));
+                          let patience = Duration.of_seconds 300. in
+                          Lwt.pick
+                            [
+                              answered;
+                              Lwt.bind (Duration.sleep patience) (fun () -> refused (Protocol.Tool_failed { integration; tool; report = "no answer in " ^ Duration.said patience }));
+                            ]));
           heard =
             (fun ~after ->
               let reader =
@@ -1199,13 +1207,13 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
         in
         let handle = function Launch | Phone _ -> "owner" | Member { member; _ } -> Team.Handle.to_string member.profile.handle in
         match (Option.bind (header "origin") (fun sent -> Option.fold ~none:(Some sent) ~some:(fun _ -> None) (origins Loopback sent)), Option.bind candidate entered) with
-        | Some _, _ -> bare "403 Forbidden"
-        | None, None -> bare "401 Unauthorized"
+        | Some _, _ -> bare Status.Forbidden
+        | None, None -> bare Status.Unauthorized
         | None, Some principal -> (
             let known = Option.bind (header "mcp-session-id") (fun id -> Option.map (fun found -> (id, found)) (Hashtbl.find_opt mcp_sessions id)) in
             match (request.verb, header "mcp-session-id", known) with
-            | _, Some _, Some (_, (owner, _)) when owner <> handle principal -> bare "403 Forbidden"
-            | _, Some _, None -> bare "404 Not Found"
+            | _, Some _, Some (_, (owner, _)) when owner <> handle principal -> bare Status.Forbidden
+            | _, Some _, None -> bare Status.Not_found
             | Post body, _, _ -> (
                 let person = mcp_person ~local principal in
                 let id, session = Option.value known ~default:(String.sub (Token.to_string (Token.fresh ())) 0 32, (handle principal, Mcp_server.session ())) in
@@ -1213,7 +1221,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 let written message = (Json_rpc.to_json Versioned message :> Yojson.Safe.t) in
                 let read json = Json_rpc.read (Derived.Foreign.taken json) in
                 match Yojson.Safe.from_string body with
-                | exception Yojson.Json_error report -> answer_json "400 Bad Request" (written (Json_rpc.refusal ~id:(Foreign `Null) ~code:(-32700) report))
+                | exception Yojson.Json_error report -> answer_json Status.Bad_request (written (Json_rpc.refusal ~id:(Foreign `Null) ~code:(-32700) report))
                 | json ->
                     let batch, messages = match json with `List items -> (`Batch, List.filter_map read items) | one -> (`One, Option.to_list (read one)) in
                     (match (known, messages) with
@@ -1222,12 +1230,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                     let headers = [ ("Mcp-Session-Id", id) ] in
                     let* answers = Lwt.map (List.filter_map Fun.id) (Lwt_list.map_s answered messages) in
                     match (batch, answers) with
-                    | _, [] -> Lwt.bind (respond output "202 Accepted" headers "") (fun () -> Lwt_io.flush output)
-                    | `Batch, answers -> answer_json "200 OK" ~headers (`List (List.map written answers))
-                    | `One, answer :: _ -> answer_json "200 OK" ~headers (written answer))
+                    | _, [] -> Lwt.bind (respond output Status.Accepted headers "") (fun () -> Lwt_io.flush output)
+                    | `Batch, answers -> answer_json Status.Success ~headers (`List (List.map written answers))
+                    | `One, answer :: _ -> answer_json Status.Success ~headers (written answer))
             | Get, Some _, Some (_, (_, session)) ->
                 let person = mcp_person ~local principal in
-                let* () = Lwt_io.write output "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n" in
+                let* () = Lwt_io.write output ("HTTP/1.1 " ^ Status.line Success ^ "\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\n\r\n") in
                 let* () = Lwt_io.flush output in
                 let sent text = Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output text) (fun () -> Lwt_io.flush output)) output in
                 Mcp_server.notifying session (fun json -> sent ("event: message\ndata: " ^ Yojson.Basic.to_string json ^ "\n\n"));
@@ -1235,8 +1243,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 Lwt.catch (fun () -> Lwt.pick [ Mcp_server.followed person session; beating () ]) (fun _ -> Lwt.return_unit)
             | Delete, Some id, Some _ ->
                 Hashtbl.remove mcp_sessions id;
-                bare "200 OK"
-            | (Get | Delete), _, _ | Patch _, _, _ -> bare "405 Method Not Allowed")
+                bare Status.Success
+            | (Get | Delete), _, _ | Patch _, _, _ -> bare Status.Method_not_allowed)
       in
       let connection side fd =
         let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
@@ -1248,29 +1256,29 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 Lwt.bind (Request.read input) (function
                   | None -> Lwt.return_unit
                   | Some request when Option.is_none (addressed request) ->
-                      Lwt.bind (respond output "421 Misdirected Request" [] "") (fun () -> Lwt_io.flush output)
+                      Lwt.bind (respond output Status.Misdirected [] "") (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Post body; path = "/v1/traces"; _ } as request) when side = Loopback ->
                       let status =
                         match
                           ( Option.bind (Request.parameter "token" request) (Token.matches token),
                             Request.header "origin" request )
                         with
-                        | None, _ -> "403 Forbidden"
-                        | Some _, Some sent when sent <> origin -> "403 Forbidden"
+                        | None, _ -> Status.Forbidden
+                        | Some _, Some sent when sent <> origin -> Status.Forbidden
                         | Some _, (Some _ | None) -> (
                             match Telemetry.Browser.received body with
-                            | Ok () -> "200 OK"
-                            | Error (`Browser Telemetry.Browser.Not_recording) -> "202 Accepted"
-                            | Error (`Browser (Telemetry.Browser.Not_json | Not_traces)) -> "400 Bad Request")
+                            | Ok () -> Status.Success
+                            | Error (`Browser Telemetry.Browser.Not_recording) -> Status.Accepted
+                            | Error (`Browser (Telemetry.Browser.Not_json | Not_traces)) -> Status.Bad_request)
                       in
                       Lwt.bind (respond output status [ ("Content-Type", "application/json") ] "{}") (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/shots/" path && String.ends_with ~suffix:".png" path ->
                       let name = String.sub path 7 (String.length path - 11) in
                       Lwt.bind
                         (match (Option.map (fun admitted -> reachable admitted (Team.Sight.Shot (Shot_id name))) (principal side request), Option.bind shots (fun found -> found name)) with
-                        | (None | Some None), _ -> respond output "403 Forbidden" [] ""
-                        | Some (Some _), None -> respond output "404 Not Found" [] ""
-                        | Some (Some _), Some png -> respond output "200 OK" [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
+                        | (None | Some None), _ -> respond output Status.Forbidden [] ""
+                        | Some (Some _), None -> respond output Status.Not_found [] ""
+                        | Some (Some _), Some png -> respond output Status.Success [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
                         (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:clips_route path ->
                       Lwt.bind
@@ -1281,21 +1289,21 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                             match Option.map (fun range -> Scanf.sscanf_opt range "bytes=%u-%s%!" (fun first last -> (first, int_of_string_opt last))) (Request.header "range" request) with
                             | Some (Some (first, last)) when first < whole ->
                                 let last = min (whole - 1) (Option.value ~default:(whole - 1) last) in
-                                respond output "206 Partial Content"
+                                respond output Status.Partial_content
                                   (("Content-Range", Printf.sprintf "bytes %d-%d/%d" first last whole) :: kept)
                                   (String.sub wav first (max 0 (last - first + 1)))
-                            | Some _ | None -> respond output "200 OK" kept wav)
-                        | Some (Error `Missing) -> respond output "404 Not Found" [] ""
-                        | Some (Error `Forbidden) | None -> respond output "403 Forbidden" [] "")
+                            | Some _ | None -> respond output Status.Success kept wav)
+                        | Some (Error `Missing) -> respond output Status.Not_found [] ""
+                        | Some (Error `Forbidden) | None -> respond output Status.Forbidden [] "")
                         (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/attachments/" path ->
                       let name = String.sub path 13 (String.length path - 13) in
                       Lwt.bind
                         (match (Option.map (fun admitted -> reachable admitted (Team.Sight.Attachment name)) (principal side request), Option.bind attachments (fun found -> found name)) with
-                        | (None | Some None), _ -> respond output "403 Forbidden" [] ""
-                        | Some (Some _), None -> respond output "404 Not Found" [] ""
+                        | (None | Some None), _ -> respond output Status.Forbidden [] ""
+                        | Some (Some _), None -> respond output Status.Not_found [] ""
                         | Some (Some _), Some (media, bytes) ->
-                            respond output "200 OK" [ ("Content-Type", media); ("Cache-Control", "private, max-age=31536000, immutable"); ("X-Content-Type-Options", "nosniff"); ("Content-Security-Policy", "sandbox") ] bytes)
+                            respond output Status.Success [ ("Content-Type", media); ("Cache-Control", "private, max-age=31536000, immutable"); ("X-Content-Type-Options", "nosniff"); ("Content-Security-Policy", "sandbox") ] bytes)
                         (fun () -> Lwt_io.flush output)
                   | Some request when side = Loopback && (String.starts_with ~prefix:"/sso/" request.path || String.starts_with ~prefix:"/scim/" request.path) ->
                       let meth, body =
@@ -1303,7 +1311,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       in
                       Lwt.bind (commands.team.web ~origin { meth; path = request.path; query = request.query; headers = request.headers; body }) (function
                         | Some page -> Lwt.bind (respond output page.status (("Cache-Control", "no-store") :: page.headers) page.body) (fun () -> Lwt_io.flush output)
-                        | None -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output))
+                        | None -> Lwt.bind (respond output Status.Not_found [] "") (fun () -> Lwt_io.flush output))
                   | Some request when side = Loopback && request.path = "/mcp" -> mcp_served ~local request output
                   | Some request when request.path = "/room/link" && Option.is_some linked && Option.is_some (Request.header "sec-websocket-key" request) ->
                       Option.fold ~none:Lwt.return_unit
@@ -1326,7 +1334,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       with
                       | Some relay, _, _ -> (
                           match (side, principal side request) with
-                          | Network, (None | Some (Launch | Member _)) -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output)
+                          | Network, (None | Some (Launch | Member _)) -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output)
                           | _, Some (Phone device) ->
                               guarded (Phone device)
                                 (Collab.Relay.serve relay ~local ~vouched:(Collab.Relay.owner relay)
@@ -1343,16 +1351,16 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       | None, Some terminal, Ok upgrade -> (
                           match (side, permit (who upgrade.principal) Team.Right.Steer, held upgrade.principal) with
                           | Loopback, Ok _, None -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
-                          | Network, (Ok _ | Error _), _ | Loopback, Error _, _ | Loopback, Ok _, Some _ -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))
+                          | Network, (Ok _ | Error _), _ | Loopback, Error _, _ | Loopback, Ok _, Some _ -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output))
                       | None, None, Ok ({ principal = Member _; _ } as upgrade) when request.path = "/ws" -> stream ~local upgrade.principal input output upgrade
                       | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream ~local upgrade.principal input output upgrade)
-                      | None, None, Ok _ -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output)
+                      | None, None, Ok _ -> Lwt.bind (respond output Status.Not_found [] "") (fun () -> Lwt_io.flush output)
                       | None, _, Error (`Upgrade Upgrade.Not_websocket) -> (
                           match (request.path, callback, side) with
                           | "/oauth/callback", Some answered, Loopback ->
                               Lwt.bind
                                 (Lwt.bind (answered request.query) (fun page ->
-                                     respond output "200 OK"
+                                     respond output Status.Success
                                        [ ("Content-Type", "text/html; charset=utf-8"); ("Cache-Control", "no-store") ]
                                        page))
                                 (fun () -> Lwt_io.flush output)
@@ -1360,12 +1368,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       | None, _, Error (`Upgrade (Upgrade.Lapsed accept)) when request.path = "/ws" ->
                           Lwt.bind
                             (Lwt_io.write output
-                               (Printf.sprintf "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n%s%s" accept
+                               (Printf.sprintf "HTTP/1.1 %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n%s%s" (Status.line Switching_protocols) accept
                                   (Frame.text (Yojson.Safe.to_string (Protocol.inbound_to_json (Replied (Problem { problem = Admission_ended })))))
                                   Frame.close))
                             (fun () -> Lwt_io.flush output)
                       | None, _, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token | Upgrade.Lapsed _)) ->
-                          Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))))
+                          Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output))))
               (fun _ -> Lwt.return_unit))
           (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
       in

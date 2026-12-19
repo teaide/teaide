@@ -7,7 +7,7 @@ type t
 (** The shelf of a widget, by its module name ([VoiceRecorder] keeps in [voice-recorder]); a name no app could have has none. *)
 val of_widget : config:string -> Protocol.widget_id -> t option
 
-val saved : t -> Clip.Id.t -> pcm:string -> recorded:float -> (Clip.t, [> `Shelf of string ]) result
+val saved : t -> Clip.Id.t -> pcm:string -> recorded:Instant.t -> (Clip.t, [> `Shelf of string ]) result
 val removed : t -> Clip.Id.t -> (unit, [> `Shelf of string ]) result
 
 (** The widget's clips, the newest first. *)

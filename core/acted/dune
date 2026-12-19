@@ -1,5 +1,5 @@
 (library
  (name acted)
  (public_name teaide.acted)
- (libraries derived jsonkit protocol yojson teagent.value)
+ (libraries derived duration jsonkit protocol yojson teagent.value)
  (preprocess (pps jsonkit.ppx)))

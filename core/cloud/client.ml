@@ -8,13 +8,13 @@ let call server ~path ?authorization request read =
   match answered with
   | Error (`Http (Http.Unreachable report)) -> Error (`Client (Unreachable report))
   | Error (`Http (Http.Garbled report)) -> Error (`Client (Garbled report))
-  | Ok (200, json) -> Result.map_error (fun (`Cloud_wire (error : Cloud_wire.Decode.error)) -> `Client (Garbled (error.at ^ ": " ^ error.expected))) (read json)
+  | Ok (Named Success, json) -> Result.map_error (fun (`Cloud_wire (error : Cloud_wire.Decode.error)) -> `Client (Garbled (error.at ^ ": " ^ error.expected))) (read json)
   | Ok (status, json) ->
       Error
         (`Client
            (Result.fold
               ~ok:(fun problem -> Refused problem)
-              ~error:(fun (`Cloud_wire _) -> Garbled (Printf.sprintf "status %d: %s" status (Yojson.Safe.to_string json)))
+              ~error:(fun (`Cloud_wire _) -> Garbled (Printf.sprintf "status %d: %s" (Status.code status) (Yojson.Safe.to_string json)))
               (Cloud_wire.Problem.of_json json)))
 
 let sign_in server name = call server ~path:"/signin" (Post (Cloud_wire.Sign_in.to_json { name })) Cloud_wire.Sign_in.answer_of_json

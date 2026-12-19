@@ -227,8 +227,8 @@ let load ~name ~spec ~base ~token =
       Lwt.map
         (Fun.flip Result.bind (fun (response : Http.response) ->
              match response.status with
-             | 200 -> Ok response.body
-             | status -> Error (`Openapi (Not_fetched { url = spec; status }))))
+             | Named Success -> Ok response.body
+             | status -> Error (`Openapi (Not_fetched { url = spec; status = Status.code status }))))
         (Http.request ~headers:[ "Accept: application/json, application/yaml, text/yaml, */*" ] Api.Get spec)
     else
       Lwt.return

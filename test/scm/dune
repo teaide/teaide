@@ -5,6 +5,6 @@
 (tests
  (names test_hunks test_search test_text test_pull_checkout pbt_files_escape pbt_search pbt_hunks pbt_churn pbt_changes pbt_lsp)
  (modules :standard)
- (libraries pbt qcheck-core derived jsonkit yojson unix re)
+ (libraries pbt qcheck-core derived duration jsonkit yojson unix re)
  (preprocess
   (pps jsonkit.ppx)))

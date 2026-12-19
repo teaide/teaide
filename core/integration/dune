@@ -14,6 +14,7 @@
   unix
   threads.posix
   curl
+  status
   digestif.c
   base64
   eqaf

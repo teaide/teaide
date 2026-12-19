@@ -1,5 +1,5 @@
 (library
  (name work)
  (public_name teaide.work)
- (libraries derived older chat jsonkit yojson unix digestif.c)
+ (libraries duration derived older chat jsonkit yojson unix digestif.c)
  (preprocess (pps jsonkit.ppx)))

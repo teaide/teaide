@@ -90,7 +90,7 @@ let deliver t device ~urgency payload =
           | Error (`Delivery Push.Delivery.Gone) ->
               drop t device Expired;
               Error (`Outbox (Undelivered "the push service no longer knows this subscription"))
-          | Error (`Delivery (Push.Delivery.Refused { status; reason })) -> Error (`Outbox (Undelivered (Printf.sprintf "status %d: %s" status reason)))
+          | Error (`Delivery (Push.Delivery.Refused { status; reason })) -> Error (`Outbox (Undelivered (Printf.sprintf "status %d: %s" (Status.code status) reason)))
           | Error (`Delivery (Push.Delivery.Unreachable reason)) -> Error (`Outbox (Undelivered reason))
           | Error (`Message (Push.Message.Too_long length)) -> Error (`Outbox (Undelivered (Printf.sprintf "%d bytes do not fit one message" length))))
         (Lwt.bind (Push.Keys.get t.keys) (function
