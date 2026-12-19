@@ -7,7 +7,7 @@
 (executable
  (name main)
  (modules main)
- (libraries law0))
+ (libraries cmdliner law0))
 
 (test
  (name test_law0)

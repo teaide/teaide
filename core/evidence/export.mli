@@ -1,6 +1,11 @@
 (** Writing evidence packs out: one file in a format, or both formats beside the project's journal. *)
 
+(** A pack's format, as [--format] names it. *)
 type format = Json | Html
+
+val format_of_json : Yojson.Basic.t -> format
+val format_to_json : format -> Yojson.Basic.t
+val all_of_format : format list
 
 (** Why nothing was written. *)
 type error =

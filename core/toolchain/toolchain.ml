@@ -91,8 +91,8 @@ let opam switch =
       let printed = In_channel.input_all output and complained = In_channel.input_all errors in
       match Unix.close_process_full (output, input, errors) with
       | Unix.WEXITED 0 -> environment_of_sexp printed
-      | Unix.WEXITED status | Unix.WSIGNALED status | Unix.WSTOPPED status ->
-          Error (`Toolchain (Opam_refused { switch; status; output = String.trim complained })))
+      | (Unix.WEXITED _ | Unix.WSIGNALED _ | Unix.WSTOPPED _) as ended ->
+          Error (`Toolchain (Opam_refused { switch; status = Exit_status.code (Exit_status.of_unix ended); output = String.trim complained })))
 
 let inherited () = { source = Inherited; prefix = Sys.getenv_opt "OPAM_SWITCH_PREFIX"; environment = [] }
 

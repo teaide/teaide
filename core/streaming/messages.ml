@@ -1,7 +1,20 @@
 open Jsonkit.Primitives
 
-type event = { type_ : string option [@option] [@key "type"] } [@@deriving of_json]
-type piece = { type_ : string option; [@option] [@key "type"] thinking : string option; [@option] text : string option [@option] } [@@deriving of_json]
+(** The events of the Messages API stream TeaIDE reads; any other reads as an event it passes on. *)
+type kind =
+  | Content_block_delta [@name "content_block_delta"]
+  | Content_block_start [@name "content_block_start"]
+  | Message_start [@name "message_start"]
+  | Message_delta [@name "message_delta"]
+  | Error_event [@name "error"]
+[@@deriving of_json] [@@compact_variants]
+
+(** A piece of content: a delta of thinking or of text, or a block that starts with some. *)
+type part = Thinking_delta [@name "thinking_delta"] | Text_delta [@name "text_delta"] | Thinking [@name "thinking"] | Text [@name "text"]
+[@@deriving of_json] [@@compact_variants]
+
+type event = { type_ : kind [@key "type"] } [@@deriving of_json]
+type piece = { type_ : part; [@key "type"] thinking : string option; [@option] text : string option [@option] } [@@deriving of_json]
 type block_delta = { delta : piece } [@@deriving of_json]
 type block_start = { content_block : piece } [@@deriving of_json]
 type message = { usage : Event.counts } [@@deriving of_json]
@@ -15,26 +28,25 @@ let events_of event =
   let other = [ Event.Other event ] in
   let carried of_json events = Result.fold ~ok:events ~error:(fun _ -> other) (Derived.Foreign.read of_json event) in
   carried event_of_json (function
-    | { type_ = Some "content_block_delta" } -> carried block_delta_of_json (function
-          | { delta = { type_ = Some "thinking_delta"; thinking = Some piece; _ } } -> [ Thinking piece ]
-          | { delta = { type_ = Some "text_delta"; text = Some piece; _ } } -> [ Text piece ]
+    | { type_ = Content_block_delta } -> carried block_delta_of_json (function
+          | { delta = { type_ = Thinking_delta; thinking = Some piece; _ } } -> [ Event.Thinking piece ]
+          | { delta = { type_ = Text_delta; text = Some piece; _ } } -> [ Event.Text piece ]
           | _ -> other)
-    | { type_ = Some "content_block_start" } ->
+    | { type_ = Content_block_start } ->
         carried block_start_of_json (function
-          | { content_block = { type_ = Some "thinking"; thinking = Some piece; _ } } when piece <> "" -> [ Thinking piece ]
-          | { content_block = { type_ = Some "text"; text = Some piece; _ } } when piece <> "" -> [ Text piece ]
+          | { content_block = { type_ = Thinking; thinking = Some piece; _ } } when piece <> "" -> [ Event.Thinking piece ]
+          | { content_block = { type_ = Text; text = Some piece; _ } } when piece <> "" -> [ Event.Text piece ]
           | _ -> other)
-    | { type_ = Some "message_start" } -> carried message_start_of_json (fun { message = { usage } } -> [ Usage (Event.usage usage) ])
-    | { type_ = Some "message_delta" } ->
+    | { type_ = Message_start } -> carried message_start_of_json (fun { message = { usage } } -> [ Usage (Event.usage usage) ])
+    | { type_ = Message_delta } ->
         carried message_delta_of_json (fun { delta = { stop_reason; stop_details }; usage } ->
             let stopped = function
               | "refusal" -> Event.Refused (Option.value ~default:"" (Option.bind stop_details (fun details -> details.category)))
               | reason -> Stopped reason
             in
             Option.to_list (Option.map (fun counts -> Event.Usage (Event.usage counts)) usage) @ Option.to_list (Option.map stopped stop_reason))
-    | { type_ = Some "error" } ->
-        carried failed_of_json (fun { error } -> [ Failed { code = Option.value ~default:"error" error.type_; message = Option.value ~default:"" error.message } ])
-    | { type_ = Some _ | None } -> other)
+    | { type_ = Error_event } ->
+        carried failed_of_json (fun { error } -> [ Failed { code = Option.value ~default:"error" error.type_; message = Option.value ~default:"" error.message } ]))
 
 let parsed line =
   let json body = Result.fold ~ok:events_of ~error:(fun _ -> [ Event.Unreadable line ]) (Derived.parsed Derived.Foreign.of_json body) in

@@ -196,7 +196,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
       ~some:(fun socket ->
         let* answered = Client.request ~socket ?host request in
         match (answered, room) with
-        | Error failure, Launcher _ when Fault.code failure = "daemon_unreachable" ->
+        | Error failure, Launcher _ when Fault.code failure = Some Daemon_unreachable ->
             let* started = Daemon.start (Home.resolve ()) ~executable:Sys.executable_name in
             Result.fold ~ok:(fun _ -> Client.request ~socket ?host request) ~error:Lwt.return_error started
         | answered, (Launcher _ | Project) -> Lwt.return answered)
@@ -209,7 +209,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
         let request () = Client.request ~socket:(Home.socket home) (Open { folder }) in
         let* answered = request () in
         (match answered with
-        | Error failure when Fault.code failure = "daemon_unreachable" ->
+        | Error failure when Fault.code failure = Some Daemon_unreachable ->
             let* started = Daemon.start home ~executable:Sys.executable_name in
             Result.fold ~ok:(fun _ -> request ()) ~error:Lwt.return_error started
         | _ -> Lwt.return answered)

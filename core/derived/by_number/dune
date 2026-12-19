@@ -1,0 +1,29 @@
+; The ratchet of numbers where a type should be (AGENTS.md): seconds turned into milliseconds by hand, HTTP statuses
+; compared or matched, and bare numbers given to unit-named arguments, counted per file against baseline; @runtest fails
+; when a count rises or the baseline is stale
+(library
+ (name by_number)
+ (modules by_number)
+ (libraries compiler-libs.common))
+
+(executable
+ (name main)
+ (modules main)
+ (libraries cmdliner by_number))
+
+(test
+ (name test_by_number)
+ (modules test_by_number)
+ (libraries by_number pbt qcheck-core))
+
+(rule
+ (alias runtest)
+ (deps
+  (source_tree ../../../cloud)
+  (source_tree ../../../core)
+  (source_tree ../../../integrations)
+  (source_tree ../../../protocol)
+  baseline
+  (sandbox always))
+ (action
+  (run %{exe:main.exe} check ../../.. baseline)))

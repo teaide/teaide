@@ -13,20 +13,25 @@ type t =
 type told = { code : string; exit : int; why : string } [@@deriving to_json]
 
 let of_json ~host json =
-  let fault = Option.value ~default:(Node.Fault.coded "failed") (Node.Fault.read json) in
+  let fault = Option.value ~default:(Node.Fault.coded Failed) (Node.Fault.read json) in
   let report = Option.value ~default:"" (List.find_map Fun.id [ fault.report; fault.output; fault.fix ]) in
-  match fault.code with
-  | "ssh_failed" | "host_unreachable" | "core_unreachable" | "core_closed" -> Unreachable { host; report }
-  | "host_key_unknown" -> Key_unknown { host }
-  | "host_key_changed" -> Key_changed { host }
-  | "binary_mismatch" ->
+  match Derived.Word.read Node.Fault.Code.of_json fault.code with
+  | Some (Ssh_failed | Host_unreachable | Core_unreachable | Core_closed) -> Unreachable { host; report }
+  | Some Host_key_unknown -> Key_unknown { host }
+  | Some Host_key_changed -> Key_changed { host }
+  | Some Binary_mismatch ->
       No_build
         { remote = Option.join fault.remote; fix = Option.value ~default:"build TeaIDE on a machine like it, run `teaide bundle FILE` there, and put the file in ~/.teaide/bundles" fault.fix }
-  | ("install_failed" | "checksum_mismatch" | "build_incomplete") as code ->
-      No_build { remote = None; fix = "copying this build there failed (" ^ code ^ (match report with "" -> "" | report -> ": " ^ report) ^ "); connect again, or install it there with `teaide bundle`" }
-  | "auth_failed" -> No_key { host }
-  | "no_daemon" | "daemon_unreachable" -> No_daemon
-  | code -> Refused { code; report = match report with "" -> Yojson.Safe.to_string json | report -> report }
+  | Some (Install_failed | Checksum_mismatch | Build_incomplete) ->
+      No_build { remote = None; fix = "copying this build there failed (" ^ fault.code ^ (match report with "" -> "" | report -> ": " ^ report) ^ "); connect again, or install it there with `teaide bundle`" }
+  | Some Auth_failed -> No_key { host }
+  | Some (No_daemon | Daemon_unreachable) -> No_daemon
+  | Some
+      ( Bad_id | Bad_request | Bad_value | Bad_user | Bad_host | Bad_port | Bad_path | Unbracketed_ipv6 | Build_unreadable | Bundle_failed | Core_failed
+      | Core_refused | Daemon_failed | Disconnected | Extra_argument | Failed | Folder_missing | Host_offline | Missing_argument | Missing_value
+      | Not_a_directory | Target_empty | Tool_refused | Unknown_flag | Unknown_host | Unknown_project | Unknown_verb )
+  | None ->
+      Refused { code = fault.code; report = match report with "" -> Yojson.Safe.to_string json | report -> report }
 
 let explained = function
   | Unreachable { host; report } ->

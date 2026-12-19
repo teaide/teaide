@@ -47,4 +47,3 @@ val settle : t -> until:float -> state
 val finish : t -> signal:int -> grace:float -> state
 val watch : t -> (event -> unit) -> watcher
 val unwatch : t -> watcher -> unit
-val exit_code : Unix.process_status -> int

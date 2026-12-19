@@ -74,7 +74,7 @@ let read text =
             List.filter_map
               (fun (item : Said.claim) ->
                 match
-                  (item.summary, item.x, item.y, Option.bind item.check (fun name -> List.find_opt (fun check -> Critique.check_name check = name) Critique.checks))
+                  (item.summary, item.x, item.y, Option.bind item.check (Derived.Word.read Critique.check_of_json))
                 with
                 | Some summary, Some x, Some y, Some check -> Some { summary; x; y; check }
                 | _ -> None)

@@ -1,0 +1,4 @@
+(library
+ (name exit_status)
+ (public_name teaide.exit_status)
+ (libraries unix))

@@ -1,16 +1,17 @@
-type t = View | Comment | Ask | Start_goal | Steer | Rule | Answer_consent | Invite
+type t =
+  | View [@name "view"]
+  | Comment [@name "comment"]
+  | Ask [@name "ask"]
+  | Start_goal [@name "start_goal"]
+  | Steer [@name "steer"]
+  | Rule [@name "rule"]
+  | Answer_consent [@name "answer_consent"]
+  | Invite [@name "invite"]
+[@@deriving json] [@@compact_variants]
 
 let all = [ View; Comment; Ask; Start_goal; Steer; Rule; Answer_consent; Invite ]
 
-let to_string = function
-  | View -> "view"
-  | Comment -> "comment"
-  | Ask -> "ask"
-  | Start_goal -> "start_goal"
-  | Steer -> "steer"
-  | Rule -> "rule"
-  | Answer_consent -> "answer_consent"
-  | Invite -> "invite"
+let to_string value = Derived.Word.said to_json value
 
 let least : t -> Role.t = function
   | View | Comment -> Guest

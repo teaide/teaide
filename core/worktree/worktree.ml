@@ -8,9 +8,10 @@ let git ~cwd arguments =
       Lwt.bind (Lwt_io.close process#stdin) (fun () ->
           Lwt.bind (Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr)) (fun (out, err) ->
               Lwt.map
-                (function
-                  | Unix.WEXITED code -> (code, String.trim out, String.trim (out ^ err))
-                  | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> (128 + signal, "", err))
+                (fun status ->
+                  match Exit_status.of_unix status with
+                  | Exited code -> (code, String.trim out, String.trim (out ^ err))
+                  | Signalled _ as ended -> (Exit_status.code ended, "", err))
                 process#status)))
 
 let succeeded ~cwd arguments =

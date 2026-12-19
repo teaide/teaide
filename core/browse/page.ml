@@ -160,6 +160,22 @@ let send (run : running) name params = Lwt.map (Result.map_error Cdp.explained) 
 let read of_json = Result.map (fun answer -> Result.to_option (Derived.Foreign.read of_json answer))
 let metrics (viewport : Viewport.t) = (Devtools.metrics_to_json { width = viewport.width; height = viewport.height; device_scale_factor = 1; mobile = false } :> Yojson.Safe.t)
 
+(** The events of the DevTools protocol a page listens to; any other goes unheard. *)
+module Heard = struct
+  type t =
+    | Screencast_frame [@name "Page.screencastFrame"]
+    | Frame_navigated [@name "Page.frameNavigated"]
+    | Load_event_fired [@name "Page.loadEventFired"]
+    | Console_api_called [@name "Runtime.consoleAPICalled"]
+    | Exception_thrown [@name "Runtime.exceptionThrown"]
+    | Entry_added [@name "Log.entryAdded"]
+    | Request_will_be_sent [@name "Network.requestWillBeSent"]
+    | Response_received [@name "Network.responseReceived"]
+    | Loading_finished [@name "Network.loadingFinished"]
+    | Loading_failed [@name "Network.loadingFailed"]
+  [@@deriving of_json] [@@compact_variants]
+end
+
 let rec running t =
   let start t =
     let heard t ~session name params =
@@ -177,8 +193,8 @@ let rec running t =
         Option.fold ~none:"/" ~some:(fun slash -> String.sub rest slash (String.length rest - slash)) (String.index_opt rest '/') in
       let read of_json = Result.to_option (Derived.Foreign.read of_json params) in
       let said = Option.value ~default:"" in
-      match name with
-      | "Page.screencastFrame" ->
+      match Derived.Word.read Heard.of_json name with
+      | Some Screencast_frame ->
           Option.iter
             (fun (frame : Devtools.frame) ->
               let device = Option.value ~default:{ Devtools.device_width = 0.; device_height = 0. } frame.metadata in
@@ -196,7 +212,7 @@ let rec running t =
                     (Option.bind session (fun session -> Option.map (fun id -> (session, id)) frame.session_id)))
                 t.cdp)
             (read Devtools.frame_of_json)
-      | "Page.frameNavigated" ->
+      | Some Frame_navigated ->
           Option.iter
             (fun ({ frame } : Devtools.navigated) ->
               match frame.parent_id with
@@ -205,7 +221,7 @@ let rec running t =
                   t.refs <- []
               | Some _ -> ())
             (read Devtools.navigated_of_json)
-      | "Page.loadEventFired" ->
+      | Some Load_event_fired ->
           Lwt_condition.broadcast t.loaded ();
           Option.iter
             (fun cdp ->
@@ -222,7 +238,7 @@ let rec running t =
                            (Devtools.evaluating_to_json { expression = "document.title"; await_promise = None; return_by_value = true } :> Yojson.Safe.t))))
                 session)
             t.cdp
-      | "Runtime.consoleAPICalled" ->
+      | Some Console_api_called ->
           Option.iter
             (fun (called : Devtools.console) ->
               let words =
@@ -237,7 +253,7 @@ let rec running t =
                   text = String.concat " " words;
                 })
             (read Devtools.console_of_json)
-      | "Runtime.exceptionThrown" ->
+      | Some Exception_thrown ->
           let thrown = Option.bind (read Devtools.excepted_of_json) (fun (excepted : Devtools.excepted) -> excepted.exception_details) in
           logged t
             {
@@ -247,11 +263,11 @@ let rec running t =
                 | None | Some "" -> said (Option.bind thrown (fun (thrown : Devtools.thrown) -> thrown.text))
                 | Some described -> described);
             }
-      | "Log.entryAdded" ->
+      | Some Entry_added ->
           Option.iter
             (fun ({ entry } : Devtools.logged) -> logged t { level = (match said entry.level with "verbose" -> "debug" | level -> level); text = said entry.text })
             (read Devtools.logged_of_json)
-      | "Network.requestWillBeSent" ->
+      | Some Request_will_be_sent ->
           Option.iter
             (fun (sent : Devtools.sent) ->
               let request = Option.value ~default:{ Devtools.method_ = None; url = None } sent.request in
@@ -263,19 +279,19 @@ let rec running t =
                       ((said sent.request_id, Option.value ~default:0. sent.timestamp, { Protocol.verb = said request.method_; status = 0; path = path_of (said request.url); ms = 0 })
                       :: t.network))
             (read Devtools.sent_of_json)
-      | "Network.responseReceived" ->
+      | Some Response_received ->
           Option.iter
             (fun (received : Devtools.received) ->
               let status = int_of_float (Option.value ~default:0. (Option.bind received.response (fun (response : Devtools.status) -> response.status))) in
               requested t (said received.request_id) (fun _ (request : Protocol.browser_request) -> { request with status }))
             (read Devtools.received_of_json)
-      | "Network.loadingFinished" | "Network.loadingFailed" ->
+      | Some (Loading_finished | Loading_failed) ->
           Option.iter
             (fun (loaded : Devtools.loaded) ->
               let ended = Option.value ~default:0. loaded.timestamp in
               requested t (said loaded.request_id) (fun start (request : Protocol.browser_request) -> { request with ms = int_of_float ((ended -. start) *. 1000.) }))
             (read Devtools.loaded_of_json)
-      | _ -> () in
+      | None -> () in
     made t.profile;
     match Cdp.start ~profile:t.profile ~heard:(fun ~session name params -> heard t ~session name params) with
     | Error error -> Lwt.return_error (Cdp.explained error)

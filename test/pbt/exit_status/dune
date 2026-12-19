@@ -1,0 +1,3 @@
+(test
+ (name pbt_exit_status)
+ (libraries pbt exit_status unix qcheck-core))

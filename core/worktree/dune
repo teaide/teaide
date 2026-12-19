@@ -1,4 +1,4 @@
 (library
  (name worktree)
  (public_name teaide.worktree)
- (libraries protocol lwt lwt.unix unix))
+ (libraries protocol exit_status lwt lwt.unix unix))

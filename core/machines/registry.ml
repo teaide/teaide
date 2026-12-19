@@ -83,8 +83,8 @@ let answered_by t slot ~caller:_ request =
                   Result.fold ~ok:Fun.id ~error:(fun (`Derived (Derived.Misshapen | Unknown_case)) -> Scheme.Unavailable ("a garbled answer from " ^ slot.machine.alias)) (Node.Files.response_of_json json)
               | Error json -> (
                   match Node.Fault.code json with
-                  | "bad_request" -> Scheme.Unsupported
-                  | "host_offline" -> Unavailable (down slot.machine.alias)
+                  | Some Bad_request -> Scheme.Unsupported
+                  | Some Host_offline -> Unavailable (down slot.machine.alias)
                   | _ -> Unavailable (Failure.explained (Failure.of_json ~host:slot.machine.alias json))))
             (Node.Client.request ~socket ~host:slot.machine.key (Files { folder = slot.machine.path; asked = request }));
         ])
