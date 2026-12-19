@@ -1,0 +1,29 @@
+; The ratchet of strings where a type should be (AGENTS.md): string literals matched on and compared against,
+; counted per file against baseline; @runtest fails when a count rises or the baseline is stale
+(library
+ (name by_string)
+ (modules by_string)
+ (libraries compiler-libs.common))
+
+(executable
+ (name main)
+ (modules main)
+ (libraries by_string))
+
+(test
+ (name test_by_string)
+ (modules test_by_string)
+ (libraries by_string pbt qcheck-core))
+
+(rule
+ (alias runtest)
+ (deps
+  (source_tree ../../../cloud)
+  (source_tree ../../../core)
+  (source_tree ../../../integrations)
+  (source_tree ../../../protocol)
+  baseline
+  allowed
+  (sandbox always))
+ (action
+  (run %{exe:main.exe} check ../../.. baseline allowed)))
