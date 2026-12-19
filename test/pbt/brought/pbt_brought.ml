@@ -69,7 +69,7 @@ let up secrets =
   Gen.(
     oneof
       [
-        map3 (fun device author email -> Brought.Wire.Offer { device; author; email; offers = [ { runtime = Runtime_codex; login = Some author; skills = [ email ]; instructions = Some [ "AGENTS.md" ] } ] }) text text text;
+        map3 (fun device author email -> Brought.Wire.Offer { device; author; email; offers = [ { runtime = Runtime_codex; backing = Backing_api_key; skills = [ email ]; instructions = Some [ "AGENTS.md" ] } ] }) text text text;
         map2 (fun tool arguments -> Brought.Wire.Mcp { call = 1; message = Derived.Foreign.taken (`Assoc [ ("method", `String "tools/call"); ("params", `Assoc [ ("name", `String tool); ("arguments", arguments) ]) ]) }) text json;
         map (fun text -> Brought.Wire.Replied { turn = 1; text }) text;
         map (fun why -> Brought.Wire.Turn_failed { turn = 2; why }) text;

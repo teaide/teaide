@@ -196,7 +196,7 @@ let () =
           ignore
             (Roster.host log ~session ~project ~skills agents converse
                ~owner:(Converse.person converse (Person_id "p1") ~name:"Sandbox" ~colour:"purple")
-               ~members:(fun () -> []) hub))
+               ~members:(fun () -> []) ~answers:(fun _ _ -> Ok Backing.Its_owner) hub))
         (Converse.create log ~session ~project
            ~machine:{ data = Filename.concat project ".teaide-machine"; config = Filename.concat project ".teaide-person"; general = Filename.concat project ".teaide-general"; registered = (fun () -> []) }
            ~agents ~hub);

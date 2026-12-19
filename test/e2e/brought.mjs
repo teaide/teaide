@@ -1,4 +1,7 @@
-// Brought agents (board L: agents, agents-bring): Asya brings her own Codex into Gleb's room. Two scratch homes, one
+// Brought agents (board L: agents, agents-bring): Asya brings her own Codex into Gleb's room. A plan answers only its
+// owner (docs/decisions.md, 2026-12-19): her Codex signed in with her ChatGPT plan is brought taking no requests from
+// others whatever her terms, and Gleb's request to it is refused in plain words before her device hears it; signed in
+// with an API key, every mode of hers works. Two scratch homes, one
 // per person. Gleb opens the room to brought agents (Share → Agents) and invites Asya. On her own device Asya runs
 // `teaide bring LINK` with her own TeaIDE project and CODEX_HOME (a fake Codex app server, fake-models.mjs); in Gleb's
 // room her "Your agent" sheet lists it and she brings it on her terms. Her Codex thinks on her device; its only tool
@@ -19,7 +22,7 @@
 // Usage: node brought.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -43,9 +46,9 @@ const home = (who) => ({
 const gleb = home("gleb");
 const invoke = (args) => execFileSync(core, args, { env: gleb, encoding: "utf8", timeout: 25000 });
 setTimeout(() => {
-  console.log("FAIL  the run took more than five minutes");
+  console.log("FAIL  the run took more than twelve minutes");
   process.exit(1);
-}, 300000).unref();
+}, 720000).unref();
 
 const repo = join(scratch, "gleb", "sqlgg");
 mkdirSync(join(repo, "test"), { recursive: true });
@@ -79,7 +82,8 @@ const codexHome = join(scratch, "asya", "codex-home");
 const bin = join(scratch, "asya", "bin");
 for (const folder of [join(asyaHome, ".teaide"), codexHome, bin]) mkdirSync(folder, { recursive: true });
 const credential = "sk-asya-fake-login-7f3c9a1e5b2d";
-writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { access_token: credential, account_id: "asya-account" } }));
+const planLogin = "plan-asya-fake-token-3e8b1c7d9a";
+writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { access_token: planLogin, account_id: "asya-account" } }));
 mkdirSync(join(codexHome, "skills", "sql-review"), { recursive: true });
 writeFileSync(join(codexHome, "skills", "sql-review", "SKILL.md"), "---\nname: sql-review\ndescription: Review SQL.\n---\nRead every query twice.\n");
 writeFileSync(join(asyaHome, "AGENTS.md"), "Keep tests small. (Asya's AGENTS.md)\n");
@@ -225,9 +229,12 @@ try {
   await owner.locator(".hs-sheet-blocks .hs-sheet-close").first().click().catch(() => owner.keyboard.press("Escape"));
 
   const heard = [];
-  bringing = spawn(core, ["bring", link, "--project", asyaHome, "--name", "Asya", "--email", "asya@example.invalid"], { env: asyaEnv, stdio: ["pipe", "pipe", "pipe"] });
-  bringing.stdout.on("data", (chunk) => heard.push(...chunk.toString().split("\n").filter(Boolean)));
-  bringing.stderr.on("data", (chunk) => heard.push(...chunk.toString().split("\n").filter(Boolean)));
+  const bring = () => {
+    bringing = spawn(core, ["bring", link, "--project", asyaHome, "--name", "Asya", "--email", "asya@example.invalid"], { env: asyaEnv, stdio: ["pipe", "pipe", "pipe"] });
+    bringing.stdout.on("data", (chunk) => heard.push(...chunk.toString().split("\n").filter(Boolean)));
+    bringing.stderr.on("data", (chunk) => heard.push(...chunk.toString().split("\n").filter(Boolean)));
+  };
+  bring();
   const told = async (words, timeout = 30000) => {
     for (let waited = 0; waited < timeout; waited += 200) {
       if (heard.some((line) => line.includes(words))) return true;
@@ -248,13 +255,39 @@ try {
   const refusedBanners = await asya.locator(".hs-banner").allInnerTexts();
   check("her page asked nothing outside the chat on opening", !refusedBanners.some((text) => text.includes("outside this chat") || text.includes("stays with")), refusedBanners.join("\n"));
   await asya.locator('[aria-label="Bring your agent"]').first().click();
+  check("on her ChatGPT plan, her offer says it answers only her", await settled(asya, () => (document.querySelector(".hs-sheet-blocks")?.textContent ?? "").includes("Codex · your ChatGPT plan · answers only you")), await sheet(asya).innerText().catch(() => ""));
+  await shoot(asya, "e2e-brought-plan-1440");
+  await narrow(asya, "e2e-brought-plan");
+  await sheet(asya).locator('[data-press="Bring on these terms"]').click();
+  check("her terminal says her plan takes no requests from others, though her terms said Ask me", await told("Your ChatGPT plan answers only you, so your agent takes no requests from others here. To let others ask it, sign Codex in with an API key"), heard.join("\n"));
+  check("her Codex on her plan joins the room", await told("Your agent works in"), heard.join("\n"));
+  await asya.keyboard.press("Escape").catch(() => {});
+  await asya.locator(".hs-sheet-blocks .hs-sheet-close").first().click().catch(() => {});
+  await say(owner, "@Codex is the plan answering me");
+  const planWords = "This model runs on Asya’s ChatGPT plan, which answers only Asya.";
+  check("Gleb's request to her plan is refused in plain words in the room", await inThread(owner, planWords, 30000), await owner.locator(".ch-thread").innerText().catch(() => ""));
+  check("and it never reached her: no card on her page, her Codex heard nothing", (await asya.locator(".hs-banner", { hasText: "is the plan answering me" }).count()) === 0 && !existsSync(scenarioFile + ".heard.jsonl"), heard.join("\n"));
+  await shoot(owner, "e2e-brought-plan-refused-1440");
+  await narrow(owner, "e2e-brought-plan-refused");
+  await asya.locator('[aria-label="Bring your agent"]').first().click();
+  await sheet(asya).locator('[data-press="Take back"]').click();
+  check("she takes her plan's agent back", await told("Your agent left the room."), heard.join("\n"));
+  await asya.keyboard.press("Escape").catch(() => {});
+  await asya.locator(".hs-sheet-blocks .hs-sheet-close").first().click().catch(() => {});
+  bringing.kill();
+  await new Promise((later) => setTimeout(later, 500));
+  writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "apikey", OPENAI_API_KEY: credential }));
+  heard.length = 0;
+  bring();
+  check("signed in with an API key, her TeaIDE links again", await told("Linked to"), heard.join("\n"));
+  await asya.locator('[aria-label="Bring your agent"]').first().click();
   check("her + opens Your agent with Codex from her device", await settled(asya, () => {
     const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
     return text.includes("Your agent") && text.includes("On this device") && text.includes("Codex") && text.includes("chosen");
   }), await sheet(asya).innerText().catch(() => ""));
   check("her offer names her login's kind, never the token, and her skills", await settled(asya, () => {
     const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
-    return text.includes("Codex · your ChatGPT login") && text.includes("Skills: sql-review · AGENTS.md · memory stays here");
+    return text.includes("Codex · your API key") && text.includes("Skills: sql-review · AGENTS.md · memory stays here");
   }), await sheet(asya).innerText().catch(() => ""));
   check("When it joins offers a summary, the whole chat or from now on, a summary chosen", await settled(asya, () => {
     const options = [...document.querySelectorAll('[aria-label="When it joins"] [role=radio]')];
@@ -549,12 +582,13 @@ try {
 
   const leaked = filesUnder(join(scratch, "gleb")).filter((file) => {
     try {
-      return readFileSync(file).includes(credential);
+      const bytes = readFileSync(file);
+      return bytes.includes(credential) || bytes.includes(planLogin);
     } catch {
       return false;
     }
   });
-  check("her login's token is nowhere on Gleb's side", leaked.length === 0, leaked.join("\n"));
+  check("neither her API key nor her plan's token is anywhere on Gleb's side", leaked.length === 0, leaked.join("\n"));
   const millis = heard.filter((line) => line.startsWith("relayed ")).map((line) => Number(/in ([0-9.]+) ms/.exec(line)?.[1])).filter((value) => !Number.isNaN(value));
   if (millis.length) {
     const sorted = [...millis].sort((a, b) => a - b);

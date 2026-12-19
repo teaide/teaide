@@ -41,5 +41,6 @@ val host :
   Converse.t ->
   owner:Chat.Author.t ->
   members:(unit -> Widgets.Host.member list) ->
+  answers:(Protocol.steerer option -> Protocol.session_ref option -> (Backing.answering, Protocol.problem) result) ->
   Integration.Hub.t ->
   (unit, [> `Hub of Integration.Hub.problem ]) result

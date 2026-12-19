@@ -861,7 +861,21 @@ view config drawn =
                                                                                 "claude"
                                                                     }
                                                                 )
-                                                        , title = runtimeName offer.runtime ++ Maybe.withDefault "" (Maybe.map (\login -> " · " ++ login) offer.login)
+                                                        , title =
+                                                            runtimeName offer.runtime
+                                                                ++ (case offer.backing of
+                                                                        Protocol.BackingClaudePlan ->
+                                                                            " · your Claude plan · answers only you"
+
+                                                                        Protocol.BackingChatgptPlan ->
+                                                                            " · your ChatGPT plan · answers only you"
+
+                                                                        Protocol.BackingProgramPlan ->
+                                                                            " · your program’s own login · answers only you"
+
+                                                                        Protocol.BackingApiKey ->
+                                                                            " · your API key"
+                                                                   )
                                                         , detail =
                                                             String.join " · "
                                                                 ((if List.isEmpty offer.skills then

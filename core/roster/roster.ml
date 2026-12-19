@@ -431,7 +431,7 @@ let problem refused =
   in
   (extended (code_to_json { code = Protocol.problem_name refused }) fields :> Yojson.Safe.t)
 
-let host log ~session ~project ~skills agents converse ~owner ~members hub =
+let host log ~session ~project ~skills agents converse ~owner ~members ~answers hub =
   let foreign json = Derived.Foreign.Foreign (Yojson.Safe.to_basic json) in
   let rows key = Option.value ~default:`Null (List.assoc_opt key (Widgets.Rows.sources ~standing:(fun _ -> Widgets.Standing.Here) (Log.since log 0))) in
   let listed key = match rows key with `List rows -> rows | _ -> [] in
@@ -516,6 +516,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
     | Questioned { goal = Goal_id goal; question } -> questioned ~goal ~question ~thread:None ~turn:None
   in
   let answering found result = Result.fold ~ok:found ~error:(fun refused -> Error (problem refused)) result in
+  let kept given session go = Result.fold ~ok:(fun (_ : Backing.answering) -> go ()) ~error:(fun refused -> Lwt.return_error (problem refused)) (answers (caller given) session) in
   let marked pin ({ goal; thread } : of_session) ~given:_ =
     let mark session answer =
       Agents.mark agents session pin;
@@ -888,6 +889,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       (ok (sessions_to_json { sessions = List.filter_map (fun (row, session) -> if matching session then Some row else None) (read session_row_of_json "sessions") }))
   in
   let sent ({ goal; agent; text; keep; context } : sending) ~given =
+    kept given (Option.map (fun goal -> Protocol.Goal_session { goal = Goal_id goal }) goal) @@ fun () ->
     resolved context (fun resolved ->
         let to_ =
           match (agent, goal) with
@@ -993,6 +995,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       Integration.Hub.typed ~name:"start_goal"
         ~about:"Starts a goal: a planner splits it into parts and an agent per part works in its own worktree."
         Changes { schema = starting_jsonschema; of_json = starting_of_json } (fun ({ text; context } : starting) ~given ->
+          kept given None @@ fun () ->
           resolved context (fun context -> Lwt.return (answering told_goal (Agents.start agents ~where:Core_folder ~context ~by:(caller given) text))));
       Integration.Hub.typed ~name:"summon"
         ~about:
@@ -1002,12 +1005,14 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       Integration.Hub.typed ~name:"ask"
         ~about:
           "Answers a question about the project from a read-only session, as the first turn of a new thread: it reads and searches, changes nothing and starts no goal."
-        Changes { schema = asking_jsonschema; of_json = asking_of_json } (fun ({ question; context } : asking) ~given:_ ->
+        Changes { schema = asking_jsonschema; of_json = asking_of_json } (fun ({ question; context } : asking) ~given ->
+          kept given None @@ fun () ->
           answered (Converse.ask converse ~author:owner ~context:(Pointers.read context) question));
       Integration.Hub.typed ~name:"reply"
         ~about:
           "Follows up in a thread: the earlier turns, newest kept, go to a new read-only session that answers."
-        Changes { schema = replying_jsonschema; of_json = replying_of_json } (fun ({ thread; text; context } : replying) ~given:_ ->
+        Changes { schema = replying_jsonschema; of_json = replying_of_json } (fun ({ thread; text; context } : replying) ~given ->
+          kept given (Some (Thread_session { conversation = Conversation_id thread })) @@ fun () ->
           answered (Converse.reply converse ~author:owner ~context:(Pointers.read context) (Conversation_id thread) text));
       Integration.Hub.typed ~name:"threads"
         ~about:
@@ -1194,7 +1199,8 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       Integration.Hub.typed ~name:"continue"
         ~about:
           "Goes on with a goal its token budget stopped, under a larger budget for that goal alone: each agent the budget stopped resumes in its own worktree from its journal, and parts never begun start."
-        Changes { schema = continuing_jsonschema; of_json = continuing_of_json } (fun ({ goal; budget } as continued : continuing) ~given:_ ->
+        Changes { schema = continuing_jsonschema; of_json = continuing_of_json } (fun ({ goal; budget } as continued : continuing) ~given ->
+          kept given (Some (Goal_session { goal = Goal_id goal })) @@ fun () ->
           Lwt.return (answering (fun () -> ok (continuing_to_json continued)) (Agents.continue_goal agents ~by (Goal_id goal) ~budget)));
       Integration.Hub.typed ~name:"stop_agent"
         ~about:"Stops one running agent."

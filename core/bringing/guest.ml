@@ -1,14 +1,4 @@
 open Lwt.Syntax
-open Jsonkit.Primitives
-open Derived.Lenient
-
-(** Codex's [auth.json], for how its owner signs in. *)
-type codex_auth = {
-  auth_mode : string option; [@option]
-  tokens : Derived.Foreign.t Derived.Keyed.t option; [@option]
-  openai_api_key : string option; [@key "OPENAI_API_KEY"] [@option]
-}
-[@@deriving of_json]
 
 type author = { name : string; email : string }
 type answers = Brought.Wire.about -> Brought.Wire.answer Lwt.t
@@ -95,18 +85,6 @@ let run ~project ~author ~answers ~say ~relayed link =
                          [ Filename.concat codex_home "skills"; List.fold_left Filename.concat project [ ".codex"; "skills" ]; List.fold_left Filename.concat project [ ".agents"; "skills" ] ]
                      | Runtime_claude_code -> [ List.fold_left Filename.concat home [ ".claude"; "skills" ]; List.fold_left Filename.concat project [ ".claude"; "skills" ] ]))
               in
-              let login = function
-                | Protocol.Runtime_codex -> (
-                    match Result.to_option (Derived.parsed codex_auth_of_json (In_channel.with_open_bin (Filename.concat codex_home "auth.json") In_channel.input_all)) with
-                    | exception Sys_error _ -> None
-                    | None -> None
-                    | Some auth -> (
-                        match (auth.auth_mode, auth.tokens, auth.openai_api_key) with
-                        | Some "chatgpt", _, _ | None, Some (Keyed _), _ -> Some "your ChatGPT login"
-                        | Some "apikey", _, _ | _, _, Some _ -> Some "your API key"
-                        | Some _, _, None | None, None, None -> None))
-                | Runtime_claude_code -> None
-              in
               let instructions =
                 List.filter (fun file -> Sys.file_exists (Filename.concat project file) || Sys.file_exists (Filename.concat codex_home file)) [ "AGENTS.md" ]
               in
@@ -130,7 +108,7 @@ let run ~project ~author ~answers ~say ~relayed link =
                   };
                 answer
               in
-              let thought turn text (agent : Model.agent) =
+              let thought (_ : Backing.answering) turn text (agent : Model.agent) =
                 let chat =
                   {
                     Model.live;
@@ -165,8 +143,18 @@ let run ~project ~author ~answers ~say ~relayed link =
                        email = author.email;
                        offers =
                          List.map
-                           (fun (runtime, _) ->
-                             { Protocol.runtime; login = login runtime; skills = skills runtime; instructions = (match instructions with [] -> None | files -> Some files) })
+                           (fun (runtime, (agent : Model.agent)) ->
+                             {
+                               Protocol.runtime;
+                               backing =
+                                 (match Model.backing agent.model with
+                                 | Plan Claude -> Backing_claude_plan
+                                 | Plan Chatgpt -> Backing_chatgpt_plan
+                                 | Plan Program -> Backing_program_plan
+                                 | Key _ -> Backing_api_key);
+                               skills = skills runtime;
+                               instructions = (match instructions with [] -> None | files -> Some files);
+                             })
                            offered;
                      })
               in
@@ -185,16 +173,29 @@ let run ~project ~author ~answers ~say ~relayed link =
                         let* () =
                           match List.assoc_opt runtime offered with
                           | None -> up (Not_brought { why = "That runtime is not set up on her device." })
-                          | Some agent ->
-                              let hers = skills runtime in
-                              let agent =
-                                match terms.skills with
-                                | Skills_off -> { agent with model = Model.without_skills agent.model hers }
-                                | Skills_used_not_shown | Skills_shared -> agent
+                          | Some agent -> (
+                              let serving =
+                                match (Model.backing agent.model, terms.requests) with
+                                | Key key, _ -> Ok (Backing.Others key)
+                                | Plan plan, Requests_not_taken ->
+                                    say (Backing.only_yours plan);
+                                    Ok Its_owner
+                                | Plan plan, (Requests_ask_me | Requests_allowed) -> Error (Backing.only_yours plan)
                               in
-                              brought := Some (agent, `Working);
-                              say ("Bringing " ^ agent.name ^ " (" ^ agent.label ^ ") to the room.");
-                              up (Brought { runtime; model = agent.label; terms; shared = (match terms.skills with Skills_shared -> hers | Skills_used_not_shown | Skills_off -> []) })
+                              match serving with
+                              | Error why ->
+                                  say why;
+                                  up (Not_brought { why })
+                              | Ok serving ->
+                                  let hers = skills runtime in
+                                  let agent =
+                                    match terms.skills with
+                                    | Skills_off -> { agent with model = Model.without_skills agent.model hers }
+                                    | Skills_used_not_shown | Skills_shared -> agent
+                                  in
+                                  brought := Some (agent, serving, `Working);
+                                  say ("Bringing " ^ agent.name ^ " (" ^ agent.label ^ ") to the room.");
+                                  up (Brought { runtime; model = agent.label; terms; shared = (match terms.skills with Skills_shared -> hers | Skills_used_not_shown | Skills_off -> []) }))
                         in
                         served ()
                     | Granted { agent; lane } ->
@@ -202,8 +203,8 @@ let run ~project ~author ~answers ~say ~relayed link =
                         served ()
                     | Turn { turn; text } ->
                         (match !brought with
-                        | Some (agent, `Working) -> Lwt.async (fun () -> thought turn text agent)
-                        | Some (_, `Paused) -> Lwt.async (fun () -> up (Turn_failed { turn; why = "Her agent is paused." }))
+                        | Some (agent, serving, `Working) -> Lwt.async (fun () -> thought serving turn text agent)
+                        | Some (_, _, `Paused) -> Lwt.async (fun () -> up (Turn_failed { turn; why = "Her agent is paused." }))
                         | None -> Lwt.async (fun () -> up (Turn_failed { turn; why = "No agent of hers is brought." })));
                         served ()
                     | Mcp_answer { call; answer } ->
@@ -211,7 +212,7 @@ let run ~project ~author ~answers ~say ~relayed link =
                         Hashtbl.remove pending call;
                         served ()
                     | Pause_asked state ->
-                        brought := Option.map (fun (agent, _) -> (agent, match state with Protocol.Brought_working -> `Working | Brought_paused -> `Paused)) !brought;
+                        brought := Option.map (fun (agent, serving, _) -> (agent, serving, match state with Protocol.Brought_working -> `Working | Brought_paused -> `Paused)) !brought;
                         say (match state with Brought_working -> "Your agent works again." | Brought_paused -> "Your agent is paused.");
                         served ()
                     | Take_back_asked ->

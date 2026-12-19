@@ -1,7 +1,8 @@
 open Lwt.Syntax
 
-(** A message waiting in an agent's queue: whom it answers, its words, and how many agents it passed through. *)
-type message = { answering : Protocol.room_party; text : string; hops : int }
+(** A message waiting in an agent's queue: whom it answers, its words, how many agents it passed through, and the person
+    whose words started it. *)
+type message = { answering : Protocol.room_party; text : string; hops : int; origin : Protocol.steerer }
 
 type chat = { checkout : string; title : string; owner : Protocol.steerer; agent : Model.agent option }
 
@@ -154,17 +155,27 @@ and turn t conversation key message =
   let ended failure = append t (Room_turn_ended { conversation; agent = key; failure }) in
   let room = found t conversation in
   let agent = Option.bind room (fun room -> Lanes.Room.agent room key) in
+  let place = Hashtbl.find_opt t.places (keyed conversation) in
   let thinks =
     Option.bind agent (fun (agent : Protocol.room_agent) ->
         match agent.host with
-        | Some _ -> Option.map (fun afar -> Agents.Afar (afar message.answering)) (Hashtbl.find_opt t.afar (keyed conversation ^ "/" ^ key))
+        | Some _ -> Option.map (fun afar -> Ok (Agents.Afar (afar message.answering))) (Hashtbl.find_opt t.afar (keyed conversation ^ "/" ^ key))
         | None ->
-            Option.map
-              (fun (model : Model.agent) -> Agents.Here model.model)
-              (List.find_opt (fun (model : Model.agent) -> model.name = agent.name) (Model.agents ~project:t.project)))
+            Option.bind place (fun (chat : chat) ->
+                Option.map
+                  (fun (model : Model.agent) ->
+                    Result.fold
+                      ~ok:(fun (_ : Backing.answering) -> Ok (Agents.Here model.model))
+                      ~error:(fun plan -> Error (Backing.owner_only plan ~owner:chat.owner.name))
+                      (Backing.answering (Model.backing model.model)
+                         ~asker:(match chat.owner.person = message.origin.person with true -> `Owner | false -> `Someone_else)))
+                  (List.find_opt (fun (model : Model.agent) -> model.name = agent.name) (Model.agents ~project:t.project))))
   in
-  match (room, agent, thinks, Hashtbl.find_opt t.places (keyed conversation)) with
-  | Some room, Some agent, Some thinks, Some chat -> (
+  match (room, agent, thinks, place) with
+  | Some _, Some _, Some (Error why), Some _ ->
+      ended (Some why);
+      Lwt.return_unit
+  | Some room, Some agent, Some (Ok thinks), Some chat -> (
       let* worked =
         Lwt.map (Result.map_error (fun (`Lanes error) -> Lanes.Repo.report error))
           (Lwt_result.bind (Lanes.Repo.room ~project:chat.checkout ~branch:room.branch) (fun repo -> Lwt_result.map (fun lane -> (repo, lane)) (Lanes.Repo.lane repo ~name:key)))
@@ -265,7 +276,7 @@ and turn t conversation key message =
                           Result.fold
                             ~ok:(fun answer -> Ok (Lanes.Room_call.answer_to_json answer :> Yojson.Safe.t))
                             ~error:(fun problem -> Error (explained problem))
-                            (called t conversation (Party_agent { agent = key }) ~hops:message.hops call)));
+                            (called t conversation (Party_agent { agent = key }) ~hops:message.hops ~origin:message.origin call)));
                 stepped = (fun step -> append t (Room_stepped { conversation; agent = key; step }));
                 acted = (fun action -> append t (Room_acted { conversation; agent = key; action }));
                 chat = keyed conversation ^ "/" ^ key;
@@ -400,7 +411,7 @@ and checkpoint t conversation ~repo ~lane ~key ~summary ~(for_ : Protocol.steere
                            ~commit:head ~git;
                          Lwt.return_ok ()))))
 
-and called t conversation (party : Protocol.room_party) ~hops (call : Lanes.Room_call.t) : (Lanes.Room_call.answer, Protocol.problem) result =
+and called t conversation (party : Protocol.room_party) ~hops ~origin (call : Lanes.Room_call.t) : (Lanes.Room_call.answer, Protocol.problem) result =
   match found t conversation with
   | None -> Error (Protocol.Room_not_found { conversation })
   | Some room -> (
@@ -419,7 +430,7 @@ and called t conversation (party : Protocol.room_party) ~hops (call : Lanes.Room
               | true -> Error (Protocol.Room_hops_spent { hops })
               | false ->
                   append t (Room_said { conversation; from; addressed = receiver.key; text; hops = hops + 1 });
-                  enqueue t conversation receiver.key { answering = party; text; hops = hops + 1 };
+                  enqueue t conversation receiver.key { answering = party; text; hops = hops + 1; origin };
                   Ok (Lanes.Room_call.Delivered { delivered = receiver.name }))
       | Plan { title; _ }, _ ->
           Result.map
@@ -496,7 +507,7 @@ let changed t conversation ~by change =
   Lwt.return
     (Result.map
        (function Lanes.Room_call.Tasked { task; lease } -> (task, lease) | Delivered _ | Cast _ | Narrowed _ | Lines _ -> (0, None))
-       (called t conversation (Party_person { by }) ~hops:0 call))
+       (called t conversation (Party_person { by }) ~hops:0 ~origin:by call))
 
 let host t hub =
   let refused problem = Error (refusal_to_json { problem } :> Yojson.Safe.t) in
@@ -507,7 +518,7 @@ let host t hub =
           Result.fold
             ~ok:(fun answer -> Ok (Lanes.Room_call.answer_to_json answer :> Yojson.Safe.t))
             ~error:refused
-            (called t (Conversation_id thread) (Party_person { by = caller }) ~hops:0 call)
+            (called t (Conversation_id thread) (Party_person { by = caller }) ~hops:0 ~origin:caller call)
       | None, _ | _, Error (`Derived _) -> refused Protocol.Room_owner_only)
   in
   let hourly () = Lwt_unix.sleep 3600. in
@@ -584,7 +595,7 @@ let heard t ~by ~chat ~said ~addressed conversation text =
          Option.fold ~none:(Lwt.return_ok ()) ~some:(fun model -> Lwt_result.map ignore (joined (found t conversation) ~chat ~owner:chat.owner model)) chat.agent
        in
        let* key = target chat in
-       enqueue t conversation key { answering = Party_person { by }; text = words; hops = 0 };
+       enqueue t conversation key { answering = Party_person { by }; text = words; hops = 0; origin = by };
        Lwt.return_ok ())
   in
   match (Sessions.Words.read ~scope:Conversation text, room) with

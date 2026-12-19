@@ -7978,6 +7978,9 @@ problemText owner problem =
         Protocol.RoomBringRefused p ->
             p.report
 
+        Protocol.PlanOwnerOnly p ->
+            p.report
+
         Protocol.RoomHopsSpent p ->
             "This message passed " ++ String.fromInt p.hops ++ " agents already."
 

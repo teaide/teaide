@@ -234,7 +234,7 @@ let protocol =
         };
         {
           name = "agent_offer";
-          fields = [ field "runtime" (Variant "brought_runtime"); field "login" (Option String); field "skills" (List String); field "instructions" (Option (List String)) ];
+          fields = [ field "runtime" (Variant "brought_runtime"); field "backing" (Variant "brought_backing"); field "skills" (List String); field "instructions" (Option (List String)) ];
         };
         { name = "room_task"; fields = [ field "number" Int; field "title" String; field "claim" (Variant "room_claim") ] };
         { name = "room_definition"; fields = [ field "name" String; field "agent" String ] };
@@ -1012,6 +1012,16 @@ let protocol =
         { name = "brought_runtime"; cases = [ named "codex" "runtime_codex" []; named "claude_code" "runtime_claude_code" [] ] };
         { name = "brought_state"; cases = [ named "working" "brought_working" []; named "paused" "brought_paused" [] ] };
         {
+          name = "brought_backing";
+          cases =
+            [
+              named "claude_plan" "backing_claude_plan" [];
+              named "chatgpt_plan" "backing_chatgpt_plan" [];
+              named "program_plan" "backing_program_plan" [];
+              named "api_key" "backing_api_key" [];
+            ];
+        };
+        {
           name = "room_role";
           cases = [ named "builder" "room_builder" []; named "answerer" "room_answerer" []; named "reviewer" "room_reviewer" []; named "tester" "room_tester" [] ];
         };
@@ -1136,6 +1146,7 @@ let protocol =
               case "room_roles_not_yours" [ field "agent" String; field "owner" String ];
               case "room_owner_only" [];
               case "room_bring_refused" [ field "report" String ];
+              case "plan_owner_only" [ field "report" String ];
               case "room_hops_spent" [ field "hops" Int ];
               case "widget_rejected_event" [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
               case "widget_path_unreadable" [ field "widget" (Id "widget") ];
