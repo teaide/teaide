@@ -608,6 +608,49 @@ button.av:hover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .rrow .chk { margin-top: 0; }
 .agh { display: flex; align-items: center; gap: 12px; }
 .sumta { padding: 8px 12px; background: var(--l2); border-bottom: 1px solid var(--field-line); overflow-wrap: anywhere; }
+/* The phone app on the web, app.teaide.dev (awaiting approval). */
+.tag.await { border-color: var(--link); color: var(--link); height: 20px; }
+.n .web { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 16px; padding: 24px 24px 48px; }
+.n .web.mid { justify-content: center; }
+.n .web h2 { font-size: 24px; line-height: 32px; font-weight: 400; }
+.n .web > p:not(.helper):not(.lab) { color: var(--sec); font-size: 16px; line-height: 24px; }
+.n .web > .btn { align-self: stretch; justify-content: flex-start; }
+.n .web .lab { color: var(--sec); font-size: 12px; line-height: 16px; margin-bottom: 4px; }
+.n .web .list .row { min-height: 64px; }
+.web .row.go { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; background: transparent; color: inherit; text-align: left; }
+.web .row.go:hover { background: var(--l1); }
+.web .row.off .rt > span { color: var(--help); }
+.safari { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 16px 42px; background: var(--l1); border-top: 1px solid var(--line); }
+.safari .url { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; height: 44px; border-radius: 22px; background: var(--l2); font-size: 15px; }
+.safari .more { flex: none; width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--l2); display: grid; place-items: center; color: var(--text); }
+.chromebar { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px; border-bottom: 1px solid var(--line); }
+.chromebar .url { flex: 1; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 16px; border-radius: 20px; background: var(--l1); font-size: 15px; }
+.pres { display: inline-flex; align-items: center; gap: 6px; }
+.pres i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.pres.off i { background: transparent; box-shadow: inset 0 0 0 1px var(--help); }
+.field.bad .input { outline: 2px solid var(--danger); outline-offset: -2px; }
+.field .err { display: flex; align-items: flex-start; gap: 8px; color: var(--err); font-size: 12px; line-height: 16px; }
+.field .err .glyph { fill: var(--err); }
+.steps { display: grid; gap: 12px; counter-reset: s; }
+.steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; counter-increment: s; font-size: 16px; line-height: 24px; }
+.steps li::before { content: counter(s); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--l2); font-size: 12px; font-weight: 600; }
+.n-home .prompt.with-me { right: 72px; }
+.n-home .me { position: absolute; top: 20px; right: 20px; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; }
+.home .wpair { position: absolute; top: 152px; left: 0; right: 0; margin: 0 auto; width: min(560px, 100% - 48px); }
+.dec .pcode { display: block; margin-top: 12px; }
+.dec .helper { margin-top: 4px; }
+.ios-alert { position: absolute; z-index: 50; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 270px; border-radius: 14px; background: #2c2c2e; text-align: center; overflow: hidden; }
+.ios-alert .t { padding: 20px 16px; display: grid; gap: 4px; }
+.ios-alert b { font-size: 17px; line-height: 22px; font-weight: 600; }
+.ios-alert small { font-size: 13px; line-height: 18px; color: var(--sec); }
+.ios-alert .b { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid #48484a; }
+.ios-alert .b button { height: 44px; border: 0; background: transparent; color: #0a84ff; font-size: 17px; }
+.ios-alert .b button + button { border-left: 1px solid #48484a; font-weight: 600; }
+.wdesk { display: grid; place-items: center; height: 100%; padding: 48px; }
+.wdesk .card { width: min(560px, 100%); }
+.wdesk .qrrow { display: flex; align-items: center; gap: 24px; }
+.wdesk .qr { width: 160px; height: 160px; flex: none; }
+.wdesk .or { display: grid; gap: 8px; padding-top: 20px; border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
 </style>
 </head>
@@ -648,6 +691,7 @@ const sbarIcons = '<span style="display:flex;gap:6px;align-items:center"><svg wi
 /* People and agents in the room. Agents are participants with their own marks and colours. */
 const P = {
   gleb: { name: 'Gleb', ink: 'purple', pr: 'his' },
+  max: { name: 'Max', ink: 'amber', pr: 'his' },
   anna: { name: 'Asya', ink: 'teal', pr: 'her' },
   claude: { name: 'Claude', ink: 'cyan', model: 'claude', own: 'gleb' },
   codex: { name: 'Codex', ink: 'green', model: 'openai', own: 'anna' },
@@ -726,7 +770,7 @@ const STEPS = {
   'pair-ts': () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'tailscale', code: 'live' }),
   paired: () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'tailscale', code: 'none', devices: [IPHONE('Tailscale', 'Paired just now · notifications on')] }),
   revoke: () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'tailscale', code: 'none', devices: [IPHONE('Tailscale', 'Paired 12 Dec, 14:20 · notifications on')], revoking: 'iPhone' }),
-  'pair-relay': () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'relay', code: 'live', devices: [IPHONE('the relay', 'Paired 12 Dec, 14:20 · notifications on')] }),
+  'pair-relay': () => ({ screen: 'home', me: 'max', sheet: 'account', tab: 'phone', reach: 'relay', code: 'none', devices: [IPHONE('TeaIDE’s cloud', 'Paired 19 Dec, 21:04 · notifications on')] }),
   'p-scan': () => ({ screen: 'p', p: 'scan' }),
   'p-name': () => ({ screen: 'p', p: 'name' }),
   'p-home': () => ({ screen: 'p', p: 'home' }),
@@ -805,6 +849,15 @@ const STEPS = {
   'fork-open': () => ({ phase: 'driving', fk: 'open', forked: true }),
   'fork-return': () => ({ phase: 'driving', sync: 'fkback' }),
 };
+const W_STEPS = {
+  'w-desk': {}, 'w-start': {}, 'w-install-ios': {}, 'w-again': { inApp: true }, 'w-install-android': { android: true },
+  'w-signing': { inApp: true }, 'w-signin-failed': { inApp: true }, 'w-macs': { inApp: true }, 'w-none': { inApp: true },
+  'w-ask': { inApp: true }, 'w-code': { inApp: true }, 'w-wrong': { inApp: true }, 'w-expired': { inApp: true }, 'w-locked': { inApp: true }, 'w-declined': { inApp: true },
+  'w-connecting': { inApp: true }, 'w-home': { inApp: true }, 'w-push-os': { inApp: true }, 'w-push-off': { inApp: true }, 'w-home-quiet': { inApp: true },
+  'w-offline': { inApp: true }, 'w-back': { inApp: true }, 'w-old': { inApp: true }, 'w-new': { inApp: true },
+  'w-this': { inApp: true }, 'w-forget': { inApp: true }, 'w-signout': { inApp: true }, 'w-revoked': { inApp: true },
+};
+Object.entries(W_STEPS).forEach(([k, v]) => { STEPS[k] = () => Object.assign({ screen: 'p', p: k }, v); });
 const AGENT_STEPS = ['agent-roles', 'reviewer', 'reviewed', 'codex-commits', 'ask-agent', 'ask-done', 'fork-send', 'fork-in', 'fork-open', 'fork-return'];
 const keep = (s) => ({ device: s.device, entry: s.entry, othersEntry: s.othersEntry, scope: s.scope, othersScope: s.othersScope, as: s.as });
 const go = (step) => {
@@ -864,7 +917,8 @@ const SCOPE = {
   b: { name: 'B · One project', text: '<b>B · One project.</b> What the core does today: a core per project, a role in the roster. Right for a teammate who works on sqlgg for weeks; too much for "look at this".' },
   a: { name: 'A · The whole TeaIDE', text: '<b>A · The whole TeaIDE.</b> One link, everything: every project and chat, puppetx\'s infrastructure too. Simple, and the widest grant there is. Not offered.' },
 };
-const REACH_NOTE = '<b>Reach, honestly.</b> Today a phone reaches this computer on the same Wi-Fi (<span class="mono">TEAIDE_LAN</span>, plain HTTP, off by default, turned on by consent; needs a runtime switch, today it is set at start) or over Tailscale Serve (<span class="mono">TEAIDE_ORIGIN</span>, HTTPS). Invite links need Tailscale: the Wi-Fi listener admits only phones. <span class="tag later">later</span> TeaIDE\'s relay (network.md §11.5): from anywhere, encrypted end to end; then "Not reachable" and "offline" get a shared runner.';
+const REACH_NOTE = '<b>Reach, honestly.</b> Today a phone reaches this computer on the same Wi-Fi (<span class="mono">TEAIDE_LAN</span>, plain HTTP, off by default, turned on by consent; needs a runtime switch, today it is set at start) or over Tailscale Serve (<span class="mono">TEAIDE_ORIGIN</span>, HTTPS). Invite links need Tailscale: the Wi-Fi listener admits only phones. From anywhere: the phone app at app.teaide.dev reaches this Mac through TeaIDE\'s cloud, sealed end to end <span class="tag await">awaiting approval</span> (the group "Your phone from anywhere").';
+const WEB_NOTE = '<b>Your phone from anywhere (awaiting approval, 19 Dec).</b> The phone app is a web page at <span class="mono">app.teaide.dev</span>, over HTTPS, installable. It signs in to TeaIDE\'s cloud with GitHub (Google later), lists the Macs signed in as you with their presence, and reaches the one you pick through the cloud, sealed end to end: the cloud passes frames on and never reads them. Signed in as you is never enough: a Mac admits a phone only after it types the code that Mac shows under Waiting for you (once, 5 minutes; five wrong codes stop every code). The Mac revokes a phone in Your devices; the phone forgets a Mac or signs out in This phone (its avatar on Home). On iPhone, the Home Screen app keeps its own sign-in, so Safari asks to add it first. Offline and version words follow <span class="mono">offline.html</span>. At 1440 the Mac is on the left, the phone on the right; <b>A computer opens it</b> is what a desktop browser sees at app.teaide.dev.';
 const ROLES_NOTE = '<b>Roles are data, one each.</b> Owner (Gleb). <b>Watch</b> = viewer, guest. <b>Comment</b> = commenter, member. <b>Drive the agents</b> = driver, builder. <b>Run and approve</b> = approver. Everyone\'s agents work at once, each on its own tasks; words for a busy agent queue under the writer\'s name. Decisions go to a named person and are the audit log. Claude and Codex join as participants with their own marks.';
 const MONEY_NOTE = '<b>Who pays, honestly.</b> When a model runs out, another person\'s API key can carry the chat only if both agree: the payer, for her key, and the owner, for what her model sees. The payer\'s key never leaves her device; her TeaIDE makes the calls, and tools still run where the chat runs. <b>Pools</b> use API keys or an organisation\'s billing. A personal subscription login (a Claude or ChatGPT plan) answers only its owner (decisions.md, 2026-12-19): sharing it breaks the provider\'s terms, so in a room it takes turns only from its owner, can\'t carry another person\'s chat, and in the pool shows "Answers only you" and can\'t be added.';
 const WIDGETS_NOTE = '<b>Widgets in a room.</b> Share puts a widget into the room as a live card (board K\'s teal card) and in the header\'s tray. It still runs on the sharer\'s machine, with the sharer\'s rights. Rights are one of three: <b>See</b> (the live view), <b>Use</b> (press its buttons), <b>Copy</b> (install the program in their own TeaIDE: IDE AirDrop; the receiver gets the app.json consent card). Making a widget together is a shared session: both see the Elm program run live and either can edit it (collaboration.md).';
@@ -878,8 +932,12 @@ const RELAY_NOTE = '<b>Relay.</b> Tokens are spent so that one agent works until
 const TOOLS_NOTE = '<b>Shared tools and screen.</b> An MCP server shared into the room keeps running on the sharer\'s machine, so its secrets stay there; every member\'s agent gets it under the sharer\'s name, with See (read) or Use (call), and a call that changes something asks the sharer. Show my screen goes to the people only. Agents get a <span class="mono">screen</span> MCP server (<span class="mono">screen.frame</span>, <span class="mono">screen.describe</span>, <span class="mono">screen.pointer</span>) but read a frame only when someone asks and the sharer allows it.';
 const AGENTS_NOTE = '<b>Between agents: one primitive, an addressed request.</b> Asking Asya\'s Codex for a task, sending a fork to a person, a reviewer\'s note, merging into main: each is a request addressed to a person or an agent, carrying a task, context or a fork. It is answered <b>Accept</b>, <b>Decline</b> or <b>always</b> (from this person, in this room); a request to an agent goes to its owner, because it runs on her key and her machine; an agent on a Claude or ChatGPT plan takes no requests from others at all. The work comes back as a <b>proposal and a summary</b>, checked against the room\'s head. Every agent has roles (Builder, Answerer, Reviewer, Tester) that its owner sets and the room\'s owner can only narrow. Its commits keep it as the author, with <span class="mono">TeaIDE-Agent</span> and <span class="mono">TeaIDE-For</span> trailers; the room\'s branch reaches main only by the repository owner\'s decision.';
 const TRY = [
-  ['Your devices, on the computer'], ['account-out', 'Home: Sign in'], ['account-sso', 'Sign in with SSO'], ['account-code', 'Finish in the browser'], ['account', 'Your devices'], ['account-two', 'Mac and iPhone'], ['chat', 'A chat: Share'], ['none', 'Not reachable'], ['lan', 'Allow the same Wi-Fi'], ['pair-lan', 'Pair over Wi-Fi'], ['pair-ts', 'Pair over Tailscale'], ['paired', 'Paired: iPhone'], ['revoke', 'Revoke'], ['pair-relay', 'Anywhere, the relay', 'later'],
+  ['Your devices, on the computer'], ['account-out', 'Home: Sign in'], ['account-sso', 'Sign in with SSO'], ['account-code', 'Finish in the browser'], ['account', 'Your devices'], ['account-two', 'Mac and iPhone'], ['chat', 'A chat: Share'], ['none', 'Not reachable'], ['lan', 'Allow the same Wi-Fi'], ['pair-lan', 'Pair over Wi-Fi'], ['pair-ts', 'Pair over Tailscale'], ['paired', 'Paired: iPhone'], ['revoke', 'Revoke'], ['pair-relay', 'Anywhere, through the cloud', 'await'],
   ['Your devices, on the phone'], ['p-scan', 'Scan'], ['p-name', 'Name it, Pair'], ['p-home', 'Lands on Home'], ['p-chats', 'Chats'], ['p-push', 'Push'], ['p-decide', 'Tap: the card'], ['p-answered', 'Answered'], ['p-inbox', 'Decision inbox'], ['p-diff', 'Diff cards, split'], ['p-away', 'Out of reach'], ['p-revoked', 'Revoked'], ['p-unpaired', 'Not paired'],
+  ['Your phone from anywhere: app.teaide.dev', 'await'], ['w-desk', 'A computer opens it'], ['w-start', 'Phone: Safari, sign in'], ['w-install-ios', 'Add to Home Screen'], ['w-again', 'Installed: sign in once more'], ['w-install-android', 'Android: Install'], ['w-signing', 'Back from GitHub'], ['w-signin-failed', 'Sign-in failed'],
+  ['w-macs', 'Choose your Mac'], ['w-none', 'No Mac yet'], ['w-ask', 'Pair: the Mac shows a code'], ['w-code', 'Code typed'], ['w-wrong', 'Wrong code'], ['w-expired', 'Expired'], ['w-locked', 'Locked'], ['w-declined', 'The Mac says Not mine'],
+  ['w-connecting', 'Connecting'], ['w-home', 'Connected: notifications?'], ['w-push-os', 'iOS asks'], ['w-push-off', 'Notifications off'], ['w-offline', 'Your Mac went offline'], ['w-back', 'Back'], ['w-old', 'The Mac is older'], ['w-new', 'The app is older'],
+  ['w-this', 'This phone'], ['w-forget', 'Forget this Mac'], ['w-signout', 'Sign out'], ['w-revoked', 'The Mac revokes it'],
   ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Gleb'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Gleb\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
   ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s key'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Asya’s key'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['to', 'To: her Codex'], ['to-pick', 'Pick who answers'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
@@ -889,8 +947,8 @@ const TRY = [
 ];
 const M1 = new Set(['account-out', 'account-sso', 'account-code', 'account', 'account-two', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
 const renderStrip = () => {
-  const tries = TRY.map(([id, label, later]) => label === undefined ? `<span>${esc(id)}</span>`
-    : `<button data-act="step" data-arg="${id}" aria-pressed="${S.step === id}" class="${M1.has(id) ? 'm1' : ''}">${esc(label)}${later ? ' <span class="tag later">later</span>' : ''}${M1.has(id) ? ' <span class="tag m1t">M1</span>' : ''}</button>`).join('');
+  const tries = TRY.map(([id, label, later]) => label === undefined || label === 'await' ? `<span>${esc(id)}${label ? ' <span class="tag await">awaiting approval</span>' : ''}</span>`
+    : `<button data-act="step" data-arg="${id}" aria-pressed="${S.step === id}" class="${M1.has(id) ? 'm1' : ''}">${esc(label)}${later === 'await' ? ' <span class="tag await">awaiting approval</span>' : later ? ' <span class="tag later">later</span>' : ''}${M1.has(id) ? ' <span class="tag m1t">M1</span>' : ''}</button>`).join('');
   const seeAs = TOGETHER.includes(S.step) || S.step === 'follow'
     ? `<span>See it as</span><button data-act="as" data-arg="gleb" aria-pressed="${S.as === 'gleb'}">Gleb, owner</button><button data-act="as" data-arg="anna" aria-pressed="${S.as === 'anna'}">Asya, driver</button>` : '';
   const st0 = S.step;
@@ -900,6 +958,7 @@ const renderStrip = () => {
     ...(st0 === 'scene' || ['sync', 'reassign', 'driving', 'offline', 'lanes', 'attempts', 'fork-compare'].includes(st0) ? SYNC_NOTES.map((t) => `<p class="on">${t}</p>`) : []),
     ...(['rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'fork-menu', 'fork', 'fork-back'].includes(st0) ? [`<p class="on">${ROOMS_NOTE}</p>`] : []),
     ...(st0 === 'relay' || st0 === 'pool' ? [`<p class="on">${RELAY_NOTE}</p>`] : []),
+    ...(st0.startsWith('w-') || st0 === 'pair-relay' ? [`<p class="on">${WEB_NOTE}</p>`] : []),
     ...(st0.startsWith('mcp') || st0.startsWith('screen') ? [`<p class="on">${TOOLS_NOTE}</p>`] : []),
     ...(AGENT_STEPS.includes(st0) || (st0 === 'scene' && S.scene != null && SCENE[S.scene].note === 'agents') ? [`<p class="on">${AGENTS_NOTE}</p>`] : []),
     ...(S.othersEntry ? ['two', 'words'].map((v) => `<p class="other ${S.entry === v ? 'on' : ''}">${ENTRY[v].text}</p>`) : []),
@@ -1336,14 +1395,14 @@ const logSurface = (st) => {
 };
 
 const renderHome = (st) => `<div class="home">
-  <div class="home-top"><span>sqlgg · fix-cte</span><span class="end">${st.entry === 'words' ? '' : st.signedOut ? '<button class="gb line" data-act="step" data-arg="account-out">Sign in</button>' : `<button class="gb line" data-act="open-account">${av('gleb')}Gleb</button>`}<button class="gb line">Edit home</button></span></div>
-  <div class="prompt">Tell an agent what to do…</div>
+  <div class="home-top"><span>sqlgg · fix-cte</span><span class="end">${st.entry === 'words' ? '' : st.signedOut ? '<button class="gb line" data-act="step" data-arg="account-out">Sign in</button>' : `<button class="gb line" data-act="open-account">${av(st.me || 'gleb')}${P[st.me || 'gleb'].name}</button>`}<button class="gb line">Edit home</button></span></div>
+  <div class="prompt">Tell an agent what to do…</div>${st.wcard ? wCard(st) : ''}
   <div class="dots"><i class="on"></i><i></i></div>
   <nav class="dock" aria-label="Dock">${[['chat', 'Chats', 'chat'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['store', 'Store']].map(([g, l, a]) => `<button class="tile" ${a ? 'data-act="step" data-arg="chat"' : ''}><i>${icon(g)}</i>${l}</button>`).join('')}</nav>
   ${sheets(st)}</div>`;
 
 const renderDesk = (st) => {
-  if (st.lid) return `<div class="lid"><div><p style="font-size:20px;line-height:28px;color:var(--sec)">Gleb closed his laptop.</p><p>His TeaIDE sleeps with it.</p></div></div>`;
+  if (st.lid) return `<div class="lid"><div><p style="font-size:20px;line-height:28px;color:var(--sec)">${P[st.me || 'gleb'].name} closed his laptop.</p><p>His TeaIDE sleeps with it.</p></div></div>`;
   if (st.screen === 'home') return renderHome(st);
   if (st.screen === 'guest-name') return guestName(st, false);
   if (st.screen === 'guest-ended') return guestEnded(false);
@@ -1367,12 +1426,12 @@ const reachBlock = (st) => {
   const R = {
     lan: [G.wifi, 'On this Wi-Fi only', `Home Wi-Fi · ${ORIGIN.lan} · not encrypted`, 'Anyone on Home Wi-Fi can read this traffic. Turn it off on networks you don’t trust.'],
     tailscale: [G.locked, 'Over Tailscale', `${ORIGIN.tailscale} · encrypted`, ''],
-    relay: [G.cloud, 'From anywhere', 'Through TeaIDE’s relay · encrypted end to end, the relay can’t read it', ''],
+    relay: [G.cloud, 'From anywhere', 'Through TeaIDE’s cloud · sealed end to end, the cloud can’t read it', ''],
   }[r];
   const ways = st.ways ? `<div class="list" style="margin-top:12px">
     <div class="row"><span class="rt"><span>Tailscale</span><small>${r === 'tailscale' ? 'In use' : r === 'relay' ? 'Not needed' : 'Not set up · start TeaIDE with TEAIDE_ORIGIN'}</small></span></div>
     <div class="row"><span class="rt"><span>Same Wi-Fi</span><small>${r === 'lan' ? 'On · not encrypted' : 'Off'}</small></span><span class="acts">${r === 'lan' ? btnAct('gho sm', 'Turn off', 'step', 'none') : btnAct('gho sm', 'Turn on…', 'step', 'lan')}</span></div>
-    ${r === 'relay' ? '<div class="row"><span class="rt"><span>Anywhere</span><small>In use · TeaIDE’s relay</small></span></div>' : ''}</div>` : '';
+    ${r === 'relay' ? '<div class="row"><span class="rt"><span>Anywhere</span><small>In use · TeaIDE’s cloud, while you’re signed in</small></span></div>' : ''}</div>` : '';
   return `<div><div class="reach">${R[0].replace('glyph', `glyph ${r === 'lan' ? 'w' : ''}`)}<span class="rt"><span>${R[1]}</span><small>${R[2]}</small>${R[3] ? `<small class="w">${R[3]}</small>` : ''}</span><button class="btn gho sm" data-act="ways">${st.ways ? 'Done' : 'Change'}</button></div>${ways}</div>`;
 };
 const phoneTab = (st) => {
@@ -1381,7 +1440,7 @@ const phoneTab = (st) => {
     : `<div class="row">${G.mobile}<span class="rt"><span>${d.name}</span><small>${d.when} · over ${d.how}</small></span><span class="acts">${btnAct('gho sm', 'Test notification', 'noop')}${btnAct('dgg sm', 'Revoke', 'step', 'revoke')}</span></div>`).join('')}</div>`
     : '';
   const live = st.code === 'live' && st.reach !== 'none';
-  const pair = live ? `<div class="pairbox"><div class="qr">${qr(17 + st.codeIx)}</div><div class="pairtxt"><span>Scan it with your phone’s camera, or open TeaIDE on the phone and type</span><span class="pcode">${CODES[st.codeIx % 3]}</span>
+  const pair = live ? `<div class="pairbox"><div class="qr">${qr(17 + st.codeIx)}</div><div class="pairtxt"><span>${st.reach === 'relay' ? `Scan it with your phone’s camera, or open ${APP} on the phone, sign in, and type` : 'Scan it with your phone’s camera, or open TeaIDE on the phone and type'}</span><span class="pcode">${CODES[st.codeIx % 3]}</span>
     <span class="helper">Works once, for <span data-countdown>5:00</span>.</span><span>${btnAct('gho sm', 'Make a new code', 'new-code')}</span></div></div>`
     : st.reach === 'none' ? '' : `<div>${btnAct(st.devices.length ? 'ter' : 'pri', st.devices.length ? 'Add another device' : 'Add a device', 'pair')}</div>`;
   const mac = `<div class="list"><div class="row">${icon('editor')}<span class="rt"><span>MacBook Pro</span><small>This device</small></span></div></div>`;
@@ -1544,7 +1603,7 @@ const sheets = (st) => {
       <div class="sec-block"><span class="pcode">WDJB-MJHT</span><span class="helper">It works for 15 minutes.</span></div>
       <div class="actions">${btnAct('sec', 'Cancel', 'step', 'account-out')}${btnAct('ter', 'Open the page again', 'step', 'account')}</div>`);
     return frame(`<div><h2>Your devices</h2></div>
-      <div class="sec-block"><div class="list"><div class="row">${av('gleb')}<span class="rt"><span>Gleb</span><small>Signed in with GitHub · this Mac</small></span><span class="acts">${btnAct('gho sm', 'Sign out', 'step', 'account-out')}</span></div></div></div>
+      <div class="sec-block"><div class="list"><div class="row">${av(st.me || 'gleb')}<span class="rt"><span>${P[st.me || 'gleb'].name}</span><small>Signed in with GitHub · this Mac</small></span><span class="acts">${btnAct('gho sm', 'Sign out', 'step', 'account-out')}</span></div></div></div>
       ${phoneTab(st)}`);
   }
   if (st.sheet !== 'share') return '';
@@ -1671,6 +1730,7 @@ const nHome = (st, card) => `${sbar()}<button class="island" data-act="pstep" da
 const nPlain = (title, body, action) => `${sbar()}<div class="pscreen"><h2>${title}</h2>${body.map((b) => `<p>${b}</p>`).join('')}${action || ''}</div>`;
 const renderPhoneFlow = (st) => {
   const p = st.p;
+  if (p.startsWith('w-')) return renderWeb(st);
   if (p === 'msg') return `${sbar()}<div class="lock"><div class="time">9:41</div><div class="date">Saturday, 12 December</div>
     <div class="notif"><span class="ap">M</span><span class="top"><span>MESSAGES</span><span>now</span></span><b>Gleb</b><span>Can you look at the CTE fix with me? I’ll send a link.</span></div></div>`;
   if (p === 'scan') return `${sbar()}<div class="cam"><div class="vf"><div class="qr">${qr(17)}</div></div><button class="pill" data-act="pstep" data-arg="name">${G.locked}${ORIGIN.tailscale}</button></div>`;
@@ -1709,6 +1769,99 @@ const renderPhoneFlow = (st) => {
     <div class="field"><label>Pairing code</label><span class="input mono" style="color:var(--help)">XXXX-XXXX</span></div>${btnAct('pri', 'Pair this phone', 'pstep', 'name')}</div>`;
   return '';
 };
+/* ---------- the phone app on the web: app.teaide.dev, awaiting approval ---------- */
+const APP = 'app.teaide.dev';
+const MAC = 'Max’s MacBook';
+const laptop = svg('<path d="M28,26H4a2,2,0,0,1-2-2V22H4v2H28V22h2v2A2,2,0,0,1,28,26Z"/><path d="M25,20H7a2,2,0,0,1-2-2V7A2,2,0,0,1,7,5H25a2,2,0,0,1,2,2V18A2,2,0,0,1,25,20ZM7,7V18H25V7Z"/>');
+const more = svg('<circle cx="8" cy="16" r="2"/><circle cx="16" cy="16" r="2"/><circle cx="24" cy="16" r="2"/>');
+const chev = svg('<path d="M22 16 12 26l-1.4-1.4 8.6-8.6-8.6-8.6L12 6z"/>');
+const errIcon = svg('<path d="M16,2C8.2,2,2,8.2,2,16s6.2,14,14,14s14-6.2,14-14S23.8,2,16,2z M21.4,23L16,17.6L10.6,23L9,21.4l5.4-5.4L9,10.6L10.6,9l5.4,5.4L21.4,9l1.6,1.6L17.6,16l5.4,5.4L21.4,23z"/>');
+const pres = (on, text) => `<span class="pres ${on ? '' : 'off'}"><i></i>${text}</span>`;
+const go1 = (cls, label, arg) => btnAct(cls, label, 'step', arg);
+const wLive = (text) => `<div class="live"><span class="spin"></span><span>${text}</span></div>`;
+const wField = (label, value, o = {}) => `<div class="field ${o.bad ? 'bad' : ''}"><label>${label}</label><span class="input ${o.mono ? 'mono' : ''}" ${o.empty ? 'style="color:var(--help)"' : ''}>${value}</span>${o.bad ? `<span class="err">${errIcon}<span>${o.bad}</span></span>` : o.help ? `<span class="helper">${o.help}</span>` : ''}</div>`;
+const safari = () => `<div class="safari" aria-label="Safari"><span class="url">${G.locked}${APP}</span><button class="more" aria-label="More">${more}</button></div>`;
+const wPage = (st, body, cls = '') => `${sbar()}${st.android ? `<div class="chromebar" aria-label="Chrome"><span class="url">${G.locked}${APP}</span>${more}</div>` : ''}<div class="web ${cls}">${body}</div>${st.inApp || st.android ? '' : safari()}`;
+const wPairForm = (st) => {
+  const code = { 'w-ask': ['XXXX-XXXX', {}], 'w-code': [CODES[0], {}], 'w-wrong': ['7KQ2-M9XB', { bad: 'That isn’t the code your Mac shows. 4 tries left.' }], 'w-expired': [CODES[0], { bad: 'That code expired. A code works for 5 minutes.' }] }[st.p];
+  const ready = st.p === 'w-code';
+  return `<div><p class="lab">${pres(true, `${MAC} · online`)}</p><h2>Pair with ${MAC}</h2></div>
+    <p>Your Mac now shows a code under Waiting for you. Type it here. Signed in as you is not enough: without the code, nothing on this phone reaches your Mac.</p>
+    ${wField('Pairing code', code[0], Object.assign({ mono: true, empty: st.p === 'w-ask' }, code[1]))}
+    ${wField('Name of this phone', 'iPhone', { help: 'Shown on your Mac, where you can revoke it.' })}
+    ${st.p === 'w-expired' ? go1('ter', 'Ask for a new code', 'w-ask') : `<button class="btn pri" ${st.p === 'w-ask' ? 'disabled' : `data-act="step" data-arg="${ready ? 'w-connecting' : 'w-wrong'}"`}>Pair</button>`}
+    ${go1('gho', 'Choose another Mac', 'w-macs')}`;
+};
+const wSheet = (st) => {
+  const confirm = { 'w-forget': [`Forget ${MAC}?`, 'This phone stops reaching it at once. To use it again, pair with a new code from the Mac.', 'Forget', 'w-macs'], 'w-signout': ['Sign out on this phone?', 'It forgets every Mac it was paired with and its notifications stop. Your Macs keep working.', 'Sign out', 'w-start'] }[st.p];
+  const box = (c) => `<div class="row confirm"><span class="rt"><span>${c[0]}</span><small>${c[1]}</small></span><span class="acts">${go1('gho sm', 'Cancel', 'w-this')}${go1('dgr sm', c[2], c[3])}</span></div>`;
+  const mac = st.p === 'w-forget' ? box(confirm) : `<div class="row">${laptop}<span class="rt"><span>${MAC}</span><small>${pres(true, 'Online')} · paired 19 Dec, 21:04</small></span><span class="acts">${go1('dgg sm', 'Forget', 'w-forget')}</span></div>`;
+  return `<div class="scrim" data-act="step" data-arg="w-home-quiet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="This phone"><span class="handle"></span><button class="close" data-act="step" data-arg="w-home-quiet" aria-label="Close">${icon('close')}</button>
+    <div><h2>This phone</h2></div>
+    <p class="lede">It reaches your Mac through TeaIDE’s cloud, sealed end to end: the cloud passes it on and can’t read it.</p>
+    <div class="sec-block"><h3>Your Macs</h3><div class="list">${mac}
+      <div class="row off">${laptop}<span class="rt"><span>Mac mini · office</span><small>${pres(false, 'Offline · not paired')}</small></span></div></div></div>
+    <div class="sec-block"><h3>Signed in</h3><div class="list">${st.p === 'w-signout' ? box(confirm) : `<div class="row">${av('max')}<span class="rt"><span>Max</span><small>GitHub · max</small></span><span class="acts">${go1('gho sm', 'Sign out', 'w-signout')}</span></div>`}</div></div></section>`;
+};
+const wHome = (st, card) => nHome(st, card).replace('<div class="prompt">', `<button class="me" data-act="step" data-arg="w-this" aria-label="This phone">${av('max')}</button><div class="prompt with-me">`);
+const renderWeb = (st) => {
+  const p = st.p;
+  const signIn = (lead) => `<h2>TeaIDE on your phone</h2>
+    <p>Answer your agents, allow and review while you’re away. Your Mac does the work; this phone reaches it from any network, sealed end to end.</p>${lead}
+    ${go1('pri', `${G.github}Continue with GitHub`, 'w-signing')}
+    <p class="helper">More ways to sign in come soon. TeaIDE gets your name, email and picture only, never your repositories or files.</p>
+    <p class="helper">No Mac with TeaIDE yet? <button class="link-b" data-act="step" data-arg="w-none">Download for Mac</button></p>`;
+  if (p === 'w-start' || p === 'w-desk') return wPage(st, signIn(`<div class="notice info">${G.info}<div><p><b>On iPhone, add it to your Home Screen first.</b> Then open it from there and sign in once. Only then can it notify you.</p><p><button class="link-b" data-act="step" data-arg="w-install-ios">How</button></p></div></div>`));
+  if (p === 'w-again') return wPage(st, signIn(`<div class="notice info">${G.info}<div><p><b>Sign in once more, here.</b> On iPhone, the app on your Home Screen keeps its own sign-in, apart from Safari.</p></div></div>`));
+  if (p === 'w-install-ios') return `${wPage(Object.assign({}, st, { inApp: false }), signIn(''))}<div class="scrim" data-act="step" data-arg="w-start"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Add to Home Screen"><span class="handle"></span><button class="close" data-act="step" data-arg="w-start" aria-label="Close">${icon('close')}</button>
+    <div><h2>Add TeaIDE to your Home Screen</h2></div>
+    <ol class="steps"><li><span>Tap ${more.replace('glyph', 'glyph" style="vertical-align:-3px')} in Safari’s bar, then Share.</span></li><li><span>Tap Add to Home Screen. Keep Open as Web App on, then tap Add.</span></li><li><span>Open TeaIDE from your Home Screen and sign in there.</span></li></ol>
+    <div class="actions">${go1('sec', 'Done', 'w-again')}</div></section>`;
+  if (p === 'w-install-android') return wPage(st, `${signIn('')}`).replace('<div class="web ">', `<div class="web "><div class="notice info">${G.info}<div><p><b>Install TeaIDE.</b> It opens like an app from your home screen and can notify you.</p><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${go1('ter sm', 'Install', 'w-again')}${go1('gho sm', 'Not now', 'w-start')}</div></div></div>`);
+  if (p === 'w-signing') return wPage(st, `${wLive('Signing you in…')}<p>Back from GitHub. TeaIDE’s cloud is finishing your sign-in.</p><p class="helper">It takes a few seconds. After 20 seconds, this page says what went wrong.</p>`, 'mid');
+  if (p === 'w-signin-failed') return wPage(st, `<h2>Sign-in didn’t finish</h2><p>GitHub didn’t send you back, or the page was closed. Nothing was saved.</p>${go1('pri', 'Try again', 'w-signing')}${go1('gho', 'Back', 'w-start')}`);
+  if (p === 'w-macs') return wPage(st, `<h2>Choose your Mac</h2><p>Signed in as max with GitHub. These Macs run TeaIDE signed in as you.</p>
+    <div class="list"><button class="row go" data-act="step" data-arg="w-ask">${laptop}<span class="rt"><span>${MAC}</span><small>${pres(true, 'Online')} · TeaIDE 0.1.4</small></span>${chev}</button>
+      <div class="row off">${laptop}<span class="rt"><span>Mac mini · office</span><small>${pres(false, 'Offline · last seen yesterday, 18:40')}</small></span></div></div>
+    <p class="helper">An offline Mac comes back here by itself when it wakes. To pair, this phone still needs the code that Mac shows.</p>${go1('gho', 'Sign out', 'w-start')}`);
+  if (p === 'w-none') return wPage(st, `<h2>Install TeaIDE on your Mac first</h2><p>No Mac is signed in as max yet. Install TeaIDE on your Mac and sign in there with GitHub. It shows up here by itself.</p>
+    ${wField('Download link', 'teaide.dev/download', { mono: true, help: 'Send it to your Mac with AirDrop or Messages, or type it there.' })}
+    ${go1('ter', 'Share the link…', 'w-none')}${wLive('Waiting for a Mac to sign in as you…')}${go1('gho', 'Sign out', 'w-start')}`);
+  if (['w-ask', 'w-code', 'w-wrong', 'w-expired'].includes(p)) return wPage(st, wPairForm(st));
+  if (p === 'w-locked') return wPage(st, `<h2>Pairing is stopped</h2><p>Five wrong codes in a row, so your Mac stopped every code. Nobody can keep guessing.</p><p>If it was you: on your Mac, open Waiting for you and press Make a new code. Then ask again here.</p>${go1('ter', 'Ask again', 'w-ask')}${go1('gho', 'Choose another Mac', 'w-macs')}`);
+  if (p === 'w-declined') return wPage(st, `<h2>Your Mac said no</h2><p>Someone at ${MAC} pressed Not mine. Nothing on this phone reaches it.</p><p>If that was a mistake, ask again.</p>${go1('ter', 'Ask again', 'w-ask')}${go1('gho', 'Choose another Mac', 'w-macs')}`);
+  if (p === 'w-connecting') return wPage(st, `${wLive(`Connecting to ${MAC}…`)}<p>Through TeaIDE’s cloud, sealed end to end: the cloud passes it on and can’t read it.</p><p class="helper">If your Mac doesn’t answer in 4 seconds, this page says so.</p>`, 'mid');
+  if (p === 'w-offline') return wPage(st, `<h2>Can’t reach your Mac.</h2><p>TeaIDE comes back when it can.</p><p class="helper">${MAC} was last seen 2 minutes ago. It may be asleep, closed or offline.</p>${go1('ter', 'Try now', 'w-back')}${go1('gho', 'Choose another Mac', 'w-macs')}`, 'mid');
+  if (p === 'w-old') return wPage(st, `<h2>Your Mac’s TeaIDE is older than this app</h2><p>${MAC} has TeaIDE 0.1.2. This app is 0.1.4 and needs 0.1.4 or later on the Mac.</p><p>On your Mac, press Update and restart under Waiting for you. Open chats and agents carry on after the restart.</p>${go1('ter', 'Try again', 'w-connecting')}`);
+  if (p === 'w-new') return wPage(st, `<h2>This app is older than your Mac’s TeaIDE</h2><p>${MAC} has TeaIDE 0.1.5. This app is 0.1.4. Reload to get the new one; nothing on the phone is lost.</p>${go1('pri', 'Reload', 'w-connecting')}`);
+  if (p === 'w-revoked') return wPage(st, `<h2>This phone was disconnected</h2><p>${MAC} revoked “iPhone”. Nothing on this phone reaches it now.</p><p>To use it again, pair once more: your Mac shows a new code.</p>${go1('ter', 'Pair again', 'w-ask')}${go1('gho', 'Choose another Mac', 'w-macs')}`);
+  const push = `<section class="dec ink-gray" style="border-top-color:var(--accent)"><div class="lab" style="color:var(--link)">${G.bell} Notifications</div><h3>Tell you when an agent needs you?</h3>
+    <p>Your Mac sends each one, sealed for this phone.</p><div class="acts">${go1('pri', 'Turn on', 'w-push-os')}${go1('sec', 'Not now', 'w-home-quiet')}</div></section>`;
+  if (p === 'w-home') return `${wHome(st, push)}`;
+  if (p === 'w-push-os') return `${wHome(st, push)}<div class="scrim"></div><div class="ios-alert" role="alertdialog"><div class="t"><b>“TeaIDE” Would Like to Send You Notifications</b><small>Notifications may include alerts, sounds and icon badges. These can be configured in Settings.</small></div><div class="b"><button data-act="step" data-arg="w-push-off">Don’t Allow</button><button data-act="step" data-arg="w-home-quiet">Allow</button></div></div>`;
+  if (p === 'w-push-off') return wHome(st, `<section class="dec ink-gray" style="border-top-color:var(--strong)"><div class="lab" style="color:var(--sec)">${G.bell} Notifications</div><h3>Notifications are off</h3>
+    <p>To turn them on: Settings › Notifications › TeaIDE. Waiting for you still shows everything here.</p><div class="acts">${go1('sec', 'OK', 'w-home-quiet')}</div></section>`);
+  if (p === 'w-back') return wHome(st, `<section class="dec"><div class="lab">▲ Needs you <span class="from">· sqlgg · Claude asks</span></div><h3>Fix INTERSECT the same way?</h3><div class="acts">${btnAct('pri', 'Yes', 'noop')}${btnAct('sec', 'No', 'noop')}</div></section>`);
+  if (['w-this', 'w-forget', 'w-signout'].includes(p)) return `${wHome(st)}${wSheet(st)}`;
+  return wHome(st);
+};
+const wCard = (st) => {
+  const c = st.wcard;
+  if (c === 'update') return `<section class="dec wpair"><div class="lab">▲ Waiting for you <span class="from">· TeaIDE</span></div><h3>Update TeaIDE to reach this Mac from your iPhone</h3>
+    <p>Your iPhone’s app is 0.1.4; this Mac has 0.1.2. Open chats and agents carry on after the restart.</p><div class="acts">${btnAct('pri', 'Update and restart', 'step', 'w-connecting')}${btnAct('sec', 'Later', 'noop')}</div></section>`;
+  if (c === 'locked') return `<section class="dec wpair"><div class="lab">▲ Waiting for you <span class="from">· Your devices</span></div><h3>I stopped pairing: 5 wrong codes from “iPhone”</h3>
+    <p>A phone signed in as you (GitHub, max) typed 5 wrong codes. If it was you, make a new code. If not, remove it from your account.</p><div class="acts">${btnAct('pri', 'Make a new code', 'step', 'w-ask')}${btnAct('dgg', 'Remove “iPhone”', 'step', 'w-declined')}</div></section>`;
+  const code = c === 'new' ? CODES[1] : CODES[0];
+  return `<section class="dec wpair"><div class="lab">▲ Waiting for you <span class="from">· Your devices</span></div><h3>“iPhone” asks to reach this Mac</h3>
+    <p>It is signed in as you (GitHub, max) and came through TeaIDE’s cloud. If it’s your phone, type this code on it:</p>
+    <span class="pcode">${code}</span><p class="helper">Works once, for <span data-countdown>5:00</span>.${c === 'wrong' ? ' 1 wrong code so far.' : ''} The cloud can’t let a phone in without it.</p>
+    <div class="acts">${btnAct('sec', 'Not mine', 'step', 'w-declined')}${btnAct('gho', 'Make a new code', 'step', 'w-expired')}</div></section>`;
+};
+const webDesk = () => `<div class="wdesk"><section class="card"><div><p class="lab">${APP}</p><h2>TeaIDE on your phone</h2></div>
+  <p style="color:var(--sec)">Open this page on your phone to answer your agents, allow and review while you’re away from your Mac.</p>
+  <div class="qrrow"><div class="qr">${qr(23)}</div><p style="color:var(--sec)">Scan it with your phone’s camera, or type <span class="mono">${APP}</span> on your phone.</p></div>
+  <div class="or"><h3 style="font-size:14px;line-height:18px;font-weight:600">On this computer</h3><p style="color:var(--sec)">TeaIDE is the app for your Mac. The phone pairs with it.</p>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">${btnAct('pri', 'Download for Mac · free', 'noop')}${btnAct('gho', 'Continue in this browser', 'step', 'w-start')}</div></div></section></div>`;
 const renderNarrow = (st) => {
   let body;
   if (st.screen === 'p') body = renderPhoneFlow(st);
@@ -1731,6 +1884,17 @@ const COUNTER = {
   revoked: { sheet: 'share', tab: 'phone', reach: 'tailscale', code: 'none' },
   unpaired: { sheet: 'share', tab: 'phone', reach: 'tailscale', code: 'live' },
 };
+const W_MAC_HOME = { screen: 'home', me: 'max' };
+const W_MAC_PHONE = { screen: 'home', me: 'max', sheet: 'account', tab: 'phone', reach: 'relay', code: 'none', devices: [IPHONE('TeaIDE’s cloud', 'Paired just now · notifications on')] };
+Object.assign(COUNTER, {
+  'w-start': W_MAC_HOME, 'w-install-ios': W_MAC_HOME, 'w-again': W_MAC_HOME, 'w-install-android': W_MAC_HOME, 'w-signing': W_MAC_HOME, 'w-signin-failed': W_MAC_HOME,
+  'w-macs': W_MAC_HOME, 'w-none': { screen: 'home', me: 'max', signedOut: 'start' }, 'w-declined': W_MAC_HOME, 'w-new': W_MAC_HOME,
+  'w-ask': { screen: 'home', me: 'max', wcard: 'ask' }, 'w-code': { screen: 'home', me: 'max', wcard: 'ask' }, 'w-wrong': { screen: 'home', me: 'max', wcard: 'wrong' }, 'w-expired': { screen: 'home', me: 'max', wcard: 'new' },
+  'w-locked': { screen: 'home', me: 'max', wcard: 'locked' }, 'w-old': { screen: 'home', me: 'max', wcard: 'update' },
+  'w-connecting': W_MAC_PHONE, 'w-home': W_MAC_PHONE, 'w-push-os': W_MAC_PHONE, 'w-push-off': W_MAC_PHONE, 'w-home-quiet': W_MAC_PHONE, 'w-this': W_MAC_PHONE, 'w-forget': W_MAC_PHONE, 'w-signout': W_MAC_PHONE,
+  'w-offline': { lid: true, me: 'max' }, 'w-back': W_MAC_HOME,
+  'w-revoked': Object.assign({}, W_MAC_PHONE, { revoking: 'iPhone', devices: [IPHONE('TeaIDE’s cloud', 'Paired 19 Dec, 21:04 · notifications on')] }),
+});
 
 /* ---------- render ---------- */
 const frame = document.getElementById('frame');
@@ -1747,6 +1911,7 @@ const render = () => {
       : `<div class="scene"><div class="sc-col"><span class="sc-who">Gleb · 1440, shown at 69%</span><div class="sc-desk"><div class="sc-desk-in">${renderDesk(g)}</div></div></div><div class="sc-col"><span class="sc-who">Asya · iPhone, 390</span><div class="dev">${renderNarrow(a)}</div></div></div>`;
     if (!phone) { const w = frame.clientWidth - 390 - 24 - 32; frame.style.setProperty('--k', Math.min(1, w / 1440).toFixed(3)); }
   } else if (phone) frame.innerHTML = `<div class="dev">${renderNarrow(S)}</div>`;
+  else if (S.p === 'w-desk') frame.innerHTML = webDesk();
   else if (S.screen === 'p') frame.innerHTML = `<div class="duo"><div class="left">${renderDesk(Object.assign({}, S, { screen: 'chat', p: null }, COUNTER[S.p] || {}))}</div><div class="hand"><div class="dev">${renderNarrow(S)}</div></div></div>`;
   else frame.innerHTML = renderDesk(S);
   frame.querySelectorAll('[data-feed]').forEach((el) => { el.scrollTop = el.scrollHeight; });
