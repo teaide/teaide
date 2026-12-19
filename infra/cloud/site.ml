@@ -76,6 +76,7 @@ module Profile = struct
                 ]
                 @ otlp_flag)
               ~writable:[ data ] ~subscribe:subscribed;
+            file {%path|/var/www|} ~ensure:`Directory ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root";
             file landing ~ensure:`Directory ~mode:{%mode|rwxr-xr-x|} ~owner:"root" ~group:"root";
             Caddy.server
               [
