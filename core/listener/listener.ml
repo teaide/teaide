@@ -333,6 +333,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
   in
   Lwt.bind (listen Unix.inet_addr_loopback 0) (fun (socket, port) ->
       let origin = Printf.sprintf "http://127.0.0.1:%d" port in
+      let assets = Assets.create ~root in
       let respond output status headers body =
         Lwt_io.write output
           (Printf.sprintf "HTTP/1.1 %s\r\n%sContent-Length: %d\r\nConnection: close\r\n\r\n%s" status
@@ -559,32 +560,17 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
       let serve_file output (request : Request.t) =
         match List.assoc_opt request.path commands.pages with
         | Some text -> respond output "200 OK" [ ("Content-Type", "text/plain; charset=utf-8"); ("Cache-Control", "no-store"); ("X-Content-Type-Options", "nosniff") ] text
-        | None ->
-        let path = if request.path = "/" then "/index.html" else request.path in
-        let parts = String.split_on_char '/' path |> List.filter (fun part -> part <> "") in
-        let file = List.fold_left Filename.concat root parts in
-        let kind =
-          List.assoc_opt (Filename.extension file)
-            [
-              (".html", "text/html; charset=utf-8");
-              (".js", "text/javascript");
-              (".mjs", "text/javascript");
-              (".css", "text/css");
-              (".woff2", "font/woff2");
-              (".woff", "font/woff");
-              (".svg", "image/svg+xml");
-              (".png", "image/png");
-              (".webmanifest", "application/manifest+json");
-              (".txt", "text/plain; charset=utf-8");
-            ]
-        in
-        match (List.find_opt (fun part -> part = ".." || part = ".") parts, kind) with
-        | None, Some kind -> (
-            match (Unix.stat file).st_kind with
-            | Unix.S_REG -> respond output "200 OK" [ ("Content-Type", kind); ("Cache-Control", "no-store"); ("Referrer-Policy", "no-referrer"); ("X-Content-Type-Options", "nosniff") ] (In_channel.with_open_bin file In_channel.input_all)
-            | _ -> respond output "404 Not Found" [] ""
-            | exception (Sys_error _ | Unix.Unix_error _) -> respond output "404 Not Found" [] "")
-        | Some _, _ | None, None -> respond output "404 Not Found" [] ""
+        | None -> (
+            match
+              Assets.answer assets ~path:request.path ~accept_encoding:(Request.header "accept-encoding" request)
+                ~if_none_match:(Request.header "if-none-match" request)
+            with
+            | Assets.Found { headers; body } -> respond output "200 OK" headers body
+            | Assets.Unchanged headers ->
+                Lwt_io.write output
+                  (Printf.sprintf "HTTP/1.1 304 Not Modified\r\n%sConnection: close\r\n\r\n"
+                     (String.concat "" (List.map (fun (k, v) -> k ^ ": " ^ v ^ "\r\n") headers)))
+            | Assets.Missing -> respond output "404 Not Found" [] "")
       in
       let devices side output (request : Request.t) =
         Option.fold

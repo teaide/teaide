@@ -1,0 +1,3 @@
+(test
+ (name pbt_assets)
+ (libraries pbt assets decompress.gz decompress.de unix qcheck-core))

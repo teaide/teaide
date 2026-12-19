@@ -1,5 +1,5 @@
 (library
  (name listener)
  (public_name teaide.listener)
- (libraries derived jsonkit json_rpc protocol integration mcp_server dictation relay trust log display layout collab devices team telemetry yojson lwt lwt.unix digestif.c base64 eqaf)
+ (libraries assets derived jsonkit json_rpc protocol integration mcp_server dictation relay trust log display layout collab devices team telemetry yojson lwt lwt.unix digestif.c base64 eqaf)
  (preprocess (per_module ((pps jsonkit.ppx) listener))))
