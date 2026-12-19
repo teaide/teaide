@@ -4,7 +4,7 @@ open Derived.Lenient
 
 type steer = string -> (unit, string) result Lwt.t
 type operation = Prompt of { text : string; images : string list } | Review_working_tree
-type kept = Kept | Ephemeral
+type kept = Kept | Ephemeral of Build.development
 type thread = Fresh of kept | Resumed of string | Forked of { parent : string; through : string }
 type settings = { cwd : string; model : string; effort : string; tools : (string * string list) option }
 type turned = { reply : Streaming.Reply.t; thread : string; turn : string }
@@ -237,7 +237,7 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
     | Fresh Kept ->
         let*? theirs = theirs () in
         Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (on_thread_to_json (on_thread theirs)))
-    | Fresh Ephemeral ->
+    | Fresh (Ephemeral _) ->
         let*? theirs = theirs () in
         Lwt.map (fun result -> Result.bind result identified) (request t "thread/start" (on_thread_to_json { (on_thread theirs) with ephemeral = Some true }))
     | Forked { parent; through } ->

@@ -556,6 +556,7 @@ let protocol =
               case "command_missing" [];
               case "key_missing" [ field "variable" String ];
               case "setup_untrusted" [];
+              case "helpers_need_key" [];
             ];
         };
         {
@@ -570,6 +571,7 @@ let protocol =
               case "replay_unmatched" [ field "cue" String ];
               case "replay_exhausted" [ field "cue" String; field "turn" Int ];
               case "replay_for_agents_only" [];
+              case "helper_on_plan" [];
             ];
         };
         {

@@ -204,7 +204,7 @@ let claude_own_setup () =
   && (not (List.mem "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1" switched) || Test.fail_report "CLAUDE.md is switched off")
   && (List.for_all (fun switch -> List.mem switch switched) [ "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1"; "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1" ] || Test.fail_report "auto memory or the bundled skills are on")
   && List.for_all
-       (fun flag -> List.mem flag (Claude.run claude ~folder:"/tmp/prompts" ~environment:[||] ~system:"s" (said "x")).argv || Test.fail_reportf "a one-shot run lost %s" flag)
+       (fun flag -> List.mem flag (Claude.run claude ~development:(Pbt.development ()) ~folder:"/tmp/prompts" ~environment:[||] ~system:"s" (said "x")).argv || Test.fail_reportf "a one-shot run lost %s" flag)
        [ "--safe-mode"; "--disable-slash-commands" ]
 
 let idle_server_stops () =

@@ -90,6 +90,21 @@ type answer = { reply : Llm.reply; counted : counted; thinking : string; cost : 
     the conversation's first message and the conversation after it. [tools] is TeaIDE's MCP server for a native turn.
     With [chat], a provider with a runtime runs the turn in the chat's live process and session; [history] is then what
     the session has not heard yet, and [stable], for Claude Code, its system prompt. *)
+(** A model TeaIDE's own helpers may run on: the widget maker, the critic, planners, parts, arrangers and any turn
+    outside a chat's own Claude Code or Codex session. One on a key, or, in a development build only, one on the
+    person's Claude or ChatGPT plan login. *)
+type helper
+
+(** The helper this model is in this build; a plan login in a release build is [Helpers_need_key]. *)
+val helper : Build.t -> t -> (helper, [> `Model of Protocol.model_setup ]) result
+
+val helping : helper -> t
+
+(** What the person reads when a helper has no model on a key. *)
+val helpers_need_key : string
+
+(** One turn, as {!helper} allows outside a chat's own session: a plan login with no [chat] in a release build is
+    [Helper_on_plan]. *)
 val turn :
   t ->
   cue:cue ->

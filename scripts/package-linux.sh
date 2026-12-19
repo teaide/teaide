@@ -50,11 +50,12 @@ if [ "$build" = yes ]; then
   fi
   echo "package-linux: building TeaIDE $version for linux-$arch (opam switch ${OPAM_SWITCH_PREFIX:-?})"
   case "$shell" in
-    here) "$root/scripts/build.sh" ;;
+    here) "$root/scripts/build.sh" --release ;;
     elsewhere) ;;
   esac
-  dune build --root "$root" core/bin/main.exe integrations/teaide_mcp.exe
+  dune build --root "$root" --profile release core/bin/main.exe integrations/teaide_mcp.exe
 fi
+grep -qx "let current = Release" "$built/core/build/build.ml" || fail "_build holds a development build, whose helpers may run on a plan login; build with scripts/build.sh --release"
 for part in core/bin/main.exe integrations/teaide_mcp.exe; do
   [ -x "$built/$part" ] || fail "_build/default/$part is missing; build without --no-build"
 done

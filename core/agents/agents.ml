@@ -2971,8 +2971,8 @@ let start t ~where ~context ~by text =
       | Unclear -> ());
       launch t ~where ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
       goal)
-    (match (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context)), summons) with
-    | Ok model, _ -> Ok model
+    (match (Result.bind (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context))) (Model.helper Build.current), summons) with
+    | Ok helper, _ -> Ok (Model.helping helper)
     | Error _, Some _ -> Ok Model.absent
     | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
 
@@ -2992,7 +2992,9 @@ let continue_goal t ~by goal ~budget =
         (fun model ->
           append t (Goal_budget_raised { goal; previous = raised.from.budget; budget; by });
           launch t ~where:Core_folder ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
-        (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal)))))
+        (Result.map_error
+           (fun (`Model setup) -> Protocol.Model_not_configured { setup })
+           (Result.map Model.helping (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.helper Build.current)))))
 
 let stop_agent t (Protocol.Agent_id key as agent) =
   Result.map_error (fun () -> Protocol.Agent_not_running { agent }) (stopped t.agents key Person_stopped)
@@ -3185,7 +3187,9 @@ let followed t ~context ~author ~comment goal ~target ~chosen said =
           append t (Goal_followed { goal; turn = followable.next; text = said; target; by = author; comment });
           launch t ~where:Core_folder ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said; course; before; parent; title; chosen }) ~by:author;
           Followed { goal; turn = followable.next })
-        (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal))))
+        (Result.map_error
+           (fun (`Model setup) -> Protocol.Model_not_configured { setup })
+           (Result.map Model.helping (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.helper Build.current))))
 
 let send t ~by ~author ~context ~to_ ~mixed text =
   let events = Log.since t.log 0 in

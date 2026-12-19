@@ -7564,8 +7564,13 @@ problemText owner problem =
         Protocol.ToolFailed p ->
             p.integration ++ "." ++ p.tool ++ ": " ++ p.report
 
-        Protocol.ModelNotConfigured _ ->
-            "No model is set up for agents and widgets: see .teaide/model.json."
+        Protocol.ModelNotConfigured unconfigured ->
+            case unconfigured.setup of
+                Protocol.HelpersNeedKey ->
+                    Agents.modelFaultText Protocol.HelperOnPlan
+
+                _ ->
+                    "No model is set up for agents and widgets: see .teaide/model.json."
 
         Protocol.ModelFailed _ ->
             "The model did not answer."

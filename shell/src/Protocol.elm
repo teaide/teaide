@@ -2051,6 +2051,7 @@ type ModelSetup
     | CommandMissing
     | KeyMissing { variable : String }
     | SetupUntrusted
+    | HelpersNeedKey
 
 modelSetupDecoder : Decode.Decoder ModelSetup
 modelSetupDecoder =
@@ -2095,6 +2096,9 @@ modelSetupDecoder =
                     "setup_untrusted" ->
                         Decode.succeed SetupUntrusted
 
+                    "helpers_need_key" ->
+                        Decode.succeed HelpersNeedKey
+
                     _ ->
                         Decode.fail ("unknown model_setup " ++ constructor)
             )
@@ -2108,6 +2112,7 @@ type ModelFault
     | ReplayUnmatched { cue : String }
     | ReplayExhausted { cue : String, turn : Int }
     | ReplayForAgentsOnly
+    | HelperOnPlan
 
 modelFaultDecoder : Decode.Decoder ModelFault
 modelFaultDecoder =
@@ -2170,6 +2175,9 @@ modelFaultDecoder =
 
                     "replay_for_agents_only" ->
                         Decode.succeed ReplayForAgentsOnly
+
+                    "helper_on_plan" ->
+                        Decode.succeed HelperOnPlan
 
                     _ ->
                         Decode.fail ("unknown model_fault " ++ constructor)

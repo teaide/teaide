@@ -1,5 +1,5 @@
 (library
  (name claude)
  (public_name teaide.claude)
- (libraries derived jsonkit streaming native_session yojson teagent.llm)
+ (libraries build derived jsonkit streaming native_session yojson teagent.llm)
  (preprocess (pps jsonkit.ppx)))

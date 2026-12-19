@@ -13,7 +13,8 @@ let of_fault : Protocol.agent_fault -> t = function
       | Api_refused { code; message } -> { said = Printf.sprintf "The model refused the request (%s): %s" code message; next = Set_up_model }
       | Replay_unmatched _ | Replay_exhausted _ ->
           { said = "The replay has no turn for this request. Choose a live model to try it."; next = Set_up_model }
-      | Replay_for_agents_only -> { said = "The replay answers agents only, and this was not an agent's request."; next = Set_up_model })
+      | Replay_for_agents_only -> { said = "The replay answers agents only, and this was not an agent's request."; next = Set_up_model }
+      | Helper_on_plan -> { said = Model.helpers_need_key; next = Set_up_model })
   | Program_never_compiled _ -> { said = "Its program did not compile in 4 rounds."; next = Open_log }
   | Programs_exhausted -> { said = "It stopped after 8 programs without an answer."; next = Retry }
   | Reply_missing -> { said = "The model sent no reply."; next = Retry }

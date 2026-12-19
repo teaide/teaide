@@ -99,7 +99,7 @@ let content (message : Llm.message) =
 
 let line blocks = line_to_json { type_ = User; message = { role = User; content = Blocks blocks } }
 
-let run t ~folder ~environment ?stable ~system history =
+let run t ~development:(_ : Build.development) ~folder ~environment ?stable ~system history =
   let images =
     List.concat_map
       (fun (message : Llm.message) -> content { message with parts = List.filter (function Llm.Image _ -> true | Text _ -> false) message.parts })

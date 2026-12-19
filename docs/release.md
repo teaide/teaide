@@ -12,8 +12,9 @@ on the start screen; there is no terminal and no browser tab to keep open. The v
 make app
 ```
 
-`make app` runs `scripts/package-mac.sh`. It builds the core, the elements, the shell's kit and the shell with the
-pinned Dartea, compiles the launcher, assembles `dist/TeaIDE.app`, signs it ad hoc and makes `dist/TeaIDE-<VERSION>.dmg`
+`make app` runs `scripts/package-mac.sh`. It builds (`scripts/build.sh --release`, dune's release profile: a release
+build, whose own helpers run only on API keys and other providers, never on a plan login; `docs/dev.md`, "Development
+and release builds") the core, the elements, the shell's kit and the shell with the pinned Dartea, compiles the launcher, assembles `dist/TeaIDE.app`, signs it ad hoc and makes `dist/TeaIDE-<VERSION>.dmg`
 and `dist/TeaIDE-<VERSION>-macos-arm64.zip` (what the install script downloads), and writes `dist/SHA256SUMS`.
 It starts from a clean `dist/TeaIDE.app` each time, so it builds whatever the checkout holds. To rebuild the release from
 main:
@@ -35,7 +36,8 @@ Variants:
 - `make app-debug` (`scripts/package-mac.sh --debug --no-dmg`): a launcher whose page can be inspected (right-click,
   Inspect Element). Release builds cannot be. It replaces `dist/TeaIDE.app` but not the disk image; run `make app`
   again before handing the app on.
-- `scripts/package-mac.sh --no-build` packages what `_build` holds; `--no-dmg` stops at the app.
+- `scripts/package-mac.sh --no-build` packages what `_build` holds, and stops when that is a development build;
+  `--no-dmg` stops at the app.
 - A new version: change `VERSION`, add its entry to `CHANGELOG.md`, `make app`. The core, the start screen's footer,
   the About panel and the disk image's name all read it.
 
@@ -196,10 +198,11 @@ about half an hour the first time. Each machine copies the checkout (without `_b
 build; `MACHINE:ARCH` arguments name other machines.
 
 On Linux, `make linux` runs `scripts/package-linux.sh` for this machine's processor. Without options it builds
-everything here (`scripts/build.sh`: the elements, the kit, the shell with the pinned Dartea in `$DARTEA`, then the
-programs), as CI does on a runner of each processor; `--assets DIR` takes the shell, packs and skills from another
-machine's `_build/default` instead (they do not depend on the platform) and builds only the programs, as the OrbStack
-path does; `--no-build` packages what `_build` holds, `--no-deb` stops at the tarball. It is plain POSIX sh with no
+everything here (`scripts/build.sh --release`: the elements, the kit, the shell with the pinned Dartea in `$DARTEA`,
+then the programs, all in dune's release profile), as CI does on a runner of each processor; `--assets DIR` takes the
+shell, packs and skills from another machine's `_build/default` instead (they do not depend on the platform) and
+builds only the programs, with the release profile, as the OrbStack path does; `--no-build` packages what `_build`
+holds and stops when that is a development build, `--no-deb` stops at the tarball. It is plain POSIX sh with no
 OrbStack in it. `scripts/build-dartea.sh DIR` clones and builds the pinned Dartea where there is none.
 
 What it makes, in `dist/`:
@@ -303,7 +306,8 @@ Third-party actions are pinned by commit, and every job has only `contents: read
 
 - **CI** (`ci.yml`), on every push and pull request: Linux amd64 (`ubuntu-24.04`), Linux arm64 (`ubuntu-24.04-arm`) and
   macOS on Apple silicon (`macos-15`) each run `scripts/build.sh` (`dune build @default` with the shell) and
-  `dune build @runtest`. Linux amd64 also runs `test/e2e/workspace-home.mjs` in headless Chrome on replay agents, and
+  `dune build @runtest`; Linux arm64 and macOS then run `scripts/build.sh --release`, the release profile the packages
+  are built with. Linux amd64 also runs `test/e2e/workspace-home.mjs` in headless Chrome on replay agents, and
   keeps its screenshots when it fails. No live model and no other e2e suite runs in CI. `@runtest` runs with 65536 open
   files (a macOS runner starts with launchd's 256, which `test/pbt/layout/pbt_arrangement.ml` outgrows) and with git's
   auto-maintenance off (git 2.5x runs it detached after a commit, and its lock file lands in a test's project while

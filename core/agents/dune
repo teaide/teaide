@@ -2,6 +2,7 @@
  (name agents)
  (public_name teaide.agents)
  (libraries
+  build
   derived
   jsonkit
   protocol
