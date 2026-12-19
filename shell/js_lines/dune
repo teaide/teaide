@@ -7,7 +7,7 @@
 (executable
  (name main)
  (modules main)
- (libraries js_lines))
+ (libraries cmdliner js_lines))
 
 (test
  (name test_js_lines)

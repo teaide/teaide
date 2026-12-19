@@ -9,7 +9,7 @@
 (executable
  (name main)
  (modules main)
- (libraries by_number))
+ (libraries cmdliner by_number))
 
 (test
  (name test_by_number)

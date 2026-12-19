@@ -1,10 +1,18 @@
+type mode = Check | Write
+
 let () =
   let failed why =
     prerr_endline ("numbers: " ^ why);
     exit 1
   in
-  match Sys.argv with
-  | [| _; mode; root; baseline_file |] -> (
+  let read_line =
+    let open Cmdliner in
+    let file place docv = Arg.(required & pos place (some string) None & info [] ~docv) in
+    let line mode = Term.(const (fun root baseline_file -> (mode, root, baseline_file)) $ file 0 "ROOT" $ file 1 "BASELINE") in
+    Cmd.eval_value (Cmd.group (Cmd.info "by_number") [ Cmd.v (Cmd.info "check") (line Check); Cmd.v (Cmd.info "write") (line Write) ])
+  in
+  match read_line with
+  | Ok (`Ok (mode, root, baseline_file)) -> (
       let read path = In_channel.with_open_bin path In_channel.input_all in
       let rec sources folder =
         Sys.readdir (Filename.concat root folder)
@@ -34,17 +42,17 @@ let () =
                      was.labelled now.labelled))
           in
           match (mode, rose, changes) with
-          | "check", [], [] -> ()
-          | "check", [], _ :: _ ->
+          | Check, [], [] -> ()
+          | Check, [], _ :: _ ->
               told changes;
               failed "the baseline is stale; lower it with `dune exec core/derived/by_number/main.exe -- write . core/derived/by_number/baseline`"
-          | ("check" | "write"), _ :: _, _ ->
+          | (Check | Write), _ :: _, _ ->
               told rose;
               failed
                 "a number with a unit or a rule is a type (a duration, a status, a port, a size; AGENTS.md); these counts may only fall"
-          | "write", [], _ ->
+          | Write, [], _ ->
               Out_channel.with_open_bin baseline_file (fun channel -> Out_channel.output_string channel (By_number.to_baseline counts));
               let { By_number.scaled; statuses; labelled } = By_number.total counts in
-              Printf.printf "numbers: scaled %d, statuses %d, labelled %d\n" scaled statuses labelled
-          | _ -> failed "the mode is check or write"))
-  | _ -> failed "usage: main.exe (check|write) <root> <baseline>"
+              Printf.printf "numbers: scaled %d, statuses %d, labelled %d\n" scaled statuses labelled))
+  | Ok (`Help | `Version) -> ()
+  | Error (`Parse | `Term | `Exn) -> exit 2

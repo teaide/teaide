@@ -8,7 +8,7 @@
 (executable
  (name main)
  (modules main)
- (libraries by_hand))
+ (libraries cmdliner by_hand))
 
 (test
  (name test_by_hand)

@@ -1,3 +1,5 @@
+type mode = Check | Write
+
 let read path = In_channel.with_open_bin path In_channel.input_all
 
 let counted shell allowances =
@@ -30,8 +32,14 @@ let describe = function
 let risen changes = List.filter_map (function Law0.Rose _ as change -> Some change | Law0.Fell _ -> None) changes
 
 let () =
-  match Sys.argv with
-  | [| _; mode; shell; baseline_file; allowed_file |] -> (
+  let read_line =
+    let open Cmdliner in
+    let file place docv = Arg.(required & pos place (some string) None & info [] ~docv) in
+    let line mode = Term.(const (fun shell baseline_file allowed_file -> (mode, shell, baseline_file, allowed_file)) $ file 0 "SHELL" $ file 1 "BASELINE" $ file 2 "ALLOWED") in
+    Cmd.eval_value (Cmd.group (Cmd.info "law0") [ Cmd.v (Cmd.info "check") (line Check); Cmd.v (Cmd.info "write") (line Write) ])
+  in
+  match read_line with
+  | Ok (`Ok (mode, shell, baseline_file, allowed_file)) -> (
       let parsed =
         Result.bind (Law0.allowances (read allowed_file)) (fun allowances ->
             Result.map (fun baseline -> (allowances, baseline)) (Law0.baseline (read baseline_file)))
@@ -40,7 +48,7 @@ let () =
       | _, Error (`Law0 why) ->
           prerr_endline ("law 0: " ^ why);
           exit 2
-      | "check", Ok (allowances, baseline) -> (
+      | Check, Ok (allowances, baseline) -> (
           let counts = counted shell allowances in
           let changes = Law0.changes ~baseline counts in
           match (risen changes, changes) with
@@ -57,7 +65,7 @@ let () =
                 "law 0: views draw only through Ui and Carbon (docs/design/DESIGN.md §14, docs/design/carbon/); \
                  these counts may only fall";
               exit 1)
-      | "write", Ok (allowances, baseline) -> (
+      | Write, Ok (allowances, baseline) -> (
           let counts = counted shell allowances in
           match risen (Law0.changes ~baseline counts) with
           | [] ->
@@ -71,10 +79,6 @@ let () =
           | rose ->
               List.iter (fun change -> prerr_endline ("law 0: " ^ describe change)) rose;
               prerr_endline "law 0: refusing to write a baseline that lets a count rise";
-              exit 1)
-      | _, Ok _ ->
-          prerr_endline "law 0: the mode is check or write";
-          exit 2)
-  | _ ->
-      prerr_endline "usage: main.exe (check|write) <shell folder> <baseline> <allowed>";
-      exit 2
+              exit 1))
+  | Ok (`Help | `Version) -> ()
+  | Error (`Parse | `Term | `Exn) -> exit 2

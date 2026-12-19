@@ -1,3 +1,5 @@
+type mode = Check | Write
+
 let () =
   let read path = In_channel.with_open_bin path In_channel.input_all in
   let rec modules folder =
@@ -23,8 +25,14 @@ let () =
     | Mcp -> "api parity: a widget uses " ^ Apiparity.named entry ^ ", which no MCP tool reaches"
   in
   let lower = "`dune exec shell/apiparity/main.exe -- write shell/src core/widgets/lib shell/apiparity/baseline shell/apiparity/baseline-mcp`" in
-  match Sys.argv with
-  | [| _; mode; shell; widgets; baseline_file; mcp_file |] -> (
+  let read_line =
+    let open Cmdliner in
+    let file place docv = Arg.(required & pos place (some string) None & info [] ~docv) in
+    let line mode = Term.(const (fun shell widgets baseline_file mcp_file -> (mode, shell, widgets, baseline_file, mcp_file)) $ file 0 "SHELL" $ file 1 "WIDGETS" $ file 2 "BASELINE" $ file 3 "MCP_BASELINE") in
+    Cmd.eval_value (Cmd.group (Cmd.info "apiparity") [ Cmd.v (Cmd.info "check") (line Check); Cmd.v (Cmd.info "write") (line Write) ])
+  in
+  match read_line with
+  | Ok (`Ok (mode, shell, widgets, baseline_file, mcp_file)) -> (
       let files = [ (Apiparity.Widgets, baseline_file); (Mcp, mcp_file) ] in
       let read_baselines =
         List.fold_right
@@ -35,7 +43,7 @@ let () =
       | _, Error (`Apiparity why) ->
           prerr_endline ("api parity: " ^ why);
           exit 2
-      | "check", Ok baselines ->
+      | Check, Ok baselines ->
           let failed =
             List.fold_left
               (fun failed (column, current) ->
@@ -60,7 +68,7 @@ let () =
               false (columns shell widgets)
           in
           if failed then exit 1
-      | "write", Ok baselines -> (
+      | Write, Ok baselines -> (
           let current = columns shell widgets in
           match List.concat_map (fun (column, entries) -> List.map (fun entry -> (column, entry)) (added (Apiparity.changes ~baseline:(List.assoc column baselines) entries))) current with
           | [] ->
@@ -83,10 +91,6 @@ let () =
           | up ->
               List.iter (fun (column, entry) -> prerr_endline (risen column entry)) up;
               prerr_endline "api parity: refusing to write a baseline that grows";
-              exit 1)
-      | _, Ok _ ->
-          prerr_endline "api parity: the mode is check or write";
-          exit 2)
-  | _ ->
-      prerr_endline "usage: main.exe (check|write) <shell src> <widget library> <baseline> <mcp baseline>";
-      exit 2
+              exit 1))
+  | Ok (`Help | `Version) -> ()
+  | Error (`Parse | `Term | `Exn) -> exit 2
