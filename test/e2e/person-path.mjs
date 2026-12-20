@@ -9,7 +9,7 @@
 // with PERSON_PATH_STRICT=1, until that branch lands. The usage limit comes from a fake Claude Code on the chat's
 // command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
 // the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code: Changed 2 files opens the diff, and
-// no code word or key reaches the chat.
+// no code word or key reaches the chat; "make a widget: …" on the same Claude Code makes the widget.
 // Usage: node person-path.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -291,6 +291,23 @@ try {
     await own.locator('.ed-body[aria-label^="Diff of "]').waitFor({ timeout: 30000 });
     check("8", "Changed opens the diff", true);
     await shot(own, "person-own-agent-edit-1440.png");
+    await own.close();
+  });
+
+  await attempt("8", "a widget on the person's own Claude Code, with no API key", async () => {
+    const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await own.goto(opened(owned));
+    await own.locator('.hs-dock [data-dock="view:threads"]').click();
+    await own.getByRole("button", { name: "New chat in owned", exact: true }).click();
+    await own.locator("#ch-say").fill("make a widget: a dictaphone with an equalizer");
+    await own.locator("#ch-say").press("Enter");
+    const widget = own.locator('.ch-thread .ch-made[data-made="Dictaphone"]');
+    await widget.waitFor({ timeout: 120000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the widget chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("8", "a widget asked for in a chat on the same Claude Code is made", /Dictaphone is ready/.test(await widget.innerText()));
+    const widgetSaid = await own.locator(".ch-main").innerText();
+    check("8", "and no code word or talk of a key there either", !/model_not_configured|helpers_need_key|helper_on_plan|API key/.test(widgetSaid), widgetSaid.slice(-300));
     await own.close();
   });
 

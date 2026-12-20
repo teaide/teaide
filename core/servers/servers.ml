@@ -215,10 +215,12 @@ module Meter = struct
     job : Job.t;
     charged : spent -> unit;
     heard : heard -> unit;
+    session : Model.t -> Model.chat option;  (** The live session a turn with no chat of its own runs in, if any. *)
     mutable conversations : ((Model.cue * string option * Model.t) * conversation) list;
   }
 
-  let metered ?(select = fun _ -> None) model job ~charged ~heard = { model; select; job; charged; heard; conversations = [] }
+  let metered ?(select = fun _ -> None) ?(session = fun _ -> None) model job ~charged ~heard =
+    { model; select; job; charged; heard; session; conversations = [] }
 
   let charged ~fresh ~cached ~output = fresh + output + ((cached + 9) / 10)
 
@@ -229,7 +231,7 @@ module Meter = struct
     metered model (Core.child core ~name ~journal (Os.only [ Os.Model ] (granted ~project ~apis:[] ~untrusted:[])) (quota ~tokens)) ~charged:ignore ~heard:ignore
 
   let named meter name =
-    metered ~select:(fun cue -> Option.map (fun model -> Model.named model name) (meter.select cue))
+    metered ~select:(fun cue -> Option.map (fun model -> Model.named model name) (meter.select cue)) ~session:meter.session
       (Model.named meter.model name) meter.job ~charged:meter.charged ~heard:meter.heard
 
   let turn meter ?model ~cue ?stable ?control ?action ?tools ?chat ~system history =
@@ -255,7 +257,8 @@ module Meter = struct
                         | Error (`Model problem) ->
                             fault := Some problem;
                             Error (`Llm (Llm.Transport "model")))
-                      (Model.turn model ~cue ?stable ?control ?action ?tools ?chat
+                      (Model.turn model ~cue ?stable ?control ?action ?tools
+                         ?chat:(Option.fold ~none:(meter.session model) ~some:Option.some chat)
                          ~heard:(fun event -> meter.heard (Streamed event))
                          ~limit
                          ~system:(String.sub system (String.length opening) (String.length system - String.length opening))

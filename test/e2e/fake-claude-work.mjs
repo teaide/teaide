@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A stand-in for Claude Code on the person's own login, for a chat that asks for an edit. In the chat's own session
 // (its system prompt offers node__start_work) it calls node__start_work through TeaIDE's MCP server and ends its turn.
-// In the work's session it plans one task, then writes the files FAKE_CLAUDE_FILES names and says it is done.
+// In the work's session it plans one task, then writes the files FAKE_CLAUDE_FILES names and says it is done; asked
+// to make a widget, it answers with a small widget module named FAKE_CLAUDE_WIDGET.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -36,7 +37,17 @@ const called = (name, args) =>
     send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } } });
   });
 
+const widget = process.env.FAKE_CLAUDE_WIDGET ?? "Dictaphone";
+const made = [
+  "```elm", `module ${widget} exposing (main)`, "", "import Live", "import Widget", "", "",
+  "main : Live.Program () () (Widget.Widget ())", "main =", "    Live.program",
+  "        { init = ( (), Cmd.none )", "        , update = \\_ model -> ( model, Cmd.none )",
+  `        , view = \\_ -> Widget.emptyState Widget.NoData "Ready to record" "Press record to start." []`,
+  "        , subscriptions = \\_ -> Sub.none", "        }", "```",
+].join("\n");
+
 const answered = (asked) => {
+  if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return Promise.resolve(made);
   if (system.includes("node__start_work")) return called("node__start_work", { work: "new" }).then(() => "Started the work on it.");
   if (asked.includes(brief)) {
     if (asked.includes("main finished with")) return Promise.resolve(done);

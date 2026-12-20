@@ -100,7 +100,6 @@ val begun :
 val handed : t -> Agents.moving -> (Agents.moved_chat, string) result Lwt.t
 val branched : t -> Agents.branching -> (Projects.Ownership.made, string) result Lwt.t
 val unbranched : t -> Agents.unbranching -> (string, string) result Lwt.t
-(** A problem in plain words, as a model or a person reads it: never its code. *)
 val plainly : Protocol.problem -> string
 
 val worked : t -> by:Protocol.steerer -> Agents.working -> (unit, Protocol.problem) result Lwt.t

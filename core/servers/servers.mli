@@ -73,7 +73,14 @@ module Meter : sig
   val charged : fresh:int -> cached:int -> output:int -> int
 
   val quota : tokens:int -> Job.Quota.t
-  val metered : ?select:(Model.cue -> Model.t option) -> Model.t -> Job.t -> charged:(spent -> unit) -> heard:(heard -> unit) -> t
+  val metered :
+    ?select:(Model.cue -> Model.t option) ->
+    ?session:(Model.t -> Model.chat option) ->
+    Model.t ->
+    Job.t ->
+    charged:(spent -> unit) ->
+    heard:(heard -> unit) ->
+    t
   val bounded : Core.t -> name:string -> project:string -> journal:Job.Journal.t -> tokens:int -> Model.t -> t
   val named : t -> string -> t
 

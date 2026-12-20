@@ -730,12 +730,15 @@ let tools t caller =
       | Shot_of_file { path } -> Design.Target.file path
       | Shot_of_widget { widget } -> Design.Target.widget widget
     in
-    match (Design.Shot.Id.of_string shot, Result.bind (Model.read ~project:t.project) (Model.helper Build.current)) with
+    match
+      ( Design.Shot.Id.of_string shot,
+        Result.bind (Model.read ~project:t.project) (fun model ->
+            Result.map (function Model.Own _ -> model | Helped helper -> Model.helping helper) (Model.worker Build.current model)) )
+    with
     | None, _ -> refused { (refusal "missing_argument") with argument = Some "shot, a shot design.critique took" }
     | _, Error (`Model Protocol.Helpers_need_key) -> refused { (refusal "no_model") with hint = Some Model.helpers_need_key }
     | _, Error (`Model _) -> refused { (refusal "no_model") with hint = Some "The project has no .teaide/model.json." }
-    | Some id, Ok helper -> (
-        let read = Model.helping helper in
+    | Some id, Ok read -> (
         let name = Design.Shot.Id.to_string id in
         let model =
           match caller with

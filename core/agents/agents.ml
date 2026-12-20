@@ -1527,25 +1527,6 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     let update = ref None in
     let meter = run.meter delivery agent own model and workspace = Os.workspace (Job.os own) in
     let budget = ref Budget.start in
-    let own_session =
-      Option.map
-        (fun _ ->
-            {
-              Model.live = t.live;
-              conversation = agent_key;
-              next = Native_session.Opening;
-              settled = ignore;
-              tools =
-                (fun () ->
-                  Lwt.map
-                    (Result.map (fun hosted ->
-                         let command, args = Integration.Mcp_host.relay hosted in
-                         ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
-                    (Integration.Mcp_host.opened (Integration.Hub.surface t.hub ~skipped:[]) (fun (entry : Integration.Surface.entry) _ ->
-                         Lwt.return_error (Device.refused ~name:entry.call "work answers with programs, not tool calls"))));
-            })
-        (Model.runtime model)
-    in
     {
       Driver.ask =
         closing budget
@@ -1578,7 +1559,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
           in
           let turn = Log.last t.log in
           Lwt.bind
-            (Lwt.bind (Lazy.force stable) (fun map -> Servers.Meter.turn meter ~cue ?chat:own_session ~stable:(String.concat "\n\n" (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) (Job.os own) system ])) ~system:steered history))
+            (Lwt.bind (Lazy.force stable) (fun map -> Servers.Meter.turn meter ~cue ~stable:(String.concat "\n\n" (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) (Job.os own) system ])) ~system:steered history))
             (fun replied ->
               noticed t agent Heard;
               match replied with
@@ -2072,7 +2053,27 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                     | Asking _ | Critiquing _ -> None)))
         (Model.turn_selection ~project:t.project session)
     in
-    Servers.Meter.metered ~select model own
+    let session model =
+      match Model.worker Build.current model with
+      | Error _ | Ok (Helped _) -> None
+      | Ok (Own _) ->
+          Some
+            {
+              Model.live = t.live;
+              conversation = Native_session.Id.to_string (Native_session.Id.fresh ());
+              next = Native_session.Opening;
+              settled = ignore;
+              tools =
+                (fun () ->
+                  Lwt.map
+                    (Result.map (fun hosted ->
+                         let command, args = Integration.Mcp_host.relay hosted in
+                         ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
+                    (Integration.Mcp_host.opened (Integration.Hub.surface t.hub ~skipped:[]) (fun (entry : Integration.Surface.entry) _ ->
+                         Lwt.return_error (Device.refused ~name:entry.call "work answers with programs, not tool calls"))));
+            }
+    in
+    Servers.Meter.metered ~select ~session model own
       ~charged:(fun ({ usage; counted; thinking; seconds; cue; model; _ } : Servers.Meter.spent) ->
         let input = usage.input + usage.cached + usage.written and before = !spent in
         spent := before + Servers.Meter.charged ~fresh:(usage.input + usage.written) ~cached:usage.cached ~output:usage.output;
@@ -3033,10 +3034,7 @@ let start t ~where ~context ~by text =
       goal)
     (match
        ( Result.bind (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context))) (fun model ->
-             match (Model.helper Build.current model, Model.runtime model) with
-             | Ok helper, _ -> Ok (Model.helping helper)
-             | Error (`Model Protocol.Helpers_need_key), Some _ -> Ok model
-             | (Error _ as refused), (Some _ | None) -> refused),
+             Result.map (function Model.Own _ -> model | Helped helper -> Model.helping helper) (Model.worker Build.current model)),
          summons )
      with
     | Ok model, _ -> Ok model

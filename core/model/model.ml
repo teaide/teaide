@@ -423,6 +423,10 @@ let helper build t =
 
 let helping helper = helper.model
 
+type worker = Own of Native_session.runtime | Helped of helper
+
+let worker build t = Option.fold ~none:(Result.map (fun helper -> Helped helper) (helper build t)) ~some:(fun runtime -> Ok (Own runtime)) (runtime t)
+
 let helpers_need_key =
   "TeaIDE's own helpers, like the widget maker, need an API key or another model provider. With Claude Max, Ultra or Team, a key is already paid for: Claude Console → API Keys."
 
