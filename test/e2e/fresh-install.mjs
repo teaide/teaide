@@ -160,6 +160,8 @@ const run = async ({ label, program = join(installed, "bin/teaide"), folder, tru
   const shown = errors.filter((error) => text.includes(error));
   check(`${label}: no error on the screen`, shown.length === 0, shown.join(", "));
   check(`${label}: no page errors`, problems.length === 0, problems.join(" | "));
+  const times = await page.locator("x-clock, x-overdue, time").evaluateAll((labels) => labels.filter((label) => label.checkVisibility()).map((label) => label.textContent.trim()));
+  check(`${label}: no time on the screen reads NaN or is blank`, !text.includes("NaN") && times.every((time) => time !== "" && !time.includes("NaN")), times.join(", "));
   await page.waitForTimeout(3000);
   text = await page.locator("body").innerText();
   if (profile === "release") {
