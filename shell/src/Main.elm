@@ -501,11 +501,11 @@ type Clock
     | OpenedAt Float
 
 
-{-| How long this page has waited for the core to send Home, by the browser's clock, in seconds.
+{-| How long this page has waited for the core to send Home, in seconds counted by a two-second tick.
 -}
 type HomeWait
     = HomeShown
-    | HomeAwaited { since : Float, now : Float }
+    | HomeAwaited Int
 
 
 type Msg
@@ -638,7 +638,7 @@ type Msg
     | KeepSecret { integration : String, variable : String } String
     | Commanded Protocol.Command
     | Ticked Time.Posix
-    | HomeAged Time.Posix
+    | HomeAged
 
 
 main : Program Decode.Value Model Msg
@@ -3923,20 +3923,16 @@ update msg model =
         FromHome message ->
             homeDid (Home.update message) model
 
-        HomeAged posix ->
-            let
-                now =
-                    toFloat (Time.posixToMillis posix) / 1000
-            in
+        HomeAged ->
             case ( deskTree model, model.homeWait ) of
                 ( Just _, _ ) ->
                     ( { model | homeWait = HomeShown }, Cmd.none )
 
                 ( Nothing, HomeShown ) ->
-                    ( { model | homeWait = HomeAwaited { since = now, now = now } }, Cmd.none )
+                    ( { model | homeWait = HomeAwaited 0 }, Cmd.none )
 
-                ( Nothing, HomeAwaited waited ) ->
-                    ( { model | homeWait = HomeAwaited { waited | now = now } }, Cmd.none )
+                ( Nothing, HomeAwaited seconds ) ->
+                    ( { model | homeWait = HomeAwaited (seconds + 2) }, Cmd.none )
 
         HomeTick ->
             ( model, homeOrders Home.refresh )
@@ -5839,8 +5835,8 @@ packView model toasting =
 
         starting text =
             case model.homeWait of
-                HomeAwaited waited ->
-                    if waited.now - waited.since >= 10 then
+                HomeAwaited seconds ->
+                    if seconds >= 10 then
                         let
                             why =
                                 case Maybe.map .shown (Dict.get "Home" model.board.hosted) of
@@ -5863,7 +5859,7 @@ packView model toasting =
                                         "The core has not reported Home at all yet."
                         in
                         told "Home is taking longer than it should"
-                            ("The core has not sent Home in " ++ String.fromInt (round (waited.now - waited.since)) ++ " s. " ++ why)
+                            ("The core has not sent Home in " ++ String.fromInt seconds ++ " s. " ++ why)
                             (Stack Column [ Skeleton 3, details (Code (text ++ "\n" ++ why)) ])
 
                     else
@@ -8537,7 +8533,7 @@ subscriptions model =
                         Sub.none
 
                     _ ->
-                        Time.every 2000 HomeAged
+                        Time.every 2000 (\_ -> HomeAged)
                )
             :: (case model.asks of
                     [] ->

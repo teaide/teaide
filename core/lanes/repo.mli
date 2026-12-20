@@ -4,7 +4,7 @@
     one that still conflicts moves nothing. *)
 
 (** Why git did not do what was asked. *)
-type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string }
+type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string } | Git_missing of Git_program.error
 
 val report : error -> string
 

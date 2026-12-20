@@ -1,5 +1,5 @@
 (library
  (name converse)
  (public_name teaide.converse)
- (libraries duration jsonkit node chat chats lanes protocol log sessions assist agents attachments integration worktree projects model staging chat_files teagent.llm lwt lwt.unix unix yojson)
+ (libraries duration git_program jsonkit node chat chats lanes protocol log sessions assist agents attachments integration worktree projects model staging chat_files teagent.llm lwt lwt.unix unix yojson)
  (preprocess (pps jsonkit.ppx)))

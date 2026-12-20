@@ -42,9 +42,10 @@ let gathered ~home ~project ~connected =
           | true, false -> Some host
           | _, _ -> None)
     in
-    match Child_output.read ~input:Inherit ~errors:Quiet "git" [ "-C"; project; "remote"; "-v" ] In_channel.input_lines with
+    match Git_program.read ~input:Inherit ~errors:Quiet [ "-C"; project; "remote"; "-v" ] In_channel.input_lines with
     | exception Unix.Unix_error _ -> []
-    | _, lines ->
+    | Error (`Git_program Git_program.Not_installed) -> []
+    | Ok (_, lines) ->
         List.filter_map
           (fun line ->
             match List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.map (function '\t' -> ' ' | c -> c) line)) with

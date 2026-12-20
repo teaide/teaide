@@ -69,6 +69,7 @@ type 'structured called = {
 type failed = { error : Derived.Foreign.t } [@@deriving to_json]
 
 let serve ~name ~calls tools =
+  Lifeline.held ();
   Traced.start ~server:name;
   let output = Mutex.create () in
   let said message =

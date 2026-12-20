@@ -1,0 +1,9 @@
+(test
+ (name pbt_git_program)
+ (deps
+  (glob_files_rec %{project_root}/core/**.ml)
+  (glob_files_rec %{project_root}/integrations/**.ml))
+ (action
+  (run %{test} %{project_root}))
+ (libraries pbt git_program unix qcheck-core)
+ (preprocess (pps ppx_deriving.show)))

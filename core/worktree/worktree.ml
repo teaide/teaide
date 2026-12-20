@@ -1,23 +1,22 @@
 type t = { directory : string; branch : string }
-type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string }
+type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string } | Git_missing of Git_program.error
 type merged = Merged of string | Conflicted of string list
 
 let git ~cwd arguments =
   let arguments = [ "-c"; "user.name=TeaIDE agent"; "-c"; "user.email=agents@teaide.invalid" ] @ arguments in
-  Lwt_process.with_process_full ~cwd ("git", Array.of_list ("git" :: arguments)) (fun process ->
-      Lwt.bind (Lwt_io.close process#stdin) (fun () ->
-          Lwt.bind (Lwt.both (Lwt_io.read process#stdout) (Lwt_io.read process#stderr)) (fun (out, err) ->
-              Lwt.map
-                (fun status ->
-                  match Exit_status.of_unix status with
-                  | Exited code -> (code, String.trim out, String.trim (out ^ err))
-                  | Signalled _ as ended -> (Exit_status.code ended, "", err))
-                process#status)))
+  Lwt.map
+    (function
+      | Error (`Git_program missing) -> Error (`Worktree (Git_missing missing))
+      | Ok { Git_program.status; out; err } -> (
+          match Exit_status.of_unix status with
+          | Exited code -> Ok (code, String.trim out, String.trim (out ^ err))
+          | Signalled _ as ended -> Ok (Exit_status.code ended, "", err)))
+    (Git_program.run ~cwd arguments)
 
 let succeeded ~cwd arguments =
-  Lwt.map
-    (function 0, out, _ -> Ok out | code, _, output -> Error (`Worktree (Git_failed { arguments; code; output })))
-    (git ~cwd arguments)
+  Lwt_result.bind (git ~cwd arguments) (function
+    | 0, out, _ -> Lwt.return_ok out
+    | code, _, output -> Lwt.return_error (`Worktree (Git_failed { arguments; code; output })))
 
 let exclusive =
   let lock = Lwt_mutex.create () in
@@ -49,9 +48,9 @@ type base = Head | At of string
 let opened ~project ~base ~name =
   let open Lwt_result.Syntax in
   let* top =
-    Lwt.map
-      (function 0, out, _ -> Ok out | _ -> Error (`Worktree (Not_a_repository project)))
-      (git ~cwd:project [ "rev-parse"; "--show-toplevel" ])
+    Lwt_result.bind (git ~cwd:project [ "rev-parse"; "--show-toplevel" ]) (function
+      | 0, out, _ -> Lwt.return_ok out
+      | _ -> Lwt.return_error (`Worktree (Not_a_repository project)))
   in
   let* common = succeeded ~cwd:top [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ] in
   ignored ~common;
@@ -66,9 +65,9 @@ let branched t ~name =
 let reopened ~project ~name =
   let open Lwt_result.Syntax in
   let* top =
-    Lwt.map
-      (function 0, out, _ -> Ok out | _ -> Error (`Worktree (Not_a_repository project)))
-      (git ~cwd:project [ "rev-parse"; "--show-toplevel" ])
+    Lwt_result.bind (git ~cwd:project [ "rev-parse"; "--show-toplevel" ]) (function
+      | 0, out, _ -> Lwt.return_ok out
+      | _ -> Lwt.return_error (`Worktree (Not_a_repository project)))
   in
   let directory = List.fold_left Filename.concat top [ ".teaide"; "worktrees"; name ] and branch = "teaide/" ^ name in
   match Sys.file_exists (Filename.concat directory ".git") with
@@ -91,7 +90,7 @@ let branch t = t.branch
 let committed t ~message =
   let open Lwt_result.Syntax in
   let* _ = succeeded ~cwd:t.directory [ "add"; "-A" ] in
-  Lwt.bind (git ~cwd:t.directory [ "diff"; "--cached"; "--quiet" ]) (function
+  Lwt_result.bind (git ~cwd:t.directory [ "diff"; "--cached"; "--quiet" ]) (function
     | 0, _, _ -> Lwt.return_ok ()
     | _ -> Lwt_result.map ignore (succeeded ~cwd:t.directory [ "commit"; "-q"; "-m"; message ]))
 
@@ -102,7 +101,7 @@ let unmerged directory =
 
 let merged ~into t =
   let open Lwt_result.Syntax in
-  Lwt.bind (git ~cwd:into.directory [ "merge"; "--no-ff"; "--no-edit"; t.branch ]) (function
+  Lwt_result.bind (git ~cwd:into.directory [ "merge"; "--no-ff"; "--no-edit"; t.branch ]) (function
     | 0, _, _ -> Lwt_result.map (fun commit -> Merged commit) (succeeded ~cwd:into.directory [ "rev-parse"; "HEAD" ])
     | code, _, output -> (
         let* files = unmerged into.directory in
@@ -116,7 +115,7 @@ let resolved ~into t (side : Protocol.side) =
   let open Lwt_result.Syntax in
   let favoured, kept = match side with Theirs -> ("theirs", t.branch) | Ours -> ("ours", "HEAD") in
   let* () =
-    Lwt.bind (git ~cwd:into.directory [ "merge"; "--no-ff"; "--no-edit"; "-X"; favoured; t.branch ]) (function
+    Lwt_result.bind (git ~cwd:into.directory [ "merge"; "--no-ff"; "--no-edit"; "-X"; favoured; t.branch ]) (function
       | 0, _, _ -> Lwt.return_ok ()
       | _ ->
           let* files = unmerged into.directory in
@@ -124,7 +123,7 @@ let resolved ~into t (side : Protocol.side) =
             List.fold_left
               (fun settled path ->
                 let* () = settled in
-                Lwt.bind (git ~cwd:into.directory [ "cat-file"; "-e"; kept ^ ":" ^ path ]) (function
+                Lwt_result.bind (git ~cwd:into.directory [ "cat-file"; "-e"; kept ^ ":" ^ path ]) (function
                   | 0, _, _ -> Lwt_result.map ignore (succeeded ~cwd:into.directory [ "checkout"; kept; "--"; path ])
                   | _ -> Lwt_result.map ignore (succeeded ~cwd:into.directory [ "rm"; "-q"; "--"; path ])))
               (Lwt.return_ok ()) files
@@ -138,3 +137,4 @@ let rewound t ~before = Lwt_result.map ignore (succeeded ~cwd:t.directory [ "res
 let report = function
   | Not_a_repository path -> "not a git repository: " ^ path
   | Git_failed { arguments; code; output } -> Printf.sprintf "git %s exited %d: %s" (String.concat " " arguments) code output
+  | Git_missing missing -> Git_program.explained missing

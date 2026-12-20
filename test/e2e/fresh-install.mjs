@@ -7,7 +7,11 @@
 // runs, the report is logged for Details); and the release build as dune leaves it, run (j) from its install folder,
 // whose programs are links, and (k) straight from default/core/bin. In (c), (d) and (f) the Source control tile
 // says it is not available instead of loading forever, and in every case Waiting for you lists no demo double's
-// made-up items. Replay only: no model is asked anything.
+// made-up items. Then (l) with no git on the PATH, in a development build where replay runs: a chat opens, the agent
+// answers, calling it in for a lane says git is not installed, and the core and the chat go on; (m) the core killed
+// outright leaves none of its teaide-mcp servers behind, and (n) neither does a teaide-mcp whose stdin another process
+// still holds once its parent is gone; (o) with Home held back on its way to the page, after 10 s the shell says it is
+// taking longer than it should, why, with Details, and Home replaces it when it comes. Replay only.
 // Usage: node fresh-install.mjs [build dir, default _build_release] [screenshots dir].
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -32,6 +36,12 @@ for (const part of ["install/default/bin/teaide", "install/default/bin/teaide-mc
     console.error(`${join(build, part)} is missing: dune build --root . --profile release --build-dir _build_release @default`);
     process.exit(2);
   }
+
+const development = join(root, "_build/default/core/bin/main.exe");
+if (!existsSync(development)) {
+  console.error(`${development} is missing: dune build --root . @default`);
+  process.exit(2);
+}
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-fresh-")));
 const tree = (name, { packs }) => {
@@ -105,7 +115,7 @@ const demo = ["Payment failed", "MOB-35", "MOB-31", "Stripe, Linear"];
 const errors = ["did not build", "MODULE NOT FOUND", "NAMING ERROR", "TYPE MISMATCH", "Home could not start", "taking longer than it should", "has no layout"];
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 
-const run = async ({ label, program = join(installed, "bin/teaide"), folder, trusted = false, path = process.env.PATH, unavailable = false, kept = false, integrations }) => {
+const run = async ({ label, program = join(installed, "bin/teaide"), folder, trusted = false, path = process.env.PATH, unavailable = false, kept = false, integrations, after, profile = "release" }) => {
   const state = join(scratch, "state-" + label.split(" ")[0].replace(/\W/g, ""));
   const env = { ...process.env, PATH: path, TEAIDE_CONFIG: join(state, "config"), TEAIDE_HOME: join(state, "home"), TEAIDE_KEYCHAIN: "memory" };
   delete env.TEAIDE_TRUST;
@@ -152,8 +162,10 @@ const run = async ({ label, program = join(installed, "bin/teaide"), folder, tru
   check(`${label}: no page errors`, problems.length === 0, problems.join(" | "));
   await page.waitForTimeout(3000);
   text = await page.locator("body").innerText();
-  const made = (await page.locator(".hs-wait-item").count()) + demo.filter((item) => text.includes(item)).length;
-  check(`${label}: Waiting for you holds nothing made-up (demo doubles are off in a release)`, made === 0, `${made} found`);
+  if (profile === "release") {
+    const made = (await page.locator(".hs-wait-item").count()) + demo.filter((item) => text.includes(item)).length;
+    check(`${label}: Waiting for you holds nothing made-up (demo doubles are off in a release)`, made === 0, `${made} found`);
+  }
   if (unavailable) {
     const said = await page.getByText("Not available here").count().then(async (count) => {
       for (let i = 0; count === 0 && i < 120; i++) {
@@ -168,6 +180,7 @@ const run = async ({ label, program = join(installed, "bin/teaide"), folder, tru
     const log = readFileSync(join(folder, ".teaide/log/events.jsonl"), "utf8");
     check(`${label}: the broken Home.elm is reported and the built-in Home runs`, log.includes('"workspace.failed"') && log.includes('"workspace.fell_back"'));
   }
+  if (after) await after(page, core, label);
   if (shots) {
     mkdirSync(shots, { recursive: true });
     await page.screenshot({ path: join(shots, `fresh-${label.split(" ")[0].replace(/\W/g, "")}.png`) });
@@ -198,6 +211,154 @@ await run({ label: "(g) an installed tree without its packs", program: join(pack
 await run({ label: "(j) dune's install folder as built, its programs links", program: join(build, "install/default/bin/teaide"), folder: clone("dune-install") });
 await run({ label: "(k) the core straight from the build folder", program: join(build, "default/core/bin/main.exe"), folder: clone("dune-default") });
 await run({ label: "(h) a project whose Home.elm does not compile", folder: plain("broken-home", { "packs/home/Home.elm": broken }), trusted: true, kept: true });
+const talked = clone("no-git-chat");
+mkdirSync(join(talked, ".teaide"), { recursive: true });
+const script = join(talked, ".teaide", "claude.json");
+const replies = (words) => Array.from({ length: 6 }, () => ({ reply: words }));
+writeFileSync(script, JSON.stringify({
+  agent: { name: "Claude", brand: "claude", model: "Claude Sonnet 5.5" },
+  questions: [
+    { question: "what is in this project", turns: replies("A readme and nothing else yet.") },
+    { question: "plan the readme", turns: replies("Planned.") },
+  ],
+  goals: [],
+}));
+writeFileSync(join(talked, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script, profiles: [["replay_model", { script }]] }));
+await run({
+  label: "(l) no git on the PATH: a chat, a replay turn and a lane (a development build, where replay runs)",
+  program: development,
+  profile: "development",
+  folder: talked,
+  trusted: true,
+  path: gitless,
+  unavailable: true,
+  after: async (page, core, label) => {
+    const said = (words, timeout = 30000) =>
+      page.waitForFunction((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), words, { timeout }).then(() => true, () => false);
+    const say = async (words) => {
+      await page.locator("#ch-say").fill(words);
+      await page.locator("#ch-say").press("Enter");
+    };
+    await page.locator('.hs-dock [data-dock="view:threads"]').click();
+    await page.getByRole("button", { name: "New chat in no-git-chat", exact: true }).click();
+    check(`${label}: a new chat opens`, await page.locator("#ch-say").isVisible({ timeout: 15000 }).catch(() => false));
+    await say("What is in this project?");
+    check(`${label}: the agent answers a turn`, await said("A readme and nothing else yet.", 60000));
+    await say("@Claude plan the readme");
+    check(`${label}: starting a lane says git is not installed`, await said("git is not installed", 60000), await page.locator(".ch-thread").innerText().catch(() => ""));
+    check(`${label}: the core is still up`, core.exitCode === null && core.signalCode === null);
+    await say("What is in this project, again?");
+    check(
+      `${label}: the chat still answers after the lane was refused`,
+      await page
+        .waitForFunction((words) => (document.querySelector(".ch-thread")?.textContent ?? "").split(words).length > 2, "A readme and nothing else yet.", { timeout: 30000 })
+        .then(() => true, () => false),
+      await page.locator(".ch-thread").innerText().catch(() => ""),
+    );
+  },
+});
+
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const children = (pid) => {
+  try {
+    return execFileSync("pgrep", ["-P", String(pid)], { encoding: "utf8" }).split("\n").filter(Boolean).map(Number);
+  } catch {
+    return [];
+  }
+};
+const named = (pid) => {
+  try {
+    return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" }).trim();
+  } catch {
+    return "";
+  }
+};
+const gone = async (pids, within) => {
+  const until = Date.now() + within;
+  while (pids.some(alive) && Date.now() < until) await new Promise((done) => setTimeout(done, 200));
+  return pids.filter(alive);
+};
+{
+  const label = "(m) the core killed outright";
+  const folder = clone("killed");
+  const state = join(scratch, "state-m");
+  const env = { ...process.env, TEAIDE_CONFIG: join(state, "config"), TEAIDE_HOME: join(state, "home"), TEAIDE_KEYCHAIN: "memory", TEAIDE_TRUST: "yes" };
+  const core = start(join(installed, "bin/teaide"), ["core", folder], { cwd: folder, env, stdio: "ignore" });
+  let servers = [];
+  for (let until = Date.now() + 30000, settled = 0; settled < 8 && Date.now() < until; await new Promise((done) => setTimeout(done, 250))) {
+    const now = children(core.pid).filter((pid) => named(pid).includes("teaide-mcp"));
+    settled = now.length > 0 && now.length === servers.length ? settled + 1 : 0;
+    servers = now;
+  }
+  check(`${label}: the core started its teaide-mcp servers`, servers.length > 0, `${servers.length} of them`);
+  process.kill(core.pid, "SIGKILL");
+  const left = await gone(servers, 10000);
+  check(`${label}: no teaide-mcp it started outlives it`, left.length === 0, left.map(named).join(", "));
+  for (const pid of left) process.kill(pid, "SIGKILL");
+}
+{
+  const label = "(n) a teaide-mcp whose stdin another process still holds";
+  const shell = start("/bin/sh", ["-c", 'sleep 600 | "$0" git & wait', join(installed, "bin/teaide-mcp")], { cwd: clone("held"), stdio: "ignore" });
+  let server;
+  for (const until = Date.now() + 10000; server === undefined && Date.now() < until; await new Promise((done) => setTimeout(done, 100)))
+    server = children(shell.pid).find((pid) => named(pid).includes("teaide-mcp"));
+  const holder = children(shell.pid).filter((pid) => pid !== server);
+  process.kill(shell.pid, "SIGKILL");
+  const left = await gone([server], 10000);
+  check(`${label}: it ends once its parent is gone, though its stdin never closes`, server !== undefined && left.length === 0, server === undefined ? "it never started" : left.map(named).join(", "));
+  for (const pid of [...left, ...holder]) if (alive(pid)) process.kill(pid, "SIGKILL");
+}
+{
+  const label = "(o) Home held back past 10 s on its way to the page";
+  const folder = clone("held-home");
+  const state = join(scratch, "state-o");
+  const env = { ...process.env, TEAIDE_CONFIG: join(state, "config"), TEAIDE_HOME: join(state, "home"), TEAIDE_KEYCHAIN: "memory", TEAIDE_TRUST: "yes" };
+  const core = start(join(installed, "bin/teaide"), ["core", folder], { cwd: folder, env, stdio: ["ignore", "pipe", "pipe"] });
+  let printed = "";
+  core.stdout.on("data", (chunk) => (printed += chunk));
+  core.stderr.on("data", (chunk) => (printed += chunk));
+  for (const until = Date.now() + 20000; !/TeaIDE: (http\S+)/.test(printed) && Date.now() < until; ) await new Promise((done) => setTimeout(done, 50));
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const held = [];
+  let holding = true;
+  let socket;
+  await page.routeWebSocket(/\/ws\?/, (opened) => {
+    socket = opened;
+    const server = opened.connectToServer();
+    server.onMessage((message) => {
+      if (holding && /"kind":"display\.frame","payload":\{"surface":"Home(Workspace)?"/.test(message.toString())) held.push(message);
+      else opened.send(message);
+    });
+  });
+  const says = (words, timeout) => page.waitForFunction((words) => document.body.innerText.includes(words), words, { timeout }).then(() => true, () => false);
+  await page.goto(printed.match(/TeaIDE: (http\S+)/)[1]);
+  check(`${label}: it says Starting home at first`, (await says("Starting home", 5000)) && !(await page.locator("body").innerText()).includes("taking longer"));
+  check(`${label}: after 10 s it says Home is taking longer than it should`, await says("Home is taking longer than it should", 16000));
+  const overdue = await page.locator("body").innerText();
+  check(`${label}: it says how long and why`, /The core has not sent Home in \d+ s\. Home runs, and the core has not drawn it yet\./.test(overdue), overdue.slice(0, 300));
+  await page.getByText("Details", { exact: true }).click();
+  check(`${label}: Details opens on what is still happening`, await page.locator(".wb-waiting").getByText("Home runs, and the core has not drawn it yet.").nth(1).isVisible({ timeout: 3000 }).catch(() => false));
+  if (shots) {
+    mkdirSync(shots, { recursive: true });
+    await page.screenshot({ path: join(shots, "fresh-o-overdue.png") });
+  }
+  holding = false;
+  for (const message of held.splice(0)) socket.send(message);
+  const home = await page.waitForFunction(() => document.querySelector(".hs-ask") && document.querySelector(".hs-widget"), null, { timeout: 10000 }).then(() => true, () => false);
+  check(`${label}: once Home arrives it replaces the message`, home && !(await page.locator("body").innerText()).includes("taking longer"));
+  await page.close();
+  const ended = new Promise((done) => core.once("exit", done));
+  process.kill(-core.pid, "SIGTERM");
+  await ended;
+}
+
 await browser.close();
 rmSync(scratch, { recursive: true, force: true });
 const failed = results.filter((result) => !result.ok);
