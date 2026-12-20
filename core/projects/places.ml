@@ -3,6 +3,7 @@ open Jsonkit.Primitives
 type chat = { project : string; session : Protocol.session_ref } [@@deriving json]
 type message = { text : string; attachments : Protocol.chat_attachment list }
 type held = { message : message; said : string option }
+type queued = { by : Protocol.steerer; message : message }
 
 type entry =
   | Checked_out of { chat : chat; path : string } [@name "checked_out"]
@@ -11,6 +12,8 @@ type entry =
   | Retired of { path : string } [@name "retired"]
   | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list [@default []]; said : string option [@option] [@drop_default] } [@name "held"]
   | Released of { chat : chat } [@name "released"]
+  | Queued of { chat : chat; by : Protocol.steerer; text : string; attachments : Protocol.chat_attachment list [@default []] } [@name "queued"]
+  | Unqueued of { chat : chat } [@name "unqueued"]
 [@@deriving json] [@@compact_variants]
 
 type t = entry list
@@ -26,7 +29,7 @@ let chats_in t ~at =
        (fun (seen, inside) entry ->
          match entry with
          | Checked_out { chat; path } when not (List.mem chat seen) -> (chat :: seen, match at path with true -> chat :: inside | false -> inside)
-         | Checked_out _ | Filed _ | Made _ | Retired _ | Held _ | Released _ -> (seen, inside))
+         | Checked_out _ | Filed _ | Made _ | Retired _ | Held _ | Released _ | Queued _ | Unqueued _ -> (seen, inside))
        ([], []) t)
 
 let read ~home =
@@ -68,7 +71,7 @@ let owner t path =
        (function
          | Retired gone when gone.path = path -> Some Ownership.Persons
          | Made made when made.path = path -> Some (Ownership.Made_for made)
-         | Checked_out _ | Filed _ | Made _ | Retired _ | Held _ | Released _ -> None)
+         | Checked_out _ | Filed _ | Made _ | Retired _ | Held _ | Released _ | Queued _ | Unqueued _ -> None)
        t)
 
 let held t chat =
@@ -88,9 +91,24 @@ let waiting t ~project =
       | Some (Filing_left _ | Filing_kept | Filing_arrived _), _ | None, _ -> None)
     (List.sort_uniq compare (List.filter_map (function Held { chat; _ } when chat.project = project -> Some chat | _ -> None) t))
 
-let moved chat ~into arrived held =
-  let there = { chat with project = into } in
+let unsent t chat =
+  List.drop
+    (List.length (List.filter (function Unqueued sent -> sent.chat = chat | _ -> false) t))
+    (List.rev (List.filter_map (function Queued { chat = waits; by; text; attachments } when waits = chat -> Some { by; message = { text; attachments } } | _ -> None) t))
+
+let queued t ~project =
+  List.concat_map
+    (fun chat ->
+      match (filing t chat, held t chat) with
+      | Some (Filing_kept | Filing_arrived _), None -> List.map (fun queued -> (chat, queued)) (unsent t chat)
+      | Some (Filing_left _ | Filing_kept | Filing_arrived _), _ | None, _ -> [])
+    (List.sort_uniq compare (List.filter_map (function Queued { chat; _ } when chat.project = project -> Some chat | _ -> None) t))
+
+let moved t chat ~into arrived held waited =
+  let there = { chat with project = into } and left = unsent t chat in
   Option.fold ~none:[] ~some:(fun { message = { text; attachments }; said } -> [ Held { chat = there; text; attachments; said } ]) held
+  @ List.map (fun _ -> Unqueued { chat }) left
+  @ List.map (fun { by; message = { text; attachments } } -> Queued { chat = there; by; text; attachments }) (left @ waited)
   @ [ Filed { chat = there; filing = arrived }; Filed { chat; filing = Filing_left { into } } ]
 
 let returnable t chat =

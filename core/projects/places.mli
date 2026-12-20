@@ -9,6 +9,9 @@ type message = { text : string; attachments : Protocol.chat_attachment list }
 (** Held words and the thread's turn that already says them, when the chat said them before it moved. *)
 type held = { message : message; said : string option }
 
+(** Words that waited behind the chat's turn when it moved, and who sent them. *)
+type queued = { by : Protocol.steerer; message : message }
+
 type entry =
   | Checked_out of { chat : chat; path : string }  (** The chat's next turns run in this checkout. *)
   | Filed of { chat : chat; filing : Protocol.chat_filing }
@@ -17,6 +20,9 @@ type entry =
   | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list; said : string option }
       (** Words sent where the chat is filed: a new chat's first message, or the one its move took along. *)
   | Released of { chat : chat }  (** The held message was sent. *)
+  | Queued of { chat : chat; by : Protocol.steerer; text : string; attachments : Protocol.chat_attachment list }
+      (** Words queued behind the chat's turn when it moved, for the core it moved to. *)
+  | Unqueued of { chat : chat }  (** The oldest of those words left this place: into its core's queue, or on with the chat. *)
 
 type t
 
@@ -34,7 +40,8 @@ val held : t -> chat -> held option
 val returnable : t -> chat -> string option
 val chats_in : t -> at:(string -> bool) -> chat list
 
-val moved : chat -> into:string -> Protocol.chat_filing -> held option -> entry list
+val moved : t -> chat -> into:string -> Protocol.chat_filing -> held option -> queued list -> entry list
 val waiting : t -> project:string -> (chat * held) list
+val queued : t -> project:string -> (chat * queued) list
 val entry_to_json : entry -> Yojson.Basic.t
 val entry_of_json : Yojson.Basic.t -> entry

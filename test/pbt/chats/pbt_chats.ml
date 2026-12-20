@@ -432,6 +432,40 @@ let () =
           match Chats.shown (Chats.of_events log []) (Goal_session { goal = goal g }) with
           | Some { entries = Chat_said { attachments = shown; _ } :: _; _ } -> shown = (match attachments with [] -> None | _ -> Some attachments)
           | Some _ | None -> false);
+      Test.make ~name:"chats: each answer shows under the words it replies to, and the next words after it, whatever order the answers came in" ~count
+        Gen.(list_size (int_range 1 4) (int_range 0 10))
+        (fun delays ->
+          let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
+          let event ?(author = author) id ms change : Chat.Event.t =
+            { id = ulid id; conversation = ulid 0; stamp = Chat.Stamp.next Chat.Stamp.zero ~now:(1_000_000 + ms); author; change }
+          in
+          let turns =
+            List.concat
+              (List.mapi
+                 (fun index delay ->
+                   [
+                     event (1 + (2 * index)) (index * 30) (Turn { turn = Said { text = Printf.sprintf "words %d" index; context = [] }; quoted = None });
+                     event ~author:(Chat.Author.assistant ~model:"m")
+                       (2 + (2 * index))
+                       ((index * 31) + 1 + (10 * delay))
+                       (Turn { turn = Answered { reply_to = ulid (1 + (2 * index)); text = Printf.sprintf "answer %d" index; sources = []; tokens = 1 }; quoted = None });
+                   ])
+                 delays)
+          in
+          let arrived = List.stable_sort (fun (one : Chat.Event.t) (other : Chat.Event.t) -> Chat.Stamp.compare one.stamp other.stamp) turns in
+          let expected =
+            List.concat
+              (List.mapi
+                 (fun index _ ->
+                   [
+                     Protocol.Chat_said { text = Printf.sprintf "words %d" index; attachments = None; by = Some { person = "checkout:p1"; name = "Ada" } };
+                     Chat_answered { text = Printf.sprintf "answer %d" index };
+                   ])
+                 delays)
+          in
+          Option.fold ~none:false
+            ~some:(fun (shown : Protocol.chat_thread) -> shown.entries = expected)
+            (Chats.shown (Chats.of_events [] [ Chat.Conversation.of_events (event 0 0 (Titled "Asked")) arrived ]) (Thread_session { conversation = thread 0 })));
       Test.make ~name:"chats: a question's actions show after the words that asked it" ~count
         Gen.(list_size (int_range 0 8) action)
         (fun actions ->
@@ -519,6 +553,32 @@ let () =
               && apart shown.entries
               && List.for_all (fun steps -> steps <> []) activities
               && (List.concat activities @ live = recorded || Test.fail_reportf "shown %s" (String.concat ", " (List.concat activities @ live))));
+      Test.make ~name:"chats: a step the agent has spoken after leaves the work activity; the steps it has not spoken after stay"
+        ~count:(Pbt.count 300)
+        Gen.(list_size (int_range 0 10) (oneof_list [ `Step; `Spoken ]))
+        (fun happened ->
+          let at seq body : Protocol.event = { seq; ts = 8000. +. float_of_int seq; session = Session_id "s"; body } in
+          let body =
+            [ Protocol.Goal_created { goal = goal 0; text = "a dictaphone widget" }; Agent_spawned { agent = agent 1; goal = goal 0; parent = None; task = "t"; title = None; role = None } ]
+            @ List.mapi
+                (fun index -> function
+                  | `Step -> Protocol.Agent_step { agent = agent 1; step = index; description = Printf.sprintf "step %d" index }
+                  | `Spoken -> Agent_message { agent = agent 1; turn = index; text = Printf.sprintf "said %d" index })
+                happened
+            @ [ Agent_finished { agent = agent 1; summary = "" }; Goal_ended { goal = goal 0; ending = Completed { merged = 1 } } ]
+          in
+          let unspoken =
+            List.filter_map Fun.id
+              (List.mapi
+                 (fun index -> function
+                   | `Step when not (List.mem `Spoken (List.drop (index + 1) happened)) -> Some (Printf.sprintf "step %d" index)
+                   | `Step | `Spoken -> None)
+                 happened)
+          in
+          Option.fold ~none:false
+            ~some:(fun (shown : Protocol.chat_thread) ->
+              List.concat (List.filter_map (function Protocol.Chat_activity { steps } -> Some steps | _ -> None) shown.entries) = unspoken)
+            (Chats.shown (Chats.of_events (List.mapi at body) []) (Goal_session { goal = goal 0 })));
       Test.make ~name:"chats: the live line never repeats the model's words, nor a step the model has spoken after"
         ~count:(Pbt.count 200)
         Gen.(

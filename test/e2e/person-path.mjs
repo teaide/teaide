@@ -10,7 +10,9 @@
 // command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
 // the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code: Changed 2 files opens the diff, and
 // no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "make a
-// widget: …" on the same Claude Code makes the widget.
+// widget: …" on the same Claude Code makes the widget. (10) A second message sent at once after "open project …",
+// before the move is done: the thread reads first message, the move, the second message, its work; each message is
+// said and answered once, and the work carries the second message's words.
 // Usage: node person-path.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -83,6 +85,7 @@ const sqlgg = clone("sqlgg", {
   "src/gen_caml.ml": "let quote s = s\n",
 });
 const limited = clone("limited", { "README.md": "limited\n" });
+const hurried = clone("hurried", { "lib/lexer.ml": "let token = ()\n", "lib/parser.ml": "let parse tokens = tokens\n" });
 
 const elm = (said, lines) => [said, "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "import Node", "", "",
   "type Err", "    = Io IoErr", "    | Check String", "", "", "main : Task Err String", "main =", ...lines, "```"];
@@ -96,6 +99,11 @@ const commented = {
   "src/gen_caml.ml": "(* Quotes a string for OCaml. *)\nlet quote s = s\n",
 };
 const commentAnswer = "Each of the three files has its comment.";
+const hurriedOpening = `open project ${hurried}`;
+const hurriedAsk = "Comment the lexer and the parser";
+const hurriedBrief = "Comment lexer.ml and parser.ml";
+const hurriedComments = { "lib/lexer.ml": "(* One token of the input. *)\nlet token = ()\n", "lib/parser.ml": "(* Builds the tree from the tokens. *)\nlet parse tokens = tokens\n" };
+const hurriedAnswer = "The lexer and the parser have their comments.";
 const failing = "Comment the tables store and build";
 const failingBrief = "Comment store, then check the build";
 const buildOutput = "xcodebuild: DVTFilePathFSEvents: Failed to start fs event stream.\nWarning: 33 states have shift/reduce conflicts.\nEXIT=0";
@@ -120,6 +128,21 @@ writeFileSync(script, JSON.stringify({
       parts: [{ part: commentBrief, turns: [{ reply: elm("Writing the comments.", [...writes(commented), "        |> mapErr Io", '        |> map (\\_ -> "written")']) }, { reply: [commentAnswer] }] }],
     },
     {
+      goal: hurriedOpening,
+      planner: [
+        { reply: elm("Moving this chat into hurried.", [`    Node.moveChat { project = ${JSON.stringify(hurried)} }`, '        |> mapErr (\\_ -> Check "it did not move")', '        |> map (\\_ -> "moved")']) },
+        { reply: done("This chat is in hurried now.") },
+      ],
+    },
+    {
+      goal: hurriedAsk,
+      planner: [
+        { reply: elm("Reading the lexer.", ['    read "lib/lexer.ml"', "        |> mapErr Io", '        |> map (\\_ -> "read")']) },
+        { reply: ["One task.", "```json", JSON.stringify({ target: "project", tasks: [{ title: "Comment two files", brief: hurriedBrief }] }), "```"] },
+      ],
+      parts: [{ part: hurriedBrief, turns: [{ reply: elm("Writing the comments.", [...writes(hurriedComments), "        |> mapErr Io", '        |> map (\\_ -> "written")']) }, { reply: [hurriedAnswer] }] }],
+    },
+    {
       goal: failing,
       planner: [
         { reply: elm("Reading the store.", ['    read "lib/tables.ml"', "        |> mapErr Io", '        |> map (\\_ -> "read")']) },
@@ -136,7 +159,7 @@ writeFileSync(script, JSON.stringify({
   ],
 }));
 mkdirSync(join(home, "launcher"), { recursive: true, mode: 0o700 });
-for (const folder of [join(home, "launcher"), sqlgg]) {
+for (const folder of [join(home, "launcher"), sqlgg, hurried]) {
   mkdirSync(join(folder, ".teaide"), { recursive: true });
   writeFileSync(join(folder, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script }));
 }
@@ -323,6 +346,37 @@ try {
     const widgetSaid = await own.locator(".ch-main").innerText();
     check("8", "and no code word or talk of a key there either", !/model_not_configured|helpers_need_key|helper_on_plan|API key/.test(widgetSaid), widgetSaid.slice(-300));
     await own.close();
+  });
+
+  await attempt("10", "a second message sent while the first moves the chat", async () => {
+    const hurry = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await hurry.goto(launcher.address);
+    await hurry.locator('.hs-dock [data-dock="view:threads"]').click();
+    await hurry.locator("[data-chat-new]").click();
+    await hurry.locator("#ch-say").fill(hurriedOpening);
+    await hurry.locator("#ch-say").press("Enter");
+    await hurry.locator(".ch-thread .ch-you").first().waitFor({ timeout: 20000 });
+    await hurry.locator("#ch-say").fill(hurriedAsk);
+    for (let tries = 0; tries < 50 && (await hurry.locator("#ch-say").inputValue()) === hurriedAsk; tries += 1) {
+      await hurry.locator("#ch-say").press("Enter");
+      await hurry.waitForTimeout(200);
+    }
+    const thread = hurry.locator(".ch-thread");
+    await thread.locator(".ch-changed").waitFor({ timeout: 90000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await thread.innerText()).slice(-600).replace(/\s+/g, " "));
+    });
+    await thread.getByText(hurriedAnswer, { exact: true }).waitFor({ timeout: 30000 });
+    await hurry.waitForTimeout(1500);
+    const read = await thread.innerText();
+    const order = [hurriedOpening, "Moved to hurried", hurriedAsk, "Changed 2 files"].map((words) => read.indexOf(words));
+    check("10", "the thread reads: the first message, the move, the second message, its work", order.every((place, index) => place >= 0 && (index === 0 || place > order[index - 1])), JSON.stringify(order) + " " + read.slice(0, 400).replace(/\s+/g, " "));
+    check("10", "each message is said once", read.split(hurriedOpening).length === 2 && read.split(hurriedAsk).length === 2, read.slice(0, 400).replace(/\s+/g, " "));
+    check("10", "each message has one answer", read.split("This chat is in hurried now.").length === 2 && read.split(hurriedAnswer).length === 2, read.slice(0, 600).replace(/\s+/g, " "));
+    check("10", "the work changed both files", Object.entries(hurriedComments).every(([path, text]) => readFileSync(join(hurried, path), "utf8") === text));
+    const goals = readFileSync(join(hurried, ".teaide", "log", "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((event) => event.kind === "goal.created").map((event) => event.payload.text);
+    check("10", "the work carries the second message's words", goals.includes(hurriedAsk), JSON.stringify(goals));
+    check("10", "no Not answered and no work box left waiting", !/Not answered|Waiting for the model/.test(read), read.slice(-300).replace(/\s+/g, " "));
+    await hurry.close();
   });
 
   await attempt("7", "the phone", async () => {

@@ -990,26 +990,35 @@ say you delivery model =
                 Nothing
 
     else
-        Just
-            (case model.pane of
-                Showing shown ->
-                    case Maybe.map .state shown.thread of
-                        Just (ChatNeedsYou asked) ->
-                            if List.isEmpty asked.options then
-                                ( wrote "" { model | answering = ( Protocol.decisionIdToString asked.decision, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
+        case model.pane of
+            Showing shown ->
+                case Maybe.map .state shown.thread of
+                    Just (ChatNeedsYou asked) ->
+                        if List.isEmpty asked.options then
+                            Just ( wrote "" { model | answering = ( Protocol.decisionIdToString asked.decision, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
 
-                            else
-                                ( cleared (turning shown), sent (Just shown.session) )
+                        else
+                            Just ( cleared (turning shown), sent (Just shown.session) )
 
-                        _ ->
-                            ( cleared (turning shown), sent (Just shown.session) )
+                    _ ->
+                        Just ( cleared (turning shown), sent (Just shown.session) )
 
-                Unpicked ->
-                    fresh General
+            Unpicked ->
+                Just (fresh General)
 
-                Fresh pending ->
-                    fresh pending.target
-            )
+            Fresh pending ->
+                case pending.saying of
+                    Sending _ ->
+                        Nothing
+
+                    Starting _ ->
+                        Nothing
+
+                    Writing ->
+                        Just (fresh pending.target)
+
+                    Refused _ _ ->
+                        Just (fresh pending.target)
 
 
 typed : String -> Model -> Model
