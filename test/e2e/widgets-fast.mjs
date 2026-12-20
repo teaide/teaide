@@ -29,9 +29,9 @@ const env = {
 };
 const invoke = (args) => execFileSync(core, args, { env, encoding: "utf8", timeout: 25000 });
 setTimeout(() => {
-  console.log("FAIL  the run took more than three minutes");
+  console.log("FAIL  the run took more than four minutes");
   process.exit(1);
-}, 180000).unref();
+}, 240000).unref();
 
 const fresh = (name) => {
   const repo = join(scratch, name);
@@ -85,11 +85,15 @@ try {
   check("on the home's first start, Share shows within a second of Home", first.share < 1000, `${first.share} ms`);
   console.log(`info  the home's first start: the core's slowest answer took ${first.slowest} ms`);
   const kept = await (async () => {
-    for (let waited = 0; waited < 120; waited++) {
-      if (readdirSync(join(home, "compiled")).length > 5) return true;
+    let held = 0;
+    let steady = 0;
+    for (let waited = 0; waited < 180 && steady < 8; waited++) {
       await new Promise((settle) => setTimeout(settle, 500));
+      const now = readdirSync(join(home, "compiled")).length;
+      steady = now === held ? steady + 1 : 0;
+      held = now;
     }
-    return false;
+    return steady >= 8 && held > 5;
   })();
   check("the home keeps what it compiled", kept, readdirSync(join(home, "compiled")).length);
   const second = await started(fresh("second"));
