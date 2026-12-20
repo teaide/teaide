@@ -1,14 +1,7 @@
 open Jsonkit.Primitives
 open Derived.Lenient
 
-(** An endpoint's error code: a word, or the number of an HTTP status. *)
-module Code = struct
-  type t = string
-
-  let of_json json = match json with `String code -> code | `Int code -> string_of_int code | _ -> Jsonkit.of_json_error ~json "expected a code"
-end
-
-type fault = { code : Code.t option; [@option] type_ : string option; [@option] [@key "type"] message : string option [@option] } [@@deriving of_json]
+type fault = { message : string option [@option] } [@@deriving of_json]
 
 (** What went wrong, as a record or in plain words. *)
 module Error = struct
@@ -34,15 +27,8 @@ let events_of json =
   let said text = Option.bind text (function "" -> None | text -> Some text) in
   let heard { error; choices; usage } =
     match error with
-    | Some (Fault { code; type_; message }) ->
-        [
-          Event.Failed
-            {
-              code = Option.value ~default:"error" (Option.fold ~none:(said type_) ~some:Option.some code);
-              message = Option.value ~default:"" message;
-            };
-        ]
-    | Some (Words message) -> [ Failed { code = "error"; message } ]
+    | Some (Fault { message }) -> [ Event.Failed (Unknown (Derived.Words.spoken message)) ]
+    | Some (Words message) -> [ Failed (Unknown (Derived.Words.spoken (Some message))) ]
     | None ->
         let choice = Option.bind choices (fun choices -> List.nth_opt choices 0) in
         let delta = Option.bind choice (fun choice -> choice.delta) in

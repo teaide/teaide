@@ -10,14 +10,15 @@ type t =
   | Stopped of string  (** Why the model stopped: [end_turn], [max_tokens] and so on. *)
   | Refused of string  (** The model declined, in this category. *)
   | Result of { text : string; usage : Llm.usage }  (** [claude -p]'s answer, with the tokens of every call it made. *)
-  | Failed of { code : string; message : string }  (** The provider reported an error: its kind and its words. *)
+  | Failed of Failure.t  (** The provider reported an error, read as a failure. *)
   | Other of Derived.Foreign.t  (** Anything else the stream carried, kept whole. *)
   | Unreadable of string  (** A line that is not JSON. *)
 
 (** The tokens as the Messages API and Claude Code count them, and what an error says of itself. *)
 
 type counts = { input_tokens : int option; output_tokens : int option; cache_read_input_tokens : int option; cache_creation_input_tokens : int option }
-type fault = { type_ : string option; message : string option }
+type kind = Overloaded_error
+type fault = { type_ : kind option; message : string option }
 
 val counts_of_json : Yojson.Basic.t -> counts
 val fault_of_json : Yojson.Basic.t -> fault

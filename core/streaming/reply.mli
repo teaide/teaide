@@ -2,8 +2,8 @@
 
 type t
 
-(** Where the reply stands: still coming, answered, declined in a category, or failed with the provider's report. *)
-type ending = Coming | Answered | Refused of string | Failed of { code : string; message : string }
+(** Where the reply stands: still coming, answered, declined in a category, or failed as the provider reported. *)
+type ending = Coming | Answered | Refused of string | Failed of Failure.t
 
 val empty : t
 val heard : t -> Event.t -> t

@@ -214,6 +214,7 @@ type Event
     = Picked Chat
     | Back
     | ModelNeeded
+    | ModelSwitch (Maybe SessionRef)
     | Started
     | StartedIn String
     | Wrote String
@@ -2798,6 +2799,20 @@ view event drawn =
 
                           AskNotOpened notOpened ->
                               Ui.Chat.Failure { said = Ui.Chat.unopened notOpened.project notOpened.cause, report = notOpened.report }
+
+                          AskUnreachable unreachable ->
+                              Maybe.withDefault (Ui.Chat.Broke ("Not answered: " ++ faultText unanswered.fault))
+                                  (Maybe.map
+                                      (\notice ->
+                                          Ui.Chat.Blocked
+                                              { title = notice.title
+                                              , body = notice.body
+                                              , snippets = []
+                                              , way = Just { label = "Choose another model", onPress = event (ModelSwitch (Maybe.map .session pickedSession)) }
+                                              }
+                                      )
+                                      (Agents.modelNotice unreachable.fault)
+                                  )
 
                           other ->
                               Ui.Chat.Broke ("Not answered: " ++ faultText other)

@@ -577,6 +577,7 @@ let protocol =
               case "helpers_need_key" [];
             ];
         };
+        { name = "brought_runtime"; cases = [ named "codex" "runtime_codex" []; named "claude_code" "runtime_claude_code" [] ] };
         {
           name = "model_fault";
           cases =
@@ -585,7 +586,13 @@ let protocol =
               case "command_killed" [ field "command" String; field "signal" Int ];
               case "request_failed" [ field "report" String ];
               case "answer_garbled" [ field "report" String ];
+              (* Only in logs written before the provider's failures were read: new ones are the cases below. *)
               case "api_refused" [ field "code" String; field "message" String ];
+              case "declined" [ field "category" String ];
+              case "usage_limit" [ field "runtime" (Variant "brought_runtime"); field "resets" (Option String) ];
+              case "signed_out" [ field "runtime" (Variant "brought_runtime") ];
+              case "overloaded" [];
+              case "provider_failed" [ field "message" (Option String) ];
               case "replay_unmatched" [ field "cue" String ];
               case "replay_exhausted" [ field "cue" String; field "turn" Int ];
               case "replay_for_agents_only" [];
@@ -1030,7 +1037,6 @@ let protocol =
         };
         { name = "owner_about"; cases = [ named "running" "about_running" [ field "command" String ]; named "request" "about_request" [ field "from" String; field "text" String ] ] };
         { name = "owner_answer"; cases = [ named "yes" "owner_yes" []; named "no" "owner_no" []; named "always" "owner_always" [] ] };
-        { name = "brought_runtime"; cases = [ named "codex" "runtime_codex" []; named "claude_code" "runtime_claude_code" [] ] };
         { name = "brought_state"; cases = [ named "working" "brought_working" []; named "paused" "brought_paused" [] ] };
         {
           name = "brought_backing";

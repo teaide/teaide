@@ -2212,12 +2212,37 @@ modelSetupDecoder =
                         Decode.fail ("unknown model_setup " ++ constructor)
             )
 
+type BroughtRuntime
+    = RuntimeCodex
+    | RuntimeClaudeCode
+
+broughtRuntimeDecoder : Decode.Decoder BroughtRuntime
+broughtRuntimeDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "codex" ->
+                        Decode.succeed RuntimeCodex
+
+                    "claude_code" ->
+                        Decode.succeed RuntimeClaudeCode
+
+                    _ ->
+                        Decode.fail ("unknown brought_runtime " ++ constructor)
+            )
+
 type ModelFault
     = CommandExited { command : String, code : Int }
     | CommandKilled { command : String, signal : Int }
     | RequestFailed { report : String }
     | AnswerGarbled { report : String }
     | ApiRefused { code : String, message : String }
+    | Declined { category : String }
+    | UsageLimit { runtime : BroughtRuntime, resets : Maybe String }
+    | SignedOut { runtime : BroughtRuntime }
+    | Overloaded
+    | ProviderFailed { message : Maybe String }
     | ReplayUnmatched { cue : String }
     | ReplayExhausted { cue : String, turn : Int }
     | ReplayForAgentsOnly
@@ -2265,6 +2290,38 @@ modelFaultDecoder =
                                 (\code message -> ApiRefused { code = code, message = message })
                                 (Decode.field "code" Decode.string)
                                 (Decode.field "message" Decode.string)
+                            )
+
+                    "declined" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\category -> Declined { category = category })
+                                (Decode.field "category" Decode.string)
+                            )
+
+                    "usage_limit" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\runtime resets -> UsageLimit { runtime = runtime, resets = resets })
+                                (Decode.field "runtime" broughtRuntimeDecoder)
+                                (Decode.oneOf [ Decode.field "resets" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
+
+                    "signed_out" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\runtime -> SignedOut { runtime = runtime })
+                                (Decode.field "runtime" broughtRuntimeDecoder)
+                            )
+
+                    "overloaded" ->
+                        Decode.succeed Overloaded
+
+                    "provider_failed" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\message -> ProviderFailed { message = message })
+                                (Decode.oneOf [ Decode.field "message" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                             )
 
                     "replay_unmatched" ->
@@ -4696,26 +4753,6 @@ ownerAnswerDecoder =
 
                     _ ->
                         Decode.fail ("unknown owner_answer " ++ constructor)
-            )
-
-type BroughtRuntime
-    = RuntimeCodex
-    | RuntimeClaudeCode
-
-broughtRuntimeDecoder : Decode.Decoder BroughtRuntime
-broughtRuntimeDecoder =
-    constructorDecoder
-        |> Decode.andThen
-            (\constructor ->
-                case constructor of
-                    "codex" ->
-                        Decode.succeed RuntimeCodex
-
-                    "claude_code" ->
-                        Decode.succeed RuntimeClaudeCode
-
-                    _ ->
-                        Decode.fail ("unknown brought_runtime " ++ constructor)
             )
 
 type BroughtState
@@ -8928,6 +8965,16 @@ encodeModelBrand value =
             Encode.string "gemini"
 
 
+encodeBroughtRuntime : BroughtRuntime -> Encode.Value
+encodeBroughtRuntime value =
+    case value of
+        RuntimeCodex ->
+            Encode.string "codex"
+
+        RuntimeClaudeCode ->
+            Encode.string "claude_code"
+
+
 encodeEvidenceScope : EvidenceScope -> Encode.Value
 encodeEvidenceScope value =
     case value of
@@ -9212,16 +9259,6 @@ encodeOwnerAnswer value =
 
         OwnerAlways ->
             Encode.string "always"
-
-
-encodeBroughtRuntime : BroughtRuntime -> Encode.Value
-encodeBroughtRuntime value =
-    case value of
-        RuntimeCodex ->
-            Encode.string "codex"
-
-        RuntimeClaudeCode ->
-            Encode.string "claude_code"
 
 
 encodeBroughtState : BroughtState -> Encode.Value

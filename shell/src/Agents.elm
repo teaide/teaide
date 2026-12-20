@@ -1,4 +1,4 @@
-module Agents exposing (Event(..), canvas, modelFaultText)
+module Agents exposing (Event(..), canvas, modelFaultText, modelNotice)
 
 import Board exposing (Agent, Course(..), Diff, Goal, Pending(..), Phase(..))
 import Composer
@@ -511,6 +511,10 @@ faultText fault =
 
 modelFaultText : Protocol.ModelFault -> String
 modelFaultText fault =
+    let
+        noticed =
+            Maybe.withDefault "" (Maybe.map (\notice -> notice.title ++ ". " ++ notice.body) (modelNotice fault))
+    in
     case fault of
         Protocol.CommandExited exited ->
             exited.command ++ " exited with " ++ String.fromInt exited.code
@@ -525,7 +529,22 @@ modelFaultText fault =
             "an unreadable answer: " ++ garbled.report
 
         Protocol.ApiRefused refused ->
-            refused.code ++ " " ++ refused.message
+            "the model refused the request: " ++ refused.message
+
+        Protocol.Declined _ ->
+            "the model declined to answer"
+
+        Protocol.UsageLimit _ ->
+            noticed
+
+        Protocol.SignedOut _ ->
+            noticed
+
+        Protocol.Overloaded ->
+            "the model's servers are busy. Try again in a minute."
+
+        Protocol.ProviderFailed failed ->
+            Maybe.withDefault "the model failed and gave no reason" failed.message
 
         Protocol.ReplayUnmatched unmatched ->
             "the replay script has no turns for " ++ unmatched.cue
@@ -573,3 +592,30 @@ grouped value =
         ""
     )
         ++ String.join "," (groups digits)
+
+
+{-| A provider's failure the person can act on by choosing another model: a usage limit or a sign-in gone, as a title and the line under it.
+-}
+modelNotice : Protocol.ModelFault -> Maybe { title : String, body : String }
+modelNotice fault =
+    let
+        named runtime =
+            case runtime of
+                Protocol.RuntimeClaudeCode ->
+                    "Claude Code"
+
+                Protocol.RuntimeCodex ->
+                    "Codex"
+    in
+    case fault of
+        Protocol.UsageLimit limit ->
+            Just
+                { title = named limit.runtime ++ "'s usage limit is reached"
+                , body = Maybe.withDefault "Choose another model to keep going." (Maybe.map (\at -> "It resets at " ++ at ++ ".") limit.resets)
+                }
+
+        Protocol.SignedOut out ->
+            Just { title = named out.runtime ++ " is signed out", body = "Sign in to " ++ named out.runtime ++ " again, then send your message again." }
+
+        _ ->
+            Nothing

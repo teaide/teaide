@@ -70,8 +70,16 @@ type configured = { mcp_servers : Derived.Foreign.t Derived.Keyed.t option [@opt
 type shown = { config : configured option [@option] } [@@deriving of_json]
 type identified = { id : string option [@option] } [@@deriving of_json]
 type threaded = { thread : identified option [@option] } [@@deriving of_json]
-type problem = { message : string option [@option] } [@@deriving of_json]
-type progress = { id : string option; [@option] status : string option; [@option] error : problem option [@option] } [@@deriving of_json]
+(** The kinds of Codex's errors TeaIDE tells apart ([codexErrorInfo]); any other reads as none. *)
+type kind = Usage_limit_exceeded [@name "usageLimitExceeded"] | Unauthorized [@name "unauthorized"] | Server_overloaded [@name "serverOverloaded"]
+[@@deriving of_json] [@@compact_variants]
+
+type problem = { message : string option; [@option] kind : kind option [@key "codexErrorInfo"] [@option] } [@@deriving of_json]
+
+(** How a turn ended, as Codex tells it; any other status reads as none. *)
+type status = Completed [@name "completed"] | Failed [@name "failed"] | Interrupted [@name "interrupted"] [@@deriving of_json] [@@compact_variants]
+
+type progress = { id : string option; [@option] status : status option; [@option] error : problem option [@option] } [@@deriving of_json]
 type begun = { turn : progress option [@option] } [@@deriving of_json]
 type accepted = { turn : string option [@key "turnId"] [@option] } [@@deriving of_json]
 (** The kinds of a thread's items a turn shows; an item of another kind is not read. *)
@@ -333,13 +341,27 @@ let turn t (settings : settings) ~thread ~operation ~heard ~control =
           emit (Usage !spent)
       | Turn_completed when in_turn notice -> (
           let turn = Option.value ~default:{ id = None; status = None; error = None } notice.turn in
-          match (turn.id = !native_turn, turn.status) with
-          | true, Some "completed" ->
+          let finished reply = settle (Ok ({ reply; thread = thread_id; turn = Option.value ~default:"" !native_turn } : turned)) in
+          match (turn.id = !native_turn, turn.status, turn.error) with
+          | true, Some Completed, _ ->
               emit (Stopped "end_turn");
-              settle (Ok ({ reply = !answer; thread = thread_id; turn = Option.value ~default:"" !native_turn } : turned))
-          | true, (Some _ | None) ->
+              finished !answer
+          | true, Some Failed, Some { kind; message } ->
+              let failed =
+                Streaming.Event.Failed
+                  (Option.fold
+                     ~none:(Streaming.Failure.Unknown (Derived.Words.spoken message))
+                     ~some:(function
+                       | Usage_limit_exceeded -> Streaming.Failure.Usage_limit { runtime = Codex; resets = None }
+                       | Unauthorized -> Signed_out Codex
+                       | Server_overloaded -> Overloaded)
+                     kind)
+              in
+              emit failed;
+              finished (Streaming.Reply.heard !answer failed)
+          | true, _, _ ->
               settle (Error (Option.value ~default:"Codex did not complete its turn." (Option.bind turn.error (fun (problem : problem) -> problem.message))))
-          | false, _ -> ())
+          | false, _, _ -> ())
       | _ -> ());
   Lwt.on_cancel finished (fun () ->
       control None;

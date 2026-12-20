@@ -1,4 +1,4 @@
-type ending = Coming | Answered | Refused of string | Failed of { code : string; message : string }
+type ending = Coming | Answered | Refused of string | Failed of Failure.t
 
 (** What the provider reported of the tokens: nothing yet, the stream's running counts, or [claude -p]'s total. *)
 type tally = Unreported | Running of Llm.usage | Total of Llm.usage
@@ -31,7 +31,7 @@ let heard reply (event : Event.t) =
   | Stopped _ -> { reply with ending = Answered }
   | Refused category -> { reply with ending = Refused category }
   | Result { text; usage } -> { reply with result = Some text; tally = Total usage; ending = Answered }
-  | Failed { code; message } -> { reply with ending = Failed { code; message } }
+  | Failed failure -> { reply with ending = Failed failure }
   | Tool _ | Other _ | Unreadable _ -> reply
 
 let thinking reply = String.concat "" (List.rev reply.thinking)

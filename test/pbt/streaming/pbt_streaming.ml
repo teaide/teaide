@@ -134,6 +134,30 @@ let metered folder =
   let replied = Lwt_main.run (Servers.Meter.turn meter ~cue:(Critiquing { subject = "a widget" }) ~system:"You judge." [ { Llm.role = User; parts = [ Text "Look." ] } ]) in
   (replied, List.rev !spent, List.rev !heard, quota - Job.left job Tokens)
 
+(** Claude Code's last line when the API refused the turn: [is_error] true, its [subtype] whatever it says. *)
+let failed_result ~subtype words =
+  Yojson.Safe.to_string
+    (`Assoc
+      [
+        ("type", `String "result");
+        ("subtype", `String subtype);
+        ("is_error", `Bool true);
+        ("duration_ms", `Int 412);
+        ("duration_api_ms", `Int 0);
+        ("num_turns", `Int 1);
+        ("result", `String words);
+        ("stop_reason", `String "stop_sequence");
+        ("session_id", `String "aaaaaaaa-2222-4333-8444-555555555555");
+        ("total_cost_usd", `Int 0);
+        ("usage", usage_json Llm.unused);
+      ])
+
+let within text piece =
+  let last = String.length text - String.length piece in
+  Seq.exists (fun index -> String.sub text index (String.length piece) = piece) (Seq.init (max 0 (last + 1)) Fun.id)
+
+let worded fault = (Widgets.Fault.of_fault (Model_unreachable { fault })).said
+
 let () =
   Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-streaming-config" "");
   let total (usage : Llm.usage) = usage.input + usage.written + usage.output + ((usage.cached + 9) / 10) in
@@ -177,7 +201,7 @@ let () =
         (fun (message, streamed) ->
           let body = Yojson.Safe.to_string (`Assoc [ ("error", `Assoc [ ("message", `String message); ("type", `String "invalid_request_error") ]) ]) in
           match Streaming.Reply.ending (assembled (Streaming.Chat_completions.parsed (if streamed then "data: " ^ body else body))) with
-          | Failed { code = "invalid_request_error"; message = said } -> said = message
+          | Failed (Unknown said) -> said = Derived.Words.spoken (Some message)
           | Coming | Answered | Refused _ | Failed _ -> false);
       Test.make ~name:"claude -p: on any chunking the text deltas add up to the result, the thinking is whole, the usage is the result's"
         ~count:(Pbt.count 300) ~print:(fun (reply, _) -> print_reply reply) (Gen.pair reply cuts) (fun (reply, cuts) ->
@@ -235,6 +259,47 @@ let () =
               && List.nth heard (List.length heard - 1) = Over
           | Ok _, spent, _, _ -> Test.fail_reportf "%d charges for one turn" (List.length spent)
           | Error _, _, _, _ -> Test.fail_report "the turn failed");
+      Test.make ~name:"Claude Code's 5-hour limit, as it ends a turn, reads as the usage limit and its reset, never as its subtype" ~count:1 Gen.unit (fun () ->
+          let file = Filename.temp_file "teaide-limit" ".jsonl" in
+          Out_channel.with_open_bin file (fun channel ->
+              Out_channel.output_string channel
+                (failed_result ~subtype:"success" "You've hit your 5-hour limit \u{00B7} resets 1:30pm (Europe/Istanbul)" ^ "\n"));
+          let folder = project ~command:"/bin/sh" ~args:[ "-c"; "cat > /dev/null; cat \"$0\""; file ] ~output:(Some "stream-json") in
+          match metered folder with
+          | Error (`Model (Protocol.Usage_limit { runtime = Runtime_claude_code; resets = Some "1:30 PM" } as fault)), _, _, _ ->
+              let said = worded fault in
+              (said = "Claude Code's usage limit is reached. It resets at 1:30 PM." || Test.fail_reportf "it says %S" said)
+              && (not (within said "success") || Test.fail_reportf "the subtype leaks: %S" said)
+          | Error (`Model fault), _, _, _ -> Test.fail_reportf "the turn failed as %s" (Yojson.Basic.to_string (Protocol.model_fault_to_json fault))
+          | Error _, _, _, _ -> Test.fail_report "the turn failed otherwise"
+          | Ok _, _, _, _ -> Test.fail_report "the turn answered");
+      Test.make ~name:"no failed Claude Code result says its subtype, whatever its words" ~count:(Pbt.count 300)
+        ~print:(fun (subtype, words) -> subtype ^ " / " ^ words)
+        Gen.(
+          pair
+            (map (fun letters -> "sub_" ^ letters) (string_size ~gen:(char_range 'a' 'z') (int_range 4 10)))
+            (oneof
+               [
+                 Pbt.utf8;
+                 map
+                   (fun ((which, hour, minute), (half, zone)) ->
+                     Printf.sprintf "You've hit your %s limit \u{00B7} resets %d%s%s (%s)" which hour (match minute with 0 -> "" | minute -> Printf.sprintf ":%02d" minute) half zone)
+                   (pair (triple (oneof_list [ "5-hour"; "weekly"; "session"; "Opus" ]) (int_range 1 12) (int_range 0 59)) (pair (oneof_list [ "am"; "pm" ]) (oneof_list [ "Europe/Istanbul"; "UTC" ])));
+                 oneof_list [ "Invalid API key \u{00B7} Please run /login"; "API Error: Repeated 529 Overloaded errors"; ""; "Claude Code broke." ];
+               ]))
+        (fun (subtype, words) ->
+          assume (not (within words subtype));
+          match Streaming.Reply.ending (assembled (Streaming.Claude_code.parsed (failed_result ~subtype words))) with
+          | Failed failure ->
+              let fault = Model.failed failure in
+              let said = worded fault in
+              (not (within said subtype) || Test.fail_reportf "%S says the subtype" said)
+              && (not (within (Yojson.Basic.to_string (Protocol.model_fault_to_json fault)) subtype) || Test.fail_report "the fault keeps the subtype")
+              && ((not (String.starts_with ~prefix:"You've hit your" words)) || (match fault with Usage_limit { resets = Some _; _ } -> true | _ -> false) || Test.fail_reportf "%S is not read as a limit with its reset" words)
+          | Coming | Answered | Refused _ -> Test.fail_report "the reply did not fail");
+      Test.make ~name:"the Messages API's overloaded error reads as overloaded" ~count:1 Gen.unit (fun () ->
+          let line = "data: " ^ Yojson.Safe.to_string (`Assoc [ ("type", `String "error"); ("error", `Assoc [ ("type", `String "overloaded_error"); ("message", `String "Overloaded") ]) ]) in
+          match Streaming.Reply.ending (assembled (Streaming.Messages.parsed line)) with Failed Overloaded -> true | _ -> Test.fail_report "not read as overloaded");
       Test.make ~name:"a command that prints plain text is charged an estimate, and says so" ~count:(Pbt.count 10) Pbt.utf8 (fun said ->
           let file = Filename.temp_file "teaide-plain" ".txt" in
           Out_channel.with_open_bin file (fun channel -> Out_channel.output_string channel said);
