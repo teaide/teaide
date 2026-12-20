@@ -2,13 +2,14 @@ open Jsonkit.Primitives
 
 type chat = { project : string; session : Protocol.session_ref } [@@deriving json]
 type message = { text : string; attachments : Protocol.chat_attachment list }
+type held = { message : message; said : string option }
 
 type entry =
   | Checked_out of { chat : chat; path : string } [@name "checked_out"]
   | Filed of { chat : chat; filing : Protocol.chat_filing } [@name "filed"]
   | Made of Ownership.made [@name "made"]
   | Retired of { path : string } [@name "retired"]
-  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list [@default []] } [@name "held"]
+  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list [@default []]; said : string option [@option] } [@name "held"]
   | Released of { chat : chat } [@name "released"]
 [@@deriving json] [@@compact_variants]
 
@@ -71,7 +72,13 @@ let owner t path =
        t)
 
 let held t chat =
-  Option.join (List.find_map (function Held { chat = held; text; attachments } when held = chat -> Some (Some { text; attachments }) | Released sent when sent.chat = chat -> Some None | _ -> None) t)
+  Option.join
+    (List.find_map
+       (function
+         | Held { chat = held; text; attachments; said } when held = chat -> Some (Some { message = { text; attachments }; said })
+         | Released sent when sent.chat = chat -> Some None
+         | _ -> None)
+       t)
 
 let waiting t ~project =
   List.filter_map
@@ -83,7 +90,7 @@ let waiting t ~project =
 
 let moved chat ~into arrived held =
   let there = { chat with project = into } in
-  Option.fold ~none:[] ~some:(fun { text; attachments } -> [ Held { chat = there; text; attachments } ]) held
+  Option.fold ~none:[] ~some:(fun { message = { text; attachments }; said } -> [ Held { chat = there; text; attachments; said } ]) held
   @ [ Filed { chat = there; filing = arrived }; Filed { chat; filing = Filing_left { into } } ]
 
 let returnable t chat =

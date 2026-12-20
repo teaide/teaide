@@ -6,12 +6,16 @@ type chat = { project : string; session : Protocol.session_ref }
 (** A new chat's first message: its words and the files that came with them. *)
 type message = { text : string; attachments : Protocol.chat_attachment list }
 
+(** Held words and the thread's turn that already says them, when the chat said them before it moved. *)
+type held = { message : message; said : string option }
+
 type entry =
   | Checked_out of { chat : chat; path : string }  (** The chat's next turns run in this checkout. *)
   | Filed of { chat : chat; filing : Protocol.chat_filing }
   | Made of Ownership.made
   | Retired of { path : string }  (** A worktree TeaIDE made is gone. *)
-  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list }  (** A new chat's first message, sent where the chat is filed. *)
+  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list; said : string option }
+      (** Words sent where the chat is filed: a new chat's first message, or the one its move took along. *)
   | Released of { chat : chat }  (** The held message was sent. *)
 
 type t
@@ -26,11 +30,11 @@ val checkout : t -> chat -> string option
 val runs_in : t -> chat -> standing:Checkout.t -> Checkout.t list -> Checkout.t
 val filing : t -> chat -> Protocol.chat_filing option
 val owner : t -> string -> Ownership.owner
-val held : t -> chat -> message option
+val held : t -> chat -> held option
 val returnable : t -> chat -> string option
 val chats_in : t -> at:(string -> bool) -> chat list
 
-val moved : chat -> into:string -> Protocol.chat_filing -> message option -> entry list
-val waiting : t -> project:string -> (chat * message) list
+val moved : chat -> into:string -> Protocol.chat_filing -> held option -> entry list
+val waiting : t -> project:string -> (chat * held) list
 val entry_to_json : entry -> Yojson.Basic.t
 val entry_of_json : Yojson.Basic.t -> entry
