@@ -158,7 +158,7 @@ const game = await asked("widget: a 2048 game", "Game2048");
 const todos = await asked("Build todomvc widget", "Todomvc");
 const ticker = await asked("widget: a ticker that ticks", "Ticker");
 const tickerSteps = logged("agent.step").filter((event) => agentsOf(ticker).includes(event.payload.agent)).map((event) => event.payload.description);
-check("the ticker's first draft does not build and its blocks of changes mend it", tickerSteps.some((step) => /failed to build/.test(step)) && readFileSync(join(config, "widgets", "Ticker.elm"), "utf8").includes("Widget.emptyState "), JSON.stringify(tickerSteps));
+check("the ticker's first draft does not build and its blocks of changes mend it", tickerSteps.some((step) => /didn.t build: /.test(step)) && readFileSync(join(config, "widgets", "Ticker.elm"), "utf8").includes("Widget.emptyState "), JSON.stringify(tickerSteps));
 const tickerSaid = logged("agent.message").filter((event) => agentsOf(ticker).includes(event.payload.agent)).map((event) => event.payload.text);
 check("the ticker's chat shows the maker's steps and none of its module or blocks", tickerSaid.length === 0 && tickerSteps.length > 0, JSON.stringify(tickerSaid));
 const recorder = await asked("widget: a voice recorder", "Recorder");
