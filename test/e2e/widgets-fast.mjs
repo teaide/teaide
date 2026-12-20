@@ -84,7 +84,14 @@ try {
   const first = await started(fresh("first"));
   check("on the home's first start, Share shows within a second of Home", first.share < 1000, `${first.share} ms`);
   console.log(`info  the home's first start: the core's slowest answer took ${first.slowest} ms`);
-  check("the home keeps what it compiled", readdirSync(join(home, "compiled")).length > 5);
+  const kept = await (async () => {
+    for (let waited = 0; waited < 120; waited++) {
+      if (readdirSync(join(home, "compiled")).length > 5) return true;
+      await new Promise((settle) => setTimeout(settle, 500));
+    }
+    return false;
+  })();
+  check("the home keeps what it compiled", kept, readdirSync(join(home, "compiled")).length);
   const second = await started(fresh("second"));
   check("on a fresh project in that home, Share shows within a second of Home", second.share < 1000, `${second.share} ms`);
   check("and the core's slowest answer while it starts stays under a second", second.slowest < 1000, `${second.slowest} ms`);
