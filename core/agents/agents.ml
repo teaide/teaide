@@ -1528,13 +1528,11 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     let meter = run.meter delivery agent own model and workspace = Os.workspace (Job.os own) in
     let budget = ref Budget.start in
     let own_session =
-      match (Model.helper Build.current model, Model.runtime model) with
-      | Ok _, _ | Error _, None -> None
-      | Error _, Some _ ->
-          Some
+      Option.map
+        (fun _ ->
             {
               Model.live = t.live;
-              conversation = "work:" ^ agent_key;
+              conversation = agent_key;
               next = Native_session.Opening;
               settled = ignore;
               tools =
@@ -1545,7 +1543,8 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                          ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
                     (Integration.Mcp_host.opened (Integration.Hub.surface t.hub ~skipped:[]) (fun (entry : Integration.Surface.entry) _ ->
                          Lwt.return_error (Device.refused ~name:entry.call "work answers with programs, not tool calls"))));
-            }
+            })
+        (Model.runtime model)
     in
     {
       Driver.ask =

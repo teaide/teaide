@@ -788,10 +788,7 @@ let () =
               | Protocol.Problem { problem } as refused ->
                   Lwt.bind
                     (Converse.unstarted converse session held
-                       (match problem with
-                       | Model_not_configured { setup = Helpers_need_key } -> Model.helpers_need_key
-                       | Model_not_configured _ -> "There is no model to answer with here yet. Choose one with the model chip, then send it again."
-                       | other -> Yojson.Basic.to_string (Protocol.problem_to_json other)))
+                       (Converse.plainly problem))
                     (fun () -> reply refused)
               | answered -> reply answered
             in
@@ -1177,10 +1174,7 @@ let () =
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
                      Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~work:(fun working ->
                          Lwt.map
-                           (Result.map_error (function
-                             | Protocol.Model_not_configured { setup = Helpers_need_key } -> Model.helpers_need_key
-                             | Model_not_configured _ -> "There is no model to do this work with here yet. Choose one with the model chip, then ask again."
-                             | problem -> Yojson.Basic.to_string (Protocol.problem_to_json problem)))
+                           (Result.map_error Converse.plainly)
                            (Converse.worked converse ~by working));
                      Converse.watch converse ~owner ~arrived:(released ~by ~reply:(fun _ -> Lwt.return_unit)));
                  Lwt.async (fun () -> Seen.watch seen hub);
