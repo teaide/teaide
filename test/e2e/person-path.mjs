@@ -7,7 +7,9 @@
 // model at its usage limit says so, with Choose another model. (7) At 390, steps 1, 3 and 5 again.
 // Steps 2 and 3 are marked pending on branch chat-move: a failure there is reported as PEND and fails the suite only
 // with PERSON_PATH_STRICT=1, until that branch lands. The usage limit comes from a fake Claude Code on the chat's
-// command that answers its turn with the refused result line.
+// command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
+// the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code: Changed 2 files opens the diff, and
+// no code word or key reaches the chat; "make a widget: …" on the same Claude Code makes the widget.
 // Usage: node person-path.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -149,6 +151,16 @@ cat > /dev/null
 chmodSync(fakeClaude, 0o755);
 writeFileSync(join(limited, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: fakeClaude }));
 
+const owned = clone("owned", { "lib/tables.ml": "let store = ref []\n", "lib/sql.ml": "let unique_keys schema = schema\n" });
+const ownComments = { "lib/tables.ml": "(* Tables known so far. *)\nlet store = ref []\n", "lib/sql.ml": "(* Every set of unique columns. *)\nlet unique_keys schema = schema\n" };
+const ownClaude = join(scratch, "own", "claude");
+mkdirSync(dirname(ownClaude), { recursive: true });
+writeFileSync(ownClaude, `#!/bin/sh
+FAKE_CLAUDE_FILES='${JSON.stringify(ownComments).replaceAll("'", "'\\''")}' FAKE_CLAUDE_BRIEF='Comment the two files' FAKE_CLAUDE_DONE='Both files have their comments.' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
+`);
+chmodSync(ownClaude, 0o755);
+writeFileSync(join(owned, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: ownClaude }));
+
 const served = async (args, cwd) => {
   const core = start(program, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
   let printed = "";
@@ -256,6 +268,46 @@ try {
     check("6", "it says Claude Code's usage limit is reached", true);
     check("6", "with Choose another model", (await own.getByRole("button", { name: "Choose another model" }).count()) > 0);
     check("6", "and never the subtype success", !(await own.locator(".ch-thread").innerText()).includes("success"));
+    await own.close();
+  });
+
+  await attempt("8", "an edit on the person's own Claude Code, with no API key", async () => {
+    const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await own.goto(opened(owned));
+    await own.locator('.hs-dock [data-dock="view:threads"]').click();
+    await own.getByRole("button", { name: "New chat in owned", exact: true }).click();
+    await own.locator("#ch-say").fill("add comments to 2 files");
+    await own.locator("#ch-say").press("Enter");
+    const thread = own.locator(".ch-thread");
+    const changed = thread.locator(".ch-changed");
+    await changed.waitFor({ timeout: 90000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("8", "the turn ends with Changed 2 files", /^Changed 2 files/.test(await changed.innerText()), await changed.innerText());
+    check("8", "both files are changed in the clone", Object.entries(ownComments).every(([path, text]) => readFileSync(join(owned, path), "utf8") === text));
+    const said = await own.locator(".ch-main").innerText();
+    check("8", "no code word and no talk of a key", !/model_not_configured|helpers_need_key|API key/.test(said), said.slice(-300));
+    await changed.click();
+    await own.locator('.ed-body[aria-label^="Diff of "]').waitFor({ timeout: 30000 });
+    check("8", "Changed opens the diff", true);
+    await shot(own, "person-own-agent-edit-1440.png");
+    await own.close();
+  });
+
+  await attempt("8", "a widget on the person's own Claude Code, with no API key", async () => {
+    const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await own.goto(opened(owned));
+    await own.locator('.hs-dock [data-dock="view:threads"]').click();
+    await own.getByRole("button", { name: "New chat in owned", exact: true }).click();
+    await own.locator("#ch-say").fill("make a widget: a dictaphone with an equalizer");
+    await own.locator("#ch-say").press("Enter");
+    const widget = own.locator('.ch-thread .ch-made[data-made="Dictaphone"]');
+    await widget.waitFor({ timeout: 120000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the widget chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("8", "a widget asked for in a chat on the same Claude Code is made", /Dictaphone is ready/.test(await widget.innerText()));
+    const widgetSaid = await own.locator(".ch-main").innerText();
+    check("8", "and no code word or talk of a key there either", !/model_not_configured|helpers_need_key|helper_on_plan|API key/.test(widgetSaid), widgetSaid.slice(-300));
     await own.close();
   });
 

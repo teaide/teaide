@@ -799,6 +799,14 @@ let stopped t question =
   | Some (Steer goal) -> Agents.stop_goal t.agents goal
   | Some Answer | None -> asked
 
+let plainly : Protocol.problem -> string = function
+  | Model_not_configured { setup = Helpers_need_key } -> Model.helpers_need_key
+  | Model_not_configured _ -> "There is no model to do this with here yet. Choose one with the model chip, then ask again."
+  | Chat_place_refused { report; _ } | Project_unopened { report; _ } -> report
+  | Turn_empty -> "The message is empty."
+  | Turn_too_long { length } -> Printf.sprintf "The message is too long: %d characters." length
+  | _ -> "TeaIDE could not do that here. Tell the person in one sentence that it did not work, and ask how to go on."
+
 let refused (refusal : Protocol.place_refusal) =
   let report =
     match refusal with
@@ -1214,7 +1222,7 @@ let handed t (moving : Agents.moving) =
       Lwt.map
         (Result.fold
            ~ok:(fun () -> Ok (Agents.Moved_into (Projects.Project.name destination)))
-           ~error:(function Protocol.Chat_place_refused { report; _ } -> Error report | problem -> Error (Yojson.Basic.to_string (Protocol.problem_to_json problem))))
+           ~error:(fun problem -> Error (plainly problem)))
         (moved t (Thread_session { conversation = moving.thread }) ~into:(Projects.Project.folder destination)
            ~arrival:
              (Brought
@@ -1239,7 +1247,7 @@ let branched t ({ thread; worktree = { base; name } } : Agents.branching) =
         | After_chat -> Projects.Ownership.named t.this (Result.fold ~ok:(fun (conversation : Chat.Conversation.t) -> conversation.title) ~error:(fun _ -> "") (found t thread))
       in
       Lwt.map
-        (Result.map_error (function Protocol.Chat_place_refused { report; _ } -> report | problem -> Yojson.Basic.to_string (Protocol.problem_to_json problem)))
+        (Result.map_error plainly)
         (worktree_made t session ~base branch)
 
 let window t =
