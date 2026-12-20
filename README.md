@@ -47,7 +47,7 @@ Details in [docs/dev.md](docs/dev.md).
 
 ## Status
 
-0.1.1, macOS and Linux. Windows and a browser version are next. [CHANGELOG](CHANGELOG.md)
+0.1.2, macOS 13 or later and Linux. Windows and a browser version are next. [CHANGELOG](CHANGELOG.md)
 
 ## License
 

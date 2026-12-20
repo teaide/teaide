@@ -1,6 +1,6 @@
 # TeaIDE cloud
 
-Built 2026-12-12. This is the first piece of the network in [`network.md`](network.md) §11.5: rendezvous and a blind relay. It is for one person and their own devices, for example a Mac and an iPhone. It runs locally (`docs/dev.md`) and on an Ubuntu machine through puppetx (`infra/cloud/`): Caddy terminating TLS in front of the server on loopback, the sign-in config placed by hand, a daily backup (`docs/dev.md`). Nothing is hosted yet.
+Built 2026-12-12. This is the first piece of the network in [`network.md`](network.md) §11.5: rendezvous and a blind relay. It is for one person and their own devices, for example a Mac and an iPhone. It runs locally (`docs/dev.md`) and on an Ubuntu machine through puppetx (`infra/cloud/`): Caddy terminating TLS in front of the server on loopback, the sign-in config placed by hand, a daily backup (`docs/dev.md`). It runs at cloud.teaide.dev.
 
 People sign in with GitHub, Google, Microsoft, Apple or their company's SSO, finishing in the browser (below). The shell's sheet is board L; the command line does the same:
 
