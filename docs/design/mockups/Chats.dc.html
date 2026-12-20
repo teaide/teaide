@@ -597,7 +597,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 
 <sc-if value="{{ rich.widget }}">
 <div class="ra">
-<p>Eye Break can help: every 20 minutes it asks you to look about 6 m away for 20 seconds. Here it is, running:</p>
+<p>Here's Eye Break, running:</p>
 <section class="ra-block ra-widget" aria-label="Eye Break, a live widget">
 <div class="ra-head"><img src="../../../examples/apps/eye-break/icon.svg" alt=""><span class="ra-label"><b>Eye Break</b> · live widget</span><button class="ra-ghost" onClick="{{ addWidget }}"><span class="chat-icon chat-icon--pin" aria-hidden="true"></span><span>Add to Home</span></button></div>
 <div class="ra-widget-body">
@@ -927,7 +927,7 @@ class Component extends DCLogic {
       { state: 'headings', model: models.claude, title: 'Before 0.2', preview: 'What is left before the 0.2 release?' },
       { state: 'callout', model: models.qwen, title: 'Push to main', preview: 'Can I push to main right now?' },
       { state: 'inline', model: models.claude, title: 'Bucket interval', preview: 'Where is the bucket interval set?' },
-      { state: 'widget', model: models.openai, title: 'Tired eyes', preview: 'My eyes are tired after all these reviews' },
+      { state: 'widget', model: models.openai, title: 'Break timer', preview: 'Add a break timer to this chat' },
       { state: 'suggestion', model: models.claude, title: 'Configured resolution', preview: 'Can the query use the configured resolution?' },
     ];
     if (preview.get('answers')) groups[groups.length - 1].chats.unshift(...richStates.map(r => ({ ...r, id: 'rich-' + r.state })));
