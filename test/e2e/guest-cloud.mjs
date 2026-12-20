@@ -328,7 +328,7 @@ for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
   check(`${engine} 390: no needs-you count and no outside-this-chat notice for the guest`, quiet, await words());
   await mac.goto(macHome);
   await mac.locator('.hs-dock [data-dock="view:threads"]').click();
-  await mac.getByText(asked).first().click();
+  await mac.locator("[data-chat]:visible", { hasText: asked }).first().click().catch(() => null);
   check(
     `${engine}: the owner's thread shows her words with her name, and no refusal`,
     await onMac((typed) => { const thread = document.querySelector(".ch-thread")?.textContent ?? ""; return thread.includes(typed) && thread.includes("Vera") && !/answers only|Not started/.test(thread); }, typed, 20000),

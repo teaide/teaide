@@ -140,13 +140,13 @@ let command held (command : Protocol.command) =
   | Spend_read { conversation } | Plan_read { conversation } | Plan_write { conversation; _ } | Plan_retitle { conversation; _ } | Plan_give { conversation; _ } ->
       ours (Thread_session { conversation })
   | Queue_list { session } | Queue_raise { session; _ } | Queue_send { session; _ } | Queue_remove { session; _ } -> ours session
-  | Presence_read | Presence_typing { state = Typing_stopped } -> Ok command
+  | Presence_read | Presence_typing { state = Typing_stopped } | Device_asks -> Ok command
   | Presence_typing { state = Typing_in { item } } -> Option.to_result ~none:(beyond Beyond_other_chat) (Option.map (fun _ -> command) (Room.names (Sight.room held) item))
   | Tool_call { integration; tool; arguments; _ } -> Result.map (fun _ -> command) (call held ~integration ~tool arguments)
   | File_save { path; _ } | File_external { path } -> Error (beyond (Beyond_file { path }))
   | Input_submit _ | Chat_say { session = None; _ } | Chat_start _ | Chat_new _ | Chat_relay _ | Conversation_ask _ | Conversation_fork _ -> Error (beyond Beyond_other_chat)
   | File_list _ | Widget_event _ | Widget_pointer _ | Widget_create _ | Widget_create_from_bus _ | Comment_on_widget _ | Comment_on_node _ | Person_invite _
-  | Invite_revoke _ | Github_connect _ | Integration_secret _ | Integration_use _ | Widget_drop _ | Widget_restore _ | Device_pair _ | Device_revoke _ | Device_decline _ | Device_asks | Wifi_set _
+  | Invite_revoke _ | Github_connect _ | Integration_secret _ | Integration_use _ | Widget_drop _ | Widget_restore _ | Device_pair _ | Device_revoke _ | Device_decline _ | Wifi_set _
   | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_in_stop | Cloud_sign_in_reopen | Cloud_sign_out | Cloud_revoke _ | Auto_view _ | Chat_action _ | Ref_focused _ | Room_agents_rule _
   | Chat_place _ | Chat_edits_choose _ | Chat_access_remove _ | Bar_place _ | Chat_opener _ | Chat_open _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _
   | Worktree_retire _ | Model_settings _ | Model_configure _ | Chat_model _ | Conversation_set _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Pull_rule _
