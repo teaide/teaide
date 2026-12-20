@@ -73,7 +73,7 @@ timedOut }`. Its card says it in words. Only a typed command gets "Always", whic
 
 **`llms.txt` and the skill.** `Widgets.Llms.page` is generated from the sources the core loads: the outlines of `Widget`, `Live`, `Canvas`, `Bus` and `Scheme` as the host builds them, app.json, the rules, replay tests, the scheme protocol and the five examples whole, as compiled into the core from `examples/apps/`. The core serves it at `/llms.txt`; `docs/dune` promotes it to `docs/llms.txt`. The skill is `docs/skills/teaide-app/SKILL.md`.
 
-**Replay tests.** `tests/replay.json` is `{ entry, steps }`: shows, hides, press, key, submit, pointer and feed, run in teagent with no integration (`core/widgets/replay.ml`); after each step the view is checked as the display channel checks it.
+**Replay tests.** `tests/replay.json` is `{ entry, steps }`: shows, hides, press, key, submit, pointer, feed, answer and ticks (that many ticks of the view's clock, fewer once it stops), run in teagent with no integration (`core/widgets/replay.ml`); after each step the view is checked as the display channel checks it.
 
 **The five examples** (`examples/apps/`): `panel` (agents at work from the Bus, with a filter), `canvas` (a plasma shader that follows the pointer), `server` (a read-only `recipes:` scheme), `filesystem` (a `scratch:` folder in memory: list, read, write, remove), `game` (catch the star on an 8 by 8 grid, arrows or swipes).
 
