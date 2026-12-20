@@ -146,9 +146,7 @@ let shell = Phone_release.version
 let guest =
   Option.bind cloud (fun _ ->
       (match String.starts_with ~prefix:"#invite=" (fragment location) with
-      | true ->
-          session_set "teaide-guest" (String.sub (fragment location) 1 (String.length (fragment location) - 1));
-          replaced Js.Json.null "" (pathname location ^ query location)
+      | true -> session_set "teaide-guest" (String.sub (fragment location) 1 (String.length (fragment location) - 1))
       | false -> ());
       Option.bind (Js.Nullable.toOption (session_get "teaide-guest")) (fun words ->
           let found = params words in
@@ -238,6 +236,7 @@ let moved next =
 
 let ended visit =
   session_remove "teaide-guest";
+  replaced Js.Json.null "" (pathname location ^ query location);
   moved (Ended visit)
 
 let database () =
@@ -386,7 +385,7 @@ let receive wire stream =
       | Some ({ ended = true; _ }) -> resolve None [@u]
       | Some inbox -> inbox.waiting <- Some (fun frame -> resolve frame [@u]))
 
-let opened_link shown =
+let opened_link ~closed shown =
   match cloud with
   | None -> resolved None
   | Some base ->
@@ -403,20 +402,17 @@ let opened_link shown =
           on_link_close link (fun () ->
               (match !current with Some live when live == wire -> current := None | Some _ | None -> ());
               List.iter (fun (_, inbox) -> delivered inbox None) (Js.Dict.entries wire.inboxes |> Array.to_list);
+              closed ();
               resolve None [@u]))
 
 let linking (device : enrolled) =
   let* proven = device_session device in
   match proven with
-  | Proven session -> opened_link session
+  | Proven session -> opened_link ~closed:ignore session
   | Refused ->
       let* () = forget "enrolment" in
       resolved None
   | Unreached -> resolved None
-
-let visiting (visit : guest) =
-  let* key = Phone_seal.door visit.secret in
-  opened_link (String.concat "." [ "door"; visit.mac.device; visit.invite; Phone_seal.encoded key ])
 
 let stream wire (mac : mac) ~claim ~paired ~proof opening =
   let id = "s_" ^ String.concat "" (String.split_on_char '-' (random_hex ())) in
@@ -472,7 +468,16 @@ let rec wired () =
   | Some wire -> resolved (Some wire)
   | None -> (
       match guest with
-      | Some visit -> visiting visit
+      | Some invited ->
+          let* key = Phone_seal.door invited.secret in
+          let lost () =
+            match !state with
+            | Ready _ ->
+                moved (Unvisited invited);
+                later (fun () -> match !state with Unvisited still when still == invited -> ignore (visit invited) | _ -> ()) 3000
+            | _ -> ()
+          in
+          opened_link ~closed:lost (String.concat "." [ "door"; invited.mac.device; invited.invite; Phone_seal.encoded key ])
       | None ->
           let* device = enrolled () in
           Option.fold device ~none:(resolved None) ~some:linking)

@@ -1803,7 +1803,11 @@ update msg model =
         GuestJoined ->
             case model.admission of
                 Invited invited AtTheDoor ->
-                    startEvent (Start.Opened "view:threads") { model | admission = Invited invited Landing }
+                    let
+                        start =
+                            model.start
+                    in
+                    startEvent (Start.Opened "view:threads") { model | admission = Invited invited Landing, start = { start | showing = Start.Showing "view:threads", switching = Start.Resting } }
 
                 _ ->
                     ( model, Cmd.none )
@@ -4280,6 +4284,24 @@ ownersOnly model asked =
 
 startEvent : Start.Event -> Model -> ( Model, Cmd Msg )
 startEvent event model =
+    (\( moved, commands ) ->
+        case ( model.admission, moved.start.showing ) of
+            ( Invited _ AtTheDoor, _ ) ->
+                ( moved, commands )
+
+            ( Invited _ _, Start.Showing "view:threads" ) ->
+                ( moved, commands )
+
+            ( Invited _ _, _ ) ->
+                ( model, Cmd.none )
+
+            ( Seated, _ ) ->
+                ( moved, commands )
+
+            ( Lapsed _, _ ) ->
+                ( moved, commands )
+    )
+    <|
     Maybe.withDefault ( model, Cmd.none )
         (Maybe.map
             (\now ->
@@ -8835,8 +8857,11 @@ frame =
 
 view : Model -> Html Msg
 view model =
-    case model.admission of
-        Invited invited AtTheDoor ->
+    case ( Cloud.view FromCloud model.cloud, model.admission ) of
+        ( Just page, _ ) ->
+            page
+
+        ( Nothing, Invited invited AtTheDoor ) ->
             let
                 host =
                     invited.invitation.host
@@ -8931,7 +8956,7 @@ view model =
                     }
                 )
 
-        Lapsed host ->
+        ( Nothing, Lapsed host ) ->
             Ui.Os.guestPage
                 (Ui.Os.Told
                     { heading = "This invite has ended"
@@ -8941,13 +8966,8 @@ view model =
                     }
                 )
 
-        _ ->
-            case Cloud.view FromCloud model.cloud of
-                Just page ->
-                    page
-
-                Nothing ->
-                    workbench model
+        ( Nothing, _ ) ->
+            workbench model
 
 
 workbench : Model -> Html Msg

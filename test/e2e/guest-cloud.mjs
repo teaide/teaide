@@ -3,13 +3,13 @@
 // cloud server that serves the app's origin, a stand-in for app.teaide.dev serving the shell packaged by
 // scripts/package-app.sh, and a Mac's core signed in with GitHub and linked. The owner invites Asya: the link is the
 // app's, its secret in the fragment. Asya (headless Chrome at 390, a browser that never signed in) opens it, joins, and
-// lands on Home — every fetch and socket carried by sealed streams through the invite's door, none to the core's own
+// lands in Chats with no Home, dock or other app — every fetch and socket carried by sealed streams through the invite's door, none to the core's own
 // port. Share's sheet says where its link opens at 1440 and 390: signed out with no address, its notice leads with Sign
 // in and offers no link; signed in, The link opens anywhere and Create link makes the cloud link Asya opens; a build
-// with no cloud keeps the Tailscale and Wi-Fi words. A second link made at 390 lets another guest join. A key that fits no door opens nothing. The owner revokes the invite: her page says it has ended at once. The
+// with no cloud keeps the Tailscale and Wi-Fi words. A second link made at 390 lets another guest join. A key that fits no door opens nothing. Vera, invited to one chat of a project whose log holds 3000+ events, opens it in Chrome and WebKit at 390: the thread loads within a few seconds, nothing outside the chat is reachable, and a dropped link shows Try now, never sign-in. The owner revokes the invite: her page says it has ended at once. The
 // cloud never saw the secret. No live models. Screenshots of each state when a folder is given.
 // Usage: node guest-cloud.mjs [build dir] [screenshots dir].
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
@@ -68,6 +68,16 @@ const project = join(scratch, "project");
 mkdirSync(project);
 execFileSync("git", ["init", "-q", project]);
 writeFileSync(join(project, "README.md"), "# a guest through the cloud\n");
+mkdirSync(join(project, ".teaide", "log"), { recursive: true });
+const asked = "What is in this project?";
+const answered = "One readme, for a guest through the cloud.";
+writeFileSync(join(project, ".teaide", "replay.json"), JSON.stringify({ questions: [{ question: asked, turns: Array.from({ length: 4 }, () => ({ reply: answered })) }], goals: [] }));
+writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: join(project, ".teaide", "replay.json") }));
+const seeded = 3200;
+writeFileSync(
+  join(project, ".teaide", "log", "events.jsonl"),
+  Array.from({ length: seeded }, (_, at) => JSON.stringify({ seq: at + 1, ts: 1797000000 + at, session: "s_seeded", kind: "pack.installed", payload: { widget: "HomeWorkspace", pack: "home" } })).join("\n") + "\n",
+);
 const config = join(scratch, "config");
 const home = join(scratch, "home");
 mkdirSync(config);
@@ -199,11 +209,12 @@ await shoot(astray, "guest-unreached");
 await astray.context().close();
 
 await guest.goto(link);
-check("the guest's page drops the fragment from its address", await onGuest(() => location.hash === "", null, 10000), guest.url());
+check("the guest's page keeps the invite in its address, so the link opens again in another browser", await onGuest(() => location.hash.startsWith("#invite="), null, 10000), guest.url());
 check("guest-join: through the cloud Asya reads the Join card", await onGuest(() => !!document.querySelector("[data-join]"), null, 60000), (await guest.evaluate(() => document.body.innerText)).slice(0, 400));
 await shoot(guest, "guest-join");
 await guest.locator("#guest-join").click();
-check("she joins and lands on Home, with no account button", await onGuest(() => !document.querySelector("[data-join]") && !!document.querySelector(".wb-home") && !document.querySelector("[data-account]"), null, 40000), (await guest.evaluate(() => document.body.innerText)).slice(0, 400));
+const heldInChats = () => !document.querySelector("[data-join]") && !!document.querySelector('.hs-appbar[data-app="view:threads"]') && !document.querySelector(".hs-dock, [data-dock], [data-account], [data-start-home]");
+check("she joins and lands in Chats, with no Home, dock or account button", await onGuest(heldInChats, null, 40000), (await guest.evaluate(() => document.body.innerText)).slice(0, 400));
 await shoot(guest, "guest-in");
 check("her page never reached the core's own port", !reached.some((address) => address.includes(`:${corePort}`)), reached.filter((address) => address.includes(`:${corePort}`)).join(" "));
 check("nor the cloud with anything but its link", reached.filter((address) => address.startsWith(cloud)).every((address) => new URL(address).pathname === "/link"), reached.filter((address) => address.startsWith(cloud)).join(" "));
@@ -215,9 +226,80 @@ other.on("pageerror", (e) => errors.push(`other guest: ${e}`));
 await other.goto(second.made);
 check("Mira opens the 390 link through the cloud and reads the Join card", await other.waitForFunction(() => !!document.querySelector("[data-join]"), null, { timeout: 60000 }).then(() => true, () => false), (await other.evaluate(() => document.body.innerText)).slice(0, 400));
 await other.locator("#guest-join").click();
-check("Mira joins and lands on Home", await other.waitForFunction(() => !document.querySelector("[data-join]") && !!document.querySelector(".wb-home"), null, { timeout: 40000 }).then(() => true, () => false), (await other.evaluate(() => document.body.innerText)).slice(0, 400));
+check("Mira joins and lands in Chats, with no Home or dock", await other.waitForFunction(heldInChats, null, { timeout: 40000 }).then(() => true, () => false), (await other.evaluate(() => document.body.innerText)).slice(0, 400));
 await shoot(other, "guest-in-second");
 await other.context().close();
+
+const feed = (page, token, script) =>
+  page.evaluate(
+    async ({ token, script }) => {
+      const ws = new WebSocket(`${location.origin.replace("http", "ws")}/ws?token=${token}`);
+      const heard = [];
+      ws.onmessage = (message) => heard.push(message.data);
+      await new Promise((resolve) => (ws.onopen = resolve));
+      for (const command of script) ws.send(JSON.stringify(command));
+      for (let tries = 0; tries < 100 && !heard.some((said) => said.includes('"chat.opened"')); tries++) await new Promise((resolve) => setTimeout(resolve, 200));
+      ws.close();
+      return heard.filter((said) => said.includes('"chat.opened"'));
+    },
+    { token, script },
+  );
+const opened = await feed(mac, new URL(url).searchParams.get("token"), [{ kind: "chat.say", payload: { text: asked, session: null, delivery: null, attachments: null } }]);
+const conversation = (opened.join(" ").match(/"conversation":"([^"]+)"/) ?? [])[1] ?? "";
+check("the owner has a chat in a project whose log holds 3000+ events", conversation !== "" && readFileSync(join(project, ".teaide", "log", "events.jsonl"), "utf8").trim().split("\n").length > seeded, opened.join(" ").slice(0, 400));
+for (let tries = 0; tries < 100 && !readFileSync(join(project, ".teaide", "log", "events.jsonl"), "utf8").includes(answered); tries++) await sleep(200);
+const chatLink = await mac.evaluate(
+  async ({ token, chat }) => {
+    const ws = new WebSocket(`${location.origin.replace("http", "ws")}/collab/feed?token=${token}`);
+    const heard = [];
+    ws.onmessage = (message) => heard.push(message.data);
+    await new Promise((resolve) => (ws.onopen = resolve));
+    ws.send(JSON.stringify({ kind: "person.invite", payload: { name: "Vera", role: "builder", hours: 1, scope: ["chat", { chat }] } }));
+    for (let tries = 0; tries < 100 && !heard.some((said) => said.includes('"invite.minted"')); tries++) await new Promise((resolve) => setTimeout(resolve, 200));
+    ws.close();
+    return (heard.map((said) => JSON.parse(said)).find((said) => said.reply?.kind === "invite.minted")?.reply.payload.link) ?? "";
+  },
+  { token: new URL(url).searchParams.get("token"), chat: `thread:${conversation}` },
+);
+check("the owner invites Vera to this one chat, with a cloud link", chatLink.startsWith(`${origin}/#invite=`), chatLink);
+const iphone = await webkit.launch({ headless: true });
+for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
+  const held = await launched.newContext({ viewport: { width: 390, height: 844 }, isMobile: engine === "chrome" ? true : undefined, hasTouch: true, deviceScaleFactor: 2 });
+  await held.addInitScript(() => {
+    const Native = globalThis.WebSocket;
+    globalThis.__teaideLinks = [];
+    globalThis.WebSocket = class extends Native {
+      constructor(...given) {
+        super(...given);
+        globalThis.__teaideLinks.push(this);
+      }
+    };
+  });
+  const one = await held.newPage();
+  one.on("pageerror", (e) => errors.push(`one-chat guest (${engine}): ${e}`));
+  const onOne = (fn, arg, timeout = 20000) => one.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+  const words = async () => (await one.evaluate(() => document.body.innerText)).slice(0, 500);
+  await one.goto(chatLink);
+  check(`${engine} 390: Vera reads the Join card for one chat`, await onOne(() => !!document.querySelector("[data-join]"), null, 60000), await words());
+  await one.locator("#guest-join").click();
+  const joined = Date.now();
+  check(`${engine} 390: the chat's thread loads within a few seconds, over a 3000+ event log`, await onOne((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), answered, 8000), `${Date.now() - joined} ms: ${await words()}`);
+  check(`${engine} 390: she sees that chat alone, with no Home, dock or app to reach`, await onOne(heldInChats, null, 5000), await words());
+  await one.keyboard.press("Escape");
+  check(`${engine} 390: Escape keeps her in the chat`, await onOne(heldInChats, null, 5000), await words());
+  await shoot(one, `guest-one-chat-${engine}`).catch(() => null);
+  await one.evaluate(() => {
+    for (const socket of globalThis.__teaideLinks ?? []) socket.close();
+  });
+  await one.context().setOffline(true);
+  check(`${engine} 390: a dropped link says the invite can’t open right now, with Try now, never sign-in`, await onOne(() => /Can’t open this invite right now\./.test(document.body.innerText) && !document.querySelector(".hs-way"), null, 20000), await words());
+  await shoot(one, `guest-one-chat-dropped-${engine}`).catch(() => null);
+  await one.context().setOffline(false);
+  await one.getByText("Try now").click().catch(() => null);
+  check(`${engine} 390: back online, Try now brings her into the chat again`, await onOne((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), answered, 30000), await words());
+  await one.context().close();
+}
+await iphone.close();
 
 const revoked = await mac.evaluate(
   async ({ token, invite }) => {
