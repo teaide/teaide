@@ -1,4 +1,4 @@
-// The maintainer's path through a release, driven only through the page as a person clicks, on scratch clones with a
+// The person's path through a release, driven only through the page as a person clicks, on scratch clones with a
 // fresh home and config and a replayed model. (1) The launcher with no folder: Home renders, Waiting for you is empty,
 // no NaN or blank labels. (2) In a new chat "open project <clone>": the chat moves and the first message stays first.
 // (3) In the same chat an edit to 3 files ends with Changed 3 files, which opens the diff, with one answer, no Not
@@ -6,9 +6,9 @@
 // signed out and signed in against the local fake cloud, with a guest that has no LAN route: guest-cloud.mjs. (6) A
 // model at its usage limit says so, with Choose another model. (7) At 390, steps 1, 3 and 5 again.
 // Steps 2 and 3 are marked pending on branch chat-move: a failure there is reported as PEND and fails the suite only
-// with FOUNDER_PATH_STRICT=1, until that branch lands. The usage limit comes from a fake Claude Code on the chat's
+// with PERSON_PATH_STRICT=1, until that branch lands. The usage limit comes from a fake Claude Code on the chat's
 // command that answers its turn with the refused result line.
-// Usage: node maintainer-path.mjs [build dir] [screenshots dir].
+// Usage: node person-path.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -22,7 +22,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const build = resolve(process.argv[2] ?? join(here, "../../_build/default"));
 const screenshots = process.argv[3];
 const program = join(build, "core/bin/main.exe");
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-maintainer-")));
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-person-")));
 const home = join(scratch, "state");
 const env = {
   ...process.env,
@@ -35,7 +35,7 @@ const env = {
   TEAIDE_KEYCHAIN: "memory",
 };
 const pending = new Set(["2", "3"]);
-const strict = process.env.FOUNDER_PATH_STRICT === "1";
+const strict = process.env.PERSON_PATH_STRICT === "1";
 const results = [];
 const check = (step, name, ok, detail = "") => {
   const waiting = pending.has(step) && !strict;
@@ -191,7 +191,7 @@ try {
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(launcher.address);
   await attempt("1", "the launcher's Home", () => homeShown(page, "1", 1440));
-  await shot(page, "maintainer-home-1440.png");
+  await shot(page, "person-home-1440.png");
 
   const say = page.locator("#ch-say");
   const thread = page.locator(".ch-thread");
@@ -222,7 +222,7 @@ try {
     await changed.click();
     await page.locator('.ed-body[aria-label^="Diff of "]').waitFor({ timeout: 30000 });
     check("3", "Changed opens the diff", true);
-    await shot(page, "maintainer-changed-1440.png");
+    await shot(page, "person-changed-1440.png");
     const back = page.getByRole("button", { name: "Back to chat", exact: true });
     if ((await back.count()) > 0) await back.click();
   });
@@ -263,7 +263,7 @@ try {
     const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
     await phone.goto(launcher.address);
     await homeShown(phone, "7", 390);
-    await shot(phone, "maintainer-home-390.png");
+    await shot(phone, "person-home-390.png");
     await phone.goto(opened(sqlgg));
     await phone.locator('.hs-tray [data-dock="view:threads"]').click({ timeout: 15000 }).catch(async (error) => {
       throw new Error(error.message.split("\n")[0] + " — the phone shows: " + (await phone.locator("body").innerText()).slice(0, 400).replace(/\s+/g, " "));
@@ -302,5 +302,5 @@ await attempt("5", "Share signed out and signed in, with a guest and no LAN rout
 
 const failed = results.filter((result) => !result.ok && !result.waiting);
 const waiting = results.filter((result) => !result.ok && result.waiting);
-console.log(`maintainer-path: ${results.length - failed.length - waiting.length} ok, ${waiting.length} pending on chat-move, ${failed.length} failed`);
+console.log(`person-path: ${results.length - failed.length - waiting.length} ok, ${waiting.length} pending on chat-move, ${failed.length} failed`);
 process.exit(failed.length === 0 ? 0 : 1);
