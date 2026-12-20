@@ -1,4 +1,4 @@
-/* The workbench of a workspace pack (docs/research/visual.md, the dense direction): chrome on $background, the editor
+/* The workbench of a workspace pack (the visual research, the dense direction): chrome on $background, the editor
    area the one $layer-01 surface, regions touching with 1 px $border-subtle-00 hairlines, xs rows, sm controls.
    Every length is a Carbon spacing or layout-size token; raw numbers are only 1 px hairlines and Carbon's 2 px and
    3 px indicators. Everything here is scoped under .wb, so the built-in screens are untouched. */

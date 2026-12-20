@@ -38,7 +38,7 @@
 ## 0.1.0 · 2026-11-29
 
 The first release: an IDE where agents write the code and people review it, as `TeaIDE.app` for macOS on Apple
-silicon (`docs/release.md`). It gathers what the sqlgg dogfood run (`docs/dogfood/2026-11-27-sqlgg.md`) asked for.
+silicon (`docs/release.md`). It gathers what the sqlgg dogfood run (the private sqlgg dogfood notes) asked for.
 
 - **The agent-first shell.** A project opens on the Agents canvas, the start prompt alone until the first goal. ⌘1
   Agents, ⌘2 Diff, ⌘E the code panel beside them. With no project open, the start screen opens a folder, clones a

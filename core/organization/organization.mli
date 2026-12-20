@@ -1,4 +1,4 @@
-(** The organization's layer of a core (docs/business.md, the shared review queue): the roster's people come in
+(** The organization's layer of a core (the shared review queue): the roster's people come in
     ([Team.Door]), rule on the shared queue under the review policy ([Team.Desk], [Team.Policy] with the project's
     CODEOWNERS), write their pull request rulings to GitHub under their own identity, sign in through the
     organization's identity provider ([/sso/start], [/sso/callback]) and are deprovisioned by it ([/scim/v2/Users]). *)

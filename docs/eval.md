@@ -1,6 +1,6 @@
 # Evaluation: agent quality by numbers
 
-The evaluation set (Q2 in `docs/dogfood/2026-11-27-sqlgg.md`) measures what TeaIDE's agents do on real repositories:
+The evaluation set (Q2 in the private sqlgg dogfood notes) measures what TeaIDE's agents do on real repositories:
 whether a goal reaches an accepted result, where it was routed, what it cost, how often it asked the person, and what
 went wrong. The sqlgg dogfood run showed over-sized plans, wasted tokens, false consents, hangs and misrouting; each
 of those is a number here, so prompts, routing and the planner can be tuned against it.

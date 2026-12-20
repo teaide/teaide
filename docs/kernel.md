@@ -1,6 +1,6 @@
 # teagent as TeaIDE's kernel
 
-Design, proposed 2026-12-02. Built so far: K1 (2026-12-02), K2, K2b and K6 (2026-12-04), and apps' servers, mounts and fetch (2026-12-04), on teagent 1630702 (vendored 2026-12-05), ABI 6 (R-T12 to R-T14, R-T140 to R-T142, R-T160, R-T163 to R-T175, R-T177 to R-T183; see `docs/requests.md`).
+Design, proposed 2026-12-02. Built so far: K1 (2026-12-02), K2, K2b and K6 (2026-12-04), and apps' servers, mounts and fetch (2026-12-04), on teagent 1630702 (vendored 2026-12-05), ABI 6 (R-T12 to R-T14, R-T140 to R-T142, R-T160, R-T163 to R-T175, R-T177 to R-T183; see the private request log).
 
 This note changes one line of `docs/os.md` §1: the kernel is teagent, not TeaIDE's core. TeaIDE becomes the compositor plus a set of servers. It continues teagent's `docs/micro-os.md` (in ~/Home/rune), which already turned teagent's call table into an OS value. Here that value becomes a capability system, built the way current small kernels are built.
 
@@ -76,7 +76,7 @@ Keystrokes, drags, scrolls, PTY bytes, LSP traffic and display frames do not cro
 
 ## 7. Order
 
-### teagent (R-T163 to R-T169 in `requests.md`, together with R-T12, R-T13, R-T14, R-T30, R-T36 and R-T160)
+### teagent (R-T163 to R-T169 in the private request log, together with R-T12, R-T13, R-T14, R-T30, R-T36 and R-T160)
 
 1. **R-T163, handles with rights.** The OS value grants handles; calls take handles; `duplicate` narrows. Today's call-list OS maps onto ambient handles, so nothing breaks.
 2. **R-T164, jobs.** A tree with a quota and a policy per job. Killing a job kills its subtree, and the journal settles it.

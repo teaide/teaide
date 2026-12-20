@@ -1,7 +1,7 @@
 # The Store's integrations
 
 Checked 2026-12-18 against the vendors' own docs, their GitHub organisations and the npm and PyPI registries. They follow
-the rules in `docs/research/2026-12-18-store-integrations.md`:
+the rules in the store integrations research (private):
 - each is the vendor's official MCP server;
 - each acts as the person, with their own sign-in, kept on their machine;
 - each reads what a turn needs, with no bulk copies.
