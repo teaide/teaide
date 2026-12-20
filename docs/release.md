@@ -306,8 +306,8 @@ never before. Every package names its maintainer as `TeaIDE team <noreply@teaide
 - **The formula on Linux** installs the tree into `libexec` and adds Homebrew's `libev` and `curl` to the programs'
   rpath with patchelf, since Homebrew's libraries are not on the system's search path. The system's glibc must be
   2.38 or later.
-- **The licence field.** The `.rpm` and the AUR package say `LicenseRef-TeaIDE`, a licence of our own not named yet;
-  the Homebrew files say none. Change it in `scripts/package-linux.sh` and the PKGBUILD when the licence is chosen.
+- **The licence field.** TeaIDE is under the Functional Source License 1.1 with Apache 2.0 as the future licence
+  (`LICENSE.md`, SPDX `FSL-1.1-ALv2`); the `.rpm`, the AUR package, the formula and `dune-project` say so.
 - **Nix.** A flake (or an overlay, or nixpkgs itself) would fetch the tarball per system with `fetchurl` and the
   sha256 from `SHA256SUMS`, unpack it into `$out/opt/teaide` with a `$out/bin/teaide` link, and run `autoPatchelfHook`
   with `libev`, `curl` and `stdenv.cc.cc.lib` as `buildInputs`, so the loader and rpath point into the store (glibc

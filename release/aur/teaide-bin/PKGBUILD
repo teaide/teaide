@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='An IDE where people review and agents write'
 arch=('x86_64' 'aarch64')
 url='https://teaide.dev'
-license=('LicenseRef-TeaIDE')
+license=('FSL-1.1-ALv2')
 depends=('glibc>=2.38' 'curl' 'libev')
 optdepends=('git: projects under version control'
             'chromium: an app window instead of a browser tab'

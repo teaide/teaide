@@ -2,6 +2,7 @@ class Teaide < Formula
   desc "IDE where people review and agents write"
   homepage "https://teaide.dev/"
   version "0.1.1"
+  license "FSL-1.1-ALv2"
 
   if Hardware::CPU.arm?
     url "https://teaide.dev/download/0.1.1/teaide-0.1.1-linux-arm64.tar.gz"

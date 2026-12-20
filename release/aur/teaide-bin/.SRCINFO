@@ -5,7 +5,7 @@ pkgbase = teaide-bin
 	url = https://teaide.dev
 	arch = x86_64
 	arch = aarch64
-	license = LicenseRef-TeaIDE
+	license = FSL-1.1-ALv2
 	depends = glibc>=2.38
 	depends = curl
 	depends = libev
