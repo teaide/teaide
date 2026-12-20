@@ -2060,7 +2060,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
           Some
             {
               Model.live = t.live;
-              conversation = Native_session.Id.to_string (Native_session.Id.fresh ());
+              conversation = (match agent with Protocol.Agent_id key -> key);
               next = Native_session.Opening;
               settled = ignore;
               tools =
