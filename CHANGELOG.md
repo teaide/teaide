@@ -23,6 +23,17 @@
 - **macOS 13 and later, for real.** 0.1.1's bundled core and `teaide-mcp` were marked as needing the macOS of the
   machine that built them (26), so on macOS 13 to 15 its core would not start. Every program in the app now targets
   macOS 13, and the build stops when one does not.
+- **A fresh install always reaches Home.** Installed through the `curl` line, TeaIDE found its parts beside a
+  symlink and could stall before Home; it now finds them, falls back to a built-in Home when yours fails, and says in
+  words when git is missing instead of failing. Helpers such as `teaide-mcp` now exit with the core.
+- **Chats that move keep their order.** Opening a project from a chat keeps your first message first, answers it
+  once, and never says "Not answered" for a message that was only waiting. When another TeaIDE already holds the
+  project, the chat says so at once.
+- **A failed step reads as lines.** A program's failed output opens to real lines, its last twenty first. When a
+  failed program's edits are undone, or a turn runs out of calls, the chat says so in one plain line; a turn now
+  allows 100 calls instead of 40.
+- **A model's limit in plain words.** Claude Code at its usage limit says "Claude Code's usage limit is reached. It
+  resets at …" with Choose another model, never its raw result.
 - **Known limits.** Images the core serves (screenshots, attachments) and the collaborative editor don't reach a
   guest or a phone through the cloud yet. A guest's words never run on your Claude or ChatGPT plan.
 
