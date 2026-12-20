@@ -3059,7 +3059,7 @@ let continue_goal t ~by goal ~budget =
           launch t ~where:Core_folder ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
         (Result.map_error
            (fun (`Model setup) -> Protocol.Model_not_configured { setup })
-           (Result.map Model.helping (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.helper Build.current)))))
+           (Result.map Model.working (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.worker Build.current)))))
 
 let stop_agent t (Protocol.Agent_id key as agent) =
   Result.map_error (fun () -> Protocol.Agent_not_running { agent }) (stopped t.agents key Person_stopped)
@@ -3254,7 +3254,7 @@ let followed t ~context ~author ~comment goal ~target ~chosen said =
           Followed { goal; turn = followable.next })
         (Result.map_error
            (fun (`Model setup) -> Protocol.Model_not_configured { setup })
-           (Result.map Model.helping (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.helper Build.current))))
+           (Result.map Model.working (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.worker Build.current))))
 
 let send t ~by ~author ~context ~to_ ~mixed text =
   let events = Log.since t.log 0 in

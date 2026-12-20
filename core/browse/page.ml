@@ -806,12 +806,12 @@ let pin t ~(by : Protocol.steerer) ~words ~parts ~session ~keep =
 
 let resolve t ~(by : Protocol.pin_resolver) number =
   match List.find_opt (fun ((pin : Protocol.page_pin), _) -> pin.pin = number) t.pins with
-  | None -> Error (failed "resolve" (Printf.sprintf "there is no pin %d" number))
-  | Some (_, Some _) -> Error (failed "resolve" (Printf.sprintf "pin %d is resolved already" number))
+  | None -> Error (Printf.sprintf "there is no pin %d" number)
+  | Some (_, Some _) -> Error (Printf.sprintf "pin %d is resolved already" number)
   | Some (pin, None) -> (
       match by with
       | Resolved_by_person { by = who } when who.person <> pin.by.person ->
-          Error (failed "resolve" (Printf.sprintf "only %s, who pinned it, or the agent fixing it resolves pin %d" pin.by.name number))
+          Error (Printf.sprintf "only %s, who pinned it, or the agent fixing it resolves pin %d" pin.by.name number)
       | Resolved_by_person _ | Resolved_by_agent _ ->
           t.journal (Browser_pin_resolved { pin = number; by });
           t.pins <- List.map (fun ((kept : Protocol.page_pin), resolved) -> if kept.pin = number then (kept, Some by) else (kept, resolved)) t.pins;

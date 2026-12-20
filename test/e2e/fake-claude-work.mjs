@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // A stand-in for Claude Code on the person's own login, for a chat that asks for an edit. In the chat's own session
 // (its system prompt offers node__start_work) it calls node__start_work through TeaIDE's MCP server and ends its turn.
-// In the work's session it plans one task, then writes the files FAKE_CLAUDE_FILES names and says it is done; asked
-// to make a widget, it answers with a small widget module named FAKE_CLAUDE_WIDGET.
+// FAKE_CLAUDE_WORK lists the works it knows, latest last: the words in the chat that ask for each, whether they go on
+// with the chat's work ("same") or start one ("new"), the task's brief, the files it writes and what it says when done.
+// In the work's session it plans the task, then writes the files and says it is done; asked to make a widget, it
+// answers with a small widget module named FAKE_CLAUDE_WIDGET.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -12,9 +14,7 @@ const argv = process.argv.slice(2);
 const after = (flag) => argv[argv.indexOf(flag) + 1];
 const session = argv.includes("--session-id") ? after("--session-id") : argv.includes("--resume") ? after("--resume") : randomUUID();
 const system = argv.includes("--system-prompt-file") ? readFileSync(after("--system-prompt-file"), "utf8") : "";
-const files = JSON.parse(process.env.FAKE_CLAUDE_FILES ?? "{}");
-const brief = process.env.FAKE_CLAUDE_BRIEF ?? "Comment the files";
-const done = process.env.FAKE_CLAUDE_DONE ?? "The files have their comments.";
+const works = JSON.parse(process.env.FAKE_CLAUDE_WORK ?? "[]");
 const say = (line) => process.stdout.write(JSON.stringify(line) + "\n");
 const elm = (said, lines) => [said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "", "", "main : Task IoErr String", "main =", ...lines, "```"].join("\n");
 
@@ -48,13 +48,15 @@ const made = [
 
 const answered = (asked) => {
   if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return Promise.resolve(made);
-  if (system.includes("node__start_work")) return called("node__start_work", { work: "new" }).then(() => "Started the work on it.");
+  const { words, work, brief, files, done } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
+  if (system.includes("node__start_work")) return called("node__start_work", { work }).then(() => "Started the work on it.");
+  const ran = (from) => asked.slice(asked.lastIndexOf(from)).includes("main finished with");
   if (asked.includes(brief)) {
-    if (asked.includes("main finished with")) return Promise.resolve(done);
+    if (ran(brief)) return Promise.resolve(done);
     const writes = Object.entries(files).map(([path, text], at) => `    ${at === 0 ? "" : "|> andThen (\\_ -> "}write ${JSON.stringify(path)} ${JSON.stringify(text)}${at === 0 ? "" : ")"}`);
     return Promise.resolve(elm("Writing the comments.", [...writes, '        |> map (\\_ -> "written")']));
   }
-  if (asked.includes("main finished with")) return Promise.resolve(["One task.", "```json", JSON.stringify({ target: "project", tasks: [{ title: brief, brief }] }), "```"].join("\n"));
+  if (ran(words)) return Promise.resolve(["One task.", "```json", JSON.stringify({ target: "project", tasks: [{ title: brief, brief }] }), "```"].join("\n"));
   const first = Object.keys(files)[0] ?? "README.md";
   return Promise.resolve(elm("Reading the files.", [`    read ${JSON.stringify(first)}`, '        |> map (\\_ -> "read")']));
 };

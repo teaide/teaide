@@ -9,7 +9,8 @@
 // with PERSON_PATH_STRICT=1, until that branch lands. The usage limit comes from a fake Claude Code on the chat's
 // command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
 // the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code: Changed 2 files opens the diff, and
-// no code word or key reaches the chat; "make a widget: …" on the same Claude Code makes the widget.
+// no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "make a
+// widget: …" on the same Claude Code makes the widget.
 // Usage: node person-path.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -151,12 +152,17 @@ cat > /dev/null
 chmodSync(fakeClaude, 0o755);
 writeFileSync(join(limited, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: fakeClaude }));
 
-const owned = clone("owned", { "lib/tables.ml": "let store = ref []\n", "lib/sql.ml": "let unique_keys schema = schema\n" });
+const owned = clone("owned", { "lib/tables.ml": "let store = ref []\n", "lib/sql.ml": "let unique_keys schema = schema\n", "lib/main.ml": "let () = ()\n" });
 const ownComments = { "lib/tables.ml": "(* Tables known so far. *)\nlet store = ref []\n", "lib/sql.ml": "(* Every set of unique columns. *)\nlet unique_keys schema = schema\n" };
+const ownThird = { "lib/main.ml": "(* Reads a schema and prints its tables. *)\nlet () = ()\n" };
+const ownWork = [
+  { words: "add comments to 2 files", work: "new", brief: "Comment the two files", files: ownComments, done: "Both files have their comments." },
+  { words: "now also add a comment to a third file", work: "same", brief: "Comment the third file", files: ownThird, done: "The third file has its comment." },
+];
 const ownClaude = join(scratch, "own", "claude");
 mkdirSync(dirname(ownClaude), { recursive: true });
 writeFileSync(ownClaude, `#!/bin/sh
-FAKE_CLAUDE_FILES='${JSON.stringify(ownComments).replaceAll("'", "'\\''")}' FAKE_CLAUDE_BRIEF='Comment the two files' FAKE_CLAUDE_DONE='Both files have their comments.' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
+FAKE_CLAUDE_WORK='${JSON.stringify(ownWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
 `);
 chmodSync(ownClaude, 0o755);
 writeFileSync(join(owned, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: ownClaude }));
@@ -182,9 +188,9 @@ const homeShown = async (page, step, width) => {
   const began = Date.now();
   while (Date.now() - began < 30000 && !((await page.locator(".hs-ask").count()) > 0 && (await page.locator(".hs-widget").count()) > 0)) await page.waitForTimeout(200);
   check(step, `at ${width} the launcher's Home renders: the prompt and the tiles`, (await page.locator(".hs-widget").count()) > 0);
-  await page.waitForTimeout(1000);
+  const said = await page.getByText("Nothing waits for you yet", { exact: false }).first().waitFor({ timeout: 30000 }).then(() => "said", () => "unsaid");
   const text = await page.locator("body").innerText();
-  check(step, `at ${width} Waiting for you is empty and says so`, text.includes("Nothing waits for you yet"), text.slice(0, 200));
+  check(step, `at ${width} Waiting for you is empty and says so`, said === "said", text.slice(0, 200));
   check(step, `at ${width} no NaN, undefined or null on Home`, !/\bNaN\b|\bundefined\b|\bnull\b/.test(text));
   const blank = await page.evaluate(() =>
     [...document.querySelectorAll("button, a, [role=button]")].filter((element) => element.offsetParent !== null && !(element.innerText.trim() || element.getAttribute("aria-label")?.trim() || element.getAttribute("title")?.trim())).length,
@@ -291,6 +297,14 @@ try {
     await own.locator('.ed-body[aria-label^="Diff of "]').waitFor({ timeout: 30000 });
     check("8", "Changed opens the diff", true);
     await shot(own, "person-own-agent-edit-1440.png");
+    await own.locator("#ch-say").fill(ownWork[1].words);
+    await own.locator("#ch-say").press("Enter");
+    const further = thread.locator(".ch-changed").nth(1);
+    await further.waitFor({ timeout: 90000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — after the follow-up the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("8", "a follow-up in the same chat goes on with the work: Changed counts its 3 files", /^Changed 3 files/.test(await further.innerText()), await further.innerText());
+    check("8", "and changes the third file", Object.entries(ownThird).every(([path, text]) => readFileSync(join(owned, path), "utf8") === text));
     await own.close();
   });
 
