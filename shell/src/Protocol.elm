@@ -5011,7 +5011,8 @@ type ChatAction
     | ActionOpened { folder : String }
     | ActionWorktreeMade { branch : String, base : String, path : String }
     | ActionCalled { call : String, outcome : CallOutcome, output : String }
-    | ActionFailed { why : String, unwritten : List String }
+    | ActionFailed { why : String, unwritten : List String, output : Maybe String }
+    | ActionCallsSpent { unwritten : List String }
     | ActionWebSearched { query : String, results : Int, output : String }
     | ActionWebRead { url : String, words : Int, output : String }
     | ActionBrowsed { step : String, url : String, output : String }
@@ -5100,9 +5101,17 @@ chatActionDecoder =
 
                     "failed" ->
                         Decode.index 1
-                            (Decode.map2
-                                (\why unwritten -> ActionFailed { why = why, unwritten = unwritten })
+                            (Decode.map3
+                                (\why unwritten output -> ActionFailed { why = why, unwritten = unwritten, output = output })
                                 (Decode.field "why" Decode.string)
+                                (Decode.field "unwritten" (Decode.list Decode.string))
+                                (Decode.oneOf [ Decode.field "output" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
+
+                    "calls_spent" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\unwritten -> ActionCallsSpent { unwritten = unwritten })
                                 (Decode.field "unwritten" (Decode.list Decode.string))
                             )
 

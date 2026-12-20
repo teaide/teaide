@@ -2692,13 +2692,13 @@ view event drawn =
                             [] ->
                                 "stopped"
 
-                            [ one ] ->
-                                "nothing written to " ++ one
-
-                            many ->
-                                "nothing written to " ++ String.fromInt (List.length many) ++ " files"
-                    , output = ""
+                            _ :: _ ->
+                                "nothing written"
+                    , output = Maybe.withDefault "" failed.output
                     }
+
+                Protocol.ActionCallsSpent _ ->
+                    { kind = Steps.Failed, target = "this turn's calls", result = "spent", output = "" }
 
                 Protocol.ActionOpened opened ->
                     { kind = Steps.Opened
@@ -2730,6 +2730,34 @@ view event drawn =
                                 "failed, exit " ++ String.fromInt failed.code
                     , output = ran.output
                     }
+
+        actedLines action =
+            let
+                undone cause files =
+                    case files of
+                        [] ->
+                            []
+
+                        [ one ] ->
+                            [ Ui.Chat.Filed { text = "No changes kept: " ++ cause ++ ", so its edits to " ++ one ++ " were undone.", keep = Nothing } ]
+
+                        many ->
+                            [ Ui.Chat.Filed { text = "No changes kept: " ++ cause ++ ", so its edits to " ++ String.fromInt (List.length many) ++ " files were undone.", keep = Nothing } ]
+            in
+            case action of
+                Protocol.ActionCallsSpent spent ->
+                    case undone "this turn used all its calls" spent.unwritten of
+                        [] ->
+                            [ Ui.Chat.Filed { text = "This turn used all its calls.", keep = Nothing } ]
+
+                        said ->
+                            said
+
+                Protocol.ActionFailed failed ->
+                    Ui.Chat.Acted (acted action) :: undone "the program failed" failed.unwritten
+
+                other ->
+                    [ Ui.Chat.Acted (acted other) ]
 
         moved line =
             case ( line.by, line.kind ) of
@@ -2785,7 +2813,7 @@ view event drawn =
                             ]
 
                         other ->
-                            [ Ui.Chat.Acted (acted other) ]
+                            actedLines other
 
                 ChatUnanswered unanswered ->
                     [ case unanswered.fault of
@@ -2964,7 +2992,7 @@ view event drawn =
                             ]
 
                         other ->
-                            [ spoken done.agent done.answering (Ui.Chat.Acted (acted other)) ]
+                            List.map (spoken done.agent done.answering) (actedLines other)
 
                 ChatAgentEdited edited ->
                     [ spoken edited.agent edited.answering (Ui.Chat.Line { verb = "Edited", target = edited.path, counts = Just { added = edited.added, removed = edited.removed }, by = "", git = Nothing }) ]

@@ -7,7 +7,7 @@ type 'answer t =
   | Going_on of { made : int; searched : int; refused : int; calls : (call * 'answer earlier) list }
   | Over
 
-let cap = 40
+let cap = 100
 let searches = 3
 let start = Going_on { made = 0; searched = 0; refused = 0; calls = [] }
 

@@ -4,7 +4,7 @@ cloud/wire/kind.ml 0 2
 cloud/wire/name.ml 1 0
 cloud/wire/origin.ml 1 0
 cloud/wire/session.ml 1 0
-core/agents/agents.ml 11 0
+core/agents/agents.ml 10 0
 core/apps/app.ml 1 0
 core/assist/context.ml 0 7
 core/bin/main.ml 4 0
