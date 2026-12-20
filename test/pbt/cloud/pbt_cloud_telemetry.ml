@@ -7,11 +7,13 @@ type apple_user = { name : apple_name } [@@deriving to_json]
 (** One generated run: who signs in where, under which client secret, from which devices, with what stream data. *)
 type case = {
   provider : string;  (** [github], [google], [microsoft], [apple] or [sso]. *)
+  back : Cloud_wire.Pending.back;  (** Where the sign-in goes back to; the one answered at another address goes to the other. *)
   person : Fake_idp.person;
   given : string * string;  (** The first and last name Apple's form post carries. *)
   local : string;  (** The local part of the work email typed for SSO. *)
   client : string;
   devices : string * string;
+  phone : string;  (** The name of a phone enrolled beside the two computers. *)
   frames : string list;
   trace : string;  (** 32 hex digits: the trace id a caller sends in [traceparent]. *)
 }
@@ -26,7 +28,8 @@ let () =
     port
   in
   let received = ref [] and guard = Mutex.create () in
-  let bodies () = Mutex.protect guard (fun () -> !received) in
+  let requests () = Mutex.protect guard (fun () -> !received) in
+  let bodies () = List.map (fun (path, _, body) -> (path, body)) (requests ()) in
   let receiver = Unix.socket PF_INET SOCK_STREAM 0 in
   Unix.setsockopt receiver SO_REUSEADDR true;
   Unix.bind receiver (ADDR_INET (Unix.inet_addr_loopback, 0));
@@ -42,27 +45,28 @@ let () =
                let rec requests () =
                  let first = input_line input in
                  let path = match String.split_on_char ' ' first with _ :: path :: _ -> path | _ -> "" in
-                 let rec headers (length, continue) =
+                 let rec headers (length, continue, head) =
                    match String.trim (input_line input) with
-                   | "" -> (length, continue)
+                   | "" -> (length, continue, head)
                    | line -> (
+                       let head = line :: head in
                        match String.index_opt line ':' with
-                       | None -> headers (length, continue)
+                       | None -> headers (length, continue, head)
                        | Some at -> (
                            let value = String.trim (String.sub line (at + 1) (String.length line - at - 1)) in
                            match String.lowercase_ascii (String.sub line 0 at) with
-                           | "content-length" -> headers (int_of_string value, continue)
-                           | "expect" -> headers (length, `Continue)
-                           | _ -> headers (length, continue)))
+                           | "content-length" -> headers (int_of_string value, continue, head)
+                           | "expect" -> headers (length, `Continue, head)
+                           | _ -> headers (length, continue, head)))
                  in
-                 let length, continue = headers (0, `Straight) in
+                 let length, continue, head = headers (0, `Straight, []) in
                  (match continue with
                  | `Continue ->
                      output_string output "HTTP/1.1 100 Continue\r\n\r\n";
                      flush output
                  | `Straight -> ());
                  let body = really_input_string input length in
-                 Mutex.protect guard (fun () -> received := (path, body) :: !received);
+                 Mutex.protect guard (fun () -> received := (path, String.concat "\n" head, body) :: !received);
                  output_string output "HTTP/1.1 200 OK\r\nContent-Type: application/x-protobuf\r\nContent-Length: 0\r\n\r\n";
                  flush output;
                  requests ()
@@ -77,9 +81,15 @@ let () =
   Sys.mkdir scratch 0o700;
   let settings_file = Filename.concat scratch "telemetry.env" in
   Out_channel.with_open_bin settings_file (fun channel ->
-      Printf.fprintf channel "# the test's own OTLP receiver\n\nOTEL_EXPORTER_OTLP_ENDPOINT=\"http://127.0.0.1:%d\"\nOTEL_RESOURCE_ATTRIBUTES=deployment.environment=pbt-telemetry\n"
+      Printf.fprintf channel
+        "# the test's own OTLP receiver, written as for Grafana Cloud's gateway\n\n\
+         OTEL_EXPORTER_OTLP_ENDPOINT=\"http://127.0.0.1:%d/otlp\"\n\
+         OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf\n\
+         OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%%20dGVhaWRlOnRvaw==\n\
+         OTEL_RESOURCE_ATTRIBUTES=deployment.environment=pbt-telemetry\n"
         (port_of receiver));
-  List.iter (fun name -> Unix.putenv name "") [ "OTEL_EXPORTER_OTLP_ENDPOINT"; "OTEL_RESOURCE_ATTRIBUTES" ];
+  List.iter (fun name -> Unix.putenv name "")
+    [ "OTEL_EXPORTER_OTLP_ENDPOINT"; "OTEL_EXPORTER_OTLP_PROTOCOL"; "OTEL_EXPORTER_OTLP_HEADERS"; "OTEL_RESOURCE_ATTRIBUTES" ];
   (match Result.bind (Telemetry.Server.Settings.read settings_file) (fun settings -> Telemetry.Server.start ~name:"teaide-cloud" ~settings ()) with
   | Ok Otlp -> ()
   | Ok Off | Error _ ->
@@ -109,7 +119,7 @@ let () =
     keep "email" case.person.email;
     keep "typed email" (case.local ^ "@acme.test");
     keep "access token" case.person.access;
-    List.iter (keep "device name") [ fst case.devices; snd case.devices ];
+    List.iter (keep "device name") [ fst case.devices; snd case.devices; case.phone ];
     List.iter (keep "frame data") case.frames;
     let store = Result.get_ok (Cloud_server.Store.open_ (Filename.concat folder "cloud.sqlite")) in
     let stop, stopping = Lwt.wait () in
@@ -127,11 +137,11 @@ let () =
       | Some provider -> Cloud_wire.Pending.With provider
       | None -> At_work (Option.get (Cloud_wire.Email.of_string (case.local ^ "@acme.test")))
     in
-    let browsed provider ~answered =
-      let* started = Cloud.Client.start origin (way provider) in
-      match started with
-      | Error _ -> Lwt.return_none
-      | Ok started ->
+    let browsed provider back ~answered =
+      let* exchanged = Cloud.Http.exchange origin ~path:"/sign-in/start" (Post (Cloud_wire.Pending.started_way_to_json (way provider, back))) in
+      match Option.bind (Result.to_option exchanged) (fun (_, json) -> Result.to_option (Cloud_wire.Pending.started_of_json json)) with
+      | None -> Lwt.return_none
+      | Some started ->
           keep "poll secret" (Cloud_wire.Pending.Poll.to_string started.poll);
           keep "poll secret's octets" (Cloud_wire.Pending.Poll.secret started.poll);
           keep "user code" (Cloud_wire.User_code.to_string started.code);
@@ -187,6 +197,11 @@ let () =
         let+ socket = Cloud.Socket.connect origin ~path:"/link" ~authorization:(Cloud_wire.Session.authorization session) in
         (credentials, Result.get_ok socket)
       in
+      let* phone =
+        let keys = Cloud_seal.Keys.generate () in
+        Cloud.Http.exchange origin ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization answer.session)
+          (Post (Cloud_wire.Enrol.to_json { name = named case.phone; sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys; kind = Some Phone }))
+      in
       let* serving, server_socket = device "one" (fst case.devices) in
       let* _, dialing_socket = device "two" (snd case.devices) in
       let sent socket messages = Cloud.Socket.send socket (Yojson.Safe.to_string (Cloud_wire.Link.Up.batch_to_json messages)) in
@@ -216,7 +231,8 @@ let () =
       in
       let* () = Cloud.Socket.close dialing_socket in
       let+ () = Cloud.Socket.close server_socket in
-      frames
+      Option.fold ~none:(Error "the phone did not enrol") ~some:(fun _ -> Ok frames)
+        (Option.bind (Result.to_option phone) (fun (_, json) -> Result.to_option (Cloud_wire.Device.of_json json)))
     in
     let rec listening port tries =
       let socket = Lwt_unix.socket PF_INET SOCK_STREAM 0 in
@@ -238,14 +254,14 @@ let () =
       | Error report -> Lwt.return (Error report)
       | Ok () -> (
           let* _ = fetched (Get { url = base ^ "/sign-in/providers"; headers = [ Printf.sprintf "traceparent: 00-%s-%s-01" case.trace "00f067aa0ba902b7" ] }) in
-          let* signed = browsed case.provider ~answered:(match case.provider with "sso" -> "sso" | other -> other) in
-          let* refused = browsed crossed ~answered:case.provider in
+          let* signed = browsed case.provider case.back ~answered:(match case.provider with "sso" -> "sso" | other -> other) in
+          let* refused = browsed crossed (match case.back with Core -> App | App -> Core) ~answered:case.provider in
           match (signed, refused) with
           | None, _ -> Lwt.return (Error "the sign-in did not finish")
           | Some _, Some _ -> Lwt.return (Error "a sign-in answered at another provider's address went through")
           | Some answer, None ->
-              let+ frames = linked answer in
-              if frames = case.frames then Ok () else Error "the relay did not carry the frames")
+              let+ linked = linked answer in
+              Result.bind linked (fun frames -> if frames = case.frames then Ok () else Error "the relay did not carry the frames"))
     in
     let finished =
       Lwt_main.run
@@ -275,16 +291,19 @@ let () =
       let* provider = oneof_list [ "github"; "google"; "microsoft"; "apple"; "sso" ] in
       let* user = int_range 100_000_000 999_999_999 in
       let* login = token and* name = token and* subject = token and* mailbox = token and* domain = token and* tenant = token and* object_id = token and* access = token in
-      let* given = pair token token and* local = token and* client = token and* devices = pair token token in
+      let* back = oneof_list [ Cloud_wire.Pending.Core; App ] in
+      let* given = pair token token and* local = token and* client = token and* devices = pair token token and* phone = token in
       let* frames = list_size (int_range 1 4) token in
       let+ trace = string_size ~gen:(oneof_list [ '0'; '1'; '2'; '3'; '4'; '5'; '6'; '7'; '8'; '9'; 'a'; 'b'; 'c'; 'd'; 'e'; 'f' ]) (return 32) in
       {
         provider;
+        back;
         person = { user; login; name; subject; email = mailbox ^ "@" ^ domain ^ ".test"; tenant; object_id; access };
         given;
         local;
         client;
         devices;
+        phone;
         frames;
         trace;
       })
@@ -301,6 +320,23 @@ let () =
       Test.make ~name:"after it stops, no exported span, metric or log holds any of those secrets, and every signal went out" ~count:1 Gen.unit (fun () ->
           Telemetry.stop ();
           let sent path = List.exists (fun (to_, _) -> String.equal to_ path) (bodies ()) in
+          let signals = [ "/otlp/v1/traces"; "/otlp/v1/metrics"; "/otlp/v1/logs" ] in
+          let attribute key value body =
+            let field tag text = String.make 1 tag ^ String.make 1 (Char.chr (String.length text)) ^ text in
+            let key = field '\n' key and value = field '\x12' (field '\n' value) in
+            contains (key ^ value) body || contains (value ^ key) body
+          in
+          let unkinded =
+            List.concat_map
+              (fun kind ->
+                let said = Cloud_wire.Kind.to_string kind in
+                List.map
+                  (fun path -> said ^ " in " ^ path)
+                  (List.filter
+                     (fun path -> not (List.exists (fun (to_, body) -> String.equal to_ path && attribute "teaide.cloud.device.kind" said body) (bodies ())))
+                     signals))
+              [ Cloud_wire.Kind.Phone; Computer ]
+          in
           let names =
             [
               "GET /sign-in/providers";
@@ -332,11 +368,15 @@ let () =
           ignore (Sys.command ("rm -rf " ^ Filename.quote scratch));
           match
             ( leaks !secrets,
-              List.filter (fun path -> not (sent path)) [ "/v1/traces"; "/v1/metrics"; "/v1/logs" ],
-              List.filter (fun name -> not (List.exists (fun (_, body) -> contains name body) (bodies ()))) names )
+              List.filter (fun path -> not (sent path)) signals,
+              List.filter (fun name -> not (List.exists (fun (_, body) -> contains name body) (bodies ()))) names,
+              List.find_opt (fun (_, head, _) -> not (contains "Authorization: Basic dGVhaWRlOnRvaw==" head)) (requests ()),
+              unkinded )
           with
-          | Some (kind, path), _, _ -> Test.fail_reportf "a %s went out to %s" kind path
-          | None, (_ :: _ as missing), _ -> Test.fail_reportf "nothing went to %s" (String.concat ", " missing)
-          | None, [], (_ :: _ as missing) -> Test.fail_reportf "never exported: %s" (String.concat ", " missing)
-          | None, [], [] -> true);
+          | Some (kind, path), _, _, _, _ -> Test.fail_reportf "a %s went out to %s" kind path
+          | None, (_ :: _ as missing), _, _, _ -> Test.fail_reportf "nothing went to %s" (String.concat ", " missing)
+          | None, [], (_ :: _ as missing), _, _ -> Test.fail_reportf "never exported: %s" (String.concat ", " missing)
+          | None, [], [], Some (path, _, _), _ -> Test.fail_reportf "a request to %s went without the settings file's Authorization header" path
+          | None, [], [], None, (_ :: _ as missing) -> Test.fail_reportf "no device kind went out as %s" (String.concat ", " missing)
+          | None, [], [], None, [] -> true);
     ]

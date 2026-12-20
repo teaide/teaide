@@ -51,12 +51,15 @@ type offer_wire = { providers : string list; sso : offered; local : offered } [@
 let read reader ~at ~expected json = Result.map_error (fun (`Derived _) -> `Cloud_wire { Decode.at; expected }) (Derived.read reader json)
 let refused ~at ~expected = Error (`Cloud_wire { Decode.at; expected })
 
-let way_to_json way =
+let way_wire way back =
   (way_wire_to_json
      (match way with
-     | With provider -> { provider = Some (Provider.to_string provider); email = None; back = None }
-     | At_work email -> { provider = None; email = Some (Email.to_string email); back = None })
+     | With provider -> { provider = Some (Provider.to_string provider); email = None; back }
+     | At_work email -> { provider = None; email = Some (Email.to_string email); back })
     :> Yojson.Safe.t)
+
+let way_to_json way = way_wire way None
+let started_way_to_json (way, back) = way_wire way (Some back)
 
 let started_way_of_json json =
   Result.bind (read way_wire_of_json ~at:"way" ~expected:"a provider or an email" json) (fun (wire : way_wire) ->

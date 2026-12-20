@@ -164,10 +164,10 @@ let handler store (config : Config.t) limits ~idle =
         | Error (`Problem _) -> html ~status:`Not_Found Pages.unknown
         | Ok (next, pending, sent) -> (
             sign_ins := next;
-            Telemetry.Span.set span [ Observe.way pending.way ];
+            Telemetry.Span.set span [ Observe.way pending.way; Observe.back pending.back ];
             let failed failure report =
               Dream.log "sign-in: %s failed (%s)" (Sign_ins.Page.to_string pending.page) report;
-              Observe.sign_in pending.way (Failed failure);
+              Observe.sign_in pending.way pending.back (Failed failure);
               ignore (Telemetry.Span.outcome span Fun.id (Error "sign_in_failed"));
               sign_ins := Sign_ins.settle !sign_ins pending.page (Failed report);
               html ~status:`Unauthorized (Pages.failed report)
@@ -182,7 +182,7 @@ let handler store (config : Config.t) limits ~idle =
             | true, Some _, None, Error _ -> failed Way_off "this way of signing in is off on this server"
             | true, Some code, None, Ok target -> (
                 let* identified =
-                  Telemetry.Span.lwt Nested "sign_in.identify" [ Observe.way pending.way ] (fun identify ->
+                  Telemetry.Span.lwt Nested "sign_in.identify" [ Observe.way pending.way; Observe.back pending.back ] (fun identify ->
                       Lwt.map
                         (Telemetry.Span.outcome identify (fun _ -> "unverified"))
                         (Flow.identify config pending.way target sent ~code ~apple_user:(field "user") ~now))
@@ -198,7 +198,7 @@ let handler store (config : Config.t) limits ~idle =
                 | Error (failure, report) -> failed failure report
                 | Ok answer ->
                     Dream.log "sign-in: %s signed in %s with %s" (Sign_ins.Page.to_string pending.page) (Cloud_wire.Account.Id.to_string answer.account.id) (Cloud_wire.Via.to_string answer.via);
-                    Observe.sign_in pending.way (Signed answer.account.id);
+                    Observe.sign_in pending.way pending.back (Signed answer.account.id);
                     sign_ins := Sign_ins.settle !sign_ins pending.page (Signed answer);
                     after pending (fun () -> html Pages.signed))))
   in
@@ -243,13 +243,13 @@ let handler store (config : Config.t) limits ~idle =
           let* asked = body request Cloud_wire.Pending.started_way_of_json in
           answered Cloud_wire.Pending.started_to_json
             (Result.bind asked (fun (way, back) ->
-                 Telemetry.Span.run Nested "sign_in.start" [ Observe.way way ] (fun span ->
+                 Telemetry.Span.run Nested "sign_in.start" [ Observe.way way; Observe.back back ] (fun span ->
                      Telemetry.Span.outcome span code
                        (Result.map
                           (fun (next, (pending : Sign_ins.pending), poll) ->
                             sign_ins := next;
                             Dream.log "sign-in: %s started" (Sign_ins.Page.to_string pending.page);
-                            Observe.sign_in way Started;
+                            Observe.sign_in way back Started;
                             {
                               Cloud_wire.Pending.code = pending.code;
                               page = config.base ^ "/sign-in/" ^ Sign_ins.Page.to_string pending.page;
@@ -294,7 +294,7 @@ let handler store (config : Config.t) limits ~idle =
               | Error (`Problem _) -> html ~status:`Not_Found Pages.unknown
               | Ok (next, pending, sent) -> (
                   sign_ins := next;
-                  Telemetry.Span.set span [ Observe.way pending.way ];
+                  Telemetry.Span.set span [ Observe.way pending.way; Observe.back pending.back ];
                   let* sending =
                     Result.fold
                       ~ok:(fun target -> Lwt.map (Result.map_error (fun report -> (Observe.Provider_unreachable, report))) (Flow.authorize config pending.way target sent))
@@ -304,7 +304,7 @@ let handler store (config : Config.t) limits ~idle =
                   match sending with
                   | Ok url -> Dream.respond ~status:`See_Other ~headers:[ ("Location", url); ("Cache-Control", "no-store") ] ""
                   | Error (failure, report) ->
-                      Observe.sign_in pending.way (Failed failure);
+                      Observe.sign_in pending.way pending.back (Failed failure);
                       ignore (Telemetry.Span.outcome span Fun.id (Error "sign_in_failed"));
                       sign_ins := Sign_ins.settle !sign_ins pending.page (Failed report);
                       html ~status:`Bad_Gateway (Pages.failed report)))));
@@ -318,6 +318,7 @@ let handler store (config : Config.t) limits ~idle =
           let* asked = body request Cloud_wire.Enrol.of_json in
           answered Cloud_wire.Device.to_json
             (Telemetry.Span.run Nested "device.enrol" [] (fun span ->
+                 Result.iter (fun (enrolling : Cloud_wire.Enrol.t) -> Telemetry.Span.set span (Option.to_list (Option.map Observe.kind enrolling.kind))) asked;
                  let enrolled =
                    Result.bind (principal request) (function
                      | Store.Owner account ->

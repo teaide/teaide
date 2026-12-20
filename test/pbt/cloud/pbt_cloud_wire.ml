@@ -194,6 +194,7 @@ let () =
       round_trip "a link message down" down Link.Down.to_json Link.Down.of_json;
       round_trip "a sign-in" answer Sign_in.answer_to_json Sign_in.answer_of_json;
       round_trip "a way to sign in" way Pending.way_to_json Pending.way_of_json;
+      round_trip "a way to sign in and where it goes back to" (Gen.pair way (Gen.oneof_list [ Pending.Core; App ])) Pending.started_way_to_json Pending.started_way_of_json;
       round_trip "a started sign-in"
         (Gen.map3 (fun code poll left -> { Pending.code = User_code.fresh code; page = "https://cloud.example.com/sign-in/in_00"; poll = Pending.Poll.fresh poll; left }) random random (Gen.int_range 0 900))
         Pending.started_to_json Pending.started_of_json;
