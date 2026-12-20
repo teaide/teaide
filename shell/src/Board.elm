@@ -20,6 +20,7 @@ module Board exposing
     , Pull
     , Ruled
     , Hosted
+    , Painted
     , Lateness(..)
     , Recovery(..)
     , Standing(..)
@@ -308,13 +309,13 @@ type Lateness
     | Overdue
 
 
-{-| A widget as the log tells it, with the latest tree the display channel delivered, the folders its app serves that
+{-| A widget as the log tells it, with the latest tree the display channel delivered and its version, the folders its app serves that
 did not answer the last time they were asked, each with why, where it stands for this config folder, since
 when it waits, the calls of its own that wait for the person's OK, and the integration of its call journaled since
 its last drawing, with when.
 -}
 type alias Hosted =
-    { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart, offline : List ( String, String ), standing : Standing, since : Float, late : Lateness, asking : List Asking, calling : Maybe { integration : String, since : Float } }
+    { id : WidgetId, title : String, source : String, shown : Shown, painted : Maybe Painted, shape : WidgetShape, parts : List WidgetPart, offline : List ( String, String ), standing : Standing, since : Float, late : Lateness, asking : List Asking, calling : Maybe { integration : String, since : Float } }
 
 
 {-| A widget's call that waits for the person's OK: its consent, what the card says, the path of the control whose
@@ -324,10 +325,16 @@ type alias Asking =
     { consent : ConsentId, said : String, control : Maybe Decode.Value, since : Float }
 
 
-{-| A surface's tree as the display channel delivered it.
+{-| A surface's tree as the display channel delivered it, with the version the core drew it as.
 -}
 type alias Frame =
-    { surface : WidgetId, tree : Decode.Value }
+    { surface : WidgetId, version : Int, tree : Decode.Value }
+
+
+{-| A widget's tree as the shell draws it, with the version the core drew it as, which its events name.
+-}
+type alias Painted =
+    { version : Int, tree : Decode.Value }
 
 
 {-| A screenshot an agent or the person took, at one viewport, with its critique once there is one.
@@ -453,7 +460,7 @@ awaited : Board -> List Hosted
 awaited board =
     List.filter
         (\hosted ->
-            case ( hosted.late, hosted.shown, hosted.tree ) of
+            case ( hosted.late, hosted.shown, hosted.painted ) of
                 ( Overdue, _, _ ) ->
                     False
 
@@ -1540,7 +1547,7 @@ unknown board id =
     , title = widgetIdToString id
     , source = ""
     , shown = Building
-    , tree = Nothing
+    , painted = Nothing
     , shape = CardShape
     , parts = []
     , offline = []
@@ -1606,7 +1613,7 @@ displayed frames board =
                     Maybe.withDefault (unknown known frame.surface) (Dict.get key known.hosted)
             in
             { known
-                | hosted = Dict.insert key { previous | tree = Just frame.tree, calling = Nothing } known.hosted
+                | hosted = Dict.insert key { previous | painted = Just { version = frame.version, tree = frame.tree }, calling = Nothing } known.hosted
                 , hostedOrder =
                     if Dict.member key known.hosted then
                         known.hostedOrder

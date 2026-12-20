@@ -1002,7 +1002,7 @@ let protocol =
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
               named "activity" "chat_activity" [ field "steps" (List String) ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
-              named "failed" "chat_failed_reply" [ field "reason" String ];
+              named "failed" "chat_failed_reply" [ field "reason" String; field "report" (Option String) ];
               named "workspaces" "chat_workspaces" [ field "project" String; field "choices" (List (Record "workspace_choice")); field "direct" (Option String) ];
               named "edited" "chat_edited" [ field "diff" (Id "diff") ];
               named "made" "chat_made" [ field "widget" (Id "widget"); field "title" (Option String) ];
@@ -1102,6 +1102,7 @@ let protocol =
               named "called" "action_called" [ field "call" String; field "outcome" (Variant "call_outcome"); field "output" String ];
               named "failed" "action_failed" [ field "why" String; field "unwritten" (List String); field "output" (Option String) ];
               named "calls_spent" "action_calls_spent" [ field "unwritten" (List String) ];
+              named "kept" "action_kept" [ field "command" String; field "first" String; field "files" (List String) ];
               named "web_searched" "action_web_searched" [ field "query" String; field "results" Int; field "output" String ];
               named "web_read" "action_web_read" [ field "url" String; field "words" Int; field "output" String ];
               named "browsed" "action_browsed" [ field "step" String; field "url" String; field "output" String ];
@@ -1724,7 +1725,7 @@ let protocol =
         { kind = "agent.message"; fields = [ field "agent" (Id "agent"); field "turn" Int; field "text" String ] };
         { kind = "agent.acted"; fields = [ field "agent" (Id "agent"); field "action" (Variant "chat_action") ] };
         { kind = "agent.finished"; fields = [ field "agent" (Id "agent"); field "summary" String ] };
-        { kind = "agent.failed"; fields = [ field "agent" (Id "agent"); field "reason" String ] };
+        { kind = "agent.failed"; fields = [ field "agent" (Id "agent"); field "reason" String; field "report" (Option String) ] };
         {
           kind = "budget.tick";
           fields =
@@ -2253,10 +2254,10 @@ let protocol =
         };
         { kind = "file.external"; about = "Open a project file in the computer's own editor."; fields = [ field "path" String ] };
         {
-          kind = "widget.event"; about = "Press a control of a widget, at a path of its tree, with a field's text.";
-          fields = [ field "widget" (Id "widget"); field "path" Json; field "text" (Option String) ];
+          kind = "widget.event"; about = "Press a control of a widget, at a path of its tree as drawn at a display version, with a field's text.";
+          fields = [ field "widget" (Id "widget"); field "version" (Option Int); field "path" Json; field "text" (Option String) ];
         };
-        { kind = "widget.pointer"; about = "Move or press a pointer on a widget's canvas."; fields = [ field "widget" (Id "widget"); field "path" Json; field "pointer" (Record "pointer") ] };
+        { kind = "widget.pointer"; about = "Move or press a pointer on a widget's canvas, at a path of its tree as drawn at a display version."; fields = [ field "widget" (Id "widget"); field "version" (Option Int); field "path" Json; field "pointer" (Record "pointer") ] };
         {
           kind = "tool.call"; about = "Call a tool of a connected integration by name, with its arguments.";
           fields =

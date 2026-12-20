@@ -23,7 +23,7 @@ let bodies =
     Agent_spawned { agent = Agent_id "a2"; goal; parent = Some agent; task = "code"; title = None; role = None };
     Agent_step { agent; step = 3; description = "reads main.ml" };
     Agent_finished { agent; summary = "done" };
-    Agent_failed { agent = Agent_id "a2"; reason = "tests failed" };
+    Agent_failed { agent = Agent_id "a2"; reason = "tests failed"; report = None };
     Budget_tick { agent; input_tokens = 1200; output_tokens = 340; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None; over = None };
   ]
 
@@ -179,8 +179,8 @@ let () =
       let unrouted ~reply:_ = Lwt.return_unit in
       let elsewhere =
         {
-          Commands.widget_event = (fun ~by:_ ~runs:_ ~widget:_ ~path:_ ~text:_ -> unrouted);
-          widget_pointer = (fun ~by:_ ~runs:_ ~widget:_ ~path:_ ~pointer:_ -> unrouted);
+          Commands.widget_event = (fun ~by:_ ~runs:_ ~widget:_ ~version:_ ~path:_ ~text:_ -> unrouted);
+          widget_pointer = (fun ~by:_ ~runs:_ ~widget:_ ~version:_ ~path:_ ~pointer:_ -> unrouted);
           tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           input_submit = (fun ~by:_ ~text:_ -> unrouted);
           browser = (fun ~by:_ _ -> unrouted);

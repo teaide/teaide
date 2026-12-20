@@ -892,7 +892,7 @@ main =
                             ( arrangedNow, Cmd.none )
 
                 ( committed, firings ) =
-                            case ( Maybe.andThen .tree (Dict.get (deskId stagedNow) stagedNow.board.hosted), stagedNow.ruled.at == Just (layoutName stagedNow) ) of
+                            case ( Maybe.map .tree (Maybe.andThen .painted (Dict.get (deskId stagedNow) stagedNow.board.hosted)), stagedNow.ruled.at == Just (layoutName stagedNow) ) of
                                 ( Just _, False ) ->
                                     Maybe.withDefault ( stagedNow, Cmd.none )
                                         (Maybe.map
@@ -4066,7 +4066,7 @@ update msg model =
                 local =
                     model.local
             in
-            ( { model | typing = typing, local = { local | typed = Typing.texts typing } }, Cmd.batch (List.map typedOut sent) )
+            ( { model | typing = typing, local = { local | typed = Typing.texts typing } }, Cmd.batch (List.map (typedOut model) sent) )
 
         FormSent keys inner ->
             let
@@ -4079,14 +4079,14 @@ update msg model =
                 ( done, command ) =
                     update inner { model | typing = typing, local = { local | typed = Typing.texts typing } }
             in
-            ( done, Cmd.batch (List.map typedOut sent ++ [ command ]) )
+            ( done, Cmd.batch (List.map (typedOut model) sent ++ [ command ]) )
 
         TypingTicked ->
             let
                 ( typing, sent ) =
                     Typing.ticked model.typing
             in
-            ( { model | typing = typing }, Cmd.batch (List.map typedOut sent) )
+            ( { model | typing = typing }, Cmd.batch (List.map (typedOut model) sent) )
 
         Saved text ->
             case model.overlay of
@@ -4124,10 +4124,10 @@ update msg model =
                 ( typing, sent ) =
                     Typing.pressed (Protocol.widgetIdToString widget) model.typing
             in
-            ( { model | typing = typing }, Cmd.batch (List.map typedOut sent ++ [ send (Protocol.WidgetEvent { widget = widget, path = Encode.list identity path, text = text }) ]) )
+            ( { model | typing = typing }, Cmd.batch (List.map (typedOut model) sent ++ [ send (Protocol.WidgetEvent { widget = widget, version = paintedVersion model widget, path = Encode.list identity path, text = text }) ]) )
 
         PointedAt widget path pointer ->
-            ( model, send (Protocol.WidgetPointer { widget = widget, path = Encode.list identity path, pointer = pointer }) )
+            ( model, send (Protocol.WidgetPointer { widget = widget, version = paintedVersion model widget, path = Encode.list identity path, pointer = pointer }) )
 
         FromHosts sub ->
             hostsDid (Hosts.update sub model.hosts) model
@@ -5105,7 +5105,7 @@ desktopOf model =
                             tree
                         )
                 )
-                hosted.tree
+                (Maybe.map .tree hosted.painted)
     in
     Maybe.map (withOwn model.arranged)
         (Maybe.andThen decoded (Dict.get (deskId model) model.board.hosted))
@@ -5154,12 +5154,12 @@ withOwn arranged desktop =
 
 deskTree : Model -> Maybe Decode.Value
 deskTree model =
-    Maybe.andThen .tree (Dict.get (deskId model) model.board.hosted)
+    Maybe.map .tree (Maybe.andThen .painted (Dict.get (deskId model) model.board.hosted))
 
 
 deskId : Model -> String
 deskId model =
-    case ( model.safety, Maybe.andThen .tree (Dict.get "HomeWorkspace" model.board.hosted) ) of
+    case ( model.safety, Maybe.map .tree (Maybe.andThen .painted (Dict.get "HomeWorkspace" model.board.hosted)) ) of
         ( Layered, Just _ ) ->
             "HomeWorkspace"
 
@@ -5917,7 +5917,7 @@ packView model toasting =
              else
                 Html.text ""
            ]
-        ++ (case Maybe.map (\hosted -> ( hosted.shown, hosted.tree )) (Dict.get id_ model.board.hosted) of
+        ++ (case Maybe.map (\hosted -> ( hosted.shown, Maybe.map .tree hosted.painted )) (Dict.get id_ model.board.hosted) of
         Just ( Broken failure, _ ) ->
             [ Html.div [ class "wb-waiting" ]
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
@@ -6036,7 +6036,7 @@ packView model toasting =
                                 faced =
                                     { board = model.board
                                     , desktop = desktop
-                                    , desk = Maybe.andThen .tree (Dict.get id_ model.board.hosted)
+                                    , desk = Maybe.map .tree (Maybe.andThen .painted (Dict.get id_ model.board.hosted))
                                     , hooks = denseHooks
                                     , compositor = model.composing.compositor
                                     , documents = \key -> Maybe.map (\tab -> { title = tab.title, icon = tab.icon, detail = tab.detail }) (tiledCode.tiles key)
@@ -8873,7 +8873,7 @@ frame =
                     "frames" ->
                         Decode.map Displayed
                             (Decode.index 1
-                                (Decode.list (Decode.map2 Board.Frame (Decode.field "surface" (Decode.map Protocol.WidgetId Decode.string)) (Decode.field "tree" Decode.value)))
+                                (Decode.list (Decode.map3 Board.Frame (Decode.field "surface" (Decode.map Protocol.WidgetId Decode.string)) (Decode.field "version" Decode.int) (Decode.field "tree" Decode.value)))
                             )
 
                     _ ->
@@ -9835,7 +9835,7 @@ card catalog local all sight maker hosted =
             )
 
         ( title, content, comments ) =
-            case ( sight, hosted.tree, hosted.shown ) of
+            case ( sight, Maybe.map .tree hosted.painted, hosted.shown ) of
                 ( Seen, Nothing, Building ) ->
                     waiting
 
@@ -9920,9 +9920,14 @@ screenBody catalog local all widget =
         )
 
 
-typedOut : Typing.Sent -> Cmd Msg
-typedOut sent =
-    send (Protocol.WidgetEvent { widget = Protocol.WidgetId sent.widget, path = Encode.list identity sent.path, text = Just sent.text })
+typedOut : Model -> Typing.Sent -> Cmd Msg
+typedOut model sent =
+    send (Protocol.WidgetEvent { widget = Protocol.WidgetId sent.widget, version = paintedVersion model (Protocol.WidgetId sent.widget), path = Encode.list identity sent.path, text = Just sent.text })
+
+
+paintedVersion : Model -> WidgetId -> Maybe Int
+paintedVersion model widget =
+    Maybe.map .version (Maybe.andThen .painted (Dict.get (widgetIdToString widget) model.board.hosted))
 
 
 {-| What every widget tree is drawn with: the person's folds and typed texts, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, the hooks of its density, and the integrations (a widget whose integration gives it nothing says so above its drawing).
@@ -10151,7 +10156,7 @@ drawn drawing scope hosted =
                 }
 
         own =
-            case ( hosted.standing, hosted.shown, hosted.tree ) of
+            case ( hosted.standing, hosted.shown, Maybe.map .tree hosted.painted ) of
                 ( Board.FileGone gone, _, _ ) ->
                     EmptyState
                         { kind = Widget.NotFound

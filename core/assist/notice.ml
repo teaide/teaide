@@ -44,7 +44,7 @@ let feed events =
               | Diff_staged { diff; author = By_agent agent; claim; _ } when not (List.mem diff written) -> Some (Staged { diff; agent; claim })
               | Merge_conflicted { diff; goal; files } -> Some (Clashed { diff; goal; files })
               | Agent_finished { agent; summary } when not (List.mem agent planners) -> Some (Finished { agent; summary })
-              | Agent_failed { agent; reason } -> Some (Broke { agent; fault = `Reason reason })
+              | Agent_failed { agent; reason; _ } -> Some (Broke { agent; fault = `Reason reason })
               | Agent_faulted { agent; fault } -> Some (Broke { agent; fault = `Fault fault })
               | Goal_ended { goal; ending } -> Some (Ended { goal; ending })
               | Question_answered { question; _ } -> Option.map (fun text -> Answered { question; text }) (List.assoc_opt question asked)

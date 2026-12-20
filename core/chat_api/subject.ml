@@ -65,7 +65,7 @@ let of_entry ~checkout ~changes (entry : Protocol.chat_entry) : Protocol.chat_su
       {
         action =
           ( Action_searched _ | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_called _
-          | Action_failed _ | Action_calls_spent _ | Action_web_searched _ | Action_browsed _ | Action_served _ );
+          | Action_failed _ | Action_calls_spent _ | Action_kept _ | Action_web_searched _ | Action_browsed _ | Action_served _ );
       } ->
       []
   | Chat_edited { diff } ->

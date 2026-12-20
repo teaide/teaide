@@ -175,9 +175,9 @@ type progress =
   | Trying of { attempt : int; widget : Protocol.widget_id }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
   | Shooting of { round : int; widget : Protocol.widget_id }
-  | Reviewed of { round : int; widget : Protocol.widget_id; tally : Design.Rounds.tally }
+  | Reviewed of { round : int; widget : Protocol.widget_id; findings : Design.Critique.finding list }
   | Criticising of { round : int; widget : Protocol.widget_id }
-  | Criticised of { round : int; widget : Protocol.widget_id; dismissed : int; seen : int }
+  | Criticised of { round : int; widget : Protocol.widget_id; seen : Design.Critique.finding list }
   | Fixing of { round : int; widget : Protocol.widget_id }
   | Kept of { round : int; widget : Protocol.widget_id }
 
@@ -232,6 +232,34 @@ type drive = Undriven | Responds | Missing of string
 
 (** A version the self-review shot: its round, its source and what the critique found in it. *)
 type version = { round : int; source : string; findings : Design.Critique.finding list; shots : Design.Shot.Id.t list }
+
+let explained : Protocol.widget_failure -> string = function
+  | Compile_failed { report } | Misshaped { report } -> report
+  | Name_taken -> "This module name is reserved by the core."
+  | Budget_exhausted -> "The widget ran out of its step budget and was stopped."
+  | Crashed { report } -> "The widget crashed: " ^ report
+  | Interpreter_stuck { report } -> "The interpreter failed: " ^ report
+  | Too_large { report } -> "The widget grew past the memory it is given and was stopped: " ^ report
+  | Undeclared { module_name; name } -> "There is no declaration of " ^ module_name ^ "." ^ name
+  | Task_failed -> "A task of the widget ended in an error."
+  | Calls_exhausted -> "The widget ran out of its call budget."
+  | Call_blocked -> "The policy blocked a call of the widget."
+  | Hole_reached -> "The widget reached a hole in the program."
+  | Endless_commands -> "The widget keeps producing commands without end."
+  | Restless_subscriptions -> "The widget's subscriptions never settle."
+  | App_unreadable { report } -> report
+  | Right_missing { module_name; right } -> "It imports " ^ module_name ^ ", which app.json does not grant: add " ^ right ^ "."
+  | Integration_off { module_name; integration } -> "It imports " ^ module_name ^ ", and the " ^ integration ^ " integration is off: turn it on in Integrations."
+  | Integration_failed { module_name; integration; report } -> "It imports " ^ module_name ^ ", and the " ^ integration ^ " integration did not connect: " ^ report
+
+let broken failure =
+  Option.fold (Kernel.missing failure) ~some:Kernel.plain
+    ~none:
+      (let report = explained failure in
+       let said = Option.value ~default:(List.hd (String.split_on_char '\n' report)) (Scanf.sscanf_opt report " -- %_[^\n]\n\n%[^:\n]" Fun.id) in
+       Option.fold ~none:said
+         ~some:(fun at -> Printf.sprintf "line %d: %s" at said)
+         (List.find_map (fun line -> Scanf.sscanf_opt line " %d|" Fun.id) (String.split_on_char '\n' report)))
 
 let skeleton =
   {elm|module Counter exposing (main)
@@ -364,25 +392,6 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
            | Changing { widget = Widget_id name; _ }, _ ->
                "This time you change a widget that exists, " ^ name ^ ": keep its module name, keep what the person did not ask to change, and send the whole module back.");
          ])
-  in
-  let explained : Protocol.widget_failure -> string = function
-    | Compile_failed { report } | Misshaped { report } -> report
-    | Name_taken -> "This module name is reserved by the core."
-    | Budget_exhausted -> "The widget ran out of its step budget and was stopped."
-    | Crashed { report } -> "The widget crashed: " ^ report
-    | Interpreter_stuck { report } -> "The interpreter failed: " ^ report
-    | Too_large { report } -> "The widget grew past the memory it is given and was stopped: " ^ report
-    | Undeclared { module_name; name } -> "There is no declaration of " ^ module_name ^ "." ^ name
-    | Task_failed -> "A task of the widget ended in an error."
-    | Calls_exhausted -> "The widget ran out of its call budget."
-    | Call_blocked -> "The policy blocked a call of the widget."
-    | Hole_reached -> "The widget reached a hole in the program."
-    | Endless_commands -> "The widget keeps producing commands without end."
-    | Restless_subscriptions -> "The widget's subscriptions never settle."
-    | App_unreadable { report } -> report
-    | Right_missing { module_name; right } -> "It imports " ^ module_name ^ ", which app.json does not grant: add " ^ right ^ "."
-    | Integration_off { module_name; integration } -> "It imports " ^ module_name ^ ", and the " ^ integration ^ " integration is off: turn it on in Integrations."
-    | Integration_failed { module_name; integration; report } -> "It imports " ^ module_name ^ ", and the " ^ integration ^ " integration did not connect: " ^ report
   in
   let code answer =
     let lines = String.split_on_char '\n' answer in
@@ -656,19 +665,11 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
           let findings = Result.fold ~ok:(fun (criticism : Studio.criticism) -> criticism.standing @ criticism.seen) ~error:(fun _ -> measured) criticised @ carbon in
           let* () =
             Result.fold ~error:(fun _ -> Lwt.return_unit)
-              ~ok:(fun (criticism : Studio.criticism) ->
-                on
-                  (Criticised
-                     {
-                       round = number;
-                       widget;
-                       dismissed = List.length (List.filter (fun (finding : Design.Critique.finding) -> finding.severity <> Verify) measured) - List.length criticism.standing;
-                       seen = List.length criticism.seen;
-                     }))
+              ~ok:(fun (criticism : Studio.criticism) -> on (Criticised { round = number; widget; seen = criticism.seen }))
               criticised
           in
           let tally = Design.Rounds.tally findings in
-          let* () = on (Reviewed { round = number; widget; tally }) in
+          let* () = on (Reviewed { round = number; widget; findings = List.filter weighty findings }) in
           let version = ({ round = number; source; findings; shots = List.map (fun (shot : Studio.shot) -> shot.id) shots }, tally) in
           let first, rest = Option.fold ~none:(version, []) ~some:(fun (first, rest) -> (first, rest @ [ version ])) versions in
           let standing (findings : Design.Critique.finding list) =
@@ -681,9 +682,10 @@ let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) mo
                 match standing previous.findings = standing findings with true -> `Unmoved | false -> `Moved)
               versions
           in
-          match (tally.must_fix + tally.should_fix, number < fixes, moved) with
-          | 0, _, _ | _, false, _ | _, _, `Unmoved -> finished ~on_disk:source first rest
-          | _, true, `Moved -> (
+          match (tally.must_fix, tally.should_fix, number < fixes, moved) with
+          | 0, 0, _, _ | _, _, false, _ | _, _, _, `Unmoved -> finished ~on_disk:source first rest
+          | 0, _, true, `Moved when number > 0 -> finished ~on_disk:source first rest
+          | _, _, true, `Moved -> (
               let note = fix_note (List.filter (fun (finding : Design.Critique.finding) -> weighty finding || finding.severity = Verify) findings) shots in
               let history = history @ [ Servers.Turn.person note ] in
               let* () = on (Fixing { round = number + 1; widget }) in

@@ -1,0 +1,3 @@
+(test
+ (name pbt_baseline)
+ (libraries pbt baseline qcheck-core))

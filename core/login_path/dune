@@ -1,0 +1,4 @@
+(library
+ (name login_path)
+ (public_name teaide.login_path)
+ (libraries duration lwt lwt.unix unix))

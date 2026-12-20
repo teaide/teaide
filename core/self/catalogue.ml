@@ -210,7 +210,7 @@ let of_live events (seen : seen) =
         match body with
         | Agent_step { agent = stepped; description; _ } when stepped = agent -> `Working description
         | Agent_finished { agent = done_; summary } when done_ = agent -> `Over ("finished: " ^ summary)
-        | Agent_failed { agent = failed; reason } when failed = agent -> `Over ("failed: " ^ reason)
+        | Agent_failed { agent = failed; reason; _ } when failed = agent -> `Over ("failed: " ^ reason)
         | Agent_stopped { agent = stopped; _ } when stopped = agent -> `Over "stopped"
         | _ -> said)
       (`Working "") bodies

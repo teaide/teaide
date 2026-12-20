@@ -16,6 +16,7 @@ val destination : t -> Protocol.conversation_id -> destination
 val continued : t -> Protocol.conversation_id -> Protocol.goal_id option
 
 val shown : t -> Protocol.session_ref -> Protocol.chat_thread option
+val rounds : string list -> (string * int) list
 
 (** One line of a thread's ended goals that a move carries into the project the chat goes to. *)
 type told = Told_words of string | Told_acted of Protocol.chat_action | Told_answer of string

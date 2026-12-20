@@ -111,7 +111,7 @@ let () =
                   ()
               in
               Display.seen session (Widget_id "Shader") Shown;
-              Display.publish display (Widget_id "Shader") tree;
+              ignore (Display.publish display (Widget_id "Shader") tree);
               match !received with
               | [ Display_frame { edits = `List [ `Assoc [ ("path", `List []); ("set", `List [ `String "Stack"; _; `List [ _; `List [ `String "Drawing"; node ] ] ]) ] ]; _ } ] -> (
                   match Canvas.of_json node with

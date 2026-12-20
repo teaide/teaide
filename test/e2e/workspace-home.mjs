@@ -354,7 +354,7 @@ check("the agent's live step showed as one spinner line, with no glyph", await s
 await newChatHere();
 await page.locator("textarea.ch-wide").fill("make a 2048 widget for the IDE");
 await page.locator("textarea.ch-wide").press("Enter");
-await page.getByText(/Waiting for the model to draft the widget/).waitFor();
+await page.getByText(/Drafting the widget/).waitFor();
 check("while the agent works, the composer keeps its words and its place, and Send becomes Stop", await settled(() => {
   const send = document.querySelector(".ch-composer .ch-send");
   return /^Message /.test(document.querySelector("textarea.ch-wide")?.placeholder ?? "") && send?.getAttribute("aria-label") === "Stop" && getComputedStyle(send).backgroundColor === "rgb(57, 57, 57)" &&

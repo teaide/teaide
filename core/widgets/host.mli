@@ -112,12 +112,14 @@ val called :
 val make : t -> Blueprint.order -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 
 (** [runs] carries out a protocol command as the person who pressed, with their own rights: what [People] and [Phone]
-    calls do for them. *)
+    calls do for them. [path] is read in the view drawn as [version], the one the person pressed on; an event whose
+    control is gone from it is dropped without a word. *)
 val event :
   t ->
   by:Protocol.steerer ->
   runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
   widget:Protocol.widget_id ->
+  version:int option ->
   path:Yojson.Safe.t ->
   text:string option ->
   reply:(Protocol.reply -> unit Lwt.t) ->
@@ -129,6 +131,7 @@ val pointer :
   by:Protocol.steerer ->
   runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
   widget:Protocol.widget_id ->
+  version:int option ->
   path:Yojson.Safe.t ->
   pointer:Protocol.pointer ->
   reply:(Protocol.reply -> unit Lwt.t) ->
