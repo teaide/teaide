@@ -1,0 +1,6 @@
+{
+  "summary": "Lane Hop: run three lanes of track at dusk; change lanes past the trains, jump the barriers and pick up the coins.",
+  "licence": "BSD-3-Clause",
+  "tags": [ "arcade", "runner", "keyboard", "touch" ],
+  "screenshots": [ "shots/board.png" ]
+}

@@ -107,7 +107,7 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   Then only those stores are read, the person's list is ignored, and the Store screen says "Pinned by your
   organisation". This is how an organisation keeps a private store and blocks the public one.
 - **The example store** is `examples/store/`:
-  - the six example apps, plus Snake (`examples/store/apps/snake`), the four MCP apps below and the vendors'
+  - the six example apps, plus Snake (`examples/store/apps/snake`) and Lane Hop (`examples/store/apps/lane-hop`, a runner on three lanes of track drawn on a `Canvas.draw`, stepped by `Widget.onFrame`), the four MCP apps below and the vendors'
     integrations (`docs/store-catalog.md`), packed, signed and published with the test key
     `examples/store/keys/example.key`;
   - `index.json` and `packages/`, built by `examples/store/build.sh`.

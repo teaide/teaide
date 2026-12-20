@@ -1,0 +1,30 @@
+{
+  "entry": "LaneHop",
+  "steps": [
+    { "shows": "Press Space or tap to run" },
+    { "key": " " },
+    { "shows": "Score 0 · 0 coins" },
+    { "key": "p" },
+    { "shows": "Paused at 0" },
+    { "key": "p" },
+    { "ticks": 50 },
+    { "shows": "4 coins" },
+    { "key": "ArrowLeft" },
+    { "ticks": 60 },
+    { "shows": "Hit a train at" },
+    { "key": " " },
+    { "shows": "Score 0 · 0 coins" },
+    { "pointer": { "press": "down", "x": 300, "y": 120 } },
+    { "pointer": { "press": "up", "x": 300, "y": 120 } },
+    { "ticks": 70 },
+    { "shows": "Hit a barrier at" },
+    { "press": "Run again" },
+    { "shows": "Score 0 · 0 coins" },
+    { "key": "d" },
+    { "ticks": 44 },
+    { "key": "w" },
+    { "ticks": 20 },
+    { "hides": "Hit a" },
+    { "shows": "Score 14 · 0 coins" }
+  ]
+}
