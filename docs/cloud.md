@@ -152,7 +152,7 @@ A phone opens its Mac from any network with nothing installed: its browser loads
 ```
 phone browser (app.teaide.dev)                cloud.teaide.dev                  Mac core
   shell www, static ─────────────────────── Caddy files
-  keys: Ed25519 + X25519, non-extractable
+  keys: Ed25519 + X25519, kept as JWK with the enrolment
   POST /sign-in/start {provider, back: app} ─► page ─► provider ─► 303 app.teaide.dev/#signed
   POST /sign-in/poll, POST /devices {kind: phone}, /challenge, /session   (CORS: app origin only)
   /link (Sec-WebSocket-Protocol: teaide.link.v0, dev.<session>) ═══ relay ═══ /link ◄── the core's link
@@ -161,15 +161,15 @@ phone browser (app.teaide.dev)                cloud.teaide.dev                  
 
 ### The browser's keys
 
-- `elements/phone.ml` (Melange, bundled as `www/phone.js`, the global `TeaidePhone`) makes an Ed25519 key and an X25519 key with WebCrypto, **non-extractable**, and keeps the `CryptoKey`s in IndexedDB (`teaide-phone`, store `kv`). Only the public halves leave the page. Safari 17, Chrome 133 and Firefox 130 have both curves.
+- `elements/phone.ml` (Melange, bundled as `www/phone.js`, the global `TeaidePhone`) makes an Ed25519 key and an X25519 key with WebCrypto at enrolment and keeps their private halves as JWK inside the enrolment in IndexedDB (`teaide-phone`, store `kv`, key `enrolment`), so a device and the keys it enrolled are written and forgotten together. Not `CryptoKey`s: WebKit (Safari, every iOS browser) cannot put an X25519 `CryptoKey` in IndexedDB — the write reports success and nothing is kept — so each page made new keys and every `/session` failed (`Signature_invalid`). In memory the page imports them non-extractable. Only the public halves leave the page. Safari 17, Chrome 133 and Firefox 130 have both curves. `test/e2e/phone-cloud.mjs` runs the phone in WebKit.
 - An installed iOS app has its own storage, so it signs in and pairs once more; revoking either is independent.
-- What IndexedDB holds: the keys, the device (`d_…`, its name, the account's name and how it signed in), the chosen Mac, and per Mac the phone's credential from pairing (`paired:<mac>`). Sessions stay in memory.
+- What IndexedDB holds: the enrolment (the device `d_…`, its name, the account's name, how it signed in, and its keys), the chosen Mac, and per Mac the phone's credential from pairing (`paired:<mac>`). Sessions stay in memory.
 
 ### Signing in and enrolling
 
 1. The page offers exactly what `GET /sign-in/providers` answers, in the Mac's words: Continue with each provider, and Continue with SSO under At work when `sso` is offered, which asks for the work email. Then `POST /sign-in/start {provider, back: "app"}` (or `{email, back}`). `back` is `core` when absent. The poll secret and the way the sign-in began go to `sessionStorage` (`teaide-sign-in`), and the page goes straight to `<page>/continue`, the provider or the company's: the phone is the browser, so there is no code to compare. `no_sso` and an email that does not read keep the email page, with the Mac's words under the field.
 2. After the provider, the callback of a sign-in started with `back: app` answers `303` to `<app origin>/#signed` instead of "Return to TeaIDE" (and so does the sign-in page itself, once signed). The app origin is the server's `--app-origin` (`Release.app_origin` on the hosted server); without one the server shows its own page. No secret travels in the URL: the page polls with the secret it kept.
-3. `POST /sign-in/poll` gives the account session once; `POST /devices {name, sign, box, kind: "phone"}` enrols the phone (the server already takes `phone`); `/challenge` and `/session` give the device session, the challenge signed with the non-extractable Ed25519 key.
+3. `POST /sign-in/poll` gives the account session once; `POST /devices {name, sign, box, kind: "phone"}` enrols the phone (the server already takes `phone`); `/challenge` and `/session` give the device session, the challenge signed with the enrolment's Ed25519 key. A pending sign-in wins over a kept enrolment, and an enrolment the cloud refuses (revoked, unknown, a proof that fails) is forgotten, so signing in again always enrols afresh instead of retrying a dead device.
 4. **CORS.** The server answers `OPTIONS` and adds `Access-Control-Allow-Origin` only for its `--app-origin`, with `Authorization` and `Content-Type` allowed, no credentials (nothing is a cookie). Any other origin gets no CORS headers, so a browser on another site cannot read an answer.
 5. **The link.** A browser cannot set `Authorization` on a WebSocket, so `/link` also takes the device session as the second subprotocol, `Sec-WebSocket-Protocol: teaide.link.v0, dev.<session>`; the server answers `teaide.link.v0`. A `/link` request that sends an `Origin` must send the app origin (cores send none).
 

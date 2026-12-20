@@ -88,8 +88,11 @@ type mac = { device : string; name : string; box : string }
 (** What this phone holds from pairing with one Mac. *)
 type paired = { device : string; credential : string }
 
-(** This page as a device of the cloud. *)
-type enrolled = { id : string; named : string; account : string; via : string }
+(** This page as a device of the cloud, with the keys it enrolled. *)
+type enrolled = { id : string; named : string; account : string; via : string; held : Phone_seal.held }
+
+(** What the cloud said to this device's proof: a session, a refusal, or nothing. *)
+type proven = Proven of string | Refused | Unreached
 
 (** Why a pairing did not take. *)
 type refused = Wrong | Expired | Locked | Unknown
@@ -267,19 +270,11 @@ let call ?session verb path body =
      let* words = answered_text answer in
      resolved (answered_status answer, parsed words))
 
-let keys () =
-  let* found = read "keys" in
-  match found with
-  | Some keys -> resolved keys
-  | None ->
-      let* keys = Phone_seal.fresh () in
-      let* () = write "keys" keys in
-      resolved keys
-
-let enrolled () : enrolled option Js.Promise.t = read "device"
+let enrolled () : enrolled option Js.Promise.t = read "enrolment"
 
 let enrol ~session ~account ~via =
-  let* keys = keys () in
+  let* held = Phone_seal.held () in
+  let* keys = Phone_seal.holding held in
   let* sign = Phone_seal.raw keys.sign.publicKey in
   let* box = Phone_seal.raw keys.box.publicKey in
   let rec attempt tries =
@@ -289,8 +284,8 @@ let enrol ~session ~account ~via =
     in
     match (Option.bind said (text "id"), status) with
     | Some id, _ ->
-        let device = { id; named = name; account; via } in
-        let* () = write "device" device in
+        let device = { id; named = name; account; via; held } in
+        let* () = write "enrolment" device in
         resolved (Some device)
     | None, 409 when tries < 8 -> attempt (tries + 1)
     | None, _ -> resolved None
@@ -298,16 +293,20 @@ let enrol ~session ~account ~via =
   attempt 0
 
 let device_session (device : enrolled) =
-  let* keys = keys () in
-  let* _, issued = call "POST" "/challenge" (Some (obj [ ("device", str device.id) ])) in
-  match Option.bind (Option.bind issued (text "challenge")) Phone_seal.decoded with
-  | None -> resolved None
-  | Some challenge ->
+  let* keys = Phone_seal.holding device.held in
+  let* status, issued = call "POST" "/challenge" (Some (obj [ ("device", str device.id) ])) in
+  match (Option.bind (Option.bind issued (text "challenge")) Phone_seal.decoded, status) with
+  | None, 0 -> resolved Unreached
+  | None, _ -> resolved Refused
+  | Some challenge, _ -> (
       let* signature = Phone_seal.sign keys (Phone_seal.joined [ Phone_seal.text ("teaide cloud v0 device session\n" ^ device.id ^ "\n"); challenge ]) in
-      let* _, answered =
+      let* status, answered =
         call "POST" "/session" (Some (obj [ ("device", str device.id); ("challenge", str (Phone_seal.encoded challenge)); ("signature", str (Phone_seal.encoded signature)) ]))
       in
-      resolved (Option.bind answered (text "session"))
+      match (Option.bind answered (text "session"), status) with
+      | Some session, _ -> resolved (Proven session)
+      | None, 0 -> resolved Unreached
+      | None, _ -> resolved Refused)
 
 (** One stream's inbox on the link. *)
 type inbox = { mutable frames : Phone_seal.octets list; mutable waiting : (Phone_seal.octets option -> unit) option; mutable ended : bool }
@@ -407,8 +406,13 @@ let opened_link shown =
               resolve None [@u]))
 
 let linking (device : enrolled) =
-  let* session = device_session device in
-  Option.fold session ~none:(resolved None) ~some:opened_link
+  let* proven = device_session device in
+  match proven with
+  | Proven session -> opened_link session
+  | Refused ->
+      let* () = forget "enrolment" in
+      resolved None
+  | Unreached -> resolved None
 
 let visiting (visit : guest) =
   let* key = Phone_seal.door visit.secret in
@@ -419,8 +423,8 @@ let stream wire (mac : mac) ~claim ~paired ~proof opening =
   Js.Dict.set wire.inboxes id { frames = []; waiting = None; ended = false };
   let frame octets = up wire (obj [ ("kind", str "frame"); ("stream", str id); ("data", str (Phone_seal.encoded octets)) ]) in
   up wire (obj [ ("kind", str "open"); ("stream", str id); ("peer", str mac.device) ]);
-  let* keys = (Option.fold visitor ~none:keys ~some:(fun pending () -> pending)) () in
   let* device = match guest with Some _ -> resolved None | None -> enrolled () in
+  let* keys = match (visitor, device) with Some pending, _ -> pending | None, Some device -> Phone_seal.holding device.held | None, None -> Phone_seal.fresh () in
   let* hello = Phone_seal.hello () in
   let* mine = Phone_seal.raw hello.publicKey in
   let* boxed = Phone_seal.raw keys.box.publicKey in
@@ -621,10 +625,10 @@ let start () =
         (let* device = enrolled () in
          let pending = Option.bind (Js.Nullable.toOption (session_get "teaide-sign-in")) parsed in
          match (device, Option.bind pending (text "poll"), Option.bind pending way_of) with
-         | Some device, _, _ -> choosing None device
-         | None, Some poll, Some begun ->
+         | _, Some poll, Some begun ->
              moved (Signing begun);
              polled begun poll 0
+         | Some device, _, _ -> choosing None device
          | None, (Some _ | None), (Some _ | None) -> signed_out ())
 
 let act order =
@@ -682,7 +686,7 @@ let act order =
   | Some "reload", Some _ -> reload location
   | Some "sign-out", Some _ ->
       ignore
-        (let* () = forget "device" in
+        (let* () = forget "enrolment" in
          let* () = forget "mac" in
          Option.iter (fun wire -> link_close wire.link) !current;
          signed_out ())

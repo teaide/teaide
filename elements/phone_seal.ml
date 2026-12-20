@@ -14,6 +14,9 @@ type deriving = { name : string; hash : string; salt : octets; info : octets }
 type stretching = { name : string; hash : string; salt : octets; iterations : int }
 type jwk = { kty : string; crv : string; d : string; x : string }
 
+(** A device's own keys as JWK, the form IndexedDB keeps in every browser: WebKit never stores an X25519 CryptoKey. *)
+type held = { sign : jwk; box : jwk }
+
 external sized : int -> octets = "Uint8Array" [@@mel.new]
 external viewed : buffer -> octets = "Uint8Array" [@@mel.new]
 external length : octets -> int = "length" [@@mel.get]
@@ -25,6 +28,8 @@ external subtle : subtle = "subtle" [@@mel.scope "crypto"]
 
 external generated : subtle -> named -> (_[@mel.as {json|false|json}]) -> string array -> pair Js.Promise.t = "generateKey" [@@mel.send]
 external exported : subtle -> (_[@mel.as "raw"]) -> key -> buffer Js.Promise.t = "exportKey" [@@mel.send]
+external extractable : subtle -> named -> (_[@mel.as {json|true|json}]) -> string array -> pair Js.Promise.t = "generateKey" [@@mel.send]
+external written : subtle -> (_[@mel.as "jwk"]) -> key -> jwk Js.Promise.t = "exportKey" [@@mel.send]
 external imported : subtle -> (_[@mel.as "raw"]) -> octets -> named -> (_[@mel.as {json|true|json}]) -> string array -> key Js.Promise.t = "importKey" [@@mel.send]
 external material : subtle -> (_[@mel.as "raw"]) -> octets -> (_[@mel.as "HKDF"]) -> (_[@mel.as {json|false|json}]) -> string array -> key Js.Promise.t = "importKey" [@@mel.send]
 external password : subtle -> (_[@mel.as "raw"]) -> octets -> (_[@mel.as "PBKDF2"]) -> (_[@mel.as {json|false|json}]) -> string array -> key Js.Promise.t = "importKey" [@@mel.send]
@@ -106,6 +111,13 @@ let given ~sign ~sign_public ~box ~box_public =
          Js.Promise.all2 (imported subtle (Option.get (decoded sign_public)) { name = "Ed25519" } [| "verify" |], imported subtle (Option.get (decoded box_public)) { name = "X25519" } [||])
          |> Js.Promise.then_ (fun (sign_key, box_key) ->
                 Js.Promise.resolve { sign = { publicKey = sign_key; privateKey = signing }; box = { publicKey = box_key; privateKey = boxing } }))
+
+let held () =
+  Js.Promise.all2 (extractable subtle { name = "Ed25519" } [| "sign"; "verify" |], extractable subtle { name = "X25519" } [| "deriveBits" |])
+  |> Js.Promise.then_ (fun ((sign : pair), (box : pair)) -> Js.Promise.all2 (written subtle sign.privateKey, written subtle box.privateKey))
+  |> Js.Promise.then_ (fun (sign, box) -> Js.Promise.resolve ({ sign; box } : held))
+
+let holding (held : held) = given ~sign:held.sign.d ~sign_public:held.sign.x ~box:held.box.d ~box_public:held.box.x
 
 let hello_given ~secret:d ~public:x =
   Js.Promise.all2

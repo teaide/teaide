@@ -1,15 +1,15 @@
 // A phone on another network reaches its Mac through the cloud, sealed end to end (docs/cloud.md, "The phone's
 // browser through the cloud"; board L, People.dc.html, the w-* states). On loopback: fake GitHub (fake-providers.mjs),
 // a cloud server that serves the app's origin, a stand-in for app.teaide.dev serving the shell packaged by
-// scripts/package-app.sh, and a Mac's core signed in with GitHub and linked. The phone (headless Chrome at 390, as an
-// iPhone) opens the app: it offers the fake cloud's providers and SSO by work email (a domain with no company is
+// scripts/package-app.sh, and a Mac's core signed in with GitHub and linked. The phone (headless WebKit at 390, as an
+// iPhone, so its keys must survive WebKit's IndexedDB) opens the app: it offers the fake cloud's providers and SSO by work email (a domain with no company is
 // refused under the field; one with a company starts with {email, back: "app"} and comes back to Signing you in), then
 // Continue with GitHub, back from GitHub, Choose your Mac, the Mac shows a code under Waiting
 // for you, the code typed, and the phone lands on Home — every fetch and socket of the shell carried by sealed streams
 // over the phone's /link, none to the core's own port. The cloud saw no plaintext: the code never crosses it, and
 // a phone that is only signed in gets nothing. No live models. Screenshots of each state when a folder is given.
 // Usage: node phone-cloud.mjs [build dir] [screenshots dir].
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
@@ -104,7 +104,10 @@ check("the Mac's core links to the cloud", /cloud: linked to/.test(coreErr.text)
 await mac.locator('.hs-sheet-blocks button[aria-label="Close"]').first().click();
 check("the sheet closes, Home in view", await onMac(() => !document.querySelector(".hs-sheet-blocks[role=dialog]")));
 
-const handset = await browser.newContext({
+// WebKit's document.fonts.ready never settles on this page headless, and Playwright waits on it before a screenshot.
+process.env.PW_TEST_SCREENSHOT_NO_FONTS_READY = "1";
+const iphone = await webkit.launch({ headless: true });
+const handset = await iphone.newContext({
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 2,
   isMobile: true,
@@ -146,7 +149,7 @@ await phone.locator("#cloud-sso").click();
 check("w-sso-none: a domain with no company sign-in is refused under the field", await says(/No company sign-in is set up for nowhere\.test\. Ask your company’s admin/));
 await shoot("w-sso-none");
 check("the phone asked the cloud with the email and back: app", JSON.stringify(started) === JSON.stringify([{ email: "max@nowhere.test", back: "app" }]), JSON.stringify(started));
-await phone.route((address) => address.pathname.endsWith("/continue"), (route) => route.fulfill({ status: 303, headers: { location: `${origin}/#signed` } }));
+await phone.route((address) => address.pathname.endsWith("/continue"), (route) => route.fulfill({ status: 200, contentType: "text/html", body: `<script>location.replace("${origin}/#signed")</script>` }));
 await phone.locator("#cloud-email").fill("max@acme.test");
 await phone.locator("#cloud-sso").click();
 check("w-signing-sso: a company's sign-in starts, and the page names it when back", await says(/Back from your company’s sign-in\./, 30000), (await phone.evaluate(() => document.body.innerText)).slice(0, 400));
@@ -211,6 +214,7 @@ check("reloaded, the phone goes straight back to Home with its credential", awai
 const violations = await phone.evaluate(() => window.violations);
 check("the app's content security policy holds: nothing it ran was refused", violations.length === 0, violations.join("\n"));
 check("no page errors", errors.length === 0, errors.join("\n"));
+await iphone.close();
 await browser.close();
 fakes.close();
 app.close();
