@@ -615,6 +615,7 @@ type Msg
     | Clouded Cloud.Heard
     | FromCloud Cloud.Msg
     | Aged
+    | ChatAged
     | OpenPhones
     | Pair (Maybe String)
     | Revoke Protocol.DeviceId
@@ -2831,6 +2832,9 @@ update msg model =
 
         Commanded command ->
             ( model, send command )
+
+        ChatAged ->
+            ( { model | clock = { opened = model.clock.opened, now = model.clock.now + 1 } }, Cmd.none )
 
         Aged ->
             let
@@ -6404,6 +6408,7 @@ packView model toasting =
                                                         , chosen = \session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))
                                                         , files = \diff -> Maybe.withDefault [] (Maybe.map .hunks (Dict.get (Protocol.diffIdToString diff) model.board.diffs))
                                                         , device = deviceOf model
+                                                        , now = model.clock.now
                                                         , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats session model.models "ms-chat"
                                                         , modelPicker = Ui.ModelSettings.picker FromModels model.models
                                                         , home = List.concatMap (Springboard.tiles >> List.map .key) (Chrome.home layout model.arranged).pages
@@ -8552,6 +8557,13 @@ subscriptions model =
 
                     _ ->
                         Time.every 1000 (\_ -> Aged)
+               )
+            :: (case ( Board.awaited model.board, model.asks, Chats.workingSince model.chats ) of
+                    ( [], [], Just _ ) ->
+                        Time.every 1000 (\_ -> ChatAged)
+
+                    _ ->
+                        Sub.none
                )
             :: (case ( deskTree model, model.homeWait ) of
                     ( Just _, HomeShown ) ->

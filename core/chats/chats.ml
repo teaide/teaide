@@ -389,9 +389,11 @@ let goal_part t (g : goal) =
             (fun latest (a : agent) ->
               match (a.phase, latest) with
               | Working { at; _ }, { state = Chat_working { step = Some _; _ }; at = newest } when at < newest -> latest
-              | Working { step; at }, _ -> { state = Chat_working { step = Some (live a step at); question = None; goal = Some g.id }; at }
+              | Working { step; at }, _ ->
+                  let since = List.fold_left (fun since (item : item) -> Float.max since item.at) at g.items in
+                  { state = Chat_working { step = Some (live a step at); question = None; goal = Some g.id; since = Some since }; at }
               | (Spawned | Settled), _ -> latest)
-            { state = Chat_working { step = None; question = None; goal = Some g.id }; at = g.touched }
+            { state = Chat_working { step = None; question = None; goal = Some g.id; since = Some g.touched }; at = g.touched }
             mine)
     ~some:(fun (w : waiting) ->
       {
@@ -411,8 +413,8 @@ let thread_standing t (c : Chat.Conversation.t) =
         Option.fold
           ~none:
             (Option.fold
-               ~none:{ state = Chat_working { step = None; question = Some q.asked; goal = None }; at = q.since }
-               ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked; goal = None }; at })
+               ~none:{ state = Chat_working { step = None; question = Some q.asked; goal = None; since = Some q.since }; at = q.since }
+               ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked; goal = None; since = Some at }; at })
                q.step)
           ~some:(fun (wanting : wanting) -> { state = Chat_needs_capability { ask = wanting.ask; capability = wanting.capability; why = wanting.why; asker = None }; at = wanting.at })
           q.wants
@@ -427,7 +429,7 @@ let thread_standing t (c : Chat.Conversation.t) =
         Option.map
           (fun (work : Protocol.room_work) ->
             {
-              state = Chat_working { step = (match work.step with "" -> None | step -> Some step); question = None; goal = None };
+              state = Chat_working { step = (match work.step with "" -> None | step -> Some step); question = None; goal = None; since = None };
               at = Option.fold ~none:(seconds c.started) ~some:fst (List.nth_opt (List.rev room.lines) 0);
             })
           (List.nth_opt room.working 0))

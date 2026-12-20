@@ -4320,7 +4320,7 @@ type ChatState
     = ChatNeedsYou { decision : DecisionId, question : String, options : List String }
     | ChatNeedsRun { ask : DecisionId, commands : List String, folder : String }
     | ChatNeedsCapability { ask : DecisionId, capability : TurnCapability, why : String, asker : Maybe String }
-    | ChatWorking { step : Maybe String, question : Maybe QuestionId, goal : Maybe GoalId }
+    | ChatWorking { step : Maybe String, question : Maybe QuestionId, goal : Maybe GoalId, since : Maybe Float }
     | ChatDone
     | ChatFailed
     | ChatIdle
@@ -4361,11 +4361,12 @@ chatStateDecoder =
 
                     "working" ->
                         Decode.index 1
-                            (Decode.map3
-                                (\step question goal -> ChatWorking { step = step, question = question, goal = goal })
+                            (Decode.map4
+                                (\step question goal since -> ChatWorking { step = step, question = question, goal = goal, since = since })
                                 (Decode.oneOf [ Decode.field "step" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                                 (Decode.oneOf [ Decode.field "question" (Decode.nullable (Decode.map QuestionId Decode.string)), Decode.succeed Nothing ])
                                 (Decode.oneOf [ Decode.field "goal" (Decode.nullable (Decode.map GoalId Decode.string)), Decode.succeed Nothing ])
+                                (Decode.oneOf [ Decode.field "since" (Decode.nullable Decode.float), Decode.succeed Nothing ])
                             )
 
                     "done" ->

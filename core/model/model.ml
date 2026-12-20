@@ -845,16 +845,22 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
               | Lwt.Canceled -> Lwt.fail Lwt.Canceled
               | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ Printexc.to_string problem })))
   in
+  let stepped effort =
+    match cue with
+    | Asking _ -> effort
+    | Planning _ | Doing _ | Widget _ -> Derived.Word.said Request.Messages.effort_to_json Medium
+    | Critiquing _ | Resolving _ | Arranging _ -> Derived.Word.said Request.Messages.effort_to_json Low
+  in
   match (chat, t.provider) with
   | Some chat, Plan (Claude claude) -> claude_turn claude (`Chat chat)
-  | Some chat, Plan (Codex { model; effort; off }) -> codex ~model ~effort ~off (`Chat chat)
+  | Some chat, Plan (Codex { model; effort; off }) -> codex ~model ~effort:(stepped effort) ~off (`Chat chat)
   | Some _, Plan (Command { command; args; speaks }) ->
       spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
   | None, (Plan _ | Key _) | Some _, Key _ -> (
       match helper Build.current t with
       | Error (`Model (_ : Protocol.model_setup)) -> Lwt.return_error (`Model Protocol.Helper_on_plan)
       | Ok { runs = Planned { plan = Claude claude; development }; _ } -> claude_turn claude (`Helper development)
-      | Ok { runs = Planned { plan = Codex { model; effort; off }; development }; _ } -> codex ~model ~effort ~off (`Helper development)
+      | Ok { runs = Planned { plan = Codex { model; effort; off }; development }; _ } -> codex ~model ~effort:(stepped effort) ~off (`Helper development)
       | Ok { runs = Planned { plan = Command { command; args; speaks }; development = _ }; _ } ->
           spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
       | Ok { runs = Keyed (Replay { goals; questions; widgets; arrangements; resolutions; critiques; received; stepped; _ }); _ } -> (
