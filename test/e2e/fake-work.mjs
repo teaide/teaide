@@ -3,7 +3,8 @@
 // turn. FAKE_WORK lists the works it knows, latest last: the words in the chat that ask for each, whether they go on
 // with the chat's work ("same") or start one ("new"), the task's brief, the files it writes and what it says when done.
 // When the chat's own session offers TeaIDE's Session tools (session__write), a known edit is done by that session
-// itself: it reads the first file and writes each file, then says it is done; [heard] hears each MCP tool it calls. FAKE_CALLS, when set, names a file
+// itself: it reads the first file and writes each file, then says it is done; [heard] hears each MCP tool it calls.
+// Asked "show me <path>", it opens that file on the person's screen with ui__open. FAKE_CALLS, when set, names a file
 // that gets the name of every MCP tool it calls, a line each. In the work's session it plans the task, then writes the files and says it is done; asked to make a widget, it
 // answers with a small widget module named FAKE_WIDGET.
 import { spawn } from "node:child_process";
@@ -48,6 +49,11 @@ export const answered = async ({ system, asked, server, heard = () => {} }) => {
   const call = (server, name, args) => (noted(name), heard(name), called(server, name, args));
   if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return made;
   const { words, work, brief, files, done } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
+  const showing = asked.match(/show me ([\w./-]+)/);
+  if (system.includes("ui__open") && showing) {
+    const shown = await call(server, "ui__open", { ref: `teaide:file/${showing[1]}` });
+    return shown.failed ?? shown.answered;
+  }
   if (system.includes("session__write") && works.some((known) => asked.includes(known.words))) {
     const read = await call(server, "session__read", { path: Object.keys(files)[0] });
     if (read.failed) return read.failed;

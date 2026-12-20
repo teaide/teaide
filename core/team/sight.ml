@@ -129,7 +129,7 @@ let step held (body : Protocol.body) =
       | Thread_session { conversation = room }, Some asked when room = asked ->
           ({ held with ids = (Question question :: attached items) @ held.ids; title = Some (Option.value held.title ~default:text) }, In)
       | (Thread_session _ | Goal_session _), (Some _ | None) -> out)
-  | Question_step { question; _ } | Question_message { question; _ } | Question_answered { question; _ } | Question_failed { question; _ } ->
+  | Question_step { question; _ } | Question_message { question; _ } | Question_answered { question; _ } | Question_failed { question; _ } | Question_arranged { question; _ } ->
       within [ Question question ] held
   | Question_touched { question; read } -> within [ Question question ] (reading read held)
   | Question_acted { question; action } -> within [ Question question ] (reading (acted action) held)

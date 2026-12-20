@@ -9885,6 +9885,7 @@ type Body
     | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String, source : Maybe String, config : Maybe String }
     | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : List LayoutSheet, audience : Maybe Audience }
     | GoalUnarranged { goal : GoalId }
+    | QuestionArranged { question : QuestionId, ops : List ArrangementOp, said : String, audience : Maybe Audience }
     | AgentUnresponsive { agent : AgentId, minutes : Int, waiting : AgentWait }
     | AgentResponding { agent : AgentId }
     | AgentRetried { agent : AgentId, replayed : Int }
@@ -10919,6 +10920,13 @@ bodyDecoder kind =
             Decode.map
                 (\goal -> GoalUnarranged { goal = goal })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
+        "question.arranged" ->
+            Decode.map4
+                (\question ops said audience -> QuestionArranged { question = question, ops = ops, said = said, audience = audience })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "ops" (Decode.list arrangementOpDecoder))
+                (Decode.field "said" Decode.string)
+                (Decode.oneOf [ Decode.field "audience" (Decode.nullable audienceDecoder), Decode.succeed Nothing ])
         "agent.unresponsive" ->
             Decode.map3
                 (\agent minutes waiting -> AgentUnresponsive { agent = agent, minutes = minutes, waiting = waiting })

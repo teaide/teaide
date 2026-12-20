@@ -509,7 +509,10 @@ let summoned t events ~within text = Self.Summoning.read (catalogue t events) ~w
 
 let pack_layouts = [ "Agents"; "Diff"; "Code"; "Review"; "Screens"; "Chat only"; "Projects"; "Setup" ]
 
-let arrange t (arranging : arranging) ~goal ~audience (said, ops) =
+(** Whose words a layout change carries out: a goal's, which can be undone with it, or a chat's turn's. *)
+type arranger = Goal_arranger of Protocol.goal_id | Question_arranger of Protocol.question_id
+
+let arrange t (arranging : arranging) ~by ~audience (said, ops) =
   let viewer : Layout.Store.viewer = { person = arranging.person; device = "agents"; form = Desktop_form } in
   let sheets = Layout.Store.sheets arranging.layouts viewer in
   let shown = Option.value ~default:arranging.first (Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name)) in
@@ -528,7 +531,10 @@ let arrange t (arranging : arranging) ~goal ~audience (said, ops) =
       ops
   in
   let summary = String.concat " " (List.filter (fun part -> part <> "") [ String.trim said; Option.value ~default:"" listed ]) in
-  append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_to_protocol sheets; audience });
+  append t
+    (match by with
+    | Goal_arranger goal -> Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_to_protocol sheets; audience }
+    | Question_arranger question -> Question_arranged { question; ops; said = summary; audience });
   summary
 
 let configured t goal = Sessions.Settings.of_events (Sessions.Settings.defaults ~project:t.project ~person:t.person) goal (Log.since t.log 0)
@@ -636,8 +642,10 @@ let mapped t ~root ~task ~budget ~apis =
       match map.text with "" -> None | text -> Some (text ^ "\n\n" ^ guidance))
     (fun _ -> Lwt.return_none)
 
+let self_map = "ui"
+
 let host t =
-  Servers.Mounts.kept (Servers.Core.mounts t.core) ~name:"ui" (fun ~caller request ->
+  Servers.Mounts.kept (Servers.Core.mounts t.core) ~name:self_map (fun ~caller request ->
       Lwt.return
         (Self.Directory.served
            (match caller with
@@ -660,7 +668,7 @@ let host t =
          Code.Tool.symbol (defined t ~root:t.project ~shown:(fun _ -> true));
        ])
     (fun () ->
-      Integration.Hub.host t.hub ~name:"ui" ~title:"TeaIDE's self map" ~category:"TeaIDE"
+      Integration.Hub.host t.hub ~name:self_map ~title:"TeaIDE's self map" ~category:"TeaIDE"
         ~changed:(fun () -> fst (Lwt.wait ()))
         (List.map
            (Integration.Offer.served ~touches:(Fun.const Integration.Touch.Nothing) (fun call ~given:_ -> Lwt.return (Self.Directory.hosted (catalogue t (Log.since t.log 0)) call)))
@@ -1231,7 +1239,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                 (Handler.Performed
                                    ( Ok
                                        (Value.V_string
-                                          (arrange t arranging ~goal:run.goal
+                                          (arrange t arranging ~by:(Goal_arranger run.goal)
                                              ~audience:(Self.Summoning.audience reach (Some (Option.value ~default:{ Protocol.person = owner; name = "" } asker)))
                                              (said, ops))),
                                      state ))))
@@ -2633,7 +2641,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
           "When no operation does what they ask, answer with no operations and say so in one sentence.";
         ]
     in
-    let applied (said, ops, reach) = append t (Agent_finished { agent; summary = arrange t arranging ~goal ~audience:(Self.Summoning.audience reach by) (said, ops) }) in
+    let applied (said, ops, reach) = append t (Agent_finished { agent; summary = arrange t arranging ~by:(Goal_arranger goal) ~audience:(Self.Summoning.audience reach by) (said, ops) }) in
     let meter = metered agent own (stepped model settings.tuning.steps.arranger) in
     let rec attempt number history =
       noticed t agent (Began Awaiting_model);
@@ -3744,6 +3752,61 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               @@ fun () ->
               match tool with
               | Call { name; argument } -> (
+                  let general (bound : Integration.Hub.bound) =
+                    (match Capability.read ~integration:bound.integration ~tool:bound.tool bound.arguments with
+                    | Ok (Use (Browse { origin = Some origin; _ })) -> (
+                        match Design.Target.of_authority (Capability.Origin.to_string origin) with
+                        | Loopback -> reach := Capability.answered !reach (Browser origin) Once
+                        | Elsewhere -> ())
+                    | Ok (Use (Browse { origin = None; _ } | Search _ | Fetch _) | Request _) | Error _ -> ());
+                    (
+                      match
+                        capable t ~asker:(Asked_by_question { question }) ~standing:reach ~waited:Fun.id
+                          ~acted:(fun action -> append t (Question_acted { question; action }))
+                          ~name bound
+                      with
+                      | Some answered -> Lwt.map (fun result -> Handler.Performed (result, state)) answered
+                      | None -> (
+                          match bound with
+                          | { access = Reads; run = call; _ } | { access = Changes; touches = Script _; run = call; _ } ->
+                              let permission folder =
+                                let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
+                                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder });
+                                Lwt.map
+                                  (function Protocol.Capability_once | Capability_always -> Protocol.Once | Capability_not_now -> Protocol.Deny)
+                                  (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))
+                              in
+                              Lwt.map
+                                (fun result ->
+                                  append t (Question_acted { question; action = Acted.called name result });
+                                  Handler.Performed (result, state))
+                                (Node.Served.with_project_permission permission call)
+                          | { access = Changes; integration; tool; _ } ->
+                              Lwt.return
+                                (Handler.Performed
+                                   (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state))))
+                  in
+                  let presented opening =
+                    let refused why = Lwt.return (Handler.Performed (Error (Device.refused ~name why), state)) in
+                    match Self.Directory.opened (for_agent t os) opening with
+                    | Error json -> Lwt.return (Handler.Performed (Error (Value.V_string (Yojson.Safe.to_string json)), state))
+                    | Ok (_, Everyone) -> refused "a chat's turn opens things only for the person, never on everyone's screen"
+                    | Ok (({ ref = { kind = File | Diff; _ }; _ } as entry), Speaker) ->
+                        Option.fold
+                          ~none:(refused ("nothing opens " ^ Self.Ref.to_uri entry.ref))
+                          ~some:(fun (summoned : Self.Summoning.summoned) ->
+                            let+ arranging = t.arranged in
+                            let (Protocol.Person_id owner) = arranging.person in
+                            Handler.Performed
+                              ( Ok
+                                  (Value.V_string
+                                     (arrange t arranging ~by:(Question_arranger question)
+                                        ~audience:(Self.Summoning.audience Speaker (Some { Protocol.person = owner; name = "" }))
+                                        (summoned.said, summoned.ops))),
+                                state ))
+                          (Self.Summoning.acting Speaker entry Show None)
+                    | Ok (_, Speaker) -> refused "a chat's turn opens only a file or a diff on screen"
+                  in
                   match Integration.Hub.bound t.hub ~name argument with
                   | None -> inner.perform tool sources state
                   | Some { integration = "node"; tool = "start_work"; arguments; _ } -> (
@@ -3818,32 +3881,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       Lwt.return
                         (Handler.Performed
                            (Error (Device.refused ~name (Printf.sprintf "design.%s loads a page whose scripts may change something; a question only reads" tool)), state))
-                  | Some bound -> (
-                      match
-                        capable t ~asker:(Asked_by_question { question }) ~standing:reach ~waited:Fun.id
-                          ~acted:(fun action -> append t (Question_acted { question; action }))
-                          ~name bound
-                      with
-                      | Some answered -> Lwt.map (fun result -> Handler.Performed (result, state)) answered
-                      | None -> (
-                          match bound with
-                          | { access = Reads; run = call; _ } | { access = Changes; touches = Script _; run = call; _ } ->
-                              let permission folder =
-                                let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
-                                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder });
-                                Lwt.map
-                                  (function Protocol.Capability_once | Capability_always -> Protocol.Once | Capability_not_now -> Protocol.Deny)
-                                  (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))
-                              in
-                              Lwt.map
-                                (fun result ->
-                                  append t (Question_acted { question; action = Acted.called name result });
-                                  Handler.Performed (result, state))
-                                (Node.Served.with_project_permission permission call)
-                          | { access = Changes; integration; tool; _ } ->
-                              Lwt.return
-                                (Handler.Performed
-                                   (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state)))))
+                  | Some ({ integration; tool; arguments; _ } as bound) when String.equal integration self_map -> (
+                      match Integration.Offer.read Self.Directory.offers ~tool arguments with
+                      | Ok (Open opening) -> presented opening
+                      | Ok (Read _) | Error _ -> general bound)
+                  | Some bound -> general bound)
               | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Run _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
                   let began = Unix.gettimeofday () in
                   Lwt.map
@@ -3997,9 +4039,15 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                              placed;
                              instructed
                                ~acting:
-                                 "act with TeaIDE's tools, which its MCP server lists by integration and tool (Node.startWork is \
-                                  node__start_work, Capabilities.request is capabilities__request), and read files with your own tools \
-                                  where you have them"
+                                 "act as the agent inside TeaIDE, the IDE the person is looking at, with TeaIDE's tools, which \
+                                  its MCP server lists by integration and tool (Node.startWork is node__start_work, \
+                                  Capabilities.request is capabilities__request). When the person wants to see something, show it \
+                                  on their screen: ui__open with ref teaide:file/<path> opens a file, teaide:diff/<id> a change. \
+                                  browsertools__open opens a page in TeaIDE's shared browser: a page of this computer (localhost, \
+                                  127.0.0.1), such as the project's dev server, at once, any other after capabilities__request; \
+                                  browsertools__screenshot, read and console tell you what it shows. Something to make for the \
+                                  person, such as a widget or an app for their Home: Node.startWork, and TeaIDE's maker builds it. \
+                                  Sharing this chat is the person's Share button: point them to it"
                                ~changing:
                                  (match Build.code_edits with
                                  | Through_work -> working

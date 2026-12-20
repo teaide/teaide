@@ -2147,6 +2147,11 @@ let protocol =
             ];
         };
         { kind = "goal.unarranged"; fields = [ field "goal" (Id "goal") ] };
+        {
+          kind = "question.arranged";
+          fields =
+            [ field "question" (Id "question"); field "ops" (List (Variant "arrangement_op")); field "said" String; field "audience" (Option (Variant "audience")) ];
+        };
         { kind = "agent.unresponsive"; fields = [ field "agent" (Id "agent"); field "minutes" Int; field "waiting" (Variant "agent_wait") ] };
         { kind = "agent.responding"; fields = [ field "agent" (Id "agent") ] };
         { kind = "agent.retried"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };

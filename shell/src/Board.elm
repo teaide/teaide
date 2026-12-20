@@ -1178,6 +1178,9 @@ settle ts body board =
         GoalUnarranged taken ->
             goalOf taken.goal (\g -> { g | arranged = TakenBack })
 
+        QuestionArranged _ ->
+            board
+
         AgentUnresponsive quiet ->
             agent quiet.agent (\a -> { a | silence = Unheard quiet.waiting })
 

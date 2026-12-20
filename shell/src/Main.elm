@@ -1859,44 +1859,51 @@ update msg model =
                         ( next, commands )
                         (case ( event.body, event.seq > model.board.last ) of
                             ( Protocol.GoalArranged arranged, True ) ->
-                                Object.reaching
-                                    (case model.me of
-                                        Just { person, role } ->
-                                            case role of
-                                                Protocol.RoleGuest ->
-                                                    Object.GuestOf person
+                                reached arranged
 
-                                                _ ->
-                                                    Object.MemberOf person
-
-                                        Nothing ->
-                                            Object.MemberOf ""
-                                    )
-                                    (case arranged.audience of
-                                        Just (Protocol.ToSpeaker speaker) ->
-                                            Object.OnlyFor speaker.by.person
-
-                                        Just (Protocol.ToEveryone _) ->
-                                            Object.ForEveryone
-
-                                        Nothing ->
-                                            Object.Unsaid
-                                    )
-                                    (List.filterMap
-                                        (\op ->
-                                            case op of
-                                                Protocol.OpenObject open ->
-                                                    Just open.ref
-
-                                                _ ->
-                                                    Nothing
-                                        )
-                                        arranged.ops
-                                    )
+                            ( Protocol.QuestionArranged arranged, True ) ->
+                                reached arranged
 
                             _ ->
                                 []
                         )
+
+                reached arranged =
+                    Object.reaching
+                        (case model.me of
+                            Just { person, role } ->
+                                case role of
+                                    Protocol.RoleGuest ->
+                                        Object.GuestOf person
+
+                                    _ ->
+                                        Object.MemberOf person
+
+                            Nothing ->
+                                Object.MemberOf ""
+                        )
+                        (case arranged.audience of
+                            Just (Protocol.ToSpeaker speaker) ->
+                                Object.OnlyFor speaker.by.person
+
+                            Just (Protocol.ToEveryone _) ->
+                                Object.ForEveryone
+
+                            Nothing ->
+                                Object.Unsaid
+                        )
+                        (List.filterMap
+                            (\op ->
+                                case op of
+                                    Protocol.OpenObject open ->
+                                        Just open.ref
+
+                                    _ ->
+                                        Nothing
+                            )
+                            arranged.ops
+                        )
+
                 setAside next =
                     case event.body of
                         Protocol.LogSetAside aside ->

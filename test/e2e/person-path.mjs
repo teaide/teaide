@@ -10,7 +10,7 @@
 // command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
 // the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code itself through TeaIDE's Session tools,
 // with no start_work: Changed 2 files opens the diff, and
-// no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "make a
+// no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "show me lib/main.ml" opens it on the person's screen (ui__open); "make a
 // widget: …" on the same Claude Code makes the widget. (9) The same edit in a chat on the person's own Codex
 // (fake-codex-work.mjs, a fake `codex app-server` first on PATH) whose planner thinks for seconds a turn: the live line
 // counts them, two planner turns and a part end in Changed 2 files, and it opens the diff; on a Codex in code mode
@@ -351,6 +351,13 @@ try {
     });
     check("8", "a follow-up in the same chat goes on with the work: Changed counts its 3 files", /^Changed 3 files/.test(await further.innerText()), await further.innerText());
     check("8", "and changes the third file", Object.entries(ownThird).every(([path, text]) => readFileSync(join(owned, path), "utf8") === text));
+    await own.locator("#ch-say").fill("show me lib/main.ml");
+    await own.locator("#ch-say").press("Enter");
+    const shownAt = Date.now();
+    const arranged = () =>
+      readFileSync(join(owned, ".teaide", "log", "events.jsonl"), "utf8").split("\n").filter((line) => line.includes('"question.arranged"') && line.includes("teaide:file/lib/main.ml"));
+    while (Date.now() - shownAt < 60000 && arranged().length === 0) await own.waitForTimeout(250);
+    check("8", "asked to show a file, the chat's own session opens it on the person's screen", arranged().length === 1, (await own.locator(".ch-main").innerText()).slice(-200));
     await own.close();
   });
 

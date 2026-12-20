@@ -15,3 +15,6 @@ val describe : t -> string
 type reach = Loopback | Elsewhere
 
 val reach : string -> reach
+
+(** Where a request to a host and its port, such as [127.0.0.1:3000], goes. *)
+val of_authority : string -> reach
