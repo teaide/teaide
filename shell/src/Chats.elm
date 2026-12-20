@@ -2713,19 +2713,22 @@ view event drawn =
 
                 Protocol.ActionFailed failed ->
                     { kind = Steps.Failed
-                    , target = failed.why
+                    , target = "the program"
                     , result =
                         case failed.unwritten of
                             [] ->
                                 "stopped"
 
                             _ :: _ ->
-                                "nothing written"
+                                "stopped, its edits undone"
                     , output = Maybe.withDefault "" failed.output
                     }
 
                 Protocol.ActionCallsSpent _ ->
                     { kind = Steps.Failed, target = "this turn's calls", result = "spent", output = "" }
+
+                Protocol.ActionKept kept ->
+                    { kind = Steps.Ran, target = kept.command, result = "already fails here, edits kept", output = kept.first }
 
                 Protocol.ActionOpened opened ->
                     { kind = Steps.Opened
@@ -2782,6 +2785,9 @@ view event drawn =
 
                 Protocol.ActionFailed failed ->
                     Ui.Chat.Acted (acted action) :: undone "the program failed" failed.unwritten
+
+                Protocol.ActionKept kept ->
+                    [ Ui.Chat.Filed { text = kept.command ++ " already fails on this machine without this edit: " ++ kept.first ++ " The edit is kept.", keep = Nothing } ]
 
                 other ->
                     [ Ui.Chat.Acted (acted other) ]

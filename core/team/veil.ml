@@ -172,7 +172,7 @@ let exposure t (event : Protocol.event) =
       | Action_browsed { step; _ } -> hidden t step
       | Action_served { command; _ } -> "Started " ^ hidden t command
       | Action_web_searched { query; _ } -> "Searched the web for " ^ hidden t query
-      | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_failed _ | Action_calls_spent _ -> "a step"
+      | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_failed _ | Action_calls_spent _ | Action_kept _ -> "a step"
     in
     match body with
     | Agent_acted { action; _ } | Question_acted { action; _ } | Room_acted { action; _ } -> acted action

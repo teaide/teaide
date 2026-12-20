@@ -1102,6 +1102,7 @@ let protocol =
               named "called" "action_called" [ field "call" String; field "outcome" (Variant "call_outcome"); field "output" String ];
               named "failed" "action_failed" [ field "why" String; field "unwritten" (List String); field "output" (Option String) ];
               named "calls_spent" "action_calls_spent" [ field "unwritten" (List String) ];
+              named "kept" "action_kept" [ field "command" String; field "first" String; field "files" (List String) ];
               named "web_searched" "action_web_searched" [ field "query" String; field "results" Int; field "output" String ];
               named "web_read" "action_web_read" [ field "url" String; field "words" Int; field "output" String ];
               named "browsed" "action_browsed" [ field "step" String; field "url" String; field "output" String ];

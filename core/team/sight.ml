@@ -62,7 +62,7 @@ let step held (body : Protocol.body) =
     match action with
     | Action_read { path; _ } -> [ path ]
     | Action_searched _ | Action_ran _ | Action_looked _ | Action_listed _ | Action_cloned _ | Action_opened _ | Action_worktree_made _ | Action_called _
-    | Action_failed _ | Action_calls_spent _ | Action_web_searched _ | Action_web_read _ | Action_browsed _ | Action_served _ ->
+    | Action_failed _ | Action_calls_spent _ | Action_kept _ | Action_web_searched _ | Action_web_read _ | Action_browsed _ | Action_served _ ->
         []
   in
   let ours session grown = if session = Room.session held.room then (grown, In) else out in

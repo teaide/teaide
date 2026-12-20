@@ -5014,6 +5014,7 @@ type ChatAction
     | ActionCalled { call : String, outcome : CallOutcome, output : String }
     | ActionFailed { why : String, unwritten : List String, output : Maybe String }
     | ActionCallsSpent { unwritten : List String }
+    | ActionKept { command : String, first : String, files : List String }
     | ActionWebSearched { query : String, results : Int, output : String }
     | ActionWebRead { url : String, words : Int, output : String }
     | ActionBrowsed { step : String, url : String, output : String }
@@ -5114,6 +5115,15 @@ chatActionDecoder =
                             (Decode.map
                                 (\unwritten -> ActionCallsSpent { unwritten = unwritten })
                                 (Decode.field "unwritten" (Decode.list Decode.string))
+                            )
+
+                    "kept" ->
+                        Decode.index 1
+                            (Decode.map3
+                                (\command first files -> ActionKept { command = command, first = first, files = files })
+                                (Decode.field "command" Decode.string)
+                                (Decode.field "first" Decode.string)
+                                (Decode.field "files" (Decode.list Decode.string))
                             )
 
                     "web_searched" ->

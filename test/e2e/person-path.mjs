@@ -292,7 +292,7 @@ try {
     const filed = own.locator(".ch-thread [data-filed]").filter({ hasText: "No changes kept: the program failed, so its edits to lib/tables.ml were undone." });
     await filed.waitFor({ timeout: 60000 });
     check("4", "it says No changes kept in one plain line", true);
-    const output = await own.locator(".ch-thread details.ch-act").filter({ has: own.locator("summary", { hasText: "Check" }) }).locator("pre").textContent();
+    const output = await own.locator(".ch-thread details.ch-act").filter({ has: own.locator("summary", { hasText: "the program" }) }).locator("pre").textContent();
     check("4", "the failure opens to real lines", output === buildOutput, JSON.stringify(output));
     check("4", "no literal \\n anywhere in the thread", !(await own.locator(".ch-thread").textContent()).includes("\\n"));
     await own.close();

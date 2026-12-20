@@ -71,6 +71,13 @@ val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> Project
 val chat_rows : t -> Yojson.Safe.t Lwt.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 
+(** Queues words behind the chat's turn under way. *)
+val waits : t -> Protocol.session_ref -> Projects.Places.queued -> unit
+
+(** Words sent to a chat that has moved on from this project: queued for the core it moved to, after its turn, or
+    [None] while the chat is still here. *)
+val forwarded : t -> Protocol.session_ref -> Projects.Places.queued -> (unit, Protocol.problem) result option
+
 (** The model a chat answers with: the one chosen for it, else the one that answered it last, else the project's model.json. *)
 val mark : t -> Protocol.session_ref -> string option
 val destination : t -> Protocol.conversation_id -> Chats.destination

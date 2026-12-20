@@ -11,6 +11,10 @@ let of_unix = function
   | Unix.WEXITED code -> Exited code
   | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Signalled (Option.value ~default:(Unnamed signal) (List.assoc_opt signal named))
 
+type shelled = Unfound | Ended of int
+
+let of_shell = function 127 -> Unfound | ended -> Ended ended
+
 let code = function
   | Exited code -> code
   | Signalled signal ->

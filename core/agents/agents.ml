@@ -952,6 +952,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
   let model = stepped run.model tuning in
   let seen = ref [] and ruled = ref [] and reach = reaching t in
   let wrote = ref `Nothing_written and vouched = ref `Unasked and unwritten = ref [] in
+  let pending = ref [] and excused = ref [] and plain = Hashtbl.create 4 and keeping = ref (fun _ -> Lwt.return_ok ()) in
   let stable = lazy (mapped t ~root:(Worktree.directory tree) ~task ~budget:run.settings.tuning.caps.map ~apis) in
   let replay = ref Live and kept = ref None and mending = ref `Working in
   let woken () = replay := Live in
@@ -992,18 +993,49 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     | Logged (Ran result) when not (String.starts_with ~prefix:"main finished with:" result) -> mending := `Fixing
     | Logged (Wrote _) -> mending := `Working
     | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> ());
-    (match (event.happened, !replay) with
-    | Logged (Wrote _), _ -> unwritten := []
-    | Logged (Performed { staged; _ }), _ ->
-        unwritten := List.fold_left (fun held (change : Tools.change) -> match List.mem (change.path :> string) held with true -> held | false -> held @ [ (change.path :> string) ]) !unwritten staged
-    | Logged (Ran result), Live when String.starts_with ~prefix:"main failed with:" result ->
-        let failure = Acted.failure (String.sub result 17 (String.length result - 17)) in
-        (match (failure.said, !unwritten) with
-        | said, [] when said = search_limit -> ()
-        | said, unwritten when said = calls_spent -> append t (Agent_acted { agent; action = Action_calls_spent { unwritten } })
-        | said, unwritten -> append t (Agent_acted { agent; action = Action_failed { why = failure.label; unwritten; output = Some said } }));
-        unwritten := []
-    | Logged _, _ | (Began _ | Merged _ | Proposed _ | Asking _), _ -> ());
+    let held =
+      match (event.happened, !replay) with
+      | Logged (Wrote _), _ ->
+          unwritten := [];
+          pending := [];
+          excused := [];
+          Hashtbl.reset plain;
+          Lwt.return_unit
+      | Logged (Performed { staged; _ }), _ ->
+          unwritten := List.fold_left (fun held (change : Tools.change) -> match List.mem (change.path :> string) held with true -> held | false -> held @ [ (change.path :> string) ]) !unwritten staged;
+          pending :=
+            List.fold_left
+              (fun held (change : Tools.change) ->
+                match List.find_opt (fun (earlier : Tools.change) -> earlier.path = change.path) held with
+                | Some earlier -> List.map (fun (kept : Tools.change) -> match kept.path = change.path with true -> { earlier with after = change.after } | false -> kept) held
+                | None -> held @ [ change ])
+              !pending staged;
+          Lwt.return_unit
+      | Logged (Ran result), Live when String.starts_with ~prefix:"main failed with:" result -> (
+          let failure = Acted.failure (String.sub result 17 (String.length result - 17)) and files = !unwritten and changes = !pending in
+          let blamed = Baseline.repeated !excused ~failure:failure.said in
+          unwritten := [];
+          pending := [];
+          excused := [];
+          match (blamed, files) with
+          | Some (command, first), _ :: _ ->
+              Lwt.map
+                (function
+                  | Ok () -> append t (Agent_acted { agent; action = Action_kept { command; first; files } })
+                  | Error (`Tools (Tools.Not_found why | Denied why | Conflict why | Unavailable why)) ->
+                      append t (Agent_acted { agent; action = Action_failed { why = failure.label; unwritten = files; output = Some why } }))
+                (!keeping changes)
+          | (Some _ | None), _ ->
+              (match (failure.said, files) with
+              | said, [] when said = search_limit -> ()
+              | said, unwritten when said = calls_spent -> append t (Agent_acted { agent; action = Action_calls_spent { unwritten } })
+              | said, unwritten -> append t (Agent_acted { agent; action = Action_failed { why = failure.label; unwritten; output = Some said } }));
+              Lwt.return_unit)
+      | Logged (Ran _), _ ->
+          excused := [];
+          Lwt.return_unit
+      | Logged _, _ | (Began _ | Merged _ | Proposed _ | Asking _), _ -> Lwt.return_unit
+    in
     let progress =
       match (cue, event.step) with
       | Model.Planning _, Some text -> Plan.progress_line text
@@ -1057,7 +1089,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
         match !replay with
         | Replaying -> ()
         | Live -> append t (Agent_touched { agent; read = paths read; changed = paths changed })));
-    Lwt.return_unit
+    held
   in
   let bound own (inner : Handler.Overlay.t Handler.t) =
     let steered sources call = Consent.steering ~untrusted:(Servers.Mounts.outside (Servers.Core.mounts t.core) (Job.os own)) sources call in
@@ -1511,6 +1543,43 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           (function Value.V_number code -> append t (Agent_ran { agent; command; code = Float.to_int code }) | _ -> ())
                           (List.find_map (function "code", value -> Some value | _ -> None) fields)
                     | Ok _ | Error _ -> ());
+                    let* ran =
+                      match (ran, Handler.Overlay.changes state) with
+                      | Ok (Value.V_record [ (coded, Value.V_number code); (said, Value.V_string out) ]), _ :: _ when code <> 0. -> (
+                          let edited = { Baseline.code = Float.to_int code; out } in
+                          let plainly () =
+                            match Hashtbl.find_opt plain command with
+                            | Some run -> Lwt.return_some run
+                            | None ->
+                                Lwt.map
+                                  (function
+                                    | Handler.Performed (Ok (Value.V_record [ (_, Value.V_number code); (_, Value.V_string out) ]), _) ->
+                                        let run = { Baseline.code = Float.to_int code; out } in
+                                        Hashtbl.replace plain command run;
+                                        Some run
+                                    | Handler.Performed _ | Blocked | Exhausted -> None)
+                                  (inner.perform tool sources Handler.Overlay.empty)
+                          in
+                          let+ verdict =
+                            Option.fold
+                              ~none:(Lwt.map (Option.fold ~none:Baseline.Worse ~some:(fun plain -> Baseline.judged ~edited ~plain)) (plainly ()))
+                              ~some:Lwt.return (Baseline.unfound edited)
+                          in
+                          let told note = Ok (Value.V_record [ (coded, Value.V_number code); (said, Value.V_string (out ^ "\n\n" ^ note)) ]) in
+                          match verdict with
+                          | Missing { first } ->
+                              excused := (command, verdict) :: !excused;
+                              told
+                                ("TeaIDE: this machine has no such program (" ^ first
+                               ^ "), so this check says nothing about your edits. If main fails on it, TeaIDE keeps your edits anyway; tell the person the check could not run here.")
+                          | Already_fails { first } ->
+                              excused := (command, verdict) :: !excused;
+                              told
+                                ("TeaIDE ran this again without your edits and it fails the same way (" ^ first
+                               ^ "), so your edits did not cause it. If main fails on it, TeaIDE keeps your edits anyway; tell the person it already fails on this machine.")
+                          | Worse -> ran)
+                      | (Ok _ | Error _), _ -> Lwt.return ran
+                    in
                     let fresh = Handler.Overlay.since state after in
                     let among changes (change : Tools.change) = List.exists (fun (other : Tools.change) -> other.path = change.path) changes in
                     Lwt.map
@@ -1750,9 +1819,9 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
         (fun () ->
           Lwt.catch
             (fun () ->
-              let+ report =
-                Session.within session { (world own) with recorded } ~on task
-              in
+              let made = world own in
+              (keeping := fun changes -> Lwt.bind (made.approve changes) (function Driver.Apply -> made.commit changes | Discard -> Lwt.return_ok ()));
+              let+ report = Session.within session { made with recorded } ~on task in
               Reported { report; fault = !fault })
             (fun problem -> Lwt.return (Broke (Printexc.to_string problem))))
         (fun () ->
