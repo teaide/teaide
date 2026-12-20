@@ -984,9 +984,9 @@ let protocol =
           name = "chat_state";
           cases =
             [
-              named "needs_you" "chat_needs_you" [ field "decision" (Id "decision"); field "question" String; field "options" (List String) ];
+              named "needs_you" "chat_needs_you" [ field "decision" (Id "decision"); field "question" String; field "options" (List String); field "command" (Option String) ];
               named "needs_run" "chat_needs_run" [ field "ask" (Id "decision"); field "commands" (List String); field "folder" String ];
-              named "needs_capability" "chat_needs_capability" [ field "ask" (Id "decision"); field "capability" (Variant "turn_capability"); field "why" String; field "asker" (Option String) ];
+              named "needs_capability" "chat_needs_capability" [ field "ask" (Id "decision"); field "capability" (Variant "turn_capability"); field "why" String; field "asker" (Option String); field "command" (Option String) ];
               named "working" "chat_working" [ field "step" (Option String); field "question" (Option (Id "question")); field "goal" (Option (Id "goal")); field "since" (Option Float) ];
               named "done" "chat_done" [];
               named "failed" "chat_failed" [];
@@ -999,6 +999,7 @@ let protocol =
             [
               named "said" "chat_said" [ field "text" String; field "attachments" (Option (List (Record "chat_attachment"))); field "by" (Option (Record "steerer")) ];
               named "answered" "chat_answered" [ field "text" String ];
+              named "asked" "chat_asked" [ field "question" String; field "command" (Option String) ];
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
               named "activity" "chat_activity" [ field "steps" (List String) ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
@@ -1768,6 +1769,7 @@ let protocol =
               field "question" String;
               field "options" (List String);
               field "elsewhere" (Option (Variant "elsewhere"));
+              field "command" (Option String);
             ];
         };
         {
@@ -2106,7 +2108,7 @@ let protocol =
         { kind = "run.answered"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
         {
           kind = "capability.asked";
-          fields = [ field "ask" (Id "decision"); field "asker" (Variant "capability_asker"); field "capability" (Variant "turn_capability"); field "why" String ];
+          fields = [ field "ask" (Id "decision"); field "asker" (Variant "capability_asker"); field "capability" (Variant "turn_capability"); field "why" String; field "command" (Option String) ];
         };
         { kind = "capability.answered"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "capability_reply") ] };
         { kind = "goal.rewound"; fields = [ field "goal" (Id "goal"); field "turn" Int ] };

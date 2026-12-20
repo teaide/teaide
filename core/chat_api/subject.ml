@@ -80,4 +80,4 @@ let of_entry ~checkout ~changes (entry : Protocol.chat_entry) : Protocol.chat_su
   | Chat_agent_acted { action = Action_read { path; lines = _ }; _ } -> [ File_read_subject { checkout; path; line = None } ]
   | Chat_agent_acted { action = Action_ran { command; outcome; output = _ }; _ } -> [ Command_ran_subject { command; outcome } ]
   | Chat_agent_acted _ | Chat_agent_edited _ | Chat_gave _ | Chat_planned | Chat_checkpoint _ -> []
-  | Chat_unanswered _ | Chat_failed_reply _ | Chat_workspaces _ | Chat_made _ | Chat_offered _ | Chat_moved_line _ | Chat_activity _ -> []
+  | Chat_asked _ | Chat_unanswered _ | Chat_failed_reply _ | Chat_workspaces _ | Chat_made _ | Chat_offered _ | Chat_moved_line _ | Chat_activity _ -> []

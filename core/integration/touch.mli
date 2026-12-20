@@ -20,7 +20,11 @@ type t =
           the copy is placed. *)
 
 (** The card a call waits on: its question, and whether it runs a line or opens files. *)
-type asked = { question : string; reading : Protocol.private_reading }
+type asked = {
+  question : string;
+  reading : Protocol.private_reading;
+  command : string option;  (** The line the question asks to run, shown as code. *)
+}
 
 (** The person's answer to the card. *)
 type answer = Allowed | Declined

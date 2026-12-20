@@ -298,6 +298,19 @@ type alias Room msg =
     { branch : String, working : Int, head : String, behind : Int, lanes : List (Lane msg) }
 
 
+asked : { question : String, command : Maybe String } -> List (Html msg)
+asked { question, command } =
+    Maybe.withDefault [ Html.text question ]
+        (Maybe.andThen
+            (\line ->
+                Maybe.map
+                    (\at -> [ Html.text (String.left at question), Html.code [ class "w-md-code" ] [ Html.text line ], Html.text (String.dropLeft (at + String.length line) question) ])
+                    (List.head (String.indexes line question))
+            )
+            command
+        )
+
+
 {-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a failure in plain words with its report under Details, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
 -}
 type Turn msg
@@ -308,14 +321,15 @@ type Turn msg
     | Stopped
     | Broke String
     | Answer (Html msg)
-    | Decision { id : String, question : String, choices : List (Choice msg) }
+    | Asked { question : String, command : Maybe String }
+    | Decision { id : String, question : String, command : Maybe String, choices : List (Choice msg) }
     | WorkspaceChoices { project : String, first : { label : String, path : String, open : msg }, rest : List { label : String, path : String, open : msg } }
     | Edited (List (Touched msg))
     | Read { path : String, looking : Ui.Editor.Looking, open : msg }
     | Changed { files : Int, added : Int, removed : Int, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
     | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
-    | Capability { capability : Protocol.TurnCapability, agent : String, why : String, place : String, answer : Protocol.CapabilityReply -> msg }
+    | Capability { capability : Protocol.TurnCapability, agent : String, why : String, command : Maybe String, place : String, answer : Protocol.CapabilityReply -> msg }
     | Pointed { from : Voice, card : Html msg }
     | Filed { text : String, keep : Maybe (Choice msg) }
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
@@ -997,10 +1011,13 @@ thread shown =
                 Answer body ->
                     Html.div [ class "ch-agent", placed ] [ body ]
 
+                Asked question ->
+                    Html.div [ class "ch-agent", placed ] [ Html.p [ class "cds--type-body-01" ] (asked question) ]
+
                 Decision decision ->
                     Html.section [ class "ch-decision", placed, attribute "aria-label" "Decision", attribute "data-decision" decision.id ]
                         [ Html.p [ class "ch-decision-label" ] [ Html.text "Needs you" ]
-                        , Html.p [ class "ch-decision-question" ] [ Html.text decision.question ]
+                        , Html.p [ class "ch-decision-question" ] (asked { question = decision.question, command = decision.command })
                         , Html.div [ class "ch-decision-actions" ]
                             (List.indexedMap
                                 (\index choice ->
@@ -1195,6 +1212,7 @@ thread shown =
                                 , Decision
                                     { id = ""
                                     , question = asked.why
+                                    , command = asked.command
                                     , choices =
                                         [ { label =
                                                 case reading.reading of

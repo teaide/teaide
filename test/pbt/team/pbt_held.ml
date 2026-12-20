@@ -31,7 +31,7 @@ let body = function
   | Staged { diff; agent; files } ->
       Diff_staged { diff = Diff_id diff; author = By_agent (Agent_id agent); claim = "c"; hunks = List.map (fun file -> { Protocol.file; before = "a"; after = "b" }) files; unshown = None }
   | Accepted diff -> Diff_accepted { diff = Diff_id diff }
-  | Asked { decision; agent } -> Decision_asked { decision = Decision_id decision; agent = Agent_id agent; question = "q"; options = []; elsewhere = None }
+  | Asked { decision; agent } -> Decision_asked { decision = Decision_id decision; agent = Agent_id agent; question = "q"; options = []; elsewhere = None; command = None }
   | Answered decision -> Decision_answered { decision = Decision_id decision; choice = "yes" }
   | Consented { consent; agent } ->
       Consent_asked

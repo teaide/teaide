@@ -4317,9 +4317,9 @@ placeRefusalDecoder =
             )
 
 type ChatState
-    = ChatNeedsYou { decision : DecisionId, question : String, options : List String }
+    = ChatNeedsYou { decision : DecisionId, question : String, options : List String, command : Maybe String }
     | ChatNeedsRun { ask : DecisionId, commands : List String, folder : String }
-    | ChatNeedsCapability { ask : DecisionId, capability : TurnCapability, why : String, asker : Maybe String }
+    | ChatNeedsCapability { ask : DecisionId, capability : TurnCapability, why : String, asker : Maybe String, command : Maybe String }
     | ChatWorking { step : Maybe String, question : Maybe QuestionId, goal : Maybe GoalId, since : Maybe Float }
     | ChatDone
     | ChatFailed
@@ -4333,11 +4333,12 @@ chatStateDecoder =
                 case constructor of
                     "needs_you" ->
                         Decode.index 1
-                            (Decode.map3
-                                (\decision question options -> ChatNeedsYou { decision = decision, question = question, options = options })
+                            (Decode.map4
+                                (\decision question options command -> ChatNeedsYou { decision = decision, question = question, options = options, command = command })
                                 (Decode.field "decision" (Decode.map DecisionId Decode.string))
                                 (Decode.field "question" Decode.string)
                                 (Decode.field "options" (Decode.list Decode.string))
+                                (Decode.oneOf [ Decode.field "command" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                             )
 
                     "needs_run" ->
@@ -4351,12 +4352,13 @@ chatStateDecoder =
 
                     "needs_capability" ->
                         Decode.index 1
-                            (Decode.map4
-                                (\ask capability why asker -> ChatNeedsCapability { ask = ask, capability = capability, why = why, asker = asker })
+                            (Decode.map5
+                                (\ask capability why asker command -> ChatNeedsCapability { ask = ask, capability = capability, why = why, asker = asker, command = command })
                                 (Decode.field "ask" (Decode.map DecisionId Decode.string))
                                 (Decode.field "capability" turnCapabilityDecoder)
                                 (Decode.field "why" Decode.string)
                                 (Decode.oneOf [ Decode.field "asker" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                                (Decode.oneOf [ Decode.field "command" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                             )
 
                     "working" ->
@@ -4385,6 +4387,7 @@ chatStateDecoder =
 type ChatEntry
     = ChatSaid { text : String, attachments : Maybe (List ChatAttachment), by : Maybe Steerer }
     | ChatAnswered { text : String }
+    | ChatAsked { question : String, command : Maybe String }
     | ChatActed { action : ChatAction }
     | ChatActivity { steps : List String }
     | ChatUnanswered { fault : QuestionFault }
@@ -4421,6 +4424,14 @@ chatEntryDecoder =
                             (Decode.map
                                 (\text -> ChatAnswered { text = text })
                                 (Decode.field "text" Decode.string)
+                            )
+
+                    "asked" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\question command -> ChatAsked { question = question, command = command })
+                                (Decode.field "question" Decode.string)
+                                (Decode.oneOf [ Decode.field "command" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                             )
 
                     "acted" ->
@@ -9762,7 +9773,7 @@ type Body
     | DiffRejected { diff : DiffId }
     | DiffFileRuled { diff : DiffId, file : String, ruling : FileRuling }
     | DiffApplied { diff : DiffId, checkout : String, files : List AppliedFile }
-    | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String, elsewhere : Maybe Elsewhere }
+    | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String, elsewhere : Maybe Elsewhere, command : Maybe String }
     | DecisionAnswered { decision : DecisionId, choice : String }
     | WidgetInstalled { widget : WidgetId, title : String, source : String, path : Maybe String, config : Maybe String }
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
@@ -9869,7 +9880,7 @@ type Body
     | WorktreeRetired { path : String, work : WorktreeWork }
     | RunAsked { ask : DecisionId, agent : AgentId, commands : List String, folder : String }
     | RunAnswered { ask : DecisionId, answer : RunReply }
-    | CapabilityAsked { ask : DecisionId, asker : CapabilityAsker, capability : TurnCapability, why : String }
+    | CapabilityAsked { ask : DecisionId, asker : CapabilityAsker, capability : TurnCapability, why : String, command : Maybe String }
     | CapabilityAnswered { ask : DecisionId, answer : CapabilityReply }
     | GoalRewound { goal : GoalId, turn : Int }
     | SessionSet { goal : GoalId, setting : SessionSetting, by : String }
@@ -10198,13 +10209,14 @@ bodyDecoder kind =
                 (Decode.field "checkout" Decode.string)
                 (Decode.field "files" (Decode.list appliedFileDecoder))
         "decision.asked" ->
-            Decode.map5
-                (\decision agent question options elsewhere -> DecisionAsked { decision = decision, agent = agent, question = question, options = options, elsewhere = elsewhere })
+            Decode.map6
+                (\decision agent question options elsewhere command -> DecisionAsked { decision = decision, agent = agent, question = question, options = options, elsewhere = elsewhere, command = command })
                 (Decode.field "decision" (Decode.map DecisionId Decode.string))
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "question" Decode.string)
                 (Decode.field "options" (Decode.list Decode.string))
                 (Decode.oneOf [ Decode.field "elsewhere" (Decode.nullable elsewhereDecoder), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "command" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "decision.answered" ->
             Decode.map2
                 (\decision choice -> DecisionAnswered { decision = decision, choice = choice })
@@ -10843,12 +10855,13 @@ bodyDecoder kind =
                 (Decode.field "ask" (Decode.map DecisionId Decode.string))
                 (Decode.field "answer" runReplyDecoder)
         "capability.asked" ->
-            Decode.map4
-                (\ask asker capability why -> CapabilityAsked { ask = ask, asker = asker, capability = capability, why = why })
+            Decode.map5
+                (\ask asker capability why command -> CapabilityAsked { ask = ask, asker = asker, capability = capability, why = why, command = command })
                 (Decode.field "ask" (Decode.map DecisionId Decode.string))
                 (Decode.field "asker" capabilityAskerDecoder)
                 (Decode.field "capability" turnCapabilityDecoder)
                 (Decode.field "why" Decode.string)
+                (Decode.oneOf [ Decode.field "command" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "capability.answered" ->
             Decode.map2
                 (\ask answer -> CapabilityAnswered { ask = ask, answer = answer })

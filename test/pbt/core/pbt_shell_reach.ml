@@ -22,6 +22,8 @@ let () =
       "x=$?";
       "[ $x -ne 0 ] && exit $x";
       "cat <<'SQL'\nselect 1;\nSQL";
+      "$tool --version";
+      "opam switch list 2>&1 | head";
       "d=$(mktemp -d) || exit 1\ncat > \"$d/query.sql\" <<'SQL'\nselect * from t;\nSQL\nwc -c \"$d/query.sql\"\nrm -rf \"$d\"";
     ]
   in
@@ -48,8 +50,11 @@ let () =
       ("python3 -c 'print(1)'", Runs);
       ("gh repo create sqlgg --public", Runs);
       ("gh repo view ygrek/sqlgg --web", Runs);
-      ("$tool --version", Unfollowed);
+      ("$tool build", Unfollowed);
       ("echo `id`", Unfollowed);
+      ("for f in $(rm -rf build); do echo hi; done", Removes);
+      ("for f in a b; do test -d $f || rm -rf $f; done", Removes);
+      ("for f in a; do opam install x; done", Runs);
       ("(cd src && ls)", Unfollowed);
       ("cat <<SQL\nselect 1;\nSQL", Unfollowed);
       ("cat <<'NEVER_ENDS'\nselect 1;", Unfollowed);
@@ -90,6 +95,7 @@ let () =
   List.iter (fun (path, text) -> write (Filename.concat project path) text) [ ("README.md", "# shop\n"); ("src/a.ml", "let a = 1\n"); ("src/b.ml", "let b = 2\n"); (".env", "KEY=1\n"); (".env.local", "KEY=2\n") ];
   List.iter (fun (path, text) -> write (Filename.concat checkout path) text) [ ("README.md", "# tool\n"); (".git/HEAD", "ref: refs/heads/main\n") ];
   write (List.fold_left Filename.concat home [ "Documents"; "notes.txt" ]) "private\n";
+  List.iter (fun path -> write (List.fold_left Filename.concat home (".opam" :: path)) "") [ [ "default"; "bin"; "dune" ]; [ "default"; "lib"; "qcheck-core"; "META" ]; [ "test54"; "bin"; "dune" ] ];
   let homed = List.filter (fun (secret : Shell_reach.Secret.t) -> match secret with Processes | Dotenv -> false | _ -> true) Shell_reach.Secret.all in
   List.iter (fun secret -> write (List.fold_left Filename.concat home [ Shell_reach.Secret.path secret; "key" ]) "secret\n") homed;
   Unix.symlink (List.fold_left Filename.concat home [ ".ssh"; "key" ]) (Filename.concat project "linked");
@@ -135,6 +141,27 @@ let () =
       in
       oneof_list [ Printf.sprintf "cd %s && %s" project reader; Printf.sprintf "cd ~/Work/shop; %s" reader ])
   in
+  let compound ~listed ~body =
+    let rec grown depth =
+      Gen.(
+        let* name = oneof_list [ "s"; "f"; "each" ] in
+        let* words = listed in
+        let* inner = list_size (int_range 1 3) (match depth with 0 -> body | _ -> oneof [ body; grown (depth - 1) ]) in
+        let* joints = list_size (return (List.length inner)) (oneof_list [ "; "; " && "; " || "; " | "; "\n" ]) in
+        let* wrap = oneof_list [ `Bare; `If; `Braced ] in
+        let lines = String.concat "" (List.mapi (fun at line -> (match at with 0 -> "" | _ -> List.nth joints at) ^ line) inner) in
+        let looped = Printf.sprintf "for %s in %s; do %s; done" name words (String.concat ("$" ^ name) (String.split_on_char '@' lines)) in
+        return
+          (match wrap with
+          | `Bare -> looped
+          | `If -> Printf.sprintf "if [ -d ~ ]; then %s; fi" looped
+          | `Braced -> Printf.sprintf "{ %s; } 2>&1 | head" looped))
+    in
+    Gen.(int_range 0 2 >>= grown)
+  in
+  let looked = Gen.oneof_list [ "echo @"; "@ --version"; "ls @ 2>&1"; "test -d @ && echo @"; "[ -e @ ] || echo none"; "if [ -d @/lib ] && [ -d @/bin ]; then echo FOUND @; fi"; "opam switch show 2>&1"; "wc -l @/lib/x 2>&1" ] in
+  let places = Gen.oneof_list [ "~/.opam/*/bin/dune"; "$HOME/.opam/*/"; "~/Work/shop/src/*.ml ~/Work/shop/README.md"; "one two"; "/usr/bin/*" ] in
+  let project_files = Gen.oneof_list [ "~/Work/shop/src/*.ml"; "\"$HOME\"/Work/shop/README.md"; "~/Work/shop/src/b.ml" ] in
   Pbt.run
     [
       Test.make ~name:"D111: a script made only of commands TeaIDE knows read, writing only to /dev/null or a guarded mktemp folder, reads"
@@ -175,6 +202,46 @@ let () =
             (triple (list_size (int_range 0 2) project_read) secret_read (list_size (int_range 0 2) project_read))
             (fun (before, line, after) -> return (String.concat "\n" (before @ [ line ] @ after))))
         (fun text -> match unasked text with `Asked -> true | `Unasked -> Test.fail_report "ran without asking");
+      Test.make ~name:"a for loop, if, [ ], && and || and pipes around commands that only read are a read, and ask nothing"
+        ~count:(Pbt.count 300) ~print:Fun.id
+        (compound ~listed:places ~body:looked)
+        (fun text ->
+          match (Shell_reach.of_script text, Shell_reach.exposure ground (Script text)) with
+          | Reads, Shareable -> true
+          | Reads, Private read -> Test.fail_reportf "asked: %s" (Shell_reach.told read)
+          | Changes change, _ -> Test.fail_reportf "read as a change: %s" (Shell_reach.said change));
+      Test.make ~name:"a loop's variable stands for each word it goes over: reading a project's files through it asks nothing"
+        ~count:(Pbt.count 150) ~print:Fun.id
+        (compound ~listed:project_files ~body:(Gen.oneof_list [ "head -3 @"; "cat @ | wc -l"; "grep -n let @ 2>/dev/null" ]))
+        (fun text -> match unasked text with `Unasked -> true | `Asked -> Test.fail_report "asked");
+      Test.make ~name:"a loop whose variable reaches a secret place asks" ~count:(Pbt.count 150) ~print:Fun.id
+        Gen.(
+          let* secret = oneof_list homed in
+          compound
+            ~listed:(oneof_list [ Printf.sprintf "~/%s/*" (Filename.quote (Shell_reach.Secret.path secret)); Printf.sprintf "README.md ~/%s/key" (Filename.quote (Shell_reach.Secret.path secret)) ])
+            ~body:(oneof_list [ "cat @"; "head -1 @ | wc -c"; "grep -n key @" ]))
+        (fun text -> match unasked text with `Asked -> true | `Unasked -> Test.fail_report "ran without asking");
+      Test.make ~name:"an rm anywhere in a compound, in a loop's body or around it, makes it a change" ~count:(Pbt.count 300) ~print:Fun.id
+        Gen.(
+          let* removing = oneof_list [ "rm -rf @"; "rm -f build/log"; "rmdir @/lib" ] in
+          let* read = compound ~listed:places ~body:looked in
+          let* inside = compound ~listed:places ~body:(map (fun looked -> looked ^ " && " ^ removing) looked) in
+          let* placed = oneof_list [ `Inside; `Before; `After ] in
+          let gone = String.concat "$x" (String.split_on_char '@' removing) in
+          return (match placed with `Inside -> inside | `Before -> gone ^ "; " ^ read | `After -> read ^ " && " ^ gone))
+        (fun text -> match Shell_reach.of_script text with Changes (Removes _) -> true | Changes change -> Test.fail_reportf "read as %s" (Shell_reach.said change) | Reads -> Test.fail_report "read as only reading");
+      Test.make ~name:"the two lines the maintainer's Codex ran read, and ask nothing" ~count:1 ~print:Fun.id
+        (Gen.return
+           [
+            "ls ~/.opam/*/bin/dune 2>&1; ls .teaide 2>&1; cat .teaide/toolchain.json 2>&1; opam switch list 2>&1 | head; for s in ~/.opam/*/bin/dune; do echo $s; $s --version; done";
+            "head -5 _build/log 2>&1; for s in $HOME/.opam/*/; do if [ -d $s/lib/ppx_deriving_yojson ] && [ -d $s/lib/qcheck-core ]; then echo FOUND $s; fi; done; opam switch show 2>&1";
+           ]
+        |> Gen.map (String.concat "\n"))
+        (fun text ->
+          match (Shell_reach.of_script text, Shell_reach.exposure ground (Contained { folder = project; script = text })) with
+          | Reads, Shareable -> true
+          | Reads, Private read -> Test.fail_reportf "asked: %s" (Shell_reach.told read)
+          | Changes change, _ -> Test.fail_reportf "read as a change: %s" (Shell_reach.said change));
       Test.make ~name:"Home reads: reading inside a project, a git checkout or the system never asks" ~count:(Pbt.count 300) ~print:Fun.id
         Gen.(map (String.concat "\n") (list_size (int_range 1 4) project_read))
         (fun text ->
