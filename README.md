@@ -35,6 +35,11 @@ from the Store, and the same chat shared with a teammate:
 Pair your phone once with the code your Mac shows. Open a chat's changes there and accept them, and the Mac has it at
 once. The cloud only relays bytes sealed end to end (X25519, ChaCha20-Poly1305).
 
+**Is the cloud free?** The cloud (your phone from any network, guest invites) is free for now. If TeaIDE takes off,
+I'm thinking about ~$20 a month for it. The server's code is in [cloud/server](cloud/server), and
+[docs/cloud.md](docs/cloud.md) says how to run it and point TeaIDE at it with `TEAIDE_CLOUD`. The phone page at
+app.teaide.dev talks only to ours; `scripts/package-app.sh` builds one for another server.
+
 ## Why
 
 <img src="docs/readme/consent.png" alt="Nothing installs without your yes. The card Install World clock? with the app, version 1.1.0 and author teaide, the first things it asks for, Signed by teaide, verified, and the Deny and Install buttons" width="100%">
