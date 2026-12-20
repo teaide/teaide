@@ -89,19 +89,22 @@ ChaCha20-Poly1305).
 ## Build
 
 ```sh
-opam switch create teaide 5.4.0 && opam install jsonkit.1.1.0   # and packaging/opam-packages
-export DARTEA=$(scripts/build-dartea.sh ../dartea)              # the compiler shell/dartea.pin names
+# OCaml 5.4, jsonkit, and the packages in packaging/opam-packages
+opam switch create teaide 5.4.0 && opam install jsonkit.1.1.0
+# the Dartea that shell/dartea.pin names
+export DARTEA=$(scripts/build-dartea.sh ../dartea)
 (cd shell && npm ci && npm run kit)
 dune build && dune test
 dune exec teaide -- ~/some/project
-make app                                                         # dist/TeaIDE.app and the .dmg
+# dist/TeaIDE.app and the .dmg
+make app
 ```
 
 More in [docs/dev.md](docs/dev.md).
 
 ## Status
 
-| | |
+| | 0.1.1 |
 | --- | --- |
 | ✅ | macOS on Apple silicon, Linux on x86_64 and arm64 |
 | ✅ | Widgets from a prompt, the Store, consent before anything runs |
