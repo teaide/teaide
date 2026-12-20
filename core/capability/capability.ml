@@ -22,11 +22,6 @@ type t = Web | Browser of Origin.t | Projects of string
 let name = function Web -> "web" | Browser _ -> "browser" | Projects _ -> "projects"
 let shown = function Web -> "the web" | Browser origin -> "the browser on " ^ origin | Projects folder -> "projects under " ^ folder
 
-let of_protocol : Protocol.turn_capability -> t = function
-  | Capability_web -> Web
-  | Capability_browser { origin } -> Option.fold ~none:(Browser origin) ~some:(fun origin -> Browser origin) (Origin.of_string origin)
-  | Capability_projects { folder } -> Projects folder
-
 let to_protocol : t -> Protocol.turn_capability = function
   | Web -> Capability_web | Browser origin -> Capability_browser { origin } | Projects folder -> Capability_projects { folder }
 

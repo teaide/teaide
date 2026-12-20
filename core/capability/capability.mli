@@ -17,7 +17,6 @@ type t =
 
 val name : t -> string
 val shown : t -> string
-val of_protocol : Protocol.turn_capability -> t
 val to_protocol : t -> Protocol.turn_capability
 
 (** A web address a turn may read: http or https, with a host. *)

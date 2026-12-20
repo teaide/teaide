@@ -74,14 +74,19 @@ let gathered ~home ~project ~connected =
 
 let label place = place.alias ^ Option.fold ~none:"" ~some:(fun host -> match host = place.alias with true -> "" | false -> " (" ^ host ^ ")") place.host
 
-(** A place as a caller reads it, with the label it is offered under. *)
-type told = {
-  alias : string;
-  label : string;
-  host : string option; [@option] [@drop_default]
-  jump : string option; [@option] [@drop_default]
-  from : source list;
-}
-[@@deriving to_json]
+(** A place as a model is told it: the alias ssh connects by and where it was found. *)
+type said = { alias : string; from : source list } [@@deriving to_json]
 
-let to_json (place : t) = told_to_json { alias = place.alias; label = label place; host = place.host; jump = place.jump; from = place.sources }
+type listed = { known : said list } [@@deriving to_json]
+
+let said places =
+  listed_to_json
+    {
+      known =
+        List.filter_map
+          (fun (place : t) ->
+            match List.filter (function Known_hosts -> false | Connected_before | Ssh_config | Git_remote -> true) place.sources with
+            | [] -> None
+            | from -> Some { alias = place.alias; from })
+          places;
+    }

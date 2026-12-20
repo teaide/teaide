@@ -71,7 +71,7 @@ let host host log ~session hub =
   Integration.Hub.host hub ~name:"os" ~title:"Workspace OS" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
     [
-      Integration.Hub.typed ~name:"propose_layer"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"propose_layer"
         ~about:
           "Proposes a layer of the workspace program: an Elm module exposing `layer : Layer.Layer msg` (see the Layer library), as the main file of \
            a scope: person (every project), person_here (this project) or project. The core builds the stack with it apart from the running one; if \

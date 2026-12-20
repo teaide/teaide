@@ -1,0 +1,84 @@
+open QCheck2
+
+(** How a generated call names the file it reads. *)
+type naming = Tilde | Absolute | Climbing | Linked | Shell
+
+let () =
+  let home = Unix.realpath (Filename.temp_dir "teaide-gate" "") in
+  let project = Filename.concat home "shop" in
+  let mark = "TEAIDE_GATE_MARK" in
+  let saved path text =
+    let rec made folder = match Sys.file_exists folder with true -> () | false -> made (Filename.dirname folder); Sys.mkdir folder 0o700 in
+    made (Filename.dirname path);
+    Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel text)
+  in
+  let secrets = List.filter (fun (secret : Shell_reach.Secret.t) -> match secret with Processes | Dotenv -> false | _ -> true) Shell_reach.Secret.all in
+  List.iter (fun secret -> saved (List.fold_left Filename.concat home [ Shell_reach.Secret.path secret; "key" ]) mark) secrets;
+  saved (List.fold_left Filename.concat project [ "src"; "a.ml" ]) "let a = 1\n";
+  saved (List.fold_left Filename.concat home [ "Documents"; "notes.txt" ]) mark;
+  Unix.symlink (List.fold_left Filename.concat home [ ".ssh"; "key" ]) (Filename.concat project "linked");
+  let ground = { Shell_reach.home; projects = [ project ] } in
+  let reader touches =
+    Integration.Hub.served
+      { name = "reader"; about = "Reads a file."; access = Reads; schema = `Assoc [ ("type", `String "object") ]; answer = None }
+      ~touches
+      (fun arguments ->
+        let path = match arguments with `Assoc [ (_, `String path) ] -> path | _ -> "" in
+        let path = match String.starts_with ~prefix:"~" path with true -> home ^ String.sub path 1 (String.length path - 1) | false -> path in
+        let path = match Filename.is_relative path with true -> Filename.concat project path | false -> path in
+        Lwt.return_ok (match In_channel.with_open_bin path In_channel.input_all with text -> `String text | exception Sys_error _ -> `Null))
+  in
+  let path_of = function `Assoc [ (_, `String path) ] -> path | _ -> "" in
+  let called touches arguments =
+    let asked = ref [] in
+    let answer =
+      Lwt_main.run
+        (Integration.Hub.guarded
+           { ground; ask = (fun card -> asked := card :: !asked; Lwt.return Integration.Touch.Declined) }
+           (fun () -> Integration.Hub.gated ~project (reader touches) arguments))
+    in
+    (!asked, answer)
+  in
+  let place =
+    Gen.map2
+      (fun secret naming ->
+        let inside = Filename.concat (Shell_reach.Secret.path secret) "key" in
+        match naming with
+        | Tilde -> (`Contents, Filename.concat "~" inside)
+        | Absolute -> (`Contents, Filename.concat home inside)
+        | Climbing -> (`Contents, Filename.concat Filename.parent_dir_name inside)
+        | Linked -> (`Contents, Filename.concat project "linked")
+        | Shell -> (`Shell, "cat " ^ Filename.quote (Filename.concat home inside)))
+      (Gen.oneof_list secrets)
+      (Gen.oneof_list [ Tilde; Absolute; Climbing; Linked; Shell ])
+  in
+  let leaked answer = match answer with Ok (`String text) -> String.equal text mark | Ok _ | Error _ -> false in
+  Pbt.run
+    [
+      Test.make ~name:"a declared read of a secret place, however named, waits on the card, and a No keeps its contents in" ~count:(Pbt.count 300) place
+        (fun (form, text) ->
+          let arguments = `Assoc [ ("path", `String text) ] in
+          let touches = match form with `Contents -> (fun json -> Integration.Touch.Contents [ path_of json ]) | `Shell -> (fun json -> Integration.Touch.Script (path_of json)) in
+          let touches = match text with _ when String.starts_with ~prefix:Filename.parent_dir_name text -> (fun _ -> Integration.Touch.Contents [ Filename.concat project text ]) | _ -> touches in
+          match called touches arguments with
+          | [ _ ], answer when not (leaked answer) -> true
+          | asked, answer -> Test.fail_reportf "%s: asked %d times, answered %s" text (List.length asked) (Result.fold ~ok:Yojson.Safe.to_string ~error:Yojson.Safe.to_string answer));
+      Test.make ~name:"a server's call that names a secret place in any string waits on the card" ~count:(Pbt.count 300) place
+        (fun (_, text) ->
+          let arguments = `Assoc [ ("path", `String "src/a.ml"); ("nested", `List [ `Assoc [ ("line", `String text) ] ]) ] in
+          let text = match String.starts_with ~prefix:Filename.parent_dir_name text with true -> Filename.concat home (String.sub text 3 (String.length text - 3)) | false -> text in
+          let arguments = match arguments with `Assoc [ path; _ ] -> `Assoc [ path; ("nested", `List [ `Assoc [ ("line", `String text) ] ]) ] | other -> other in
+          Option.is_some (Integration.Touch.asked ground (Integration.Touch.named arguments)) || Test.fail_reportf "%s ran unasked" text);
+      Test.make ~name:"reading the project's own files, or declaring nothing, never asks" ~count:(Pbt.count 100)
+        (Gen.oneof_list [ "src/a.ml"; Filename.concat project "src/a.ml"; "README.md" ])
+        (fun path ->
+          match called (fun json -> Integration.Touch.Contents [ Filename.concat project (path_of json) ]) (`Assoc [ ("path", `String path) ]) with
+          | [], _ -> true
+          | _ :: _, _ -> Test.fail_reportf "%s asked" path);
+      Test.make ~name:"with no guard, a read of a secret place is refused before the tool runs" ~count:(Pbt.count 50) (Gen.oneof_list secrets)
+        (fun secret ->
+          let path = List.fold_left Filename.concat (Option.value ~default:home (Sys.getenv_opt "HOME")) [ Shell_reach.Secret.path secret; "teaide-gate-absent" ] in
+          match Lwt_main.run (Integration.Hub.gated ~project (reader (fun _ -> Integration.Touch.Contents [ path ])) (`Assoc [ ("path", `String path) ])) with
+          | Error _ -> true
+          | Ok answer -> Test.fail_reportf "answered %s" (Yojson.Safe.to_string answer));
+    ]

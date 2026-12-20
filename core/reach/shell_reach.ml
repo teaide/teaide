@@ -537,7 +537,9 @@ let said = function
   | Runs program -> "it runs " ^ program ^ ", which TeaIDE does not know only reads"
   | Unfollowed why -> "it holds " ^ why ^ ", which TeaIDE does not read"
 
-let exposure ground script =
+type reading = Script of string | Contents of string | Names of string | Tree of string | Mention of string
+
+let exposure ground reading =
   let real path = match Unix.realpath path with found -> Some found | exception Unix.Unix_error _ -> None in
   let homes = List.sort_uniq String.compare (ground.home :: Option.to_list (real ground.home)) in
   let projects = List.sort_uniq String.compare (ground.projects @ List.filter_map real ground.projects) in
@@ -768,7 +770,28 @@ let exposure ground script =
     in
     match items script with found -> walk ~cwd ~set ~scratch found | exception Unread why -> [ Unplaced why ]
   in
-  match reads ~cwd:(Some ground.home) ~set:[] ~scratch:[] script with [] -> Shareable | first :: _ -> Private first
+  let path text =
+    match String.to_seq text () with
+    | Seq.Cons ('~', after) -> (
+        match after () with Seq.Nil | Seq.Cons ('/', _) -> Some (ground.home ^ String.sub text 1 (String.length text - 1)) | Seq.Cons _ -> None)
+    | Seq.Cons ('/', _) -> Some text
+    | Seq.Cons _ -> Some (Filename.concat ground.home text)
+    | Seq.Nil -> None
+  in
+  let at depth text = Option.fold ~none:[ Unplaced text ] ~some:(reached depth) (path text) in
+  match
+    match reading with
+    | Script script -> reads ~cwd:(Some ground.home) ~set:[] ~scratch:[] script
+    | Contents file -> at `Shallow file
+    | Names folder -> List.filter (function Personal _ -> false | Secret _ | Around_secret _ | Environment | Unplaced _ -> true) (at `Shallow folder)
+    | Tree folder -> at `Deep folder
+    | Mention text -> (
+        match (String.to_seq text (), reads ~cwd:(Some ground.home) ~set:[] ~scratch:[] text) with
+        | Seq.Cons (('~' | '/'), _), _ -> at `Shallow text
+        | (Seq.Cons _ | Seq.Nil), said -> List.filter (function Unplaced _ -> false | Secret _ | Around_secret _ | Environment | Personal _ -> true) said)
+  with
+  | [] -> Shareable
+  | first :: _ -> Private first
 
 let told =
   let kept = ", where this computer keeps keys, sign-ins or what you browsed" in
@@ -781,3 +804,4 @@ let told =
   | Environment -> "it reads your environment variables, which can hold keys"
   | Personal path -> "it reads " ^ path ^ ", which is outside your projects"
   | Unplaced what -> "it reads " ^ what ^ ", which TeaIDE cannot place"
+

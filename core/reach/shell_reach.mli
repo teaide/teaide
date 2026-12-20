@@ -96,11 +96,17 @@ type ground = {
   projects : string list;  (** The person's projects: the one open, the projects folder, and those TeaIDE lists. *)
 }
 
-(** What a script {!of_script} reads as [Reads] would show (docs/decisions.md, "Home reads that ask"): files of the
-    person's projects, git checkouts and the system, names and sizes outside them, and what the system says of itself are
-    [Shareable]; a secret place, the environment, a file's contents elsewhere in the home folder, or a path it cannot
-    place are [Private]. A glob is matched against the folders it names; a path that names nothing reads nothing. *)
-val exposure : ground -> string -> exposure
+(** What a reading opens: a script {!of_script} reads as [Reads], a file's contents, the names in a folder, all that
+    lies under a folder, or a string a call carries, read as a file when it starts at [~] or [/] and else as a script
+    whose unplaced paths are let be. A path starts at [~] or [/], or else in the home folder. *)
+type reading = Script of string | Contents of string | Names of string | Tree of string | Mention of string
+
+(** What a reading would show (docs/decisions.md, "Home reads that ask"): files of the person's projects, git checkouts
+    and the system, names and sizes outside them, and what the system says of itself are [Shareable]; a secret place,
+    the environment, a file's contents elsewhere in the home folder, or a path it cannot place are [Private]. A glob is
+    matched against the folders it names; a path that names nothing reads nothing. *)
+val exposure : ground -> reading -> exposure
 
 (** The private read in words, after "Run … on this computer?", such as "it reads ~/.ssh/config, where …". *)
 val told : private_read -> string
+

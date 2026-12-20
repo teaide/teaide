@@ -28,17 +28,16 @@ let hub integrations =
            ~changed:(fun () -> fst (Lwt.wait ()))
            (List.map
               (fun (tool, access, keys) ->
-                {
-                  Integration.Hub.tool =
-                    {
-                      Integration.Client.name = tool;
-                      about = "The tool " ^ tool ^ ".";
-                      access;
-                      schema = `Assoc [ ("type", `String "object"); ("properties", `Assoc (List.map (fun key -> (key, `Assoc [ ("type", `String "string") ])) keys)) ];
-                      answer = None;
-                    };
-                  serve = (fun arguments -> Lwt.return_ok (`Assoc [ ("echo", arguments) ]));
-                })
+                Integration.Hub.served
+                  {
+                    Integration.Client.name = tool;
+                    about = "The tool " ^ tool ^ ".";
+                    access;
+                    schema = `Assoc [ ("type", `String "object"); ("properties", `Assoc (List.map (fun key -> (key, `Assoc [ ("type", `String "string") ])) keys)) ];
+                    answer = None;
+                  }
+                  ~touches:(Fun.const Integration.Touch.Nothing)
+                  (fun arguments -> Lwt.return_ok (`Assoc [ ("echo", arguments) ])))
               tools)))
     integrations;
   hub

@@ -62,7 +62,7 @@ module Summary = struct
 end
 
 (** What a core's tools answer when asked for a tool they do not have. *)
-type unknown = Unknown_tool [@name "unknown_tool"] [@@deriving to_json] [@@compact_variants]
+type unknown = Unknown_tool [@name "unknown_tool"] | Not_allowed [@name "not_allowed"] [@@deriving to_json] [@@compact_variants]
 
 type unknown_tool = { code : unknown; tool : string } [@@deriving to_json]
 
@@ -105,7 +105,11 @@ type sized = { bytes : int } [@@deriving to_json]
 type service =
   | Mcp of { client : Client.t; tools : Client.tool list }
   | Rest of Openapi.t  (** An HTTP API from its OpenAPI description. *)
-  | Core of { tools : Client.tool list; serve : string -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
+  | Core of {
+      tools : Client.tool list;
+      touches : string -> Yojson.Safe.t -> Touch.t;
+      serve : string -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t;
+    }
       (** Tools the core answers itself, in this process. *)
 
 (** Where one integration's connection stands. *)
@@ -152,18 +156,43 @@ type bound = {
   side : [ `Demo | `Live ];  (** A demo integration answers from made-up data. *)
   answered_by : [ `Core | `Server ];
       (** The core answers the call on this machine ([Hub.host]), or an integration's own server (MCP, OpenAPI). *)
+  touches : Touch.t;  (** What the call opens of the person's files, checked by {!gated} when it runs. *)
   run : unit -> (Value.t, Value.t) result Lwt.t;
 }
 
-(** A tool the core answers itself: what it offers, and how it answers arguments with a result or a coded error. *)
-type served = { tool : Client.tool; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
+(** A tool the core answers itself: what it offers, what a call opens of the person's files, and how it answers. *)
+type served = { tool : Client.tool; touches : Yojson.Safe.t -> Touch.t; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
 
-let typed ?answer ~name ~about access (arguments : _ Derived.arguments) serve =
+let served tool ~touches serve = { tool; touches; serve }
+let offered (served : served) = served.tool
+
+let typed ?answer ~name ~about ~touches access (arguments : _ Derived.arguments) serve =
   {
     tool =
       { name; about; access; schema = Derived.declared arguments.schema; answer = Option.map (fun schema -> Schema.of_json (Derived.declared schema)) answer };
+    touches = (fun given -> Result.fold ~ok:touches ~error:(fun _ -> Touch.Nothing) (Refusal.given name arguments given));
     serve = (fun given -> Result.fold ~ok:(fun read -> serve read ~given) ~error:Lwt.return_error (Refusal.given name arguments given));
   }
+
+(** Who a call runs for: where its paths are placed, and how the person is asked before a private read. *)
+type guard = { ground : Shell_reach.ground; ask : Touch.asked -> Touch.answer Lwt.t }
+
+let guarding = Lwt.new_key ()
+let guarded guard run = Lwt.with_value guarding (Some guard) run
+
+let admitted ~project touch ~refused run =
+  let guard =
+    Option.value (Lwt.get guarding)
+      ~default:{ ground = { home = Option.value ~default:Filename.dir_sep (Sys.getenv_opt "HOME"); projects = [ project ] }; ask = (fun _ -> Lwt.return Touch.Declined) }
+  in
+  Option.fold ~none:(run ())
+    ~some:(fun asked -> Lwt.bind (guard.ask asked) (function Touch.Allowed -> run () | Declined -> Lwt.return_error refused))
+    (Touch.asked guard.ground touch)
+
+let gated ~project (served : served) arguments =
+  admitted ~project (served.touches arguments)
+    ~refused:(unknown_tool_to_json { code = Not_allowed; tool = served.tool.name } :> Yojson.Safe.t)
+    (fun () -> served.serve arguments)
 
 (** A source a widget listens to: one tool of one integration, with its arguments. *)
 type source = { integration : string; tool : string; arguments : Yojson.Safe.t }
@@ -239,13 +268,17 @@ let relinked t entry link =
   incr t.generation;
   Lwt_condition.broadcast t.signal ()
 
-let called client ~integration ~tool ~cause arguments =
+let called ~project client ~integration ~tool ~cause arguments =
   let attributes = [ ("teaide.integration", `String integration); ("teaide.tool", `String tool) ] in
-  Telemetry.Span.lwt ~measure:{ histogram = Integration_call; attributes } Nested
-    ("integration.call " ^ integration ^ "." ^ tool)
-    (("teaide.cause", `String cause) :: attributes)
-    (fun span ->
-      Lwt.map (Telemetry.Span.outcome span (fun error -> Yojson.Basic.to_string (error_to_json error))) (Client.call client tool arguments))
+  let refused = (unknown_tool_to_json { code = Not_allowed; tool } :> Yojson.Safe.t) in
+  admitted ~project (Touch.named arguments)
+    ~refused:(`Client (Client.Tool_failed { text = "the person did not allow " ^ integration ^ "." ^ tool ^ " to read this"; error = refused }))
+    (fun () ->
+      Telemetry.Span.lwt ~measure:{ histogram = Integration_call; attributes } Nested
+        ("integration.call " ^ integration ^ "." ^ tool)
+        (("teaide.cause", `String cause) :: attributes)
+        (fun span ->
+          Lwt.map (Telemetry.Span.outcome span (fun error -> Yojson.Basic.to_string (error_to_json error))) (Client.call client tool arguments)))
 
 let fetch t name (source : source) =
   let kept value =
@@ -274,7 +307,7 @@ let fetch t name (source : source) =
                     }
                    :> Yojson.Safe.t))
                result))
-        (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
+        (called ~project:t.project client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
   | Some { link = Ready { service = Core { serve; _ }; _ }; _ } ->
       Lwt.map (fun result -> kept (Result.fold ~ok:Fun.id ~error:(fun error -> (unread_to_json { error = Derived.Foreign.taken error } :> Yojson.Safe.t)) result)) (serve source.tool source.arguments)
   | Some _ | None -> Lwt.return_unit
@@ -645,8 +678,8 @@ let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
           | _, Some { access = Changes; _ } -> stirred t integration
           | _, (Some { access = Reads; _ } | None) -> ());
           result)
-        (called client ~integration ~tool ~cause:"call" arguments)
-  | Some { link = Ready { service = Core { tools; serve }; _ }; _ } -> (
+        (called ~project:t.project client ~integration ~tool ~cause:"call" arguments)
+  | Some { link = Ready { service = Core { tools; serve; _ }; _ }; _ } -> (
       match List.find_opt (fun (known : Client.tool) -> known.name = tool) tools with
       | None -> Lwt.return_error (`Hub (Unknown_call (integration ^ "." ^ tool)))
       | Some known ->
@@ -698,7 +731,7 @@ let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.S
                       (fun result ->
                         stirred t integration;
                         result)
-                      (called client ~integration ~tool ~cause:"call_as" arguments))
+                      (called ~project:t.project client ~integration ~tool ~cause:"call_as" arguments))
                   (fun () -> Client.close client))))
 
 let start ~project ~path =
@@ -1121,6 +1154,7 @@ let bound t ~name argument =
                             access = found.access;
                             side = side entry;
                             answered_by = (match service with Core _ -> `Core | Mcp _ | Rest _ -> `Server);
+                            touches = (match service with Core { touches; _ } -> touches tool arguments | Mcp _ -> Touch.named arguments | Rest _ -> Touch.Nothing);
                             run =
                               (fun () ->
                                 Lwt.map
@@ -1152,6 +1186,7 @@ let bound t ~name argument =
                     access = (match operation.meth with Get | Head -> Client.Reads | Post | Put | Patch | Delete -> Client.Changes);
                     side = side entry;
                     answered_by = `Server;
+                    touches = Touch.Nothing;
                     run =
                       (fun () ->
                         Option.value
@@ -1176,6 +1211,7 @@ let bound t ~name argument =
                     access = found.access;
                     side = side entry;
                     answered_by = (match service with Core _ -> `Core | Mcp _ | Rest _ -> `Server);
+                    touches = (match service with Core { touches; _ } -> touches tool arguments | Mcp _ -> Touch.named arguments | Rest _ -> Touch.Nothing);
                     run =
                       (fun () ->
                         Lwt.map
@@ -1191,18 +1227,20 @@ let host t ~name ~title ~category ~changed tools =
   let config : Config.t =
     { name; title; category; use = Off; sides = [ `Live ]; live = { needs = []; reach = "core"; docs = "" } }
   in
+  let found tool = List.find_opt (fun (served : served) -> served.tool.name = tool) tools in
+  let touches tool arguments = Option.fold ~none:Touch.Nothing ~some:(fun (served : served) -> served.touches arguments) (found tool) in
   let serve tool arguments =
     Option.fold
       ~none:(Lwt.return_error (unknown_tool_to_json { code = Unknown_tool; tool } :> Yojson.Safe.t))
-      ~some:(fun (served : served) -> served.serve arguments)
-      (List.find_opt (fun (served : served) -> served.tool.name = tool) tools)
+      ~some:(fun served -> gated ~project:t.project served arguments)
+      (found tool)
   in
   let offered = List.map (fun (served : served) -> served.tool) tools in
   Result.map
     (fun device ->
       t.entries <-
         List.filter (fun entry -> entry.config.name <> name) t.entries
-        @ [ { config; origin = Configured; link = Ready { service = Core { tools = offered; serve }; device }; attempt = 0; tries = 0; notes = [] } ];
+        @ [ { config; origin = Configured; link = Ready { service = Core { tools = offered; touches; serve }; device }; attempt = 0; tries = 0; notes = [] } ];
       incr t.generation;
       Lwt_condition.broadcast t.signal ();
       let rec follow () = Lwt.bind (changed ()) (fun () -> stirred t name; follow ()) in

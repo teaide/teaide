@@ -785,37 +785,37 @@ let tools t caller =
                     :> Yojson.Safe.t)))
   in
   [
-    Integration.Hub.typed ~name:"search"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"search"
       ~about:
         "Searches the design data of the ui-ux-pro-max skill (styles, palettes, font pairings, UX guidelines, charts, product types, stack guidelines), best match first."
       Reads
       { schema = searching_jsonschema; of_json = searching_of_json }
       search;
-    Integration.Hub.typed ~name:"screenshot"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"screenshot"
       ~about:
         "Draws a page, a file or a widget in a headless browser at up to four viewports and keeps each as a shot the review shows; answers each shot's id and the marker that shows it to a model."
       Reads
       { schema = shooting_jsonschema; of_json = shooting_of_json }
       screenshot;
-    Integration.Hub.typed ~name:"zoom"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"zoom"
       ~about:
         "Draws a page, a file or a widget at one viewport and shoots one element (a CSS selector) or one region of it at twice the pixels, at most about 1000 px on the long edge, with each critique finding drawn as a numbered box measured in the page; answers the findings with the same numbers and their boxes."
       Reads
       { schema = zooming_jsonschema; of_json = zooming_of_json }
       zoom;
-    Integration.Hub.typed ~name:"diff"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"diff"
       ~about:
         "Compares two shots: the pixels that changed (pixelmatch's algorithm), the regions they make, a shot of them marked and shots of the largest regions before and after side by side, and what changed in each element's box and computed styles."
       Reads
       { schema = comparing_jsonschema; of_json = comparing_of_json }
       diff;
-    Integration.Hub.typed ~name:"review"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"review"
       ~about:
         "A critic apart from you looks at a shot design.critique took: one question per measured finding (\"no defect\" is a fine answer), and what else it sees, each checked at its point with elementFromPoint and kept as verify when no measurement names it. With against, it also says which of the two shots is better, asked in both orders."
       Reads
       { schema = reviewing_jsonschema; of_json = reviewing_of_json }
       review;
-    Integration.Hub.typed ~name:"critique"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"critique"
       ~about:
         "Draws a page, a file or a widget at one viewport and checks it: contrast, hierarchy, spacing and type against the scale (Carbon's, or DESIGN.md's tokens block), overflow and truncation, the states it shows, density and target sizes. Answers the findings and the shot."
       Reads
@@ -826,7 +826,7 @@ let tools t caller =
 let serve t caller ~tool arguments =
   Option.fold
     ~none:(Lwt.return_error (refusal_to_json { (refusal "unknown_tool") with tool = Some tool } :> Yojson.Safe.t))
-    ~some:(fun (served : Integration.Hub.served) -> served.serve arguments)
-    (List.find_opt (fun (served : Integration.Hub.served) -> served.tool.name = tool) (tools t caller))
+    ~some:(fun served -> Integration.Hub.gated ~project:t.project served arguments)
+    (List.find_opt (fun served -> String.equal (Integration.Hub.offered served).name tool) (tools t caller))
 
 let host t hub = Integration.Hub.host hub ~name:"design" ~title:"Design" ~category:"TeaIDE" ~changed:(fun () -> fst (Lwt.wait ())) (tools t Person)

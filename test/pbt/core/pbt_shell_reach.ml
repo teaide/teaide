@@ -94,7 +94,7 @@ let () =
   List.iter (fun secret -> write (List.fold_left Filename.concat home [ Shell_reach.Secret.path secret; "key" ]) "secret\n") homed;
   Unix.symlink (List.fold_left Filename.concat home [ ".ssh"; "key" ]) (Filename.concat project "linked");
   let ground = { Shell_reach.home; projects = [ project ] } in
-  let unasked text = match (Shell_reach.of_script text, Shell_reach.exposure ground text) with Reads, Shareable -> `Unasked | Reads, Private _ | Changes _, _ -> `Asked in
+  let unasked text = match (Shell_reach.of_script text, Shell_reach.exposure ground (Script text)) with Reads, Shareable -> `Unasked | Reads, Private _ | Changes _, _ -> `Asked in
   let secret_read =
     Gen.(
       let* secret = oneof_list homed in
@@ -178,7 +178,7 @@ let () =
       Test.make ~name:"Home reads: reading inside a project, a git checkout or the system never asks" ~count:(Pbt.count 300) ~print:Fun.id
         Gen.(map (String.concat "\n") (list_size (int_range 1 4) project_read))
         (fun text ->
-          match (Shell_reach.of_script text, Shell_reach.exposure ground text) with
+          match (Shell_reach.of_script text, Shell_reach.exposure ground (Script text)) with
           | Reads, Shareable -> true
           | Reads, Private read -> Test.fail_reportf "asked: %s" (Shell_reach.told read)
           | Changes change, _ -> Test.fail_reportf "read as a change: %s" (Shell_reach.said change));

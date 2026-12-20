@@ -1186,6 +1186,27 @@ thread shown =
 
                 Capability asked ->
                     case asked.capability of
+                        Protocol.CapabilityReading reading ->
+                            drawn
+                                ( at
+                                , Decision
+                                    { id = ""
+                                    , question = asked.why
+                                    , choices =
+                                        [ { label =
+                                                case reading.reading of
+                                                    Protocol.ReadingRuns ->
+                                                        "Run it"
+
+                                                    Protocol.ReadingOpens ->
+                                                        "Allow it"
+                                          , onPress = asked.answer Protocol.CapabilityOnce
+                                          }
+                                        , { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                        ]
+                                    }
+                                )
+
                         Protocol.CapabilityProjects projects ->
                             Html.section [ class "ch-trust", placed, attribute "aria-label" "Find projects in a folder" ]
                                 [ Html.h3 [] [ Html.text "Let TeaIDE find projects in this folder?" ]

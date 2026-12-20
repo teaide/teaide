@@ -55,6 +55,7 @@ type bound = {
   side : [ `Demo | `Live ];  (** A demo integration answers from made-up data. *)
   answered_by : [ `Core | `Server ];
       (** The core answers the call on this machine ([Hub.host]), or an integration's own server (MCP, OpenAPI). *)
+  touches : Touch.t;  (** What the call opens of the person's files, checked by {!gated} when it runs. *)
   run : unit -> (Value.t, Value.t) result Lwt.t;
 }
 
@@ -66,15 +67,37 @@ and standing =
   | Demo_double  (** Its calls compile and answer made-up data. *)
   | No_calls  (** Off, failed, or waiting for a login or secrets. *)
 
-(** A tool the core answers itself: what it offers, and how it answers arguments with a result or a coded error. *)
-type served = { tool : Client.tool; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
+(** A tool the core answers itself: what it offers, what a call opens of the person's files ({!Touch}), and how it
+    answers arguments with a result or a coded error. Nothing runs it but {!gated}. *)
+type served
+
+(** A tool from what it offers, what a call of it opens, and how it answers. *)
+val served : Client.tool -> touches:(Yojson.Safe.t -> Touch.t) -> (Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t) -> served
+
+val offered : served -> Client.tool
 
 (** A tool that takes a derived type: its schema, its reading and its refusal of what does not fit are the type's.
     [given] is the whole of what came, for what the core adds itself, such as who calls; [answer] is the schema of its
-    answer, which types the widgets' calls. *)
+    answer, which types the widgets' calls; [touches] what a call opens of the person's files. *)
 val typed :
   ?answer:Yojson.Basic.t ->
-  name:string -> about:string -> Client.access -> 'a Derived.arguments -> ('a -> given:Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t) -> served
+  name:string ->
+  about:string ->
+  touches:('a -> Touch.t) ->
+  Client.access ->
+  'a Derived.arguments ->
+  ('a -> given:Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t) ->
+  served
+
+(** Who a call runs for: where its paths are placed, and how the person is asked before a private read. *)
+type guard = { ground : Shell_reach.ground; ask : Touch.asked -> Touch.answer Lwt.t }
+
+(** Runs calls under this guard: the agent's turn, a question or a widget sets the card it asks through. *)
+val guarded : guard -> (unit -> 'a Lwt.t) -> 'a Lwt.t
+
+(** The one door every served tool runs through: what the call touches is placed on the guard's ground, and a private
+    read waits for the guard's card; with no guard it is refused. *)
+val gated : project:string -> served -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t
 
 (** Module names a call module never takes: Dartea's core modules and TeaIDE's widget library. *)
 val reserved : string list

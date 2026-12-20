@@ -41,7 +41,7 @@ let asked arguments = Result.bind (Integration.Refusal.given "search" searching 
 let named arguments = Result.map wanted (Integration.Refusal.given "symbol" finding arguments)
 
 let search serve =
-  Integration.Hub.typed ~name:"search"
+  Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"search"
     ~about:
       "Finds a name or text in the project's files, as git sees them (never in ignored files), with the changes you \
        staged. A name (letters, digits, _ . ' $) matches as a whole word: each hit says whether its line is the name's \
@@ -55,7 +55,7 @@ let search serve =
         (sought searched))
 
 let symbol serve =
-  Integration.Hub.typed ~name:"symbol"
+  Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"symbol"
     ~about:
       "Where a name is defined, from the project's index, without reading files: each definition's kind, file and line, \
        the type or signature the language server or the file's outline gives, where that came from (the server's \

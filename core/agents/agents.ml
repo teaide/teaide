@@ -662,7 +662,7 @@ let host t =
       Integration.Hub.host t.hub ~name:"ui" ~title:"TeaIDE's self map" ~category:"TeaIDE"
         ~changed:(fun () -> fst (Lwt.wait ()))
         (List.map
-           (Integration.Offer.served (fun call ~given:_ -> Lwt.return (Self.Directory.hosted (catalogue t (Log.since t.log 0)) call)))
+           (Integration.Offer.served ~touches:(Fun.const Integration.Touch.Nothing) (fun call ~given:_ -> Lwt.return (Self.Directory.hosted (catalogue t (Log.since t.log 0)) call)))
            Self.Directory.offers))
 
 let performer t conversation ~idle =
@@ -918,6 +918,18 @@ let listed ~unlisted os system =
     (fun _ -> Lang.Calls.source (Lang.Calls.unplugged (List.map (fun api -> Device.Api api) (List.filter (fun api -> List.mem (Api.name api) unlisted) (Os.view os).apis)) table))
     system
 
+let ground t ~root =
+  {
+    Shell_reach.home =
+      Option.fold
+        ~none:(Option.value ~default:Filename.dir_sep (Sys.getenv_opt "HOME"))
+        ~some:Projects.Scope.path
+        (Projects.Scope.place (Projects.Scope.of_environment ()) "~");
+    projects =
+      root :: t.project :: Projects.Lookup.projects ()
+      :: List.map (fun (entry : Node.Registry.entry) -> entry.folder.real) (Node.Registry.entries (Node.Registry.saved (Node.Home.registry (Node.Home.resolve ()))));
+  }
+
 let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~cue ~calls task =
   let (Protocol.Goal_id goal_key) = run.goal and (Protocol.Agent_id agent_key) = agent in
   Telemetry.Span.lwt Nested "agents.session"
@@ -1067,6 +1079,20 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
             | Receive _ -> "receive"
           in
           Telemetry.Span.lwt Nested "agents.call" [ ("teaide.agent", `String agent_key); ("teaide.call", `String called) ] @@ fun _ ->
+          Integration.Hub.guarded
+            {
+              ground = ground t ~root:run.root;
+              ask =
+                (fun { question; reading } ->
+                  let yes = match reading with Reading_runs -> "Run it" | Reading_opens -> "Allow it" in
+                  let decision = Protocol.Decision_id (fresh t "q") in
+                  Lwt.map
+                    (fun choice -> match String.equal choice yes with true -> Integration.Touch.Allowed | false -> Declined)
+                    (awaited
+                       (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                       (Decision_asked { decision; agent; question; options = [ yes; "Not now" ]; elsewhere = None })));
+            }
+          @@ fun () ->
           woken ();
           noticed t agent (Began (Awaiting_tool { tool = called }));
           let began = Unix.gettimeofday () in
@@ -1353,37 +1379,13 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                  let folders = Option.fold ~none:0 ~some:(fun (listed : Called.Said.listed) -> List.length listed.folders) (Called.said Called.Said.listed_of_json json) in
                                  acted (Action_listed { path = Projects.Scope.path place; folders })))
                             (call ())
-                      | Run line -> (
-                          let* running =
-                            let question = "Run " ^ line ^ " on this computer?" in
-                            match Shell_reach.of_script line with
-                            | Changes _ -> allowed question "Run it"
-                            | Reads -> (
-                                let scope = Projects.Scope.of_environment () in
-                                let ground =
-                                  {
-                                    Shell_reach.home =
-                                      Option.fold ~none:(Option.value ~default:"/" (Sys.getenv_opt "HOME")) ~some:Projects.Scope.path (Projects.Scope.place scope "~");
-                                    projects =
-                                      run.root :: t.project :: Projects.Lookup.projects ()
-                                      :: List.map
-                                           (fun (entry : Node.Registry.entry) -> entry.folder.real)
-                                           (Node.Registry.entries (Node.Registry.saved (Node.Home.registry (Node.Home.resolve ()))));
-                                  }
-                                in
-                                match Shell_reach.exposure ground line with
-                                | Shareable -> Lwt.return `Allowed
-                                | Private read -> allowed (question ^ " " ^ String.capitalize_ascii (Shell_reach.told read) ^ ".") "Run it")
-                          in
-                          match running with
-                          | `Declined -> declined
-                          | `Allowed ->
-                              Lwt.map
-                                (performed (fun json ->
-                                     acted
-                                       (let ran = Option.value ~default:{ Called.Said.code = None; output = None } (Called.said Called.Said.ran_of_json json) in
-                                        Acted.ran ~command:line ~code:(Option.value ~default:0 ran.code) ~seconds:(Unix.gettimeofday () -. began) ~output:(Option.value ~default:"" ran.output))))
-                                (call ()))
+                      | Run line ->
+                          Lwt.map
+                            (performed (fun json ->
+                                 acted
+                                   (let ran = Option.value ~default:{ Called.Said.code = None; output = None } (Called.said Called.Said.ran_of_json json) in
+                                    Acted.ran ~command:line ~code:(Option.value ~default:0 ran.code) ~seconds:(Unix.gettimeofday () -. began) ~output:(Option.value ~default:"" ran.output))))
+                            (call ())
                       | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
                       | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
                       | Work _ -> Lwt.return (Handler.Performed (Ok (Value.V_string "This is the work already: go on with it."), state))
@@ -3618,6 +3620,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         {
           Handler.perform =
             (fun tool sources state ->
+              Integration.Hub.guarded
+                {
+                  ground = ground t ~root:folder;
+                  ask =
+                    (fun { question = why; reading } ->
+                      let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
+                      append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_reading { reading }; why });
+                      Lwt.map
+                        (function Protocol.Capability_once | Capability_always -> Integration.Touch.Allowed | Capability_not_now -> Declined)
+                        (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None)));
+                }
+              @@ fun () ->
               match tool with
               | Call { name; argument } -> (
                   match Integration.Hub.bound t.hub ~name argument with
@@ -3698,7 +3712,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | Some answered -> Lwt.map (fun result -> Handler.Performed (result, state)) answered
                       | None -> (
                           match bound with
-                          | { access = Reads; run = call; _ } ->
+                          | { access = Reads; run = call; _ } | { access = Changes; touches = Script _; run = call; _ } ->
                               let permission folder =
                                 let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
                                 append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder });

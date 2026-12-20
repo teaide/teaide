@@ -186,24 +186,24 @@ let host t =
   Integration.Hub.host t.hub ~name:"waiting" ~title:"Waiting for you" ~category:"TeaIDE"
     ~changed:(fun () -> Lwt_condition.wait t.signal)
     [
-      Integration.Hub.typed ~name:"items"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"items"
         ~about:
           "What waits for the person from every integration they follow here (Sentry's new issues, GitHub's review requests, failed checks, \
            mentions and assignments, Linear's issues assigned to them, Datadog's monitors in alert, Stripe's failed payments, Grafana's firing \
            alerts), newest first: {items: [{item: {key, kind, source, scope, title, meta, at, link, detail}, age, standing}], sources: [{source, \
            title, count, problem}], fresh, change}."
         ~answer:listed_jsonschema Reads Derived.nothing listing;
-      Integration.Hub.typed ~name:"detail" ~about:"One item with its detail: the error's stack, the failing job's log, the issue's text."
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"detail" ~about:"One item with its detail: the error's stack, the failing job's log, the issue's text."
         ~answer:shown_jsonschema Reads keyed detail;
-      Integration.Hub.typed ~name:"seen" ~about:"Marks everything shown now as seen, so nothing is new." Changes Derived.nothing seen;
-      Integration.Hub.typed ~name:"later" ~about:"Puts one item off for four hours." Changes keyed later;
-      Integration.Hub.typed ~name:"mute" ~about:"Stops showing items of one kind." Changes { Derived.schema = muting_jsonschema; of_json = muting_of_json } mute;
-      Integration.Hub.typed ~name:"follow"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"seen" ~about:"Marks everything shown now as seen, so nothing is new." Changes Derived.nothing seen;
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"later" ~about:"Puts one item off for four hours." Changes keyed later;
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"mute" ~about:"Stops showing items of one kind." Changes { Derived.schema = muting_jsonschema; of_json = muting_of_json } mute;
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"follow"
         ~about:"Follows more sources or stops following some, as the person's words ask; undo takes the change back."
         Changes
         { Derived.schema = following_jsonschema; of_json = following_of_json }
         follow;
-      Integration.Hub.typed ~name:"undo" ~about:"Takes back the last change of the followed sources." Changes Derived.nothing undo;
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"undo" ~about:"Takes back the last change of the followed sources." Changes Derived.nothing undo;
     ]
 
 let run t ~arrived =

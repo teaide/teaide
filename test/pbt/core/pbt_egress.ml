@@ -49,24 +49,23 @@ let served = [ "goals"; "skill"; "skill_file"; "timeline"; "thread"; "rules"; "a
 
 let hub =
   let hub = Integration.Hub.start ~project ~path:[] in
-  let tool name : Integration.Hub.served =
-    {
-      tool =
-        {
-          name;
-          about = name;
-          access = Reads;
-          schema =
-            `Assoc
-              [
-                ("type", `String "object");
-                ("properties", `Assoc [ ("name", `Assoc [ ("type", `String "string") ]); ("path", `Assoc [ ("type", `String "string") ]) ]);
-                ("required", `List []);
-              ];
-          answer = None;
-        };
-      serve = (fun _ -> Lwt.return_ok (`Assoc []));
-    }
+  let tool name =
+    Integration.Hub.served
+      {
+        name;
+        about = name;
+        access = Reads;
+        schema =
+          `Assoc
+            [
+              ("type", `String "object");
+              ("properties", `Assoc [ ("name", `Assoc [ ("type", `String "string") ]); ("path", `Assoc [ ("type", `String "string") ]) ]);
+              ("required", `List []);
+            ];
+        answer = None;
+      }
+      ~touches:(Fun.const Integration.Touch.Nothing)
+      (fun _ -> Lwt.return_ok (`Assoc []))
   in
   Result.get_ok (Integration.Hub.host hub ~name:"agents" ~title:"Agents" ~category:"TeaIDE" ~changed:(fun () -> fst (Lwt.wait ())) (List.map tool served));
   Result.get_ok (Web.host hub (Web.Stubbed None));

@@ -201,18 +201,18 @@ let host hub ~within ~author ~checked =
   Integration.Hub.host hub ~name:"apps" ~title:"Apps" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
     [
-      Integration.Hub.typed ~name:"write"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"write"
         ~about:"Writes one file of an app new_app made: its app.json, store.json, tests/replay.json or an Elm module. Then check it." Changes
         { schema = written_jsonschema; of_json = written_of_json }
         write;
-      Integration.Hub.typed ~name:"check"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"check"
         ~about:
           "Compiles an app as the core loads it and tells how it stands: {state: running}, {state: loading}, or {state: broken, failure: {code, \
            report}} with the compiler's report as data."
         Reads
         { schema = checked_jsonschema; of_json = checked_of_json }
         check;
-      Integration.Hub.typed ~name:"new_app"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"new_app"
         ~about:
           "Makes a new app in the person's widgets folder from the example of its kind: app.json, its entry module and a replay test \
            (docs/llms.txt). The core loads it live and asks the person once for its rights. Answers {folder, app}."

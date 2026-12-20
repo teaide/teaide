@@ -970,199 +970,199 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
   let of_session = { Derived.schema = of_session_jsonschema; of_json = of_session_of_json } in
   let tools =
     [
-      Integration.Hub.typed ~name:"goals"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"goals"
         ~about:
           "Every goal: its text, agents, how many are done or failed, the tokens spent, its budget and whether it ended."
         Reads Derived.nothing (fun () ~given:_ -> Lwt.return (ok (goals_to_json { goals = foreign (rows "goals") })));
-      Integration.Hub.typed ~name:"agents"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"agents"
         ~about:"Every agent, or only those of one goal: its task, state, current step and tokens."
         Reads { schema = of_agents_jsonschema; of_json = of_agents_of_json } (fun ({ goal } : of_agents) ~given:_ ->
           let mine ({ goal = its; _ } : agent_row) = Option.fold ~none:true ~some:(String.equal its) goal in
           Lwt.return (ok (agents_to_json { agents = List.filter_map (fun (row, agent) -> if mine agent then Some row else None) (read agent_row_of_json "agents") })));
-      Integration.Hub.typed ~name:"waiting"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"waiting"
         ~about:"What waits for the person in the review queue: questions, diffs, consents and merge conflicts."
         Reads Derived.nothing (fun () ~given:_ -> Lwt.return (ok (waiting_to_json { waiting = foreign (rows "decisions") })));
-      Integration.Hub.typed ~name:"timeline"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"timeline"
         ~about:
           "The log of one agent or goal: steps, files touched, questions, diffs, consents, merges and how it ended."
         Reads { schema = of_either_jsonschema; of_json = of_either_of_json } timeline;
-      Integration.Hub.typed ~name:"usage"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"usage"
         ~about:"Tokens spent: in total and per goal, against each goal's budget, with the model that ran it."
         Reads Derived.nothing usage;
-      Integration.Hub.typed ~name:"wait"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"wait"
         ~about:"Waits until a goal ends or something of it waits for the person, at most the given seconds."
         Reads { schema = waiting_for_jsonschema; of_json = waiting_for_of_json } wait;
-      Integration.Hub.typed ~name:"start_goal"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"start_goal"
         ~about:"Starts a goal: a planner splits it into parts and an agent per part works in its own worktree."
         Changes { schema = starting_jsonschema; of_json = starting_of_json } (fun ({ text; context } : starting) ~given ->
           kept given None @@ fun () ->
           resolved context (fun context -> Lwt.return (answering told_goal (Agents.start agents ~where:Core_folder ~context ~by:(caller given) text))));
-      Integration.Hub.typed ~name:"summon"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"summon"
         ~about:
           "Shows, hides or moves a panel of TeaIDE by its name, as the start prompt does (show integrations, покажи интеграции); other words start nothing and answer not_a_summon."
         Changes { schema = summoning_jsonschema; of_json = summoning_of_json } (fun ({ text } : summoning) ~given ->
           Lwt.return (Option.fold ~none:(refused (refusal "not_a_summon")) ~some:(answering told_goal) (Agents.summon agents ~by:(caller given) text)));
-      Integration.Hub.typed ~name:"ask"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"ask"
         ~about:
           "Answers a question about the project from a read-only session, as the first turn of a new thread: it reads and searches, changes nothing and starts no goal."
         Changes { schema = asking_jsonschema; of_json = asking_of_json } (fun ({ question; context } : asking) ~given ->
           kept given None @@ fun () ->
           answered (Converse.ask converse ~author:owner ~context:(Pointers.read context) question));
-      Integration.Hub.typed ~name:"reply"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"reply"
         ~about:
           "Follows up in a thread: the earlier turns, newest kept, go to a new read-only session that answers."
         Changes { schema = replying_jsonschema; of_json = replying_of_json } (fun ({ thread; text; context } : replying) ~given ->
           kept given (Some (Thread_session { conversation = Conversation_id thread })) @@ fun () ->
           answered (Converse.reply converse ~author:owner ~context:(Pointers.read context) (Conversation_id thread) text));
-      Integration.Hub.typed ~name:"threads"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"threads"
         ~about:
           "Ask threads, newest first: title, who started and wrote in each, the worktree and branch each started on and the agent worktrees linked to it, turns, whether pinned, archived or shared, and every worktree with threads."
         Reads { schema = listing_jsonschema; of_json = listing_of_json } threads;
-      Integration.Hub.typed ~name:"chats"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chats"
         ~about:
           "Every goal and Ask thread as one chat, newest first: its session, title, and where it stands (needs you with the decision it waits on, working with its current step, done, failed or idle), and its place: the project and the checkout its next turns run in, and how it was filed. A goal started from a thread is that thread's."
         Reads Derived.nothing (fun () ~given:_ -> Lwt.map Result.ok (Converse.chat_rows converse));
-      Integration.Hub.typed ~name:"projects"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"projects"
         ~about:
           "The projects of this machine a chat can be in, each with its checkouts: this one, General, and every project opened here; each checkout with its branch or commit and whether TeaIDE made it for a chat or it is the person's."
         Reads Derived.nothing (fun () ~given:_ -> Lwt.map Result.ok (Converse.projects converse));
-      Integration.Hub.typed ~name:"window"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"window"
         ~about:
           "Every project's chats on this machine for one window, as [chats] lists them: this project's, the other projects' as their cores last listed them, each chat once, in the project it was last filed into."
         Reads Derived.nothing (fun () ~given:_ -> Lwt.map Result.ok (Converse.window converse));
-      Integration.Hub.typed ~name:"chat"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chat"
         ~about:
           "One chat's thread: where it stands and, in order, the person's words, the finished steps, the answers, the widgets made."
         Reads of_chat (fun chat ~given:_ -> chatted chat (fun session -> Lwt.map (Result.map_error problem) (Converse.chat converse session)));
-      Integration.Hub.typed ~name:"changes"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"changes"
         ~about:
           "What one chat's agents changed, file by file: each file's diff, whether it was added, modified or deleted, its text before and after, and whether the person accepted it, discarded it or has not decided yet; and whether the chat's edits on disk are reviewed file by file or trusted (asked, file_by_file, trusted_chat, trusted_all)."
         Reads of_chat (fun chat ~given:_ -> chatted chat (fun session -> Lwt.return (Result.map_error problem (Converse.changes converse session))));
-      Integration.Hub.typed ~name:"chat_tree"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chat_tree"
         ~about:
           "Every file of the checkout one chat works in, as git sees it, with the files its agents added, and their folders: each with its path, name, depth and kind, a folder right before what it holds."
         Reads of_chat (fun chat ~given:_ -> checked chat (fun files -> Lwt.return_ok (Protocol.chat_tree_to_json (Chat_files.tree files) :> Yojson.Safe.t)));
-      Integration.Hub.typed ~name:"chat_subjects"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chat_subjects"
         ~about:
           "The Chat API's subjects (docs/apps.md, llms.txt § Chat API): what each chat line is about, as a widget that claims it in app.json receives it, with each field and the line that carries it."
         Reads Derived.nothing subjects;
-      Integration.Hub.typed ~name:"chat_sample"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chat_sample"
         ~about:
           "A real subject of one kind from the person's chats, the newest first, as a widget receives it: put it in a replay test's feed of chat.opened."
         Reads { schema = sampling_jsonschema; of_json = sampling_of_json } sampled;
-      Integration.Hub.typed ~name:"chat_file"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chat_file"
         ~about:"The text of one file of the checkout one chat works in, as it is on disk."
         Reads { schema = of_chat_file_jsonschema; of_json = of_chat_file_of_json } filed;
-      Integration.Hub.typed ~name:"chat_search"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"chat_search"
         ~about:
           "Searches the files of the checkout one chat works in, with the changes its agents made and the person has not discarded read in place of the files on disk: the lines found with their file and line, at most the limit, and how many more."
         Reads { schema = searching_jsonschema; of_json = searching_of_json } searched;
-      Integration.Hub.typed ~name:"thread"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"thread"
         ~about:
           "One thread: every turn with its author, the answers with their sources, what is being answered now, and its settings; or the threads a commit names in its TeaIDE-Thread trailers."
         Reads { schema = showing_jsonschema; of_json = showing_of_json } shown;
-      Integration.Hub.typed ~name:"fork"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"fork"
         ~about:
           "Starts a new thread from another at one of its turns: the turns up to it are copied, the original stays as it is."
         Changes { schema = forking_jsonschema; of_json = forking_of_json } (fun ({ thread; turn } : forking) ~given:_ ->
           Lwt.return (answering told_thread (Converse.fork converse ~author:owner (Conversation_id thread) ~turn)));
-      Integration.Hub.typed ~name:"rename"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"rename"
         ~about:"Gives a thread a title."
         Changes { schema = titling_jsonschema; of_json = titling_of_json } (fun ({ thread; title } : titling) ~given:_ -> set thread (Set_title { title }));
-      Integration.Hub.typed ~name:"pin"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"pin"
         ~about:"Pins a thread to the top of the list on this checkout."
         Changes of_thread (changing Set_pinned);
-      Integration.Hub.typed ~name:"unpin"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"unpin"
         ~about:"Unpins a thread."
         Changes of_thread (changing Set_unpinned);
-      Integration.Hub.typed ~name:"archive"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"archive"
         ~about:"Archives a thread on this checkout: it leaves the current list and stays searchable."
         Changes of_thread (changing Set_archived);
-      Integration.Hub.typed ~name:"restore"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"restore"
         ~about:"Brings an archived thread back to the current list."
         Changes of_thread (changing Set_restored);
-      Integration.Hub.typed ~name:"share"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"share"
         ~about:
           "Shares a thread: it is written to .teaide/threads/ for git, with known secrets redacted; refused while anything token-shaped remains."
         Changes of_thread (changing Set_shared);
-      Integration.Hub.typed ~name:"unshare"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"unshare"
         ~about:
           "Makes a thread private again and removes its file from .teaide/threads/; copies others already pulled stay theirs."
         Changes of_thread (changing Set_private);
-      Integration.Hub.typed ~name:"delete"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"delete"
         ~about:
           "Deletes a thread. The person who started it deletes it everywhere it is shared; anyone else only hides it on this checkout."
         Changes of_thread (changing Set_deleted);
-      Integration.Hub.typed ~name:"export"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"export"
         ~about:"A thread as a Markdown document."
         Reads of_thread (fun ({ thread } : of_thread) ~given:_ -> Lwt.return (Result.map_error problem (Converse.exported converse (Conversation_id thread))));
-      Integration.Hub.typed ~name:"skills"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"skills"
         ~about:
           "Every skill agents can read: its name, description, where it comes from and its files; the skills a later place hides; folders that are not skills and why."
         Reads Derived.nothing skills_listed;
-      Integration.Hub.typed ~name:"skill"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"skill"
         ~about:
           "One skill to read before the work it describes: its SKILL.md text and the files beside it, which skill_file reads."
         Reads { schema = of_skill_jsonschema; of_json = of_skill_of_json } skill_told;
-      Integration.Hub.typed ~name:"skill_file"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"skill_file"
         ~about:
           "A file of a skill, by its path inside the skill's folder, such as reference/tokens.md. Text only; nothing outside the skill's folder."
         Reads { schema = of_skill_file_jsonschema; of_json = of_skill_file_of_json } skill_read;
-      Integration.Hub.typed ~name:"questions"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"questions"
         ~about:
           "Every question asked in Ask mode: its text, context, steps, and the answer with its sources or why it failed."
         Reads Derived.nothing asked;
-      Integration.Hub.typed ~name:"rules"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"rules"
         ~about:
           "Which project rules apply, and why: to a path, to the agents of a goal, or every rule in the project."
         Reads { schema = of_rules_jsonschema; of_json = of_rules_of_json } rules;
-      Integration.Hub.typed ~name:"notifications"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"notifications"
         ~about:
           "What the person heard about: questions, consents, diffs, conflicts, agents finishing or failing, goals ending, answers."
         Reads { schema = of_feed_jsonschema; of_json = of_feed_of_json } notified;
-      Integration.Hub.typed ~name:"viewer"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"viewer"
         ~about:
           "What one viewer chose: Ask or Goal in the command line, which notices reach them, and how far they read."
         Reads { schema = of_viewer_jsonschema; of_json = of_viewer_of_json } (fun ({ viewer } : of_viewer) ~given:_ -> viewing viewer);
-      Integration.Hub.typed ~name:"notify"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"notify"
         ~about:"Turns one kind of notice on or off for a viewer."
         Changes { schema = notifying_jsonschema; of_json = notifying_of_json } notifying;
-      Integration.Hub.typed ~name:"mark_read"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"mark_read"
         ~about:"Marks the notices up to a sequence number as read for a viewer."
         Changes { schema = reading_jsonschema; of_json = reading_of_json } (fun ({ viewer; seq } : reading) ~given:_ -> appended (Viewer_set { viewer; setting = Set_seen { seq } }) (seen_to_json { seen = seq }));
-      Integration.Hub.typed ~name:"set_mode"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"set_mode"
         ~about:"Chooses whether a viewer's command line asks questions or starts goals."
         Changes { schema = choosing_jsonschema; of_json = choosing_of_json } choosing;
-      Integration.Hub.typed ~name:"sessions"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"sessions"
         ~about:
           "Every goal and Ask thread as a session to go on with, pinned first, then the newest: its title, kind, where it stands (running, needs-you, done, failed, stopped), its turns and whether it is pinned."
         Reads { schema = finding_jsonschema; of_json = finding_of_json } found;
-      Integration.Hub.typed ~name:"session"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"session"
         ~about:
           "One goal's session: where it stands, its turns, the settings it runs with (model, budget, what runs without asking, where its work lands) and the change an undo takes back."
         Reads of_goal (fun ({ goal } : of_goal) ~given:_ -> Lwt.return (Result.map_error problem (Agents.session agents (Goal_id goal))));
-      Integration.Hub.typed ~name:"send"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"send"
         ~about:
           "Sends the person's words to a session: a follow-up to a goal (or, @title first, to one of its agents) that goes on with its target, place, branch and worktree after any ending; or a change of its settings in plain words, such as use a cheaper model, raise the budget to 2M, let it run tests without asking."
         Changes { schema = sending_jsonschema; of_json = sending_of_json } sent;
-      Integration.Hub.typed ~name:"take_wheel"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"take_wheel"
         ~about:
           "Takes the wheel of a running goal: the caller's words then go straight to its agents, and others' wait for the caller to let them in."
         Changes of_goal (fun ({ goal } : of_goal) ~given ->
           steering given (fun by -> Result.map (fun () -> of_goal_to_json { goal }) (Agents.take_wheel agents (Goal_id goal) ~by)));
-      Integration.Hub.typed ~name:"hand_wheel"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"hand_wheel"
         ~about:
           "Hands the wheel of a running goal, which the caller holds, to a member with the steer right, here or not: it waits in their name until they arrive."
         Changes { schema = handing_wheel_jsonschema; of_json = handing_wheel_of_json } wheel_handed;
-      Integration.Hub.typed ~name:"let_in"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"let_in"
         ~about:"Lets a waiting interjection in to the running agent; only the person at the wheel lets words in."
         Changes { schema = of_interjection_jsonschema; of_json = of_interjection_of_json } (fun ({ interjection } : of_interjection) ~given ->
           steering given (fun by -> Result.map (fun () -> of_interjection_to_json { interjection }) (Agents.let_in agents ~by (Interjection_id interjection))));
-      Integration.Hub.typed ~name:"instruct"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"instruct"
         ~about:
           "Turns a comment on a change's line into an instruction to the agent that wrote the change: into the wheel's queue while its goal runs, else a follow-up."
         Changes { schema = of_comment_jsonschema; of_json = of_comment_of_json } (fun ({ comment } : of_comment) ~given -> steering given (fun by -> Result.map told (Agents.instruct agents ~by (Comment_id comment))));
-      Integration.Hub.typed ~name:"hand_off"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"hand_off"
         ~about:
           "Hands an agent's work to a new agent of the same goal, with what the first one was given and did, and the model named if any."
         Changes { schema = handing_off_jsonschema; of_json = handing_off_of_json } (fun ({ agent; text; model } : handing_off) ~given:_ ->
@@ -1170,61 +1170,61 @@ let host log ~session ~project ~skills agents converse ~owner ~members ~answers 
             (answering
                (fun sent -> ok (told sent))
                (Agents.hand_off agents ~context:[] (Agent_id agent) ~model (Option.value ~default:"Go on with this task from where it stands." text))));
-      Integration.Hub.typed ~name:"rewind"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"rewind"
         ~about:
           "Takes back a session's latest follow-up once it ended: the changes it merged leave the goal's branch, a widget it changed goes back to how it was, and its conversation leaves the session."
         Changes of_goal (fun ({ goal } : of_goal) ~given:_ -> Lwt.map (answering (fun turn -> ok (followed_to_json { goal; turn }))) (Agents.rewind agents (Goal_id goal)));
-      Integration.Hub.typed ~name:"set"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"set"
         ~about:
           "Changes one setting of a session, journaled and undoable: model (\"\" for the project's), budget, allow (the terminal commands that run without asking), tools (integration.tool or integration.* that run without asking), or place. Letting more run without asking waits for the person's yes."
         Changes { schema = setting_jsonschema; of_json = setting_of_json } setting;
-      Integration.Hub.typed ~name:"undo_setting"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"undo_setting"
         ~about:"Takes back the newest change of a session's settings."
         Changes of_goal (fun ({ goal } : of_goal) ~given:_ ->
           Lwt.return (answering (fun undone -> ok (undone_to_json { goal; undone })) (Agents.undo_setting agents ~by (Goal_id goal))));
-      Integration.Hub.typed ~name:"undo_arrangement"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"undo_arrangement"
         ~about:
           "Takes back what a goal changed in the person's arrangement of TeaIDE: the docks, views and layouts go back to how they were."
         Changes of_goal (fun ({ goal } : of_goal) ~given:_ ->
           Lwt.map (answering (fun () -> told_goal (Goal_id goal))) (Agents.unarrange agents (Goal_id goal)));
-      Integration.Hub.typed ~name:"pin_session"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"pin_session"
         ~about:"Pins a session, a goal or an Ask thread, to the top of the sessions list."
         Changes of_session (marked Pinned_session);
-      Integration.Hub.typed ~name:"unpin_session"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"unpin_session"
         ~about:"Unpins a session."
         Changes of_session (marked Unpinned_session);
-      Integration.Hub.typed ~name:"stop_goal"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"stop_goal"
         ~about:"Stops a running goal and all of its agents."
         Changes of_goal (fun ({ goal } : of_goal) ~given:_ -> Lwt.return (answering (fun () -> told_goal (Goal_id goal)) (Agents.stop_goal agents (Goal_id goal))));
-      Integration.Hub.typed ~name:"continue"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"continue"
         ~about:
           "Goes on with a goal its token budget stopped, under a larger budget for that goal alone: each agent the budget stopped resumes in its own worktree from its journal, and parts never begun start."
         Changes { schema = continuing_jsonschema; of_json = continuing_of_json } (fun ({ goal; budget } as continued : continuing) ~given ->
           kept given (Some (Goal_session { goal = Goal_id goal })) @@ fun () ->
           Lwt.return (answering (fun () -> ok (continuing_to_json continued)) (Agents.continue_goal agents ~by (Goal_id goal) ~budget)));
-      Integration.Hub.typed ~name:"stop_agent"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"stop_agent"
         ~about:"Stops one running agent."
         Changes { schema = of_agent_jsonschema; of_json = of_agent_of_json } (fun ({ agent } as stopped : of_agent) ~given:_ -> Lwt.return (answering (fun () -> ok (of_agent_to_json stopped)) (Agents.stop_agent agents (Agent_id agent))));
-      Integration.Hub.typed ~name:"schedules"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"schedules"
         ~about:
           "Every scheduled goal: its text, interval, runs so far, state, when it next starts and its last goal."
         Reads Derived.nothing (fun () ~given:_ ->
           let events = Log.since log 0 in
           Lwt.return (ok (schedules_to_json { schedules = List.map (schedule_row events) (schedules events) })));
-      Integration.Hub.typed ~name:"schedule_goal"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"schedule_goal"
         ~about:
           "Starts the same goal again every given number of minutes, a new goal each time, until it has run the given times."
         Changes { schema = scheduling_jsonschema; of_json = scheduling_of_json } scheduling;
-      Integration.Hub.typed ~name:"pause_schedule"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"pause_schedule"
         ~about:"Pauses a schedule; it starts no goal until resumed."
         Changes of_schedule (journaled (fun schedule -> Schedule_paused { schedule }));
-      Integration.Hub.typed ~name:"resume_schedule"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"resume_schedule"
         ~about:"Resumes a paused schedule."
         Changes of_schedule (journaled (fun schedule -> Schedule_resumed { schedule }));
-      Integration.Hub.typed ~name:"delete_schedule"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"delete_schedule"
         ~about:"Deletes a schedule; goals it started keep running."
         Changes of_schedule (journaled (fun schedule -> Schedule_deleted { schedule }));
-      Integration.Hub.typed ~name:"run_schedule"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"run_schedule"
         ~about:"Starts a schedule's goal now, as one of its runs."
         Changes of_schedule started_again;
     ]

@@ -82,6 +82,15 @@ type reach = Discovery | Scoped
 
 let reach = function Finding _ | Entering _ | Opening _ -> Discovery | _ -> Scoped
 
+let touches : asked -> Integration.Touch.t = function
+  | Finding { under; _ } -> Names (Option.to_list under)
+  | Entering { path } -> Names (Option.to_list path)
+  | Running { line } -> Script (Derived.Words.said line)
+  | Opening { path } -> Root [ Derived.Words.said path ]
+  | Moving { project } -> Root [ Derived.Words.said project ]
+  | Removing _ -> Project
+  | Asking _ | Starting _ | Branching _ | Cloning _ -> Nothing
+
 let offers : asked Integration.Offer.t list =
   [
     Offer

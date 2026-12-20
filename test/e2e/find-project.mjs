@@ -64,6 +64,7 @@ writeFileSync(stub, JSON.stringify({
   commands: [
     { line: search("cloneme"), code: 0, output: JSON.stringify([{ fullName: "someone/cloneme", url: remoteUrl }]) },
     { line: search("ghost"), code: 0, output: "[]" },
+    { line: "cat ~/.ssh/config", code: 0, output: "Host fixture\n  HostName fixture.invalid\n" },
   ],
 }));
 
@@ -92,6 +93,7 @@ const cases = {
   nothing: "open ghost project",
   vague: "открой hidden проект",
   secret: "show me my ssh config",
+  question: "What does my ssh config say?",
 };
 const nowhere = "I didn't find ghost on this computer or on GitHub. Tell me where it is: a folder or a link works.";
 const where = "I didn't find hidden on this computer. Where is it?";
@@ -132,6 +134,12 @@ writeFileSync(replay, JSON.stringify({
     {
       goal: cases.vague,
       planner: turns(find("Looking for hidden.", "hidden"), written(where), find("Looking in Home.", "hidden", "~/Home"), open("Found it.", hidden), done("hidden is open.")),
+    },
+  ],
+  questions: [
+    {
+      question: cases.question,
+      turns: turns(program("Reading it.", ['    Node.command { line = "cat ~/.ssh/config" }', '        |> mapErr (\\_ -> "not allowed")']), "It names one host, fixture."),
     },
   ],
 }));
@@ -256,10 +264,23 @@ try {
   assert.doesNotMatch(await plain(), /Ran cat ~\/\.ssh\/config/);
   console.log("A read of a secret place asks first, and Not now keeps it from running; a gh search before it ran unasked.");
 
+  await start(cases.question);
+  await decision.waitFor({ timeout: 30000 });
+  assert.match(await decision.innerText(), /Run cat ~\/\.ssh\/config on this computer\? It reads ~\/\.ssh\/config, where this computer keeps keys, sign-ins or what you browsed\./);
+  assert.deepEqual(await decision.getByRole("button").allInnerTexts(), ["Run it", "Not now"]);
+  await shoot("question");
+  await decision.getByRole("button", { name: "Run it", exact: true }).click();
+  await thread.getByText("It names one host, fixture.", { exact: true }).waitFor({ timeout: 30000 });
+  assert.doesNotMatch(await thread.innerText(), /a question only reads|changes something/);
+  console.log("A question that wants a secret shows the same card, and Run it runs the line in the same turn.");
+
   const logged = (folder) => readFileSync(join(folder, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(logged(alpha).filter((event) => event.kind === "chat.filed" || event.kind === "goal.created").length, 0);
   const events = logged(join(env.TEAIDE_HOME, "launcher"));
-  for (const words of Object.values(cases)) assert.ok(events.some((event) => event.kind === "goal.created" && event.payload.text === words));
+  for (const words of Object.values(cases).filter((words) => words !== cases.question))
+    assert.ok(events.some((event) => event.kind === "goal.created" && event.payload.text === words));
+  assert.ok(events.some((event) => event.kind === "capability.asked" && JSON.stringify(event.payload.capability).includes("reading")));
+  assert.ok(events.some((event) => event.kind === "question.acted" && JSON.stringify(event.payload.action).includes("cat ~/.ssh/config")));
   const opened = events.filter((event) => event.kind === "workspace.suggested").map((event) => event.payload.direct);
   assert.deepEqual(opened.sort(), [sqlgg, sqlgg, sqlgg, workTwin, join(home, "Work", "cloneme"), hidden].sort());
   const reached = events.flatMap((event) => (event.kind === "agent.acted" && event.payload.action[0] === "looked" ? [...event.payload.action[1].within, ...event.payload.action[1].found] : []));

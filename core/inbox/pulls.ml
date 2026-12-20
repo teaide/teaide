@@ -331,7 +331,7 @@ let host (t : t) =
   Integration.Hub.host t.hub ~name:"queue" ~title:"Review queue" ~category:"TeaIDE"
     ~changed:(fun () -> Lwt.map ignore (Log.after t.log (Log.last t.log)))
     [
-      Integration.Hub.typed ~name:"pulls"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"pulls"
         ~about:
           "The pull requests in the review queue, from any agent or person: {pulls: [{pull, repository, number, title, url, author, vendor, agent, \
            signal, asked_by, task, task_link, revision, standing, ruled_by, checks: {passed, failed, pending}, files, additions, deletions, issues}]}. \
@@ -340,7 +340,7 @@ let host (t : t) =
         Reads
         { schema = listing_jsonschema; of_json = listing_of_json }
         pulls;
-      Integration.Hub.typed ~name:"refresh"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"refresh"
         ~about:"Reads the open pull requests of the project's GitHub repository now and lands new ones in the review queue: {repository, landed, ended}." Reads
         Derived.nothing refreshing;
     ]
