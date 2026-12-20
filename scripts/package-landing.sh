@@ -19,6 +19,7 @@ grep -q 'rel="apple-touch-icon"' "$out/index.html" || { echo "package-landing: t
 cp "$root/shell/www/icons/icon-192.png" "$root/shell/www/icons/apple-touch-icon.png" "$out/"
 sed 's#\.\./\.\./\.\./shell/www/fonts/#fonts/#g' "$boards/fonts.css" >"$out/fonts.css"
 cp "$boards/icons.css" "$out/icons.css"
+cp "$root/landing/privacy.html" "$out/privacy.html"
 cp "$root"/landing/fonts/* "$out/fonts/"
 missing=$(grep -o 'fonts/[^")]*' "$out/fonts.css" | sort -u | while read -r font; do [ -f "$out/$font" ] || echo "$font"; done)
 [ -z "$missing" ] || { echo "package-landing: fonts.css names files landing/fonts lacks: $missing" >&2; exit 1; }
