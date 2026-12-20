@@ -10,6 +10,85 @@ type change =
 
 type t = Reads | Changes of change
 
+module Secret = struct
+  type t =
+    | Ssh [@name ".ssh"]
+    | Gnupg [@name ".gnupg"]
+    | Aws [@name ".aws"]
+    | Azure [@name ".azure"]
+    | Gcloud [@name ".config/gcloud"]
+    | Kube [@name ".kube"]
+    | Docker [@name ".docker"]
+    | Gh [@name ".config/gh"]
+    | Hub [@name ".config/hub"]
+    | One_password [@name ".config/op"]
+    | Netrc [@name ".netrc"]
+    | Npmrc [@name ".npmrc"]
+    | Pypirc [@name ".pypirc"]
+    | Git_credentials [@name ".git-credentials"]
+    | Cargo_credentials [@name ".cargo/credentials"]
+    | Cargo_credentials_toml [@name ".cargo/credentials.toml"]
+    | Gem_credentials [@name ".gem/credentials"]
+    | Vault_token [@name ".vault-token"]
+    | Terraform_credentials [@name ".terraform.d/credentials.tfrc.json"]
+    | Password_store [@name ".password-store"]
+    | Teagent [@name ".teagent"]
+    | Claude [@name ".claude"]
+    | Claude_state [@name ".claude.json"]
+    | Codex [@name ".codex"]
+    | Teaide_config [@name ".config/teaide"]
+    | Teaide_state [@name ".teaide"]
+    | Bash_history [@name ".bash_history"]
+    | Zsh_history [@name ".zsh_history"]
+    | Python_history [@name ".python_history"]
+    | Keychains [@name "Library/Keychains"]
+    | Keyrings [@name ".local/share/keyrings"]
+    | Chrome [@name "Library/Application Support/Google/Chrome"]
+    | Firefox [@name "Library/Application Support/Firefox"]
+    | Brave [@name "Library/Application Support/BraveSoftware"]
+    | Edge [@name "Library/Application Support/Microsoft Edge"]
+    | Arc [@name "Library/Application Support/Arc"]
+    | Safari [@name "Library/Safari"]
+    | Cookies [@name "Library/Cookies"]
+    | Mail [@name "Library/Mail"]
+    | Messages [@name "Library/Messages"]
+    | Firefox_linux [@name ".mozilla"]
+    | Chrome_linux [@name ".config/google-chrome"]
+    | Chromium_linux [@name ".config/chromium"]
+    | Brave_linux [@name ".config/BraveSoftware"]
+    | Processes [@name "/proc"]
+    | Dotenv [@name ".env"]
+  [@@deriving to_json, enumerate] [@@compact_variants]
+
+  let path secret = Derived.Word.said to_json secret
+end
+
+type private_read =
+  | Secret of { secret : Secret.t; path : string }
+  | Around_secret of { secret : Secret.t; folder : string }
+  | Environment
+  | Personal of string
+  | Unplaced of string
+
+type exposure = Shareable | Private of private_read
+type ground = { home : string; projects : string list }
+
+(** A variable the login sets, which tells where and who, never a key. *)
+module Login = struct
+  type t =
+    | Home [@name "HOME"]
+    | Pwd [@name "PWD"]
+    | Oldpwd [@name "OLDPWD"]
+    | User [@name "USER"]
+    | Logname [@name "LOGNAME"]
+    | Shell [@name "SHELL"]
+    | Path [@name "PATH"]
+    | Tmpdir [@name "TMPDIR"]
+    | Lang [@name "LANG"]
+    | Term [@name "TERM"]
+  [@@deriving of_json] [@@compact_variants]
+end
+
 (** A piece of a word: text, a variable's value, or what a command substitution prints. *)
 type part = Text of string | Var of string | Sub of string
 
@@ -84,6 +163,13 @@ module Program = struct
     | Install [@name "install"]
     | Git [@name "git"]
     | Sqlite3 [@name "sqlite3"]
+    | Uname [@name "uname"]
+    | Whoami [@name "whoami"]
+    | Arch [@name "arch"]
+    | Sw_vers [@name "sw_vers"]
+    | Date [@name "date"]
+    | Env [@name "env"]
+    | Printenv [@name "printenv"]
   [@@deriving of_json] [@@compact_variants]
 end
 
@@ -109,13 +195,14 @@ module Keyword = struct
   [@@deriving json] [@@compact_variants]
 end
 
-let rec of_script script =
-  let exception Unread of string in
-  let literal word = match word.parts with [] -> Some "" | [ Text text ] -> Some text | _ -> None in
-  let rendered word = String.concat "" (List.map (function Text text -> text | Var name -> "$" ^ name | Sub inner -> "$(" ^ inner ^ ")") word.parts) in
+exception Unread of string
+
+let literal word = match word.parts with [] -> Some "" | [ Text text ] -> Some text | _ -> None
+let rendered word = String.concat "" (List.map (function Text text -> text | Var name -> "$" ^ name | Sub inner -> "$(" ^ inner ^ ")") word.parts)
+
+let items text =
   let empty = { assigns = []; words = []; redirects = [] } in
   let plain name = match name <> "" && String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) name with true -> Some name | false -> None in
-  let items text =
   let n = String.length text in
   let bodies = Hashtbl.create 2 and pending = ref [] and count = ref 0 in
   let rec matching at depth =
@@ -295,8 +382,10 @@ let rec of_script script =
         | None, _, _ -> parse rest joint { current with words = current.words @ [ word ] } items)
   in
   parse (lex 0 []) Seq empty []
-  in
-  let subs words = List.concat_map (fun word -> List.filter_map (function Sub inner -> Some inner | Text _ | Var _ -> None) word.parts) words in
+
+let subs words = List.concat_map (fun word -> List.filter_map (function Sub inner -> Some inner | Text _ | Var _ -> None) word.parts) words
+
+let rec of_script script =
   let rec first = function [] -> Reads | Changes change :: _ -> Changes change | Reads :: rest -> first rest in
   let scratched scratch word =
     match word.parts with
@@ -324,8 +413,14 @@ let rec of_script script =
     match Derived.Word.read Program.of_json name with
     | Some
         ( Ls | Cat | Head | Tail | Wc | Pwd | Which | File | Stat | Du | Df | Grep | Egrep | Fgrep | Rg | Echo | Printf | True | False | Colon | Test | Bracket
-        | Double_bracket | Exit | Return | Cd | Basename | Dirname | Cut | Tr | Diff | Cmp | Jq | Sleep | Read | Shift | Set | Export | Unset | Mdfind ) ->
+        | Double_bracket | Exit | Return | Cd | Basename | Dirname | Cut | Tr | Diff | Cmp | Jq | Sleep | Read | Shift | Set | Export | Unset | Mdfind | Uname
+        | Whoami | Arch | Sw_vers | Printenv ) ->
         Reads
+    | Some Env -> (match args with [] -> Reads | _ :: _ -> Changes (Runs name))
+    | Some Date -> (
+        match List.for_all (fun arg -> match String.to_seq (rendered arg) () with Seq.Cons ('+', _) -> true | Seq.Cons _ | Seq.Nil -> List.mem (rendered arg) [ "-u"; "-R"; "--utc" ]) args with
+        | true -> Reads
+        | false -> Changes (Runs name))
     | Some Gh -> (
         match List.map literal args with
         | Some "repo" :: Some ("list" | "view") :: rest | Some "search" :: Some ("repos" | "code") :: rest
@@ -441,3 +536,281 @@ let said = function
   | Sqlite_unchecked -> "it runs sqlite3 in a way that may write"
   | Runs program -> "it runs " ^ program ^ ", which TeaIDE does not know only reads"
   | Unfollowed why -> "it holds " ^ why ^ ", which TeaIDE does not read"
+
+type reading =
+  | Script of string
+  | Contents of string
+  | Names of string
+  | Tree of string
+  | Mention of string
+  | Contained of { folder : string; script : string }
+
+let exposure ground reading =
+  let real path = match Unix.realpath path with found -> Some found | exception Unix.Unix_error _ -> None in
+  let homes = List.sort_uniq String.compare (ground.home :: Option.to_list (real ground.home)) in
+  let projects = List.sort_uniq String.compare (ground.projects @ List.filter_map real ground.projects) in
+  let under root path = String.equal path root || String.starts_with ~prefix:(Filename.concat root "") path in
+  let names path = List.filter (fun name -> String.length name > 0 && not (String.equal name Filename.current_dir_name)) (String.split_on_char '/' path) in
+  let shown path =
+    Option.fold ~none:path
+      ~some:(fun home -> "~" ^ String.sub path (String.length home) (String.length path - String.length home))
+      (List.find_opt (fun home -> under home path) homes)
+  in
+  let secret_of path =
+    let normal =
+      List.rev
+        (List.fold_left
+           (fun kept name -> match (String.equal name Filename.parent_dir_name, kept) with true, _ :: up -> up | true, [] -> [] | false, _ -> name :: kept)
+           [] (names path))
+    in
+    let lexical = Filename.concat "/" (String.concat "/" normal) in
+    Option.map
+      (fun secret -> Secret { secret; path = shown lexical })
+      (List.find_opt
+         (fun (secret : Secret.t) ->
+           match secret with
+           | Dotenv -> List.exists (String.starts_with ~prefix:(Secret.path Dotenv)) (Option.to_list (List.nth_opt (List.rev normal) 0))
+           | Processes -> under (Secret.path Processes) lexical
+           | _ -> List.exists (fun home -> under (Filename.concat home (Secret.path secret)) lexical) homes)
+         Secret.all)
+  in
+  let own = match reading with Contained { folder; _ } -> List.sort_uniq String.compare (folder :: Option.to_list (real folder)) | Script _ | Contents _ | Names _ | Tree _ | Mention _ -> [] in
+  let held depth path =
+    match (Option.bind (real path) (fun found -> List.find_opt (fun folder -> under folder found) own), secret_of path) with
+    | Some _, _ -> None
+    | None, Some secret -> Some secret
+    | None, None ->
+        Option.bind (real path) (fun found ->
+            let rec checkout folder =
+              match (List.exists (String.equal folder) homes, String.equal (Filename.dirname folder) folder) with
+              | true, _ | _, true -> false
+              | false, false -> Sys.file_exists (Filename.concat folder ".git") || checkout (Filename.dirname folder)
+            in
+            let holding =
+              match depth with
+              | `Shallow -> None
+              | `Deep ->
+                  List.find_map
+                    (fun (secret : Secret.t) ->
+                      match secret with
+                      | Dotenv -> None
+                      | Processes -> Option.map (fun _ -> Around_secret { secret; folder = shown found }) (List.find_opt (under found) [ Secret.path Processes ])
+                      | _ -> Option.map (fun _ -> Around_secret { secret; folder = shown found }) (List.find_opt (fun home -> under found (Filename.concat home (Secret.path secret))) homes))
+                    Secret.all
+            in
+            match (secret_of found, holding) with
+            | Some secret, _ | None, Some secret -> Some secret
+            | None, None when List.exists (fun project -> under project found) projects -> None
+            | None, None when (match depth with `Deep -> List.exists (under found) homes | `Shallow -> false) -> Some (Personal (shown found))
+            | None, None when List.exists (fun home -> under home found) homes && not (checkout found) -> Some (Personal (shown found))
+            | None, None -> None)
+  in
+  let globbed name = String.exists (function '*' | '?' | '[' -> true | _ -> false) name in
+  let fits pattern name =
+    let size = String.length pattern and length = String.length name in
+    let rec from at taken =
+      match at < size with
+      | false -> taken = length
+      | true -> (
+          match pattern.[at] with
+          | '*' -> from (at + 1) taken || (taken < length && from at (taken + 1))
+          | '?' -> taken < length && from (at + 1) (taken + 1)
+          | '[' -> taken < length && from (Option.value ~default:(size - 1) (String.index_from_opt pattern (at + 1) ']') + 1) (taken + 1)
+          | c -> taken < length && name.[taken] = c && from (at + 1) (taken + 1))
+    in
+    (length = 0 || name.[0] <> '.' || (size > 0 && pattern.[0] = '.')) && from 0 0
+  in
+  let reached depth path =
+    match List.exists globbed (names path) with
+    | false -> Option.to_list (held depth path)
+    | true -> (
+        let exception Too_wide in
+        let widest = 4096 in
+        match
+          List.fold_left
+            (fun folders name ->
+              match globbed name with
+              | false -> List.map (fun folder -> Filename.concat folder name) folders
+              | true ->
+                  let matched =
+                    List.concat_map
+                      (fun folder ->
+                        match Sys.readdir folder with
+                        | entries -> List.filter_map (fun entry -> match fits name entry with true -> Some (Filename.concat folder entry) | false -> None) (Array.to_list entries)
+                        | exception Sys_error _ -> [])
+                      folders
+                  in
+                  match List.compare_length_with matched widest > 0 with true -> raise Too_wide | false -> matched)
+            [ "/" ] (names path)
+        with
+        | matches -> List.filter_map (held depth) matches
+        | exception Too_wide -> [ Unplaced path ])
+  in
+  let contains needle text =
+    let size = String.length needle in
+    List.exists (fun at -> String.equal (String.sub text at size) needle) (List.init (max 0 (String.length text - size + 1)) Fun.id)
+  in
+  let rec reads ~cwd ~set ~scratch script =
+    let spot ~cwd ~scratch word =
+      let texts parts = List.fold_right (fun part rest -> match (part, rest) with Text text, Some rest -> Some (text ^ rest) | (Text _ | Var _ | Sub _), _ -> None) parts (Some "") in
+      let at folder rest = Option.fold ~none:`Unplaced ~some:(fun rest -> `Path (folder ^ rest)) (texts rest) in
+      match word.parts with
+      | Var name :: rest when List.mem name scratch ->
+          Option.fold ~none:`Unplaced
+            ~some:(fun tail -> match List.mem Filename.parent_dir_name (String.split_on_char '/' tail) with true -> `Unplaced | false -> `Scratch)
+            (texts rest)
+      | Var name :: rest -> (
+          match Derived.Word.read Login.of_json name with
+          | Some Home -> at ground.home rest
+          | Some Pwd -> Option.fold ~none:`Unplaced ~some:(fun cwd -> at cwd rest) cwd
+          | Some (Oldpwd | User | Logname | Shell | Path | Tmpdir | Lang | Term) | None -> `Unplaced)
+      | parts ->
+          Option.fold ~none:`Unplaced
+            ~some:(fun text ->
+              match String.to_seq text () with
+              | Seq.Cons ('~', after) -> (
+                  match after () with Seq.Nil | Seq.Cons ('/', _) -> `Path (ground.home ^ String.sub text 1 (String.length text - 1)) | Seq.Cons _ -> `Unplaced)
+              | Seq.Cons ('/', _) -> `Path text
+              | Seq.Cons _ | Seq.Nil -> Option.fold ~none:`Unplaced ~some:(fun cwd -> `Path (Filename.concat cwd text)) cwd)
+            (texts parts)
+    in
+    let located ~depth ~cwd ~scratch word = match spot ~cwd ~scratch word with `Path path -> reached depth path | `Scratch -> [] | `Unplaced -> [ Unplaced (rendered word) ] in
+    let flagged word = match String.to_seq (rendered word) () with Seq.Cons ('-', _) -> true | Seq.Cons _ | Seq.Nil -> false in
+    let rec walk ~cwd ~set ~scratch = function
+      | [] -> []
+      | (_, (command : command)) :: rest ->
+          let words = List.map snd command.assigns @ command.words @ List.filter_map (function Into word | From word -> Some word | Dup | Here _ -> None) command.redirects in
+          let scratch =
+            scratch
+            @ List.filter_map
+                (fun (name, value) ->
+                  match value.parts with
+                  | [ Sub inner ] -> (
+                      match items inner with
+                      | [ (_, { words = made :: _; _ }) ] when Option.bind (literal made) (Derived.Word.read Program.of_json) = Some Program.Mktemp -> Some name
+                      | _ | (exception Unread _) -> None)
+                  | _ -> None)
+                command.assigns
+          in
+          let inner = List.concat_map (reads ~cwd ~set ~scratch) (subs words) in
+          let environment =
+            List.filter_map
+              (function
+                | Var name when not (List.mem name set || List.mem name scratch) -> (
+                    match (Derived.Word.read Login.of_json name, String.to_seq name ()) with
+                    | Some _, _ -> None
+                    | None, Seq.Cons (('A' .. 'Z' | 'a' .. 'z' | '_'), _) -> Some Environment
+                    | None, (Seq.Cons _ | Seq.Nil) -> None)
+                | Var _ | Text _ | Sub _ -> None)
+              (List.concat_map (fun word -> word.parts) words)
+          in
+          let set = set @ List.map fst command.assigns in
+          let fed = List.concat_map (function From word -> located ~depth:`Shallow ~cwd ~scratch word | Into _ | Dup | Here _ -> []) command.redirects in
+          let here = List.concat_map (function Here lines -> lines | Into _ | From _ | Dup -> []) command.redirects in
+          let program, args =
+            match command.words with
+            | [] -> (None, [])
+            | name :: args ->
+                ( Option.bind (literal name) (fun name ->
+                      Derived.Word.read Program.of_json
+                        (match List.mem (Filename.dirname name) [ "/bin"; "/usr/bin"; "/usr/local/bin"; "/opt/homebrew/bin" ] with true -> Filename.basename name | false -> name)),
+                  args )
+          in
+          let paths = List.filter (fun word -> not (flagged word)) args in
+          let attached =
+            List.filter_map
+              (fun word ->
+                let shown = rendered word in
+                Option.map
+                  (fun at -> { parts = [ Text (String.sub shown at (String.length shown - at)) ]; quoting = word.quoting })
+                  (match String.index_opt shown '=' with Some equals -> Some (equals + 1) | None -> String.index_opt shown '/'))
+              (List.filter flagged args)
+          in
+          let folder depth = Option.fold ~none:[ Unplaced "the folder it runs in" ] ~some:(reached depth) cwd in
+          let metadata found = List.filter (function Personal _ -> false | Secret _ | Around_secret _ | Environment | Unplaced _ -> true) found in
+          let content depth words = List.concat_map (located ~depth ~cwd ~scratch) (words @ attached) in
+          let short letters word =
+            match String.to_seq (rendered word) () with
+            | Seq.Cons ('-', rest) -> (match rest () with Seq.Cons ('-', _) | Seq.Nil -> false | Seq.Cons _ -> String.exists (fun letter -> List.mem letter letters) (rendered word))
+            | Seq.Cons _ | Seq.Nil -> false
+          in
+          let long names word = List.exists (fun name -> String.starts_with ~prefix:name (rendered word)) names in
+          let searched =
+            match List.exists (fun word -> short [ 'e'; 'f' ] word || long [ "--regexp"; "--file" ] word) args with true -> paths | false -> List.drop 1 paths
+          in
+          let around =
+            match (searched, List.for_all (fun word -> match spot ~cwd ~scratch word with `Path path -> Sys.file_exists path | `Scratch | `Unplaced -> true) searched) with
+            | _ :: _, true -> []
+            | [], _ | _, false -> folder `Deep
+          in
+          let found, cwd =
+            match program with
+            | Some (Ls | Du) -> (metadata (match paths with [] -> folder `Shallow | _ :: _ -> List.concat_map (located ~depth:`Shallow ~cwd ~scratch) paths), cwd)
+            | Some (Stat | File | Wc | Test | Bracket | Double_bracket) -> (metadata (List.concat_map (located ~depth:`Shallow ~cwd ~scratch) paths), cwd)
+            | Some (Cat | Head | Tail | Diff | Cmp | Cut) -> (content `Shallow paths, cwd)
+            | Some (Grep | Egrep | Fgrep) -> (
+                match List.exists (fun word -> short [ 'r'; 'R' ] word || long [ "--recursive"; "--dereference-recursive" ] word) args with
+                | true -> (content `Deep searched @ around, cwd)
+                | false -> (content `Shallow searched, cwd))
+            | Some Rg -> (content `Deep searched @ around, cwd)
+            | Some Jq -> ((match List.exists (fun word -> contains "env" (String.lowercase_ascii (rendered word))) (List.filteri (fun at _ -> at = 0) paths) with true -> [ Environment ] | false -> []) @ content `Shallow (List.drop 1 paths), cwd)
+            | Some Sqlite3 ->
+                let queries = String.lowercase_ascii (String.concat " " (List.map rendered (List.drop 1 paths) @ here)) in
+                ((match List.exists (fun needle -> contains needle queries) [ "readfile("; "attach" ] with true -> [ Unplaced "a file its query opens" ] | false -> []) @ content `Shallow (List.filteri (fun at _ -> at = 0) paths), cwd)
+            | Some Git -> (content `Shallow paths @ folder `Shallow, cwd)
+            | Some (Cp | Mv | Ln | Install) -> (content `Shallow (List.filteri (fun at _ -> at < List.length paths - 1) paths), cwd)
+            | Some (Env | Printenv) -> ([ Environment ], cwd)
+            | Some Set -> ((match args with [] -> [ Environment ] | _ :: _ -> []), cwd)
+            | Some Export -> ((match List.for_all flagged args with true -> [ Environment ] | false -> []), cwd)
+            | Some Cd -> ([], match paths with [] -> Some ground.home | [ folder ] -> (match spot ~cwd ~scratch folder with `Path path -> real path | `Scratch | `Unplaced -> None) | _ :: _ :: _ -> None)
+            | Some
+                ( Pwd | Which | Df | Echo | Printf | True | False | Colon | Exit | Return | Basename | Dirname | Tr | Sleep | Read | Shift | Unset | Mdfind | Gh | Mktemp | Rm
+                | Rmdir | Unlink | Touch | Mkdir | Tee | Uname | Whoami | Arch | Sw_vers | Date )
+            | None ->
+                ([], cwd)
+          in
+          let set =
+            match program with
+            | Some (Read | Export) -> set @ List.filter_map (fun word -> Option.bind (literal word) (fun text -> List.nth_opt (String.split_on_char '=' text) 0)) paths
+            | Some _ | None -> set
+          in
+          inner @ environment @ fed @ found @ walk ~cwd ~set ~scratch rest
+    in
+    match items script with found -> walk ~cwd ~set ~scratch found | exception Unread why -> [ Unplaced why ]
+  in
+  let path text =
+    match String.to_seq text () with
+    | Seq.Cons ('~', after) -> (
+        match after () with Seq.Nil | Seq.Cons ('/', _) -> Some (ground.home ^ String.sub text 1 (String.length text - 1)) | Seq.Cons _ -> None)
+    | Seq.Cons ('/', _) -> Some text
+    | Seq.Cons _ -> Some (Filename.concat ground.home text)
+    | Seq.Nil -> None
+  in
+  let at depth text = Option.fold ~none:[ Unplaced text ] ~some:(reached depth) (path text) in
+  match
+    match reading with
+    | Script script -> reads ~cwd:(Some ground.home) ~set:[] ~scratch:[] script
+    | Contained { folder; script } -> reads ~cwd:(Some folder) ~set:[] ~scratch:[] script
+    | Contents file -> at `Shallow file
+    | Names folder -> List.filter (function Personal _ -> false | Secret _ | Around_secret _ | Environment | Unplaced _ -> true) (at `Shallow folder)
+    | Tree folder -> at `Deep folder
+    | Mention text -> (
+        match (String.to_seq text (), reads ~cwd:(Some ground.home) ~set:[] ~scratch:[] text) with
+        | Seq.Cons (('~' | '/'), _), _ -> at `Shallow text
+        | (Seq.Cons _ | Seq.Nil), said -> List.filter (function Unplaced _ -> false | Secret _ | Around_secret _ | Environment | Personal _ -> true) said)
+  with
+  | [] -> Shareable
+  | first :: _ -> Private first
+
+let told =
+  let kept = ", where this computer keeps keys, sign-ins or what you browsed" in
+  function
+  | Secret { path; _ } -> "it reads " ^ path ^ kept
+  | Around_secret { secret; folder } ->
+      "it searches all of " ^ folder ^ ", "
+      ^ (match secret with Processes | Dotenv -> Secret.path secret | _ -> Filename.concat "~" (Secret.path secret))
+      ^ " too" ^ kept
+  | Environment -> "it reads your environment variables, which can hold keys"
+  | Personal path -> "it reads " ^ path ^ ", which is outside your projects"
+  | Unplaced what -> "it reads " ^ what ^ ", which TeaIDE cannot place"
+

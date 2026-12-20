@@ -3,7 +3,8 @@ type 'call t =
 
 type error = Unoffered of string | Malformed of string
 
-let served serve (Offer { name; about; access; arguments; call }) = Hub.typed ~name ~about access arguments (fun asked ~given -> serve (call asked) ~given)
+let served ~touches serve (Offer { name; about; access; arguments; call }) =
+  Hub.typed ~name ~about ~touches:(fun asked -> touches (call asked)) access arguments (fun asked ~given -> serve (call asked) ~given)
 
 let read offers ~tool given =
   Option.fold

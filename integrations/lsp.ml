@@ -322,7 +322,7 @@ let lsp () =
   in
   let toolchain = Toolchain.detect root in
   let located path =
-    Result.fold (Files.inside path)
+    Result.fold (Result.bind (Files.inside path) (Files.located root))
       ~ok:(fun inside -> Ok (Filename.concat root inside))
       ~error:(fun refused -> Option.to_result ~none:refused (Option.bind (Result.to_option toolchain) (fun found -> Toolchain.holds found path)))
   in

@@ -346,10 +346,8 @@ let hosted hub ~project stamp =
           Hosted now
       | Ok [] -> Hosted now
       | Ok commands ->
-          let served t : Integration.Hub.served =
-            {
-              tool = tool t;
-              serve =
+          let served t =
+            Integration.Hub.served (tool t) ~touches:(Fun.const Integration.Touch.Project)
                 (fun arguments ->
                   match (called t arguments, t.reach) with
                   | Error why, _ -> Lwt.return_error (hosted_fault_to_json { code = "bad_arguments"; detail = why } :> Yojson.Safe.t)
@@ -359,8 +357,7 @@ let hosted hub ~project stamp =
                   | Ok call, Call_reads ->
                       Lwt.map
                         (fun (ran : Contained.t) -> Ok (answer_to_json (answered call ~output:ran.output ~ending:ran.ending ~took:ran.took) :> Yojson.Safe.t))
-                        (Contained.run ~project ~seconds:t.seconds (script call)));
-            }
+                        (Contained.run ~project ~seconds:t.seconds (script call)))
           in
           (match Integration.Hub.host hub ~name:"commands" ~title:"Project commands" ~category:"TeaIDE" ~changed:(fun () -> fst (Lwt.wait ())) (List.map served commands) with
           | Ok () -> Integration.Hub.noted hub ~integration:"commands" []

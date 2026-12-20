@@ -159,11 +159,11 @@ let read t ~host ~hub ~machines ~store ~sheets =
               })
             reached
        @ List.filter_map
-           (fun (place : Machines.Known.t) ->
+           (fun (place : Machines.Known.said) ->
              match List.exists (fun (machine : Machines.Registry.machine) -> machine.alias = place.alias) reached with
              | true -> None
-             | false -> Some { Self.Catalogue.alias = place.alias; reach = Known place.host })
-           (Machines.Registry.known machines));
+             | false -> Some { Self.Catalogue.alias = place.alias; reach = Known })
+           (Machines.Known.told (Machines.Registry.known machines)));
     terminals = !(t.terminals);
     store_apps =
       List.map

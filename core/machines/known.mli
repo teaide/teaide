@@ -12,4 +12,13 @@ type t = private { alias : string; host : string option; jump : string option; s
 
 val gathered : home:string -> project:string -> connected:(string * string) list -> t list
 val label : t -> string
-val to_json : t -> Yojson.Basic.t
+(** The places as a model is told them: each alias to connect by and where it was found, never the host or jump it
+    reaches; a name only [known_hosts] holds is left out, as [~/.ssh] is the person's own (docs/decisions.md, "Home reads
+    that ask"). *)
+val said : t list -> Yojson.Basic.t
+
+(** A place as anything a model reads is told it: its alias, and where it was found. *)
+type said = private { alias : string; from : source list }
+
+(** The places a model may be told of, as {!said} answers them. *)
+val told : t list -> said list

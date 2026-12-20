@@ -523,7 +523,7 @@ let host t hub =
   in
   let hourly () = Lwt_unix.sleep 3600. in
   Result.bind (Integration.Hub.host hub ~name:"lane" ~title:"Lane" ~category:"TeaIDE" ~changed:hourly Lanes.Lane_call.hosted) (fun () ->
-      Integration.Hub.host hub ~name:"room" ~title:"Room" ~category:"TeaIDE" ~changed:hourly (List.map (Integration.Offer.served serve) Lanes.Room_call.offers))
+      Integration.Hub.host hub ~name:"room" ~title:"Room" ~category:"TeaIDE" ~changed:hourly (List.map (Integration.Offer.served ~touches:(Fun.const Integration.Touch.Nothing) serve) Lanes.Room_call.offers))
 
 let opened t conversation (chat : chat) =
   match found t conversation with

@@ -1,6 +1,7 @@
 # JSON that has no type of ours: the file, then the reason.
 core/acted/acted.ml what is left takes the fields of an Elm value (teagent's Value.t), not of JSON
 core/derived/derived.ml it is where derived codecs meet other people's schemas
+core/integration/touch.ml a server's call has no type of ours: the gate reads every string its arguments carry
 core/older/older.ml it turns what was written before 2026-12-14 into today's form, by the protocol's schema
 core/runtimes/wire.ml a played tape fits each line TeaIDE sends, whatever it holds, to the one that was recorded
 core/integration/schema.ml it reads any tool's JSON Schema, whatever it holds, into the shape of its answer

@@ -46,6 +46,9 @@ type asked
 type reach = Discovery | Scoped
 val reach : asked -> reach
 
+(** What a call opens of the person's files, for the hub's gate. *)
+val touches : asked -> Integration.Touch.t
+
 (** The tools of the node integration that ask for a lookup. *)
 val offers : asked Integration.Offer.t list
 

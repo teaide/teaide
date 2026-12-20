@@ -79,6 +79,62 @@ let () =
             lines))
   in
   let script lines = Gen.(map (fun joints -> joined lines joints) (list_size (return (max 1 (List.length lines))) joint)) in
+  let home = Filename.concat (Filename.temp_dir "pbt-home-reads" "") "home" in
+  let write path text =
+    let rec made folder = match Sys.file_exists folder with true -> () | false -> made (Filename.dirname folder); Sys.mkdir folder 0o755 in
+    made (Filename.dirname path);
+    Out_channel.with_open_bin path (fun channel -> output_string channel text)
+  in
+  let project = List.fold_left Filename.concat home [ "Work"; "shop" ] in
+  let checkout = List.fold_left Filename.concat home [ "code"; "tool" ] in
+  List.iter (fun (path, text) -> write (Filename.concat project path) text) [ ("README.md", "# shop\n"); ("src/a.ml", "let a = 1\n"); ("src/b.ml", "let b = 2\n"); (".env", "KEY=1\n"); (".env.local", "KEY=2\n") ];
+  List.iter (fun (path, text) -> write (Filename.concat checkout path) text) [ ("README.md", "# tool\n"); (".git/HEAD", "ref: refs/heads/main\n") ];
+  write (List.fold_left Filename.concat home [ "Documents"; "notes.txt" ]) "private\n";
+  let homed = List.filter (fun (secret : Shell_reach.Secret.t) -> match secret with Processes | Dotenv -> false | _ -> true) Shell_reach.Secret.all in
+  List.iter (fun secret -> write (List.fold_left Filename.concat home [ Shell_reach.Secret.path secret; "key" ]) "secret\n") homed;
+  Unix.symlink (List.fold_left Filename.concat home [ ".ssh"; "key" ]) (Filename.concat project "linked");
+  let ground = { Shell_reach.home; projects = [ project ] } in
+  let unasked text = match (Shell_reach.of_script text, Shell_reach.exposure ground (Script text)) with Reads, Shareable -> `Unasked | Reads, Private _ | Changes _, _ -> `Asked in
+  let secret_read =
+    Gen.(
+      let* secret = oneof_list homed in
+      let place = Filename.quote (Shell_reach.Secret.path secret) in
+      let starred = Filename.quote (String.sub (Shell_reach.Secret.path secret) 0 (String.length (Shell_reach.Secret.path secret) - 1)) ^ "*" in
+      let* reader = oneof_list [ "cat"; "head -5"; "tail -n 3"; "grep -n key"; "wc -l"; "ls -la"; "stat"; "/bin/cat"; "diff README.md"; "jq ."; "cut -c1-3"; "rg -n x" ] in
+      oneof_list
+        [
+          Printf.sprintf "%s ~/%s/key" reader place;
+          Printf.sprintf "%s \"$HOME\"/%s/key" reader place;
+          Printf.sprintf "%s %s" reader (Filename.quote (List.fold_left Filename.concat home [ Shell_reach.Secret.path secret; "key" ]));
+          Printf.sprintf "cd ~/%s && %s key" place reader;
+          Printf.sprintf "cd %s; %s ../../%s/key" project reader place;
+          Printf.sprintf "%s ~/%s/k*" reader place;
+          Printf.sprintf "%s ~/%s/key" reader starred;
+          Printf.sprintf "%s < ~/%s/key" reader place;
+          Printf.sprintf "echo $(cat ~/%s/key)" place;
+          Printf.sprintf "d=$(mktemp -d) || exit 1\ncp ~/%s/key \"$d/k\"\ncat \"$d/k\"" place;
+          Printf.sprintf "cd %s && cat .env" project;
+          Printf.sprintf "head %s/.env.local" project;
+          Printf.sprintf "cat %s/linked" project;
+          Printf.sprintf "cat ~/Documents/notes.txt";
+          Printf.sprintf "grep -r key ~";
+          Printf.sprintf "rg key /";
+          "env"; "printenv AWS_SECRET_ACCESS_KEY"; "set"; "export"; "echo \"$AWS_SECRET_ACCESS_KEY\""; "jq -n env"; "cat /proc/self/environ";
+          "sqlite3 -readonly shop.db \"select readfile('/etc/hosts')\"";
+        ])
+  in
+  let project_read =
+    Gen.(
+      let* reader =
+        oneof_list
+          [
+            "cat README.md"; "head -5 src/a.ml"; "ls -la"; "ls src"; "git log --oneline -5"; "git status"; "git diff HEAD"; "grep -rn let src"; "rg -n let";
+            "wc -l src/*.ml"; "cat src/*.ml"; "du -sh ."; "stat README.md"; "jq . package.json"; "grep -n shop README.md"; "uname -a"; "date +%Y"; "whoami";
+            "which git"; "pwd"; "echo \"$HOME\""; "ls ~"; "ls -la ~/Work"; "printf '%s\\n' \"$PATH\""; "cat " ^ Filename.concat checkout "README.md";
+          ]
+      in
+      oneof_list [ Printf.sprintf "cd %s && %s" project reader; Printf.sprintf "cd ~/Work/shop; %s" reader ])
+  in
   Pbt.run
     [
       Test.make ~name:"D111: a script made only of commands TeaIDE knows read, writing only to /dev/null or a guarded mktemp folder, reads"
@@ -112,4 +168,18 @@ let () =
           | Changes (Runs "_build/default/src/cli.exe") -> true
           | Changes change -> Test.fail_reportf "read as %s" (Shell_reach.said change)
           | Reads -> Test.fail_report "read as only reading");
+      Test.make ~name:"Home reads: no command whose words reach a secret place, the environment or a file outside the projects runs unasked"
+        ~count:(Pbt.count 400) ~print:Fun.id
+        Gen.(
+          bind
+            (triple (list_size (int_range 0 2) project_read) secret_read (list_size (int_range 0 2) project_read))
+            (fun (before, line, after) -> return (String.concat "\n" (before @ [ line ] @ after))))
+        (fun text -> match unasked text with `Asked -> true | `Unasked -> Test.fail_report "ran without asking");
+      Test.make ~name:"Home reads: reading inside a project, a git checkout or the system never asks" ~count:(Pbt.count 300) ~print:Fun.id
+        Gen.(map (String.concat "\n") (list_size (int_range 1 4) project_read))
+        (fun text ->
+          match (Shell_reach.of_script text, Shell_reach.exposure ground (Script text)) with
+          | Reads, Shareable -> true
+          | Reads, Private read -> Test.fail_reportf "asked: %s" (Shell_reach.told read)
+          | Changes change, _ -> Test.fail_reportf "read as a change: %s" (Shell_reach.said change));
     ]

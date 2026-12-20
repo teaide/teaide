@@ -45,10 +45,10 @@ let () =
     (fun _ -> print_endline "FAIL  the test integration is not hosted")
     (Integration.Hub.host hub ~name:"pantry" ~title:"Pantry" ~category:"Test" ~changed:(fun () -> fst (Lwt.wait ()))
        [
-         {
-           tool = { name = "shelves"; about = "The pantry's shelves."; access = Reads; schema = `Assoc [ ("type", `String "object") ]; answer = None };
-           serve = (fun _ -> Lwt.return_ok (`List [ `String "tea" ]));
-         };
+         Integration.Hub.served
+           { name = "shelves"; about = "The pantry's shelves."; access = Reads; schema = `Assoc [ ("type", `String "object") ]; answer = None }
+           ~touches:(Fun.const Integration.Touch.Nothing)
+           (fun _ -> Lwt.return_ok (`List [ `String "tea" ]));
        ]);
   let skills = Skills.Catalog.roots ~built_in:project ~config:project ~project in
   let core = Servers.Core.started ~widest:(Agents.widest ~project hub) in

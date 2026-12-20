@@ -82,3 +82,8 @@ let of_json json =
          let file = file_of_json json in
          { next = file.next; entries = List.map (fun { id; path; device; inode } -> { id; folder = Folder.make ~real:path ~device ~inode }) file.projects })
        json)
+
+let saved path =
+  match Yojson.Safe.from_file path with
+  | exception (Sys_error _ | Yojson.Json_error _) -> empty
+  | json -> Result.value ~default:empty (Result.map_error ignore (of_json json))

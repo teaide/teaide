@@ -162,7 +162,7 @@ let host t ~owner hub =
   Integration.Hub.host hub ~name:"layout" ~title:"Layout" ~category:"TeaIDE"
     ~changed:(fun () -> Lwt_condition.wait t.changed)
     [
-      Integration.Hub.typed ~name:"arrangement"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"arrangement"
         ~about:
           "The owner's arrangement of the workspace pack on one device: per layout, sizes, shown docks and panes, picked views, placed views, the \
            maximized pane, files marked viewed; and the device's open documents."
@@ -170,7 +170,7 @@ let host t ~owner hub =
         { schema = viewed_jsonschema; of_json = viewed_of_json }
         (fun { device; form } ~given:_ ->
           Lwt.return_ok (Protocol.reply_payload (arrangement t { person = owner; device; form })));
-      Integration.Hub.typed ~name:"commit"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"commit"
         ~about:"Records one finished gesture's changes to the owner's arrangement of a named layout, as the shell commits them." Changes
         { schema = given_jsonschema; of_json = given_of_json }
         (fun { device; form; layout; changes } ~given:_ ->

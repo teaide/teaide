@@ -484,30 +484,30 @@ let host t hub =
   Integration.Hub.host hub ~name:"store" ~title:"IDE Store" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
     [
-      Integration.Hub.typed ~name:"search"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"search"
         ~about:
           "Searches the stores in the person's settings for apps. Answers {stores, pinned, unread, apps: [{name, title, summary, author, store, kinds, tags, version, installed, update}]}."
         Reads
         { schema = searched_jsonschema; of_json = searched_of_json }
         search;
-      Integration.Hub.typed ~name:"app"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"app"
         ~about:"An app's page in its store: everything search gives, with its rights as the consent card lists them, its seal, its releases and screenshots."
         Reads naming paged;
-      Integration.Hub.typed ~name:"first"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"first"
         ~about:"An installed app's first screen: what its server says now, as rows, made by the read-only calls the Store knows for that vendor. Answers {title, count, rows}."
         Reads naming first;
-      Integration.Hub.typed ~name:"installed" ~about:"The apps installed for the person, with their seal, data size and any newer version." Reads Derived.nothing installed;
-      Integration.Hub.typed ~name:"install"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"installed" ~about:"The apps installed for the person, with their seal, data size and any newer version." Reads Derived.nothing installed;
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"install"
         ~about:
           "Proposes installing an app from a store. It never installs by itself: the person gets a consent card with the app's rights and seal, and it is installed only when they allow it. Answers {said}."
         Reads naming installing;
-      Integration.Hub.typed ~name:"update"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"update"
         ~about:
           "Updates installed apps from their stores: an update whose rights do not grow is done at once, one whose rights grow is proposed on a consent card listing only the new rights."
         Reads
         { schema = updated_jsonschema; of_json = updated_of_json }
         updating;
-      Integration.Hub.typed ~name:"remove" ~about:"Removes an installed app, keeping or deleting its data." Changes
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"remove" ~about:"Removes an installed app, keeping or deleting its data." Changes
         { schema = removed_jsonschema; of_json = removed_of_json }
         removing;
     ]

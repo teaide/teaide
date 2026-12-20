@@ -89,7 +89,10 @@ let () =
           let entries = Machines.Ssh_config.parsed ~home:"/home" files "/home/.ssh/config" in
           List.map (fun (entry : Machines.Ssh_config.entry) -> (entry.alias, (entry.hostname, entry.user, entry.port))) entries = expected
           || Test.fail_reportf "config:\n%s\nread: %s" config (String.concat ", " (List.map (fun (entry : Machines.Ssh_config.entry) -> entry.alias) entries)));
-      Test.make ~name:"no place proposed ever holds an IdentityFile, CertificateFile or IdentityAgent value, a hashed host or a path under ~/.ssh"
+      Test.make
+        ~name:
+          "no place told to a model ever holds a HostName, the host a connection reached, a name only known_hosts holds, an \
+           IdentityFile, CertificateFile or IdentityAgent value, a hashed host or a path under ~/.ssh"
         ~count:(Pbt.count 100)
         (Gen.triple (Gen.list_size (Gen.int_range 0 6) block) (Gen.list_size (Gen.int_range 1 4) secret) (Gen.list_size (Gen.int_range 0 4) lower))
         (fun (blocks, secrets, known) ->
@@ -108,13 +111,13 @@ let () =
                @ [ "@cert-authority *.lan ssh-ed25519 AAAA" ^ List.hd secrets ]));
           let proposed =
             Yojson.Basic.to_string
-              (`List (List.map Machines.Known.to_json (Machines.Known.gathered ~home ~project:home ~connected:[ ("old", "old.lan") ])))
+              (Machines.Known.said (Machines.Known.gathered ~home ~project:home ~connected:[ ("old", "old.lan") ]))
           in
           let contains needle =
             let rec from at = at + String.length needle <= String.length proposed && (String.sub proposed at (String.length needle) = needle || from (at + 1)) in
             from 0
           in
-          match (List.find_opt contains secrets, List.find_opt contains [ ".ssh"; "/keys/"; "ssh-ed25519"; "AAAA"; home ]) with
+          match (List.find_opt contains secrets, List.find_opt contains [ ".ssh"; "/keys/"; "ssh-ed25519"; "AAAA"; home; ".example.org"; ".lan" ]) with
           | None, None -> true
           | Some found, _ | None, Some found -> Test.fail_reportf "%S leaked into %s" found proposed);
       Test.make ~name:"a call to connect written from its type reads back the same, and an agent's call reads the same host, folder and access" ~count:(Pbt.count 300)

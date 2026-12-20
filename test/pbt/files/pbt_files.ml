@@ -196,4 +196,28 @@ let () =
                   | Error { code = "missing_argument"; id = Named key; _ } -> key = first || Test.fail_reportf "%s names %s, not %s" tool.name key first
                   | Ok _ | Error _ -> Test.fail_reportf "%s answers a call without %s" tool.name (String.concat ", " required)))
             (Files.tools (Filename.temp_dir "teaide-pbt-required" "")));
+      Test.make ~name:"no reading tool follows a symlink in the project out of it: grep, search and the tree keep to the project"
+        ~count:(Pbt.count 30)
+        Gen.(pair (oneof_list [ "grep"; "search_files"; "directory_tree"; "read_file" ]) (oneof_list [ `File; `Folder ]))
+        (fun (name, linked) ->
+          let outside = Filename.temp_dir "teaide-pbt-outside" "" and root = Filename.temp_dir "teaide-pbt-linked" "" in
+          let mark = "TEAIDE_LINK_MARK" in
+          Fun.protect
+            ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote root ^ " " ^ Filename.quote outside)))
+            (fun () ->
+              Out_channel.with_open_bin (Filename.concat outside "config") (fun channel -> output_string channel (mark ^ "\n"));
+              Out_channel.with_open_bin (Filename.concat root "a.txt") (fun channel -> output_string channel "plain\n");
+              (match linked with
+              | `File -> Unix.symlink (Filename.concat outside "config") (Filename.concat root "linked")
+              | `Folder -> Unix.symlink outside (Filename.concat root "linked"));
+              let tool = List.find (fun (tool : Tool.t) -> tool.name = name) (Files.tools root) in
+              let arguments =
+                match name with
+                | "read_file" -> [ ("path", `String (match linked with `File -> "linked" | `Folder -> "linked/config")) ]
+                | _ -> [ ("pattern", `String mark); ("query", `String "config") ]
+              in
+              let said = Result.fold ~ok:Yojson.Basic.to_string ~error:(fun (failure : Tool.failure) -> failure.code) (tool.run (`Assoc arguments)) in
+              let rec holds at = at + String.length mark <= String.length said && (String.sub said at (String.length mark) = mark || holds (at + 1)) in
+              let rec names at = at + 14 <= String.length said && (String.sub said at 14 = "linked/config\"" || names (at + 1)) in
+              (not (holds 0 || names 0)) || Test.fail_reportf "%s answered %s" name said));
     ]

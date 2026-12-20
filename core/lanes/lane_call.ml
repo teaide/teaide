@@ -57,5 +57,5 @@ let offers =
 let hosted =
   List.map
     (fun (Integration.Offer.Offer { name; _ } as offer) ->
-      Integration.Offer.served (fun _ ~given:_ -> Integration.Refusal.answer "not_in_a_lane" ("lane." ^ name ^ " works only in a room agent's turn, inside its lane")) offer)
+      Integration.Offer.served ~touches:(Fun.const Integration.Touch.Nothing) (fun _ ~given:_ -> Integration.Refusal.answer "not_in_a_lane" ("lane." ^ name ^ " works only in a room agent's turn, inside its lane")) offer)
     offers

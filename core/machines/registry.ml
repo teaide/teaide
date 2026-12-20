@@ -246,7 +246,6 @@ type approach = { host : string option; [@option] path : string option; [@option
 
 type disconnecting = { machine : Derived.Words.t [@description "The machine's alias or mount."] } [@@deriving json, jsonschema]
 type disconnected = { disconnected : string } [@@deriving to_json]
-type places = { known : Known.t list } [@@deriving to_json]
 type listed = { machines : told list } [@@deriving to_json]
 
 let granted = function Some Writes -> Protocol.Machine_writes | Some Reads | None -> Machine_reads
@@ -288,20 +287,20 @@ let host t hub =
     (Integration.Hub.host hub ~name:"machines" ~title:"Machines" ~category:"TeaIDE"
        ~changed:(fun () -> fst (Lwt.wait ()))
        [
-         Integration.Hub.typed ~name:"known"
+         Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Ssh_aliases) ~name:"known"
            ~about:
-             "The places your own ssh knows, to connect to: Host aliases of ~/.ssh/config, plain names of ~/.ssh/known_hosts, \
-              machines connected before and the project's git remotes over ssh. Aliases and host names only."
+             "The places your own ssh knows, to connect to by name: Host aliases of ~/.ssh/config, machines connected before and \
+              the project's git remotes over ssh. Aliases only: never the address a Host reaches, a user, a key or known_hosts."
            Reads Derived.nothing
-           (fun () ~given:_ -> Lwt.return_ok (places_to_json { known = known t } :> Yojson.Safe.t));
-         Integration.Hub.typed ~name:"list" ~about:"The machines connected from here: where each stands, the folder it serves and the mount it is in." Reads Derived.nothing
+           (fun () ~given:_ -> Lwt.return_ok (Known.said (known t) :> Yojson.Safe.t));
+         Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"list" ~about:"The machines connected from here: where each stands, the folder it serves and the mount it is in." Reads Derived.nothing
            (fun () ~given:_ -> Lwt.return_ok (listed_to_json { machines = List.map told (machines t) } :> Yojson.Safe.t));
        ])
     (fun () ->
       Integration.Hub.host hub ~name:"machine" ~title:"Machine" ~category:"TeaIDE"
         ~changed:(fun () -> fst (Lwt.wait ()))
         [
-          Integration.Hub.typed ~name:"connect"
+          Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"connect"
             ~about:
               "Connects to a machine over the person's own ssh and mounts a folder there as /<name>, for agents to read, and to write \
                through review. Answers the mount; never a key, a password or a token."
@@ -309,7 +308,7 @@ let host t hub =
             { schema = connecting_jsonschema; of_json = connecting_of_json }
             (fun { host; path; jump; accept_new; access } ~given:_ ->
               Lwt.map (answered to_json) (connect t { host = (host :> string); path; jump; trust = Node.Cli.trusting accept_new; access = granted access }));
-          Integration.Hub.typed ~name:"disconnect" ~about:"Unmounts a machine and drops its ssh connection; its daemon and agents keep running there." Changes
+          Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"disconnect" ~about:"Unmounts a machine and drops its ssh connection; its daemon and agents keep running there." Changes
             { schema = disconnecting_jsonschema; of_json = disconnecting_of_json }
             (fun { machine } ~given:_ ->
               Lwt.map

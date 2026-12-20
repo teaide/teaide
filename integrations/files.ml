@@ -198,23 +198,6 @@ let trash root path =
 
 type kind = File [@name "file"] | Directory [@name "directory"] [@@deriving to_json, jsonschema] [@@compact_variants]
 
-let walk root =
-  let rec go relative depth acc =
-    let full = if relative = "" then root else Filename.concat root relative in
-    match Sys.readdir full with
-    | exception Sys_error _ -> acc
-    | names ->
-        Array.sort compare names;
-        Array.fold_left
-          (fun acc name ->
-            if List.mem name skipped || String.length name = 0 || (name.[0] = '.' && name <> ".gitignore") then acc
-            else
-              let path = if relative = "" then name else Filename.concat relative name in
-              if Sys.is_directory (Filename.concat root path) then go path (depth + 1) ((path, Directory, depth) :: acc) else (path, File, depth) :: acc)
-          acc names
-  in
-  List.rev (go "" 0 [])
-
 let language path =
   match Filename.extension path with
   | ".ml" | ".mli" -> "ocaml"
@@ -255,6 +238,25 @@ let located root path =
       | `Shared -> Ok path
       | `Private -> Error (`Files (Outside path)))
   | Some _ | None -> Error (`Files (Outside path))
+
+let walk root =
+  let rec go relative depth acc =
+    let full = if relative = "" then root else Filename.concat root relative in
+    match Sys.readdir full with
+    | exception Sys_error _ -> acc
+    | names ->
+        Array.sort compare names;
+        Array.fold_left
+          (fun acc name ->
+            if List.mem name skipped || String.length name = 0 || (name.[0] = '.' && name <> ".gitignore") then acc
+            else
+              let path = if relative = "" then name else Filename.concat relative name in
+              match located root path with
+              | Error _ -> acc
+              | Ok path -> if Sys.is_directory (Filename.concat root path) then go path (depth + 1) ((path, Directory, depth) :: acc) else (path, File, depth) :: acc)
+          acc names
+  in
+  List.rev (go "" 0 [])
 
 (** A page of a search: what it found by file, how far it looked, and where to go on. *)
 type 'matched page = { files : 'matched list; count : int; searched : int; total : int; next : int option } [@@deriving to_json, jsonschema]
@@ -400,7 +402,7 @@ let tools root =
   in
   let searchable path =
     Option.bind
-      (match Unix.stat (Filename.concat root path) with exception Unix.Unix_error _ -> None | stat -> Some stat)
+      (Option.bind (Result.to_option (located root path)) (fun path -> match Unix.stat (Filename.concat root path) with exception Unix.Unix_error _ -> None | stat -> Some stat))
       (fun stat ->
         if stat.Unix.st_kind <> Unix.S_REG || stat.st_size > 4_000_000 then None
         else Option.bind (current path) (fun text -> if String.contains text '\000' then None else Some text))

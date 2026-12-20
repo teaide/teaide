@@ -435,32 +435,32 @@ let work_tools t =
           (List.find_opt (fun (found : Work.Board.t) -> ulid found.id = board) (Work.Ledger.boards (ledger ()))))
   in
   [
-    Integration.Hub.typed ~name:"issues"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"issues"
       ~about:"The organization's native issues (imported from Jira or made here), newest first; filter by label, status name or words of the title." Reads
       { schema = filtered_jsonschema; of_json = filtered_of_json }
       listing;
-    Integration.Hub.typed ~name:"issue"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"issue"
       ~about:
         "One issue with its description, its links both ways (each with the linked issue's key and title, or the Jira address of one outside the organization) and its comments."
       Reads
       { schema = wanted_jsonschema; of_json = wanted_of_json }
       opening;
-    Integration.Hub.typed ~name:"boards" ~about:"The organization's boards: their columns and each card's issue." Reads Derived.nothing boarding;
-    Integration.Hub.typed ~name:"docs"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"boards" ~about:"The organization's boards: their columns and each card's issue." Reads Derived.nothing boarding;
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"docs"
       ~about:"The organization's docs: Markdown under docs/ of its workspace, each with its title and the page it was imported from." Reads Derived.nothing
       documented;
-    Integration.Hub.typed ~name:"doc" ~about:"One doc's Markdown (without its front matter); a ```widget Name fence in it draws that widget in place." Reads
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"doc" ~about:"One doc's Markdown (without its front matter); a ```widget Name fence in it draws that widget in place." Reads
       { schema = opened_jsonschema; of_json = opened_of_json }
       reading;
-    Integration.Hub.typed ~name:"create_issue" ~about:"Files a native issue in the organization's workspace." Changes
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"create_issue" ~about:"Files a native issue in the organization's workspace." Changes
       { schema = filed_jsonschema; of_json = filed_of_json }
       filing;
-    Integration.Hub.typed ~name:"update_issue"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"update_issue"
       ~about:"Changes an issue's title, status (by name, with its category: to_do, in_progress or done) or assignee." Changes
       { schema = updated_jsonschema; of_json = updated_of_json }
       updating;
-    Integration.Hub.typed ~name:"comment" ~about:"Comments on an issue." Changes { schema = commented_jsonschema; of_json = commented_of_json } commenting;
-    Integration.Hub.typed ~name:"move_card" ~about:"Moves an issue's card to a column of a board (no column takes it off the board)." Changes
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"comment" ~about:"Comments on an issue." Changes { schema = commented_jsonschema; of_json = commented_of_json } commenting;
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"move_card" ~about:"Moves an issue's card to a column of a board (no column takes it off the board)." Changes
       { schema = moved_jsonschema; of_json = moved_of_json }
       moving;
   ]
@@ -565,15 +565,15 @@ let onboarding_tools t =
                   waiting request)))
   in
   [
-    Integration.Hub.typed ~name:"progress"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"progress"
       ~about:
         "The person's way in, from the journal: when they joined, toured the codebase, had a question answered, were granted access, started a goal, accepted a change and saw it merged; their time from joining to the first merged change, and the team's."
       Reads Derived.nothing progressing;
-    Integration.Hub.typed ~name:"people"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"people"
       ~about:"The organization's people (handle, name, team, title), who approves each capability, and who this person is." Reads Derived.nothing peopled;
-    Integration.Hub.typed ~name:"access" ~about:"This person's access requests and where each stands (waiting, granted or denied, by whom)." Reads
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"access" ~about:"This person's access requests and where each stands (waiting, granted or denied, by whom)." Reads
       Derived.nothing accessing;
-    Integration.Hub.typed ~name:"request_access"
+    Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"request_access"
       ~about:
         "Asks the organization's approvers of a capability (an integration such as sentry) for access to it. The request waits in each approver's review queue; nothing changes until one of them allows it, which turns the integration on for this person. Answers {access, approvers}, or the open request for it."
       Reads

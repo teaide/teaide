@@ -14,3 +14,8 @@
  (name pbt_surface)
  (modules pbt_surface)
  (libraries pbt derived json_rpc mcp_wire integration web capability teagent.device teagent.value lwt lwt.unix unix yojson qcheck-core))
+
+(test
+ (name pbt_gate)
+ (modules pbt_gate)
+ (libraries pbt integration shell_reach protocol uri lwt lwt.unix unix yojson qcheck-core))

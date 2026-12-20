@@ -881,7 +881,17 @@ let protocol =
             ];
         };
         { name = "run_reply"; cases = [ named "allowed" "run_allowed" []; named "not_now" "run_not_now" [] ] };
-        { name = "turn_capability"; cases = [ named "web" "capability_web" []; named "browser" "capability_browser" [ field "origin" String ]; named "projects" "capability_projects" [ field "folder" String ] ] };
+        { name = "private_reading"; cases = [ named "runs" "reading_runs" []; named "opens" "reading_opens" [] ] };
+        {
+          name = "turn_capability";
+          cases =
+            [
+              named "web" "capability_web" [];
+              named "browser" "capability_browser" [ field "origin" String ];
+              named "projects" "capability_projects" [ field "folder" String ];
+              named "reading" "capability_reading" [ field "reading" (Variant "private_reading") ];
+            ];
+        };
         {
           name = "capability_reply";
           cases = [ named "once" "capability_once" []; named "always" "capability_always" []; named "not_now" "capability_not_now" [] ];

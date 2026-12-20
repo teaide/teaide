@@ -3804,10 +3804,31 @@ runReplyDecoder =
                         Decode.fail ("unknown run_reply " ++ constructor)
             )
 
+type PrivateReading
+    = ReadingRuns
+    | ReadingOpens
+
+privateReadingDecoder : Decode.Decoder PrivateReading
+privateReadingDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "runs" ->
+                        Decode.succeed ReadingRuns
+
+                    "opens" ->
+                        Decode.succeed ReadingOpens
+
+                    _ ->
+                        Decode.fail ("unknown private_reading " ++ constructor)
+            )
+
 type TurnCapability
     = CapabilityWeb
     | CapabilityBrowser { origin : String }
     | CapabilityProjects { folder : String }
+    | CapabilityReading { reading : PrivateReading }
 
 turnCapabilityDecoder : Decode.Decoder TurnCapability
 turnCapabilityDecoder =
@@ -3830,6 +3851,13 @@ turnCapabilityDecoder =
                             (Decode.map
                                 (\folder -> CapabilityProjects { folder = folder })
                                 (Decode.field "folder" Decode.string)
+                            )
+
+                    "reading" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\reading -> CapabilityReading { reading = reading })
+                                (Decode.field "reading" privateReadingDecoder)
                             )
 
                     _ ->

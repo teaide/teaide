@@ -351,12 +351,12 @@ let host hub backend =
   Result.bind
     (Integration.Hub.host hub ~name:"web" ~title:"The web" ~category:"TeaIDE" ~changed:never
        [
-         Integration.Hub.typed ~name:"search"
+         Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"search"
            ~about:
              "Searches the web; answers each result's title, address and snippet. Needs the web capability: until the person allows it, \
               this answers that you must call Capabilities.request first."
            Reads Capability.Arguments.search (used "search");
-         Integration.Hub.typed ~name:"fetch"
+         Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"fetch"
            ~about:
              "Reads one http or https page as text: its title, its number of words and its text without markup (the first 24 000 \
               characters). Needs the web capability, as Web.search does."
@@ -365,7 +365,7 @@ let host hub backend =
     (fun () ->
       Integration.Hub.host hub ~name:"capabilities" ~title:"Capabilities on request" ~category:"TeaIDE" ~changed:never
         [
-          Integration.Hub.typed ~name:"request"
+          Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"request"
             ~about:
               "Asks the person, in this chat, for a capability this turn does not have, and waits for their answer. The catalogue: web, to \
                search the web (Web.search) and read pages (Web.fetch); browser, to drive the project's shared browser on one origin \

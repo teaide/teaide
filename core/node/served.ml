@@ -182,11 +182,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
   in
   let id = Sys.getenv_opt "TEAIDE_PROJECT_ID" in
   let root = try Unix.realpath project with Unix.Unix_error _ -> project in
-  let registry () =
-    match Yojson.Safe.from_file (Home.registry (Home.resolve ())) with
-    | exception (Sys_error _ | Yojson.Json_error _) -> []
-    | json -> Result.fold ~ok:Registry.entries ~error:(fun _ -> []) (Registry.of_json json)
-  in
+  let registry () = Registry.entries (Registry.saved (Home.registry (Home.resolve ()))) in
   let daemon ?host request =
     Option.fold
       ~none:(refused (make_refusal ~code:No_daemon ~fix:"start this project with teaide open, so the daemon runs it" ()))
@@ -693,59 +689,63 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
   in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
     ([
-      Integration.Hub.typed ~name:"here"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"here"
         ~about:
           "Where this core runs: the launcher, with no project open, or a project with its id on this machine's daemon, its folder, \
            whether a daemon runs it, what its checkout is on, the model its agents use, TeaIDE's version and the tools this machine lacks."
         Reads Derived.nothing here;
-      Integration.Hub.typed ~name:"recent"
+      Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"recent"
         ~about:
           "The projects this machine's daemon knows, most recently worked on first: folder, branch, when TeaIDE last wrote its log, \
            whether its core runs, its agents at work, what waits for the person, and the model it names."
         Reads Derived.nothing recently;
     ]
-    @ List.map (Integration.Offer.served (fun asked ~given -> looked (ref []) asked ~given)) Projects.Lookup.offers
+    @ List.map
+        (Integration.Offer.served
+           ~touches:Projects.Lookup.touches
+           (fun asked ~given -> looked (ref []) asked ~given))
+        Projects.Lookup.offers
     @ [
-        Integration.Hub.typed ~name:"clone"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"clone"
           ~about:
             "Clones a git repository into a new folder with the person's own git and credentials (the folder's name with -2, -3… when it is taken), then opens it as a project."
           Changes { schema = cloning_jsonschema; of_json = cloning_of_json } (fun { url; folder } ~given:_ -> cloned (Derived.Words.said url) (expand (Derived.Words.said folder)));
-        Integration.Hub.typed ~name:"init_repository"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"init_repository"
           ~about:
             "Makes this project a git repository: git init, a .gitignore for dependencies, build output and secrets when the folder \
              has none, TeaIDE's own state kept out of git, and a first commit of every file git does not ignore, so agents have a \
              commit to branch from."
           Changes Derived.nothing initializing;
-        Integration.Hub.typed ~name:"suggestions"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Project) ~name:"suggestions"
           ~about:
             "Goals this project's repository suggests, at most three: a failing test of the latest run, then marker comments (FIXME, TODO, \
              HACK, XXX) in tracked files, each with where it was found."
           Reads Derived.nothing suggesting;
-        Integration.Hub.typed ~name:"hosts"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"hosts"
           ~about:"This machine and every remote host it connects to over ssh, with each one's connection state."
           Reads Derived.nothing hosting;
-        Integration.Hub.typed ~name:"projects"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"projects"
           ~about:"The projects open on a machine: folder, state and address."
           Reads { schema = on_host_jsonschema; of_json = on_host_of_json } (fun ({ host } : on_host) ~given:_ -> daemon ?host:(Derived.Words.spoken host) Projects);
-        Integration.Hub.typed ~name:"worktrees"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"worktrees"
           ~about:
             "A project's worktrees: the main checkout and each goal's and agent's, with branch, changes, goal, agents and threads."
           Reads { schema = of_project_jsonschema; of_json = of_project_of_json } working;
-        Integration.Hub.typed ~name:"thread"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"thread"
           ~about:"One Ask thread with every turn, from this project or, through the daemon, from another project or host."
           Reads { schema = of_thread_jsonschema; of_json = of_thread_of_json } threading;
-        Integration.Hub.typed ~name:"open"
+        Integration.Hub.typed ~touches:(fun { Projects.Lookup.folder; _ } -> Integration.Touch.Root [ Derived.Words.said folder ]) ~name:"open"
           ~about:
             "Opens a folder as a project on a machine and answers its address; on a remote host, through a local port that ssh carries."
           Changes Projects.Lookup.placing (fun { folder; host } ~given:_ -> open_folder ?host:(Derived.Words.spoken host) (Derived.Words.said folder));
-        Integration.Hub.typed ~name:"close"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"close"
           ~about:"Closes a project: its core stops; its log, worktrees and files stay."
           Changes { schema = closing_jsonschema; of_json = closing_of_json } (fun { project; host } ~given:_ -> daemon ?host:(Derived.Words.spoken host) (Close { project = Derived.Words.said project }));
-        Integration.Hub.typed ~name:"connect"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"connect"
           ~about:
             "Connects to a host over the person's own ssh, installs or updates TeaIDE there, and starts or reuses its daemon."
           Changes { schema = connecting_jsonschema; of_json = connecting_of_json } connecting;
-        Integration.Hub.typed ~name:"disconnect"
+        Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"disconnect"
           ~about:"Drops the ssh connection to a host; its daemon and agents keep running there."
           Changes { schema = disconnecting_jsonschema; of_json = disconnecting_of_json } (fun ({ host } : disconnecting) ~given:_ -> daemon (Disconnect { host = Derived.Words.said host }));
       ])

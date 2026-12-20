@@ -360,15 +360,7 @@ let () =
           let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged ~machines in
           let converse =
             let machine = Node.Home.resolve () in
-            let registered () =
-              match Yojson.Safe.from_file (Node.Home.registry machine) with
-              | exception (Sys_error _ | Yojson.Json_error _) -> []
-              | json ->
-                  Result.fold
-                    ~ok:(fun registry -> List.map (fun (entry : Node.Registry.entry) -> entry.folder.real) (Node.Registry.entries registry))
-                    ~error:(fun _ -> [])
-                    (Node.Registry.of_json json)
-            in
+            let registered () = List.map (fun (entry : Node.Registry.entry) -> entry.folder.real) (Node.Registry.entries (Node.Registry.saved (Node.Home.registry machine))) in
             match
               Converse.create log ~session ~project:root_dir ~machine:{ data = machine.root; config; general = Node.Home.general machine; registered } ~agents ~hub
             with

@@ -4,7 +4,7 @@
 type 'call t =
   | Offer : { name : string; about : string; access : Client.access; arguments : 'a Derived.arguments; call : 'a -> 'call } -> 'call t
 
-val served : ('call -> given:Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t) -> 'call t -> Hub.served
+val served : touches:('call -> Touch.t) -> ('call -> given:Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t) -> 'call t -> Hub.served
 
 (** Why a family has no such call. *)
 type error =

@@ -67,8 +67,8 @@ type presence = { person : string; name : string; file : string option; item : s
 type custom = { aliases : (Ref.t * string list) list; hidden : Ref.t list; pointing : string list; agents : seeing }
 
 (** How far a machine is: this one, connected or being connected over ssh as the line says, or one the person's ssh
-    knows, with the host it reaches. *)
-type reach = Here | Reached of string | Known of string option
+    knows by its alias, never the host it reaches (docs/decisions.md, "Home reads that ask"). *)
+type reach = Here | Reached of string | Known
 
 (** A machine TeaIDE can name, by its alias. *)
 type machine = { alias : string; reach : reach }

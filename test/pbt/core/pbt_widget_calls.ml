@@ -59,6 +59,7 @@ let () =
                      access = call.access;
                      side = call.side;
                      answered_by = `Core;
+                     touches = Script call.command;
                      run =
                        (fun () ->
                          ran := Some (Log.last log);
@@ -230,6 +231,7 @@ let () =
               access = Changes;
               side = `Live;
               answered_by = `Core;
+              touches = Integration.Touch.Nothing;
               run =
                 (fun () ->
                   ran := true;

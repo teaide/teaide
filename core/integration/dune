@@ -25,7 +25,9 @@
   teagent.api
   teagent.tools
   teagent.device
-  teagent.value)
+  teagent.value
+  shell_reach
+  capability)
  (preprocess
   (per_module
    ((pps jsonkit.ppx) client config form http hub keychain mcp_host oauth openapi refusal surface vault yaml))))
