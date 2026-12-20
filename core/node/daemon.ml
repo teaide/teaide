@@ -64,7 +64,7 @@ type status = {
   projects : int;
   hosts : int;
 }
-[@@deriving to_json]
+[@@deriving json]
 
 (** What a daemon says first on a channel. *)
 type greeting = { protocol : int option; [@option] build : string option; [@option] pid : int option [@option] } [@@deriving json]
@@ -989,6 +989,36 @@ let run home ~executable =
 let start home ~executable =
   let socket = Home.socket home in
   let* existing = Client.request ~socket Status in
+  let ours = Result.to_option (Result.map (fun (bundle : Bundle.t) -> bundle.build) (Bundle.local ~executable)) in
+  let older =
+    Option.bind (Result.to_option existing) (fun status ->
+        Option.bind (Result.to_option (Derived.read status_of_json status)) (fun (running : status) ->
+            match (ours, running.build) with
+            | Some ours, Some theirs when ours = theirs -> None
+            | Some _, (Some _ | None) -> Takeover.of_process ~pid:running.pid Daemon
+            | None, _ -> None))
+  in
+  let* existing =
+    Option.fold ~none:(Lwt.return existing)
+      ~some:(fun daemon ->
+        let kept =
+          match Yojson.Safe.from_file (Home.cores home) with
+          | exception (Sys_error _ | Yojson.Json_error _) -> []
+          | json ->
+              Result.fold ~ok:(fun (Derived.Keyed.Keyed cores) -> cores) ~error:(fun (`Derived _) -> []) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)
+        in
+        let cores =
+          List.filter_map
+            (fun (_, core) -> Option.bind (Result.to_option (Derived.Foreign.read kept_of_json core)) (fun (kept : kept) -> Takeover.of_process ~pid:kept.pid Core))
+            kept
+        in
+        prerr_endline "teaide: a TeaIDE daemon from another build runs in this home; this one takes over";
+        let* _ = Client.request ~socket (Stop End_cores) in
+        let* () = Takeover.ended daemon in
+        let* () = Lwt_list.iter_p Takeover.terminated cores in
+        Lwt.return_error (Client.unreachable "the daemon of another build stopped"))
+      older
+  in
   match existing with
   | Ok status -> Lwt.return_ok status
   | Error _ ->
