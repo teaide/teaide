@@ -99,7 +99,7 @@ let events ops =
                [ Decision_asked { decision = Decision_id (Printf.sprintf "d%d" !asked); agent = agent a; question = "which?"; options = [ "yes"; "no" ]; elsewhere = None } ]
            | Answer back -> [ Decision_answered { decision = Decision_id (Printf.sprintf "d%d" (if !asked = 0 then 99 else max 1 (!asked - back))); choice = "yes" } ]
            | Finish a -> [ Agent_finished { agent = agent a; summary = "done" } ]
-           | Fail (a, reason) -> [ Agent_failed { agent = agent a; reason } ]
+           | Fail (a, reason) -> [ Agent_failed { agent = agent a; reason; report = None } ]
            | Stop a -> [ Agent_stopped { agent = agent a; cause = Person_stopped } ]
            | End (g, ending) -> [ Goal_ended { goal = goal g; ending } ]
            | Follow g -> [ Goal_followed { goal = goal g; turn = seq; text = "again"; target = To_goal; by = None; comment = None } ]
@@ -282,7 +282,7 @@ let () =
                    | _ -> event)
           in
           match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal g }) with
-          | Some { entries = [ Chat_said _; Chat_failed_reply { reason } ]; state = Chat_failed; _ } ->
+          | Some { entries = [ Chat_said _; Chat_failed_reply { reason; _ } ]; state = Chat_failed; _ } ->
               String.equal reason "The model returned a text reply without the action TeaIDE needed to continue."
           | _ -> false);
       Test.make ~name:"chats: a widget keeps its title and its module ID independently" ~count
@@ -553,6 +553,60 @@ let () =
               && apart shown.entries
               && List.for_all (fun steps -> steps <> []) activities
               && (List.concat activities @ live = recorded || Test.fail_reportf "shown %s" (String.concat ", " (List.concat activities @ live))));
+      Test.make ~name:"chats: repeated steps fold into one row each, counted, in the order they first came"
+        ~count:(Pbt.count 300)
+        Gen.(list_size (int_range 0 20) (oneof_list [ "Drafting the widget"; "Building the widget"; "Checking it"; "Fixing it" ]))
+        (fun steps ->
+          let folded = Chats.rounds steps in
+          let texts = List.map fst folded in
+          List.length (List.sort_uniq String.compare texts) = List.length texts
+          && List.for_all (fun (text, count) -> count = List.length (List.filter (String.equal text) steps)) folded
+          && texts = List.fold_left (fun seen step -> match List.mem step seen with true -> seen | false -> seen @ [ step ]) [] steps);
+      Test.make ~name:"chats: a turn's work shows as one activity, under the turn's answer and above the widget it made"
+        ~count:(Pbt.count 300) ~print:Print.(pair (list (pair int string)) (list int))
+        Gen.(
+          pair
+            (list_size (int_range 1 12) (pair (int_range 1 9) (oneof_list [ "Drafting the widget"; "Building the widget"; "Checking it" ])))
+            (list_size (int_range 0 2) (int_range 1 9)))
+        (fun (steps, made) ->
+          let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
+          let event ?(author = author) id ms change : Chat.Event.t =
+            { id = ulid id; conversation = ulid 0; stamp = Chat.Stamp.next Chat.Stamp.zero ~now:(1_000_000 + ms); author; change }
+          in
+          let conversation =
+            Chat.Conversation.of_events (event 0 0 (Titled "Asked"))
+              [
+                event 1 0 (Turn { turn = Said { text = "make a dictaphone widget"; context = [] }; quoted = None });
+                event ~author:(Chat.Author.assistant ~model:"m") 2 5000 (Turn { turn = Answered { reply_to = ulid 1; text = "Started the widget."; sources = []; tokens = 1 }; quoted = None });
+              ]
+          in
+          let at ts body : Protocol.event = { seq = 0; ts; session = Session_id "s"; body } in
+          let timed =
+            List.map (fun (second, description) -> (1000. +. float_of_int second, Protocol.Agent_step { agent = agent 1; step = second; description })) steps
+            @ List.map (fun second -> (1000.5 +. float_of_int second, Protocol.Widget_made { goal = goal 0; widget = Widget_id "Dictaphone"; path = "Dictaphone.elm"; previous = None; source = None; config = None })) made
+          in
+          let log =
+            List.mapi
+              (fun seq (event : Protocol.event) -> { event with seq })
+              ([
+                 at 1000.2 (Protocol.Goal_created { goal = goal 0; text = "make a dictaphone widget" });
+                 at 1000.2 (Goal_contexted { goal = goal 0; items = [ { source = Of_conversation { conversation = thread 0 }; fit = Whole; bytes = 1 } ] });
+                 at 1000.3 (Agent_spawned { agent = agent 1; goal = goal 0; parent = None; task = "t"; title = None; role = None });
+               ]
+              @ List.map (fun (ts, body) -> at ts body) (List.stable_sort (fun (one, _) (other, _) -> Float.compare one other) timed)
+              @ [ at 1011. (Agent_finished { agent = agent 1; summary = "" }); at 1011. (Goal_ended { goal = goal 0; ending = Completed { merged = 1 } }) ])
+          in
+          match Chats.shown (Chats.of_events log [ conversation ]) (Thread_session { conversation = thread 0 }) with
+          | None -> Test.fail_reportf "no thread"
+          | Some shown ->
+              let where found = List.find_index found shown.entries in
+              let activities = List.filter_map (function Protocol.Chat_activity { steps } -> Some steps | _ -> None) shown.entries in
+              let cards = List.filter (function Protocol.Chat_made _ -> true | _ -> false) shown.entries in
+              let activity = where (function Protocol.Chat_activity _ -> true | _ -> false) and answer = where (function Protocol.Chat_answered _ -> true | _ -> false) in
+              (match activities with [ rows ] -> List.length rows = List.length (Chats.rounds (List.map snd steps)) | _ -> Test.fail_reportf "%d activities" (List.length activities))
+              && Option.compare Int.compare answer activity < 0
+              && List.length cards = Int.min 1 (List.length made)
+              && Option.fold ~none:true ~some:(fun card -> Option.compare Int.compare activity (Some card) < 0) (where (function Protocol.Chat_made _ -> true | _ -> false)));
       Test.make ~name:"chats: a step the agent has spoken after leaves the work activity; the steps it has not spoken after stay"
         ~count:(Pbt.count 300)
         Gen.(list_size (int_range 0 10) (oneof_list [ `Step; `Spoken ]))
@@ -668,6 +722,6 @@ let () =
           let log = events [ Create g; Spawn (a, g); Step a; Fail (a, reason); End (g, Completed { merged = 0 }) ] in
           let chats = Chats.of_events log [] in
           match Chats.shown chats (Goal_session { goal = goal g }) with
-          | Some { state = Chat_failed; entries; _ } -> List.mem (Protocol.Chat_failed_reply { reason }) entries
+          | Some { state = Chat_failed; entries; _ } -> List.mem (Protocol.Chat_failed_reply { reason; report = None }) entries
           | Some _ | None -> false);
     ]

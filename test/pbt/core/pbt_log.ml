@@ -66,7 +66,7 @@ let lifecycle =
               Some
                 (match action with
                 | 4 -> Protocol.Agent_finished { agent; summary = "" }
-                | 5 -> Agent_failed { agent; reason = "" }
+                | 5 -> Agent_failed { agent; reason = ""; report = None }
                 | 6 -> Agent_faulted { agent; fault = Reply_missing }
                 | _ -> Agent_stopped { agent; cause = Person_stopped })
           | 8, Some `Launched, _ when open_agents goal = [] ->

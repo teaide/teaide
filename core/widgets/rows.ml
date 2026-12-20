@@ -270,7 +270,7 @@ let fold events =
     | Agent_finished { agent = Agent_id key as id; summary } ->
         let finished = agent id (fun a -> { a with phase = Finished }) in
         { finished with trails = traced key (fun t -> { t with summary }) finished.trails }
-    | Agent_failed { agent = id; reason } -> agent id (fun a -> { a with phase = Broke (Fault.of_reason reason) })
+    | Agent_failed { agent = id; reason; _ } -> agent id (fun a -> { a with phase = Broke (Fault.of_reason reason) })
     | Agent_faulted { agent = id; fault } -> agent id (fun a -> { a with phase = Broke (Fault.of_fault fault) })
     | Agent_stopped { agent = Agent_id key as id; _ } ->
         let halted = agent id (fun a -> { a with phase = Halted }) in

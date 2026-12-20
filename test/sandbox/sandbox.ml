@@ -118,7 +118,7 @@ let () =
                  from)
               (fun choice -> run agent (Step ("got the answer: " ^ choice) :: rest))
         | Fail reason :: _ ->
-            append (Agent_failed { agent; reason });
+            append (Agent_failed { agent; reason; report = None });
             Lwt.return_unit
         | Finish summary :: _ ->
             append (Agent_finished { agent; summary });
