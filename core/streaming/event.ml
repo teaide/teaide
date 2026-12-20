@@ -1,4 +1,5 @@
 open Jsonkit.Primitives
+open Derived.Lenient
 
 type t =
   | Thinking of string
@@ -9,7 +10,7 @@ type t =
   | Stopped of string
   | Refused of string
   | Result of { text : string; usage : Llm.usage }
-  | Failed of { code : string; message : string }
+  | Failed of Failure.t
   | Other of Derived.Foreign.t
   | Unreadable of string
 
@@ -21,7 +22,10 @@ type counts = {
 }
 [@@deriving of_json]
 
-type fault = { type_ : string option; [@option] [@key "type"] message : string option [@option] } [@@deriving of_json]
+(** The kinds of the API's errors TeaIDE tells apart; any other reads as none. *)
+type kind = Overloaded_error [@name "overloaded_error"] [@@deriving of_json] [@@compact_variants]
+
+type fault = { type_ : kind option; [@option] [@key "type"] message : string option [@option] } [@@deriving of_json]
 
 let usage counts =
   let count = Option.value ~default:0 in

@@ -46,7 +46,8 @@ let events_of event =
             in
             Option.to_list (Option.map (fun counts -> Event.Usage (Event.usage counts)) usage) @ Option.to_list (Option.map stopped stop_reason))
     | { type_ = Error_event } ->
-        carried failed_of_json (fun { error } -> [ Failed { code = Option.value ~default:"error" error.type_; message = Option.value ~default:"" error.message } ]))
+        carried failed_of_json (fun { error } ->
+            [ Failed (Option.fold ~none:(Failure.Unknown (Derived.Words.spoken error.message)) ~some:(fun Event.Overloaded_error -> Failure.Overloaded) error.type_) ]))
 
 let parsed line =
   let json body = Result.fold ~ok:events_of ~error:(fun _ -> [ Event.Unreadable line ]) (Derived.parsed Derived.Foreign.of_json body) in

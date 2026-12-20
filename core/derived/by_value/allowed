@@ -30,3 +30,4 @@ core/collab/state_vector.ml chars a decoder of Yjs state vectors
 core/derived/by_value/by_value.ml strings OCaml's own identifiers, which the ratchet looks for in the syntax tree
 core/derived/by_value/main.ml strings the folders the ratchet skips, as by_string's and by_number's main
 core/elm_source chars Elm's own syntax: the characters a name, a string literal and a comment may hold
+core/streaming/failure.ml strings Claude Code's words as it prints a failed result

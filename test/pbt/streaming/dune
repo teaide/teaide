@@ -2,4 +2,4 @@
  (names pbt_streaming)
  (deps
   (glob_files %{project_root}/test/fixtures/streaming/*))
- (libraries pbt streaming model servers trust protocol teagent.llm teagent.job teagent.os lwt lwt.unix unix yojson qcheck-core))
+ (libraries pbt streaming model servers trust protocol widgets derived teagent.llm teagent.job teagent.os lwt lwt.unix unix yojson qcheck-core))

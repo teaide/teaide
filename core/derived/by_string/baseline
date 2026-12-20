@@ -131,7 +131,7 @@ core/mcp/api/listen.ml 0 1 0
 core/mcp/api/reference.ml 0 0 4
 core/mcp/api/said.ml 0 5 9
 core/mcp/server/mcp_server.ml 11 0 0
-core/model/model.ml 12 6 2
+core/model/model.ml 12 5 2
 core/model/model_profile.ml 1 2 1
 core/model/recording.ml 1 0 0
 core/native_session/native_session.ml 0 1 0
@@ -179,7 +179,7 @@ core/rooms/rooms.ml 5 0 1
 core/roster/roster.ml 14 4 0
 core/route/route.ml 2 2 0
 core/runtimes/claude_live.ml 3 0 0
-core/runtimes/codex_server.ml 1 1 0
+core/runtimes/codex_server.ml 0 1 0
 core/runtimes/wire.ml 1 1 0
 core/self/accepted.ml 4 3 0
 core/self/catalogue.ml 2 5 16

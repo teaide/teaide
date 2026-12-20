@@ -49,7 +49,8 @@
   clips)
  (preprocess
   (per_module
-   ((pps jsonkit.ppx) evidence host proposals replay rows scaffold standing terminal_call thoughts))))
+   ((pps jsonkit.ppx) evidence host proposals replay rows scaffold standing terminal_call thoughts)
+   ((pps ppx_string_conv) fault))))
 
 (rule
  (targets library.ml)

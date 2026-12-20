@@ -15,7 +15,6 @@ type assistant = { message : message } [@@deriving of_json]
 
 type result = {
   is_error : bool option; [@option]
-  subtype : string option; [@option]
   result : string option; [@option]
   usage : Event.counts option; [@option]
 }
@@ -40,9 +39,9 @@ let events_of line =
             | [] -> other
             | tools -> tools)
     | { type_ = Some "result" } ->
-        carried result_of_json (fun { is_error; subtype; result; usage } ->
+        carried result_of_json (fun { is_error; result; usage } ->
             match (is_error, usage) with
-            | Some true, _ -> [ Event.Failed { code = Option.value ~default:"error" subtype; message = Option.value ~default:"" result } ]
+            | Some true, _ -> [ Event.Failed (Failure.of_claude_code (Option.value ~default:"" result)) ]
             | _, None -> other
             | _, Some counts -> [ Result { text = Option.value ~default:"" result; usage = Event.usage counts } ])
     | { type_ = Some _ | None } -> other)

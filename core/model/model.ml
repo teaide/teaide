@@ -426,6 +426,14 @@ let helping helper = helper.model
 let helpers_need_key =
   "TeaIDE's own helpers, like the widget maker, need an API key or another model provider. With Claude Max, Ultra or Team, a key is already paid for: Claude Console → API Keys."
 
+let failed : Streaming.Failure.t -> Protocol.model_fault =
+  let runtime_of : Streaming.Failure.runtime -> Protocol.brought_runtime = function Claude_code -> Runtime_claude_code | Codex -> Runtime_codex in
+  function
+  | Usage_limit { runtime; resets } -> Usage_limit { runtime = runtime_of runtime; resets = Option.map Streaming.Failure.Reset.said resets }
+  | Signed_out runtime -> Signed_out { runtime = runtime_of runtime }
+  | Overloaded -> Overloaded
+  | Unknown message -> Provider_failed { message }
+
 let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~system history =
   let varying = system in
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
@@ -529,8 +537,8 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
             thinking = Streaming.Reply.thinking reply;
             cost = None;
           }
-    | Refused category, _ -> Error (`Model (Protocol.Api_refused { code = "refusal"; message = category }))
-    | Failed { code; message }, _ -> Error (`Model (Protocol.Api_refused { code; message }))
+    | Refused category, _ -> Error (`Model (Protocol.Declined { category }))
+    | Failed failure, _ -> Error (`Model (failed failure))
     | Coming, _ -> Error (`Model (Protocol.Answer_garbled { report = "the reply ended before the model finished" }))
   in
   let spoken ~command ~argv ~environment ~prompt speaks =
@@ -576,8 +584,6 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                       Ok { reply = { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }; counted = Estimated; thinking = ""; cost = None }
                   | Unix.WEXITED 0, `Streamed reply -> (
                       match streamed reply with
-                      | Error (`Model (Protocol.Api_refused { code; message })) when code <> "refusal" ->
-                          Error (`Model (Protocol.Request_failed { report = String.concat " " [ command; code; message ] }))
                       | Error (`Model (Protocol.Answer_garbled _)) -> Error (`Model (Protocol.Answer_garbled { report = command ^ " ended its stream without a result" }))
                       | other -> other)
                   | Unix.WEXITED code, _ -> Error (`Model (Protocol.Command_exited { command; code }))
@@ -654,16 +660,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
         result;
       Telemetry.Span.outcome span
         (function
-          | `Model (fault : Protocol.model_fault) -> (
-              match fault with
-              | Command_exited { command; code } -> Printf.sprintf "command_exited %s %d" command code
-              | Command_killed { command; signal } -> Printf.sprintf "command_killed %s %d" command signal
-              | Request_failed { report } -> "request_failed " ^ report
-              | Answer_garbled { report } -> "answer_garbled " ^ report
-              | Api_refused { code; message } -> "api_refused " ^ code ^ " " ^ message
-              | Replay_unmatched { cue } -> "replay_unmatched " ^ cue
-              | Replay_exhausted { cue; turn } -> Printf.sprintf "replay_exhausted %s %d" cue turn
-              | (Replay_for_agents_only | Helper_on_plan) as bare -> Derived.Word.said Protocol.model_fault_to_json bare)
+          | `Model (fault : Protocol.model_fault) -> Yojson.Basic.to_string (Protocol.model_fault_to_json fault)
           | _ -> "")
         result)
   @@

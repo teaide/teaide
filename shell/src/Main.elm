@@ -1422,6 +1422,9 @@ update msg model =
                 Chats.ModelNeeded ->
                     update (FromModels (Ui.ModelSettings.Open Ui.ModelSettings.FromChats)) model
 
+                Chats.ModelSwitch session ->
+                    update (FromModels (Ui.ModelSettings.PickIn session)) model
+
                 Chats.Back ->
                     ( { model | chats = Chats.back model.chats }, Cmd.none )
 

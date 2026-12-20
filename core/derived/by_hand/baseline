@@ -55,7 +55,7 @@ core/self/catalogue.ml 2 8
 core/self/drawn.ml 1 9
 core/self/slice.ml 0 1
 core/store/sources.ml 1 2
-core/streaming/chat_completions.ml 0 3
+core/streaming/chat_completions.ml 0 1
 core/streaming/claude_code.ml 1 0
 core/studio/studio.ml 1 2
 core/team/asks.ml 2 0

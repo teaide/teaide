@@ -109,6 +109,9 @@ val helping : helper -> t
 (** What the person reads when a helper has no model on a key. *)
 val helpers_need_key : string
 
+(** A provider's failure as the protocol tells it. *)
+val failed : Streaming.Failure.t -> Protocol.model_fault
+
 (** One turn, as {!helper} allows outside a chat's own session: a plan login with no [chat] in a release build is
     [Helper_on_plan]. *)
 val turn :
