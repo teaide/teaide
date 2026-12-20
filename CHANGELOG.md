@@ -16,6 +16,10 @@
   release build treats a project that still names it as having no model yet.
 - **Lane Hop, a new game in the Store.** Run three lanes of track at dusk: change lanes past the trains, jump the
   barriers and pick up the coins, with the keyboard or by touch.
+- **A Grafana widget from your words.** Ask for one and the widget maker builds it on Grafana's real MCP server
+  (`mcp-grafana`); the Grafana app (1.1.1) runs that server with its usage statistics to Grafana Labs turned off.
+- **No demo items in a release.** Waiting for you in a release build shows only what is real; the demo stand-ins run
+  in development builds only.
 - **macOS 13 and later, for real.** 0.1.1's bundled core and `teaide-mcp` were marked as needing the macOS of the
   machine that built them (26), so on macOS 13 to 15 its core would not start. Every program in the app now targets
   macOS 13, and the build stops when one does not.
