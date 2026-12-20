@@ -63,6 +63,8 @@ for (const dir of process.env.PATH.split(delimiter))
       try {
         if (statSync(join(dir, name)).isFile()) symlinkSync(join(dir, name), join(gitless, name));
       } catch {}
+const gitlessShell = join(scratch, "gitless-login-shell");
+writeFileSync(gitlessShell, '#!/bin/sh\n# A login shell on a computer without git: its PATH is the one it was started with.\nexec /bin/sh -c "$4"\n', { mode: 0o755 });
 
 const origin = join(scratch, "origin");
 mkdirSync(origin);
@@ -118,6 +120,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const run = async ({ label, program = join(installed, "bin/teaide"), folder, trusted = false, path = process.env.PATH, unavailable = false, kept = false, integrations, after, profile = "release" }) => {
   const state = join(scratch, "state-" + label.split(" ")[0].replace(/\W/g, ""));
   const env = { ...process.env, PATH: path, TEAIDE_CONFIG: join(state, "config"), TEAIDE_HOME: join(state, "home"), TEAIDE_KEYCHAIN: "memory" };
+  if (path === gitless) env.SHELL = gitlessShell;
   delete env.TEAIDE_TRUST;
   if (trusted) env.TEAIDE_TRUST = "yes";
   if (integrations !== undefined) {

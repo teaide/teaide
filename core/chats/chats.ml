@@ -656,8 +656,17 @@ let shown t session =
               (fun (id, _, _) ->
                 let mine = List.filter (fun (_, place, _) -> owner place = Some id) placed in
                 List.filter_map (function _, Opens _, entry -> Some entry | _, (Answers _ | During _), _ -> None) mine
-                @ timed (List.filter_map (function at, Answers _, entry -> Some (at, entry) | _, (Opens _ | During _), _ -> None) mine)
-                @ gathered (timed (List.filter_map (function at, During _, entry -> Some (at, entry) | _, (Opens _ | Answers _), _ -> None) mine)))
+                @ timed
+                    (List.filter_map
+                       (function
+                         | at, Answers _, entry | at, During _, ((Protocol.Chat_acted _ | Chat_moved_line _) as entry) -> Some (at, entry) | _, (Opens _ | During _), _ -> None)
+                       mine)
+                @ gathered
+                    (timed
+                       (List.filter_map
+                          (function
+                            | _, During _, (Protocol.Chat_acted _ | Chat_moved_line _) -> None | at, During _, entry -> Some (at, entry) | _, (Opens _ | Answers _), _ -> None)
+                          mine)))
               turns
             @ gathered (timed (List.filter_map (fun (at, place, entry) -> match owner place with Some _ -> None | None -> Some (at, entry)) placed))
           in
