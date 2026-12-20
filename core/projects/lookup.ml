@@ -106,7 +106,7 @@ let offers : asked Integration.Offer.t list =
       {
         name = "command";
         about =
-          "Runs one shell command line on this computer from the home folder, for at most 20 seconds, and answers its exit code and output. A line that may change anything runs only after the person allows it.";
+          "Runs one shell command line on this computer from the home folder, for at most 20 seconds, and answers its exit code and output. A line that may change anything, or that reads keys, sign-ins, the environment or files of the home folder outside the person's projects and git checkouts, runs only after the person allows it.";
         access = Changes;
         arguments = { schema = running_jsonschema; of_json = running_of_json };
         call = (fun asked -> Running asked);

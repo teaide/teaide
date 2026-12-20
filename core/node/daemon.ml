@@ -843,7 +843,7 @@ let run home ~executable =
   | () ->
       (try Sys.remove socket with Sys_error _ -> ());
       let read path = match Yojson.Safe.from_file path with json -> Some json | exception (Sys_error _ | Yojson.Json_error _) -> None in
-      let registry = Option.fold ~none:Registry.empty ~some:(fun json -> Result.value ~default:Registry.empty (Result.map_error ignore (Registry.of_json json))) (read (Home.registry home)) in
+      let registry = Registry.saved (Home.registry home) in
       let ended, stopped = Lwt.wait () in
       let t =
         {

@@ -34,3 +34,6 @@ val find : t -> string -> entry option
 val entries : t -> entry list
 val to_json : t -> Yojson.Safe.t
 val of_json : Yojson.Safe.t -> (t, [> `Registry of error ]) result
+
+(** The registry saved in this file; empty when there is none or it is not one this version writes. *)
+val saved : string -> t

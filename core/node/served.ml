@@ -182,11 +182,7 @@ let host ?(allow_projects = fun _ -> Lwt.return Protocol.Deny) hub ~project ~roo
   in
   let id = Sys.getenv_opt "TEAIDE_PROJECT_ID" in
   let root = try Unix.realpath project with Unix.Unix_error _ -> project in
-  let registry () =
-    match Yojson.Safe.from_file (Home.registry (Home.resolve ())) with
-    | exception (Sys_error _ | Yojson.Json_error _) -> []
-    | json -> Result.fold ~ok:Registry.entries ~error:(fun _ -> []) (Registry.of_json json)
-  in
+  let registry () = Registry.entries (Registry.saved (Home.registry (Home.resolve ()))) in
   let daemon ?host request =
     Option.fold
       ~none:(refused (make_refusal ~code:No_daemon ~fix:"start this project with teaide open, so the daemon runs it" ()))

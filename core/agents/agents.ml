@@ -1355,7 +1355,25 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                             (call ())
                       | Run line -> (
                           let* running =
-                            match Shell_reach.of_script line with Reads -> Lwt.return `Allowed | Changes _ -> allowed ("Run " ^ line ^ " on this computer?") "Run it"
+                            let question = "Run " ^ line ^ " on this computer?" in
+                            match Shell_reach.of_script line with
+                            | Changes _ -> allowed question "Run it"
+                            | Reads -> (
+                                let scope = Projects.Scope.of_environment () in
+                                let ground =
+                                  {
+                                    Shell_reach.home =
+                                      Option.fold ~none:(Option.value ~default:"/" (Sys.getenv_opt "HOME")) ~some:Projects.Scope.path (Projects.Scope.place scope "~");
+                                    projects =
+                                      run.root :: t.project :: Projects.Lookup.projects ()
+                                      :: List.map
+                                           (fun (entry : Node.Registry.entry) -> entry.folder.real)
+                                           (Node.Registry.entries (Node.Registry.saved (Node.Home.registry (Node.Home.resolve ()))));
+                                  }
+                                in
+                                match Shell_reach.exposure ground line with
+                                | Shareable -> Lwt.return `Allowed
+                                | Private read -> allowed (question ^ " " ^ String.capitalize_ascii (Shell_reach.told read) ^ ".") "Run it")
                           in
                           match running with
                           | `Declined -> declined

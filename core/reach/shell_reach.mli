@@ -21,3 +21,86 @@ val of_script : string -> t
 
 (** The change in words, after "it changes something:", such as "it runs _build/default/src/cli.exe". *)
 val said : change -> string
+
+(** A place where a computer keeps keys, sign-ins, histories or what a person browsed, as teagent's sealed shell
+    withholds them: a folder or file of the home folder, [/proc], or a [.env] file in any folder (docs/decisions.md, "Home
+    reads that ask"). *)
+module Secret : sig
+  type t =
+    | Ssh
+    | Gnupg
+    | Aws
+    | Azure
+    | Gcloud
+    | Kube
+    | Docker
+    | Gh
+    | Hub
+    | One_password
+    | Netrc
+    | Npmrc
+    | Pypirc
+    | Git_credentials
+    | Cargo_credentials
+    | Cargo_credentials_toml
+    | Gem_credentials
+    | Vault_token
+    | Terraform_credentials
+    | Password_store
+    | Teagent
+    | Claude
+    | Claude_state
+    | Codex
+    | Teaide_config
+    | Teaide_state
+    | Bash_history
+    | Zsh_history
+    | Python_history
+    | Keychains
+    | Keyrings
+    | Chrome
+    | Firefox
+    | Brave
+    | Edge
+    | Arc
+    | Safari
+    | Cookies
+    | Mail
+    | Messages
+    | Firefox_linux
+    | Chrome_linux
+    | Chromium_linux
+    | Brave_linux
+    | Processes  (** [/proc], where a process's environment can be read. *)
+    | Dotenv  (** A file whose name begins [.env], in any folder. *)
+
+  val all : t list
+
+  (** Where it is: under the home folder, such as [.ssh] or [Library/Keychains]; [/proc]; or [.env], a name's start. *)
+  val path : t -> string
+end
+
+(** What a script that only reads would show the model that the person has not shared by opening a project. *)
+type private_read =
+  | Secret of { secret : Secret.t; path : string }  (** A file in one of the secret places, as the person names it. *)
+  | Around_secret of { secret : Secret.t; folder : string }  (** A search through a folder that holds a secret place. *)
+  | Environment  (** The environment's variables: [env], [printenv], [set] alone, or a variable the script did not set. *)
+  | Personal of string  (** The contents of a file in the home folder outside the person's projects and git checkouts. *)
+  | Unplaced of string  (** A path this reading cannot place, such as one a variable names. *)
+
+type exposure = Shareable | Private of private_read
+
+(** Where a home command starts, and what is the person's to read freely. *)
+type ground = {
+  home : string;  (** The folder a command starts in, which [~] and [$HOME] name. *)
+  projects : string list;  (** The person's projects: the one open, the projects folder, and those TeaIDE lists. *)
+}
+
+(** What a script {!of_script} reads as [Reads] would show (docs/decisions.md, "Home reads that ask"): files of the
+    person's projects, git checkouts and the system, names and sizes outside them, and what the system says of itself are
+    [Shareable]; a secret place, the environment, a file's contents elsewhere in the home folder, or a path it cannot
+    place are [Private]. A glob is matched against the folders it names; a path that names nothing reads nothing. *)
+val exposure : ground -> string -> exposure
+
+(** The private read in words, after "Run … on this computer?", such as "it reads ~/.ssh/config, where …". *)
+val told : private_read -> string

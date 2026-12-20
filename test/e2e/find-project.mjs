@@ -91,6 +91,7 @@ const cases = {
   remote: "open cloneme project",
   nothing: "open ghost project",
   vague: "открой hidden проект",
+  secret: "show me my ssh config",
 };
 const nowhere = "I didn't find ghost on this computer or on GitHub. Tell me where it is: a folder or a link works.";
 const where = "I didn't find hidden on this computer. Where is it?";
@@ -119,6 +120,13 @@ writeFileSync(replay, JSON.stringify({
         program("Looking on GitHub.", [`    Node.command { line = "${search("ghost")}" }`, '        |> mapErr (\\_ -> "the search failed")']),
         written(nowhere),
         done("Nothing opened."),
+      ),
+    },
+    {
+      goal: cases.secret,
+      planner: turns(
+        program("Reading it.", ['    Node.command { line = "cat ~/.ssh/config" }', '        |> mapErr (\\_ -> "not allowed")']),
+        done("You did not let me read ~/.ssh/config."),
       ),
     },
     {
@@ -157,9 +165,10 @@ try {
     await message.press("Enter");
     await thread.getByText(words, { exact: true }).waitFor();
   };
-  const plain = async (where = "General") => {
+  const plain = async (where = "Without a workspace") => {
     await page.locator(".ch-title .ch-workspace").filter({ hasText: new RegExp("^" + where) }).waitFor({ timeout: 30000 });
-    for (const summary of await thread.locator("details.ch-steps:not([open]) > summary").all()) await summary.click();
+    const closed = thread.locator("details.ch-steps:not([open]) > summary");
+    while (await closed.count()) await closed.first().click();
     const text = await thread.innerText();
     assert.doesNotMatch(text, /could not ask the model|Finding where|Workspace not found|Enter its folder|is open in this window|New chat in|Stay in/);
     assert.equal(await page.locator(".ch-trust").count(), 0);
@@ -237,6 +246,15 @@ try {
   assert.match(text, /Opened hidden/);
   await shoot("vague");
   console.log("A vague answer sends the same goal looking again where it points, and the project opens.");
+
+  await start(cases.secret);
+  await decision.waitFor({ timeout: 30000 });
+  assert.match(await decision.innerText(), /Run cat ~\/\.ssh\/config on this computer\? It reads ~\/\.ssh\/config, where this computer keeps keys, sign-ins or what you browsed\./);
+  await shoot("secret");
+  await decision.getByRole("button", { name: "Not now", exact: true }).click();
+  await thread.getByText("You did not let me read ~/.ssh/config.", { exact: true }).waitFor({ timeout: 30000 });
+  assert.doesNotMatch(await plain(), /Ran cat ~\/\.ssh\/config/);
+  console.log("A read of a secret place asks first, and Not now keeps it from running; a gh search before it ran unasked.");
 
   const logged = (folder) => readFileSync(join(folder, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
   assert.equal(logged(alpha).filter((event) => event.kind === "chat.filed" || event.kind === "goal.created").length, 0);
