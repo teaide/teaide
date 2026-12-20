@@ -9,7 +9,7 @@ type entry =
   | Filed of { chat : chat; filing : Protocol.chat_filing } [@name "filed"]
   | Made of Ownership.made [@name "made"]
   | Retired of { path : string } [@name "retired"]
-  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list [@default []]; said : string option [@option] } [@name "held"]
+  | Held of { chat : chat; text : string; attachments : Protocol.chat_attachment list [@default []]; said : string option [@option] [@drop_default] } [@name "held"]
   | Released of { chat : chat } [@name "released"]
 [@@deriving json] [@@compact_variants]
 
