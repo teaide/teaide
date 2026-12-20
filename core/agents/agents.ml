@@ -1935,7 +1935,9 @@ module Course = struct
                       };
                     ];
               }
-          | Budget_tick tick when mine tick.agent -> { folded with used = folded.used + tick.input_tokens + tick.output_tokens }
+          | Budget_tick tick when mine tick.agent ->
+              let cached = Option.value ~default:0 tick.cached_tokens in
+              { folded with used = folded.used + Servers.Meter.charged ~fresh:(tick.input_tokens - cached) ~cached ~output:tick.output_tokens }
           | Agent_step stepped when mine stepped.agent -> changed stepped.agent (fun known -> { known with did = known.did @ [ stepped.description ] })
           | Agent_touched touched when mine touched.agent ->
               changed touched.agent (fun known -> { known with looked = added known.looked touched.read; wrote = added known.wrote touched.changed })

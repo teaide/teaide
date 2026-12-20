@@ -231,6 +231,7 @@ type Event
     | Unpinned String
     | StopQuestion Protocol.QuestionId
     | StopGoal Protocol.GoalId
+    | ContinueGoal Protocol.GoalId Int
     | Trusted (List String)
     | RunAnswered Protocol.DecisionId Protocol.RunReply
     | CapabilityAnswered Protocol.DecisionId Protocol.CapabilityReply
@@ -2904,6 +2905,9 @@ view event drawn =
 
                 ChatFailedReply failed ->
                     [ Maybe.withDefault (Ui.Chat.Broke failed.reason) (Maybe.map (\report -> Ui.Chat.Failure { said = failed.reason, report = report }) failed.report) ]
+
+                ChatPaused paused ->
+                    [ Ui.Chat.Filed { text = "Paused: used its budget of " ++ Agents.grouped paused.budget ++ " tokens. Continue?", keep = Just { label = "Continue", onPress = event (ContinueGoal paused.goal paused.next) } } ]
 
                 ChatWorkspaces found ->
                     let

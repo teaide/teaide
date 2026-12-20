@@ -1005,6 +1005,7 @@ let protocol =
               named "activity" "chat_activity" [ field "steps" (List String) ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
               named "failed" "chat_failed_reply" [ field "reason" String; field "report" (Option String) ];
+              named "paused" "chat_paused" [ field "goal" (Id "goal"); field "spent" Int; field "budget" Int; field "next" Int ];
               named "workspaces" "chat_workspaces" [ field "project" String; field "choices" (List (Record "workspace_choice")); field "direct" (Option String) ];
               named "edited" "chat_edited" [ field "diff" (Id "diff") ];
               named "made" "chat_made" [ field "widget" (Id "widget"); field "title" (Option String) ];

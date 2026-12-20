@@ -8,6 +8,7 @@ type said =
   | Summary of string  (** What an agent said when it finished. *)
   | Asked of { question : string; command : string option }  (** A question an agent put to the person, kept once it is answered. *)
   | Failure of { said : string; report : string option }
+  | Paused of { spent : int; budget : int }  (** The goal used its budget and waits for the person to continue it. *)
   | Workspaces of { project : string; choices : Protocol.workspace_choice list; direct : string option }
   | Edited of Protocol.diff_id
   | Made of { widget : Protocol.widget_id; title : string option }
@@ -192,12 +193,14 @@ let of_events events threads =
         unwaited
           (fun (w : waiting) -> not (List.exists (fun (a : agent) -> a.id = w.asker && dropped a) t.agents))
           { rewound with agents = List.filter (fun (a : agent) -> not (dropped a)) rewound.agents }
-    | Goal_budget_raised { goal = id; _ } -> goal id (fun g -> { g with course = Going }) t
+    | Goal_budget_raised { goal = id; _ } ->
+        goal id (fun g -> { g with course = Going; items = List.filter (fun (item : item) -> match item.said with Paused _ -> false | _ -> true) g.items }) t
     | Goal_ended { goal = id; ending } ->
         let ended = goal id (fun g -> { g with course = Ended { ending; at = event.ts } }) t in
         let described =
           match ending with
           | Stopped -> said id (Summary "Request stopped.") ended
+          | Over_budget { spent; budget; _ } -> said id (Paused { spent; budget }) ended
           | Plan_failed | Plan_empty | Plan_unreadable _ ->
               if List.exists (fun (g : goal) -> g.id = id && List.exists (fun (item : item) -> item.turn = g.turn && match item.said with Failure _ -> true | _ -> false) g.items) ended.goals then
                 ended
@@ -389,7 +392,7 @@ let goal_part t (g : goal) =
         when List.exists (fun (item : item) -> item.turn = g.turn && match item.said with Failure _ -> true | _ -> false) g.items ->
           { state = Chat_failed; at }
       | Ended { ending = Completed _ | No_work _; at } -> { state = Chat_done; at }
-      | Ended { ending = Stopped; at } -> { state = Chat_idle; at }
+      | Ended { ending = Stopped | Over_budget _; at } -> { state = Chat_idle; at }
       | Ended { at; _ } -> { state = Chat_failed; at }
       | Going ->
           let live (a : agent) step at =
@@ -531,6 +534,7 @@ let shown t session =
           | Message { text; _ } | Summary text -> Some (Chat_answered { text })
           | Asked { question; command } -> Some (Chat_asked { question; command })
           | Failure { said; report } -> Some (Chat_failed_reply { reason = said; report })
+          | Paused { spent; budget } -> Some (Chat_paused { goal = g.id; spent; budget; next = 2 * max spent budget })
           | Workspaces { project; choices; direct } -> Some (Chat_workspaces { project; choices; direct })
           | Edited diff -> Some (Chat_edited { diff })
           | Made { widget; title } -> Some (Chat_made { widget; title })))
@@ -587,7 +591,7 @@ let shown t session =
   in
   let gathered entries =
     let rest, steps = List.partition_map (function Protocol.Chat_activity { steps } -> Right steps | entry -> Left entry) entries in
-    let cut = Option.value ~default:(List.length rest) (List.find_mapi (fun index -> function Protocol.Chat_made _ -> Some index | _ -> None) rest) in
+    let cut = Option.value ~default:(List.length rest) (List.find_mapi (fun index -> function Protocol.Chat_made _ | Chat_paused _ -> Some index | _ -> None) rest) in
     match List.concat steps with
     | [] -> rest
     | steps -> List.filteri (fun index _ -> index < cut) rest @ (Protocol.Chat_activity { steps } :: List.filteri (fun index _ -> index >= cut) rest)
@@ -731,7 +735,7 @@ let told t thread =
               | Acted action -> Some (Told_acted action)
               | Workspaces { direct = Some folder; _ } -> Some (Told_acted (Action_opened { folder }))
               | Message { text; _ } | Summary text | Asked { question = text; _ } -> Some (Told_answer text)
-              | Step _ | Failure _ | Workspaces { direct = None; _ } | Edited _ | Made _ -> None)
+              | Step _ | Failure _ | Paused _ | Workspaces { direct = None; _ } | Edited _ | Made _ -> None)
             (List.stable_sort (fun (one : item) (other : item) -> Float.compare one.at other.at) (List.rev g.items))
       | true, Going | false, (Going | Ended _) -> [])
     t.goals

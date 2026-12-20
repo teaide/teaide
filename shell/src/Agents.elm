@@ -1,4 +1,4 @@
-module Agents exposing (Event(..), canvas, modelFaultText, modelNotice)
+module Agents exposing (Event(..), canvas, grouped, modelFaultText, modelNotice)
 
 import Board exposing (Agent, Course(..), Diff, Goal, Pending(..), Phase(..))
 import Composer

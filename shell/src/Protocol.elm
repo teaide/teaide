@@ -4400,6 +4400,7 @@ type ChatEntry
     | ChatActivity { steps : List String }
     | ChatUnanswered { fault : QuestionFault }
     | ChatFailedReply { reason : String, report : Maybe String }
+    | ChatPaused { goal : GoalId, spent : Int, budget : Int, next : Int }
     | ChatWorkspaces { project : String, choices : List WorkspaceChoice, direct : Maybe String }
     | ChatEdited { diff : DiffId }
     | ChatMade { widget : WidgetId, title : Maybe String }
@@ -4469,6 +4470,16 @@ chatEntryDecoder =
                                 (\reason report -> ChatFailedReply { reason = reason, report = report })
                                 (Decode.field "reason" Decode.string)
                                 (Decode.oneOf [ Decode.field "report" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            )
+
+                    "paused" ->
+                        Decode.index 1
+                            (Decode.map4
+                                (\goal spent budget next -> ChatPaused { goal = goal, spent = spent, budget = budget, next = next })
+                                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                                (Decode.field "spent" Decode.int)
+                                (Decode.field "budget" Decode.int)
+                                (Decode.field "next" Decode.int)
                             )
 
                     "workspaces" ->
