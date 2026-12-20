@@ -14,6 +14,8 @@
   TeaIDE's own helpers, such as making widgets, still need a key or a local model. When a room's agent is your own,
   Share › Agents says it will answer the room's guests too. Replay is offered only in development builds, and a
   release build treats a project that still names it as having no model yet.
+- **Lane Hop, a new game in the Store.** Run three lanes of track at dusk: change lanes past the trains, jump the
+  barriers and pick up the coins, with the keyboard or by touch.
 - **macOS 13 and later, for real.** 0.1.1's bundled core and `teaide-mcp` were marked as needing the macOS of the
   machine that built them (26), so on macOS 13 to 15 its core would not start. Every program in the app now targets
   macOS 13, and the build stops when one does not.
