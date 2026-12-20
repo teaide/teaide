@@ -781,27 +781,30 @@ roomDecoder =
         (Decode.field "next_lease" Decode.int)
 
 type alias CallableAgent =
-    { name : String, brand : String, label : String }
+    { name : String, brand : String, label : String, runs : AgentRuns }
 
 callableAgentDecoder : Decode.Decoder CallableAgent
 callableAgentDecoder =
-    Decode.map3
-        (\name brand label ->  { name = name, brand = brand, label = label })
+    Decode.map4
+        (\name brand label runs ->  { name = name, brand = brand, label = label, runs = runs })
         (Decode.field "name" Decode.string)
         (Decode.field "brand" Decode.string)
         (Decode.field "label" Decode.string)
+        (Decode.field "runs" agentRunsDecoder)
 
 type alias ProjectModels =
-    { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey, dictation : DictationSetting }
+    { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey, keyed : List ModelBrand, build : BuildKind, dictation : DictationSetting }
 
 projectModelsDecoder : Decode.Decoder ProjectModels
 projectModelsDecoder =
-    Decode.map5
-        (\defaultLabel defaultChoice profiles anthropicKey dictation ->  { defaultLabel = defaultLabel, defaultChoice = defaultChoice, profiles = profiles, anthropicKey = anthropicKey, dictation = dictation })
+    Decode.map7
+        (\defaultLabel defaultChoice profiles anthropicKey keyed build dictation ->  { defaultLabel = defaultLabel, defaultChoice = defaultChoice, profiles = profiles, anthropicKey = anthropicKey, keyed = keyed, build = build, dictation = dictation })
         (Decode.oneOf [ Decode.field "default_label" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "default_choice" (Decode.nullable configuredModelDecoder), Decode.succeed Nothing ])
         (Decode.field "profiles" (Decode.list configuredModelDecoder))
         (Decode.field "anthropic_key" modelKeyDecoder)
+        (Decode.field "keyed" (Decode.list modelBrandDecoder))
+        (Decode.field "build" buildKindDecoder)
         (Decode.field "dictation" dictationSettingDecoder)
 
 type alias LayoutSheet =
@@ -1985,7 +1988,9 @@ type ConfiguredModel
     = CodexModel { model : String, effort : String }
     | ClaudeModel { model : String }
     | AnthropicModel { model : String }
+    | BrandModel { brand : ModelBrand, model : String }
     | OpenaiModel { baseUrl : String, model : String }
+    | CommandModel { command : String, args : List String }
     | ReplayModel { script : String }
 
 configuredModelDecoder : Decode.Decoder ConfiguredModel
@@ -2016,12 +2021,28 @@ configuredModelDecoder =
                                 (Decode.field "model" Decode.string)
                             )
 
+                    "brand_model" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\brand model -> BrandModel { brand = brand, model = model })
+                                (Decode.field "brand" modelBrandDecoder)
+                                (Decode.field "model" Decode.string)
+                            )
+
                     "openai_model" ->
                         Decode.index 1
                             (Decode.map2
                                 (\baseUrl model -> OpenaiModel { baseUrl = baseUrl, model = model })
                                 (Decode.field "base_url" Decode.string)
                                 (Decode.field "model" Decode.string)
+                            )
+
+                    "command_model" ->
+                        Decode.index 1
+                            (Decode.map2
+                                (\command args -> CommandModel { command = command, args = args })
+                                (Decode.field "command" Decode.string)
+                                (Decode.field "args" (Decode.list Decode.string))
                             )
 
                     "replay_model" ->
@@ -2033,6 +2054,82 @@ configuredModelDecoder =
 
                     _ ->
                         Decode.fail ("unknown configured_model " ++ constructor)
+            )
+
+type ModelBrand
+    = BrandOpenai
+    | BrandOpenrouter
+    | BrandQwen
+    | BrandDeepseek
+    | BrandGemini
+
+modelBrandDecoder : Decode.Decoder ModelBrand
+modelBrandDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "openai" ->
+                        Decode.succeed BrandOpenai
+
+                    "openrouter" ->
+                        Decode.succeed BrandOpenrouter
+
+                    "qwen" ->
+                        Decode.succeed BrandQwen
+
+                    "deepseek" ->
+                        Decode.succeed BrandDeepseek
+
+                    "gemini" ->
+                        Decode.succeed BrandGemini
+
+                    _ ->
+                        Decode.fail ("unknown model_brand " ++ constructor)
+            )
+
+type BuildKind
+    = DevelopmentBuild
+    | ReleaseBuild
+
+buildKindDecoder : Decode.Decoder BuildKind
+buildKindDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "development" ->
+                        Decode.succeed DevelopmentBuild
+
+                    "release" ->
+                        Decode.succeed ReleaseBuild
+
+                    _ ->
+                        Decode.fail ("unknown build_kind " ++ constructor)
+            )
+
+type AgentRuns
+    = RunsWithKey
+    | RunsAsYou { program : String }
+
+agentRunsDecoder : Decode.Decoder AgentRuns
+agentRunsDecoder =
+    constructorDecoder
+        |> Decode.andThen
+            (\constructor ->
+                case constructor of
+                    "with_key" ->
+                        Decode.succeed RunsWithKey
+
+                    "as_you" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\program -> RunsAsYou { program = program })
+                                (Decode.field "program" Decode.string)
+                            )
+
+                    _ ->
+                        Decode.fail ("unknown agent_runs " ++ constructor)
             )
 
 type ModelKey
@@ -8799,11 +8896,36 @@ encodeConfiguredModel value =
         AnthropicModel fields ->
             Encode.list identity [ Encode.string "anthropic_model", Encode.object [ ( "model", Encode.string fields.model ) ] ]
 
+        BrandModel fields ->
+            Encode.list identity [ Encode.string "brand_model", Encode.object [ ( "brand", (encodeModelBrand fields.brand) ), ( "model", Encode.string fields.model ) ] ]
+
         OpenaiModel fields ->
             Encode.list identity [ Encode.string "openai_model", Encode.object [ ( "base_url", Encode.string fields.baseUrl ), ( "model", Encode.string fields.model ) ] ]
 
+        CommandModel fields ->
+            Encode.list identity [ Encode.string "command_model", Encode.object [ ( "command", Encode.string fields.command ), ( "args", (Encode.list (\item -> Encode.string item) fields.args) ) ] ]
+
         ReplayModel fields ->
             Encode.list identity [ Encode.string "replay_model", Encode.object [ ( "script", Encode.string fields.script ) ] ]
+
+
+encodeModelBrand : ModelBrand -> Encode.Value
+encodeModelBrand value =
+    case value of
+        BrandOpenai ->
+            Encode.string "openai"
+
+        BrandOpenrouter ->
+            Encode.string "openrouter"
+
+        BrandQwen ->
+            Encode.string "qwen"
+
+        BrandDeepseek ->
+            Encode.string "deepseek"
+
+        BrandGemini ->
+            Encode.string "gemini"
 
 
 encodeEvidenceScope : EvidenceScope -> Encode.Value

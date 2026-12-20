@@ -25,7 +25,7 @@
 :is(:root, body):has(.wb-home, .hs-offline, .ms-screen, .hs-phone-page, .hs-phone-screen, .hs-guest-page) { background: #161616; }
 .wb-home > :not(x-layer) { color: #f4f4f4; font-family: "IBM Plex Sans", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
 .wb-home x-start.hs { position: absolute; inset: 0; display: block; }
-.wb-home .hs-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.wb-home .hs-sr, .ms-sources > legend { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .wb-home > :not(x-layer) button { font-family: inherit; }
 .wb-home > :not(x-layer) :is(button, input):focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
@@ -618,10 +618,36 @@
 .ms-provider strong { display: block; font-weight: 500; }
 .ms-provider small, .ms-option small, .ms-scope { display: block; color: #a8a8a8; font-size: 12px; line-height: 16px; }
 .ms-panel { display: flex; flex-direction: column; gap: 16px; padding: 16px; background: #262626; color: #c6c6c6; }
+.ms-sources { display: flex; flex-direction: column; gap: 24px; }
+.ms-source-group { display: flex; flex-direction: column; min-inline-size: 0; }
+.ms-group-head { display: flex; flex-direction: column; gap: 4px; padding-block-end: 12px; }
+.ms-group-head h3 { margin: 0; font-size: 14px; line-height: 18px; font-weight: 600; }
+.ms-screen .ms-group-head p { color: #c6c6c6; font-size: 12px; line-height: 16px; }
+.ms-sources .ms-provider { min-block-size: 48px; }
+.ms-source-name { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; column-gap: 8px; min-inline-size: 0; }
+.ms-source-name small { grid-column: 2; }
+.ms-source-name .hs-glyph { inline-size: 16px; block-size: 16px; color: #c6c6c6; }
+.ms-mark { inline-size: 16px; block-size: 16px; background: #c6c6c6; -webkit-mask: var(--mark) center / contain no-repeat; mask: var(--mark) center / contain no-repeat; }
+.ms-provider:has(:checked) :is(.ms-mark, .hs-glyph) { background-color: #f4f4f4; color: #f4f4f4; }
+.ms-mark-anthropic { --mark: url(/icons/models/anthropic.svg); }
+.ms-mark-openai { --mark: url(/icons/models/openai.svg); }
+.ms-mark-openrouter { --mark: url(/icons/models/openrouter.svg); }
+.ms-mark-qwen { --mark: url(/icons/models/qwen.svg); }
+.ms-mark-deepseek { --mark: url(/icons/models/deepseek.svg); }
+.ms-mark-gemini { --mark: url(/icons/models/gemini.svg); }
+.ms-mark-address { --mark: url(/icons/models/address.svg); }
+.ms-mark-claude-code { --mark: url(/icons/models/claude-code.svg); }
+.ms-mark-codex { --mark: url(/icons/models/codex.svg); }
+.ms-mark-command { --mark: url(/icons/models/command.svg); }
+.ms-mark-replay { --mark: url(/icons/models/replay.svg); }
+.ms-details { position: sticky; inset-block-start: 24px; align-self: start; }
 .ms-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-inline-size: 0; font-size: 12px; line-height: 16px; }
 .ms-field :is(input, select) { box-sizing: border-box; inline-size: 100%; min-block-size: 48px; padding: 8px 12px; border: 0; border-block-end: 1px solid #8d8d8d; border-radius: 0; background: #393939; color: #f4f4f4; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; color-scheme: dark; }
 .ms-field select { grid-area: 2 / 1; appearance: none; padding-inline-end: 40px; }
 .ms-field > .hs-glyph { grid-area: 2 / 1; justify-self: end; align-self: center; margin-inline-end: 12px; inline-size: 16px; block-size: 16px; color: #c6c6c6; pointer-events: none; }
+.ms-field input.ms-mono { font-family: "IBM Plex Mono", monospace; }
+.ms-screen .ms-panel .ms-tip { color: #a8a8a8; font-size: 12px; line-height: 16px; }
+.ms-panel code { font: 400 14px/20px "IBM Plex Mono", monospace; color: #f4f4f4; }
 .ms-actions { display: flex; justify-content: end; gap: 8px; padding-block-start: 16px; border-block-start: 1px solid #393939; }
 .ms-actions :is(.hs-primary, .hs-secondary), .ch-blocked[aria-label="No model yet"] .hs-primary { block-size: 48px; }
 .ch-blocked[aria-label="No model yet"] .hs-primary { flex: none; }
@@ -650,6 +676,7 @@
   .ms-heading h1 { font-size: 28px; line-height: 36px; }
   .ms-heading p { margin-block-start: 4px; }
   .ms-columns { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 16px; }
+  .ms-details { position: static; }
   .ms-provider { min-block-size: 48px; }
   .ms-panel { gap: 12px; }
   .ms-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -881,7 +908,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-tools .ch-model { position: relative; inline-size: auto; }
 .ch-tools .ms-chip { min-block-size: 32px; gap: 6px; padding-inline: 10px; border-radius: 8px; color: #c6c6c6; font-size: 13px; }
 .ch-tools .ms-chip:hover { background: #393939; color: #f4f4f4; }
-.ch-tools .ms-picker { inset-inline: auto 0; }
+.ch-tools .ms-picker { inset-inline: auto 0; min-inline-size: min(360px, 100vw - 32px); }
 .ch-runs { position: relative; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; inline-size: var(--ch-measure); margin: 0; color: #a8a8a8; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .ch-change { all: unset; cursor: pointer; padding: 2px 4px; border-radius: 4px; color: #78a9ff; }
 .ch-change:hover { background: #262626; }

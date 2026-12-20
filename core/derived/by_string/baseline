@@ -131,10 +131,9 @@ core/mcp/api/listen.ml 0 1 0
 core/mcp/api/reference.ml 0 0 4
 core/mcp/api/said.ml 0 5 9
 core/mcp/server/mcp_server.ml 11 0 0
-core/model/model.ml 22 6 2
-core/model/model_profile.ml 6 2 1
+core/model/model.ml 12 6 2
+core/model/model_profile.ml 1 2 1
 core/model/recording.ml 1 0 0
-core/model_file/model_file.ml 0 0 5
 core/native_session/native_session.ml 0 1 0
 core/node/bundle.ml 0 4 0
 core/node/cli.ml 2 1 0
@@ -144,7 +143,7 @@ core/node/daemon.ml 3 0 0
 core/node/discovery.ml 1 6 0
 core/node/files.ml 2 4 0
 core/node/home.ml 1 0 0
-core/node/model_status.ml 8 1 0
+core/node/model_status.ml 2 1 0
 core/node/proxy.ml 0 1 0
 core/node/recent.ml 0 2 0
 core/node/remote_home.ml 0 1 0

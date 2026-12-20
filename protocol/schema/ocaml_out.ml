@@ -22,6 +22,14 @@ let record_type side (fields : Schema.field list) =
               | Interface, _ | Structure, (String | Int | Float | List _ | Id _ | Record _ | Variant _ | Json) -> ""))
           fields))
 
+(** A variant whose every case is bare, so its values can be listed and compared. *)
+type plain = Plain of Schema.variant
+
+let plain (variant : Schema.variant) =
+  match List.for_all (fun (case : Schema.case) -> match case.carries with Bare -> true | Value _ | Fields _ -> false) variant.cases with
+  | true -> Some (Plain variant)
+  | false -> None
+
 (** A record or a variant of the schema, emitted once every type it names is. *)
 type declared = Declared_record of Schema.record | Declared_variant of Schema.variant
 
@@ -89,7 +97,9 @@ let types (schema : Schema.t) side =
         Printf.sprintf "\ntype %s = %s%s" record.name (record_type side record.fields)
           (match side with Interface -> "" | Structure -> " [@@deriving json, jsonschema]")
     | Declared_variant variant ->
-        cases "json, jsonschema" variant.name
+        cases
+          (Option.fold ~none:"json, jsonschema" ~some:(fun (Plain _) -> "json, jsonschema, eq, enumerate") (plain variant))
+          variant.name
           (List.map
              (fun (case : Schema.case) ->
                ( String.capitalize_ascii case.constructor,
@@ -169,7 +179,13 @@ val command_payloads : (string * Yojson.Basic.t) list
               name name name name name name name)
           (List.map (fun (variant : Schema.variant) -> variant.name) schema.variants
           @ List.map (fun (record : Schema.record) -> record.name) schema.records)
-      @ List.map (fun (variant : Schema.variant) -> Printf.sprintf "val %s_name : %s -> string\n" variant.name variant.name) schema.variants)
+      @ List.map (fun (variant : Schema.variant) -> Printf.sprintf "val %s_name : %s -> string\n" variant.name variant.name) schema.variants
+      @ List.filter_map
+          (fun variant ->
+            Option.map
+              (fun (Plain { name; _ }) -> Printf.sprintf "val equal_%s : %s -> %s -> bool\nval all_of_%s : %s list\n" name name name name name)
+              (plain variant))
+          schema.variants)
 
 let structure (schema : Schema.t) =
   let shape name (messages : Schema.message list) =

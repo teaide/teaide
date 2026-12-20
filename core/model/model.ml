@@ -110,16 +110,16 @@ let chosen_model ~project chosen =
   | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
   | None -> Error (`Model (Protocol.Setup_unreadable { report = "Expected an object in .teaide/model.json." }))
   | Some said -> (
-      match (said.provider, standing) with
-      | Some ("command" | "codex" | "claude" | "openai"), Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
-      | Some "codex", Trusted ->
+      match (Model_file.said said, said.brand, standing) with
+      | Some (Known (Command | Codex | Claude)), _, Untrusted _ | Some (Known Openai), None, Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
+      | Some (Known Codex), _, Trusted ->
           let model = Option.value ~default:"gpt-6.2-astra" said.model in
           let effort = Option.value ~default:"xhigh" said.effort in
           Ok (Plan (Codex { model; effort; off = [] }))
-      | Some "claude", Trusted ->
+      | Some (Known Claude), _, Trusted ->
           let model = Option.value ~default:"claude-opus-5-5" said.model in
           Ok (Plan (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ])))
-      | Some "command", Trusted ->
+      | Some (Known Command), _, Trusted ->
           Option.to_result ~none:(`Model Protocol.Command_missing)
             (Option.map
                (fun command ->
@@ -130,16 +130,24 @@ let chosen_model ~project chosen =
                    | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
                    | _, (Some _ | None) -> Command { command; args; speaks = Plain }))
                said.command)
-      | Some "openai", Trusted ->
+      | Some (Known Openai), Some brand, (Trusted | Untrusted _) ->
+          Result.bind
+            (Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "A provider with a key needs model in .teaide/model.json." })) said.model)
+            (fun model ->
+              Option.to_result ~none:(`Model (Protocol.Key_missing { variable = Model_brand.variable brand }))
+                (Option.map
+                   (fun key -> Key (Openai { base_url = Model_brand.base_url brand; model; key = Some key }))
+                   (Model_profile.brand_key ~project brand)))
+      | Some (Known Openai), None, Trusted ->
           Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "An OpenAI-compatible model needs base_url and model in .teaide/model.json." }))
             (Option.bind said.base_url (fun base_url ->
                  Option.map (fun model -> Key (Openai { base_url; model; key = Model_profile.openai_key ~project })) said.model))
-      | Some "anthropic", (Trusted | Untrusted _) ->
+      | Some (Known Anthropic), _, (Trusted | Untrusted _) ->
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
                (fun key -> Key (Anthropic { model = Option.value ~default:"claude-opus-5-5" said.model; key; project }))
                (Model_profile.anthropic_key ~project))
-      | Some "replay", (Trusted | Untrusted _) -> (
+      | Some (Known Replay), _, (Trusted | Untrusted _) -> (
           let script =
             Option.fold ~none:file
               ~some:(fun path -> if Filename.is_relative path then Filename.concat project path else path)
@@ -185,8 +193,8 @@ let chosen_model ~project chosen =
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
                      stepped = None;
                    })))
-      | Some provider, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
-      | None, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
+      | Some (Unknown provider), _, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
+      | None, _, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
 
 let read_for ~project session = chosen_model ~project (Option.bind session (Model_profile.choice ~project))
 let read ~project = read_for ~project None
@@ -198,7 +206,9 @@ let agent_of ~project (choice : Protocol.configured_model) =
       match choice with
       | Codex_model { model; _ } -> named "Codex" "openai" model
       | Claude_model { model } | Anthropic_model { model } -> named "Claude" "claude" model
+      | Brand_model { brand; model } -> named model (Protocol.model_brand_name brand) model
       | Openai_model { model; _ } -> named model "openai" model
+      | Command_model { command; _ } -> named (Filename.basename command) "command" (Filename.basename command)
       | Replay_model { script } ->
           let path = if Filename.is_relative script then Filename.concat project script else script in
           let said = Option.bind (Option.bind (Model_profile.read path) (fun script -> Result.to_option (Derived.read Recording.of_json script))) (fun script -> script.agent) in
@@ -222,11 +232,14 @@ let carry ~from ~into session =
         (Some
            (match carried with
            | Replay_model { script } when Filename.is_relative script -> Replay_model { script = Filename.concat from script }
-           | Replay_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ | Openai_model _ -> carried)))
+           | Replay_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ | Brand_model _ | Openai_model _ | Command_model _ -> carried)))
     (Option.fold ~none:(Model_profile.settings ~project:from).default_choice ~some:Option.some (Model_profile.choice ~project:from session))
 
 let key_state ~project =
   match Model_profile.anthropic_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
+
+let brand_key_state ~project brand =
+  match Model_profile.brand_key ~project brand with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
 
 let endpoint_key_state ~project =
   match Model_profile.openai_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
@@ -251,7 +264,21 @@ let settings_command ~project (command : Protocol.command) =
         session;
         choice = Option.bind session (Model_profile.choice ~project);
         actions = Some (offered ());
-        agents = List.map (fun (agent : agent) : Protocol.callable_agent -> { name = agent.name; brand = agent.brand; label = agent.label }) (agents ~project);
+        agents =
+          List.map
+            (fun (agent : agent) : Protocol.callable_agent ->
+              {
+                name = agent.name;
+                brand = agent.brand;
+                label = agent.label;
+                runs =
+                  (match agent.model.provider with
+                  | Plan (Claude _) -> Runs_as_you { program = "Claude Code" }
+                  | Plan (Codex _) -> Runs_as_you { program = "Codex" }
+                  | Plan (Command { command; _ }) -> Runs_as_you { program = Filename.basename command }
+                  | Key (Anthropic _ | Openai _ | Replay _ | Absent) -> Runs_with_key);
+              })
+            (agents ~project);
       }
   in
   match command with
@@ -816,7 +843,9 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
   match (chat, t.provider) with
   | Some chat, Plan (Claude claude) -> claude_turn claude (`Chat chat)
   | Some chat, Plan (Codex { model; effort; off }) -> codex ~model ~effort ~off (`Chat chat)
-  | None, (Plan _ | Key _) | Some _, (Plan (Command _) | Key _) -> (
+  | Some _, Plan (Command { command; args; speaks }) ->
+      spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
+  | None, (Plan _ | Key _) | Some _, Key _ -> (
       match helper Build.current t with
       | Error (`Model (_ : Protocol.model_setup)) -> Lwt.return_error (`Model Protocol.Helper_on_plan)
       | Ok { runs = Planned { plan = Claude claude; development }; _ } -> claude_turn claude (`Helper development)

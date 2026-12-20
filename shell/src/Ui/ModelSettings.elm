@@ -4,7 +4,7 @@ import Html exposing (Html)
 import Html.Attributes exposing (attribute, checked, class, disabled, id, name, selected, type_, value)
 import Html.Events exposing (on, onClick, onInput, onSubmit)
 import Json.Decode as Decode
-import Protocol exposing (ConfiguredModel(..), ModelKey(..), ProjectModels, SessionRef)
+import Protocol exposing (BuildKind(..), ConfiguredModel(..), ModelBrand(..), ModelKey(..), ProjectModels, SessionRef)
 import Ui.Os
 
 
@@ -14,12 +14,24 @@ type Origin
     | FromCommands
 
 
+{-| Where a chat's model comes from, as the settings list it.
+-}
 type Provider
-    = Codex
-    | Claude
-    | Anthropic
+    = Anthropic
+    | Brand ModelBrand
     | Compatible
+    | Claude
+    | Codex
+    | Command
     | Replay
+
+
+{-| The groups the sources are listed in: called with a key, run as the person, or recorded for tests.
+-}
+type Group
+    = WithKey
+    | OwnAgent
+    | ForTests
 
 
 {-| A row of the provider list: a chat model's provider, or dictation.
@@ -29,10 +41,11 @@ type Section
     | Dictating
 
 
-{-| What the settings panel edits: the project's chat model, or the cloud recogniser dictation uses (an empty base URL leaves dictation to the browser or this machine).
+{-| What the settings panel edits: the project's chat model, the command line of Any command as typed, or the cloud recogniser dictation uses (an empty base URL leaves dictation to the browser or this machine).
 -}
 type Panel
     = ModelPanel
+    | CommandPanel String
     | DictationPanel { baseUrl : String, model : String }
 
 
@@ -95,6 +108,7 @@ type Event
     | KeyEntered String
     | BaseUrlEntered String
     | ReplayEntered String
+    | CommandEntered String
     | Save
     | Use SessionRef (Maybe ConfiguredModel)
     | OpenQuick String (Maybe LinkedChat)
@@ -142,7 +156,11 @@ changed next model =
                 ( Settings edit, Nothing ) ->
                     case edit.phase of
                         Reading ->
-                            Settings { edit | choice = Maybe.withDefault (baseline Codex) next.settings.defaultChoice, phase = Drafting Nothing }
+                            let
+                                choice =
+                                    Maybe.withDefault (baseline Anthropic) next.settings.defaultChoice
+                            in
+                            Settings { edit | choice = choice, panel = panelFor choice, phase = Drafting Nothing }
 
                         _ ->
                             model.screen
@@ -245,11 +263,145 @@ provider choice =
         AnthropicModel _ ->
             Anthropic
 
+        BrandModel branded ->
+            Brand branded.brand
+
         OpenaiModel _ ->
             Compatible
 
+        CommandModel _ ->
+            Command
+
         ReplayModel _ ->
             Replay
+
+
+group : Provider -> Group
+group kind =
+    case kind of
+        Anthropic ->
+            WithKey
+
+        Brand _ ->
+            WithKey
+
+        Compatible ->
+            WithKey
+
+        Claude ->
+            OwnAgent
+
+        Codex ->
+            OwnAgent
+
+        Command ->
+            OwnAgent
+
+        Replay ->
+            ForTests
+
+
+sourceName : Provider -> String
+sourceName kind =
+    case kind of
+        Anthropic ->
+            "Anthropic"
+
+        Brand BrandOpenai ->
+            "OpenAI"
+
+        Brand BrandOpenrouter ->
+            "OpenRouter"
+
+        Brand BrandQwen ->
+            "Qwen"
+
+        Brand BrandDeepseek ->
+            "DeepSeek"
+
+        Brand BrandGemini ->
+            "Gemini"
+
+        Compatible ->
+            "Another OpenAI-compatible address"
+
+        Claude ->
+            "Claude Code"
+
+        Codex ->
+            "Codex"
+
+        Command ->
+            "Any command"
+
+        Replay ->
+            "Replay"
+
+
+keysAt : ModelBrand -> String
+keysAt brand =
+    case brand of
+        BrandOpenai ->
+            "platform.openai.com"
+
+        BrandOpenrouter ->
+            "openrouter.ai/keys"
+
+        BrandQwen ->
+            "Alibaba Cloud Model Studio"
+
+        BrandDeepseek ->
+            "platform.deepseek.com"
+
+        BrandGemini ->
+            "aistudio.google.com"
+
+
+markOf : Provider -> String
+markOf kind =
+    case kind of
+        Anthropic ->
+            "anthropic"
+
+        Brand BrandOpenai ->
+            "openai"
+
+        Brand BrandOpenrouter ->
+            "openrouter"
+
+        Brand BrandQwen ->
+            "qwen"
+
+        Brand BrandDeepseek ->
+            "deepseek"
+
+        Brand BrandGemini ->
+            "gemini"
+
+        Compatible ->
+            "address"
+
+        Claude ->
+            "claude-code"
+
+        Codex ->
+            "codex"
+
+        Command ->
+            "command"
+
+        Replay ->
+            "replay"
+
+
+panelFor : ConfiguredModel -> Panel
+panelFor choice =
+    case choice of
+        CommandModel command ->
+            CommandPanel (String.join " " (command.command :: command.args))
+
+        _ ->
+            ModelPanel
 
 
 baseline : Provider -> ConfiguredModel
@@ -264,8 +416,14 @@ baseline kind =
         Anthropic ->
             AnthropicModel { model = "claude-opus-5-5" }
 
+        Brand brand ->
+            BrandModel { brand = brand, model = Maybe.withDefault "" (List.head (List.map Tuple.first (models kind))) }
+
         Compatible ->
-            OpenaiModel { baseUrl = "http://localhost:11434/v1", model = "qwen3-coder" }
+            OpenaiModel { baseUrl = "http://localhost:11434/v1", model = "qwen3-coder:30b" }
+
+        Command ->
+            CommandModel { command = "ollama", args = [ "run", "qwen3-coder:30b" ] }
 
         Replay ->
             ReplayModel { script = "" }
@@ -283,7 +441,25 @@ models kind =
         Anthropic ->
             [ ( "claude-opus-5-5", "Claude Opus 5.5" ), ( "claude-sonnet-5-5", "Claude Sonnet 5.5" ) ]
 
+        Brand BrandOpenai ->
+            [ ( "gpt-6.2-astra", "GPT-6.2 Astra" ), ( "gpt-6.2-sol", "GPT-6.2 Sol" ), ( "gpt-6-luna", "GPT-6 Luna" ) ]
+
+        Brand BrandOpenrouter ->
+            List.map (\code -> ( code, code )) [ "anthropic/claude-sonnet-5.5", "openai/gpt-6.2-astra", "qwen/qwen3-coder", "deepseek/deepseek-chat" ]
+
+        Brand BrandQwen ->
+            List.map (\code -> ( code, code )) [ "qwen3-coder-plus", "qwen3-max" ]
+
+        Brand BrandDeepseek ->
+            List.map (\code -> ( code, code )) [ "deepseek-chat", "deepseek-reasoner" ]
+
+        Brand BrandGemini ->
+            [ ( "gemini-3-pro", "Gemini 3 Pro" ), ( "gemini-3-flash", "Gemini 3 Flash" ) ]
+
         Compatible ->
+            []
+
+        Command ->
             []
 
         Replay ->
@@ -304,8 +480,14 @@ label choice =
                 AnthropicModel named ->
                     named.model
 
+                BrandModel named ->
+                    named.model
+
                 OpenaiModel named ->
                     named.model
+
+                CommandModel command ->
+                    Maybe.withDefault command.command (List.head (List.reverse (String.split "/" command.command)))
 
                 ReplayModel _ ->
                     "Replay"
@@ -354,8 +536,14 @@ named model choice =
         AnthropicModel _ ->
             AnthropicModel { model = model }
 
+        BrandModel branded ->
+            BrandModel { branded | model = model }
+
         OpenaiModel endpoint ->
             OpenaiModel { endpoint | model = model }
+
+        CommandModel _ ->
+            choice
 
         ReplayModel _ ->
             choice
@@ -367,12 +555,16 @@ update event model =
         openAt origin =
             ( { model
                 | screen =
+                    let
+                        choice =
+                            Maybe.withDefault (baseline Anthropic) (Maybe.andThen .defaultChoice model.current)
+                    in
                     Settings
                         { origin = origin
-                        , choice = Maybe.withDefault (baseline Codex) (Maybe.andThen .defaultChoice model.current)
+                        , choice = choice
                         , key = ""
                         , phase = Reading
-                        , panel = ModelPanel
+                        , panel = panelFor choice
                         }
               }
             , Just (Protocol.ModelSettings { session = Nothing })
@@ -422,18 +614,12 @@ update event model =
             ( { model | screen = Apps edit.origin }, Nothing )
 
         ( ProviderPicked kind, Settings edit ) ->
-            ( { model
-                | screen =
-                    Settings
-                        { edit
-                            | choice =
-                                Maybe.withDefault (baseline kind)
-                                    (Maybe.andThen (\current -> List.head (List.filter (\profile -> provider profile == kind) current.profiles)) model.current)
-                            , key = ""
-                            , phase = Drafting Nothing
-                            , panel = ModelPanel
-                        }
-              }
+            let
+                choice =
+                    Maybe.withDefault (baseline kind)
+                        (Maybe.andThen (\current -> List.head (List.filter (\profile -> provider profile == kind) current.profiles)) model.current)
+            in
+            ( { model | screen = Settings { edit | choice = choice, key = "", phase = Drafting Nothing, panel = panelFor choice } }
             , Nothing
             )
 
@@ -444,6 +630,9 @@ update event model =
 
                 ModelPanel ->
                     ( { model | screen = Settings { edit | choice = named name_ edit.choice, phase = Drafting Nothing } }, Nothing )
+
+                CommandPanel _ ->
+                    ( model, Nothing )
 
         ( EffortPicked effort, Settings edit ) ->
             case edit.choice of
@@ -467,6 +656,9 @@ update event model =
                 _ ->
                     ( model, Nothing )
 
+        ( CommandEntered line, Settings edit ) ->
+            ( { model | screen = Settings { edit | panel = CommandPanel line, phase = Drafting Nothing } }, Nothing )
+
         ( ReplayEntered script, Settings edit ) ->
             ( { model | screen = Settings { edit | choice = ReplayModel { script = script }, phase = Drafting Nothing } }, Nothing )
 
@@ -484,6 +676,18 @@ update event model =
 
                             ModelPanel ->
                                 Protocol.ModelConfigure { choice = edit.choice, key = if String.isEmpty edit.key then Nothing else Just edit.key }
+
+                            CommandPanel line ->
+                                Protocol.ModelConfigure
+                                    { choice =
+                                        case String.words line of
+                                            program :: args ->
+                                                CommandModel { command = program, args = args }
+
+                                            [] ->
+                                                CommandModel { command = "", args = [] }
+                                    , key = Nothing
+                                    }
                         )
                     )
 
@@ -561,12 +765,18 @@ chip event origin session model anchor =
                 Just (AnthropicModel _) ->
                     brand "claude"
 
+                Just (BrandModel branded) ->
+                    brand (markOf (Brand branded.brand))
+
                 Just (OpenaiModel endpoint) ->
                     if String.startsWith "qwen" (String.toLower endpoint.model) then
                         brand "qwen"
 
                     else
                         Ui.Os.glyph "bot"
+
+                Just (CommandModel _) ->
+                    Ui.Os.glyph "terminal"
 
                 Just (ReplayModel _) ->
                     Ui.Os.glyph "bot"
@@ -671,41 +881,143 @@ form event apps model =
                         DictationPanel _ ->
                             Dictating
 
-                        ModelPanel ->
-                            Chatting kind
+                        CommandPanel _ ->
+                            Chatting Command
 
-                kind =
-                    provider edit.choice
+                        ModelPanel ->
+                            Chatting (provider edit.choice)
 
                 saving =
                     edit.phase == Saving
 
-                providers =
-                    [ ( Chatting Codex, "Codex CLI", "Your ChatGPT sign-in" )
-                    , ( Chatting Claude, "Claude Code", "Your Claude sign-in" )
-                    , ( Chatting Anthropic, "Anthropic API", "Your API key" )
-                    , ( Chatting Compatible, "OpenAI-compatible", "Any endpoint, such as Qwen" )
-                    , ( Chatting Replay, "Replay", "Recorded replies" )
-                    , ( Dictating, "Dictation", "Speech to text in the composer" )
-                    ]
+                about kind =
+                    case kind of
+                        Compatible ->
+                            Just "Ollama, vLLM, LM Studio or any server"
 
-                providerName =
-                    List.head (List.filterMap (\( candidate, title, _ ) -> if candidate == section then Just title else Nothing) providers)
-                        |> Maybe.withDefault ""
+                        Claude ->
+                            Just "Installed on this computer"
 
-                select key title kept options change =
+                        Codex ->
+                            Just "Installed on this computer"
+
+                        Command ->
+                            Just "A program from the terminal"
+
+                        Replay ->
+                            Just "Recorded replies"
+
+                        Anthropic ->
+                            Nothing
+
+                        Brand _ ->
+                            Nothing
+
+                sources =
+                    List.map
+                        (\( listed, heading, description ) ->
+                            ( heading
+                            , description
+                            , List.filter (\kind -> group kind == listed) [ Anthropic, Brand BrandOpenai, Brand BrandOpenrouter, Brand BrandQwen, Brand BrandDeepseek, Brand BrandGemini, Compatible, Claude, Codex, Command, Replay ]
+                            )
+                        )
+                        ([ ( WithKey, "With a key", "TeaIDE calls the provider with your API key." )
+                         , ( OwnAgent, "Your own agent", "TeaIDE runs the program as you. What it signs in with is yours to decide." )
+                         ]
+                            ++ (case Maybe.map .build model.current of
+                                    Just DevelopmentBuild ->
+                                        [ ( ForTests, "For tests", "Dev build only." ) ]
+
+                                    _ ->
+                                        []
+                               )
+                        )
+
+                sectionName =
+                    case section of
+                        Chatting kind ->
+                            sourceName kind
+
+                        Dictating ->
+                            "Dictation"
+
+                row candidate named description glyph =
+                    Html.label [ class "ms-provider" ]
+                        [ Html.input
+                            [ type_ "radio"
+                            , name "provider"
+                            , checked (candidate == section)
+                            , on "change"
+                                (Decode.succeed
+                                    (event
+                                        (case candidate of
+                                            Chatting picked ->
+                                                ProviderPicked picked
+
+                                            Dictating ->
+                                                DictationPicked
+                                        )
+                                    )
+                                )
+                            ]
+                            []
+                        , Html.span [ class "ms-source-name" ]
+                            ([ glyph, Html.strong [] [ Html.text named ] ] ++ Maybe.withDefault [] (Maybe.map (\words -> [ Html.small [] [ Html.text words ] ]) description))
+                        ]
+
+                grouped key heading description rows =
+                    Html.div [ class "ms-source-group", attribute "role" "group", attribute "aria-labelledby" key ]
+                        (Html.div [ class "ms-group-head" ] (Html.h3 [ id key ] [ Html.text heading ] :: Maybe.withDefault [] (Maybe.map (\words -> [ Html.p [] [ Html.text words ] ]) description))
+                            :: rows
+                        )
+
+                select key heading kept options change =
                     Html.div [ class "ms-field" ]
-                        [ Html.label [ attribute "for" key ] [ Html.text title ]
+                        [ Html.label [ attribute "for" key ] [ Html.text heading ]
                         , Html.select [ id key, value kept, disabled saving, onInput (event << change) ]
-                            (List.map (\( code, words ) -> Html.option [ value code, selected (kept == code) ] [ Html.text words ]) options)
+                            (List.map (\( code, words ) -> Html.option [ value code, selected (kept == code) ] [ Html.text words ])
+                                (if List.any (\( code, _ ) -> code == kept) options || String.isEmpty kept then options else options ++ [ ( kept, kept ) ])
+                            )
                         , Ui.Os.glyph "chevron--down"
                         ]
 
-                typed key title kind kept hint change =
+                typed key heading kind kept hint change =
                     Html.div [ class "ms-field" ]
-                        [ Html.label [ attribute "for" key ] [ Html.text title ]
+                        [ Html.label [ attribute "for" key ] [ Html.text heading ]
                         , Html.input [ id key, type_ kind, disabled saving, attribute "autocomplete" "off", attribute "placeholder" hint, value kept, onInput (event << change) ] []
                         ]
+
+                written key heading kept tip change =
+                    Html.div [ class "ms-field" ]
+                        ([ Html.label [ attribute "for" key ] [ Html.text heading ]
+                         , Html.input
+                            ([ id key, class "ms-mono", disabled saving, attribute "autocomplete" "off", attribute "spellcheck" "false", value kept, onInput (event << change) ]
+                                ++ Maybe.withDefault [] (Maybe.map (\_ -> [ attribute "aria-describedby" (key ++ "-tip") ]) tip)
+                            )
+                            []
+                         ]
+                            ++ Maybe.withDefault [] (Maybe.map (\lines -> [ Html.p [ class "ms-tip", id (key ++ "-tip") ] (List.intersperse (Html.br [] []) (List.map Html.text lines)) ]) tip)
+                        )
+
+                keyed heading hint tip =
+                    Html.div [ class "ms-field" ]
+                        [ Html.label [ attribute "for" "ms-key" ] [ Html.text heading ]
+                        , Html.input
+                            [ id "ms-key"
+                            , type_ "password"
+                            , disabled saving
+                            , attribute "autocomplete" "off"
+                            , attribute "placeholder" hint
+                            , attribute "aria-describedby" "ms-key-tip"
+                            , value edit.key
+                            , onInput (event << KeyEntered)
+                            ]
+                            []
+                        , Html.p [ class "ms-tip", id "ms-key-tip" ] [ Html.text tip ]
+                        ]
+
+                runs program =
+                    Html.p [] [ Html.text "TeaIDE runs ", Html.code [] [ Html.text program ], Html.text " on this computer as you." ]
 
                 toggle =
                     case ( edit.panel, edit.choice ) of
@@ -731,47 +1043,44 @@ form event apps model =
                                 KeyEntered
                             ]
 
-                        ( ModelPanel, _ ) ->
-                            panelFor edit.choice
+                        ( CommandPanel line, _ ) ->
+                            [ written "ms-command" "Command" line (Just [ "It gets the prompt on standard input and prints the answer. TeaIDE runs it in the project as you." ]) CommandEntered ]
 
-                panelFor choice =
-                    case choice of
-                        CodexModel codex ->
-                            [ Html.p [] [ Html.text "Uses the Codex CLI sign-in on the project’s machine." ]
-                            , select "ms-model" "Model" codex.model (models kind) ModelPicked
+                        ( ModelPanel, CodexModel codex ) ->
+                            [ runs "codex"
+                            , select "ms-model" "Model" codex.model (models Codex) ModelPicked
                             , select "ms-effort" "Reasoning effort" codex.effort [ ( "medium", "Medium" ), ( "high", "High" ), ( "xhigh", "Extra high" ) ] EffortPicked
                             ]
 
-                        ClaudeModel claude ->
-                            [ Html.p [] [ Html.text "Uses the Claude Code sign-in on the project’s machine." ]
-                            , select "ms-model" "Model" claude.model (models kind) ModelPicked
+                        ( ModelPanel, ClaudeModel claude ) ->
+                            [ runs "claude"
+                            , select "ms-model" "Model" claude.model (models Claude) ModelPicked
                             ]
 
-                        AnthropicModel anthropic ->
-                            [ Html.div [ class "ms-field" ]
-                                [ Html.label [ attribute "for" "ms-key" ] [ Html.text "Anthropic API key" ]
-                                , Html.input
-                                    [ id "ms-key"
-                                    , type_ "password"
-                                    , disabled saving
-                                    , attribute "autocomplete" "off"
-                                    , attribute "placeholder" (if Maybe.map .anthropicKey model.current == Just KeyAvailable then "Key already set" else "Enter an API key")
-                                    , value edit.key
-                                    , onInput (event << KeyEntered)
-                                    ]
-                                    []
-                                ]
-                            , select "ms-model" "Model" anthropic.model (models kind) ModelPicked
+                        ( ModelPanel, AnthropicModel anthropic ) ->
+                            [ keyed "Anthropic API key"
+                                (if Maybe.map .anthropicKey model.current == Just KeyAvailable then "Key already set" else "Paste an API key")
+                                "From console.anthropic.com. It stays on this computer."
+                            , select "ms-model" "Model" anthropic.model (models Anthropic) ModelPicked
                             ]
 
-                        OpenaiModel endpoint ->
-                            [ Html.p [] [ Html.text "Sends the project’s text to the endpoint you name: OpenAI, OpenRouter, vLLM, or Ollama on this machine." ]
-                            , typed "ms-base" "Base URL" "text" endpoint.baseUrl "http://localhost:11434/v1" BaseUrlEntered
-                            , typed "ms-model" "Model" "text" endpoint.model "qwen3-coder" ModelPicked
-                            , typed "ms-key" "API key" "password" edit.key "None for a local endpoint" KeyEntered
+                        ( ModelPanel, BrandModel branded ) ->
+                            [ keyed (sourceName (Brand branded.brand) ++ " API key")
+                                (if List.member branded.brand (Maybe.withDefault [] (Maybe.map .keyed model.current)) then "Key already set" else "Paste an API key")
+                                ("From " ++ keysAt branded.brand ++ ". It stays on this computer.")
+                            , select "ms-model" "Model" branded.model (models (Brand branded.brand)) ModelPicked
                             ]
 
-                        ReplayModel replay ->
+                        ( ModelPanel, OpenaiModel endpoint ) ->
+                            [ written "ms-base" "Address" endpoint.baseUrl (Just [ "Ollama: http://localhost:11434/v1", "vLLM: http://localhost:8000/v1" ]) BaseUrlEntered
+                            , written "ms-model" "Model" endpoint.model Nothing ModelPicked
+                            , keyed "API key (optional)" "Not needed for a local server" "Leave it empty for Ollama, vLLM or another server on this computer."
+                            ]
+
+                        ( ModelPanel, CommandModel _ ) ->
+                            []
+
+                        ( ModelPanel, ReplayModel replay ) ->
                             [ Html.p [] [ Html.text "Replay uses recorded replies and makes no model calls." ]
                             , Html.div [ class "ms-field" ]
                                 [ Html.label [ attribute "for" "ms-replay" ] [ Html.text "Replay file" ]
@@ -787,8 +1096,8 @@ form event apps model =
                             ]
                         , Html.span [ class "ms-current" ]
                             (case defaultLabel model of
-                                Just title ->
-                                    [ Html.span [ class "ms-ready-dot", attribute "aria-hidden" "true" ] [], Html.text ("Project default · " ++ title) ]
+                                Just shown ->
+                                    [ Html.span [ class "ms-ready-dot", attribute "aria-hidden" "true" ] [], Html.text ("Project default · " ++ shown) ]
 
                                 Nothing ->
                                     [ Html.span [ attribute "aria-hidden" "true" ] [], Html.text "No project default" ]
@@ -796,32 +1105,20 @@ form event apps model =
                         ]
                     , Html.form [ onSubmit (event Save) ]
                         [ Html.div [ class "ms-columns" ]
-                            [ Html.fieldset [ class "ms-providers", disabled saving ]
-                                (Html.legend [] [ Html.text "Provider" ]
-                                    :: List.map
-                                        (\( candidate, title, description ) ->
-                                            Html.label [ class "ms-provider" ]
-                                                [ Html.input [ type_ "radio", name "provider", checked (candidate == section)
-                                                    , on "change"
-                                                        (Decode.succeed
-                                                            (event
-                                                                (case candidate of
-                                                                    Chatting picked ->
-                                                                        ProviderPicked picked
-
-                                                                    Dictating ->
-                                                                        DictationPicked
-                                                                )
-                                                            )
-                                                        )
-                                                     ] []
-                                                , Html.span [] [ Html.strong [] [ Html.text title ], Html.small [] [ Html.text description ] ]
-                                                ]
+                            [ Html.fieldset [ class "ms-providers ms-sources", disabled saving ]
+                                (Html.legend [ class "hs-sr" ] [ Html.text "Model source" ]
+                                    :: List.indexedMap
+                                        (\at ( heading, description, kinds ) ->
+                                            grouped ("ms-group-" ++ String.fromInt at)
+                                                heading
+                                                (Just description)
+                                                (List.map (\kind -> row (Chatting kind) (sourceName kind) (about kind) (Html.span [ class ("ms-mark ms-mark-" ++ markOf kind), attribute "aria-hidden" "true" ] [])) kinds)
                                         )
-                                        providers
+                                        sources
+                                    ++ [ grouped "ms-group-voice" "Voice" Nothing [ row Dictating "Dictation" (Just "Speech to text in the composer") (Ui.Os.glyph "microphone") ] ]
                                 )
                             , Html.section [ class "ms-details", attribute "aria-labelledby" "ms-details" ]
-                                [ Html.h2 [ id "ms-details" ] [ Html.text providerName ]
+                                [ Html.h2 [ id "ms-details" ] [ Html.text sectionName ]
                                 , Html.div [ class "ms-panel" ] toggle
                                 ]
                             ]
@@ -842,7 +1139,7 @@ form event apps model =
                                         ( False, DictationPanel _ ) ->
                                             "Save dictation"
 
-                                        ( False, ModelPanel ) ->
+                                        ( False, _ ) ->
                                             "Save project default"
                                     )
                                 ]
@@ -885,14 +1182,6 @@ picker event model =
                         [ Html.span [] [ Html.text title, Html.small [] [ Html.text sub ] ]
                         , Html.span [ attribute "aria-hidden" "true" ] [ Html.text (if choice == current then "✓" else "") ]
                         ]
-
-                providerName choice =
-                    case provider choice of
-                        Codex -> "Codex CLI"
-                        Claude -> "Claude Code"
-                        Anthropic -> "Anthropic API"
-                        Compatible -> "OpenAI-compatible"
-                        Replay -> "Recorded replies"
             in
             Html.section [ class "ms-picker", attribute "role" "dialog", attribute "aria-labelledby" "ms-picker-title", escape (event Close) ]
                 ([ Html.header []
@@ -902,7 +1191,7 @@ picker event model =
                  , Html.p [] [ Html.text "Your choice applies to the next model call in this chat. The current call keeps its model." ]
                  , row "Project default" (Maybe.withDefault "" (defaultLabel model)) Nothing
                  ]
-                    ++ List.map (\profile -> row (label profile) (providerName profile) (Just profile)) options
+                    ++ List.map (\profile -> row (label profile) (sourceLine profile) (Just profile)) options
                     ++ [ Maybe.withDefault (Html.text "") (Maybe.map (\reason -> Html.p [ attribute "role" "alert" ] [ Html.text reason ]) issue)
                        , Html.button [ type_ "button", class "ms-option ms-accent", onClick (event (Open FromChats)) ] [ Html.text "Project model settings", Html.text "›" ]
                        ]
@@ -910,6 +1199,23 @@ picker event model =
 
         _ ->
             Html.text ""
+
+
+sourceLine : ConfiguredModel -> String
+sourceLine profile =
+    let
+        kind =
+            provider profile
+    in
+    case group kind of
+        WithKey ->
+            sourceName kind ++ " · API key"
+
+        OwnAgent ->
+            sourceName kind ++ " · your own agent"
+
+        ForTests ->
+            sourceName kind
 
 
 escape : msg -> Html.Attribute msg
@@ -949,14 +1255,6 @@ quick event model =
                         , Html.span [ attribute "aria-hidden" "true" ] [ Html.text marker ]
                         ]
 
-                providerName profile =
-                    case provider profile of
-                        Codex -> "Codex CLI"
-                        Claude -> "Claude Code"
-                        Anthropic -> "Anthropic API"
-                        Compatible -> "OpenAI-compatible"
-                        Replay -> "Recorded replies"
-
                 options =
                     Maybe.withDefault [] (Maybe.map .profiles model.current)
                         |> List.concatMap
@@ -988,13 +1286,13 @@ quick event model =
                                     ( "Model for this chat"
                                     , linked.title ++ " · Applies to the next model call."
                                     , row "Use project default" projectModel (if current == Nothing then "✓" else "") (Use linked.session Nothing)
-                                        :: List.map (\profile -> row (label profile) (providerName profile) (if current == Just profile then "✓" else "") (Use linked.session (Just profile))) options
+                                        :: List.map (\profile -> row (label profile) (sourceLine profile) (if current == Just profile then "✓" else "") (Use linked.session (Just profile))) options
                                     )
 
                                 _ ->
                                     ( "Project default"
                                     , shown.project ++ " · Chats that use the project default follow this choice."
-                                    , List.map (\profile -> row (label profile) (providerName profile) (if Maybe.andThen .defaultChoice model.current == Just profile then "✓" else "") (UseDefault profile)) options
+                                    , List.map (\profile -> row (label profile) (sourceLine profile) (if Maybe.andThen .defaultChoice model.current == Just profile then "✓" else "") (UseDefault profile)) options
                                     )
 
                 feedback =

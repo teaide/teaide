@@ -4,3 +4,4 @@ core/derived/by_number/main.ml the ratchet's command words, check and write, and
 core/elm_source/print.ml Elm's own syntax ("_", "()", brackets), which the printer writes
 core/derived/by_value/by_value.ml OCaml's own identifiers, operators and labels, which the ratchet of values looks for in the syntax tree
 core/derived/by_value/main.ml the test_ prefix of files the ratchet skips, as by_string's and by_number's main
+core/model_brand/model_brand.ml each provider's own API address and the variable its own tools read its key from
