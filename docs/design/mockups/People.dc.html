@@ -1473,7 +1473,7 @@ const peopleTab = (st) => {
   const here = `<div class="sec-block"><h3>Here now</h3><div class="inline-people"><span>${av('greg')}Greg (you) · owner</span><span>${av('claude')}Claude · agent</span></div></div>`;
   const links = st.links.length ? `<div class="sec-block"><h3>Links that still let people in</h3><div class="list"><div class="row">${av('anna')}<span class="rt"><span>Asya · Drive the agents</span><small>${st.scope === 'c' ? 'This chat' : st.scope === 'b' ? 'sqlgg' : 'Everything'} · until Sun 13 Dec, 18:40</small></span><span class="acts">${btnAct('dgg sm', 'Revoke', 'step', 'guest-ended')}</span></div></div></div>` : '';
   const gate = reachable ? `<p class="helper">${opens('Asya')}</p>`
-    : `<div class="notice info">${G.info}<div><p><b>People can’t open a link yet.</b> Links work over Tailscale, or on this Wi-Fi once you allow it in Your devices.</p></div></div>`;
+    : `<div class="notice info">${G.info}<div><p><b>People can’t open a link yet.</b> Sign in and the link opens anywhere. Or use Tailscale, or this Wi-Fi once you allow it in Your devices.</p></div></div>`;
   const secret = `<p class="secret">${G.warn('')}<span>1 secret in this chat: a GitHub token in “Ran gh auth status”. Asya sees [redacted]. <button class="link-b" data-act="noop">Show</button></span></p>`;
   if (st.invite === 'link') {
     return `${here}<div class="sec-block"><h3>Link for Asya</h3><div class="linkrow"><span class="input mono">${shared}</span>${btnAct('pri', `${G.copy}${st.copied ? 'Copied' : 'Copy'}`, 'copy')}</div>

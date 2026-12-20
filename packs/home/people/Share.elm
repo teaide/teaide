@@ -6,8 +6,9 @@ makes an invite link for a named person, to this chat (the one the owner is in, 
 to the whole project (named by `People.project`), with a role and a lifetime, shows the link once with Copy, and
 lists the links that still let people in, each revoked after it asks in its row. Before the link exists it says which
 secrets the invite would reach (the secrets check): the guest reads them as [redacted]. A link opens only where other
-computers reach this one, on the tailnet or on this Wi-Fi, and the sheet says which; with neither it makes no link.
-Signed out of the cloud, it offers Sign in to invite from anywhere, which opens Home's account sheet. A factory widget:
+computers reach this one: anywhere through the cloud when signed in, else on the tailnet or on this Wi-Fi, and the
+sheet says which; with none it makes no link. Signed out of the cloud, it offers Sign in to invite from anywhere, which
+opens Home's account sheet, and with no other way its notice leads with that. A factory widget:
 it uses only the public `People`, `Phone` and `Cloud` modules and the rights in its app.json.
 -}
 
@@ -50,6 +51,20 @@ type Note
 type Showing
     = Folded
     | Unfolded
+
+
+{-| Where an invite link opens: anywhere through the cloud, on the tailnet, on this Wi-Fi, or nowhere yet. -}
+type Route
+    = Anywhere
+    | OnTailnet
+    | OnThisWifi
+    | Nowhere
+
+
+{-| Whether the sheet offers signing in to the cloud. -}
+type Offer
+    = SignInOffered
+    | NoSignIn
 
 
 type alias Model =
@@ -95,6 +110,22 @@ type Msg
     | Revoked String (Result People.Problem ())
     | GotSecrets People.Secrets
     | Shows Showing
+
+
+route : Model -> Route
+route model =
+    case ( model.account, model.reach ) of
+        ( Just (Cloud.SignedIn _), _ ) ->
+            Anywhere
+
+        ( _, Phone.Tailscale ) ->
+            OnTailnet
+
+        ( _, Phone.SameWifi ) ->
+            OnThisWifi
+
+        ( _, Phone.NotReachable ) ->
+            Nowhere
 
 
 main : Live.Program Model Msg (Widget Msg)
@@ -149,14 +180,17 @@ update msg model =
                     "It did not work: " ++ why
 
         create typed =
-            case model.reach of
-                Phone.NotReachable ->
+            case route model of
+                Nowhere ->
                     ( { model | name = typed }, Cmd.none )
 
-                Phone.Tailscale ->
+                Anywhere ->
                     making typed
 
-                Phone.SameWifi ->
+                OnTailnet ->
+                    making typed
+
+                OnThisWifi ->
                     making typed
 
         making typed =
@@ -620,14 +654,17 @@ view model =
                          else
                             String.trim model.name
                         )
-                    ++ (case model.reach of
-                            Phone.NotReachable ->
+                    ++ (case route model of
+                            Nowhere ->
                                 []
 
-                            Phone.Tailscale ->
+                            Anywhere ->
                                 secrets (String.trim model.name)
 
-                            Phone.SameWifi ->
+                            OnTailnet ->
+                                secrets (String.trim model.name)
+
+                            OnThisWifi ->
                                 secrets (String.trim model.name)
                        )
                     ++ anywhere
@@ -636,38 +673,48 @@ view model =
                 )
 
         opens who =
-            case model.reach of
-                Phone.Tailscale ->
+            case ( route model, offer ) of
+                ( Anywhere, _ ) ->
+                    [ Widget.helper "The link opens anywhere." ]
+
+                ( OnTailnet, _ ) ->
                     [ Widget.helper ("The link opens only for people on your tailnet. " ++ who ++ " needs to be on it.") ]
 
-                Phone.SameWifi ->
+                ( OnThisWifi, _ ) ->
                     [ Widget.helper ("The link opens only on this Wi-Fi. " ++ who ++ " needs to be on it.") ]
 
-                Phone.NotReachable ->
+                ( Nowhere, SignInOffered ) ->
+                    [ Widget.notification Widget.Info "People can’t open a link yet." "Sign in and the link opens anywhere. Or use Tailscale, or this Wi-Fi once you allow it in Your devices." ]
+
+                ( Nowhere, NoSignIn ) ->
                     [ Widget.notification Widget.Info "People can’t open a link yet." "Links work over Tailscale, or on this Wi-Fi once you allow it in Your devices." ]
 
-        anywhere =
-            let
-                offered =
-                    [ Widget.act (Action.Open Action.Account) "Sign in to invite from anywhere" ]
-            in
+        offer =
             case model.account of
                 Just (Cloud.SignedOut _) ->
-                    offered
+                    SignInOffered
 
                 Just Cloud.Reaching ->
-                    offered
+                    SignInOffered
 
                 Just (Cloud.SigningIn _) ->
-                    offered
+                    SignInOffered
 
                 Just (Cloud.SignedIn _) ->
-                    []
+                    NoSignIn
 
                 Just Cloud.Unconfigured ->
-                    []
+                    NoSignIn
 
                 Nothing ->
+                    NoSignIn
+
+        anywhere =
+            case offer of
+                SignInOffered ->
+                    [ Widget.act (Action.Open Action.Account) "Sign in to invite from anywhere" ]
+
+                NoSignIn ->
                     []
     in
     Widget.sheet
@@ -678,14 +725,17 @@ view model =
                 ++ (case model.stage of
                         Inviting ->
                             [ form
-                                (case model.reach of
-                                    Phone.NotReachable ->
+                                (case route model of
+                                    Nowhere ->
                                         []
 
-                                    Phone.Tailscale ->
+                                    Anywhere ->
                                         [ Widget.presses [ { label = "Create link", weight = Widget.Leading, onPress = Create } ] ]
 
-                                    Phone.SameWifi ->
+                                    OnTailnet ->
+                                        [ Widget.presses [ { label = "Create link", weight = Widget.Leading, onPress = Create } ] ]
+
+                                    OnThisWifi ->
                                         [ Widget.presses [ { label = "Create link", weight = Widget.Leading, onPress = Create } ] ]
                                 )
                             ]
