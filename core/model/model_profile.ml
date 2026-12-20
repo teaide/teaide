@@ -40,10 +40,13 @@ let stored_key ~project ~file ~variable =
 
 let anthropic_key ~project = stored_key ~project ~file:"anthropic-key" ~variable:"ANTHROPIC_API_KEY"
 let openai_key ~project = stored_key ~project ~file:"openai-key" ~variable:"OPENAI_API_KEY"
+let brand_file brand = Filename.concat "keys" (Protocol.model_brand_name brand)
+let brand_key ~project brand = stored_key ~project ~file:(brand_file brand) ~variable:(Model_brand.variable brand)
 
 let settings ~project =
   let label = function
-    | Codex_model { model; _ } | Claude_model { model } | Anthropic_model { model } | Openai_model { model; _ } -> model
+    | Codex_model { model; _ } | Claude_model { model } | Anthropic_model { model } | Brand_model { model; _ } | Openai_model { model; _ } -> model
+    | Command_model { command; _ } -> Filename.basename command
     | Replay_model _ -> "Replay"
   in
   let file =
@@ -55,19 +58,27 @@ let settings ~project =
   let said text = Option.bind text nonempty in
   let model = said file.model in
   let default_choice =
-    match said file.provider with
-    | Some "codex" -> Option.map (fun model -> Codex_model { model; effort = Option.value ~default:"xhigh" (said file.effort) }) model
-    | Some "claude" -> Option.map (fun model -> Claude_model { model }) model
-    | Some "anthropic" -> Some (Anthropic_model { model = Option.value ~default:"claude-opus-5-5" model })
-    | Some "openai" -> Option.bind (said file.base_url) (fun base_url -> Option.map (fun model -> Openai_model { base_url; model }) model)
-    | Some "replay" -> Some (Replay_model { script = Option.value ~default:".teaide/model.json" (said file.script) })
-    | Some _ | None -> None
+    Option.bind (Option.bind (Model_file.in_build Build.current file) Model_file.said) (function
+      | Known Codex -> Option.map (fun model -> Codex_model { model; effort = Option.value ~default:"xhigh" (said file.effort) }) model
+      | Known Claude -> Option.map (fun model -> Claude_model { model }) model
+      | Known Anthropic -> Some (Anthropic_model { model = Option.value ~default:"claude-opus-5-5" model })
+      | Known Openai ->
+          Option.bind model (fun model ->
+              Option.fold
+                ~none:(Option.map (fun base_url -> Openai_model { base_url; model }) (said file.base_url))
+                ~some:(fun brand -> Some (Brand_model { brand; model }))
+                file.brand)
+      | Known Command -> Option.map (fun command -> Command_model { command; args = Option.value ~default:[] file.args }) (said file.command)
+      | Known Replay -> Some (Replay_model { script = Option.value ~default:".teaide/model.json" (said file.script) })
+      | Unknown _ -> None)
   in
   {
-    default_label = (match default_choice with Some choice -> Some (label choice) | None -> said file.command);
+    default_label = Option.map label default_choice;
     default_choice;
-    profiles = Option.value ~default:(Option.to_list default_choice) file.profiles;
+    profiles = List.filter_map (fun choice -> Result.to_option (Model_file.offered Build.current choice)) (Option.value ~default:(Option.to_list default_choice) file.profiles);
     anthropic_key = (match anthropic_key ~project with None -> Key_required | Some _ -> Key_available);
+    keyed = List.filter_map (fun brand -> Option.map (fun _ -> brand) (brand_key ~project brand)) all_of_model_brand;
+    build = (match Build.current with Release -> Release_build | Development _ -> Development_build);
     dictation = Dictation.settings ();
   }
 
@@ -104,31 +115,37 @@ let configure ~project choice key =
             | None -> None))
     | Claude_model { model } -> missing (Option.map (fun model -> Claude_model { model }) (nonempty model))
     | Anthropic_model { model } -> missing (Option.map (fun model -> Anthropic_model { model }) (nonempty model))
+    | Brand_model { brand; model } -> missing (Option.map (fun model -> Brand_model { brand; model }) (nonempty model))
     | Openai_model { base_url; model } ->
         Result.bind (missing (Option.bind (nonempty model) (fun model -> Option.map (fun base_url -> (base_url, model)) (nonempty base_url)))) (fun (base_url, model) ->
             match List.exists (fun scheme -> String.starts_with ~prefix:scheme base_url) [ "http://"; "https://" ] with
             | true -> Ok (Openai_model { base_url; model })
             | false -> Error "Enter the endpoint's base URL, starting with http:// or https://.")
+    | Command_model { command; args } ->
+        Option.to_result ~none:"Enter the command TeaIDE runs."
+          (Option.map (fun command -> Command_model { command; args = List.filter_map nonempty args }) (nonempty command))
     | Replay_model { script } ->
         Result.bind (missing (nonempty script)) (fun script ->
             let path = if Filename.is_relative script then Filename.concat project script else script in
             Option.to_result ~none:"Choose a readable Replay file containing recorded replies."
               (Option.map (fun _ -> Replay_model { script }) (Option.bind (read path) Model_file.read)))
   in
-  Result.bind parsed (fun choice ->
-      let key =
-        match choice with Anthropic_model _ | Openai_model _ -> Option.bind key nonempty | Codex_model _ | Claude_model _ | Replay_model _ -> None
-      in
+  Result.bind (Result.bind parsed (Model_file.offered Build.current)) (fun choice ->
+      let key = Option.bind key nonempty in
       let kept_key =
-        match (choice, key, anthropic_key ~project) with
-        | Anthropic_model _, Some key, _ -> write (local_file ~project "anthropic-key") key
-        | Anthropic_model _, None, None -> Error "Enter an Anthropic API key."
-        | Openai_model _, Some key, _ -> write (local_file ~project "openai-key") key
-        | _ -> Ok ()
+        match (choice, key) with
+        | Anthropic_model _, Some key -> write (local_file ~project "anthropic-key") key
+        | Anthropic_model _, None -> Option.fold ~none:(Error "Enter an Anthropic API key.") ~some:(fun _ -> Ok ()) (anthropic_key ~project)
+        | Brand_model { brand; _ }, Some key -> write (local_file ~project (brand_file brand)) key
+        | Brand_model { brand; _ }, None -> Option.fold ~none:(Error "Enter an API key.") ~some:(fun _ -> Ok ()) (brand_key ~project brand)
+        | Openai_model _, Some key -> write (local_file ~project "openai-key") key
+        | (Openai_model _ | Codex_model _ | Claude_model _ | Command_model _ | Replay_model _), _ -> Ok ()
       in
       Result.bind kept_key (fun () ->
           let path = project_file project in
-          let profiles = choice :: List.filter (fun old -> Model_file.provider old <> Model_file.provider choice) (settings ~project).profiles in
+          let profiles =
+            choice :: List.filter (fun old -> not (Model_file.equal_source (Model_file.source old) (Model_file.source choice))) (settings ~project).profiles
+          in
           let ours = Model_file.to_json { (Model_file.of_choice choice) with profiles = Some profiles } in
           let file = Option.fold ~none:(ours :> Yojson.Safe.t) ~some:(Derived.merged ~own:Model_file.own ours) (read path) in
           Result.map (fun () -> settings ~project)
@@ -160,12 +177,13 @@ let choose ~project session selection =
   match selection with
   | None -> record ~project session None
   | Some profile ->
-      Option.fold ~none:(Error "Configure this provider in project model settings first.")
-        ~some:(fun configured ->
-          record ~project session
-            (Some
-               (match (configured, profile) with
-               | Codex_model { effort; _ }, Codex_model { model; _ } -> Codex_model { model; effort }
-               | Replay_model _, Replay_model _ -> configured
-               | _ -> profile)))
-        (List.find_opt (fun configured -> Model_file.provider configured = Model_file.provider profile) (settings ~project).profiles)
+      Result.bind (Model_file.offered Build.current profile) (fun profile ->
+          Option.fold ~none:(Error "Configure this provider in project model settings first.")
+            ~some:(fun configured ->
+              record ~project session
+                (Some
+                   (match (configured, profile) with
+                   | Codex_model { effort; _ }, Codex_model { model; _ } -> Codex_model { model; effort }
+                   | (Replay_model _, Replay_model _) | (Command_model _, Command_model _) -> configured
+                   | _ -> profile)))
+            (List.find_opt (fun configured -> Model_file.equal_source (Model_file.source configured) (Model_file.source profile)) (settings ~project).profiles))

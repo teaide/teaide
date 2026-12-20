@@ -15,6 +15,8 @@ let () =
           map (fun model -> Configured (Claude_model { model = "claude-" ^ model }, None)) word;
           map2 (fun model key -> Configured (Anthropic_model { model = "claude-" ^ model }, Some ("sk-ant-" ^ key))) word word;
           map (fun model -> Configured (Openai_model { base_url = "http://localhost:11434/v1"; model }, None)) word;
+          map3 (fun brand model key -> Configured (Brand_model { brand; model }, Some ("sk-" ^ key))) (oneof_list all_of_model_brand) word word;
+          map (fun program -> Configured (Command_model { command = program; args = [] }, None)) (oneof_list [ "cat"; "ollama" ]);
           return (Configured (Replay_model { script = "recorded.json" }, None));
           map (fun program -> Program program) (oneof_list [ "cat"; "codex"; "ollama" ]);
         ])
@@ -40,8 +42,8 @@ let () =
     match Model.read ~project with Ok model -> model | Error _ -> Test.fail_reportf "%s did not load" (print setup)
   in
   let on_plan = function
-    | Configured ((Codex_model _ | Claude_model _), _) | Program _ -> `Plan
-    | Configured ((Anthropic_model _ | Openai_model _ | Replay_model _), _) -> `Key
+    | Configured ((Codex_model _ | Claude_model _ | Command_model _), _) | Program _ -> `Plan
+    | Configured ((Anthropic_model _ | Brand_model _ | Openai_model _ | Replay_model _), _) -> `Key
   in
   Pbt.run
     [

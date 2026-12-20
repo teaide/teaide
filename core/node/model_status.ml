@@ -47,31 +47,47 @@ let read ~project =
       | None -> Unreadable "expected an object"
       | Some (said : Model_file.t) -> (
       let text value = Option.bind value (function "" -> None | value -> Some value) in
-      match text said.provider with
-      | Some "anthropic" ->
+      match Model_file.said said with
+      | Some (Known Anthropic) ->
           let key =
             match (anthropic_key (), Model.key_state ~project) with
             | Missing _, Protocol.Key_available -> Kept
             | key, _ -> key
           in
           Set { provider = Anthropic { model = Option.value ~default:"claude-opus-5-5" (text said.model) }; key }
-      | Some "openai" ->
-          Option.fold ~none:(Unreadable "an OpenAI-compatible model needs base_url and model")
-            ~some:(fun (base_url, model) ->
-              Set
-                {
-                  provider = Endpoint { base_url; model };
-                  key =
-                    (match (Sys.getenv_opt "OPENAI_API_KEY", Model.endpoint_key_state ~project) with
-                    | Some key, _ when key <> "" -> In_environment "OPENAI_API_KEY"
-                    | _, Protocol.Key_available -> Kept
-                    | _, Key_required -> Not_needed);
-                })
-            (Option.bind (text said.base_url) (fun base_url -> Option.map (fun model -> (base_url, model)) (text said.model)))
-      | Some "command" -> Option.fold ~none:(Unreadable "the command provider names no command") ~some:(fun command -> Set { provider = Command { command }; key = Not_needed }) (text said.command)
-      | Some (("claude" | "codex") as command) -> Set { provider = Command { command }; key = Not_needed }
-      | Some "replay" -> Set { provider = Replay { script = Option.value ~default:"model.json" (text said.script) }; key = Not_needed }
-      | Some other -> Unreadable ("unknown provider " ^ other)
+      | Some (Known Openai) -> (
+          match said.brand with
+          | Some brand ->
+              Option.fold ~none:(Unreadable "a provider with a key needs a model")
+                ~some:(fun model ->
+                  let variable = Model_brand.variable brand in
+                  Set
+                    {
+                      provider = Endpoint { base_url = Model_brand.base_url brand; model };
+                      key =
+                        (match (text (Sys.getenv_opt variable), Model.brand_key_state ~project brand) with
+                        | Some _, _ -> In_environment variable
+                        | None, Protocol.Key_available -> Kept
+                        | None, Key_required -> Missing variable);
+                    })
+                (text said.model)
+          | None ->
+              Option.fold ~none:(Unreadable "an OpenAI-compatible model needs base_url and model")
+                ~some:(fun (base_url, model) ->
+                  Set
+                    {
+                      provider = Endpoint { base_url; model };
+                      key =
+                        (match (Sys.getenv_opt "OPENAI_API_KEY", Model.endpoint_key_state ~project) with
+                        | Some key, _ when key <> "" -> In_environment "OPENAI_API_KEY"
+                        | _, Protocol.Key_available -> Kept
+                        | _, Key_required -> Not_needed);
+                    })
+                (Option.bind (text said.base_url) (fun base_url -> Option.map (fun model -> (base_url, model)) (text said.model))))
+      | Some (Known Command) -> Option.fold ~none:(Unreadable "the command provider names no command") ~some:(fun command -> Set { provider = Command { command }; key = Not_needed }) (text said.command)
+      | Some (Known ((Claude | Codex) as program)) -> Set { provider = Command { command = Model_file.Provider.word program }; key = Not_needed }
+      | Some (Known Replay) -> Set { provider = Replay { script = Option.value ~default:"model.json" (text said.script) }; key = Not_needed }
+      | Some (Unknown other) -> Unreadable ("unknown provider " ^ other)
       | None -> Unreadable "no provider"))
 
 let to_json status =

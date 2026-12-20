@@ -312,18 +312,27 @@ let fetch t name (source : source) =
       Lwt.map (fun result -> kept (Result.fold ~ok:Fun.id ~error:(fun error -> (unread_to_json { error = Derived.Foreign.taken error } :> Yojson.Safe.t)) result)) (serve source.tool source.arguments)
   | Some _ | None -> Lwt.return_unit
 
+let own =
+  [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding"; "capabilities" ]
+
 let admitted ~project (configs : Config.t list) =
-  match Trust.standing ~project with
-  | Trusted -> configs
-  | Untrusted _ ->
-      List.map
-        (fun (config : Config.t) ->
-          match config.use with
-          | (Demo (Ok (Stdio { command = "teaide-mcp"; args = [ name ]; _ })) | Live (Ok (Stdio { command = "teaide-mcp"; args = [ name ]; _ })))
-            when name = config.name && List.mem name Trust.inert ->
-              config
-          | Demo _ | Live _ | Off -> { config with use = Off })
-        configs
+  let built (config : Config.t) =
+    match (Build.current, config.use) with
+    | Release, Demo _ when not (List.mem config.name own) -> { config with use = Off }
+    | Release, (Demo _ | Live _ | Off) | Development _, _ -> config
+  in
+  List.map built
+    (match Trust.standing ~project with
+    | Trusted -> configs
+    | Untrusted _ ->
+        List.map
+          (fun (config : Config.t) ->
+            match config.use with
+            | (Demo (Ok (Stdio { command = "teaide-mcp"; args = [ name ]; _ })) | Live (Ok (Stdio { command = "teaide-mcp"; args = [ name ]; _ })))
+              when name = config.name && List.mem name Trust.inert ->
+                config
+            | Demo _ | Live _ | Off -> { config with use = Off })
+          configs)
 
 let environment ~project name =
   Option.fold
@@ -1104,9 +1113,6 @@ let surface t ~skipped =
          | false, Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } -> Some (module_name entry.config.name, tools)
          | true, _ | false, (Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _) -> None)
        t.entries)
-
-let own =
-  [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding"; "capabilities" ]
 
 let unconnected t =
   List.filter_map

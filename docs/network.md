@@ -36,7 +36,7 @@ What cannot be interpreted is native toolchains: compilers, test runners, langua
 
 - **Interpreters, not machines.** The fabric runs only interpreted programs whose effects pass the kernel. Anything native runs on a node its owner controls, under OS confinement. This is the user's constraint, and also why the economics work (section 13).
 - **Local first.** A laptop alone has the whole product: agents, widgets, review, threads. The network adds liveness and company. Ownership stays with you (Ink & Switch, "Local-first software", 2019).
-- **One binary.** The laptop, a home node, an org relay and a fabric node are the same daemon with different services switched on. The relay and the cloud runtime are separate services, as `docs/business.md` asks, but not separate code. The cloud runtime is os.md's headless runtime (§15, `teaide serve --headless` in OS-9) placed on a node that stays up.
+- **One binary.** The laptop, a home node, an org relay and a fabric node are the same daemon with different services switched on. The relay and the cloud runtime are separate services, as the business plan (private) asks, but not separate code. The cloud runtime is os.md's headless runtime (§15, `teaide serve --headless` in OS-9) placed on a node that stays up.
 - **The log is the truth.** UI state is a fold of the log (spec section 3). Replicas converge because they fold the same events. Order is set by one host per space (spec section 10).
 - **Names are not authority.** A URI says *which* object; only a capability says *what you may do* with it. There are no ambient rights across nodes and no access lists to confuse a deputy (Hardy, 1988).
 - **People approve.** Irreversible and Egress effects, merges and any grant that widens rights wait for a person: a consent card, the review queue, or an org policy written in advance. Consent is never transferred between people (spec section 10).
@@ -792,7 +792,7 @@ These are the properties the tests check (section 14):
 
 ### 9.5 Kill switches as revocation
 
-Every agent capability in an org descends from one root per org, per team and per person. "Stop all agents in the org" revokes the root's revoker. It is a sequenced `cap.revoked` event that every node obeys at the next exercise, and running agents then fail their next call and end. The same mechanism stops one person's agents, one space's, or one integration's ("revoke everything that can write to Slack"). Rate limits are `Rate` caveats, and spending limits are `Spend` caveats on top of the budgets in `docs/business.md`.
+Every agent capability in an org descends from one root per org, per team and per person. "Stop all agents in the org" revokes the root's revoker. It is a sequenced `cap.revoked` event that every node obeys at the next exercise, and running agents then fail their next call and end. The same mechanism stops one person's agents, one space's, or one integration's ("revoke everything that can write to Slack"). Rate limits are `Rate` caveats, and spending limits are `Spend` caveats on top of the budgets in the business plan (private).
 
 ### 9.6 Secrets on the fabric
 
@@ -945,7 +945,7 @@ end
 
 - **Every space has exactly one authority at a time.** It orders sequenced events, stores the space of record, hosts the space's capabilities and aggregates presence. This is the actor per room of Durable Objects, Figma's server per document and AT's PDS. A space's authority can move (a sequenced handover with a new term), but there are never two at once.
 - **The personal space's authority** is the person's home node if they have one, else their laptop. With a laptop only, everything still works, and other devices sync when the laptop is reachable.
-- **Team and org spaces** have the org relay as authority, hosted by us (Team tier) or run by the enterprise (Enterprise tier, "self-hosted relay" in `docs/business.md`). The relay holds the live, ordered state. What is durable and reviewable stays in the org workspace repository (os.md §8.2), which works without the relay.
+- **Team and org spaces** have the org relay as authority, hosted by us (Team tier) or run by the enterprise (Enterprise tier, "self-hosted relay" in the private business plan). The relay holds the live, ordered state. What is durable and reviewable stays in the org workspace repository (os.md §8.2), which works without the relay.
 - **Order comes from authorities; bytes may go direct.** Sequenced events, decisions and capability tables always go through the space's authority. File transfers, AirDrop, Yjs rooms, terminals and screens go device to device when a direct path exists (section 11.5, 2026-12-04). Before then this read: devices talk to authorities, not to each other.
 - **Placement is separate from authority.** A process can run on any fabric node with capacity, while its space's authority stays put. Small deployments put everything on one node: a laptop alone, or a home node.
 - **Federation comes later and stays simple.** Orgs connect through CapTP sessions between their relays. A space shared across orgs has one host org as authority, with a transferable host. There is no multi-homed state resolution as in Matrix: two orgs that disagree about order never both decide.
@@ -993,7 +993,7 @@ Event kinds stay described once, in `protocol/schema`. The schema gains the orde
 
 ### 11.5 Direct paths, the relay and phones (2026-12-04)
 
-This section serves collaboration without product limits (`docs/collaboration.md`, "Sharing anything"). People share anything, and IDE AirDrop pushes files, widgets, layouts, branches and sessions to another person. That traffic should go direct whenever it can. Our cloud is the part that makes it always work, and that is where money is made (`docs/business.md`, "The bet").
+This section serves collaboration without product limits (`docs/collaboration.md`, "Sharing anything"). People share anything, and IDE AirDrop pushes files, widgets, layouts, branches and sessions to another person. That traffic should go direct whenever it can. Our cloud is the part that makes it always work, and that is where money is made (the business plan (private), "The bet").
 
 **The local network needs no server.**
 - Daemons find each other by Bonjour/mDNS.
@@ -1077,7 +1077,7 @@ No capability, policy or schedule can answer a decision, a diff or a consent car
 | A self-hosted home node: the daemon on your own server, single person | **Org relay** hosted by us: team and org spaces, review queue, presence, live work objects (Team, priced per Full and Member seat; Guests free, os.md §15) |
 | Toolchain hosts on your own machines; CI you already pay for | **Enterprise self-hosting** of the org relay and of a multi-tenant fabric inside the company, on Linux (Enterprise licence, decisions 9 and 13) |
 | git as the slow, ownerless exchange | **Storage** of journals, snapshots and space logs beyond a free quota |
-| BYOK or local models | Hosted inference only as an option, at list price plus a small margin, always under budgets (`docs/business.md`) |
+| BYOK or local models | Hosted inference only as an option, at list price plus a small margin, always under budgets (the private business plan) |
 
 We do not sell machines, VMs, containers or build minutes. Native tools run on machines the code's owner already has.
 
@@ -1147,7 +1147,7 @@ The figures below are orders of magnitude to check in phase N1, not measurements
 | Density per GB of RAM | About 4 of the smallest VMs | Tens of thousands of resident watchers at 20–50 KB each, more with hibernation |
 | What we pay per unit | Machine-hours, whether used or not | Fuel and resident memory actually used |
 
-This is the same bet Cloudflare made with isolates against containers. Workers bill CPU milliseconds ($0.02 per million beyond the included 30 million) and Durable Objects bill GB-seconds of residence ($12.50 per million GB-s). Our pricing units follow from the same physics: **resident process-hours (memory times time), fuel (steps), storage and relay** (decision 8; free quotas are set before launch). Agent processes are cheap for us to host, because their real costs (model tokens and native tool time) sit with the person's BYOK key and their own machines. That is also why "reselling tokens loses money" (`docs/business.md`) does not touch this line of revenue.
+This is the same bet Cloudflare made with isolates against containers. Workers bill CPU milliseconds ($0.02 per million beyond the included 30 million) and Durable Objects bill GB-seconds of residence ($12.50 per million GB-s). Our pricing units follow from the same physics: **resident process-hours (memory times time), fuel (steps), storage and relay** (decision 8; free quotas are set before launch). Agent processes are cheap for us to host, because their real costs (model tokens and native tool time) sit with the person's BYOK key and their own machines. That is also why "reselling tokens loses money" (the private business plan) does not touch this line of revenue.
 
 ## 14. Phased plan
 
@@ -1220,7 +1220,7 @@ This is os.md's flagship scenario (§12), across machines.
 2. The org policy for builders bounds her grants. Her home node is placed on the org's fabric quota. The org layer and the backend role pack come from the org workspace repository, pinned by commit (os.md §8.2).
 3. os.md's Welcome pack decision program runs on her home node. It is proposed as a layer for her, and "Use it" writes `~/.config/teaide/workspace/Person.elm`, which syncs to every daemon she uses.
 4. She requests Sentry access. `access.requested` waits in an approver's queue on another machine, and the approver's Allow mints the capability at once (section 9.3).
-5. Her first agent's diff lands in the team queue for an approver. The time to her first merged PR is computed from the journal, the flagship outcome of `docs/business.md` and os.md §12.
+5. Her first agent's diff lands in the team queue for an approver. The time to her first merged PR is computed from the journal, the flagship outcome of the business plan (private) and os.md §12.
 
 ## 15. Risks and decisions
 
@@ -1263,7 +1263,7 @@ The author accepted these on 2026-11-21. They were the open questions of this de
 
 ## 16. Sources
 
-Repository: `docs/os.md` (sections 2.2, 2.5, 3.5, 4.4, 4.7, 5, 6, 7.1, 8.2, 9, 10, 11.2, 12, 13, 15, 19 and appendix A), `docs/spec.md` (sections 2, 3, 8, 10, 13, 15, 16), `docs/business.md`, `docs/collaboration.md`, `docs/decisions.md` (Live agents in the core, the agents integration, Rules and Ask mode, Property tests), `core/log`, `core/collab`, `core/agents`, `core/consent`; teagent `README.md`, `docs/abi.md`, `docs/live.md`, `docs/session.md`, `docs/micro-os.md`, `docs/research/sandboxing.md`.
+Repository: `docs/os.md` (sections 2.2, 2.5, 3.5, 4.4, 4.7, 5, 6, 7.1, 8.2, 9, 10, 11.2, 12, 13, 15, 19 and appendix A), `docs/spec.md` (sections 2, 3, 8, 10, 13, 15, 16), the business plan (private), `docs/collaboration.md`, `docs/decisions.md` (Live agents in the core, the agents integration, Rules and Ask mode, Property tests), `core/log`, `core/collab`, `core/agents`, `core/consent`; teagent `README.md`, `docs/abi.md`, `docs/live.md`, `docs/session.md`, `docs/micro-os.md`, `docs/research/sandboxing.md`.
 
 Outside:
 

@@ -26,7 +26,11 @@ tests) a **development** build. No setting or environment variable changes it.
   an OpenAI-compatible endpoint such as Groq, OpenRouter or a local model, a replay). Claude Code and Codex on the
   person's own sign-in still answer their own chats, in their own session. A goal on a plan login is refused before it
   starts, with "TeaIDE's own helpers, like the widget maker, need an API key or another model provider. With Claude
-  Max, Ultra or Team, a key is already paid for: Claude Console → API Keys." and **Set up a model**.
+  Max, Ultra or Team, a key is already paid for: Claude Console → API Keys." and **Set up a model**. Any command
+  answers its owner's chats the same way. Replay is not offered: Settings → Model lists it under "For tests" only in a
+  development build, and a release build refuses to save or pick it. Demo doubles do not run either: an integration
+  whose use is `demo` is off in a release build (TeaIDE's own integrations run as before), so nothing made-up reaches
+  Waiting for you or the widget maker.
 
 In the code a bare run on a plan login needs `Build.development`, evidence only a development build has: `Claude.run`
 and Codex's `Ephemeral` thread take it, and `Model.helper` hands it out only in a development build. `scripts/build.sh

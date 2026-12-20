@@ -1,3 +1,0 @@
-(executable
- (name main)
- (libraries unix threads.posix digestif.c base64 yojson eqaf))

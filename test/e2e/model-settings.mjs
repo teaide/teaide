@@ -176,7 +176,7 @@ const waitForValue = (page, selector, value) => page.waitForFunction(
   { selector, value },
 );
 const checkCodexFields = async (page, width) => {
-  await page.getByRole("radio", { name: /Codex CLI/ }).check();
+  await page.getByRole("radio", { name: /^Codex/ }).check();
   await page.getByLabel("Reasoning effort").focus();
   const insets = await page.locator(".ms-field select").evaluateAll(selects => selects.map(select => {
     const field = select.getBoundingClientRect();
@@ -256,6 +256,24 @@ try {
   await page.getByRole("heading", { name: "Model", exact: true }).waitFor();
   await checkCodexFields(page, 1440);
   await shoot(page, "settings-1440");
+  assert.deepEqual(await page.locator(".ms-group-head h3").allTextContents(), ["With a key", "Your own agent", "For tests", "Voice"]);
+  const keyed = await view(1440);
+  await keyed.locator("#ms-home-top").click();
+  await keyed.getByRole("heading", { name: "Model", exact: true }).waitFor();
+  await keyed.getByRole("radio", { name: /^Any command/ }).check();
+  assert.equal(await keyed.getByLabel("Command", { exact: true }).inputValue(), "ollama run qwen3-coder:30b");
+  await keyed.getByRole("radio", { name: /^OpenRouter/ }).check();
+  await keyed.getByLabel("OpenRouter API key").fill("sk-or-fixture");
+  await keyed.locator("#ms-model").selectOption("qwen/qwen3-coder");
+  await shoot(keyed, "openrouter-1440");
+  await keyed.getByRole("button", { name: "Save project default" }).click();
+  await keyed.getByRole("dialog", { name: "Model", exact: true }).waitFor({ state: "hidden" });
+  const branded = JSON.parse(readFileSync(join(project, ".teaide", "model.json"), "utf8"));
+  assert.deepEqual([branded.provider, branded.brand, branded.model, branded.base_url], ["openai", "openrouter", "qwen/qwen3-coder", undefined]);
+  await keyed.locator("#ms-home-top").click();
+  await keyed.getByRole("radio", { name: /^OpenRouter/ }).check();
+  assert.equal(await keyed.getByLabel("OpenRouter API key").getAttribute("placeholder"), "Key already set");
+  await keyed.close();
   await saveReplay(page, "first.json");
   legacyModelReplies.clear();
   await waitForValue(page, "#ch-say", question);
@@ -269,7 +287,7 @@ try {
   const picker = page.getByRole("dialog", { name: "Model for this chat" });
   await picker.waitFor();
   await shoot(page, "picker-1440");
-  await picker.getByRole("button", { name: "Replay Recorded replies", exact: true }).click();
+  await picker.getByRole("button", { name: "Replay Replay", exact: true }).click();
   await page.getByText("This chat", { exact: true }).waitFor();
   await waitForValue(page, "#ch-say", "Keep the first chat draft.");
   await page.locator("#ms-chat").click();
@@ -334,7 +352,7 @@ try {
   const quickChat = page.getByRole("dialog", { name: "Model for this chat" });
   await quickChat.getByRole("button", { name: /‹ Back/ }).click();
   await scope.getByRole("button", { name: /Current chat/ }).click();
-  await quickChat.getByRole("button", { name: "Replay Recorded replies" }).click();
+  await quickChat.getByRole("button", { name: "Replay Replay" }).click();
   await quickChat.waitFor({ state: "hidden" });
   assert.equal(await page.locator(".hs-appbar-title").innerText(), "Editor");
 

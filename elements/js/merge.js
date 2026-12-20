@@ -21,7 +21,7 @@ const look = EditorView.theme(
 );
 
 // The review's unified layout: code-02 type, Carbon's syntax tokens, 12 % tints for changed lines and 34 % for the
-// changed words, as in docs/research/visual.md 2.12 and 2.24.
+// changed words, as in the visual research 2.12 and 2.24.
 const review = EditorView.theme(
   {
     "&": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "14px" },

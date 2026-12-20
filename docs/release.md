@@ -3,7 +3,7 @@
 TeaIDE ships to people who do not build it as `TeaIDE.app`, for macOS 13 or later on Apple silicon, in a disk image
 and a zip; and for Linux on x86_64 and arm64, as a `.deb` for Ubuntu 24.04, an `.rpm` for Fedora and openSUSE, and a
 tarball for other distributions ("Linux" below); Homebrew, the AUR and Nix are in "Other Unixes". One install script fetches the right one ("The install script"). Double-clicking the app opens a window
-on the start screen; there is no terminal and no browser tab to keep open. The version is in `VERSION` (0.1.0 now);
+on the start screen; there is no terminal and no browser tab to keep open. The version is in `VERSION` (0.1.2 now);
 `CHANGELOG.md` says what each version holds.
 
 ## Build
@@ -22,6 +22,14 @@ main:
 ```
 git switch main && git pull && git submodule update --init vendor/teagent && make app
 ```
+
+Every program in the app targets the `LSMinimumSystemVersion` of `packaging/macos/Info.plist` (13.0): the launcher
+through `swiftc -target`; the core and `teaide-mcp` link, and in a macOS release build every C stub compiles, with
+`-mmacosx-version-min=13.0` (`macos_link_flags.sexp` and `macos_c_flags.sexp`, from the root `dune` file), and the
+build runs with `MACOSX_DEPLOYMENT_TARGET` set to it for the vendored projects. The opam switch's libraries were
+compiled for the build machine's macOS, so the linker warns about each of their objects; what they call is plain
+POSIX, libcurl and libSystem, all in macOS 13. The script stops when any Mach-O in the bundle names a higher `minos`
+(`vtool -show-build`) or links a library outside `/usr/lib` and `/System`.
 
 What it needs:
 
@@ -396,7 +404,9 @@ into `index.html`, the same policy and the other headers in `_headers`), deploys
 branch `main` with `npx --yes wrangler@4 pages deploy`, and makes the project and its custom domain through the Pages
 API when either is missing. The API token is read from the keychain (account `teaide`, service `cloudflare-pages`;
 Cloudflare Pages Edit, and Zone DNS Edit for `teaide.dev`) into the environment of wrangler and the standard input of
-curl, never printed or written. Store it once with `security add-generic-password -a teaide -s cloudflare-pages -w`.
+curl, never printed or written. Store it once with `security add-generic-password -a teaide -s cloudflare-pages -w`. The account id is
+`$CLOUDFLARE_ACCOUNT_ID`, else the keychain's (account `teaide`, service `cloudflare-account`); store it once with
+`security add-generic-password -a teaide -s cloudflare-account -w <CLOUDFLARE_ACCOUNT_ID>`.
 
 The DNS record is set once, in the zone `teaide.dev`: `app` is a proxied CNAME to `teaide-app.pages.dev`. Pages shows
 the domain active once it sees that record. Check a publish with `curl -sI https://app.teaide.dev/`: the answer

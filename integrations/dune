@@ -1,6 +1,7 @@
 (executable
  (name teaide_mcp)
  (public_name teaide-mcp)
+ (link_flags (:include %{project_root}/macos_link_flags.sexp))
  (package teaide)
  (foreign_stubs
   (language c)

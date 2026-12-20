@@ -17,6 +17,21 @@ let print_happening = function
   | Tick { after; sight = Hidden } -> Printf.sprintf "tick +%d ms, hidden" after
   | Taken -> "taken"
 
+let paced happenings =
+  let rec ran clock at last busy = function
+    | [] -> true
+    | Taken :: rest -> ran (Widgets.Clock.taken clock) at last false rest
+    | Tick { after; sight } :: rest -> (
+        let at = at +. (Float.of_int after /. 1000.) in
+        match Widgets.Clock.ticked clock ~sight ~at with
+        | Held _ -> ran clock at last busy rest
+        | Let_in clock ->
+            sight = Shown && (not busy)
+            && Option.fold ~none:true ~some:(fun last -> at -. last >= Duration.to_seconds (Duration.of_ms Widgets.Clock.fastest)) last
+            && ran clock at (Some at) true rest)
+  in
+  ran Widgets.Clock.idle 1000. None false happenings
+
 let interval_of source =
   let main = { Value.module_name = "Clocked"; name = "main" } in
   let modules =
@@ -64,20 +79,14 @@ let () =
         ~count:(Pbt.count 300)
         ~print:(fun happenings -> String.concat "; " (List.map print_happening happenings))
         Gen.(list_size (int_range 0 60) happening)
-        (fun happenings ->
-          let rec ran clock at last busy = function
-            | [] -> true
-            | Taken :: rest -> ran (Widgets.Clock.taken clock) at last false rest
-            | Tick { after; sight } :: rest -> (
-                let at = at +. (Float.of_int after /. 1000.) in
-                match Widgets.Clock.ticked clock ~sight ~at with
-                | Held _ -> ran clock at last busy rest
-                | Let_in clock ->
-                    sight = Shown && (not busy)
-                    && Option.fold ~none:true ~some:(fun last -> (at -. last) *. 1000. >= Float.of_int Widgets.Clock.fastest) last
-                    && ran clock at (Some at) true rest)
-          in
-          ran Widgets.Clock.idle 1000. None false happenings);
+        paced;
+      Test.make ~name:"ticks 7 ms and then 26 ms after the last one let in are never let in under 33 ms, however the moments round (PBT_SEED=83849972)"
+        ~count:1
+        Gen.(
+          return
+            (List.init 33 (fun _ -> Tick { after = 0; sight = Shown })
+            @ [ Taken; Tick { after = 0; sight = Shown }; Tick { after = 0; sight = Shown }; Taken; Tick { after = 7; sight = Shown }; Tick { after = 26; sight = Shown } ]))
+        paced;
       Test.make ~name:"a widget's clock is drawn with its interval, bounded below at 33 ms by Widget.every; Widget.onFrame is every 33 ms"
         ~count:(Pbt.count 20) ~print:string_of_int
         Gen.(int_range (-50) 2000)

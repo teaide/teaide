@@ -1,8 +1,0 @@
-(melange.emit
- (target out)
- (alias elements)
- (modules x_diff)
- (preprocess
-  (pps melange.ppx))
- (module_systems
-  (es6 mjs)))

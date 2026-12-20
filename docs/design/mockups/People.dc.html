@@ -815,6 +815,7 @@ const STEPS = {
   'credit-back': () => ({ phase: 'driving', credit: 'back', as: 'greg' }),
   pool: () => ({ phase: 'driving', credit: 'on', sheet: 'share', tab: 'pool', as: 'greg' }),
   agents: () => ({ phase: 'driving', sheet: 'share', tab: 'agents', as: 'greg' }),
+  'agents-own': () => ({ phase: 'driving', sheet: 'share', tab: 'agents', roomAgent: 'own', as: 'greg' }),
   'agents-add': () => ({ phase: 'viewing', sheet: 'share', tab: 'agents', adding: true, as: 'greg' }),
   mention: () => ({ phase: 'viewing', mention: true, as: 'greg' }),
   to: () => ({ phase: 'driving', as: 'anna' }),
@@ -871,7 +872,7 @@ const go = (step) => {
   if (!['guest-name', 'guest-in', 'guest-ended', 'offline', 'reassign', 'follow'].includes(step) && !TOGETHER.includes(step)) S.as = 'greg';
   render();
 };
-const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'agents', 'agents-bring', 'agents-add', 'mention', 'to', 'to-pick', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
+const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'agents', 'agents-own', 'agents-bring', 'agents-add', 'mention', 'to', 'to-pick', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
 
 /* ---------- the scene: Greg at 1440, Asya on a phone, one sqlgg chat ---------- */
 const SCENE = [
@@ -945,7 +946,7 @@ const TRY = [
   ['w-this', 'This phone'], ['w-forget', 'Forget this Mac'], ['w-signout', 'Sign out'], ['w-revoked', 'The Mac revokes it'],
   ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['people-lan', 'Invite on this Wi-Fi'], ['link-lan', 'A Wi-Fi link'], ['people-none', 'No address: sign in'], ['link-relay', 'Signed in: a link for anywhere', 'await'], ['w-guest', 'Asya opens it anywhere', 'await'], ['w-guest-away', 'The Mac is away', 'await'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Greg'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Greg\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
-  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s key'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Greg confirms'], ['credit-on', 'Claude · Asya’s key'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['to', 'To: her Codex'], ['to-pick', 'Pick who answers'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
+  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s key'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Greg confirms'], ['credit-on', 'Claude · Asya’s key'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-own', 'The room’s agent: your own Claude Code', 'await'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['to', 'To: her Codex'], ['to-pick', 'Pick who answers'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
   ['Rooms in rooms'], ['rooms', 'The room map'], ['breakout', 'Start a breakout'], ['breakout-back', 'A breakout comes back'], ['widen', 'Widen'], ['subset', 'A message to a subset'],
   ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Asya’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Greg'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Asya watches, points'],
@@ -1634,7 +1635,7 @@ const sheets = (st) => {
   };
   const agentsTab = () => {
     const sw = (label, opts, on) => `<span class="cs" role="radiogroup" aria-label="${label}">${opts.map((o) => `<button role="radio" aria-checked="${o === on}">${o}</button>`).join('')}</span>`;
-    if (guest) return `<p class="lede">Bring your own agent into Greg’s room. It thinks on this device, with your skills and your memory, and your API key pays. On a Claude or ChatGPT plan it answers only you. Its hands are in sqlgg on Greg’s computer, in its own lane.</p>
+    if (guest) return `<p class="lede">Bring your own agent into Greg’s room. It thinks on this device, with your skills and your memory, and your API key pays. Its hands are in sqlgg on Greg’s computer, in its own lane.</p>
     <div class="sec-block"><h3>On this device</h3><div class="list">
       <div class="row ink-green">${av('codex')}<span class="rt"><span>Codex · your API key</span><small>Skills: sql-review, ocaml-style · AGENTS.md · memory stays here</small></span><span class="acts"><span class="nxt">chosen</span></span></div>
       <div class="row ink-teal">${av('claude')}<span class="rt"><span>Claude · not signed in on this device</span><small>Sign in to Claude Code here to bring it</small></span><span class="acts"><button class="btn gho sm" disabled>Bring</button></span></div></div></div>
@@ -1644,25 +1645,29 @@ const sheets = (st) => {
     <div class="sec-block"><h3>Your rules for your agent</h3><div class="list">
       <div class="row"><span class="rt"><span>What it sees</span><small>Never more than you can see</small></span><span class="acts">${sw('What it sees', ['This chat', 'Every chat you see'], 'This chat')}</span></div>
       <div class="row"><span class="rt"><span>When it joins</span><small>A summary costs least; it reads any message it needs</small></span><span class="acts">${sw('When it joins', ['A summary', 'The whole chat', 'From now on'], 'A summary')}</span></div>
-      <div class="row"><span class="rt"><span>Requests from others</span><small>Greg or Claude asking your agent for work; on a plan, Not taken</small></span><span class="acts">${sw('Requests', ['Ask me', 'Allowed', 'Not taken'], 'Ask me')}</span></div>
+      <div class="row"><span class="rt"><span>Requests from others</span><small>Greg or Claude asking your agent for work</small></span><span class="acts">${sw('Requests', ['Ask me', 'Allowed', 'Not taken'], 'Ask me')}</span></div>
       <div class="row"><span class="rt"><span>Your skills</span><small>sql-review, ocaml-style</small></span><span class="acts">${sw('Skills', ['Used, not shown', 'Shared in the room', 'Off'], 'Used, not shown')}</span></div>
       <div class="row"><span class="rt"><span>Spend on your key</span><small>It stops after the current call</small></span><span class="acts"><span class="input sm mono">50k today</span></span></div></div></div>
     <div class="actions">${btnAct('sec', 'Not now', 'close-sheet')}${btnAct('pri', 'Bring on these terms', 'step', 'models')}</div>
     <p class="helper">Your login and keys never leave this device. Only the model’s tool calls go to Greg’s computer, and their results come back. Pause or take your agent back at any time.</p>`;
-    const row = (who, agent, where, pays, lane, own) => `<div class="row ink-${P[agent].ink}">${av(agent)}<span class="rt"><span>${P[agent].name} · ${P[who].name}${who === 'greg' ? ' (you)' : ''}</span><small>Thinks on ${where} · ${pays}’s key · ${lane} · ${own}</small></span><span class="acts">${btnAct('gho sm', 'Pause', 'noop')}${who === 'greg' ? '' : btnAct('dgg sm', 'Remove', 'noop')}</span></div>`;
+    const own = st.roomAgent === 'own';
+    const answersGuests = (name) => `<div class="notice info">${G.info}<div><p><b>${name} will answer the room’s guests too.</b> Connect only access whose terms allow that.</p></div></div>`;
+    const row = (who, agent, where, pays, lane, role) => `<div class="row ink-${P[agent].ink}">${av(agent)}<span class="rt"><span>${P[agent].name}${who === 'greg' && own ? ' Code' : ''} · ${P[who].name}${who === 'greg' ? ' (you)' : ''}</span><small>Thinks on ${where} · ${pays} · ${lane} · ${role}</small></span><span class="acts">${btnAct('gho sm', 'Pause', 'noop')}${who === 'greg' ? '' : btnAct('dgg sm', 'Remove', 'noop')}</span></div>`;
     return `<p class="lede">Who answers in this room, where each agent thinks, and who pays. An agent always works in sqlgg here, in its own lane.</p>
-    <div class="field"><span class="lbl">Agents in this room</span><div class="radios">${[['The room’s agent only', 'Greg’s Claude answers everyone, on Greg’s API key.', false], ['People may bring their own', 'Each brought agent thinks on its owner’s device, with their skills and memory; its owner pays. On a plan it answers only its owner.', true]].map(([l, d, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span><small>${d}</small></span></button>`).join('')}</div></div>
-    <div class="sec-block"><h3>Here now</h3><div class="list">${row('greg', 'claude', 'this Mac', 'Greg', 'Greg’s lane', 'room’s agent')}${st.adding ? '' : row('anna', 'codex', 'Asya’s MacBook', 'Asya', 'Asya’s lane', 'her skills: sql-review, ocaml-style')}</div>
+    <div class="field"><span class="lbl">Agents in this room</span><div class="radios">${[['The room’s agent only', own ? 'Greg’s Claude Code answers everyone. It runs as Greg, on this Mac.' : 'Greg’s Claude answers everyone, on Greg’s API key.', false], ['People may bring their own', 'Each brought agent thinks on its owner’s device, with their skills and memory; its owner pays.', true]].map(([l, d, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span><small>${d}</small></span></button>`).join('')}</div></div>
+    <div class="sec-block"><h3>Here now</h3><div class="list">${row('greg', 'claude', 'this Mac', own ? 'your own agent' : 'Greg’s key', 'Greg’s lane', 'room’s agent')}${st.adding ? '' : row('anna', 'codex', 'Asya’s MacBook', 'Asya’s key', 'Asya’s lane', 'her skills: sql-review, ocaml-style')}</div>
+    ${own ? answersGuests('Claude Code') : ''}
     ${st.adding ? `<h3>Add one of yours</h3><div class="list">
-      <div class="row ink-green">${av('codex')}<span class="rt"><span>Codex · your ChatGPT login</span><small>On this Mac · its own lane · answers only you</small></span><span class="acts">${btnAct('pri sm', 'Add to this chat', 'step', 'driving')}</span></div>
+      <div class="row ink-green">${av('codex')}<span class="rt"><span>Codex · your own agent</span><small>On this Mac · its own lane</small></span><span class="acts">${btnAct('pri sm', 'Add to this chat', 'step', 'driving')}</span></div>
       <div class="row"><span class="rt"><span>Qwen · not set up</span><small>Add a key or a local model in Settings → Models</small></span><span class="acts"><button class="btn gho sm" disabled>Add to this chat</button></span></div></div>
+      ${answersGuests('Codex')}
       <p class="helper">Or type @ in the chat: @Codex calls it in, and it joins in its own lane.</p>` : `<div>${btnAct('gho sm', 'Add an agent…', 'step', 'agents-add')}</div>`}</div>
     <div class="sec-block"><h3>Rules for brought agents</h3><div class="list">
       <div class="row"><span class="rt"><span>Running code or leaving this computer</span><small>Tests, scripts, a push</small></span><span class="acts">${sw('Who answers', ['Asks me', 'Asks its owner', 'Allowed in its lane'], 'Asks me')}</span></div>
       <div class="row"><span class="rt"><span>sqlgg’s skills and AGENTS.md</span><small>From the repository; every agent here gets them</small></span><span class="acts">${sw('Project skills', ['On', 'Off'], 'On')}</span></div>
       <div class="row"><span class="rt"><span>People’s own skills</span><small>They travel with their agent and stay on their device</small></span><span class="acts">${sw('Own skills', ['Allowed', 'Not here'], 'Allowed')}</span></div>
       <div class="row"><span class="rt"><span>Spend per person</span><small>Each owner’s key pays for its own agent</small></span><span class="acts"><span class="input sm mono">no cap</span></span></div></div>
-      <p class="helper">A login can’t be lent: an agent on Asya’s plan answers only her. To pay together, chip in API keys in Pool.</p></div>`;
+      <p class="helper">To pay together, chip in API keys in Pool.</p></div>`;
   };
   const toolsTab = () => `<p class="lede">Share a tool server from this computer into the room. It keeps running here, so its secrets stay here.</p>
     <div class="sec-block"><h3>Your tool servers</h3><div class="list">

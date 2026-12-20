@@ -58,8 +58,8 @@ To lower the one of hand-written JS: `dune exec shell/js_lines/main.exe -- write
 ## Process
 
 - Everything in the repo is in English: code, UI text, demo data, docs, commits.
-- Every commit has one author: `Gleb <10594395+jongleb@users.noreply.github.com>` (GitHub `jongleb`). Verify the active Git identity before committing. Commits and PRs carry no co-author trailers or AI attribution.
-- Route requests for Dartea and teagent through the maintainer. Prepare the request using [`docs/requests.md`](docs/requests.md) and give it to the maintainer to pass on.
+- Every commit has one author, the person who made it. Verify the active Git identity before committing. Commits and PRs carry no co-author trailers or AI attribution.
+- Dartea and teagent are separate projects. Report what they lack as an issue in their own repositories (`jongleb/dartea`, `jongleb/teagent`); don't patch the vendored copies.
 - Test and live runs work on a clone in a scratch folder. Never touch a person's real projects, `~/.config/teaide`, or this repo's `.teaide/`.
 - Share a local preview from a scratch clone at intermediate UI milestones.
 - Live model runs need the maintainer's yes; tests use replay.

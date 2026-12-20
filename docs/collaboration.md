@@ -20,7 +20,7 @@ Built so far: the first sharing verb (below, "The first sharing verb"); the rest
 ### The mechanism: a shared thing is a handle
 
 Sharing reuses the kernel's capabilities, so there is no separate permission system for collaboration:
-- To share X with someone with rights R, TeaIDE mints a handle on X with rights R and gives it to that person. The kernel side is R-T163 in `requests.md`.
+- To share X with someone with rights R, TeaIDE mints a handle on X with rights R and gives it to that person. The kernel side is R-T163 in the private request log.
 - At rest the handle is a macaroon bound to its holder (`network.md` §9.2).
 - The giver keeps the revoker. Revoking the grant takes the thing back from everyone it was passed on to.
 - A holder can narrow a handle and pass it on, but can never widen it.

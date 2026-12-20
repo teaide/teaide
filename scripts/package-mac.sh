@@ -38,10 +38,12 @@ fail() { echo "package-mac: $*" >&2; exit 1; }
 for tool in swiftc codesign hdiutil otool; do command -v "$tool" >/dev/null || fail "$tool is missing; install Xcode's command line tools (xcode-select --install)"; done
 case "$version" in [0-9]*.[0-9]*.[0-9]*) ;; *) fail "VERSION holds '$version', not a version such as 0.1.0" ;; esac
 
+minimum=$(plutil -extract LSMinimumSystemVersion raw "$root/packaging/macos/Info.plist")
 built="$root/_build/default"
 if [ "$build" = yes ]; then
   : "${DARTEA:=$HOME/Home/dartea/_build/default/bin/main.exe}"
-  export DARTEA
+  MACOSX_DEPLOYMENT_TARGET=$minimum
+  export DARTEA MACOSX_DEPLOYMENT_TARGET
   command -v opam >/dev/null || fail "opam is missing"
   eval "$(opam env --switch="${TEAIDE_OPAM_SWITCH:-test54}" --set-switch)"
   echo "package-mac: building TeaIDE $version (opam switch ${TEAIDE_OPAM_SWITCH:-test54}, Dartea $DARTEA)"
@@ -64,7 +66,7 @@ case "$flavour" in
   debug) swift_flags="-Onone -g -D DEBUG" ;;
 esac
 # shellcheck disable=SC2086
-swiftc -swift-version 5 $swift_flags -target arm64-apple-macos13.0 -module-name TeaIDE \
+swiftc -swift-version 5 $swift_flags -target "arm64-apple-macos$minimum" -module-name TeaIDE \
   -o "$contents/MacOS/TeaIDE" "$root"/packaging/macos/Launcher/*.swift -framework AppKit -framework WebKit
 
 cp "$built/core/bin/main.exe" "$contents/Helpers/teaide"
@@ -82,9 +84,18 @@ chmod -R u+w,go-w "$app"
 chmod 755 "$contents/MacOS/TeaIDE" "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp"
 plutil -lint "$contents/Info.plist" >/dev/null
 
+machos=$(find "$app" -type f -exec sh -c 'file -b "$1" | grep -q "^Mach-O" && echo "$1"' sh {} \;)
 for program in "$contents/MacOS/TeaIDE" "$contents/Helpers/teaide" "$contents/Helpers/teaide-mcp"; do
+  printf '%s\n' "$machos" | grep -qxF "$program" || fail "$(basename "$program") is not a Mach-O program"
+done
+for program in $machos; do
   foreign=$(otool -L "$program" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' || true)
   [ -z "$foreign" ] || fail "$(basename "$program") links libraries a Mac may not have, which the app would have to carry in Contents/Frameworks: $foreign"
+  for minos in $(vtool -show-build "$program" | awk '$1 == "minos" {print $2}'); do
+    [ "$(printf '%s\n%s\n' "$minos" "$minimum" | sort -V | tail -n 1)" = "$minimum" ] \
+      || fail "${program#"$app/"} needs macOS $minos, above the app's LSMinimumSystemVersion $minimum; build it with MACOSX_DEPLOYMENT_TARGET=$minimum"
+  done
+  vtool -show-build "$program" | grep -q minos || fail "${program#"$app/"} says no minimum macOS (LC_BUILD_VERSION)"
 done
 
 identity=${TEAIDE_SIGN_IDENTITY:--}
@@ -106,7 +117,7 @@ if [ "$image" = yes ]; then
   stage=$(mktemp -d "${TMPDIR:-/tmp}/teaide-dmg.XXXXXX")
   files="$stage/files"
   mount="$stage/volume"
-  trap 'hdiutil detach -quiet -force "$mount" 2>/dev/null; rm -rf "$stage"' EXIT
+  trap 'hdiutil detach -quiet -force "$mount" 2>/dev/null || :; rm -rf "$stage"' EXIT
   mkdir -p "$files/.background" "$mount"
   cp -R "$app" "$files/TeaIDE.app"
   ln -s /Applications "$files/Applications"

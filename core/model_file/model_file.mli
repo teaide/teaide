@@ -4,6 +4,7 @@
 type t = {
   profiles : Protocol.configured_model list option;
   provider : string option;
+  brand : Protocol.model_brand option;
   base_url : string option;
   model : string option;
   effort : string option;
@@ -26,5 +27,31 @@ val of_choice : Protocol.configured_model -> t
 (** The names of the fields above: the rest of the file is the person's. *)
 val own : string list
 
-(** What a provider is called in the file. *)
-val provider : Protocol.configured_model -> string
+(** A provider the file names by its word. *)
+module Provider : sig
+  type t = Codex | Claude | Anthropic | Openai | Command | Replay
+
+  (** What a file's [provider] says: a provider TeaIDE knows, or another word. *)
+  type said = Known of t | Unknown of string
+
+  val said : string -> said
+  val word : t -> string
+end
+
+(** The provider a choice is written under. *)
+val provider : Protocol.configured_model -> Provider.t
+
+(** What the file's [provider] says, when it says one. *)
+val said : t -> Provider.said option
+
+(** Where a choice's model comes from: the settings keep one profile of each. *)
+type source = Codex | Claude | Anthropic | Brand of Protocol.model_brand | Address | Command | Replay
+
+val equal_source : source -> source -> bool
+val source : Protocol.configured_model -> source
+
+(** The choice, when this build offers it: a release build never offers Replay. *)
+val offered : Build.t -> Protocol.configured_model -> (Protocol.configured_model, string) result
+
+(** The file as this build reads it: a release build reads one that names Replay as no model chosen. *)
+val in_build : Build.t -> t -> t option

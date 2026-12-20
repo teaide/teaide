@@ -11,7 +11,8 @@
 #   OUT  where the packaged app is left; a fresh temporary folder when left out
 #
 # The API token is the keychain's generic password of account teaide, service cloudflare-pages (Cloudflare Pages Edit);
-# it passes to wrangler through the environment and to curl on its standard input, never as an argument. $DARTEA names
+# it passes to wrangler through the environment and to curl on its standard input, never as an argument. The account id
+# is $CLOUDFLARE_ACCOUNT_ID, else the keychain's generic password of account teaide, service cloudflare-account. $DARTEA names
 # the pinned Dartea (docs/dev.md), as for any build of the shell.
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -22,7 +23,9 @@ out=${1:-$(mktemp -d "${TMPDIR:-/tmp}/teaide-app.XXXXXX")/app}
 : "${DARTEA:?DARTEA is the pinned Dartea main.exe (docs/dev.md)}"
 CLOUDFLARE_API_TOKEN=$(security find-generic-password -a teaide -s cloudflare-pages -w) ||
   fail "no Cloudflare token in the keychain: security add-generic-password -a teaide -s cloudflare-pages -w"
-CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-<CLOUDFLARE_ACCOUNT_ID>}
+CLOUDFLARE_ACCOUNT_ID=${CLOUDFLARE_ACCOUNT_ID:-$(security find-generic-password -a teaide -s cloudflare-account -w 2>/dev/null || true)}
+[ -n "$CLOUDFLARE_ACCOUNT_ID" ] ||
+  fail "no Cloudflare account id: set CLOUDFLARE_ACCOUNT_ID or keep it in the keychain: security add-generic-password -a teaide -s cloudflare-account -w"
 export CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
 
 dune build --root "$root" @default

@@ -5,6 +5,7 @@ type step =
   | Key of string
   | Submit of { field : string; text : string }
   | Pointer of { press : Canvas.press; x : float; y : float }
+  | Ticks of int
   | Feed of { source : string; data : Yojson.Safe.t }
   | Answer of { call : string; answer : (Yojson.Safe.t, string) result }
 
@@ -23,6 +24,7 @@ module Control = struct
     key : string option; [@option]
     placeholder : string option; [@option]
     pointer : Derived.Foreign.t option; [@option]
+    every : Derived.Foreign.t option; [@option]
   }
   [@@deriving of_json]
 end
@@ -47,6 +49,7 @@ module File = struct
     pointer : pointer option; [@option] [@drop_default]
     feed : feed option; [@option] [@drop_default]
     answer : Derived.Foreign.t option; [@option] [@drop_default]
+    ticks : int option; [@option] [@drop_default]
   }
   [@@deriving of_json] [@@disallow_extra_fields]
 
@@ -56,7 +59,7 @@ end
 let of_json json =
   let unreadable report = Error (`Replay (Unreadable report)) in
   let step index json =
-    let wrong () = unreadable (Printf.sprintf "step %d is not one of shows, hides, press, key, submit, pointer, feed or answer, as the examples write them" index) in
+    let wrong () = unreadable (Printf.sprintf "step %d is not one of shows, hides, press, key, submit, pointer, feed, answer or ticks (at least one), as the examples write them" index) in
     let answer answer =
       match (Derived.Foreign.read File.answered_of_json answer, Derived.Foreign.read File.refused_of_json answer) with
       | Ok answered, _ -> Some (answered.call, Ok (Derived.Foreign.given answered.data))
@@ -64,17 +67,18 @@ let of_json json =
       | Error _, Error _ -> None
     in
     match Derived.Foreign.read File.step_of_json json with
-    | Ok { shows = Some text; hides = None; press = None; key = None; submit = None; pointer = None; feed = None; answer = None } -> Ok (Shows text)
-    | Ok { shows = None; hides = Some text; press = None; key = None; submit = None; pointer = None; feed = None; answer = None } -> Ok (Hides text)
-    | Ok { shows = None; hides = None; press = Some label; key = None; submit = None; pointer = None; feed = None; answer = None } -> Ok (Press label)
-    | Ok { shows = None; hides = None; press = None; key = Some key; submit = None; pointer = None; feed = None; answer = None } -> Ok (Key key)
-    | Ok { shows = None; hides = None; press = None; key = None; submit = Some { field; text }; pointer = None; feed = None; answer = None } -> Ok (Submit { field; text })
-    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = Some { press; x; y }; feed = None; answer = None } ->
+    | Ok { shows = Some text; hides = None; press = None; key = None; submit = None; pointer = None; feed = None; answer = None; ticks = None } -> Ok (Shows text)
+    | Ok { shows = None; hides = Some text; press = None; key = None; submit = None; pointer = None; feed = None; answer = None; ticks = None } -> Ok (Hides text)
+    | Ok { shows = None; hides = None; press = Some label; key = None; submit = None; pointer = None; feed = None; answer = None; ticks = None } -> Ok (Press label)
+    | Ok { shows = None; hides = None; press = None; key = Some key; submit = None; pointer = None; feed = None; answer = None; ticks = None } -> Ok (Key key)
+    | Ok { shows = None; hides = None; press = None; key = None; submit = Some { field; text }; pointer = None; feed = None; answer = None; ticks = None } -> Ok (Submit { field; text })
+    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = Some { press; x; y }; feed = None; answer = None; ticks = None } ->
         Ok (Pointer { press = (match press with Down -> Canvas.Down | Up -> Up | Move -> Move); x; y })
-    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = None; feed = Some { source; data }; answer = None } ->
+    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = None; feed = Some { source; data }; answer = None; ticks = None } ->
         Ok (Feed { source; data = Derived.Foreign.given data })
-    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = None; feed = None; answer = Some given } ->
+    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = None; feed = None; answer = Some given; ticks = None } ->
         Option.fold ~none:(wrong ()) ~some:(fun (call, answer) -> Ok (Answer { call; answer })) (answer given)
+    | Ok { shows = None; hides = None; press = None; key = None; submit = None; pointer = None; feed = None; answer = None; ticks = Some count } when count > 0 -> Ok (Ticks count)
     | Ok _ | Error _ -> wrong ()
   in
   match (Derived.read File.of_json json, Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json) with
@@ -228,6 +232,19 @@ let run modules t =
                        (fun path -> path @ [ Wire.Key "pointer"; Wire.Index 1 ])
                        (path pointer json))
                     [ Canvas.pointer press ~x ~y ] "no canvas has Canvas.onPointer"
+              | Ticks count ->
+                  let rec ticked left (fed, live) =
+                    match (left, Result.map (fun value -> (value, path (control (fun fields -> Option.map ignore fields.Control.every) () "onTick") (Wire.json value))) (shown live)) with
+                    | 0, _ -> Lwt.return_ok (fed, live)
+                    | _, Ok (_, None) when left = count -> Lwt.return_error "the view has no clock: no Widget.onFrame or Widget.every"
+                    | _, Ok (_, None) -> Lwt.return_ok (fed, live)
+                    | _, Error report -> Lwt.return_error report
+                    | _, Ok (value, Some found) ->
+                        let* message = Lwt.return (Result.map_error said (Live.message live ~view:value (found @ [ Wire.Key "onTick" ]) [])) in
+                        let* live, tasks = Lwt.return (Result.map_error said (Live.updated live message)) in
+                        Lwt_result.bind (settled fed 64 live tasks) (fun live -> ticked (left - 1) (fed, live))
+                  in
+                  ticked count (fed, live)
               | Feed { source; data } -> (
                   let fed = { fed with sources = (source, data) :: List.remove_assoc source fed.sources } in
                   match Result.map (List.find_opt (fun (listening : Live.listening) -> listening.source = source)) (Live.listening live) with

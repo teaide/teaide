@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.2 · 2026-12-20
+
+- **Invite anyone, from any network.** Signed in to the cloud, your invite is an app.teaide.dev link that opens
+  anywhere. The guest needs no account and signs in to nothing. The invite's secret stays in the link's fragment,
+  which no server sees, and everything between the guest and your Mac is sealed end to end through TeaIDE's cloud,
+  which cannot read it; it sees only that a guest of an invite is linked, when, and how much flows. Revoking the
+  invite, or its expiry, cuts the guest off. Signed out, an invite is the Tailscale or Wi-Fi link, as before
+  (`docs/cloud.md`, "Guests through the cloud").
+- **Model sources in two groups.** Settings › Model offers **With a key**: Anthropic, OpenAI, OpenRouter, Qwen,
+  DeepSeek, Gemini or any OpenAI-compatible address; and **Your own agent**: Claude Code, Codex or Any command. A key
+  stays on this computer. Any command now answers your own chats in a release build, as Claude Code and Codex do;
+  TeaIDE's own helpers, such as making widgets, still need a key or a local model. When a room's agent is your own,
+  Share › Agents says it will answer the room's guests too. Replay is offered only in development builds, and a
+  release build treats a project that still names it as having no model yet.
+- **Lane Hop, a new game in the Store.** Run three lanes of track at dusk: change lanes past the trains, jump the
+  barriers and pick up the coins, with the keyboard or by touch.
+- **A Grafana widget from your words.** Ask for one and the widget maker builds it on Grafana's real MCP server
+  (`mcp-grafana`); the Grafana app (1.1.1) runs that server with its usage statistics to Grafana Labs turned off.
+- **No demo items in a release.** Waiting for you in a release build shows only what is real; the demo stand-ins run
+  in development builds only.
+- **macOS 13 and later, for real.** 0.1.1's bundled core and `teaide-mcp` were marked as needing the macOS of the
+  machine that built them (26), so on macOS 13 to 15 its core would not start. Every program in the app now targets
+  macOS 13, and the build stops when one does not.
+- **Known limits.** Images the core serves (screenshots, attachments) and the collaborative editor don't reach a
+  guest or a phone through the cloud yet. A guest's words never run on your Claude or ChatGPT plan.
+
 ## 0.1.1 · 2026-12-20
 
 - **Your phone from any network.** Open app.teaide.dev on your phone, sign in with the GitHub account your Mac uses, pick your Mac and type the code it shows under Waiting for you, once. Everything between the phone and the Mac is sealed end to end (X25519, ChaCha20-Poly1305) through TeaIDE's cloud, which cannot read it; it sees only which devices talk, when and how much (`docs/cloud.md`).
@@ -18,7 +44,7 @@
 ## 0.1.0 · 2026-11-29
 
 The first release: an IDE where agents write the code and people review it, as `TeaIDE.app` for macOS on Apple
-silicon (`docs/release.md`). It gathers what the sqlgg dogfood run (`docs/dogfood/2026-11-27-sqlgg.md`) asked for.
+silicon (`docs/release.md`). It gathers what the sqlgg dogfood run (the private sqlgg dogfood notes) asked for.
 
 - **The agent-first shell.** A project opens on the Agents canvas, the start prompt alone until the first goal. ⌘1
   Agents, ⌘2 Diff, ⌘E the code panel beside them. With no project open, the start screen opens a folder, clones a

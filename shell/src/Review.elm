@@ -1,6 +1,6 @@
 module Review exposing (Grouping(..), Handlers, Letter(..), Sheet, Sheeted, document, evidence, title)
 
-{-| The review of a staged diff or of a pull request from GitHub as a document of the editor area, and the agent's evidence beside it: system views the shell draws itself, because Accept is the person's decision and only the shell may offer it (docs/research/visual.md 2.12).
+{-| The review of a staged diff or of a pull request from GitHub as a document of the editor area, and the agent's evidence beside it: system views the shell draws itself, because Accept is the person's decision and only the shell may offer it (the visual research, 2.12).
 -}
 
 import Arrange exposing (Arrangement, Change(..), Mark(..))

@@ -254,7 +254,7 @@ let protocol =
               field "next_lease" Int;
             ];
         };
-        { name = "callable_agent"; fields = [ field "name" String; field "brand" String; field "label" String ] };
+        { name = "callable_agent"; fields = [ field "name" String; field "brand" String; field "label" String; field "runs" (Variant "agent_runs") ] };
         {
           name = "project_models";
           fields =
@@ -263,6 +263,8 @@ let protocol =
               field "default_choice" (Option (Variant "configured_model"));
               field "profiles" (List (Variant "configured_model"));
               field "anthropic_key" (Variant "model_key");
+              field "keyed" (List (Variant "model_brand"));
+              field "build" (Variant "build_kind");
               field "dictation" (Variant "dictation_setting");
             ];
         };
@@ -541,10 +543,25 @@ let protocol =
               case "codex_model" [ field "model" String; field "effort" String ];
               case "claude_model" [ field "model" String ];
               case "anthropic_model" [ field "model" String ];
+              case "brand_model" [ field "brand" (Variant "model_brand"); field "model" String ];
               case "openai_model" [ field "base_url" String; field "model" String ];
+              case "command_model" [ field "command" String; field "args" (List String) ];
               case "replay_model" [ field "script" String ];
             ];
         };
+        {
+          name = "model_brand";
+          cases =
+            [
+              named "openai" "brand_openai" [];
+              named "openrouter" "brand_openrouter" [];
+              named "qwen" "brand_qwen" [];
+              named "deepseek" "brand_deepseek" [];
+              named "gemini" "brand_gemini" [];
+            ];
+        };
+        { name = "build_kind"; cases = [ named "development" "development_build" []; named "release" "release_build" [] ] };
+        { name = "agent_runs"; cases = [ named "with_key" "runs_with_key" []; named "as_you" "runs_as_you" [ field "program" String ] ] };
         { name = "model_key"; cases = [ case "key_available" []; case "key_required" [] ] };
         {
           name = "model_setup";
