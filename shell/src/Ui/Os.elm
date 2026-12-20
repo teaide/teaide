@@ -5,6 +5,8 @@ module Ui.Os exposing
     , Waited
     , waitingTile
     , waitingFeed
+    , waitingNone
+    , waitingNoneFeed
     , Brand(..)
     , Titled(..)
     , ways
@@ -2909,7 +2911,16 @@ waitingTile tile =
                 []
     in
     Html.div [ class "hs-wait", attribute "aria-label" ("Waiting for you, " ++ String.fromInt tile.count ++ " items") ]
-        [ Html.div [ class "hs-wait-head" ] [ Html.strong [] [ Html.text "Waiting for you" ], Html.span [ class "hs-wait-count" ] [ Html.text (String.fromInt tile.count) ] ]
+        [ Html.div [ class "hs-wait-head" ]
+            (Html.strong [] [ Html.text "Waiting for you" ]
+                :: (case tile.count of
+                        0 ->
+                            []
+
+                        _ ->
+                            [ Html.span [ class "hs-wait-count" ] [ Html.text (String.fromInt tile.count) ] ]
+                   )
+            )
         , Html.div [ class "hs-wait-rows" ]
             (List.map
                 (\row -> Html.div [ class "hs-wait-row" ] [ appMark "" row.source, Html.span [ class "hs-wait-t" ] [ Html.text row.title ], Html.span [ class "hs-wait-m" ] [ Html.text row.age ] ])
@@ -2934,6 +2945,53 @@ waitingTile tile =
                     tile.change
                 )
             )
+        ]
+
+
+waitingNone : { offers : List { source : String, title : String, brings : String }, onConnect : msg } -> Html msg
+waitingNone none =
+    let
+        named =
+            List.map .title (List.take 4 none.offers)
+
+        listed =
+            case List.reverse named of
+                last :: rest ->
+                    String.join ", " (List.reverse rest) ++ " or " ++ last
+
+                [] ->
+                    ""
+    in
+    Html.div [ class "hs-wait hs-wait-none", attribute "aria-label" "Waiting for you, nothing yet" ]
+        [ Html.div [ class "hs-wait-head" ] [ Html.strong [] [ Html.text "Waiting for you" ] ]
+        , Html.p [ class "hs-wait-say" ] [ Html.text "Nothing waits for you yet." ]
+        , Html.p [ class "hs-wait-why" ] [ Html.text ("Connect " ++ listed ++ ", and what needs you there lands here, newest first.") ]
+        , Html.span [ class "hs-wait-ter", attribute "role" "button", attribute "tabindex" "0", attribute "data-connect" "", tapped none.onConnect ] [ Html.text "Connect from the Store" ]
+        , Html.div [ class "hs-wait-offer" ]
+            (List.map (\offer -> Html.span [] [ appMark "hs-wait-sm" offer.source, Html.text offer.title ]) (List.take 4 none.offers)
+                ++ [ Html.span [] [ Html.text "and more in the Store" ] ]
+            )
+        ]
+
+
+waitingNoneFeed : { offers : List { source : String, title : String, brings : String }, onConnect : msg } -> Html msg
+waitingNoneFeed none =
+    Html.section [ class "hs-wait-feed" ]
+        [ Html.h2 [] [ Html.text "Waiting for you" ]
+        , Html.p [ class "hs-wait-lede" ] [ Html.text "Nothing waits for you yet: no service is connected." ]
+        , Html.div [ class "hs-wait-day" ] [ Html.span [] [ Html.text "What each one brings here" ] ]
+        , Html.ul [ class "hs-wait-brings" ]
+            (List.map
+                (\offer ->
+                    Html.li []
+                        [ appMark "hs-wait-lg" offer.source
+                        , Html.div [] [ Html.div [] [ Html.text offer.title ], Html.div [ class "hs-wait-meta" ] [ Html.text offer.brings ] ]
+                        ]
+                )
+                none.offers
+            )
+        , Html.button [ class "hs-wait-pri hs-wait-connect", attribute "type" "button", attribute "data-connect" "", tapped none.onConnect ] [ Html.text "Connect from the Store" ]
+        , Html.p [ class "hs-wait-foot" ] [ Html.text "Each signs in with your own account, on this computer; nothing goes through our cloud." ]
         ]
 
 

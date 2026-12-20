@@ -161,8 +161,11 @@ module Widget exposing
     , Menu(..)
     , Waited
     , WaitingSource
+    , WaitingOffer
     , waitingTile
     , waitingFeed
+    , waitingNone
+    , waitingNoneFeed
     , loading
     , masterDetail
     , menu
@@ -622,6 +625,12 @@ type alias WaitingSource =
     { source : String, title : String }
 
 
+{-| A source Waiting for you could read once connected: its Store name, its title, and what it brings here.
+-}
+type alias WaitingOffer =
+    { source : String, title : String, brings : String }
+
+
 {-| Whether something waiting came after what the person last saw.
 -}
 type Arrival
@@ -917,6 +926,10 @@ type Widget msg
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
       -- Waiting for you on Home (board M): the count, the newest few with their source's mark and age, and the sources line, or the last change by words with its Undo.
     | WaitingTile { count : Int, rows : List { source : String, title : String, age : String }, sources : List WaitingSource, change : Maybe { words : String, onUndo : msg } }
+      -- Waiting for you on Home with nothing connected yet: it says so, names the first few sources it would read, and offers one way to connect them.
+    | WaitingNone { offers : List WaitingOffer, onConnect : Action msg }
+      -- Waiting for you opened with nothing connected: what each source would bring here, and the one way to connect them.
+    | WaitingNoneFeed { offers : List WaitingOffer, onConnect : Action msg }
       -- Waiting for you opened: filter chips by source with counts, the new items (with Mark all seen) and the earlier ones as cards, a foot line, and on the phone the item picked as a sheet.
     | WaitingFeed { chips : List { source : Maybe String, label : String, count : Int, lit : Pick, onPick : msg }, fresh : List (Waited msg), earlier : List (Waited msg), onSeen : msg, foot : String, picked : Maybe (Waited msg), onClose : msg }
 
@@ -1183,6 +1196,16 @@ waitingTile spec =
 waitingFeed : { chips : List { source : Maybe String, label : String, count : Int, lit : Pick, onPick : msg }, fresh : List (Waited msg), earlier : List (Waited msg), onSeen : msg, foot : String, picked : Maybe (Waited msg), onClose : msg } -> Widget msg
 waitingFeed spec =
     WaitingFeed spec
+
+
+waitingNone : { offers : List WaitingOffer, onConnect : Action msg } -> Widget msg
+waitingNone spec =
+    WaitingNone spec
+
+
+waitingNoneFeed : { offers : List WaitingOffer, onConnect : Action msg } -> Widget msg
+waitingNoneFeed spec =
+    WaitingNoneFeed spec
 
 
 liveTile : { badge : Maybe Int, faces : List ( TileSize, List (Widget msg) ) } -> Widget msg -> Widget msg

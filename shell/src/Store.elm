@@ -1,4 +1,4 @@
-module Store exposing (Model, Msg, Order(..), Showing(..), answered, appView, empty, journaled, linked, opened, refreshed, said, skeleton, update, view, window)
+module Store exposing (Model, Msg, Order(..), Showing(..), answered, appView, empty, integrations, journaled, linked, opened, refreshed, said, skeleton, update, view, window)
 
 {-| The IDE Store (docs/store.md): the apps the stores in the person's settings list, an app's page, and the apps installed. It reads and asks through the core-hosted `store` integration; an install is only proposed here and lands on the person's consent card.
 -}
@@ -150,7 +150,16 @@ type alias Listing =
     , installed : Maybe String
     , update : Maybe String
     , opens : Maybe String
+    , feeds : Maybe String
     }
+
+
+{-| Which apps Browse lists: all of them, one kind, or the integrations, the apps that bring something to Waiting for you.
+-}
+type Shelf
+    = AllApps
+    | OfKind String
+    | Integrations
 
 
 type alias Release =
@@ -195,7 +204,7 @@ type alias Source =
 type alias Model =
     { showing : Showing
     , search : String
-    , kind : Maybe String
+    , shelf : Shelf
     , apps : Load (List Listing)
     , stores : List Source
     , pinning : Pinning
@@ -214,7 +223,7 @@ type alias Model =
 
 type Msg
     = Searched String
-    | Picked (Maybe String)
+    | Picked Shelf
     | Show Showing
     | Install String
     | Update (Maybe String)
@@ -242,7 +251,7 @@ empty : Model
 empty =
     { showing = Browse
     , search = ""
-    , kind = Nothing
+    , shelf = AllApps
     , apps = Loading
     , stores = []
     , pinning = OpenSources
@@ -291,7 +300,7 @@ said : Protocol.StoreView -> String -> Model -> ( Model, List Command )
 said asked words model =
     case asked of
         Protocol.StoreBrowse browse ->
-            opened Browse { model | search = browse.search, kind = browse.kind, notice = Just (Said words) }
+            opened Browse { model | search = browse.search, shelf = Maybe.withDefault AllApps (Maybe.map OfKind browse.kind), notice = Just (Said words) }
 
         Protocol.StoreAppPage page ->
             opened (Page page.app) { model | notice = Just (Said words) }
@@ -316,6 +325,13 @@ journaled body model =
 
         _ ->
             model
+
+
+{-| The Store on its integrations, every word of a search let go.
+-}
+integrations : Model -> Model
+integrations model =
+    { model | search = "", shelf = Integrations, notice = Nothing }
 
 
 opened : Showing -> Model -> ( Model, List Command )
@@ -376,8 +392,8 @@ update msg model =
         Searched text ->
             ( { model | search = text, showing = Browse }, [], Nothing )
 
-        Picked kind ->
-            ( { model | kind = kind, showing = Browse }, [], Nothing )
+        Picked shelf ->
+            ( { model | shelf = shelf, showing = Browse }, [], Nothing )
 
         Show showing ->
             let
@@ -555,7 +571,7 @@ texts key =
 
 listingDecoder : Decode.Decoder Listing
 listingDecoder =
-    Decode.map8 (\name title summary author store kindsOf tags version -> { name = name, title = title, summary = summary, author = author, store = store, kinds = kindsOf, category = Nothing, icon = Nothing, tags = tags, version = version, size = 0, installed = Nothing, update = Nothing, opens = Nothing })
+    Decode.map8 (\name title summary author store kindsOf tags version -> { name = name, title = title, summary = summary, author = author, store = store, kinds = kindsOf, category = Nothing, icon = Nothing, tags = tags, version = version, size = 0, installed = Nothing, update = Nothing, opens = Nothing, feeds = Nothing })
         (text "name")
         (text "title")
         (text "summary")
@@ -566,7 +582,7 @@ listingDecoder =
         (text "version")
         |> Decode.andThen
             (\listing ->
-                Decode.map6 (\size installed newer opens category icon -> { listing | size = size, installed = installed, update = newer, opens = opens, category = category, icon = icon })
+                Decode.map7 (\size installed newer opens category icon feeds -> { listing | size = size, installed = installed, update = newer, opens = opens, category = category, icon = icon, feeds = feeds })
                     (Decode.oneOf [ Decode.field "size" Decode.int, Decode.succeed 0 ])
                     (maybeText "installed")
                     (maybeText "update")
@@ -598,6 +614,7 @@ listingDecoder =
                         (text "category")
                     )
                     (maybeText "icon")
+                    (maybeText "feeds")
             )
 
 
@@ -1013,7 +1030,16 @@ matches model listing =
             String.toLower (String.join " " (listing.name :: listing.title :: listing.summary :: listing.author :: listing.tags))
     in
     List.all (\word -> String.contains word haystack) words
-        && Maybe.withDefault True (Maybe.map (\kind -> List.member kind listing.kinds) model.kind)
+        && (case model.shelf of
+                AllApps ->
+                    True
+
+                OfKind kind ->
+                    List.member kind listing.kinds
+
+                Integrations ->
+                    listing.feeds /= Nothing
+           )
 
 
 rows : List (Html Msg) -> Html Msg
@@ -1081,7 +1107,7 @@ browse model =
             Html.button
                 [ class
                     ("cds--tag cds--tag--sm cds--tag--selectable store-kind"
-                        ++ (if model.kind == value then
+                        ++ (if model.shelf == value then
                                 " cds--tag--selectable-selected"
 
                             else
@@ -1089,20 +1115,30 @@ browse model =
                            )
                     )
                 , attribute "aria-pressed"
-                    (if model.kind == value then
+                    (if model.shelf == value then
                         "true"
 
                      else
                         "false"
                     )
-                , attribute "data-kind" (Maybe.withDefault "all" value)
+                , attribute "data-kind"
+                    (case value of
+                        AllApps ->
+                            "all"
+
+                        OfKind kind ->
+                            kind
+
+                        Integrations ->
+                            "integrations"
+                    )
                 , Html.Events.onClick (Picked value)
                 ]
                 [ Html.span [ class "cds--tag__label" ] [ Html.text label ] ]
     in
     Html.div [ class "store-browse" ]
         [ Html.div [ class "store-kinds", attribute "role" "group", attribute "aria-label" "Kinds" ]
-            (chip Nothing "All" :: List.map (\( value, label ) -> chip (Just value) label) kinds)
+            (chip AllApps "All" :: chip Integrations "Integrations" :: List.map (\( value, label ) -> chip (OfKind value) label) kinds)
         , case model.apps of
             Loading ->
                 Skeleton.rows 5

@@ -443,6 +443,7 @@ type Ref
     | GalleryRef
     | ProjectsRef
     | StoreRef
+    | StoreIntegrationsRef
     | AccountRef
     | ThreadRef String
 
@@ -3867,6 +3868,20 @@ decoded depth wiring path =
                                 )
                             )
 
+                    "WaitingNone" ->
+                        at 1
+                            (Decode.map2 (\offers connect -> Native (Ui.Os.waitingNone { offers = offers, onConnect = Maybe.withDefault (pressed [ int 1, key "onConnect" ]) connect }))
+                                (Decode.field "offers" (Decode.list (Decode.map3 (\source title brings -> { source = source, title = title, brings = brings }) (text "source") (text "title") (text "brings"))))
+                                (Decode.field "onConnect" (actionOf wiring (path ++ [ int 1, key "onConnect" ])))
+                            )
+
+                    "WaitingNoneFeed" ->
+                        at 1
+                            (Decode.map2 (\offers connect -> Native (Ui.Os.waitingNoneFeed { offers = offers, onConnect = Maybe.withDefault (pressed [ int 1, key "onConnect" ]) connect }))
+                                (Decode.field "offers" (Decode.list (Decode.map3 (\source title brings -> { source = source, title = title, brings = brings }) (text "source") (text "title") (text "brings"))))
+                                (Decode.field "onConnect" (actionOf wiring (path ++ [ int 1, key "onConnect" ])))
+                            )
+
                     "WaitingFeed" ->
                         let
                             waited steps =
@@ -4985,6 +5000,9 @@ refOf =
 
                         "Store" ->
                             Decode.succeed StoreRef
+
+                        "StoreIntegrations" ->
+                            Decode.succeed StoreIntegrationsRef
 
                         "Account" ->
                             Decode.succeed AccountRef

@@ -2,7 +2,8 @@ module WaitingForYou exposing (main)
 
 {-| Waiting for you (board M, Waiting.dc.html): what every integration the person connected needs from them, newest
 first, from the core's `waiting` integration. On Home it is a large tile: the count, the newest four with their
-source's mark and age, and the sources line, or the last change by words with its Undo. Opened, it is the feed: chips
+source's mark and age, and the sources line, or the last change by words with its Undo; with no source connected yet it
+says so and offers Connect from the Store, which opens the Store on its integrations. Opened, it is the feed: chips
 by source, the new items with Mark all seen, the earlier ones, each with Ask an agent (a chat with the item attached),
 Open, and ⋯ for Later or Mute this kind; on the phone an item tapped rises as a sheet. A factory widget: it uses only
 the `Waiting` module and the rights in its app.json.
@@ -119,7 +120,7 @@ view : Model -> Widget Msg
 view model =
     let
         listed =
-            Feed.withDefault { items = [], sources = [], fresh = 0, change = Nothing } model.listed
+            Feed.withDefault { items = [], sources = [], fresh = 0, change = Nothing, connected = [], offers = [] } model.listed
 
         appearing =
             List.foldl
@@ -230,5 +231,16 @@ view model =
                             Nothing
                 , onClose = Closed
                 }
+        offers =
+            List.map (\offer -> { source = offer.source, title = offer.title, brings = offer.brings }) listed.offers
+
+        connect =
+            Action.Open Action.StoreIntegrations
     in
-    Widget.liveTile { badge = Nothing, faces = [ ( Widget.Large, [ tile ] ) ] } (Widget.screen "Waiting for you" feed)
+    case ( listed.connected, listed.items, model.listed ) of
+        ( [], [], Feed.Ready _ ) ->
+            Widget.liveTile { badge = Nothing, faces = [ ( Widget.Large, [ Widget.waitingNone { offers = offers, onConnect = connect } ] ) ] }
+                (Widget.screen "Waiting for you" (Widget.waitingNoneFeed { offers = offers, onConnect = connect }))
+
+        _ ->
+            Widget.liveTile { badge = Nothing, faces = [ ( Widget.Large, [ tile ] ) ] } (Widget.screen "Waiting for you" feed)

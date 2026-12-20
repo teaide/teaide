@@ -149,6 +149,21 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .phone .chat{height:calc(100% - 88px)}
 .phone .composer{margin-bottom:24px}
 .pback{display:flex;align-items:center;gap:8px;height:44px;padding:0 16px;color:#78a9ff;font-size:14px;border-bottom:1px solid var(--line)}
+/* Nothing connected yet (proposed 20 Dec) */
+.wait.empty{cursor:default;justify-content:flex-start;gap:12px}
+.wait.empty .say{font-size:20px;line-height:28px;font-weight:400;margin:8px 0 0}
+.wait.empty .why{color:var(--sec);margin:0;max-width:440px}
+.offer{display:flex;flex-wrap:wrap;gap:8px 16px;color:var(--help);font-size:12px;margin-top:auto}
+.offer span{display:inline-flex;gap:6px;align-items:center}
+.offer img{width:16px;height:16px;border-radius:4px}
+.wait.empty .ter{align-self:flex-start}
+.brings{margin:8px 0 24px;border-top:1px solid var(--line)}
+.bring{display:grid;grid-template-columns:32px minmax(0,1fr);gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.bring .what{color:var(--sec);font-size:12px}
+.proposed{font-size:12px;padding:2px 8px;border:1px solid var(--warn);color:var(--warn);margin-left:8px}
+.phone .wait.empty .say{font-size:16px;line-height:22px}
+.phone .wait.empty .ter{height:44px}
+.phone .feed .pri.lg{width:100%}
 @media (prefers-reduced-motion:reduce){.caret{animation:none}}
 </style>
 </head>
@@ -156,6 +171,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 <div class="top"><h1>M · Waiting for you: everything at hand</h1><span class="tag">Approved · 18 Dec</span>
 <div class="widths"><button id="w1440" aria-pressed="true">1440</button><button id="w390" aria-pressed="false">390</button></div></div>
 <p class="note"><b>No reason to leave TeaIDE.</b> Every integration the person connected (Store: Sentry, GitHub, Linear, Datadog, Stripe, Grafana…) feeds one place. On Home it is the <b>Waiting for you</b> tile: what needs the person, newest first, across all sources. Each item has <b>Ask an agent</b>: a chat starts with the item attached (the error and its stack, the failing check and its log, the issue), so one tap turns a notification into work. The tile is a widget like any other: <b>words change it</b> ("add Grafana alerts, drop Stripe"), and Undo takes it back. On the phone each item arrives as a push with the same two choices. Items come only from what the person signed in to, with their own tokens; nothing goes through our cloud.</p>
+<p class="note"><b>Nothing connected yet</b> <span class="proposed">Approved and built · 20 Dec</span> A fresh install connects nothing, so the tile has nothing to count and shows no badge. It says so plainly, names what would feed it, and offers one action: <b>Connect from the Store</b> opens the Store on its integrations, the apps that feed Waiting for you. The full page says the same, with what each one brings here.</p>
 <div class="strip" id="strip"></div>
 <div class="stage" id="stage"><div class="frame" id="frame"></div></div>
 <script>
@@ -173,7 +189,25 @@ const GRAFANA = { k: 'grafana', m: 'G', src: 'Grafana · prod', title: 'Alert �
 const STEPS = [
   ['home', 'Home: Waiting for you'], ['feed', 'Open it: every source'], ['ask', 'Ask an agent'], ['words', 'Change it by words'],
   ['words-done', 'Changed, with Undo'], ['p-push', 'Phone: a push'], ['p-card', 'Phone: tap it'],
+  ['empty', 'Nothing connected yet'], ['empty-feed', 'Open it: nothing yet'],
 ];
+const BRINGS = [['sentry', 'Sentry', 'New issues and regressions'], ['github', 'GitHub', 'Review requests and failed checks'], ['linear', 'Linear', 'Issues assigned to you'], ['grafana', 'Grafana', 'Alerts that start firing'], ['datadog', 'Datadog', 'Monitors that start alerting'], ['stripe', 'Stripe', 'Failed payments']];
+const offer = (n) => `<div class="offer">${BRINGS.slice(0, n).map(([k, name]) => `<span><img src="${iconSrc(k)}" alt="">${name}</span>`).join('')}<span>and more in the Store</span></div>`;
+const emptyTile = (phone) => `<div class="w wait empty" role="group" aria-label="Waiting for you, nothing yet"><div class="wait-head"><strong>Waiting for you</strong></div>
+  <p class="say">Nothing waits for you yet.</p>
+  <p class="why">Connect Sentry, GitHub, Linear or Grafana, and what needs you there lands here, newest first.</p>
+  <button class="ter" data-go="empty-feed">Connect from the Store</button>${phone ? '' : offer(4)}</div>`;
+const freshHome = () => `<div class="hometop"><span class="icon-label">${icon('worktree')} shop · main</span><span><button class="gb">Sign in</button> <button class="gb">Edit home</button></span></div>
+  <div class="prompt"><div class="field">Tell an agent what to do…</div></div>
+  <div class="grid">${emptyTile(false)}
+    <div class="w"><small>Tests</small><strong>No test run yet</strong><small>Runs from the terminal show here</small></div>
+    <div class="w"><small>Branch</small><strong>main</strong><small>Working tree clean</small></div>
+  </div>${dock(false)}`;
+const emptyFeed = () => `${appbar('Waiting for you', 'Commands ⌘K')}<section class="feed"><h2>Waiting for you</h2><p class="lede">Nothing waits for you yet: no service is connected.</p>
+  <div class="day">What each one brings here</div>
+  <div class="brings">${BRINGS.map(([k, name, what]) => `<div class="bring"><img class="mark lg" src="${iconSrc(k)}" alt=""><div><div>${name}</div><div class="what">${what}</div></div></div>`).join('')}</div>
+  <button class="pri lg">Connect from the Store</button>
+  <p class="foot">Each signs in with your own account, on this computer; nothing goes through our cloud.</p></section>`;
 let device = q.get('device') === 'phone' ? 'phone' : 'desktop';
 let step = q.get('s') || 'home';
 const STORE_ICON = { sentry: ['#6929c4', 'Se'], github: ['#161616', 'GH'], linear: ['#4589ff', 'Li'], datadog: ['#8a3ffc', 'Dd'], stripe: ['#6929c4', 'St'], grafana: ['#ff832b', 'Gr'] };
@@ -226,7 +260,7 @@ const phoneCard = () => `<div class="status"><span>9:41</span><span>●●● �
   <div class="pcode">lib/syntax.ml:418 parse_cte
 lib/syntax.ml:233 parse_select</div>
   <div class="stack"><button class="pri">Ask an agent</button><button class="sec2">Open on the Mac</button><button class="sec2">Later</button></div></section>`;
-const desktopPhoneOf = { home, feed, ask, words: home, 'words-done': home };
+const desktopPhoneOf = { home, feed, ask, words: home, 'words-done': home, empty: freshHome, 'empty-feed': emptyFeed };
 const render = () => {
   document.body.classList.toggle('phone', device === 'phone');
   document.getElementById('w1440').setAttribute('aria-pressed', device !== 'phone');
@@ -239,6 +273,12 @@ const render = () => {
   else f.innerHTML = desktopPhoneOf[step]();
 };
 const phoneOf = () => {
+  if (step === 'empty-feed') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="pback">‹ Home</div>${emptyFeed().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
+  if (step === 'empty') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div>
+  <div style="padding:8px 16px"><div class="field" style="font-size:14px">Tell an agent what to do…</div></div>
+  <div style="padding:8px 16px">${emptyTile(true).replace('class="w wait empty"', 'class="w wait empty" style="width:100%"')}</div>
+  <div class="pgrid"><div class="w"><small>Tests</small><strong>No test run yet</strong><small>Runs from the terminal</small></div><div class="w"><small>Branch</small><strong>main</strong><small>Working tree clean</small></div></div>
+  <nav class="pdock" aria-label="Dock">${[['chat', 'Chats'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['store', 'Store']].map(([g, l]) => `<span class="sq" aria-label="${l}">${icon(g)}</span>`).join('')}</nav>`;
   if (step === 'feed') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="pback">‹ Home</div>${feed().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
   if (step === 'ask') return `<div class="status"><span>9:41</span><span>●●● ▮</span></div><div class="pback">‹ Chats</div>${ask().replace('<div class="appbar">', '<div class="appbar" style="display:none">')}`;
   const rows = items().slice(0, 3).map((it) => `<div class="wrow">${mark(it)}<span class="t">${it.title}</span><span class="m">${it.when}</span></div>`).join('');

@@ -175,6 +175,7 @@ type entry = {
   installed : string option;
   opens : string option;
   update : string option;
+  feeds : string option; [@option] [@drop_default]
 }
 [@@deriving to_json]
 
@@ -274,6 +275,7 @@ let host t hub =
           installed = Option.map (fun (installed : Installed.t) -> Apps.App.Version.to_string installed.app.version) installed;
           opens = Option.map (fun (installed : Installed.t) -> fst installed.app.entries) installed;
           update = Option.bind installed (fun (installed : Installed.t) -> newer latest.version installed.app.version);
+          feeds = Option.bind entry.page (fun (page : Page.t) -> page.feeds);
         })
       (Option.fold ~none:Lwt.return_none ~some:(pictured source) entry.icon)
   in
@@ -486,7 +488,8 @@ let host t hub =
     [
       Integration.Hub.typed ~touches:(Fun.const Integration.Touch.Nothing) ~name:"search"
         ~about:
-          "Searches the stores in the person's settings for apps. Answers {stores, pinned, unread, apps: [{name, title, summary, author, store, kinds, tags, version, installed, update}]}."
+          "Searches the stores in the person's settings for apps. Answers {stores, pinned, unread, apps: [{name, title, summary, author, store, kinds, tags, version, installed, update, feeds}]}, where feeds \
+           is what the app brings to Waiting for you, when it brings anything."
         Reads
         { schema = searched_jsonschema; of_json = searched_of_json }
         search;
