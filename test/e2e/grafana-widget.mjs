@@ -1,6 +1,6 @@
 // The Show HN ask, end to end, on the replay provider and a fake Grafana, at 1440: a scratch project and config with a
-// copy of the example store; `uvx` on PATH is a fake that checks it was asked for mcp-grafana 2.7.0 with both values
-// and runs TeaIDE's demo Grafana server (integrations/teaide_mcp.exe grafana, the taxonomy world), whose answers have
+// copy of the example store; `uvx` on PATH is a fake that checks it was asked for mcp-grafana 2.7.0, with its usage
+// statistics off and both values, and runs TeaIDE's demo Grafana server (integrations/teaide_mcp.exe grafana, the taxonomy world), whose answers have
 // mcp-grafana's shapes. Grafana installs from the Store with one card, its Connect page takes the address and the
 // token, and it opens connected on its firing alerts. Then "Make a widget with my service's error rate and p95 latency
 // from Grafana", typed on Home: the hints route it to the maker, whose brief shows Grafana's Prometheus tools and no
@@ -68,7 +68,7 @@ writeFileSync(
   join(bin, "uvx"),
   `#!/bin/sh
 printf '{"args":"%s","url":"%s","token":"%s"}\\n' "$*" "$GRAFANA_URL" "$GRAFANA_SERVICE_ACCOUNT_TOKEN" >> '${asked}'
-[ "$1" = "mcp-grafana==2.7.0" ] && [ -n "$GRAFANA_URL" ] && [ -n "$GRAFANA_SERVICE_ACCOUNT_TOKEN" ] || exit 64
+[ "$*" = "mcp-grafana==2.7.0 --usage-stats=disabled" ] && [ -n "$GRAFANA_URL" ] && [ -n "$GRAFANA_SERVICE_ACCOUNT_TOKEN" ] || exit 64
 TEAIDE_DEMO_WORLD=taxonomy exec '${demo}' grafana
 `,
 );
@@ -292,8 +292,8 @@ await page.locator("#ap-connect").click();
 const connected = await settled(() => /Grafana is connected\./.test(document.querySelector("#ap-connected")?.innerText ?? ""), null, 60000);
 const uvx = existsSync(asked) ? readFileSync(asked, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
 check(
-  "Connect starts mcp-grafana==2.7.0 through uvx with the address and the token it was given",
-  connected && uvx.some((run) => run.args.startsWith("mcp-grafana==2.7.0") && run.url === "https://grafana.example.test" && run.token === "glsa_test_token"),
+  "Connect starts mcp-grafana==2.7.0 through uvx, its usage statistics off, with the address and the token it was given",
+  connected && uvx.some((run) => run.args === "mcp-grafana==2.7.0 --usage-stats=disabled" && run.url === "https://grafana.example.test" && run.token === "glsa_test_token"),
   JSON.stringify({ connected, uvx }),
 );
 const alerts = await settled(() => document.querySelectorAll("#ap-first .ap-row").length > 0, null, 60000);

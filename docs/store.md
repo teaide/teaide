@@ -129,7 +129,7 @@ a package that runs on this machine or a server its vendor runs, reached over MC
 }
 "server": { "name": "linear", "url": "https://mcp.linear.app/mcp", "sign_in": "oauth" }
 "server": { "name": "github", "url": "https://api.githubcopilot.com/mcp/", "sign_in": { "token": "GITHUB_PERSONAL_ACCESS_TOKEN" } }
-"server": { "name": "grafana", "pypi": "mcp-grafana", "version": "2.7.0", "secrets": [ "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN" ], "network": "any" }
+"server": { "name": "grafana", "pypi": "mcp-grafana", "version": "2.7.0", "args": [ "--usage-stats=disabled" ], "secrets": [ "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN" ], "network": "any" }
 "server": { "name": "kubernetes", "npm": "kubernetes-mcp-server", "version": "0.2.0", "uses": [ "~/.kube/config" ], "network": "any" }
 ```
 
