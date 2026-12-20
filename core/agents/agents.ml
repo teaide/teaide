@@ -1527,6 +1527,26 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     let update = ref None in
     let meter = run.meter delivery agent own model and workspace = Os.workspace (Job.os own) in
     let budget = ref Budget.start in
+    let own_session =
+      match (Model.helper Build.current model, Model.runtime model) with
+      | Ok _, _ | Error _, None -> None
+      | Error _, Some _ ->
+          Some
+            {
+              Model.live = t.live;
+              conversation = "work:" ^ agent_key;
+              next = Native_session.Opening;
+              settled = ignore;
+              tools =
+                (fun () ->
+                  Lwt.map
+                    (Result.map (fun hosted ->
+                         let command, args = Integration.Mcp_host.relay hosted in
+                         ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
+                    (Integration.Mcp_host.opened (Integration.Hub.surface t.hub ~skipped:[]) (fun (entry : Integration.Surface.entry) _ ->
+                         Lwt.return_error (Device.refused ~name:entry.call "work answers with programs, not tool calls"))));
+            }
+    in
     {
       Driver.ask =
         closing budget
@@ -1559,7 +1579,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
           in
           let turn = Log.last t.log in
           Lwt.bind
-            (Lwt.bind (Lazy.force stable) (fun map -> Servers.Meter.turn meter ~cue ~stable:(String.concat "\n\n" (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) (Job.os own) system ])) ~system:steered history))
+            (Lwt.bind (Lazy.force stable) (fun map -> Servers.Meter.turn meter ~cue ?chat:own_session ~stable:(String.concat "\n\n" (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) (Job.os own) system ])) ~system:steered history))
             (fun replied ->
               noticed t agent Heard;
               match replied with
@@ -3012,8 +3032,15 @@ let start t ~where ~context ~by text =
       | Unclear -> ());
       launch t ~where ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
       goal)
-    (match (Result.bind (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context))) (Model.helper Build.current), summons) with
-    | Ok helper, _ -> Ok (Model.helping helper)
+    (match
+       ( Result.bind (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context))) (fun model ->
+             match (Model.helper Build.current model, Model.runtime model) with
+             | Ok helper, _ -> Ok (Model.helping helper)
+             | Error (`Model Protocol.Helpers_need_key), Some _ -> Ok model
+             | (Error _ as refused), (Some _ | None) -> refused),
+         summons )
+     with
+    | Ok model, _ -> Ok model
     | Error _, Some _ -> Ok Model.absent
     | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
 
