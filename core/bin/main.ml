@@ -660,12 +660,19 @@ let () =
                 match Rooms.heard rooms ~by ~chat:(room_chat conversation) ~said:(fun () -> Converse.said converse ~author:writer conversation text) ~addressed conversation text with
                 | Taken taken -> Lwt.bind taken (function Ok () -> opened session | Error problem -> refused problem)
                 | Not_a_room ->
-                match backed (Some by) (Some session) with
-                | Error plan ->
-                    Lwt.bind (Converse.said converse ~author:writer conversation text) (function
-                      | Ok () -> refused (Protocol.Plan_owner_only { report = Backing.heard_only plan ~owner:(shown_owner ()) })
-                      | Error problem -> refused problem)
-                | Ok (_ : Backing.answering) ->
+                let owner = shown_owner () in
+                let heard report =
+                  Lwt.bind (Converse.said converse ~author:writer conversation text) (function
+                    | Ok () -> refused (Protocol.Heard_unanswered { report })
+                    | Error problem -> refused problem)
+                in
+                let asker = match String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) with true -> `Owner | false -> `Someone_else in
+                match (backed (Some by) (Some session), asker, Model.read_for ~project:root_dir (Some session)) with
+                | Error plan, _, _ -> heard (Backing.heard_only plan ~owner)
+                | Ok _, `Someone_else, Error (`Model Protocol.Setup_untrusted) ->
+                    heard (Printf.sprintf "%s hasn’t let agents run in this project yet. %s sees your message." owner owner)
+                | Ok _, `Someone_else, Error (`Model _) -> heard (Printf.sprintf "%s hasn’t set up a model here yet. %s sees your message." owner owner)
+                | Ok (_ : Backing.answering), (`Owner | `Someone_else), (Ok _ | Error _) ->
                 let steering () =
                   match delivery with
                   | None | Some Protocol.Send_now -> Converse.steer converse ~author:writer conversation text

@@ -167,14 +167,15 @@ and turn t conversation key message =
                   (fun (model : Model.agent) ->
                     Result.fold
                       ~ok:(fun (_ : Backing.answering) -> Ok (Agents.Here model.model))
-                      ~error:(fun plan -> Error (Backing.owner_only plan ~owner:chat.owner.name))
+                      ~error:(fun plan -> Error (Backing.heard_only plan ~owner:chat.owner.name))
                       (Backing.answering (Model.backing model.model)
                          ~asker:(match chat.owner.person = message.origin.person with true -> `Owner | false -> `Someone_else)))
                   (List.find_opt (fun (model : Model.agent) -> model.name = agent.name) (Model.agents ~project:t.project))))
   in
   match (room, agent, thinks, place) with
   | Some _, Some _, Some (Error why), Some _ ->
-      ended (Some why);
+      append t (Room_spoke { conversation; agent = key; answering = Some message.answering; text = why });
+      ended None;
       Lwt.return_unit
   | Some room, Some agent, Some (Ok thinks), Some chat -> (
       let* worked =

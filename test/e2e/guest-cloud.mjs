@@ -13,7 +13,7 @@ import { chromium, webkit } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, statSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname, extname, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -301,6 +301,25 @@ for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
   await one.context().setOffline(false);
   await one.getByText("Try now").click().catch(() => null);
   check(`${engine} 390: back online, Try now brings her into the chat again`, await onOne((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), answered, 30000), await words());
+  await one.context().close();
+}
+rmSync(join(project, ".teaide", "model.json"));
+for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
+  const one = await (await launched.newContext({ viewport: { width: 390, height: 844 }, isMobile: engine === "chrome" ? true : undefined, hasTouch: true, deviceScaleFactor: 2 })).newPage();
+  one.on("pageerror", (e) => errors.push(`unset guest (${engine}): ${e}`));
+  const onOne = (fn, arg, timeout = 20000) => one.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+  await one.goto(chatLink);
+  await one.locator("#guest-join").click();
+  await onOne((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), answered, 30000);
+  const typed = `Before a model, from ${engine}`;
+  const field = one.locator("#ch-say-phone:visible, #ch-say:visible").first();
+  await field.fill(typed);
+  await field.press("Enter");
+  check(
+    `${engine} 390, no model set up: her words land, and the calm line says the owner hasn’t set one up`,
+    await onOne((typed) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(typed) && /hasn’t set up a model here yet\. .+ sees your message\./.test(document.body.innerText) && !/Not started|needs you|outside this chat/.test(document.body.innerText), typed, 20000),
+    (await one.evaluate(() => document.body.innerText)).slice(-400),
+  );
   await one.context().close();
 }
 writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-6-luna", effort: "medium" }));

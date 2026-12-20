@@ -2060,7 +2060,7 @@ update msg model =
                     , Cmd.none
                     )
 
-                Protocol.PlanOwnerOnly heard ->
+                Protocol.HeardUnanswered heard ->
                     case ( model.admission, Chats.heardOnly heard.report model.chats ) of
                         ( Invited _ _, Just chats ) ->
                             ( { model | chats = chats }, browser (Encode.object [ ( "action", Encode.string "clear-chat-composer" ), ( "draft", Encode.string model.chats.draft ) ]) )
@@ -8164,6 +8164,9 @@ problemText owner problem =
             p.report
 
         Protocol.PlanOwnerOnly p ->
+            p.report
+
+        Protocol.HeardUnanswered p ->
             p.report
 
         Protocol.RoomHopsSpent p ->

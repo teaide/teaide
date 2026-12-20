@@ -5477,6 +5477,7 @@ type Problem
     | RoomOwnerOnly
     | RoomBringRefused { report : String }
     | PlanOwnerOnly { report : String }
+    | HeardUnanswered { report : String }
     | RoomHopsSpent { hops : Int }
     | WidgetRejectedEvent { widget : WidgetId, failure : WidgetFailure }
     | WidgetPathUnreadable { widget : WidgetId }
@@ -5830,6 +5831,13 @@ problemDecoder =
                         Decode.index 1
                             (Decode.map
                                 (\report -> PlanOwnerOnly { report = report })
+                                (Decode.field "report" Decode.string)
+                            )
+
+                    "heard_unanswered" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\report -> HeardUnanswered { report = report })
                                 (Decode.field "report" Decode.string)
                             )
 

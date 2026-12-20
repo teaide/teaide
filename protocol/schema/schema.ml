@@ -1186,6 +1186,7 @@ let protocol =
               case "room_owner_only" [];
               case "room_bring_refused" [ field "report" String ];
               case "plan_owner_only" [ field "report" String ];
+              case "heard_unanswered" [ field "report" String ];
               case "room_hops_spent" [ field "hops" Int ];
               case "widget_rejected_event" [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
               case "widget_path_unreadable" [ field "widget" (Id "widget") ];
