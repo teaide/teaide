@@ -56,7 +56,7 @@ let defaults ~project ~person =
   List.fold_left overlaid
     {
       model = Project_model;
-      budget = 400_000;
+      budget = 1_500_000;
       autonomy =
         {
           commands = [ "npm test"; "npm run lint"; "npx tsc"; "npx vitest"; "dune build"; "dune test"; "git status"; "git diff"; "git log"; "ls"; "cat" ];
