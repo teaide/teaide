@@ -47,7 +47,7 @@ let commands : (Protocol.command * Team.Right.t) list =
     (Trust_grant { runs = [] }, Answer_consent);
     (File_open { path = "a" }, View);
     (Layout_commit { device = "d"; form = Desktop_form; layout = ""; changes = [] }, View);
-    (Widget_event { widget = Widget_id "w"; path = `Null; text = None }, View);
+    (Widget_event { widget = Widget_id "w"; version = None; path = `Null; text = None }, View);
     (Comment_reply { thread = Comment_id "c1"; text = "x" }, Comment);
     (Conversation_ask { question = "q"; context = `Null }, Ask);
     (Input_submit { text = "goal" }, Start_goal);

@@ -8,16 +8,16 @@ end
 (** What the log says of a widget's tree. *)
 type looks = { shape : Protocol.widget_shape; parts : Protocol.widget_part list }
 
-(** A view a widget drew, which its events are read against. *)
-type drawn = { value : Value.t; looks : looks }
+(** A view a widget drew, with the display version it went out as. *)
+type drawn = { value : Value.t; looks : looks; version : int }
 
 (** How a widget's last view stands against its model. *)
 type view =
   | Current of drawn  (** Drawn from the model as it is. *)
   | Behind of drawn  (** The model moved on since; drawn again once a compositor shows the widget. *)
 
-(** A widget whose file compiled, with a digest of what each source last fed it. *)
-type running = { program : Interp.t; manifest : Manifest.t; live : Live.t; fed : (string * string) list; view : view }
+(** A widget whose file compiled, with a digest of what each source last fed it, and its latest views its events are read against. *)
+type running = { program : Interp.t; manifest : Manifest.t; live : Live.t; fed : (string * string) list; view : view; renders : Renders.t }
 
 (** What became of a widget file the last time it was built. *)
 type built =
@@ -1421,7 +1421,7 @@ let drew t name manifest live previous =
            }
          in
          if Some looks <> previous then append t (Widget_live { widget = Widget_id name; shape = looks.shape; parts = looks.parts });
-         Display.publish t.display (Widget_id name) tree;
+         let version = Display.publish t.display (Widget_id name) tree in
          (let asked =
             match Manifest.chat manifest with
             | In_chats { section; bar } -> Option.bind (Chat_api.Appearance.asked tree) (Chat_api.Appearance.granted section.appears bar)
@@ -1437,7 +1437,7 @@ let drew t name manifest live previous =
               append t (Chat_vanished { widget = Widget_id name })
           | None, Some { showing = Spent; _ } -> Hashtbl.remove t.appearing name
           | None, None -> ());
-         { value; looks })
+         { value; looks; version })
        (displayed value)
 
 let broken t name failure =
@@ -1490,7 +1490,7 @@ let moved t name (running : running) =
   let refreshed (running : running) =
     match (running.view, Display.shown t.display (Widget_id name), Manifest.chat running.manifest) with
     | Behind drawn, Shown, _ | Behind drawn, Hidden, In_chats ({ section = { appears = _ :: _; _ }; _ } | { bar = Bar _; _ }) ->
-        Result.fold ~ok:(fun drawn -> Running { running with view = Current drawn }) ~error:(broken t name) (drew t name running.manifest running.live (Some drawn.looks))
+        Result.fold ~ok:(fun drawn -> Running { running with view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value running.renders }) ~error:(broken t name) (drew t name running.manifest running.live (Some drawn.looks))
     | Behind _, Hidden, (Not_in_chats | In_chats { section = { appears = []; _ }; bar = No_bar }) ->
         Display.behind t.display (Widget_id name);
         Running running
@@ -1564,7 +1564,7 @@ let build (t : t) name modules ceiling ~path ~config =
                append t (Widget_installed { widget = Widget_id name; title = Option.value ~default:name (Hashtbl.find_opt t.titles name); source = String.concat ", " sources; path; config });
                let* live, fed, _ = listened t name manifest program live [] in
                let* drawn = Lwt.return (drew t name manifest live None) in
-               Lwt.return_ok { program; manifest; live; fed; view = Current drawn }))
+               Lwt.return_ok { program; manifest; live; fed; view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value Renders.empty }))
 
 let candidate (t : t) name modules =
   let open Lwt_result.Syntax in
@@ -1710,7 +1710,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
                    Result.iter
                      (fun drawn ->
                        Hashtbl.replace t.entries name
-                         { stamp = ""; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn }; doc = None; accepts = [] })
+                         { stamp = ""; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn; renders = Renders.drawn ~version:drawn.version drawn.value Renders.empty }; doc = None; accepts = [] })
                      (drew t name chosen.manifest live previous)))
               (listened t name chosen.manifest chosen.compiled chosen.started chosen.fed_with)
           in
@@ -2282,7 +2282,7 @@ let steps_of (path : Yojson.Safe.t) =
         items (Some [])
   | _ -> None
 
-let delivered t ~audience ~widget ~path ~arguments ~reply =
+let delivered t ~audience ~widget ~version ~path ~arguments ~reply =
   let (Protocol.Widget_id name) = widget in
   let problem problem = reply (Protocol.Problem { problem }) in
   let steps = steps_of path in
@@ -2329,16 +2329,20 @@ let delivered t ~audience ~widget ~path ~arguments ~reply =
          Lwt.bind (t.refresh_rights ()) @@ fun () ->
          match (Hashtbl.find_opt t.entries name, steps) with
          | Some ({ built = Running running; _ } as entry), Some steps -> (
-             let (Current drawn | Behind drawn) = running.view in
-             match Result.bind (Live.message running.live ~view:drawn.value steps arguments) (Live.updated running.live) with
-             | Error error -> Lwt.map (fun () -> None) (problem (Widget_rejected_event { widget; failure = failure error }))
-             | Ok updated -> Lwt.map (fun tasks -> Some (running.program, running.manifest, tasks)) (advanced (entry, running) (Ok updated)))
+             let rejected error = Lwt.map (fun () -> None) (problem (Widget_rejected_event { widget; failure = failure error })) in
+             match Renders.message running.renders running.live ~version steps arguments with
+             | Gone -> Lwt.return_none
+             | Refused error -> rejected error
+             | Message message ->
+                 Result.fold ~error:rejected
+                   ~ok:(fun updated -> Lwt.map (fun tasks -> Some (running.program, running.manifest, tasks)) (advanced (entry, running) (Ok updated)))
+                   (Live.updated running.live message))
          | _, None -> Lwt.map (fun () -> None) (problem (Widget_path_unreadable { widget }))
          | _ -> Lwt.map (fun () -> None) (problem (Widget_not_running { widget }))))
     (Option.fold ~none:Lwt.return_unit ~some:(fun (program, manifest, tasks) -> performed program manifest 64 tasks))
 
-let event t ~by ~runs ~widget ~path ~text ~reply =
-  let deliver audience = delivered t ~audience ~widget ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply in
+let event t ~by ~runs ~widget ~version ~path ~text ~reply =
+  let deliver audience = delivered t ~audience ~widget ~version ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply in
   let (Protocol.Widget_id name) = widget in
   match List.rev (match path with `List steps -> steps | _ -> []) with
   | `String "onTick" :: _ -> (
@@ -2353,8 +2357,8 @@ let event t ~by ~runs ~widget ~path ~text ~reply =
               Lwt.return_unit))
   | _ -> deliver (Person { by; control = path; reply; runs })
 
-let pointer t ~by ~runs ~widget ~path ~(pointer : Protocol.pointer) ~reply =
-  delivered t ~audience:(Person { by; control = path; reply; runs }) ~widget ~path
+let pointer t ~by ~runs ~widget ~version ~path ~(pointer : Protocol.pointer) ~reply =
+  delivered t ~audience:(Person { by; control = path; reply; runs }) ~widget ~version ~path
     ~arguments:[ Canvas.pointer (match pointer.press with Press_down -> Canvas.Down | Press_up -> Up | Press_move -> Move) ~x:pointer.x ~y:pointer.y ]
     ~reply
 

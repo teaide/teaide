@@ -2253,10 +2253,10 @@ let protocol =
         };
         { kind = "file.external"; about = "Open a project file in the computer's own editor."; fields = [ field "path" String ] };
         {
-          kind = "widget.event"; about = "Press a control of a widget, at a path of its tree, with a field's text.";
-          fields = [ field "widget" (Id "widget"); field "path" Json; field "text" (Option String) ];
+          kind = "widget.event"; about = "Press a control of a widget, at a path of its tree as drawn at a display version, with a field's text.";
+          fields = [ field "widget" (Id "widget"); field "version" (Option Int); field "path" Json; field "text" (Option String) ];
         };
-        { kind = "widget.pointer"; about = "Move or press a pointer on a widget's canvas."; fields = [ field "widget" (Id "widget"); field "path" Json; field "pointer" (Record "pointer") ] };
+        { kind = "widget.pointer"; about = "Move or press a pointer on a widget's canvas, at a path of its tree as drawn at a display version."; fields = [ field "widget" (Id "widget"); field "version" (Option Int); field "path" Json; field "pointer" (Record "pointer") ] };
         {
           kind = "tool.call"; about = "Call a tool of a connected integration by name, with its arguments.";
           fields =

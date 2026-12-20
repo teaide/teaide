@@ -109,12 +109,15 @@ let advanced session key =
 let publish t (Protocol.Widget_id key) tree =
   Hashtbl.remove t.behind key;
   match Hashtbl.find_opt t.surfaces key with
-  | Some (kept :: _) when Yojson.Safe.equal kept.tree tree -> Hashtbl.iter (fun _ session -> advanced session key) t.sessions
+  | Some (kept :: _) when Yojson.Safe.equal kept.tree tree ->
+      Hashtbl.iter (fun _ session -> advanced session key) t.sessions;
+      kept.version
   | known ->
       incr t.clock;
       let kept = { version = !(t.clock); tree; length = lazy (String.length (Yojson.Safe.to_string tree)) } in
       Hashtbl.replace t.surfaces key (List.filteri (fun at _ -> at < 4) (kept :: Option.value ~default:[] known));
-      Hashtbl.iter (fun _ session -> advanced session key) t.sessions
+      Hashtbl.iter (fun _ session -> advanced session key) t.sessions;
+      kept.version
 
 let behind t (Protocol.Widget_id key) = Hashtbl.replace t.behind key ()
 
