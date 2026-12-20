@@ -1,6 +1,6 @@
 # TeaIDE design system
 
-TeaIDE is a tool people sit in for hours while agents write code and they review it. It should feel like Zed, Linear or the JetBrains new UI: dense, calm, exact, with colour spent only where it means something. It is built only from IBM Carbon v11 (web components, `@carbon/styles` markup, `@carbon/icons`, IBM Plex); this page is the layer TeaIDE adds on top: which Carbon tokens each surface uses, how dense things are, and what we never do. `docs/design.md` stays the rulebook for the built-in screens and the widget grid; `docs/research/visual.md` holds the research this page condenses. When the two disagree for a workbench surface (anything under `.wb`), this page wins.
+TeaIDE is a tool people sit in for hours while agents write code and they review it. It should feel like Zed, Linear or the JetBrains new UI: dense, calm, exact, with colour spent only where it means something. It is built only from IBM Carbon v11 (web components, `@carbon/styles` markup, `@carbon/icons`, IBM Plex); this page is the layer TeaIDE adds on top: which Carbon tokens each surface uses, how dense things are, and what we never do. `docs/design.md` stays the rulebook for the built-in screens and the widget grid; the visual research (private) holds the research this page condenses. When the two disagree for a workbench surface (anything under `.wb`), this page wins.
 
 Applies to: the Home pack (the home screen, its dock and apps, Chats, the editor surface), the system sheets, the phone, and every widget drawn inside them. Home is the only interface since 2026-12-13 (`docs/decisions.md`); the Classic IDE, Tiling WM and Live tiles packs, the built-in screens and the Mobile arrangement are gone, and the sections about them were removed.
 
@@ -320,7 +320,7 @@ it opens the provider, model and key form there instead.
 
 ## 13. Agent-first shell
 
-The agents' side of Home (research in `docs/research/agent-first-ui.md`). Mode: Operate. The job is a loop: give a
+The agents' side of Home (from the private agent-first UI research). Mode: Operate. The job is a loop: give a
 goal, watch the agents, review their diff, ask for changes or accept, and read the code underneath whenever a name
 needs it. The views below are Home's apps and the pack's widgets (`packs/home/`).
 

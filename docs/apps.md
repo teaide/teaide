@@ -251,7 +251,7 @@ The device that allowed it streams 16 kHz mono PCM in chunks through the compose
 - **The IDE Store** (`docs/store.md`, built 2026-12-05). Signed `.teaapp` packages and signed, hash-chained indexes, read from any number of stores in settings. An organization can pin its private store and block the public one. Installs and updates go through the consent card, and each app has its own storage folder.
 - **Sharing.** An app is shared like anything else: a link, a drop onto a teammate, a fork.
 - **Installing.** An install shows the manifest's rights as a consent card. An app from an unknown author runs with no network and no project writes until the person grants them.
-- **Money.** `docs/business.md` keeps "no paid public marketplace at launch". The developer ecosystem comes first; a revenue share comes only when there is an audience. Running apps in our cloud (`docs/network.md`) is the paid seam.
+- **Money.** There is no paid public marketplace at launch. The developer ecosystem comes first; a revenue share comes only when there is an audience. Running apps in our cloud (`docs/network.md`) is the paid seam.
 
 ## Order
 
@@ -270,4 +270,4 @@ The device that allowed it streams 16 kHz mono PCM in chunks through the compose
 6. **A game and a gamification pack.** A codebase-as-world view of the agents' work, plus quests and a team board, off by default.
 7. **The public store**, hosted as `docs/store.md` describes, once the maintainer approves it.
 
-Security comes before any of this reaches people outside the team: R-T140, R-T141 and R-T142 (`docs/requests.md`).
+Security comes before any of this reaches people outside the team: R-T140, R-T141 and R-T142 (the private request log).

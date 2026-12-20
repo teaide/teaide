@@ -1,4 +1,4 @@
-(** A billing class (docs/business.md): Full seats hold builders and approvers, Member seats members, Guest seats
+(** A billing class: Full seats hold builders and approvers, Member seats members, Guest seats
     guests. A seat bounds the roles it can hold. *)
 
 type t = Full | Member | Guest

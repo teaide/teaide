@@ -404,7 +404,9 @@ into `index.html`, the same policy and the other headers in `_headers`), deploys
 branch `main` with `npx --yes wrangler@4 pages deploy`, and makes the project and its custom domain through the Pages
 API when either is missing. The API token is read from the keychain (account `teaide`, service `cloudflare-pages`;
 Cloudflare Pages Edit, and Zone DNS Edit for `teaide.dev`) into the environment of wrangler and the standard input of
-curl, never printed or written. Store it once with `security add-generic-password -a teaide -s cloudflare-pages -w`.
+curl, never printed or written. Store it once with `security add-generic-password -a teaide -s cloudflare-pages -w`. The account id is
+`$CLOUDFLARE_ACCOUNT_ID`, else the keychain's (account `teaide`, service `cloudflare-account`); store it once with
+`security add-generic-password -a teaide -s cloudflare-account -w <CLOUDFLARE_ACCOUNT_ID>`.
 
 The DNS record is set once, in the zone `teaide.dev`: `app` is a proxied CNAME to `teaide-app.pages.dev`. Pages shows
 the domain active once it sees that record. Check a publish with `curl -sI https://app.teaide.dev/`: the answer
