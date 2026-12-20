@@ -8876,7 +8876,7 @@ frame =
                     "frames" ->
                         Decode.map Displayed
                             (Decode.index 1
-                                (Decode.list (Decode.map3 Board.Frame (Decode.field "surface" (Decode.map Protocol.WidgetId Decode.string)) (Decode.field "version" Decode.int) (Decode.field "tree" Decode.value)))
+                                (Decode.list (Decode.map3 Board.Frame (Decode.field "surface" (Decode.map Protocol.WidgetId Decode.string)) (Decode.maybe (Decode.field "version" Decode.int)) (Decode.field "tree" Decode.value)))
                             )
 
                     _ ->
@@ -9930,7 +9930,9 @@ typedOut model sent =
 
 paintedVersion : Model -> WidgetId -> Maybe Int
 paintedVersion model widget =
-    Maybe.map .version (Maybe.andThen .painted (Dict.get (widgetIdToString widget) model.board.hosted))
+    Dict.get (widgetIdToString widget) model.board.hosted
+        |> Maybe.andThen .painted
+        |> Maybe.andThen .version
 
 
 {-| What every widget tree is drawn with: the person's folds and typed texts, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, the hooks of its density, and the integrations (a widget whose integration gives it nothing says so above its drawing).

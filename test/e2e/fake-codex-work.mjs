@@ -23,6 +23,7 @@ const turned = async (params) => {
   const thread = threads.get(params.threadId) ?? { chat: false };
   const asked = params.input.map((part) => part.text ?? "").join("\n");
   const chat = thread.chat || asked.includes("node__start_work");
+  if (chat) thread.chat = true;
   setTimeout(async () => {
     const told = { threadId: params.threadId, turnId: turn };
     say({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turn } } });

@@ -3,34 +3,52 @@ module Config = struct
 
   open Jsonkit.Primitives
 
-  type switch = { opam_switch : string } [@@deriving to_json]
-  type command = { command : string list } [@@deriving to_json]
+  type wire = {
+    opam_switch : string option; [@option] [@drop_default] [@description "Name or folder of an opam switch, in place of command"]
+    command : string list option; [@option] [@drop_default] [@description "Program followed by arguments to prepend to project commands, in place of opam_switch"]
+  }
+  [@@deriving json, jsonschema]
+
+  let path = Filename.concat ".teaide" "toolchain.json"
+
+  let arguments : t Derived.arguments =
+    {
+      schema = wire_jsonschema;
+      of_json =
+        (fun json ->
+          match (Derived.Keys.of_json json, wire_of_json json) with
+          | Keys [ _ ], { opam_switch = Some switch; command = None } when Option.is_some (Derived.Words.of_string switch) -> Opam_switch switch
+          | Keys [ _ ], { opam_switch = None; command = Some (program :: arguments) } when Option.is_some (Derived.Words.of_string program) ->
+              Command { program; arguments }
+          | _ -> Jsonkit.of_json_error ~json "name one opam_switch or one nonempty command prefix");
+    }
 
   let of_string text =
-    match Yojson.Safe.from_string text with
-    | exception Yojson.Json_error report -> Error ("not JSON: " ^ report)
-    | json -> (
-        match Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json with
-        | Ok (Derived.Keyed.Keyed [ ("opam_switch", value) ]) -> (
-            match Derived.Foreign.read string_of_json value with
-            | Ok switch when String.trim switch <> "" -> Ok (Opam_switch switch)
-            | Ok _ | Error _ -> Error "opam_switch is not the name or folder of a switch")
-        | Ok (Derived.Keyed.Keyed [ ("command", value) ]) -> (
-            match Derived.Foreign.given value with
-            | `List (`String program :: rest) when String.trim program <> "" ->
-                Result.map (fun arguments -> Command { program; arguments })
-                  (Result.map_error (fun _ -> "command holds something other than strings") (Derived.read (list_of_json string_of_json) (`List rest)))
-            | _ -> Error "command is not a list of strings that starts with a program")
-        | Ok (Derived.Keyed.Keyed []) -> Error "it names neither opam_switch nor command"
-        | Ok (Derived.Keyed.Keyed fields) ->
-            Error ("it holds " ^ String.concat ", " (List.map fst fields) ^ "; name one of opam_switch or command")
-        | Error _ -> Error "not a JSON object")
+    Result.map_error (fun _ -> "name one opam_switch or one nonempty command prefix") (Derived.parsed arguments.of_json text)
 
   let to_string given =
     Yojson.Basic.to_string
-      (match given with
-      | Opam_switch opam_switch -> switch_to_json { opam_switch }
-      | Command { program; arguments } -> command_to_json { command = program :: arguments })
+      (wire_to_json
+         (match given with
+         | Opam_switch switch -> { opam_switch = Some switch; command = None }
+         | Command { program; arguments } -> { opam_switch = None; command = Some (program :: arguments) }))
+
+  let saved ~project given =
+    let path = Filename.concat project path in
+    let folder = Filename.dirname path in
+    match
+      (match Unix.lstat folder with
+      | { Unix.st_kind = S_DIR; _ } -> ()
+      | _ -> raise (Sys_error (folder ^ " is not a directory")));
+      let draft, channel = Filename.open_temp_file ~temp_dir:folder "toolchain-" ".new" in
+      Fun.protect
+        ~finally:(fun () -> try Sys.remove draft with Sys_error _ -> ())
+        (fun () ->
+          Fun.protect ~finally:(fun () -> close_out channel) (fun () -> output_string channel (to_string given ^ "\n"));
+          Sys.rename draft path)
+    with
+    | () -> Ok ()
+    | exception (Sys_error report | Unix.Unix_error (_, _, report)) -> Error report
 
 end
 
@@ -97,7 +115,7 @@ let opam switch =
 let inherited () = { source = Inherited; prefix = Sys.getenv_opt "OPAM_SWITCH_PREFIX"; environment = [] }
 
 let configured root =
-  let path = Filename.concat (Filename.concat root ".teaide") "toolchain.json" in
+  let path = Filename.concat root Config.path in
   match In_channel.with_open_bin path In_channel.input_all with
   | text -> Result.map Option.some (Result.map_error (fun reason -> `Toolchain (Malformed_config { path; reason })) (Config.of_string text))
   | exception Sys_error report when Sys.file_exists path -> Error (`Toolchain (Unreadable_config { path; report }))
@@ -115,10 +133,18 @@ let detect root =
         | true -> switched (Local root) root
         | false | (exception Sys_error _) -> Ok (inherited ())))
 
-let wrapped ~root program arguments =
+let prefix root =
   match configured root with
-  | Ok (Some (Command { program = first; arguments = given })) -> (first, given @ (program :: arguments))
-  | Ok (Some (Opam_switch _) | None) | Error _ -> (program, arguments)
+  | Ok (Some (Config.Command { program; arguments })) -> Some (program, arguments)
+  | Ok (Some (Opam_switch _) | None) | Error _ -> None
+
+let wrapped ~root program arguments =
+  Option.fold ~none:(program, arguments) ~some:(fun (first, given) -> (first, given @ (program :: arguments))) (prefix root)
+
+let shell ~root command =
+  Option.fold ~none:command
+    ~some:(fun (program, arguments) -> Filename.quote_command program (arguments @ [ "/bin/sh"; "-c"; command ]))
+    (prefix root)
 
 type sexp = Atom of string | Node of sexp list
 
