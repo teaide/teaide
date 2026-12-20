@@ -3,3 +3,24 @@
 (data_only_dirs infra)
 
 (vendored_dirs vendor)
+
+; A macOS release targets the app's LSMinimumSystemVersion (packaging/macos/Info.plist): its C stubs and the programs it ships.
+(env
+ (_
+  (c_flags (:standard (:include macos_c_flags.sexp)))))
+
+(rule
+ (enabled_if (and (= %{system} macosx) (= %{profile} release)))
+ (action (with-stdout-to macos_link_flags.sexp (echo "(-ccopt -mmacosx-version-min=13.0)"))))
+
+(rule
+ (enabled_if (and (= %{system} macosx) (= %{profile} release)))
+ (action (with-stdout-to macos_c_flags.sexp (echo "(-mmacosx-version-min=13.0)"))))
+
+(rule
+ (enabled_if (not (and (= %{system} macosx) (= %{profile} release))))
+ (action (with-stdout-to macos_link_flags.sexp (echo "()"))))
+
+(rule
+ (enabled_if (not (and (= %{system} macosx) (= %{profile} release))))
+ (action (with-stdout-to macos_c_flags.sexp (echo "()"))))
