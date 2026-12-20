@@ -5,6 +5,7 @@
   elm_source
   protocol
   dartea.diagnostic
+  dartea.parse
   toolchain
   log
   derived

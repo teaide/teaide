@@ -33,14 +33,18 @@ type kind = { media : string; packing : packing }
 (** A version of a file: its modification time and size. *)
 type stamp = { mtime : float; size : int }
 
-type t = { root : string; gzipped : (string, stamp * string) Hashtbl.t }
+type t = {
+  root : string;
+  kept : string;  (** The folder gzipped files are kept in between runs, by their path and stamp. *)
+  gzipped : (string, stamp * string) Hashtbl.t;
+}
 
 type answer =
   | Missing
   | Unchanged of (string * string) list
   | Found of { headers : (string * string) list; body : string }
 
-let create ~root = { root; gzipped = Hashtbl.create 64 }
+let create ~root ~kept = { root; kept; gzipped = Hashtbl.create 64 }
 
 let answer t ~path ~accept_encoding ~if_none_match =
   let path = if path = "/" then "/index.html" else path in
@@ -112,7 +116,20 @@ let answer t ~path ~accept_encoding ~if_none_match =
             ( (match Option.bind (Hashtbl.find_opt t.gzipped file) (fun (kept, body) -> if kept = stamp then Some body else None) with
               | Some body -> body
               | None ->
-                  let body = gzip (contents ()) in
+                  let stored = Filename.concat t.kept (Digest.to_hex (Digest.string (Marshal.to_string (file, stamp) [])) ^ ".gz") in
+                  let body =
+                    match In_channel.with_open_bin stored In_channel.input_all with
+                    | body -> body
+                    | exception Sys_error _ ->
+                        let body = gzip (contents ()) in
+                        (try
+                           (match Sys.mkdir t.kept 0o700 with () -> () | exception Sys_error _ -> ());
+                           let written = Filename.temp_file ~temp_dir:t.kept "gzipping" ".gz" in
+                           Out_channel.with_open_bin written (fun channel -> Out_channel.output_string channel body);
+                           Sys.rename written stored
+                         with Sys_error _ -> ());
+                        body
+                  in
                   Hashtbl.replace t.gzipped file (stamp, body);
                   body),
               [ ("Content-Encoding", "gzip") ] ))

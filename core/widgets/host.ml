@@ -186,6 +186,7 @@ end
 type workspace = {
   starters : string list;
   config : string;
+  compiled : string;  (** The folder compiled widgets are kept in, by a digest of their sources and of the compiler. *)
   mode : Protocol.stack_mode;
   viewers : unit -> Layers.Stack.viewer list;
   members : unit -> member list;
@@ -446,6 +447,64 @@ let hosted =
          ];
     ]
 
+let compiler =
+  lazy
+    (match Unix.stat Sys.executable_name with
+    | { st_dev; st_ino; st_size; st_mtime; _ } -> Some (Sys.executable_name, st_dev, st_ino, st_size, st_mtime)
+    | exception Unix.Unix_error _ -> None)
+
+let compiled ~folder devices sources ~entries =
+  match Lazy.force compiler with
+  | None -> Lang.compile_modules (Lang.Calls.plugging devices Lang.Calls.pure) sources ~entries
+  | Some build -> (
+      let read source =
+        let lexbuf = Lexing.from_string source in
+        let rec next line kept =
+          match Parse.Lexer.token lexbuf with
+          | Token EOF -> Ok (List.rev kept)
+          | Token token -> next line (`Token (token, lexbuf.lex_start_p.pos_cnum - line) :: kept)
+          | Line_start start -> next start kept
+          | Skip -> next line (`Space :: kept)
+          | exception _ -> Error source
+        in
+        next 0 []
+      in
+      let imported =
+        List.concat_map
+          (fun (_, source) ->
+            let rec named = function
+              | (Parse.Parser.IMPORT : Parse.Parser.token) :: (UCNAME name | UCNAME_PATH name) :: rest -> name :: named rest
+              | _ :: rest -> named rest
+              | [] -> []
+            in
+            named (List.filter_map (function `Token (token, _) -> Some token | `Space -> None) (Result.value ~default:[] (read source))))
+          sources
+      in
+      let reached =
+        List.filter_map
+          (fun (device : Device.t) ->
+            match device with
+            | Api api when not (List.mem (Api.name api) imported) -> None
+            | Hosted hosted when not (List.mem hosted.name imported) -> None
+            | plugged -> Some (read (Device.source plugged)))
+          devices
+      in
+      let file = Filename.concat folder (Digest.to_hex (Digest.string (Marshal.to_string (build, entries, sources, reached) [])) ^ ".bin") in
+      match In_channel.with_open_bin file (fun channel -> (Marshal.from_channel channel : Lang.t list)) with
+      | modules -> Ok modules
+      | exception (Sys_error _ | End_of_file | Failure _) ->
+          let made = Lang.compile_modules (Lang.Calls.plugging devices Lang.Calls.pure) sources ~entries in
+          Result.iter
+            (fun modules ->
+              try
+                (match Sys.mkdir folder 0o700 with () -> () | exception Sys_error _ -> ());
+                let written = Filename.temp_file ~temp_dir:folder "compiling" ".bin" in
+                Out_channel.with_open_bin written (fun channel -> Marshal.to_channel channel modules []);
+                Sys.rename written file
+              with Sys_error _ -> ())
+            made;
+          made)
+
 let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
   {
     core;
@@ -516,7 +575,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
            (Interp.load ~budget:(Each 5_000_000) ~space:(Sessions.Settings.defaults ~project ~person:workspace.config).tuning.space.widget)
            (Result.map_error
               (fun report -> Protocol.Compile_failed { report })
-              (Lang.compile_modules (Lang.Calls.plugging [] Lang.Calls.pure)
+              (compiled ~folder:workspace.compiled []
                  [
                    ("Action", Library.action);
                    ("Bus", Library.bus);
@@ -1476,7 +1535,7 @@ let build (t : t) name modules ceiling ~path ~config =
     let sources = libraries (List.map snd modules) @ modules in
     match
       ( ceiling (List.map snd sources),
-        try Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ]
+        try compiled ~folder:t.workspace.compiled (devices t) sources ~entries:[ main ]
         with Diagnostic.Failure.Found found -> Error (Diagnostic.Failure.show found) )
     with
     | Error failure, _ -> Lwt.return_error failure
@@ -1519,7 +1578,7 @@ let candidate (t : t) name modules =
          (Interp.load ~budget:(Each 5_000_000) ~space:(space t).layer)
          (Result.map_error
             (fun report -> Protocol.Layer_broken { failure = Compile_failed { report } })
-            (Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ])))
+            (compiled ~folder:t.workspace.compiled (devices t) sources ~entries:[ main ])))
   in
   let* live, tasks = Lwt.return (broken (Result.map_error failure (Live.started program main))) in
   let* live = Lwt.map broken (settled (bus t name manifest) program live tasks) in
@@ -1684,7 +1743,7 @@ let run (t : t) =
         (List.map (fun (name, path) -> (name, Alone path, origin)) (elm folder)
         @ List.concat_map (fun inner -> Option.value ~default:[] (app (Filename.concat folder inner) origin)) (listed folder))
   in
-  let scan () =
+  let scan reach =
     let through = Log.last t.log in
     Lwt.map (fun () -> rights_seen := through) @@
     let events = lazy (Log.since t.log 0) in
@@ -1806,10 +1865,17 @@ let run (t : t) =
              | Pack { pack; _ } when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t (pack, Layers.Stack.Owner)
              | Pack _ | Personal | Installed | Project -> true)
            packed)
-      |> List.partition (fun (_, _, origin) -> match origin with Pack _ -> true | Project | Personal | Installed -> false)
-      |> fun (packs, project) -> packs @ project
+      |> List.stable_sort (fun (_, making, origin) (_, other_making, other_origin) ->
+             let rank making origin =
+               match (origin, making) with Pack _, Entry _ -> 0 | Pack _, (Alone _ | Unreadable _) -> 1 | (Project | Personal | Installed), _ -> 2
+             in
+             Int.compare (rank making origin) (rank other_making other_origin))
+      |> List.filter (fun (_, making, origin) ->
+             match (reach, origin, making) with
+             | `Everything, _, _ | `Apps, Pack _, Entry _ -> true
+             | `Apps, Pack _, (Alone _ | Unreadable _) | `Apps, (Project | Personal | Installed), _ -> false)
     in
-    t.scanned <- Scanned (List.map (fun (name, _, _) -> name) found);
+    (match reach with `Everything -> t.scanned <- Scanned (List.map (fun (name, _, _) -> name) found) | `Apps -> ());
     let program making =
       let text path = match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None in
       Option.map
@@ -1980,7 +2046,7 @@ let run (t : t) =
                             | Granted, Error failure, (Some { built = Waiting _ | Broken; _ } | None) -> mounted (Stopped (app.title ^ " does not load: " ^ failure_code failure))
                             | Granted, Ok _, _ -> (
                                 let global = { Value.module_name = name; name = "server" } in
-                                match Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) (libraries (List.map snd modules) @ modules) ~entries:[ global ] with
+                                match compiled ~folder:t.workspace.compiled (devices t) (libraries (List.map snd modules) @ modules) ~entries:[ global ] with
                                 | Error report -> mounted (Stopped ("its server does not build: " ^ report))
                                 | Ok compiled -> (
                                     let storage = Store.Storage.of_app ~config:t.workspace.config app.name in
@@ -2077,7 +2143,7 @@ let run (t : t) =
                 | Consent_asked { consent; call = App_rights _; _ } -> List.mem consent granted
                 | _ -> false)
               (Log.since t.log 0)
-      then scan ()
+      then scan `Everything
       else (
         rights_seen := through;
         Lwt.return_unit));
@@ -2180,28 +2246,28 @@ let run (t : t) =
                    in
                    Hashtbl.filter_map_inplace (fun source kept -> if List.mem source sources then Some kept else None) t.digests;
                    Integration.Hub.keep t.hub sources)
-                 (Lwt.bind (scan ()) draw)))
+                 (Lwt.bind (scan `Everything) draw)))
           (fun () -> loop now generation))
   in
-  let rec watched () =
-    Lwt.bind (Lwt.pick [ Lwt_unix.sleep 0.1; Lwt_condition.wait t.poked ]) (fun () ->
-        Lwt.bind
-          (Lwt.catch
-             (fun () ->
-               Lwt_mutex.with_lock t.lock (fun () ->
-                   let keys = List.concat_map (fun pack -> List.map (fun viewer -> (pack, viewer)) (Layers.Stack.Owner :: t.workspace.viewers ())) t.workspace.starters in
-                   let wanted_now = List.filter (wanted t) keys in
-                   List.iter
-                     (fun key -> if not (List.mem_assoc key t.stacked) then t.stacked <- t.stacked @ [ (key, ref (fresh_stack None)) ])
-                     wanted_now;
-                   Lwt_list.iter_s (restack_pack t) (List.filter (fun (key, _) -> List.mem key wanted_now) t.stacked)))
-             (fun exn ->
-               Telemetry.Log.write Error "workspace.restack_failed" [ ("teaide.report", `String (Printexc.to_string exn)) ];
-               Lwt.return_unit))
-          watched)
+  let restacked () =
+    Lwt.catch
+      (fun () ->
+        Lwt_mutex.with_lock t.lock (fun () ->
+            let keys = List.concat_map (fun pack -> List.map (fun viewer -> (pack, viewer)) (Layers.Stack.Owner :: t.workspace.viewers ())) t.workspace.starters in
+            let wanted_now = List.filter (wanted t) keys in
+            List.iter
+              (fun key -> if not (List.mem_assoc key t.stacked) then t.stacked <- t.stacked @ [ (key, ref (fresh_stack None)) ])
+              wanted_now;
+            Lwt_list.iter_s (restack_pack t) (List.filter (fun (key, _) -> List.mem key wanted_now) t.stacked)))
+      (fun exn ->
+        Telemetry.Log.write Error "workspace.restack_failed" [ ("teaide.report", `String (Printexc.to_string exn)) ];
+        Lwt.return_unit)
   in
-  Lwt.async watched;
-  Lwt.bind (Integration.Hub.connected t.hub) (fun () -> loop (Log.last t.log) (-1))
+  let rec watched () = Lwt.bind (Lwt.pick [ Lwt_unix.sleep 0.1; Lwt_condition.wait t.poked ]) (fun () -> Lwt.bind (restacked ()) watched) in
+  Lwt.bind (restacked ()) (fun () ->
+      Lwt.async watched;
+      Lwt.bind (Lwt_mutex.with_lock t.lock (fun () -> Lwt.bind (scan `Apps) draw)) (fun () ->
+          Lwt.bind (Integration.Hub.connected t.hub) (fun () -> loop (Log.last t.log) (-1))))
 
 let steps_of (path : Yojson.Safe.t) =
   match path with
@@ -2548,7 +2614,7 @@ let checked (t : t) ~folder : Scaffold.state =
           let sources = libraries (List.map snd modules) @ modules in
           match
             ( Manifest.within app.rights Granted (devices t) (List.map snd sources),
-              Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ { Value.module_name = name; name = "main" } ] )
+              compiled ~folder:t.workspace.compiled (devices t) sources ~entries:[ { Value.module_name = name; name = "main" } ] )
           with
           | Error (`Manifest ({ imported; right } : Manifest.missing)), _ -> broken "right_missing" (imported ^ " needs " ^ right ^ " in app.json")
           | Ok _, Error report -> broken "compile_failed" report

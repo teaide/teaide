@@ -182,7 +182,7 @@ let () =
         Widgets.Host.create log ~hub ~core ~project ~session
           ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ]
           ~display
-          ~workspace:{ starters = [ "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); secrets = (fun _ -> []); paired = (fun () -> []); asks = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") }
+          ~workspace:{ starters = [ "home" ]; config = Filename.concat project ".teaide"; compiled = List.fold_left Filename.concat project [ ".teaide"; "compiled" ]; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); secrets = (fun _ -> []); paired = (fun () -> []); asks = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") }
       in
       let skills =
         Skills.Catalog.roots ~config:(Filename.concat project ".teaide") ~project
@@ -263,7 +263,7 @@ let () =
       in
       Lwt_main.run
         (Lwt.bind
-           (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~pty:(Pty.route hub)
+           (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~kept:(List.fold_left Filename.concat project [ ".teaide"; "gzipped" ]) ~log ~pty:(Pty.route hub)
               ~collab:
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })

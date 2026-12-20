@@ -46,7 +46,7 @@ let round_trip =
     ~count:(Pbt.count 60) ~print:Print.(pair string string)
     Gen.(pair contents contents)
     (fun (first, second) ->
-      let store = Assets.create ~root in
+      let store = Assets.create ~root ~kept:(Filename.temp_dir "assets-kept" "") in
       let sent contents ~mtime =
         placed "round.js" contents ~mtime;
         ( Assets.answer store ~path:"/round.js" ~accept_encoding:gzip ~if_none_match:None,
@@ -68,12 +68,26 @@ let round_trip =
       in
       carries first (sent first ~mtime:1_000_000.) && carries second (sent second ~mtime:1_000_001.))
 
+let kept =
+  Test.make ~name:"a new store over the same kept folder answers the gzip a first one made, and a rebuilt file is compressed anew"
+    ~count:(Pbt.count 40) ~print:Print.(pair string string)
+    Gen.(pair contents contents)
+    (fun (first, second) ->
+      let kept = Filename.temp_dir "assets-kept" "" in
+      let body store = match Assets.answer store ~path:"/kept.js" ~accept_encoding:gzip ~if_none_match:None with Assets.Found { body; _ } -> Some body | Assets.Unchanged _ | Assets.Missing -> None in
+      placed "kept.js" first ~mtime:1_000_000.;
+      let made = body (Assets.create ~root ~kept) in
+      let read = body (Assets.create ~root ~kept) in
+      placed "kept.js" second ~mtime:1_000_001.;
+      let rebuilt = body (Assets.create ~root ~kept) in
+      made = read && Option.map inflated read = Some (Ok first) && Option.map inflated rebuilt = Some (Ok second))
+
 let revalidated =
   Test.make ~name:"the same file keeps its tag, a new time or size changes it, a held tag gets 304 and another gets the file"
     ~count:(Pbt.count 200) ~print:Print.(quad string float float string)
     Gen.(quad (string_size (int_range 0 2000)) mtime mtime (string_size (int_range 1 3)))
     (fun (contents, first, later, more) ->
-      let store = Assets.create ~root in
+      let store = Assets.create ~root ~kept:(Filename.temp_dir "assets-kept" "") in
       placed "tag.css" contents ~mtime:first;
       let held = tag store "/tag.css" ~accept_encoding:gzip and plain = tag store "/tag.css" ~accept_encoding:None in
       let again = tag store "/tag.css" ~accept_encoding:gzip in
@@ -101,7 +115,7 @@ let packed =
     ~print:Print.(pair string (option string))
     Gen.(pair (string_size (int_range 0 2000)) (option (oneof_list [ "gzip"; "*"; "gzip;q=1, br" ])))
     (fun (contents, accept_encoding) ->
-      let store = Assets.create ~root in
+      let store = Assets.create ~root ~kept:(Filename.temp_dir "assets-kept" "") in
       placed "icon.png" contents ~mtime:1_000_000.;
       match Assets.answer store ~path:"/icon.png" ~accept_encoding ~if_none_match:None with
       | Assets.Found { body; headers } -> body = contents && List.assoc_opt "Content-Encoding" headers = None && List.assoc_opt "Vary" headers = None
@@ -112,7 +126,7 @@ let outside =
     ~print:Print.(list string)
     Gen.(list_size (int_range 0 4) (oneof_list [ ".."; "."; "" ]))
     (fun parts ->
-      let store = Assets.create ~root in
+      let store = Assets.create ~root ~kept:(Filename.temp_dir "assets-kept" "") in
       placed "round.js" "x" ~mtime:1_000_000.;
       Out_channel.with_open_bin (Filename.concat outer "round.js") (fun channel -> Out_channel.output_string channel "outside");
       placed "round.exe" "x" ~mtime:1_000_000.;
@@ -146,4 +160,4 @@ let accepted =
       in
       Assets.Encoding.accepted (Some header) = expected && Assets.Encoding.accepted None = Identity)
 
-let () = Pbt.run [ round_trip; revalidated; packed; outside; accepted ]
+let () = Pbt.run [ round_trip; kept; revalidated; packed; outside; accepted ]
