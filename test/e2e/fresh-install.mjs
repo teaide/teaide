@@ -6,7 +6,8 @@
 // its packs folder (the built-in Home) and (h) a project whose own Home.elm does not compile (the built-in Home
 // runs, the report is logged for Details); and the release build as dune leaves it, run (j) from its install folder,
 // whose programs are links, and (k) straight from default/core/bin. In (c), (d) and (f) the Source control tile
-// says it is not available instead of loading forever. Replay only: no model is asked anything.
+// says it is not available instead of loading forever, and in every case Waiting for you lists no demo double's
+// made-up items. Replay only: no model is asked anything.
 // Usage: node fresh-install.mjs [build dir, default _build_release] [screenshots dir].
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -100,6 +101,7 @@ main =
     Layer.program starter [] (
 `;
 
+const demo = ["Payment failed", "MOB-35", "MOB-31", "Stripe, Linear"];
 const errors = ["did not build", "MODULE NOT FOUND", "NAMING ERROR", "TYPE MISMATCH", "Home could not start", "taking longer than it should", "has no layout"];
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 
@@ -148,6 +150,10 @@ const run = async ({ label, program = join(installed, "bin/teaide"), folder, tru
   const shown = errors.filter((error) => text.includes(error));
   check(`${label}: no error on the screen`, shown.length === 0, shown.join(", "));
   check(`${label}: no page errors`, problems.length === 0, problems.join(" | "));
+  await page.waitForTimeout(3000);
+  text = await page.locator("body").innerText();
+  const made = (await page.locator(".hs-wait-item").count()) + demo.filter((item) => text.includes(item)).length;
+  check(`${label}: Waiting for you holds nothing made-up (demo doubles are off in a release)`, made === 0, `${made} found`);
   if (unavailable) {
     const said = await page.getByText("Not available here").count().then(async (count) => {
       for (let i = 0; count === 0 && i < 120; i++) {
