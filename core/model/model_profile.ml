@@ -58,7 +58,7 @@ let settings ~project =
   let said text = Option.bind text nonempty in
   let model = said file.model in
   let default_choice =
-    Option.bind (Model_file.said file) (function
+    Option.bind (Option.bind (Model_file.in_build Build.current file) Model_file.said) (function
       | Known Codex -> Option.map (fun model -> Codex_model { model; effort = Option.value ~default:"xhigh" (said file.effort) }) model
       | Known Claude -> Option.map (fun model -> Claude_model { model }) model
       | Known Anthropic -> Some (Anthropic_model { model = Option.value ~default:"claude-opus-5-5" model })

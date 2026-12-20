@@ -61,6 +61,11 @@ let offered (build : Build.t) (choice : Protocol.configured_model) =
   | Release, Replay_model _ -> Error "Replay is only in development builds."
   | (Release | Development _), (Codex_model _ | Claude_model _ | Anthropic_model _ | Brand_model _ | Openai_model _ | Command_model _ | Replay_model _) -> Ok choice
 
+let in_build (build : Build.t) file =
+  match (build, said file) with
+  | Release, Some (Known Replay) -> None
+  | (Release | Development _), (Some (Known (Codex | Claude | Anthropic | Openai | Command | Replay) | Unknown _) | None) -> Some file
+
 let of_choice choice =
   let chosen = { empty with provider = Some (Provider.word (provider choice)) } in
   match choice with

@@ -109,92 +109,95 @@ let chosen_model ~project chosen =
   | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = file }))
   | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
   | None -> Error (`Model (Protocol.Setup_unreadable { report = "Expected an object in .teaide/model.json." }))
-  | Some said -> (
-      match (Model_file.said said, said.brand, standing) with
-      | Some (Known (Command | Codex | Claude)), _, Untrusted _ | Some (Known Openai), None, Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
-      | Some (Known Codex), _, Trusted ->
-          let model = Option.value ~default:"gpt-6.2-astra" said.model in
-          let effort = Option.value ~default:"xhigh" said.effort in
-          Ok (Plan (Codex { model; effort; off = [] }))
-      | Some (Known Claude), _, Trusted ->
-          let model = Option.value ~default:"claude-opus-5-5" said.model in
-          Ok (Plan (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ])))
-      | Some (Known Command), _, Trusted ->
-          Option.to_result ~none:(`Model Protocol.Command_missing)
-            (Option.map
-               (fun command ->
-                 let args = Option.value ~default:[] said.args in
-                 Plan
-                   (match (Filename.basename command, said.output) with
-                   | "claude", _ -> Claude (Claude.of_args ~program:command args)
-                   | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
-                   | _, (Some _ | None) -> Command { command; args; speaks = Plain }))
-               said.command)
-      | Some (Known Openai), Some brand, (Trusted | Untrusted _) ->
-          Result.bind
-            (Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "A provider with a key needs model in .teaide/model.json." })) said.model)
-            (fun model ->
-              Option.to_result ~none:(`Model (Protocol.Key_missing { variable = Model_brand.variable brand }))
+  | Some written -> (
+      Option.fold ~none:(Error (`Model (Protocol.Setup_missing { path = file })))
+        ~some:(fun said ->
+          match (Model_file.said said, said.brand, standing) with
+          | Some (Known (Command | Codex | Claude)), _, Untrusted _ | Some (Known Openai), None, Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
+          | Some (Known Codex), _, Trusted ->
+              let model = Option.value ~default:"gpt-6.2-astra" said.model in
+              let effort = Option.value ~default:"xhigh" said.effort in
+              Ok (Plan (Codex { model; effort; off = [] }))
+          | Some (Known Claude), _, Trusted ->
+              let model = Option.value ~default:"claude-opus-5-5" said.model in
+              Ok (Plan (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ])))
+          | Some (Known Command), _, Trusted ->
+              Option.to_result ~none:(`Model Protocol.Command_missing)
                 (Option.map
-                   (fun key -> Key (Openai { base_url = Model_brand.base_url brand; model; key = Some key }))
-                   (Model_profile.brand_key ~project brand)))
-      | Some (Known Openai), None, Trusted ->
-          Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "An OpenAI-compatible model needs base_url and model in .teaide/model.json." }))
-            (Option.bind said.base_url (fun base_url ->
-                 Option.map (fun model -> Key (Openai { base_url; model; key = Model_profile.openai_key ~project })) said.model))
-      | Some (Known Anthropic), _, (Trusted | Untrusted _) ->
-          Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
-            (Option.map
-               (fun key -> Key (Anthropic { model = Option.value ~default:"claude-opus-5-5" said.model; key; project }))
-               (Model_profile.anthropic_key ~project))
-      | Some (Known Replay), _, (Trusted | Untrusted _) -> (
-          let script =
-            Option.fold ~none:file
-              ~some:(fun path -> if Filename.is_relative path then Filename.concat project path else path)
-              said.script
-          in
-          let each from listed = List.map from (Option.value ~default:[] listed) in
-          let worded = Option.value ~default:"" in
-          let turns =
-            each (fun (turn : Recording.turn) ->
-                let count = Option.value ~default:0 in
-                {
-                  reply = worded turn.reply;
-                  thinking = worded turn.thinking;
-                  usage = { Llm.input = count turn.input; output = count turn.output; cached = count turn.cached; written = count turn.written };
-                  counted = Option.fold ~none:Reported ~some:(fun Recording.Estimated -> Estimated) turn.counted;
-                  pace = (match turn.wait with Some Never -> Never | Some (Seconds seconds) when seconds > 0. -> After seconds | Some (Seconds _) | None -> At_once);
-                })
-          in
-          match Yojson.Safe.from_file script with
-          | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = script }))
-          | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
-          | recorded ->
-              let recorded = Result.value ~default:Recording.empty (Derived.read Recording.of_json recorded) in
-              Ok
-                (Key
-                (Replay
-                   {
-                     script;
-                     goals =
-                       each
-                         (fun (goal : Recording.goal) ->
-                           {
-                             goal = worded goal.goal;
-                             planner = turns goal.planner;
-                             parts = each (fun (part : Recording.part) -> { part = worded part.part; turns = turns part.turns; again = turns part.again }) goal.parts;
-                           })
-                         recorded.goals;
-                     questions = each (fun (asked : Recording.question) -> { question = worded asked.question; replies = turns asked.turns }) recorded.questions;
-                     widgets = each (fun (made : Recording.made) -> { wish = worded made.widget; attempts = turns made.turns }) recorded.widgets;
-                     arrangements = each (fun (said : Recording.arranged) -> { words = worded said.words; replies = turns said.turns }) recorded.arrangements;
-                     resolutions = each (fun (said : Recording.arranged) -> { words = worded said.words; replies = turns said.turns }) recorded.resolutions;
-                     critiques = each (fun (judged : Recording.critiqued) -> { subject = worded judged.subject; answers = turns judged.turns }) recorded.critiques;
-                     received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
-                     stepped = None;
-                   })))
-      | Some (Unknown provider), _, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
-      | None, _, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
+                   (fun command ->
+                     let args = Option.value ~default:[] said.args in
+                     Plan
+                       (match (Filename.basename command, said.output) with
+                       | "claude", _ -> Claude (Claude.of_args ~program:command args)
+                       | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
+                       | _, (Some _ | None) -> Command { command; args; speaks = Plain }))
+                   said.command)
+          | Some (Known Openai), Some brand, (Trusted | Untrusted _) ->
+              Result.bind
+                (Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "A provider with a key needs model in .teaide/model.json." })) said.model)
+                (fun model ->
+                  Option.to_result ~none:(`Model (Protocol.Key_missing { variable = Model_brand.variable brand }))
+                    (Option.map
+                       (fun key -> Key (Openai { base_url = Model_brand.base_url brand; model; key = Some key }))
+                       (Model_profile.brand_key ~project brand)))
+          | Some (Known Openai), None, Trusted ->
+              Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "An OpenAI-compatible model needs base_url and model in .teaide/model.json." }))
+                (Option.bind said.base_url (fun base_url ->
+                     Option.map (fun model -> Key (Openai { base_url; model; key = Model_profile.openai_key ~project })) said.model))
+          | Some (Known Anthropic), _, (Trusted | Untrusted _) ->
+              Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
+                (Option.map
+                   (fun key -> Key (Anthropic { model = Option.value ~default:"claude-opus-5-5" said.model; key; project }))
+                   (Model_profile.anthropic_key ~project))
+          | Some (Known Replay), _, (Trusted | Untrusted _) -> (
+              let script =
+                Option.fold ~none:file
+                  ~some:(fun path -> if Filename.is_relative path then Filename.concat project path else path)
+                  said.script
+              in
+              let each from listed = List.map from (Option.value ~default:[] listed) in
+              let worded = Option.value ~default:"" in
+              let turns =
+                each (fun (turn : Recording.turn) ->
+                    let count = Option.value ~default:0 in
+                    {
+                      reply = worded turn.reply;
+                      thinking = worded turn.thinking;
+                      usage = { Llm.input = count turn.input; output = count turn.output; cached = count turn.cached; written = count turn.written };
+                      counted = Option.fold ~none:Reported ~some:(fun Recording.Estimated -> Estimated) turn.counted;
+                      pace = (match turn.wait with Some Never -> Never | Some (Seconds seconds) when seconds > 0. -> After seconds | Some (Seconds _) | None -> At_once);
+                    })
+              in
+              match Yojson.Safe.from_file script with
+              | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = script }))
+              | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
+              | recorded ->
+                  let recorded = Result.value ~default:Recording.empty (Derived.read Recording.of_json recorded) in
+                  Ok
+                    (Key
+                    (Replay
+                       {
+                         script;
+                         goals =
+                           each
+                             (fun (goal : Recording.goal) ->
+                               {
+                                 goal = worded goal.goal;
+                                 planner = turns goal.planner;
+                                 parts = each (fun (part : Recording.part) -> { part = worded part.part; turns = turns part.turns; again = turns part.again }) goal.parts;
+                               })
+                             recorded.goals;
+                         questions = each (fun (asked : Recording.question) -> { question = worded asked.question; replies = turns asked.turns }) recorded.questions;
+                         widgets = each (fun (made : Recording.made) -> { wish = worded made.widget; attempts = turns made.turns }) recorded.widgets;
+                         arrangements = each (fun (said : Recording.arranged) -> { words = worded said.words; replies = turns said.turns }) recorded.arrangements;
+                         resolutions = each (fun (said : Recording.arranged) -> { words = worded said.words; replies = turns said.turns }) recorded.resolutions;
+                         critiques = each (fun (judged : Recording.critiqued) -> { subject = worded judged.subject; answers = turns judged.turns }) recorded.critiques;
+                         received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
+                         stepped = None;
+                       })))
+          | Some (Unknown provider), _, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
+          | None, _, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
+        (Model_file.in_build Build.current written))
 
 let read_for ~project session = chosen_model ~project (Option.bind session (Model_profile.choice ~project))
 let read ~project = read_for ~project None

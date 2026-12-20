@@ -154,4 +154,17 @@ let () =
           | Replay_model _, Ok _, _ -> false
           | (Brand_model _ | Command_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ | Openai_model _), Ok released, Ok developed -> released = choice && developed = choice
           | _, _, Error _ | _, Error _, _ -> false);
+      Test.make ~name:"a release build reads a model file that names Replay as no model chosen, and keeps every other file as written"
+        ~count:(Pbt.count 100)
+        Gen.(
+          pair
+            (option (oneof [ oneof_list [ "codex"; "claude"; "anthropic"; "openai"; "command"; "replay" ]; string_size ~gen:(char_range 'a' 'z') (int_range 1 8) ]))
+            (option (string_size ~gen:(char_range 'a' 'z') (int_range 1 8))))
+        (fun (provider, script) ->
+          let file = { Model_file.empty with provider; script } in
+          match (Model_file.said file, Model_file.in_build Build.Release file, Model_file.in_build Build.current file) with
+          | Some (Known Replay), None, Some developed -> developed = file
+          | Some (Known Replay), Some _, _ -> false
+          | (Some (Known (Codex | Claude | Anthropic | Openai | Command)) | Some (Unknown _) | None), Some released, Some developed -> released = file && developed = file
+          | _, None, _ | _, _, None -> false);
     ]

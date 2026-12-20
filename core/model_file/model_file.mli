@@ -52,3 +52,6 @@ val source : Protocol.configured_model -> source
 
 (** The choice, when this build offers it: a release build never offers Replay. *)
 val offered : Build.t -> Protocol.configured_model -> (Protocol.configured_model, string) result
+
+(** The file as this build reads it: a release build reads one that names Replay as no model chosen. *)
+val in_build : Build.t -> t -> t option
