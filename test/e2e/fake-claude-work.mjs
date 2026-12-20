@@ -22,6 +22,8 @@ const called = (name, args) =>
   new Promise((resolve) => {
     const server = JSON.parse(after("--mcp-config")).mcpServers.teaide;
     const child = spawn(server.command, server.args, { stdio: ["pipe", "pipe", "ignore"] });
+    child.on("error", (error) => resolve({ failed: `TeaIDE's MCP server did not start: ${error.message}` }));
+    child.on("exit", (code) => resolve({ failed: `TeaIDE's MCP server exited with ${code} before it answered.` }));
     const lines = createInterface({ input: child.stdout });
     const send = (message) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
     lines.on("line", (line) => {
@@ -31,7 +33,7 @@ const called = (name, args) =>
         send({ id: 2, method: "tools/call", params: { name, arguments: args } });
       } else if (message.id === 2) {
         child.kill();
-        resolve(message.result?.content?.[0]?.text ?? JSON.stringify(message.error));
+        resolve(message.error ? { failed: JSON.stringify(message.error) } : { answered: message.result?.content?.[0]?.text ?? "" });
       }
     });
     send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "fake-claude", version: "1" } } });
@@ -49,7 +51,7 @@ const made = [
 const answered = (asked) => {
   if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return Promise.resolve(made);
   const { words, work, brief, files, done } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
-  if (system.includes("node__start_work")) return called("node__start_work", { work }).then(() => "Started the work on it.");
+  if (system.includes("node__start_work")) return called("node__start_work", { work }).then((outcome) => outcome.failed ?? "Started the work on it.");
   const ran = (from) => asked.slice(asked.lastIndexOf(from)).includes("main finished with");
   if (asked.includes(brief)) {
     if (ran(brief)) return Promise.resolve(done);
