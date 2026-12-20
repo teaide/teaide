@@ -231,6 +231,7 @@ type Event
     | Unpinned String
     | StopQuestion Protocol.QuestionId
     | StopGoal Protocol.GoalId
+    | ContinueGoal Protocol.GoalId Int
     | Trusted (List String)
     | RunAnswered Protocol.DecisionId Protocol.RunReply
     | CapabilityAnswered Protocol.DecisionId Protocol.CapabilityReply
@@ -2852,6 +2853,9 @@ view event drawn =
                 ChatAnswered answer ->
                     [ Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text) ]
 
+                ChatAsked question ->
+                    [ Ui.Chat.Asked question ]
+
                 ChatActivity activity ->
                     [ Ui.Chat.Activity activity.steps ]
 
@@ -2901,6 +2905,9 @@ view event drawn =
 
                 ChatFailedReply failed ->
                     [ Maybe.withDefault (Ui.Chat.Broke failed.reason) (Maybe.map (\report -> Ui.Chat.Failure { said = failed.reason, report = report }) failed.report) ]
+
+                ChatPaused paused ->
+                    [ Ui.Chat.Filed { text = "Paused: used its budget of " ++ Agents.grouped paused.budget ++ " tokens. Continue?", keep = Just { label = "Continue", onPress = event (ContinueGoal paused.goal paused.next) } } ]
 
                 ChatWorkspaces found ->
                     let
@@ -3099,6 +3106,7 @@ view event drawn =
                         [ Ui.Chat.Decision
                             { id = id
                             , question = asked.question
+                            , command = asked.command
                             , choices = List.map (\option -> { label = option, onPress = event (Answered id option) }) (List.take 3 asked.options)
                             }
                         ]
@@ -3125,6 +3133,7 @@ view event drawn =
                                 Nothing ->
                                     Maybe.withDefault "The agent" (Maybe.map (\face -> (Ui.Os.whose face).name) (agent drawn.chosen model))
                         , why = asked.why
+                        , command = asked.command
                         , place = Maybe.withDefault thisName (Maybe.map .name shownProject)
                         , answer = \reply -> event (CapabilityAnswered asked.ask reply)
                         }

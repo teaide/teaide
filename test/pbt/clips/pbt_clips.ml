@@ -129,7 +129,9 @@ let () =
                   && Clips.Shelf.removed (Option.get (Clips.Shelf.of_widget ~config widget)) id = Ok ()
                   && Clips.Shelf.served ~config ~path ~key = Error `Missing
               | _ -> false));
-      Test.make ~name:"clips: a recording no device feeds any more ends as failed, and a fed one stays" ~count:(Pbt.count 20) Gen.(pair id id) (fun (fed, lost) ->
+      Test.make ~name:"clips: a recording no device feeds any more ends as failed, and a fed one stays until it is cancelled" ~count:(Pbt.count 20)
+        ~print:Print.(pair Clips.Clip.Id.to_string Clips.Clip.Id.to_string)
+        Gen.(pair id id) (fun (fed, lost) ->
           let dir = Filename.concat scratch (Clips.Clip.Id.to_string (Clips.Clip.Id.fresh ())) in
           Unix.mkdir dir 0o700;
           let log = Result.get_ok (Log.open_ ~dir) in
@@ -145,9 +147,13 @@ let () =
           let lost_ended = Clips.Takes.abandoned log ~session widget lost = `Abandoned in
           let after_lost = Clips.Recorder.of_log widget (Log.since log 0) in
           allowed fed (Consent_id "fed");
-          let started = Clips.Takes.captured log ~session ~config ~take:(Clips.Clip.Id.to_string fed) Take_start = Some (Ok ()) in
+          let captured step = Clips.Takes.captured log ~session ~config ~take:(Clips.Clip.Id.to_string fed) step in
+          let started = captured Take_start = Some (Ok ()) in
+          let fed_after = Clips.Takes.abandoned log ~session widget fed in
+          let cancelled = captured Take_cancel = Some (Ok ()) in
           lost_ended
           && (match after_lost with Unavailable { clip; _ } -> same clip lost | _ -> false)
           && started
-          && Clips.Takes.abandoned log ~session widget fed = `Live);
+          && fed_after = `Live
+          && cancelled);
     ]

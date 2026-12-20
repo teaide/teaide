@@ -1,4 +1,4 @@
-module Agents exposing (Event(..), canvas, modelFaultText, modelNotice)
+module Agents exposing (Event(..), canvas, grouped, modelFaultText, modelNotice)
 
 import Board exposing (Agent, Course(..), Diff, Goal, Pending(..), Phase(..))
 import Composer
@@ -460,6 +460,9 @@ endingText ending =
 
         Protocol.PlanUnreadable unread ->
             "The plan could not be read: " ++ unread.report
+
+        Protocol.PlanUnanswered unanswered ->
+            "The planner answered without a plan: " ++ unanswered.said
 
         Protocol.IsolationFailed failed ->
             "No worktree for the goal: " ++ failed.report

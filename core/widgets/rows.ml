@@ -246,7 +246,7 @@ let fold events =
           | Stopped -> Stopped
           | Over_budget _ -> Over_budget
           | No_work _ -> No_work
-          | Plan_failed | Plan_empty | Isolation_failed _ | Plan_unreadable _ -> Failed
+          | Plan_failed | Plan_empty | Isolation_failed _ | Plan_unreadable _ | Plan_unanswered _ -> Failed
           | Toolchain_missing _ -> No_toolchain
         in
         let why = match ending with Toolchain_missing { switch; missing } -> Toolchain.remedy ~switch missing | _ -> "" in

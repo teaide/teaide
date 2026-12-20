@@ -11,7 +11,7 @@ type t =
   | Page of string
   | Sealed of { folder : string; line : string }
 
-type asked = { question : string; reading : Protocol.private_reading }
+type asked = { question : string; reading : Protocol.private_reading; command : string option }
 type answer = Allowed | Declined
 
 let named arguments =
@@ -31,7 +31,7 @@ let asked ground touch =
     List.find_map
       (fun path ->
         Option.map
-          (fun read -> { question = "Let the agent " ^ verb ^ " " ^ path ^ " on this computer? " ^ reason read; reading = Protocol.Reading_opens })
+          (fun read -> { question = "Let the agent " ^ verb ^ " " ^ path ^ " on this computer? " ^ reason read; reading = Protocol.Reading_opens; command = None })
           (placed path))
       paths
   in
@@ -48,12 +48,12 @@ let asked ground touch =
   | Page address -> first "open" (fun path -> held (Contents path)) (Option.to_list (Capability.Origin.file address))
   | Sealed { folder; line } ->
       Option.map
-        (fun read -> { question = "Run " ^ line ^ " on this computer? " ^ reason read; reading = Protocol.Reading_runs })
+        (fun read -> { question = "Run " ^ line ^ " on this computer? " ^ reason read; reading = Protocol.Reading_runs; command = Some line })
         (Option.bind (held (Contained { folder; script = line })) (function
            | Shell_reach.Environment -> None
            | (Secret _ | Around_secret _ | Personal _ | Unplaced _) as read -> Some read))
   | Script line -> (
       let question = "Run " ^ line ^ " on this computer?" in
       match Shell_reach.of_script line with
-      | Changes _ -> Some { question; reading = Protocol.Reading_runs }
-      | Reads -> Option.map (fun read -> { question = question ^ " " ^ reason read; reading = Protocol.Reading_runs }) (held (Script line)))
+      | Changes _ -> Some { question; reading = Protocol.Reading_runs; command = Some line }
+      | Reads -> Option.map (fun read -> { question = question ^ " " ^ reason read; reading = Protocol.Reading_runs; command = Some line }) (held (Script line)))

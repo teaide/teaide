@@ -1566,6 +1566,9 @@ update msg model =
                 Chats.StopGoal goal ->
                     ( model, send (Chats.routed model.chats (Protocol.GoalStop { goal = goal })) )
 
+                Chats.ContinueGoal goal budget ->
+                    ( model, send (Chats.routed model.chats (Protocol.GoalContinue { goal = goal, budget = budget })) )
+
                 Chats.Trusted runs ->
                     ( model, send (Chats.routed model.chats (TrustGrant { runs = runs })) )
 

@@ -96,7 +96,7 @@ let events ops =
            | Step a -> [ Agent_step { agent = agent a; step = seq; description = Printf.sprintf "step %d" seq } ]
            | Ask a ->
                incr asked;
-               [ Decision_asked { decision = Decision_id (Printf.sprintf "d%d" !asked); agent = agent a; question = "which?"; options = [ "yes"; "no" ]; elsewhere = None } ]
+               [ Decision_asked { decision = Decision_id (Printf.sprintf "d%d" !asked); agent = agent a; question = "which?"; options = [ "yes"; "no" ]; elsewhere = None; command = None } ]
            | Answer back -> [ Decision_answered { decision = Decision_id (Printf.sprintf "d%d" (if !asked = 0 then 99 else max 1 (!asked - back))); choice = "yes" } ]
            | Finish a -> [ Agent_finished { agent = agent a; summary = "done" } ]
            | Fail (a, reason) -> [ Agent_failed { agent = agent a; reason; report = None } ]
@@ -270,11 +270,11 @@ let () =
                   && List.exists (function End (ended, _) -> ended = g | _ -> false) ops
                   && List.exists (fun (n, said) -> thread n = conversation && List.length (List.filter (function Says -> true | Answers | Fails -> false) said) <= 1) (List.mapi (fun n said -> (n, said)) spoken))
             [ 0; 1; 2; 3 ]);
-      Test.make ~name:"chats: an unreadable plan leaves a visible failure after the person's message" ~count
-        Gen.(int_range 0 1000)
-        (fun g ->
+      Test.make ~name:"chats: a planner that answers without a plan is shown in its own words, never as a failure" ~count
+        Gen.(pair (int_range 0 1000) (string_size ~gen:printable (int_range 1 80)))
+        (fun (g, words) ->
           let events =
-            events [ Create g; Spawn (g, g); Finish g; End (g, Plan_unreadable { report = Plan.explained Plan.Unfenced }) ]
+            events [ Create g; Spawn (g, g); Finish g; End (g, Plan_unanswered { said = words }) ]
             |> List.map (fun (event : Protocol.event) ->
                    match event.body with
                    | Agent_spawned spawned ->
@@ -282,8 +282,15 @@ let () =
                    | _ -> event)
           in
           match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal g }) with
-          | Some { entries = [ Chat_said _; Chat_failed_reply { reason; _ } ]; state = Chat_failed; _ } ->
-              String.equal reason "The model returned a text reply without the action TeaIDE needed to continue."
+          | Some { entries = [ Chat_said _; Chat_answered { text } ]; _ } -> String.equal text words
+          | _ -> false);
+      Test.make ~name:"chats: a goal stopped by a missing toolchain says why, with the remedy" ~count
+        Gen.(pair (int_range 0 1000) (list_size (int_range 1 4) (string_size ~gen:(char_range 'a' 'z') (int_range 1 12))))
+        (fun (g, missing) ->
+          let events = events [ Create g; End (g, Toolchain_missing { switch = "default"; missing }) ] in
+          match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal g }) with
+          | Some { entries = [ Chat_said _; Chat_failed_reply { report = Some report; _ } ]; _ } ->
+              String.equal report (Toolchain.remedy ~switch:"default" missing)
           | _ -> false);
       Test.make ~name:"chats: a widget keeps its title and its module ID independently" ~count
         Gen.(option (oneof_list [ "Weather forecast"; "Today's weather"; "Forecast: seven days" ]))
@@ -498,28 +505,29 @@ let () =
           let t = Chats.of_events log [] in
           Chats.destination t (thread 0) = (match last with Some (g, None) -> Steer g | Some (_, Some _) | None -> Answer)
           && Chats.continued t (thread 0) = (match last with Some (_, Some Protocol.Stopped) | None -> None | Some (g, _) -> Some g));
-      Test.make ~name:"chats: an answered question stays in the thread as the agent's words, right before the person's answer"
+      Test.make ~name:"chats: an answered question stays in the thread with the line it ran, right before the person's answer"
         ~count:(Pbt.count 200)
         Gen.(
-          quad (int_range 0 3)
+          pair (option (string_size ~gen:(oneof_list [ 'l'; 's'; ' '; '*'; '$'; ';'; '`' ]) (int_range 1 20)))
+          @@ quad (int_range 0 3)
             (string_size ~gen:(oneof_list [ 'w'; 'h'; 'e'; 'r'; ' '; '?' ]) (int_range 1 30))
             (list_size (int_range 0 3) (string_size ~gen:(oneof_list [ 'a'; 'b' ]) (int_range 1 4)))
             (pair (string_size ~gen:(oneof_list [ 'x'; 'y'; ' ' ]) (int_range 1 12)) (int_range 0 3)))
-        (fun (g, question, options, (choice, steps)) ->
+        (fun (command, (g, question, options, (choice, steps))) ->
           let at seq body : Protocol.event = { seq; ts = 5000. +. float_of_int seq; session = Session_id "s"; body } in
           let decision = Protocol.Decision_id "d1" in
           let asked =
             [ Protocol.Goal_created { goal = goal g; text = "open hidden project" }; Agent_spawned { agent = agent 1; goal = goal g; parent = None; task = "t"; title = None; role = None } ]
             @ List.init steps (fun step -> Protocol.Agent_step { agent = agent 1; step; description = "looking" })
-            @ [ Decision_asked { decision; agent = agent 1; question; options; elsewhere = None } ]
+            @ [ Decision_asked { decision; agent = agent 1; question; options; elsewhere = None; command } ]
           in
           let entries body = Option.fold ~none:[] ~some:(fun (shown : Protocol.chat_thread) -> shown.entries) (Chats.shown (Chats.of_events (List.mapi at body) []) (Goal_session { goal = goal g })) in
           let rec adjacent = function
-            | Protocol.Chat_answered { text } :: Chat_said { text = said; _ } :: _ when text = question && said = choice -> true
+            | Protocol.Chat_asked { question = kept; command = shown } :: Chat_said { text = said; _ } :: _ when kept = question && shown = command && said = choice -> true
             | _ :: rest -> adjacent rest
             | [] -> false
           in
-          (not (List.mem (Protocol.Chat_answered { text = question }) (entries asked)))
+          (not (List.mem (Protocol.Chat_asked { question; command }) (entries asked)))
           && adjacent (entries (asked @ [ Decision_answered { decision; choice } ])));
       Test.make ~name:"chats: every step an agent records shows once, in order: in the work activity, or as the live line while it is the newest"
         ~count:(Pbt.count 300)

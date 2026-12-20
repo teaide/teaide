@@ -724,7 +724,7 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
         | Ask -> (
             let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
             let answer = Log.awaited t.log ~from (function Protocol.Capability_answered answered when answered.ask = ask -> Some answered.answer | _ -> None) in
-            append t (Capability_asked { ask; asker; capability = Capability.to_protocol capability; why });
+            append t (Capability_asked { ask; asker; capability = Capability.to_protocol capability; why; command = None });
             let* answered = waited answer in
             let reply = Capability.reply_of_protocol answered in
             standing := Capability.answered !standing capability reply;
@@ -902,6 +902,10 @@ let usable t (settings : Sessions.Settings.t) =
   List.filter
     (fun api -> not (List.mem (Api.name api) (List.map Integration.Hub.module_name settings.skipped)))
     (Integration.Hub.apis t.hub)
+
+let programs_in_replies =
+  "A program reaches TeaIDE only as a ```elm block in your reply text: no tool of yours, such as a JavaScript exec \
+   or a shell, can run it, so never pass a program to a tool."
 
 let standing_rules =
   "Shells run in a copy of the project's checkout: files changed in the project come back, and anything else a shell \
@@ -1126,14 +1130,14 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
             {
               ground = ground t ~root:run.root;
               ask =
-                (fun { question; reading } ->
+                (fun { question; reading; command } ->
                   let yes = match reading with Reading_runs -> "Run it" | Reading_opens -> "Allow it" in
                   let decision = Protocol.Decision_id (fresh t "q") in
                   Lwt.map
                     (fun choice -> match String.equal choice yes with true -> Integration.Touch.Allowed | false -> Declined)
                     (awaited
                        (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                       (Decision_asked { decision; agent; question; options = [ yes; "Not now" ]; elsewhere = None })));
+                       (Decision_asked { decision; agent; question; options = [ yes; "Not now" ]; elsewhere = None; command })));
             }
           @@ fun () ->
           woken ();
@@ -1333,7 +1337,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                               (fun choice -> `Chose choice)
                               (awaited
                                  (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                                 (Decision_asked { decision; agent; question; options; elsewhere })))
+                                 (Decision_asked { decision; agent; question; options; elsewhere; command = None })))
                           ~allow:(fun arguments -> consent (steered sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
                           ~step:ignore ~host ~path ~access
                       in
@@ -1356,7 +1360,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           (function "Allow search" -> Protocol.Once | _ -> Protocol.Deny)
                           (awaited
                              (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                             (Decision_asked { decision; agent; question; options = [ "Allow search"; "Not now" ]; elsewhere = None })))
+                             (Decision_asked { decision; agent; question; options = [ "Allow search"; "Not now" ]; elsewhere = None; command = None })))
                       perform
                   in
                   let lookup () =
@@ -1397,7 +1401,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                         let decision = Protocol.Decision_id (fresh t "q") in
                         awaited
                           (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                          (Decision_asked { decision; agent; question; options; elsewhere = None })
+                          (Decision_asked { decision; agent; question; options; elsewhere = None; command = None })
                       in
                       let allowed question yes =
                         Lwt.map (fun choice -> match String.equal choice yes with true -> `Allowed | false -> `Declined) (asked question [ yes; "Not now" ])
@@ -1741,7 +1745,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                  (function
                    | Decision_answered { decision = answered; choice } when answered = decision -> Some choice
                    | _ -> None)
-                 (Decision_asked { decision; agent; question; options = answers; elsewhere = None })))
+                 (Decision_asked { decision; agent; question; options = answers; elsewhere = None; command = None })))
           (guarded t budget (bound own (Handler.channelled steer.channels (Handler.staged workspace Contained))));
       commit =
         (fun changes ->
@@ -1939,7 +1943,9 @@ module Course = struct
                       };
                     ];
               }
-          | Budget_tick tick when mine tick.agent -> { folded with used = folded.used + tick.input_tokens + tick.output_tokens }
+          | Budget_tick tick when mine tick.agent ->
+              let cached = Option.value ~default:0 tick.cached_tokens in
+              { folded with used = folded.used + Servers.Meter.charged ~fresh:(tick.input_tokens - cached) ~cached ~output:tick.output_tokens }
           | Agent_step stepped when mine stepped.agent -> changed stepped.agent (fun known -> { known with did = known.did @ [ stepped.description ] })
           | Agent_touched touched when mine touched.agent ->
               changed touched.agent (fun known -> { known with looked = added known.looked touched.read; wrote = added known.wrote touched.changed })
@@ -2225,11 +2231,11 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
   let trees = ref [] in
   let closed ending =
     (match (!merged, (ending : Protocol.goal_ending)) with
-    | 0, (Completed _ | Stopped | Plan_failed | Plan_empty | Isolation_failed _ | No_work _ | Plan_unreadable _ | Toolchain_missing _) ->
+    | 0, (Completed _ | Stopped | Plan_failed | Plan_empty | Isolation_failed _ | No_work _ | Plan_unreadable _ | Plan_unanswered _ | Toolchain_missing _) ->
         let made = !trees in
         trees := [];
         Lwt.async (fun () -> Lwt_list.iter_s (fun tree -> Lwt.map ignore (Worktree.removed tree)) made)
-    | _, (Completed _ | Stopped | Over_budget _ | Plan_failed | Plan_empty | Isolation_failed _ | No_work _ | Plan_unreadable _ | Toolchain_missing _) -> ());
+    | _, (Completed _ | Stopped | Over_budget _ | Plan_failed | Plan_empty | Isolation_failed _ | No_work _ | Plan_unreadable _ | Plan_unanswered _ | Toolchain_missing _) -> ());
     let now = Unix.gettimeofday () in
     let waited =
       match Hashtbl.find_opt t.waits goal_key with
@@ -2325,7 +2331,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
   in
   let decided agent cancelled question options elsewhere =
     let decision = Protocol.Decision_id (fresh t "q") and from = Log.last t.log in
-    append t (Decision_asked { decision; agent; question; options; elsewhere });
+    append t (Decision_asked { decision; agent; question; options; elsewhere; command = None });
     waited_on_person t goal agent
       (Lwt.pick
          [
@@ -2800,7 +2806,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
           | Ready | Unchecked -> (
           match opening with
           | `Fresh (Route.Workspace { place; surface = Widget }) -> (
-              append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
+              append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name ~cue:(Model.Widget { wish = text }) model });
               match Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text with
               | Some task ->
                   widget ~place ~parent:None
@@ -2811,12 +2817,12 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                     task
               | None -> ended (No_work { reason = "The goal says nothing to make." }))
           | `Followed { course = Making { place; aim }; said; before; parent; title; _ } -> (
-              append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
+              append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name ~cue:(Model.Widget { wish = said }) model });
               match Plan.Task.make ~title ~brief:said with
               | Some task -> widget ~previous:before ~place ~parent ~aim task
               | None -> ended (No_work { reason = "The follow-up says nothing to change." }))
           | `Fresh (Route.Workspace { surface = Arrangement; _ }) | `Followed { course = Arranging; _ } -> (
-              append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
+              append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name ~cue:(Model.Arranging { words = text }) model });
               let words, parent = match opening with `Followed { said; parent; _ } -> (said, parent) | `Fresh _ | `Raised _ -> (text, None) in
               match Plan.Task.make ~title:"Arrange your TeaIDE" ~brief:words with
               | Some task -> arranged ~parent task
@@ -2843,7 +2849,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
               | Ok goal_tree -> (
                   trees := [ goal_tree ];
                   (match opening with
-                  | `Fresh _ | `Followed _ -> append t (Goal_launched { goal; budget = settings.budget; branch = Worktree.branch goal_tree; model = Model.name model })
+                  | `Fresh _ | `Followed _ -> append t (Goal_launched { goal; budget = settings.budget; branch = Worktree.branch goal_tree; model = Model.name ~cue:(Model.Planning { goal = text }) model })
                   | `Raised _ -> ());
                   let merge ~diff ~cancelled tree =
                     Lwt_mutex.with_lock merging (fun () ->
@@ -2884,6 +2890,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                              ([
                                 "Your task, part of the goal \"" ^ text ^ "\": " ^ task.title ^ "\n\n" ^ task.brief;
                                 told;
+                                programs_in_replies;
                                 standing_rules;
                               ]
                              @ List.map (fun note -> "The person returned your earlier diff with this note: " ^ note) notes))
@@ -2956,10 +2963,20 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                     in
                     ended (ending ())
                   in
-                  let planning ~told (planner, cancelled, recorded) =
+                  let rec planning ?(attempt = `First) ~told (planner, cancelled, recorded) =
                     let steps = ref (steps_of planner + 1) in
-                    append t (Agent_step { agent = planner; step = !steps; description = (match told with [] -> "Waiting for the model to plan the request" | _ -> "Waiting for the model to apply your instructions") });
-                    let+ planned =
+                    append t
+                      (Agent_step
+                         {
+                           agent = planner;
+                           step = !steps;
+                           description =
+                             (match (attempt, told) with
+                             | `Again, _ -> "Asking the model again for its plan"
+                             | `First, [] -> "Waiting for the model to plan the request"
+                             | `First, _ :: _ -> "Waiting for the model to apply your instructions");
+                         });
+                    let* planned =
                       solved t run
                         { agent = planner; tree = run.trunk; cancelled; steps; refused = ref None; recorded }
                         ~cue:(Planning { goal = text }) ~calls:[ Os.Read; Grep; Person ]
@@ -2970,6 +2987,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                                "Use the language of the person's request for anything they will read, including questions, answer choices, task titles and no-work reasons. When asking a question, offer two or three distinct, short answers that fit the question and the project, or leave the choices empty for a written reply.";
                                "Before the plan, give one brief public update about the request in the person's terms. Keep the technical plan in its JSON block.";
                                "You plan; the agents that do the tasks run commands and builds, so never say that a shell is unavailable or how you route the request.";
+                               programs_in_replies;
                                standing_rules;
                                "A request for a fresh worktree or branch to work in: call Node.chatWorktree (base such as origin/master when they ask for a fresh one), which makes it and moves the chat there, then reply with no_work, one sentence of where the chat is now.";
                                "An explicit request to open a project or a repository is navigation, an IDE operation, not a change: find it yourself with the Node tools, open it with Node.openProject, or clone it with Node.cloneProject when it is only on a remote. When you find several, ask the person which with Person.ask; when you find none, ask where it is with Node.askPerson, which takes their written reply, and look again with what they say. Then reply with no_work, one sentence of what you opened. A request to open an existing worktree is navigation too: return the repository name or a path supplied by the person. Do not infer navigation from a question about a repository.";
@@ -3008,15 +3026,38 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                     in
                     finished planner cancelled planned;
                     match planned with
-                    | Reported { report = { ending = Ok answer; _ }; _ } -> `Answered (planner, cancelled, Plan.read answer)
-                    | Reported _ | Broke _ -> `Failed
+                    | Reported { report = { ending = Ok answer; _ }; _ } -> (
+                        match Plan.read answer with
+                        | Ok plan -> Lwt.return (`Answered (planner, cancelled, Ok plan))
+                        | Error Plan.Unfenced -> (
+                            match
+                              (List.find_map
+                                 (function Driver.Guessed guess -> Result.to_option (Plan.read guess) | _ -> None)
+                                 (Servers.Journal.recorded (journal t planner)),
+                               attempt)
+                            with
+                            | Some plan, _ -> Lwt.return (`Answered (planner, cancelled, Ok plan))
+                            | None, `First ->
+                                planning ~attempt:`Again
+                                  ~told:
+                                    (told
+                                    @ [
+                                        "An earlier reply to this request had no ```json block, so TeaIDE could not act on it. It said: "
+                                        ^ String.trim answer;
+                                        "Answer with the plan's ```json block this time; when you cannot plan, reply with no_work and say why.";
+                                      ])
+                                  (spawned ~parent:None ~role:None Plan.Task.planner)
+                            | None, `Again -> Lwt.return (`Answered (planner, cancelled, Error (`Unanswered (String.trim answer)))))
+                        | Error refusal -> Lwt.return (`Answered (planner, cancelled, Error (`Refused refusal))))
+                    | Reported _ | Broke _ -> Lwt.return `Failed
                   in
                   let hinted = match opening with `Fresh route -> route | `Raised _ | `Followed _ -> Route.Project in
                   let rec settled outcome =
                     match (outcome, Lwt.state halt.cause) with
                     | _, (Return _ | Fail _) -> ended (ending ())
                     | `Failed, Sleep -> ended Plan_failed
-                    | `Answered (_, _, Error refusal), Sleep -> ended (Plan_unreadable { report = Plan.explained refusal })
+                    | `Answered (_, _, Error (`Refused refusal)), Sleep -> ended (Plan_unreadable { report = Plan.explained refusal })
+                    | `Answered (_, _, Error (`Unanswered said)), Sleep -> ended (Plan_unanswered { said })
                     | `Answered (planner, _, Ok (Plan.Navigate { project; destination })), Sleep ->
                         append t (Agent_step { agent = planner; step = steps_of planner + 1; description = "Looking for " ^ project });
                         let* () = suggest_workspace t ~goal ~text ~project ~destination in
@@ -3223,7 +3264,7 @@ let set t ~by goal setting =
               let decision = Protocol.Decision_id (fresh t "q") and from = Log.last t.log in
               append t
                 (Decision_asked
-                   { decision; agent; question = Printf.sprintf "Let %s run %s without asking you each time?" key listed; options = [ "Allow"; "Keep asking" ]; elsewhere = None });
+                   { decision; agent; question = Printf.sprintf "Let %s run %s without asking you each time?" key listed; options = [ "Allow"; "Keep asking" ]; elsewhere = None; command = None });
               Lwt.async (fun () ->
                   Lwt.map
                     (function "Allow" -> append t (Session_set { goal; setting; by }) | _ -> ())
@@ -3742,9 +3783,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 {
                   ground = ground t ~root:folder;
                   ask =
-                    (fun { question = why; reading } ->
+                    (fun { question = why; reading; command } ->
                       let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
-                      append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_reading { reading }; why });
+                      append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_reading { reading }; why; command });
                       Lwt.map
                         (function Protocol.Capability_once | Capability_always -> Integration.Touch.Allowed | Capability_not_now -> Declined)
                         (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None)));
@@ -3771,7 +3812,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                           | { access = Reads; run = call; _ } | { access = Changes; touches = Script _; run = call; _ } ->
                               let permission folder =
                                 let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
-                                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder });
+                                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder; command = None });
                                 Lwt.map
                                   (function Protocol.Capability_once | Capability_always -> Protocol.Once | Capability_not_now -> Protocol.Deny)
                                   (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))
