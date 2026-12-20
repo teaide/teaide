@@ -38,7 +38,11 @@ type t = {
   mutable own : Chat.Redaction.secret list;
   mutable scanned : float;
   said : (int, Protocol.secret_found list) Hashtbl.t;  (** What each event of the log, by its number, would let out. *)
+  looked : (string, looked) Hashtbl.t;  (** What each file held when last read, by its path. *)
 }
+
+(** A file as last read: its change time and size, and what was found in it. *)
+and looked = { changed : float; size : int; found : ((string * Protocol.secret_kind list) * string list) option }
 
 let known value = if String.exists (fun c -> c = '[' || c = ']') value || String.equal value "redacted" then None else Chat.Redaction.secret value
 
@@ -73,7 +77,7 @@ let rescan t =
             | _, { Unix.st_kind = S_DIR; _ } when not (List.mem name skipped) ->
                 let inner, left = walk path budget in
                 (List.rev_append inner files, left)
-            | _, { st_kind = S_REG; st_size; _ } when st_size <= 1_048_576 -> (path :: files, budget - 1)
+            | _, { st_kind = S_REG; st_size; st_mtime; _ } when st_size <= 1_048_576 -> ((path, st_mtime, st_size) :: files, budget - 1)
             | _, _ -> (files, budget)
             | exception Unix.Unix_error _ -> (files, budget))
           ([], budget) names
@@ -104,7 +108,10 @@ let rescan t =
   in
   let looked =
     List.filter_map
-      (fun path ->
+      (fun (path, changed, size) ->
+        match Hashtbl.find_opt t.looked path with
+        | Some before when before.changed = changed && before.size = size -> before.found
+        | Some _ | None ->
         let text = read path in
         let spans = Option.fold ~none:[] ~some:Chat.Redaction.spans text in
         let values =
@@ -115,10 +122,14 @@ let rescan t =
             text
         in
         let kinds = List.sort_uniq compare (List.map (fun ({ shape; _ } : Chat.Redaction.span) -> kind shape) spans) in
-        match (Hidden.of_path path, kinds) with
-        | Some _, _ -> Some ((path, [ Protocol.Secret_secrets_file ]), values)
-        | None, [] -> None
-        | None, kinds -> Some ((path, kinds), values))
+        let found =
+          match (Hidden.of_path path, kinds) with
+          | Some _, _ -> Some ((path, [ Protocol.Secret_secrets_file ]), values)
+          | None, [] -> None
+          | None, kinds -> Some ((path, kinds), values)
+        in
+        Hashtbl.replace t.looked path { changed; size; found };
+        found)
       (List.rev (fst (walk "" 20_000)))
   in
   t.scanned <- Unix.gettimeofday ();
@@ -128,7 +139,7 @@ let rescan t =
   t.found <- found
 
 let create ~folder =
-  let t = { folder; files = []; found = []; own = []; scanned = 0.; said = Hashtbl.create 1024 } in
+  let t = { folder; files = []; found = []; own = []; scanned = 0.; said = Hashtbl.create 1024; looked = Hashtbl.create 1024 } in
   rescan t;
   t
 
@@ -139,17 +150,7 @@ let own t secrets =
 
 let hidden t text = Chat.Redaction.hidden (t.found @ t.own) text
 
-let check t events (scope : Invite.Scope.t) =
-  if Unix.gettimeofday () -. t.scanned > 30. then rescan t;
-  let reader : Sight.reader = match scope with Project -> Guest (fun _ -> Anyones) | Chat room -> Held (Sight.hold room) in
-  let shown = List.rev (snd (List.fold_left (fun (reader, kept) event -> let reader, shown = Sight.shown reader event in (reader, Option.fold ~none:kept ~some:(fun event -> event :: kept) shown)) (reader, []) events)) in
-  let files =
-    match scope with
-    | Project -> t.files
-    | Chat room ->
-        let touched = List.map Sight.Touched.path (Sight.files (Sight.seen room events)) in
-        List.filter (fun (path, _) -> List.mem path touched || Option.is_some (Hidden.of_path path)) t.files
-  in
+let exposure t (event : Protocol.event) =
   let rec leaves (json : Yojson.Safe.t) =
     match json with
     | `String text -> [ text ]
@@ -181,24 +182,53 @@ let check t events (scope : Invite.Scope.t) =
     | Question_answered { answer; _ } -> quoted answer
     | _ -> "a step"
   in
-  let said =
-    List.concat_map
-      (fun (event : Protocol.event) ->
-        match Hashtbl.find_opt t.said event.seq with
-        | Some found -> found
-        | None ->
-            let texts = leaves (Protocol.event_to_json event) in
-            let shapes = List.concat_map (fun text -> List.map (fun ({ shape; _ } : Chat.Redaction.span) -> kind shape) (Chat.Redaction.spans text)) texts in
-            let values = List.exists (fun text -> not (String.equal (Chat.Redaction.scrub (t.found @ t.own) text) text)) texts in
-            let found =
-              List.map
-                (fun kind -> { Protocol.kind; place = Secret_in_chat { step = step event.body } })
-                (List.sort_uniq compare (shapes @ if values && shapes = [] then [ Protocol.Secret_named_secret ] else []))
-            in
-            Hashtbl.replace t.said event.seq found;
-            found)
-      shown
+  match Hashtbl.find_opt t.said event.seq with
+  | Some found -> found
+  | None ->
+      let texts = leaves (Protocol.event_to_json event) in
+      let shapes = List.concat_map (fun text -> List.map (fun ({ shape; _ } : Chat.Redaction.span) -> kind shape) (Chat.Redaction.spans text)) texts in
+      let values = List.exists (fun text -> not (String.equal (Chat.Redaction.scrub (t.found @ t.own) text) text)) texts in
+      let found =
+        List.map
+          (fun kind -> { Protocol.kind; place = Secret_in_chat { step = step event.body } })
+          (List.sort_uniq compare (shapes @ if values && shapes = [] then [ Protocol.Secret_named_secret ] else []))
+      in
+      Hashtbl.replace t.said event.seq found;
+      found
+
+let looked_again t = if Unix.gettimeofday () -. t.scanned > 30. then rescan t
+
+let warmed t events =
+  let open Lwt.Syntax in
+  looked_again t;
+  let rec from events =
+    let until = Unix.gettimeofday () +. 0.01 in
+    let rec chunk = function
+      | event :: rest when Unix.gettimeofday () < until ->
+          ignore (exposure t event);
+          chunk rest
+      | left -> left
+    in
+    match chunk events with
+    | [] -> Lwt.return_unit
+    | left ->
+        let* () = Lwt.pause () in
+        from left
   in
+  from events
+
+let check t events (scope : Invite.Scope.t) =
+  looked_again t;
+  let reader : Sight.reader = match scope with Project -> Guest (fun _ -> Anyones) | Chat room -> Held (Sight.hold room) in
+  let shown = List.rev (snd (List.fold_left (fun (reader, kept) event -> let reader, shown = Sight.shown reader event in (reader, Option.fold ~none:kept ~some:(fun event -> event :: kept) shown)) (reader, []) events)) in
+  let files =
+    match scope with
+    | Project -> t.files
+    | Chat room ->
+        let touched = List.map Sight.Touched.path (Sight.files (Sight.seen room events)) in
+        List.filter (fun (path, _) -> List.mem path touched || Option.is_some (Hidden.of_path path)) t.files
+  in
+  let said = List.concat_map (exposure t) shown in
   let rec unique seen = function [] -> List.rev seen | found :: rest -> unique (if List.mem found seen then seen else found :: seen) rest in
   unique [] (said @ List.concat_map (fun (path, kinds) -> List.map (fun kind -> { Protocol.kind; place = Secret_in_file { path } }) kinds) files)
 

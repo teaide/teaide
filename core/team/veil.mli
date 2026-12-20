@@ -28,6 +28,10 @@ val check : t -> Protocol.event list -> Invite.Scope.t -> Protocol.secret_found 
 (** What an invite with this scope would let its guest reach, as the log shows the chat or the project; the folder is
     looked through again when the last look is over 30 seconds old. *)
 
+val warmed : t -> Protocol.event list -> unit Lwt.t
+(** Looks through the folder again when the last look is over 30 seconds old, then works out, a few events at a time
+    and yielding between them, what each event would let out, so a check after it looks only at events that came since. *)
+
 val drawn : t -> reader -> Yojson.Safe.t -> Yojson.Safe.t
 (** The message as the reader gets it: for a guest, every known secret and everything shaped like one, in every
     string, reads [[redacted]]. *)

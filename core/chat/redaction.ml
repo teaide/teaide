@@ -54,9 +54,10 @@ let replaced text spans =
   Buffer.contents buffer
 
 let scrub secrets text =
-  let kept = List.filter (fun at -> text.[at] <> '\r' && text.[at] <> '\n') (List.init (String.length text) Fun.id) in
-  let positions = Array.of_list kept in
-  let stripped = String.init (Array.length positions) (fun at -> text.[positions.(at)]) in
+  let positions = Dynarray.create () in
+  String.iteri (fun at c -> if c <> '\r' && c <> '\n' then Dynarray.add_last positions at) text;
+  let positions = Dynarray.to_array positions in
+  let stripped = if Array.length positions = String.length text then text else String.init (Array.length positions) (fun at -> text.[positions.(at)]) in
   replaced text
     (List.concat_map
        (fun { needles } ->

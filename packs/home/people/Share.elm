@@ -285,7 +285,7 @@ update msg model =
             ( { model | asking = NotAsking }, Cmd.none )
 
         Revoke id ->
-            ( { model | asking = NotAsking, note = Quiet }, Live.attempt (Revoked id) (People.revoke id) )
+            ( { model | asking = NotAsking, note = Quiet, invites = List.filter (\invited -> invited.id /= id) model.invites }, Live.attempt (Revoked id) (People.revoke id) )
 
         Revoked id (Ok ()) ->
             case model.stage of
