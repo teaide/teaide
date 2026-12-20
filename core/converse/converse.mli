@@ -44,6 +44,7 @@ val migrate : t -> asker:Chat.Author.t -> (int, Protocol.problem) result
 val ask : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> string -> (posted, Protocol.problem) result Lwt.t
 val action : t -> author:Chat.Author.t -> Protocol.provider_action -> (posted, Protocol.problem) result Lwt.t
 val reply : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> Protocol.conversation_id -> string -> (posted, Protocol.problem) result Lwt.t
+val resumed : t -> author:Chat.Author.t -> Protocol.conversation_id -> Projects.Places.held -> Chat.Ulid.t -> (posted, Protocol.problem) result Lwt.t
 val steer : t -> author:Chat.Author.t -> Protocol.conversation_id -> string -> (unit, Protocol.problem) result Lwt.t option
 
 (** A person's turn kept in the chat with no session answering it: a room's agents take it. *)
@@ -66,7 +67,7 @@ val exported : t -> Protocol.conversation_id -> (Yojson.Safe.t, Protocol.problem
 val recall : t -> Protocol.conversation_id -> string option
 val recorded : t -> int -> (int * Protocol.reply list) Lwt.t
 val grown : t -> unit Lwt.t
-val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t
+val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> Projects.Places.held -> unit Lwt.t) -> unit Lwt.t
 val chat_rows : t -> Yojson.Safe.t Lwt.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 
@@ -103,8 +104,8 @@ val worked : t -> by:Protocol.steerer -> Agents.working -> (unit, Protocol.probl
 val readied : t -> string -> unit Lwt.t
 val stopped : t -> Protocol.question_id -> (unit, Protocol.problem) result
 
-val unstarted : t -> Protocol.session_ref -> Projects.Places.message -> string -> unit Lwt.t
-val release : t -> (Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t
+val unstarted : t -> Protocol.session_ref -> Projects.Places.held -> string -> unit Lwt.t
+val release : t -> (Protocol.session_ref -> Projects.Places.held -> unit Lwt.t) -> unit Lwt.t
 val placed : t -> Protocol.session_ref -> Protocol.place_change -> (unit, Protocol.problem) result Lwt.t
 val retired : t -> string -> Protocol.worktree_work -> (unit, Protocol.problem) result Lwt.t
 

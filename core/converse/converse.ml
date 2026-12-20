@@ -44,6 +44,9 @@ type arrival = Born | Brought of { by : Protocol.chat_mover; handed : handed opt
 (** Words a move hands to the project, and the thread's turn they take back when a question asked them. *)
 and handed = { message : Projects.Places.message; taken : Chat.Ulid.t option }
 
+(** The words a turn answers: said with the turn, or a turn of the thread already, said before the chat moved. *)
+type words = Saying | Said_before of Chat.Ulid.t
+
 let now () = Instant.to_ms (Instant.now ())
 
 let create log ~session ~project ~machine ~agents ~hub =
@@ -181,7 +184,7 @@ let where t session =
   let _, _, checkout = place session in
   Agents.Checkout checkout
 
-let posted t ~author ~context ?action destination text =
+let posted t ~author ~context ?action ~words destination text =
   let id, recalled = match destination with Opening id -> (id, "") | Following conversation -> (conversation.id, Chat.Recall.prompt conversation) in
   match String.trim text with
   | "" -> Lwt.return_error Protocol.Turn_empty
@@ -192,13 +195,19 @@ let posted t ~author ~context ?action destination text =
       | Error problem -> Lwt.return_error problem
       | Ok context -> (
           let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
-          let said = event t ~author id (Turn { turn = Said { text; context = List.map Assist.Context.to_protocol context }; quoted = None }) in
+          let said, saying =
+            match words with
+            | Saying ->
+                let said = event t ~author id (Turn { turn = Said { text; context = List.map Assist.Context.to_protocol context }; quoted = None }) in
+                (said.id, [ said ])
+            | Said_before turn -> (turn, [])
+          in
           let* where = match destination with Opening _ -> Lwt.return Agents.Core_folder | Following _ -> where t (Thread_session { conversation }) in
           let native = match destination with Opening _ -> Native_session.Opening | Following conversation -> conversation.native in
-          match Agents.ask t.agents ~where ~thread:(Some { conversation; turn = Chat.Ulid.to_string said.id; native }) ~recalled ~context ?action text with
+          match Agents.ask t.agents ~where ~thread:(Some { conversation; turn = Chat.Ulid.to_string said; native }) ~recalled ~context ?action text with
           | Error problem -> Lwt.return_error problem
           | Ok (_, outcome) -> (
-              let* kept_said = kept t id ((match destination with Opening _ -> placed t ~author id | Following _ -> []) @ [ said ]) in
+              let* kept_said = kept t id ((match destination with Opening _ -> placed t ~author id | Following _ -> []) @ saying) in
               match kept_said with
               | Error problem -> Lwt.return_error problem
               | Ok () ->
@@ -206,8 +215,8 @@ let posted t ~author ~context ?action destination text =
                     let* outcome = outcome in
                     let turn : Chat.Event.turn =
                       match outcome with
-                      | Ok (answered : Agents.answered) -> Answered { reply_to = said.id; text = answered.answer; sources = answered.sources; tokens = answered.tokens }
-                      | Error fault -> Unanswered { reply_to = said.id; fault }
+                      | Ok (answered : Agents.answered) -> Answered { reply_to = said; text = answered.answer; sources = answered.sources; tokens = answered.tokens }
+                      | Error fault -> Unanswered { reply_to = said; fault }
                     in
                     let model = match outcome with Ok answered -> answered.model | Error _ -> "Ask" in
                     let reply = event t ~author:(Chat.Author.assistant ~model) id (Turn { turn; quoted = None }) in
@@ -219,18 +228,18 @@ let posted t ~author ~context ?action destination text =
                     let+ _ = kept t id (reply :: bound) in
                     outcome
                   in
-                  Lwt.return_ok { conversation; turn = Chat.Ulid.to_string said.id; answer })))
+                  Lwt.return_ok { conversation; turn = Chat.Ulid.to_string said; answer })))
 
-let ask t ~author ~context text = posted t ~author ~context (Opening (Chat.Ulid.fresh ~time:(now ()))) text
+let ask t ~author ~context text = posted t ~author ~context ~words:Saying (Opening (Chat.Ulid.fresh ~time:(now ()))) text
 
 let action t ~author (action : Protocol.provider_action) =
   let title = match action with Review_working_tree -> "Review uncommitted changes" in
-  posted t ~author ~context:(`List []) ~action (Opening (Chat.Ulid.fresh ~time:(now ()))) title
+  posted t ~author ~context:(`List []) ~action ~words:Saying (Opening (Chat.Ulid.fresh ~time:(now ()))) title
 
 let reply t ~author ~context conversation text =
   match found t conversation with
   | Error problem -> Lwt.return_error problem
-  | Ok found -> posted t ~author ~context (Following found) text
+  | Ok found -> posted t ~author ~context ~words:Saying (Following found) text
 
 let steer t ~author conversation text =
   Option.map
@@ -751,13 +760,19 @@ let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
         (fun context -> Result.bind context (fun context -> Agents.start t.agents ~where ~context ~by:(Some by) text))
         (resolved t (`List ((Wire.conversation_context_to_json { kind = "conversation"; conversation = key } :> Yojson.Safe.t) :: context)))
 
+let attached (attachments : Protocol.chat_attachment list) =
+  List.map
+    (fun (attachment : Protocol.chat_attachment) ->
+      (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media; item = attachment.item } :> Yojson.Safe.t))
+    attachments
+
+let resumed t ~author conversation (held : Projects.Places.held) said =
+  Result.fold ~error:Lwt.return_error
+    ~ok:(fun found -> posted t ~author ~context:(`List (attached held.message.attachments)) ~words:(Said_before said) (Following found) held.message.text)
+    (found t conversation)
+
 let worked t ~by ({ thread; kind; asked } : Agents.working) =
-  let items =
-    List.map
-      (fun (attachment : Protocol.chat_attachment) ->
-        (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media; item = attachment.item } :> Yojson.Safe.t))
-      asked.attachments
-  in
+  let items = attached asked.attachments in
   let fresh () = Lwt.map (Result.map ignore) (started t ~by ~context:items thread asked.text) in
   let followed goal =
     let* context = resolved t (`List items) in
@@ -839,9 +854,14 @@ let started_core t ~name folder =
         ~none:(unopened Protocol.Address_unsaid (Yojson.Safe.pretty_to_string answer))
         (Option.map (fun core -> Projects.Core.There core) (Projects.Core.of_daemon answer)))
 
-let unanswered t ~(starter : Chat.Author.t) id (message : Projects.Places.message) fault =
-  let said = event t ~author:starter id (Turn { turn = Said { text = message.text; context = [] }; quoted = None }) in
-  [ said; event t ~author:(Chat.Author.assistant ~model:"TeaIDE") id (Turn { turn = Unanswered { reply_to = said.id; fault }; quoted = None }) ]
+let unanswered t ~(starter : Chat.Author.t) id (held : Projects.Places.held) fault =
+  let failed reply_to = event t ~author:(Chat.Author.assistant ~model:"TeaIDE") id (Turn { turn = Unanswered { reply_to; fault }; quoted = None }) in
+  Option.fold
+    ~none:
+      (let said = event t ~author:starter id (Turn { turn = Said { text = held.message.text; context = [] }; quoted = None }) in
+       [ said; failed said.id ])
+    ~some:(fun said -> [ failed said ])
+    (Option.bind held.said (fun said -> Result.to_option (Chat.Ulid.of_string said)))
 
 let unstarted t (session : Protocol.session_ref) message report =
   match session with
@@ -863,11 +883,25 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
           let here = chat_of t session in
           let there : Projects.Places.chat = { project = Projects.Project.key destination; session } in
           let places = Projects.Places.read ~home:t.machine.data in
-          let held, taken =
+          let ledger = Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id in
+          let message, taken =
             match arrival with
             | Brought { handed = Some handed; _ } -> (Some handed.message, handed.taken)
-            | Born | Brought { handed = None; _ } -> (Projects.Places.held places here, None)
+            | Born | Brought { handed = None; _ } ->
+                let held = Projects.Places.held places here in
+                ( Option.map (fun (held : Projects.Places.held) -> held.message) held,
+                  Option.bind held (fun (held : Projects.Places.held) -> Option.bind held.said (fun said -> Result.to_option (Chat.Ulid.of_string said))) )
           in
+          let taken =
+            Option.fold
+              ~none:
+                (Option.bind message (fun (message : Projects.Places.message) ->
+                     List.find_map
+                       (fun (sent : Chat.Event.t) -> match sent.change with Turn { turn = Said { text; _ }; _ } when text = message.text -> Some sent.id | _ -> None)
+                       (List.rev ledger)))
+              ~some:Option.some taken
+          in
+          let held = Option.map (fun message : Projects.Places.held -> { message; said = Option.map Chat.Ulid.to_string taken }) message in
           let arrived : Protocol.chat_filing =
             match arrival with
             | Born -> Filing_kept
@@ -904,7 +938,7 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
                       (fun (`Attachment error) -> Protocol.Attachment_refused { name = attachment.name; report = Attachments.explained error })
                       (Attachments.carried ~from:(Attachments.folder ~project:t.project) ~into:(Attachments.folder ~project:(Projects.Project.folder destination)) attachment)))
               (Ok ())
-              (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held)
+              (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) message)
           in
           let carried =
             Result.bind carried (fun () ->
@@ -917,30 +951,19 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
             Result.bind carried (fun () ->
                 Result.map_error unwritable
                   (Chat.Store.deliver ~home
-                     (let ledger = Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id in
-                      let taken =
-                        Option.fold
-                          ~none:
-                            (Option.bind held (fun (message : Projects.Places.message) ->
-                                 List.find_map
-                                   (fun (sent : Chat.Event.t) -> match sent.change with Turn { turn = Said { text; _ }; _ } when text = message.text -> Some sent.id | _ -> None)
-                                   (List.rev ledger)))
-                          ~some:Option.some taken
-                      in
-                      List.filter
+                     (List.filter
                         (fun (sent : Chat.Event.t) ->
                           match (taken, sent.change) with
                           | Some taken, Turn { turn = Answered { reply_to; _ } | Unanswered { reply_to; _ }; _ } -> reply_to <> taken
-                          | Some taken, _ -> sent.id <> taken
-                          | None, _ -> true)
+                          | Some _, _ | None, _ -> true)
                         ledger
                      @ told)))
           in
-          let abandoned (message : Projects.Places.message) fault =
+          let abandoned (held : Projects.Places.held) fault =
             Result.iter_error
               (fun _ -> prerr_endline ("teaide: " ^ Projects.Project.name destination ^ " is not told that this chat's message did not start"))
               (Result.bind (noted t [ Released { chat = there } ]) (fun () ->
-                   Result.map_error unwritable (Chat.Store.deliver ~home (unanswered t ~starter:c.starter c.id message fault))))
+                   Result.map_error unwritable (Chat.Store.deliver ~home (unanswered t ~starter:c.starter c.id held fault))))
           in
           let waited opening () =
             let* started = opening in
@@ -948,15 +971,30 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
             | Some current when current == opening -> Hashtbl.remove t.opening there.project
             | _ -> ());
             let patience = Duration.of_seconds 60. and pause = Duration.of_seconds 1. in
+            let foreign =
+              match Node.Lock.current ~project:(Projects.Project.folder destination) with
+              | Live { home = Some home; _ } when real home = real t.machine.data -> None
+              | Live { pid; _ } -> Some pid
+              | Stale -> None
+            in
             let rec released waited =
-              match (Projects.Places.held (Projects.Places.read ~home:t.machine.data) there, started) with
-              | None, _ -> Lwt.return_unit
-              | Some message, Error { named; cause; report } -> Lwt.return (abandoned message (Ask_not_opened { project = named; cause; report }))
-              | Some message, Ok _ when Duration.compare waited patience >= 0 ->
+              match (Projects.Places.held (Projects.Places.read ~home:t.machine.data) there, started, foreign) with
+              | None, _, _ -> Lwt.return_unit
+              | Some message, Error { named; cause; report }, _ -> Lwt.return (abandoned message (Ask_not_opened { project = named; cause; report }))
+              | Some message, Ok _, Some pid ->
+                  Lwt.return
+                    (abandoned message
+                       (Ask_not_started
+                          {
+                            report =
+                              Printf.sprintf "%s is open in another TeaIDE (process %d), which does not take this chat's messages. Close that TeaIDE, then send it again."
+                                (Projects.Project.name destination) pid;
+                          }))
+              | Some message, Ok _, None when Duration.compare waited patience >= 0 ->
                   Lwt.return
                     (abandoned message
                        (Ask_not_started { report = Projects.Project.name destination ^ " did not start this message within " ^ Duration.said patience ^ ". Send it again." }))
-              | Some _, Ok _ -> Lwt.bind (Duration.sleep pause) (fun () -> released (Duration.add waited pause))
+              | Some _, Ok _, None -> Lwt.bind (Duration.sleep pause) (fun () -> released (Duration.add waited pause))
             in
             released Duration.zero
           in
@@ -997,7 +1035,7 @@ let begun t ~author ~attachments (place : Protocol.new_chat_place) text =
       match
         Result.bind
           (Result.map_error unwritable (Chat.Store.record t.store (placed t ~author id @ [ event t ~author id (Titled title) ])))
-          (fun () -> noted t [ Held { chat = chat_of t session; text; attachments }; Filed { chat = chat_of t session; filing = Filing_kept } ])
+          (fun () -> noted t [ Held { chat = chat_of t session; text; attachments; said = None }; Filed { chat = chat_of t session; filing = Filing_kept } ])
       with
       | Error problem -> Lwt.return_error problem
       | Ok () -> (

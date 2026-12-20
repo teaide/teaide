@@ -1,14 +1,14 @@
 open Jsonkit.Primitives
 
 type whereabouts = Starting | Serving of string
-type holder = { pid : int; since : float; at : whereabouts }
+type holder = { pid : int; since : float; at : whereabouts; home : string option }
 type t = { path : string; holder : holder }
 type taken = Held of t | Running of holder
 type standing = Live of holder | Stale
 type error = Unwritable of string
 
 (** The lock file: the address is null while the core starts. *)
-type file = { pid : int; since : float; address : string option [@option] } [@@deriving json]
+type file = { pid : int; since : float; address : string option [@option]; home : string option [@option] } [@@deriving json]
 
 let located project = List.fold_left Filename.concat project [ ".teaide"; "core.lock" ]
 
@@ -16,13 +16,13 @@ let written path (holder : holder) =
   let fresh = Printf.sprintf "%s.%d" path (Unix.getpid ()) in
   Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel ->
       Out_channel.output_string channel
-        (Yojson.Basic.to_string (file_to_json { pid = holder.pid; since = holder.since; address = (match holder.at with Starting -> None | Serving address -> Some address) })
+        (Yojson.Basic.to_string (file_to_json { pid = holder.pid; since = holder.since; address = (match holder.at with Starting -> None | Serving address -> Some address); home = holder.home })
         ^ "\n"));
   fresh
 
 let read path =
   Option.map
-    (fun { pid; since; address } -> { pid; since; at = Option.fold ~none:Starting ~some:(fun address -> Serving address) address })
+    (fun { pid; since; address; home } -> { pid; since; at = Option.fold ~none:Starting ~some:(fun address -> Serving address) address; home })
     (Result.to_option (Derived.parsed file_of_json (try In_channel.with_open_bin path In_channel.input_all with Sys_error _ -> "")))
 
 let current ~project =
@@ -51,9 +51,9 @@ let current ~project =
   in
   Option.fold ~none:Stale ~some:(fun holder -> Live holder) (Option.bind (Option.bind (read path) lives) answers)
 
-let take ~project =
+let take ~project ~home =
   let path = located project in
-  let holder = { pid = Unix.getpid (); since = Unix.gettimeofday (); at = Starting } in
+  let holder = { pid = Unix.getpid (); since = Unix.gettimeofday (); at = Starting; home = Some home } in
   let rec attempt tries =
     match
       (match Sys.file_exists (Filename.dirname path) with true -> () | false -> Sys.mkdir (Filename.dirname path) 0o755);

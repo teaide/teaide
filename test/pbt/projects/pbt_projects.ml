@@ -252,7 +252,11 @@ let entry =
     [
       map2 (fun chat path -> Projects.Places.Checked_out { chat; path }) chat (oneof_list [ "/w/a"; "/w/b c" ]);
       map2 (fun chat filing -> Projects.Places.Filed { chat; filing }) chat filing;
-      map3 (fun chat text attachments -> Projects.Places.Held { chat; text; attachments }) chat Pbt.utf8 attachments;
+      map3
+        (fun chat (text, said) attachments -> Projects.Places.Held { chat; text; attachments; said })
+        chat
+        (pair Pbt.utf8 (option (oneof_list [ "01MA9R9TVHJ2VXHKHSBV2BFSJP"; "01JD0000000000000000000002" ])))
+        attachments;
       map (fun chat -> Projects.Places.Released { chat }) chat;
       map (fun path -> Projects.Places.Retired { path }) (oneof_list [ "/w/a"; "/w/b c" ]);
     ]
@@ -277,7 +281,11 @@ let places =
            (fun chat ->
              let filing = last (function Projects.Places.Filed found when found.chat = chat -> Some found.filing | _ -> None) in
              let held =
-               Option.join (last (function Projects.Places.Held { chat = waits; text; attachments } when waits = chat -> Some (Some { Projects.Places.text; attachments }) | Released sent when sent.chat = chat -> Some None | _ -> None))
+               Option.join
+                 (last (function
+                   | Projects.Places.Held { chat = waits; text; attachments; said } when waits = chat -> Some (Some { Projects.Places.message = { text; attachments }; said })
+                   | Released sent when sent.chat = chat -> Some None
+                   | _ -> None))
              in
              Projects.Places.checkout t chat = last (function Projects.Places.Checked_out found when found.chat = chat -> Some found.path | _ -> None)
              && Projects.Places.filing t chat = filing
@@ -315,7 +323,7 @@ let moves =
   Test.make ~name:"a chat the model moves from project to project ends in exactly one, the last, and its next turns go there"
     ~count:(Pbt.count 500)
     ~print:(fun hops -> String.concat " → " (List.map (fun (key, held) -> key ^ Option.fold ~none:"" ~some:(fun _ -> " (with words)") held) hops))
-    Gen.(list_size (int_range 1 6) (pair (oneof_list keys) (option (map (fun text -> ({ text; attachments = [] } : Projects.Places.message)) Pbt.utf8))))
+    Gen.(list_size (int_range 1 6) (pair (oneof_list keys) (option (map (fun text -> ({ message = { text; attachments = [] }; said = None } : Projects.Places.held)) Pbt.utf8))))
     (fun hops ->
       let session = Protocol.Thread_session { conversation = Conversation_id "01JD0000000000000000000001" } in
       let described key : Protocol.chat_project =
@@ -455,13 +463,13 @@ let carried =
           files
       in
       let here = { Projects.Places.project = "/r/.git"; session = Thread_session { conversation = Conversation_id "01JD0000000000000000000000" } } in
-      (match Projects.Places.append ~home (Held { chat = here; text; attachments = List.map fst attachments }) with Ok () -> () | Error (`Places _) -> Test.fail_report "unwritten");
+      (match Projects.Places.append ~home (Held { chat = here; text; attachments = List.map fst attachments; said = None }) with Ok () -> () | Error (`Places _) -> Test.fail_report "unwritten");
       let held = Projects.Places.held (Projects.Places.read ~home) here in
       List.iter
         (fun (attachment : Protocol.chat_attachment) ->
           match Attachments.carried ~from ~into attachment with Ok () -> () | Error (`Attachment error) -> Test.fail_report (Attachments.explained error))
-        (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held);
-      held = Some { Projects.Places.text; attachments = List.map fst attachments }
+        (Option.fold ~none:[] ~some:(fun (held : Projects.Places.held) -> held.message.attachments) held);
+      held = Some { Projects.Places.message = { text; attachments = List.map fst attachments }; said = None }
       && List.for_all
            (fun ((attachment : Protocol.chat_attachment), bytes) ->
              match Attachments.found ~folder:into attachment.file with

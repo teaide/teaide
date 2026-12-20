@@ -55,7 +55,7 @@ let () =
       | Error (`Telemetry (Telemetry.Unwritable { path; problem })) ->
           Printf.eprintf "teaide: telemetry is off, %s: %s\n%!" path (Unix.error_message problem));
       let lock =
-        match Node.Lock.take ~project with
+        match Node.Lock.take ~project ~home:(Node.Home.resolve ()).root with
         | Ok (Held lock) -> lock
         | Error (`Lock (Node.Lock.Unwritable report)) ->
             prerr_endline ("teaide: cannot lock the project for this core: " ^ report);
@@ -783,8 +783,8 @@ let () =
                     reply (Protocol.Chat_opened { session = chat }))
             | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~attachments ~session ~delivery ~addressed ~reply
           in
-          let released ~by ~reply session (held : Projects.Places.message) =
-            send_chat ~by ~text:held.text ~session:(Some session) ~delivery:None ~addressed:None ~attachments:held.attachments ~reply:(function
+          let released ~by ~reply session (held : Projects.Places.held) =
+            let answered = function
               | Protocol.Problem { problem } as refused ->
                   Lwt.bind
                     (Converse.unstarted converse session held
@@ -793,7 +793,12 @@ let () =
                        | Model_not_configured _ -> "There is no model to answer with here yet. Choose one with the model chip, then send it again."
                        | other -> Yojson.Basic.to_string (Protocol.problem_to_json other)))
                     (fun () -> reply refused)
-              | answered -> reply answered)
+              | answered -> reply answered
+            in
+            match (session, Option.bind held.said (fun said -> Result.to_option (Chat.Ulid.of_string said))) with
+            | Protocol.Thread_session { conversation }, Some said -> opened_chat ~reply:answered (Converse.resumed converse ~author:owner conversation held said)
+            | (Thread_session _ | Goal_session _), _ ->
+                send_chat ~by ~text:held.message.text ~session:(Some session) ~delivery:None ~addressed:None ~attachments:held.message.attachments ~reply:answered
           in
           let elsewhere =
             {

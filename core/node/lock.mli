@@ -6,8 +6,9 @@ type whereabouts =
   | Starting  (** It took the lock and is not serving yet. *)
   | Serving of string  (** It serves at this address, as it printed it. *)
 
-(** The core that holds the lock: its process, when it took the lock (seconds since the epoch), and where it is. *)
-type holder = { pid : int; since : float; at : whereabouts }
+(** The core that holds the lock: its process, when it took the lock (seconds since the epoch), where it is, and the
+    TeaIDE home it keeps the machine's data in (none from a core that did not say). *)
+type holder = { pid : int; since : float; at : whereabouts; home : string option }
 
 (** The lock this core holds. *)
 type t
@@ -21,7 +22,7 @@ type standing = Live of holder | Stale
 
 type error = Unwritable of string  (** The lock could not be made; the system's report. *)
 
-val take : project:string -> (taken, [> `Lock of error ]) result
+val take : project:string -> home:string -> (taken, [> `Lock of error ]) result
 val current : project:string -> standing
 val serving : t -> string -> unit
 val release : t -> unit
