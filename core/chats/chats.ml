@@ -7,7 +7,7 @@ type said =
   | Message of { agent : Protocol.agent_id; model_turn : int; text : string }
   | Summary of string  (** What an agent said when it finished. *)
   | Asked of string  (** A question an agent put to the person, kept once it is answered. *)
-  | Failure of string
+  | Failure of { said : string; report : string option }
   | Workspaces of { project : string; choices : Protocol.workspace_choice list; direct : string option }
   | Edited of Protocol.diff_id
   | Made of { widget : Protocol.widget_id; title : string option }
@@ -210,7 +210,7 @@ let of_events events threads =
                   | Plan_empty -> "The model returned an empty plan. You can send the request again."
                   | _ -> "The planner ended without an actionable answer. You can send the request again."
                 in
-                said id (Failure reason) ended
+                said id (Failure { said = reason; report = None }) ended
           | _ -> ended
         in
         unwaited (fun (w : waiting) -> goal_of w.asker <> Some id) described
@@ -279,12 +279,12 @@ let of_events events threads =
         in
         Option.fold ~none:finished ~some:(fun (within, summary) -> goal within (reply summary) finished)
           (Option.bind (goal_of id) (fun within -> Option.map (fun summary -> (within, summary)) words))
-    | Agent_failed { agent = id; reason } ->
+    | Agent_failed { agent = id; reason; report } ->
         let failed = agent id (fun a -> { a with phase = Settled }) t in
-        Option.fold ~none:failed ~some:(fun within -> said within (Failure (Widgets.Fault.of_reason reason).said) failed) (goal_of id)
+        Option.fold ~none:failed ~some:(fun within -> said within (Failure { said = (Widgets.Fault.of_reason reason).said; report }) failed) (goal_of id)
     | Agent_faulted { agent = id; fault } ->
         let failed = agent id (fun a -> { a with phase = Settled }) t in
-        Option.fold ~none:failed ~some:(fun within -> said within (Failure (Widgets.Fault.of_fault fault).said) failed) (goal_of id)
+        Option.fold ~none:failed ~some:(fun within -> said within (Failure { said = (Widgets.Fault.of_fault fault).said; report = None }) failed) (goal_of id)
     | Agent_stopped { agent = id; _ } -> unwaited (fun (w : waiting) -> w.asker <> id) (agent id (fun a -> { a with phase = Settled }) t)
     | Decision_asked { decision; agent = asker; question; options; _ } ->
         Option.fold ~none:t
@@ -334,7 +334,14 @@ let of_events events threads =
     | Workspace_suggested { goal; project; choices; direct } -> said goal (Workspaces { project; choices; direct }) t
     | Diff_staged { diff; author = By_agent id; hunks = _ :: _; _ } ->
         Option.fold ~none:t ~some:(fun within -> said within (Edited diff) t) (goal_of id)
-    | Widget_made { goal = id; widget; source; _ } -> said id (Made { widget; title = Option.bind source Widgets.Layer.display_title }) t
+    | Widget_made { goal = id; widget; source; _ } ->
+        let made = Made { widget; title = Option.bind source Widgets.Layer.display_title } in
+        goal id
+          (fun g ->
+            match List.exists (fun (item : item) -> match item.said with Made shown -> shown.widget = widget | _ -> false) g.items with
+            | true -> { g with items = List.map (fun (item : item) -> match item.said with Made shown when shown.widget = widget -> { item with said = made } | _ -> item) g.items }
+            | false -> { g with items = { at = event.ts; turn = g.turn; said = made } :: g.items })
+          t
     | Question_asked { question = asked; conversation; turn; _ } ->
         { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; read = []; message = None; acted = []; wants = None; answering = Pending } ] }
     | Question_step { question = id; description; _ } -> question id (fun q -> { q with step = Some (event.ts, description) })
@@ -478,6 +485,14 @@ let rows t =
              (Float.max at g.touched, ({ session = Goal_session { goal = g.id }; title = g.text; state; last_model; place = None; filing = None } : Protocol.chat_row)))
            (own t)))
 
+let rounds steps =
+  List.fold_left
+    (fun kept step ->
+      match List.mem_assoc step kept with
+      | true -> List.map (fun (text, count) -> match text = step with true -> (text, count + 1) | false -> (text, count)) kept
+      | false -> kept @ [ (step, 1) ])
+    [] steps
+
 (** Where an entry of a thread goes: the turn it opens, the turn it answers, or the turn under way at a time. *)
 type placed = Opens of Chat.Ulid.t | Answers of Chat.Ulid.t | During of float
 
@@ -489,7 +504,7 @@ let shown t session =
         else
           match item.phase with
           | Pending | Dispatching -> ({ Protocol.number = item.number; text = item.text; by = item.by } :: queued, failures)
-          | Failed { at; reason } -> (queued, (at, Protocol.Chat_failed_reply { reason = reason ^ "\n\n" ^ item.text }) :: failures))
+          | Failed { at; reason } -> (queued, (at, Protocol.Chat_failed_reply { reason = reason ^ "\n\n" ^ item.text; report = None }) :: failures))
       t.delivery ([], [])
   in
   let queued = Some queued in
@@ -507,7 +522,7 @@ let shown t session =
           | Step { text; _ } -> Some (Chat_activity { steps = [ text ] })
           | Acted action -> Some (Chat_acted { action })
           | Message { text; _ } | Summary text | Asked text -> Some (Chat_answered { text })
-          | Failure reason -> Some (Chat_failed_reply { reason })
+          | Failure { said; report } -> Some (Chat_failed_reply { reason = said; report })
           | Workspaces { project; choices; direct } -> Some (Chat_workspaces { project; choices; direct })
           | Edited diff -> Some (Chat_edited { diff })
           | Made { widget; title } -> Some (Chat_made { widget; title })))
@@ -562,14 +577,12 @@ let shown t session =
         | Acted action -> [ (at, During at, Chat_acted { action }) ])
       c.turns
   in
-  let merged entries =
-    List.rev
-      (List.fold_left
-         (fun merged entry ->
-           match (entry, merged) with
-           | Protocol.Chat_activity { steps = later }, Protocol.Chat_activity { steps } :: earlier -> Protocol.Chat_activity { steps = steps @ later } :: earlier
-           | entry, merged -> entry :: merged)
-         [] entries)
+  let gathered entries =
+    let rest, steps = List.partition_map (function Protocol.Chat_activity { steps } -> Right steps | entry -> Left entry) entries in
+    let cut = Option.value ~default:(List.length rest) (List.find_mapi (fun index -> function Protocol.Chat_made _ -> Some index | _ -> None) rest) in
+    match List.concat steps with
+    | [] -> rest
+    | steps -> List.filteri (fun index _ -> index < cut) rest @ (Protocol.Chat_activity { steps } :: List.filteri (fun index _ -> index >= cut) rest)
   in
   let timed entries = List.map snd (List.stable_sort (fun (one, _) (other, _) -> Float.compare one other) entries) in
   let unrepeated (state : Protocol.chat_state) entries =
@@ -588,6 +601,14 @@ let shown t session =
                | (`Seeking | `Found), entry -> (seeking, entry :: kept))
              entries (`Seeking, []))
     | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> entries
+  in
+  let counted state entries =
+    List.map
+      (function
+        | Protocol.Chat_activity { steps } ->
+            Protocol.Chat_activity { steps = List.map (function text, 1 -> text | text, count -> Printf.sprintf "%s (%d rounds)" text count) (rounds steps) }
+        | entry -> entry)
+      (unrepeated state entries)
   in
   match (session : Protocol.session_ref) with
   | Thread_session { conversation = id } ->
@@ -616,7 +637,7 @@ let shown t session =
             Option.map
               (fun (id, _, _) -> id)
               (List.find_map Fun.id
-                 [ List.find_opt (fun (_, _, replied) -> Option.fold ~none:true ~some:(fun replied -> moment <= replied) replied) before; List.nth_opt before 0; List.nth_opt turns 0 ])
+                 [ List.find_opt (fun (_, _, replied) -> moment <= Option.value ~default:moment replied) before; List.nth_opt before 0; List.nth_opt turns 0 ])
           in
           let owner = function Opens id | Answers id -> Some id | During moment -> under_way moment in
           let goal_placed (g : goal) =
@@ -635,15 +656,16 @@ let shown t session =
               (fun (id, _, _) ->
                 let mine = List.filter (fun (_, place, _) -> owner place = Some id) placed in
                 List.filter_map (function _, Opens _, entry -> Some entry | _, (Answers _ | During _), _ -> None) mine
-                @ timed (List.filter_map (function _, Opens _, _ -> None | at, (Answers _ | During _), entry -> Some (at, entry)) mine))
+                @ timed (List.filter_map (function at, Answers _, entry -> Some (at, entry) | _, (Opens _ | During _), _ -> None) mine)
+                @ gathered (timed (List.filter_map (function at, During _, entry -> Some (at, entry) | _, (Opens _ | Answers _), _ -> None) mine)))
               turns
-            @ timed (List.filter_map (fun (at, place, entry) -> match owner place with Some _ -> None | None -> Some (at, entry)) placed)
+            @ gathered (timed (List.filter_map (fun (at, place, entry) -> match owner place with Some _ -> None | None -> Some (at, entry)) placed))
           in
           ({
              session;
              title = c.title;
              state;
-             entries = unrepeated state (merged ordered);
+             entries = counted state ordered;
              queued;
              place = None;
              filing = None;
@@ -660,7 +682,13 @@ let shown t session =
              session;
              title = g.text;
              state;
-             entries = unrepeated state (merged (timed (List.map (fun ((item : item), entry) -> (item.at, entry)) (goal_entries g) @ failures)));
+             entries =
+               counted state
+                 (let entries = goal_entries g in
+                  List.concat_map
+                    (fun turn -> gathered (timed (List.filter_map (fun ((item : item), entry) -> match item.turn = turn with true -> Some (item.at, entry) | false -> None) entries)))
+                    (List.sort_uniq Int.compare (List.map (fun ((item : item), _) -> item.turn) entries))
+                  @ timed failures);
              queued;
              place = None;
              filing = None;

@@ -20,7 +20,7 @@ let () =
       Agent_step { agent = Protocol.Agent_id "test"; step = 1; description = "writes test_csv.ml" };
       Budget_tick { agent = Protocol.Agent_id "code"; input_tokens = 2400; output_tokens = 800; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None; over = None };
       Agent_step { agent = Protocol.Agent_id "code"; step = 2; description = "edits report.ml" };
-      Agent_failed { agent = Protocol.Agent_id "test"; reason = "dune test: 2 failed" };
+      Agent_failed { agent = Protocol.Agent_id "test"; reason = "dune test: 2 failed"; report = None };
       Agent_finished { agent = Protocol.Agent_id "code"; summary = "export done" };
     ]
   in

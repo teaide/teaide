@@ -62,7 +62,7 @@ type checked = Clean | Left of Design.Critique.finding list | Unchecked of strin
 type made = Made of { widget : Widgets.Layer.Name.t; trial : Trial.t; checked : checked } | Needs of string
 
 (** How far making a widget got: the model asked for an attempt and answered it, a module written for the core to
-    build, a build that broke and goes back to the model, a trial on live data begun and how it went, the self-review shooting the widget, what the critic dismissed and saw in a
+    build, a build that broke and goes back to the model, a trial on live data begun and how it went, the self-review shooting the widget, what else the critic saw in a
     round (asked only when a must-fix or should-fix finding was measured), a round of the self-review, the model fixing
     what it found, and the round kept when it was not the last. *)
 type progress =
@@ -74,9 +74,9 @@ type progress =
   | Trying of { attempt : int; widget : Protocol.widget_id }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
   | Shooting of { round : int; widget : Protocol.widget_id }
-  | Reviewed of { round : int; widget : Protocol.widget_id; tally : Design.Rounds.tally }
+  | Reviewed of { round : int; widget : Protocol.widget_id; findings : Design.Critique.finding list }
   | Criticising of { round : int; widget : Protocol.widget_id }
-  | Criticised of { round : int; widget : Protocol.widget_id; dismissed : int; seen : int }
+  | Criticised of { round : int; widget : Protocol.widget_id; seen : Design.Critique.finding list }
   | Fixing of { round : int; widget : Protocol.widget_id }
   | Kept of { round : int; widget : Protocol.widget_id }
 
@@ -136,6 +136,9 @@ val made :
   Servers.Meter.t ->
   string ->
   ended Lwt.t
+
+val explained : Protocol.widget_failure -> string
+val broken : Protocol.widget_failure -> string
 
 (** One line on how the self-review went: "Checked: no must-fix findings", or what is left. *)
 val checked_line : checked -> string

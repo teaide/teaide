@@ -618,6 +618,13 @@ let () =
           && List.exists (function Progress Maker.Instructed -> true | _ -> false) run.told
           && List.assoc_opt "Stale.elm" run.layer = None
           && Option.is_some (List.assoc_opt "Weather.elm" run.layer));
+      Test.make ~name:"maker: a broken build is told by the line of the widget's own file and the compiler's first words"
+        ~count:(Pbt.count 200)
+        Gen.(pair (int_range 1 2000) (pair (oneof_list [ 'I'; 'T'; 'H' ]) (string_size ~gen:(oneof_list [ 'a'; 'z'; ' '; '`'; '.'; '_' ]) (int_range 0 40))))
+        (fun (line, (first, rest)) ->
+          let headline = String.make 1 first ^ rest in
+          let report = Printf.sprintf "-- NAMING ERROR ---------- Dictaphone.elm\n\n%s:\n\n%d|    , Widget.status Widget.text_ \"\"\n        ^^^^\n\nHint: read the docs." headline line in
+          Maker.broken (Compile_failed { report }) = Printf.sprintf "line %d: %s" line headline);
       Test.make ~name:"maker: unsupported Elm task helpers get Dartea's fallible command guidance" ~count:1 Gen.unit (fun () ->
           let missing = Maker.Kernel.missing (Compile_failed { report = "There is no `Elm.Kernel.Task.succeed` kernel value." }) in
           Option.fold ~none:false

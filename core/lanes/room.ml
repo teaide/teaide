@@ -74,7 +74,7 @@ let step rooms (event : Protocol.event) =
   | Room_turn_ended { conversation; agent; failure } ->
       changed conversation (fun room ->
           let room = { room with working = List.filter (fun (work : Protocol.room_work) -> work.agent <> agent) room.working } in
-          Option.fold ~none:room ~some:(fun reason -> line room (Chat_failed_reply { reason })) failure)
+          Option.fold ~none:room ~some:(fun reason -> line room (Chat_failed_reply { reason; report = None })) failure)
   | Room_caught_up { conversation; agent; head } ->
       changed conversation (fun room -> if room.head = head then { room with behind = List.filter (( <> ) agent) room.behind } else room)
   | Room_checkpoint { conversation; agent; number; commit; files; turn; outcome; git } ->

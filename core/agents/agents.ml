@@ -2322,51 +2322,73 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
         again = (fun () -> Lwt_condition.wait retried);
       }
     in
+    let announced name =
+      let source = match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> Some source | exception Sys_error _ -> None in
+      append t
+        (Widget_made
+           {
+             goal;
+             widget = Widgets.Layer.Name.widget name;
+             path = Widgets.Layer.file layer name;
+             previous = List.assoc_opt name before;
+             source;
+             config = (match place with Personal -> Some (Widgets.Config_folder.id (Widgets.Config_folder.opened t.person)) | Shared -> None);
+           });
+      source
+    in
     let progressed : Maker.progress -> unit Lwt.t = function
           | Asked { attempt = 1 } ->
-              let+ () = step "Waiting for the model to draft the widget" in
+              let+ () = step "Drafting the widget" in
               noticed t agent (Began Awaiting_model)
           | Asked { attempt } ->
-              let+ () = step (Printf.sprintf "Writing it again, attempt %d" attempt) in
+              let+ () = step (Printf.sprintf "Fixing it, attempt %d" attempt) in
               noticed t agent (Began Awaiting_model)
           | Instructed ->
               let+ () = step "Applying your instructions" in
               noticed t agent (Began Awaiting_model)
-          | Answered _ ->
-              step "Checking the widget draft"
+          | Answered _ -> Lwt.return_unit
           | Wrote _ ->
               let+ () = step "Building the widget" in
               noticed t agent (Began (Awaiting_tool { tool = "build" }))
-          | Broke _ -> step "The widget failed to build. Retrying."
+          | Broke { failure; _ } -> step ("The widget didn't build: " ^ Maker.broken failure)
           | Trying _ -> step "Checking the widget on live data"
-          | Tried { trial = Fine; _ } -> step "The widget shows live data"
-          | Tried { trial = Rendered; _ } -> step "The widget rendered"
-          | Tried { trial = Awaits_person; _ } -> step "The widget is live and waits for you to use it"
-          | Tried { trial = Unfed; _ } -> step "The widget is live and has no data yet"
-          | Tried { trial = Silent sources; _ } -> step ("The widget is live; no data came yet from " ^ String.concat ", " sources)
-          | Tried { trial = Unseen; _ } -> step "The widget runs, but what it shows could not be read"
-          | Tried { trial = Overdue seconds; _ } -> step (Printf.sprintf "The widget runs; its first screen did not come within %d seconds" seconds)
-          | Tried { trial; _ } -> step ("Live data check: " ^ Maker.Trial.describe trial)
-          | Shooting { round = 0; _ } -> step "Checking the widget at a dock's and a tab's size"
-          | Shooting _ -> step "Checking the fixed widget at a dock's and a tab's size"
-          | Reviewed { round; tally; _ } ->
+          | Tried { widget = Widget_id key; trial; _ } -> (
+              let+ () =
+                step
+                  (match trial with
+                  | Fine -> "The widget shows live data"
+                  | Rendered -> "The widget rendered"
+                  | Awaits_person -> "The widget is live and waits for you to use it"
+                  | Unfed -> "The widget is live and has no data yet"
+                  | Silent sources -> "The widget is live; no data came yet from " ^ String.concat ", " sources
+                  | Unseen -> "The widget runs, but what it shows could not be read"
+                  | Overdue seconds -> Printf.sprintf "The widget runs; its first screen did not come within %d seconds" seconds
+                  | Garbled _ | Failing _ | Empty _ -> "Live data check: " ^ Maker.Trial.describe trial)
+              in
+              match trial with
+              | Fine | Rendered | Awaits_person | Unfed | Silent _ -> Option.iter (fun name -> ignore (announced name)) (Widgets.Layer.Name.parsed key)
+              | Garbled _ | Failing _ | Empty _ | Unseen | Overdue _ -> ())
+          | Shooting _ -> step "Checking the widget at a dock's and a tab's size"
+          | Reviewed { findings; _ } ->
+              let named severity =
+                List.sort_uniq String.compare (List.map Design.Critique.plain (List.filter (fun (finding : Design.Critique.finding) -> finding.severity = severity) findings))
+              in
               step
-                (Printf.sprintf "Checked the widget at a dock's and a tab's size%s: %s"
-                   (match round with 0 -> "" | round -> Printf.sprintf " again (round %d)" round)
-                   (match (tally.must_fix, tally.should_fix) with
-                   | 0, 0 -> "no must-fix findings"
-                   | must, should -> Printf.sprintf "%d must fix, %d should fix" must should))
+                (match (named Must_fix, named Should_fix) with
+                | [], [] -> "The check found nothing to fix"
+                | must, should ->
+                    "The check found: "
+                    ^ String.concat " · "
+                        (List.filter_map
+                           (fun (label, found) -> match found with [] -> None | found -> Some (label ^ ": " ^ String.concat "; " found))
+                           [ ("must fix", must); ("should fix", should) ]))
           | Criticising _ ->
               let+ () = step "Reviewing the widget's layout" in
-              noticed t agent (Began Awaiting_model);
-              ()
-          | Criticised { dismissed; seen; _ } ->
-              step
-                (Printf.sprintf "A second agent checked the widget: %s, %s"
-                   (match dismissed with 0 -> "every measured finding stands" | 1 -> "1 measured finding is no defect" | n -> Printf.sprintf "%d measured findings are no defect" n)
-                   (match seen with 0 -> "nothing else seen" | 1 -> "1 more seen, to verify" | n -> Printf.sprintf "%d more seen, to verify" n))
-          | Fixing _ -> step "Fixing the issues found in the widget"
-          | Kept { round; _ } -> step (Printf.sprintf "Kept round %d: the fewest findings" round)
+              noticed t agent (Began Awaiting_model)
+          | Criticised { seen = []; _ } -> Lwt.return_unit
+          | Criticised { seen; _ } -> step ("The review found: " ^ String.concat "; " (List.sort_uniq String.compare (List.map Design.Critique.plain seen)))
+          | Fixing _ -> step "Fixing what the check found"
+          | Kept _ -> step "Kept the version with the fewest findings"
     in
     let kept = journaled t agent in
     let journal (event : Session.event) =
@@ -2444,23 +2466,10 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                    (match problem with
                    | Model_sent_no_module { attempts } -> Printf.sprintf "The model sent no widget after %d attempts." attempts
                    | Widget_unanswered { seconds; _ } -> Printf.sprintf "The widget did not start within %d s." seconds
-                   | Widget_build_failed { attempts; failure; _ } ->
-                       Printf.sprintf "The widget did not build after %d attempts: %s." attempts
-                         (Option.fold
-                            ~none:
-                              (match failure with
-                              | Compile_failed { report } | Misshaped { report } ->
-                                  Option.fold ~none:"the build failed"
-                                    ~some:(fun line ->
-                                      let line = String.trim line in
-                                      "the build said \"" ^ (match String.ends_with ~suffix:":" line with true -> String.sub line 0 (String.length line - 1) | false -> line) ^ "\"")
-                                    (List.find_opt
-                                       (fun line -> String.trim line <> "" && not (String.starts_with ~prefix:"--" (String.trim line)))
-                                       (String.split_on_char '\n' report))
-                              | _ -> "the build failed")
-                            ~some:Maker.Kernel.plain (Maker.Kernel.missing failure))
+                   | Widget_build_failed { attempts; failure; _ } -> Printf.sprintf "The widget did not build after %d attempts: %s." attempts (Maker.broken failure)
                    | Widget_unwritable _ -> "The widget could not be written into the widgets folder."
                    | _ -> "The widget could not be made.");
+                 report = (match problem with Widget_build_failed { failure; _ } -> Some (Maker.explained failure) | _ -> None);
                });
           Lwt.return_unit
       | Ended (Ok (Needs integration)) ->
@@ -2485,18 +2494,8 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
             | Shared -> "this project's shared workspace (.teaide/workspace/widgets; commit it to share it)"
           in
           let previous = List.assoc_opt name before in
-          let source = match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> Some source | exception Sys_error _ -> None in
+          let source = announced name in
           let shown = Option.value ~default:(Widgets.Layer.Name.to_string name) (Option.bind source Widgets.Layer.display_title) in
-          append t
-            (Widget_made
-               {
-                 goal;
-                 widget = made;
-                 path = Widgets.Layer.file layer name;
-                 previous;
-                 source;
-                 config = (match place with Personal -> Some (Widgets.Config_folder.id (Widgets.Config_folder.opened t.person)) | Shared -> None);
-               });
           let acts =
             match Integration.Hub.changing t.hub (Option.value ~default:"" source) with
             | [] -> ""
@@ -2584,7 +2583,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
               attempt (number + 1)
                 (history @ [ { Llm.role = Assistant; parts = [ Text reply.text ] }; { Llm.role = User; parts = [ Text (Layout.Arranging.explained refusal ^ " Answer again with one ```json block.") ] } ])
           | Error refusal ->
-              append t (Agent_failed { agent; reason = Layout.Arranging.explained refusal });
+              append t (Agent_failed { agent; reason = Layout.Arranging.explained refusal; report = None });
               Lwt.return (Some (Protocol.Plan_unreadable { report = Layout.Arranging.explained refusal }))
           | Ok { said; ops } ->
               applied (said, ops, Self.Summoning.reach task.brief);
@@ -2654,7 +2653,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                 Agent_finished
                   { agent; summary = "Tell me where: say “connect to user@host” or an alias from your ssh config, or use “Connect to a machine over SSH” in the palette." }
             | Declined -> Agent_finished { agent; summary = "Not connected: you did not allow it." }
-            | Unreached failure -> Agent_failed { agent; reason = Machines.Failure.explained failure }
+            | Unreached failure -> Agent_failed { agent; reason = Machines.Failure.explained failure; report = None }
             | Interrupted cause -> Agent_stopped { agent; cause });
           None
       | Some (Toolchain Which_toolchain) ->
@@ -2671,7 +2670,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                       "This project now builds with opam switch " ^ switch.name ^ " (OCaml " ^ Switches.Version.to_string switch.ocaml
                       ^ "), written to .teaide/toolchain.json; the code integrations start again in it.";
                   }
-            | Error (`Offer error) -> Agent_failed { agent; reason = Switches.Offer.explained error });
+            | Error (`Offer error) -> Agent_failed { agent; reason = Switches.Offer.explained error; report = None });
           Lwt.return None
       | None -> (
           let slice = Self.Slice.chosen (catalogue t events) task.brief in

@@ -1002,7 +1002,7 @@ let protocol =
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
               named "activity" "chat_activity" [ field "steps" (List String) ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
-              named "failed" "chat_failed_reply" [ field "reason" String ];
+              named "failed" "chat_failed_reply" [ field "reason" String; field "report" (Option String) ];
               named "workspaces" "chat_workspaces" [ field "project" String; field "choices" (List (Record "workspace_choice")); field "direct" (Option String) ];
               named "edited" "chat_edited" [ field "diff" (Id "diff") ];
               named "made" "chat_made" [ field "widget" (Id "widget"); field "title" (Option String) ];
@@ -1724,7 +1724,7 @@ let protocol =
         { kind = "agent.message"; fields = [ field "agent" (Id "agent"); field "turn" Int; field "text" String ] };
         { kind = "agent.acted"; fields = [ field "agent" (Id "agent"); field "action" (Variant "chat_action") ] };
         { kind = "agent.finished"; fields = [ field "agent" (Id "agent"); field "summary" String ] };
-        { kind = "agent.failed"; fields = [ field "agent" (Id "agent"); field "reason" String ] };
+        { kind = "agent.failed"; fields = [ field "agent" (Id "agent"); field "reason" String; field "report" (Option String) ] };
         {
           kind = "budget.tick";
           fields =

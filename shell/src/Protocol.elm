@@ -4388,7 +4388,7 @@ type ChatEntry
     | ChatActed { action : ChatAction }
     | ChatActivity { steps : List String }
     | ChatUnanswered { fault : QuestionFault }
-    | ChatFailedReply { reason : String }
+    | ChatFailedReply { reason : String, report : Maybe String }
     | ChatWorkspaces { project : String, choices : List WorkspaceChoice, direct : Maybe String }
     | ChatEdited { diff : DiffId }
     | ChatMade { widget : WidgetId, title : Maybe String }
@@ -4446,9 +4446,10 @@ chatEntryDecoder =
 
                     "failed" ->
                         Decode.index 1
-                            (Decode.map
-                                (\reason -> ChatFailedReply { reason = reason })
+                            (Decode.map2
+                                (\reason report -> ChatFailedReply { reason = reason, report = report })
                                 (Decode.field "reason" Decode.string)
+                                (Decode.oneOf [ Decode.field "report" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                             )
 
                     "workspaces" ->
@@ -9734,7 +9735,7 @@ type Body
     | AgentMessage { agent : AgentId, turn : Int, text : String }
     | AgentActed { agent : AgentId, action : ChatAction }
     | AgentFinished { agent : AgentId, summary : String }
-    | AgentFailed { agent : AgentId, reason : String }
+    | AgentFailed { agent : AgentId, reason : String, report : Maybe String }
     | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount, cachedTokens : Maybe Int, writtenTokens : Maybe Int, model : Maybe String, step : Maybe TurnStep, over : Maybe Int }
     | DiffStaged { diff : DiffId, author : Author, claim : String, hunks : List Hunk, unshown : Maybe (List UnshownFile) }
     | WorkspaceSuggested { goal : GoalId, project : String, choices : List WorkspaceChoice, direct : Maybe String }
@@ -10120,10 +10121,11 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "summary" Decode.string)
         "agent.failed" ->
-            Decode.map2
-                (\agent reason -> AgentFailed { agent = agent, reason = reason })
+            Decode.map3
+                (\agent reason report -> AgentFailed { agent = agent, reason = reason, report = report })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "reason" Decode.string)
+                (Decode.oneOf [ Decode.field "report" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "budget.tick" ->
             (Decode.succeed
                 (\agent inputTokens outputTokens counted cachedTokens writtenTokens model step over -> BudgetTick { agent = agent, inputTokens = inputTokens, outputTokens = outputTokens, counted = counted, cachedTokens = cachedTokens, writtenTokens = writtenTokens, model = model, step = step, over = over })

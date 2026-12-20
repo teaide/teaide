@@ -2874,7 +2874,7 @@ view event drawn =
                     ]
 
                 ChatFailedReply failed ->
-                    [ Ui.Chat.Broke failed.reason ]
+                    [ Maybe.withDefault (Ui.Chat.Broke failed.reason) (Maybe.map (\report -> Ui.Chat.Failure { said = failed.reason, report = report }) failed.report) ]
 
                 ChatWorkspaces found ->
                     let
