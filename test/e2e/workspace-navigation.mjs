@@ -133,7 +133,7 @@ try {
   await message.fill(request);
   await message.press("Enter");
   await page.getByText(request, { exact: true }).first().waitFor();
-  await page.locator(".ch-thread").getByText("Waiting for the model to plan the request", { exact: true }).waitFor();
+  await page.locator(".ch-thread").getByText(/^Waiting for the model to plan the request · \d+ s$/).waitFor();
   assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true }).isVisible(), true);
   assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Send", exact: true }).count(), 0);
   assert.equal(await page.locator(".ch-thread .ch-live button").count(), 0);

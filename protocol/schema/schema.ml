@@ -987,7 +987,7 @@ let protocol =
               named "needs_you" "chat_needs_you" [ field "decision" (Id "decision"); field "question" String; field "options" (List String) ];
               named "needs_run" "chat_needs_run" [ field "ask" (Id "decision"); field "commands" (List String); field "folder" String ];
               named "needs_capability" "chat_needs_capability" [ field "ask" (Id "decision"); field "capability" (Variant "turn_capability"); field "why" String; field "asker" (Option String) ];
-              named "working" "chat_working" [ field "step" (Option String); field "question" (Option (Id "question")); field "goal" (Option (Id "goal")) ];
+              named "working" "chat_working" [ field "step" (Option String); field "question" (Option (Id "question")); field "goal" (Option (Id "goal")); field "since" (Option Float) ];
               named "done" "chat_done" [];
               named "failed" "chat_failed" [];
               named "idle" "chat_idle" [];
