@@ -181,6 +181,8 @@ let github t handle ~login =
   | Some (Departed _) -> Error (`Door (Departed handle))
   | None -> Ok ()
 
+let changed t = Lwt.map ignore (Lwt_condition.wait t.changed)
+
 let ended t handle entry =
   let rec wait () =
     Lwt.bind (Lwt_condition.wait t.changed) (fun (gone, invite) ->
@@ -189,6 +191,9 @@ let ended t handle entry =
         | 0, Some id, By_invite mine when id = mine.id -> Lwt.return_unit
         | _ -> wait ())
   in
-  match entry with Launch -> fst (Lwt.wait ()) | By_invite _ | By_sso _ -> wait ()
+  match entry with
+  | Launch -> fst (Lwt.wait ())
+  | By_invite invite -> Lwt.pick [ wait (); Duration.sleep (Duration.between (Unix.gettimeofday ()) invite.expires) ]
+  | By_sso _ -> wait ()
 
 let asked t (member : Member.t) goal = append t (Goal_asked { goal; by = Handle.to_string member.profile.handle; name = member.profile.name })

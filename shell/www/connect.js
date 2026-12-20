@@ -1,5 +1,5 @@
 const params = new URLSearchParams(location.search);
-const token = params.get("token");
+const token = params.get("token") ?? TeaidePhone.token();
 const session = token ? "linked" : "device";
 const viewer = (() => {
   try {

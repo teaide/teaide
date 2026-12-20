@@ -48,4 +48,7 @@ val github : t -> Handle.t -> login:string -> (unit, [> `Door of error ]) result
 
 val ended : t -> Handle.t -> entry -> unit Lwt.t
 
+(** The next time a person departs or an invite is revoked. *)
+val changed : t -> unit Lwt.t
+
 val asked : t -> Member.t -> Protocol.goal_id -> unit

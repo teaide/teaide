@@ -11,6 +11,9 @@ module type S = sig
   val of_json : string -> Yojson.Safe.t -> (t, [> `Cloud_wire of Decode.error ]) result
 end
 
+(** The text, when it is exactly [digits] lower-case hex digits. *)
+val hex : int -> string -> string option
+
 module Make (_ : sig
   val prefix : string
 end) : S

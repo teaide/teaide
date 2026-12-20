@@ -219,7 +219,7 @@ let () =
         | Some (Ok (Frame { data; _ })) -> carried (data :: frames)
         | Some _ -> carried frames
       in
-      let* () = sent server_socket [ Serve { origin = Option.get (Cloud_wire.Origin.of_string "http://127.0.0.1:9"); candidates = [] } ] in
+      let* () = sent server_socket [ Serve { origin = Option.get (Cloud_wire.Origin.of_string "http://127.0.0.1:9"); candidates = []; doors = [] } ] in
       let* () = taken server_socket in
       let stream = Cloud_wire.Stream.Id.fresh Cloud_seal.Entropy.octets in
       let* frames, () =

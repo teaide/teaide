@@ -9,6 +9,11 @@ module type S = sig
   val of_json : string -> Yojson.Safe.t -> (t, [> `Cloud_wire of Decode.error ]) result
 end
 
+let hex digits text =
+  match (String.length text = digits, String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) text) with
+  | true, true -> Some text
+  | true, false | false, (true | false) -> None
+
 module Make (P : sig
   val prefix : string
 end) =
@@ -19,9 +24,9 @@ struct
 
   let of_string text =
     let length = String.length P.prefix in
-    match String.starts_with ~prefix:P.prefix text && String.length text = length + 32 with
-    | true when String.for_all (function '0' .. '9' | 'a' .. 'f' -> true | _ -> false) (String.sub text length 32) -> Some text
-    | true | false -> None
+    match String.starts_with ~prefix:P.prefix text with
+    | true -> Option.map (fun _ -> text) (hex 32 (String.sub text length (String.length text - length)))
+    | false -> None
 
   let to_string t = t
   let equal left right = String.equal left right

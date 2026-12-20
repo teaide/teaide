@@ -14,6 +14,7 @@ type down_kind =
   | Done [@name "closed"]
   | Rejected [@name "refused"]
   | Received [@name "taken"]
+  | Visiting [@name "visited"]
 [@@deriving json] [@@compact_variants]
 
 type 'kind packet = {
@@ -25,16 +26,23 @@ type 'kind packet = {
   data : Derived.Foreign.t option; [@option] [@drop_default]
   peers : Derived.Foreign.t list option; [@option] [@drop_default]
   problem : Derived.Foreign.t option; [@option] [@drop_default]
+  doors : Derived.Foreign.t list option; [@option] [@drop_default]
+  door : string option; [@option] [@drop_default]
 }
 [@@deriving to_json]
 
-let packet kind = { kind; origin = None; candidates = None; stream = None; peer = None; data = None; peers = None; problem = None }
+let packet kind = { kind; origin = None; candidates = None; stream = None; peer = None; data = None; peers = None; problem = None; doors = None; door = None }
 
 type subprotocol = Link_v0 [@name "teaide.link.v0"] [@@deriving json] [@@compact_variants]
 
 let offered words =
   match words with
   | [ protocol; session ] -> Option.map (fun Link_v0 -> session) (Derived.Word.read subprotocol_of_json protocol)
+  | _ -> None
+
+let visiting words =
+  match words with
+  | [ protocol; visit ] -> Option.bind (Derived.Word.read subprotocol_of_json protocol) (fun Link_v0 -> Door.visit_of_string visit)
   | _ -> None
 
 let chosen = Derived.Word.said subprotocol_to_json Link_v0
@@ -45,7 +53,7 @@ let kind of_json json = Decode.parsed "kind" ~expected:"a known link message" (D
 
 module Up = struct
   type t =
-    | Serve of { origin : Origin.t; candidates : Candidate.t list }
+    | Serve of { origin : Origin.t; candidates : Candidate.t list; doors : Door.t list }
     | Open of { stream : Stream.Id.t; peer : Device.Id.t }
     | Frame of { stream : Stream.Id.t; data : string }
     | Close of { stream : Stream.Id.t }
@@ -53,9 +61,10 @@ module Up = struct
   let to_json message =
     let wire =
       match message with
-      | Serve { origin; candidates } ->
+      | Serve { origin; candidates; doors } ->
           let candidates = List.map (fun candidate -> Derived.Foreign.taken (Candidate.to_json candidate)) candidates in
-          { (packet Serving) with origin = Some (Origin.to_string origin); candidates = Some candidates }
+          let doors = match doors with [] -> None | some -> Some (List.map (fun door -> Derived.Foreign.taken (Door.to_json door)) some) in
+          { (packet Serving) with origin = Some (Origin.to_string origin); candidates = Some candidates; doors }
       | Open { stream; peer } -> { (packet Opening) with stream = Some (Stream.Id.to_string stream); peer = Some (Device.Id.to_string peer) }
       | Frame { stream; data } -> { (packet Uploading) with stream = Some (Stream.Id.to_string stream); data = Some (Derived.Foreign.taken (Decode.encoded data)) }
       | Close { stream } -> { (packet Closing) with stream = Some (Stream.Id.to_string stream) }
@@ -72,7 +81,8 @@ module Up = struct
     | Serving ->
         let* origin = Origin.of_json "origin" json in
         let* candidates = Decode.list "candidates" Candidate.of_json json in
-        Ok (Serve { origin; candidates })
+        let* doors = Option.fold (Result.to_option (Decode.field "doors" json)) ~none:(Ok []) ~some:(fun _ -> Decode.list "doors" Door.of_json json) in
+        Ok (Serve { origin; candidates; doors })
     | Opening ->
         let* stream = Stream.Id.of_json "stream" json in
         let* peer = Device.Id.of_json "peer" json in
@@ -96,6 +106,7 @@ module Down = struct
     | Closed of { stream : Stream.Id.t }
     | Refused of Problem.t
     | Taken
+    | Visited of { stream : Stream.Id.t; door : Door.Id.t }
 
   let to_json message =
     let wire =
@@ -106,6 +117,7 @@ module Down = struct
       | Closed { stream } -> { (packet Done) with stream = Some (Stream.Id.to_string stream) }
       | Refused problem -> { (packet Rejected) with problem = Some (Derived.Foreign.taken (Problem.to_json problem)) }
       | Taken -> packet Received
+      | Visited { stream; door } -> { (packet Visiting) with stream = Some (Stream.Id.to_string stream); door = Some (Door.Id.to_string door) }
     in
     (packet_to_json down_kind_to_json wire :> Yojson.Safe.t)
 
@@ -125,4 +137,8 @@ module Down = struct
     | Done -> Result.map (fun stream -> Closed { stream }) (Stream.Id.of_json "stream" json)
     | Rejected -> Result.map (fun problem -> Refused problem) (Result.bind (Decode.field "problem" json) Problem.of_json)
     | Received -> Ok Taken
+    | Visiting ->
+        let* stream = Stream.Id.of_json "stream" json in
+        let* door = Decode.parsed "door" ~expected:"16 hex digits" Door.Id.of_string (Decode.string "door" json) in
+        Ok (Visited { stream; door })
 end

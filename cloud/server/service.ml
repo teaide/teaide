@@ -3,7 +3,7 @@ open Jsonkit.Primitives
 type unavailable = { code : string; report : string } [@@deriving to_json]
 
 (** An open [/link] socket, the lock that keeps its frames in order, and whose it is. *)
-type socket = { websocket : Dream.websocket; lock : Lwt_mutex.t; member : Member.t }
+type socket = { websocket : Dream.websocket; lock : Lwt_mutex.t; party : Hub.party }
 
 type limits = { relay : Limit.budget; callers : Gate.limits; pending : int }
 
@@ -38,6 +38,8 @@ let handler store (config : Config.t) limits ~idle =
           | Rate_limited { retry_after } -> (named Too_many_requests, waits retry_after)
           | Sign_ins_full { retry_after } -> (named Unavailable, waits retry_after)
           | Stream_unknown _ | Stream_taken _ | Malformed _ -> (named Bad_request, [])
+          | Door_closed -> (named Unauthorized, [])
+          | Streams_full -> (named Too_many_requests, [])
         in
         reply ~status ~headers (Cloud_wire.Problem.to_json problem)
   in
@@ -76,6 +78,11 @@ let handler store (config : Config.t) limits ~idle =
   in
   let account_of = function Store.Owner (account : Cloud_wire.Account.t) -> account.id | Member member -> member.account in
   let held (link : Hub.link) socket = List.find_opt (fun found -> found == socket) (Option.to_list (Hashtbl.find_opt sockets (link :> int))) in
+  let paying = function Hub.Device member | Guest { host = member; _ } -> member in
+  let named = function
+    | Hub.Device (member : Member.t) -> Cloud_wire.Name.to_string member.device.name
+    | Guest { host; _ } -> "a guest of " ^ Cloud_wire.Name.to_string host.device.name
+  in
   let rec perform actions =
     Lwt.join
       (List.map
@@ -100,10 +107,9 @@ let handler store (config : Config.t) limits ~idle =
     Option.fold ~none:Lwt.return_unit
       ~some:(fun _ ->
         Hashtbl.remove sockets (link :> int);
-        Dream.log "link: %s dropped (%s)"
-          (Cloud_wire.Name.to_string socket.member.device.name)
+        Dream.log "link: %s dropped (%s)" (named socket.party)
           (match parting with Observe.Left -> "left" | Silent -> Printf.sprintf "silent for %.0f s" idle | Send_failed -> "a send failed");
-        Observe.parted socket.member parting ~links:(Hashtbl.length sockets);
+        Observe.parted (paying socket.party) parting ~links:(Hashtbl.length sockets);
         Lwt.async (fun () -> Lwt.catch (fun () -> Dream.close_websocket socket.websocket) (fun _ -> Lwt.return_unit));
         step (fun hub -> Hub.leave hub link))
       (held link socket)
@@ -113,11 +119,14 @@ let handler store (config : Config.t) limits ~idle =
     Telemetry.Metric.set Cloud_streams (Hub.streams next) [];
     perform actions
   in
-  let link (member : Member.t) headers =
+  let link joining headers =
     Dream.websocket ~headers (fun websocket ->
-        let next, joined, actions = Hub.join !hub member in
-        let socket = { websocket; lock = Lwt_mutex.create (); member } in
-        let named = Cloud_wire.Name.to_string member.device.name in
+        match joining !hub with
+        | None -> Dream.close_websocket websocket
+        | Some (next, (joined : Hub.link), party, actions) ->
+        let socket = { websocket; lock = Lwt_mutex.create (); party } in
+        let named = named party in
+        let member = paying party in
         hub := next;
         Hashtbl.replace sockets (joined :> int) socket;
         Dream.log "link: %s (%s) joined" named (Cloud_wire.Device.Id.to_string member.device.id);
@@ -143,8 +152,8 @@ let handler store (config : Config.t) limits ~idle =
                         | Open { stream; peer } ->
                             Dream.log "relay: %s opens %s to %s" named (Cloud_wire.Stream.Id.to_string stream) (Cloud_wire.Device.Id.to_string peer)
                         | Close { stream } -> Dream.log "relay: %s closes %s" named (Cloud_wire.Stream.Id.to_string stream)
-                        | Serve { origin; candidates } ->
-                            Dream.log "link: %s serves its core (%s, %d direct candidates)" named (Cloud_wire.Origin.to_string origin) (List.length candidates)
+                        | Serve { origin; candidates; doors } ->
+                            Dream.log "link: %s serves its core (%s, %d direct candidates, %d doors)" named (Cloud_wire.Origin.to_string origin) (List.length candidates) (List.length doors)
                         | Frame _ -> ());
                         step (Observe.heard member message (fun hub -> Hub.hear hub ~now:(Unix.gettimeofday ()) joined message)))
                       messages
@@ -368,9 +377,20 @@ let handler store (config : Config.t) limits ~idle =
           let admitted =
             Option.fold carried ~none:(principal request) ~some:(fun (bearer, _) -> Store.principal store ~now:(Unix.gettimeofday ()) bearer)
           in
-          match (Option.map (fun _ -> from_app request) (Dream.header request "Origin"), admitted) with
-          | Some None, _ -> refuse (`Problem Cloud_wire.Problem.Unauthenticated)
-          | (None | Some (Some _)), Ok (Store.Member member) -> link member (Option.fold ~none:[] ~some:snd carried)
-          | (None | Some (Some _)), Ok (Owner _) -> refuse (`Problem Cloud_wire.Problem.Unauthenticated)
-          | (None | Some (Some _)), Error failure -> refuse failure);
+          let joined member hub =
+            let next, link, actions = Hub.join hub member in
+            Some (next, link, Hub.Device member, actions)
+          in
+          let visited visit hub = Option.map (fun (next, link, party) -> (next, link, party, [])) (Hub.visit hub ~now:(Unix.gettimeofday ()) visit) in
+          match (Option.map (fun _ -> from_app request) (Dream.header request "Origin"), Cloud_wire.Link.visiting offered, admitted) with
+          | Some None, _, _ -> refuse (`Problem Cloud_wire.Problem.Unauthenticated)
+          | (None | Some (Some _)), Some visit, _ ->
+              anyone Asking
+                (fun _ ->
+                  Option.fold (visited visit !hub) ~none:(refuse (`Problem Cloud_wire.Problem.Unauthenticated)) ~some:(fun _ ->
+                      link (visited visit) [ ("Sec-WebSocket-Protocol", Cloud_wire.Link.chosen) ]))
+                request
+          | (None | Some (Some _)), None, Ok (Store.Member member) -> link (joined member) (Option.fold ~none:[] ~some:snd carried)
+          | (None | Some (Some _)), None, Ok (Owner _) -> refuse (`Problem Cloud_wire.Problem.Unauthenticated)
+          | (None | Some (Some _)), None, Error failure -> refuse failure);
     ]

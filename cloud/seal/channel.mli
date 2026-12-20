@@ -18,7 +18,7 @@ module Hello : sig
   val to_octets : t -> string
 end
 
-(** What binds a phone's stream to what only the phone and its Mac know: a live pairing code, or the phone's key. *)
+(** What binds a phone's stream to what only the phone and its Mac know: a live pairing code, or the phone's key; a guest's, its invite. *)
 module Proof : sig
   type t
 
@@ -36,6 +36,9 @@ module Proof : sig
 
   (** From a key as {!key} gave it, which this Mac keeps for a phone paired through the cloud. *)
   val kept : string -> t option
+
+  (** A guest's stream through a door: the proof its invite's secret gives. *)
+  val invited : Invited.t -> t
 end
 
 type pending

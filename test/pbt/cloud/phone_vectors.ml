@@ -23,6 +23,8 @@ type vectors = {
   code : string;
   credential : string;
   paired_key : string;  (** The key the credential gives a paired phone's streams. *)
+  invite_secret : string;  (** An invite code's secret, as its link carries it. *)
+  door_key : string;  (** The key a guest shows the cloud for that invite's door. *)
   challenge : string;
   signature : string;
   cases : case list;
@@ -39,12 +41,14 @@ let () =
   let phone_box = Cloud_seal.Keys.box_key phone and mac_box = Cloud_seal.Keys.box_key mac in
   let phone_pending, phone_hello = Option.get (Cloud_seal.Channel.known (octets "phone hello")) in
   let mac_pending, mac_hello = Option.get (Cloud_seal.Channel.known (octets "mac hello")) in
-  let code = "7K3M9QXZ" and credential = "tdc_" ^ String.make 64 'a' in
+  let code = "7K3M9QXZ" and credential = "tdc_" ^ String.make 64 'a' and invite_secret = String.concat "" (List.init 4 (fun _ -> "0123456789abcdef")) in
+  let invite = Option.get (Cloud_seal.Invited.of_digest Digestif.SHA256.(to_hex (digest_string invite_secret))) in
   let proofs =
     [
       ("asking", Cloud_seal.Channel.Proof.asking);
       ("pairing", Cloud_seal.Channel.Proof.pairing code);
       ("paired", Option.get (Cloud_seal.Channel.Proof.kept (Cloud_seal.Channel.Proof.key credential)));
+      ("invited", Cloud_seal.Channel.Proof.invited invite);
     ]
   in
   let plains = [ ""; "{\"v\":1,\"open\":\"socket\",\"path\":\"/ws\"}"; String.make 300 'x'; "\x00\xff binary" ] in
@@ -80,6 +84,8 @@ let () =
       code;
       credential;
       paired_key = b64 (Cloud_seal.Channel.Proof.key credential);
+      invite_secret;
+      door_key = b64 (Cloud_wire.Door.Key.to_octets (Cloud_seal.Invited.key invite));
       challenge = b64 message;
       signature = b64 (Cloud_seal.Keys.sign phone message);
       cases;

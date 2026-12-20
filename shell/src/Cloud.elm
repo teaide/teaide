@@ -89,6 +89,9 @@ type Standing
     | Offline Mac
     | Older { mac : Mac, core : String, shell : String }
     | Newer { mac : Mac, core : String, shell : String }
+    | Visiting { mac : Mac, by : Maybe String }
+    | Unvisited { mac : Mac, by : Maybe String }
+    | Ended { mac : Mac, by : Maybe String }
 
 
 {-| What the browser side said: the Mac is reached (or serves this page itself), or where it stands, with this phone's name once known.
@@ -155,6 +158,9 @@ heard =
     let
         mac =
             Decode.map2 Mac (Decode.field "device" Decode.string) (Decode.field "name" Decode.string)
+
+        visited made =
+            Decode.map2 (\found by -> made { mac = found, by = by }) mac (Decode.maybe (Decode.field "by" Decode.string))
 
         versions made =
             Decode.map3 (\found core shell -> made { mac = found, core = core, shell = shell }) mac (Decode.field "core" Decode.string) (Decode.field "shell" Decode.string)
@@ -299,6 +305,15 @@ heard =
 
                 "newer" ->
                     versions Newer
+
+                "visiting" ->
+                    visited Visiting
+
+                "unvisited" ->
+                    visited Unvisited
+
+                "ended" ->
+                    visited Ended
 
                 other ->
                     Decode.fail other
@@ -499,6 +514,12 @@ update msg cloud =
 view : (Msg -> msg) -> Cloud -> Maybe (Html msg)
 view wrap cloud =
     let
+        inviter =
+            Maybe.withDefault "the person who invited you"
+
+        possessive =
+            Maybe.withDefault "your" << Maybe.map (\by -> by ++ "’s")
+
         press slot weight label msg =
             Ui.Os.submitted { slot = slot, label = label, weight = weight, readiness = Ui.Os.Ready, onPress = wrap msg }
 
@@ -793,6 +814,33 @@ view wrap cloud =
                         , Ui.Os.said "On your Mac, press Update and restart under Waiting for you. Open chats and agents carry on after the restart."
                         , press "cloud-retry" Ui.Os.Outlined "Try again" Retry
                         ]
+
+                Visiting visiting ->
+                    page "Opening the invite"
+                        Ui.Os.InMiddle
+                        [ Ui.Os.live ("Opening " ++ possessive visiting.by ++ " invite…")
+                        , Ui.Os.said "Through TeaIDE’s cloud, sealed end to end: the cloud passes it on and can’t read it."
+                        , Ui.Os.helper ("If " ++ visiting.mac.name ++ " doesn’t answer in 4 seconds, this page says so.")
+                        ]
+
+                Unvisited unvisited ->
+                    page "Can’t open the invite"
+                        Ui.Os.InMiddle
+                        [ Ui.Os.pageTitle Ui.Os.Bare "Can’t open this invite right now."
+                        , Ui.Os.said (unvisited.mac.name ++ " may be asleep, closed or offline, or " ++ inviter unvisited.by ++ " ended the invite.")
+                        , Ui.Os.helper ("If it stays this way, ask " ++ inviter unvisited.by ++ " for a new link.")
+                        , press "cloud-retry" Ui.Os.Outlined "Try now" Retry
+                        ]
+
+                Ended ended ->
+                    Ui.Os.guestPage
+                        (Ui.Os.Told
+                            { heading = "This invite has ended"
+                            , said =
+                                Maybe.withDefault "The person who invited you ended it, or it ran out. Ask them for a new link."
+                                    (Maybe.map (\named -> named ++ " ended it, or it ran out. Ask " ++ named ++ " for a new link.") ended.by)
+                            }
+                        )
 
                 Newer newer ->
                     page "This app is older than your Mac’s TeaIDE"

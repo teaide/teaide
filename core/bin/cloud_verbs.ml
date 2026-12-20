@@ -195,14 +195,25 @@ let phones pairing (started : Listener.started) =
               | Some phone, Some box, Some key -> Some (device, { Cloud.Phone.phone; box; key })
               | _ -> None));
       serve = started.relayed;
+      invited =
+        (fun door ->
+          let id = Cloud_wire.Door.Id.to_string door in
+          Option.map (fun invite -> (invite, started.invited id)) (Option.bind (started.keyed id) Cloud_seal.Invited.of_digest));
       version = Node.Release.version;
       origin = Option.value (Sys.getenv_opt "TEAIDE_APP_ORIGIN") ~default:Release.app_origin;
     }
 
-let serve account ~config ~origin ~phones =
+let serve account ~config ~origin ~phones ~(started : Listener.started) =
   Result.iter_error (fun (`Credentials failure) -> said ("cloud: " ^ Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure))) (Cloud.Credentials.read ~config);
+  let doors () =
+    List.filter_map
+      (fun (id, digest, expires) ->
+        Option.bind (Cloud_wire.Door.Id.of_string id) (fun id ->
+            Option.map (fun invite -> { Cloud_wire.Door.id; lock = Cloud_seal.Invited.lock (Cloud_seal.Invited.key invite); expires }) (Cloud_seal.Invited.of_digest digest)))
+      (started.doors ())
+  in
   match Cloud_wire.Origin.of_string origin with
-  | Some (Plain _ as core) -> Cloud.Account.serve account ~core ~phones ~say:said
+  | Some (Plain _ as core) -> Cloud.Account.serve account ~core ~phones ~doors ~say:said
   | Some (Secure _) | None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http on this machine or its network; the cloud link stays off")
 
 let served account =
@@ -255,4 +266,14 @@ let served account =
     reopen = (fun () -> Lwt.map (Result.map_error clouded) (Cloud.Account.reopen account));
     sign_out = (fun () -> Lwt.map (Result.map_error clouded) (Cloud.Account.sign_out account));
     revoke = (fun device -> Lwt.map (Result.map_error clouded) (Cloud.Account.revoke account device));
+    here =
+      (fun ~by ->
+        Option.map
+          (fun (device : Cloud_wire.Device.t) ->
+            Printf.sprintf "mac=%s&box=%s&name=%s&by=%s" (Cloud_wire.Device.Id.to_string device.id)
+              (Cloud_wire.Decode.base64url (Cloud_wire.Public_key.Box.to_octets device.box))
+              (Cloud_wire.Decode.base64url (Cloud_wire.Name.to_string device.name))
+              (Cloud_wire.Decode.base64url by))
+          (Cloud.Account.here account));
+    doors_changed = (fun () -> Lwt.async (fun () -> Cloud.Account.announce account));
   }

@@ -43,6 +43,15 @@ external location : location = "location"
 external assign : location -> string -> unit = "assign" [@@mel.send]
 external reload : location -> unit = "reload" [@@mel.send]
 external user_agent : string = "userAgent" [@@mel.scope "navigator"]
+external fragment : location -> string = "hash" [@@mel.get]
+external pathname : location -> string = "pathname" [@@mel.get]
+external query : location -> string = "search" [@@mel.get]
+external replaced : json -> string -> string -> unit = "replaceState" [@@mel.scope "history"]
+
+type params
+
+external params : string -> params = "URLSearchParams" [@@mel.new]
+external param : params -> string -> string Js.Nullable.t = "get" [@@mel.send]
 external linked : string -> string array -> link = "WebSocket" [@@mel.new]
 external link_send : link -> string -> unit = "send" [@@mel.send]
 external link_close : link -> unit = "close" [@@mel.send]
@@ -100,7 +109,11 @@ type offer = Unanswered | Answered of ways
 (** Why the cloud did not start a company's sign-in: no company for the email's domain, or no email. *)
 type turned = No_company of string | Not_an_email
 
-(** Where the phone app is: each state is a screen of board L's "Your phone from anywhere". *)
+(** A guest's invite through the cloud, from its link's fragment: the code the Mac admits, its id and secret, the host's
+    Mac, and who invited. *)
+type guest = { code : string; invite : string; secret : string; mac : mac; by : string option }
+
+(** Where the phone app is: each state is a screen of board L's "Your phone from anywhere" or of its guest's way in. *)
 type state =
   | Direct  (** Served by the Mac's own core: nothing to do. *)
   | Starting
@@ -116,6 +129,9 @@ type state =
   | Offline of mac
   | Older of { mac : mac; core : string }
   | Newer of { mac : mac; core : string }
+  | Visiting of guest  (** A guest's link opens the invite's door. *)
+  | Unvisited of guest  (** The cloud opened no door: the Mac is away, or the invite ended. *)
+  | Ended of guest  (** The Mac or the cloud said the invite was revoked or ran out. *)
 
 (** An answer to a stream's opening, as the Mac sent it. *)
 type answer = { said : json; channel : Phone_seal.channel; stream : string }
@@ -123,6 +139,34 @@ type answer = { said : json; channel : Phone_seal.channel; stream : string }
 let state = ref Starting
 let cloud = Js.Nullable.toOption (meta "meta[name=teaide-cloud]") |> Option.map content
 let shell = Phone_release.version
+
+let guest =
+  Option.bind cloud (fun _ ->
+      (match String.starts_with ~prefix:"#invite=" (fragment location) with
+      | true ->
+          session_set "teaide-guest" (String.sub (fragment location) 1 (String.length (fragment location) - 1));
+          replaced Js.Json.null "" (pathname location ^ query location)
+      | false -> ());
+      Option.bind (Js.Nullable.toOption (session_get "teaide-guest")) (fun words ->
+          let found = params words in
+          let given name = Js.Nullable.toOption (param found name) in
+          let named name = Option.map Phone_seal.words (Option.bind (given name) Phone_seal.decoded) in
+          match (given "invite", given "mac", given "box") with
+          | Some code, Some device, Some box ->
+              Option.map
+                (fun dot ->
+                  {
+                    code;
+                    invite = String.sub code 0 dot;
+                    secret = String.sub code (dot + 1) (String.length code - dot - 1);
+                    mac = { device; box; name = Option.value (named "name") ~default:"Mac" };
+                    by = named "by";
+                  })
+                (String.index_opt code '.')
+          | _ -> None))
+
+let visitor = Option.map (fun _ -> Phone_seal.fresh ()) guest
+let token () = Js.Nullable.fromOption (Option.map (fun (guest : guest) -> guest.code) guest)
 let field name json = Option.bind (Js.Json.decodeObject json) (fun fields -> Js.Dict.get fields name)
 let text name json = Option.bind (field name json) Js.Json.decodeString
 let parsed words = match Js.Json.parseExn words with json -> Some json | exception _ -> None
@@ -150,6 +194,7 @@ let bytes text = Option.value (Phone_seal.decoded text) ~default:(Phone_seal.tex
 
 let told () =
   let mac (mac : mac) = [ ("device", str mac.device); ("name", str mac.name) ] in
+  let inviter (visit : guest) = Option.fold visit.by ~none:[] ~some:(fun by -> [ ("by", str by) ]) in
   let ways { providers; sso } =
     [ ("providers", Js.Json.array (Array.of_list (List.map str providers))); ("sso", str (match sso with Sso_offered -> "offered" | No_sso -> "none")) ]
   in
@@ -178,12 +223,19 @@ let told () =
     | Offline found -> ("state", str "offline") :: mac found
     | Older { mac = found; core } -> ("state", str "older") :: ("core", str core) :: ("shell", str shell) :: mac found
     | Newer { mac = found; core } -> ("state", str "newer") :: ("core", str core) :: ("shell", str shell) :: mac found
+    | Visiting visit -> (("state", str "visiting") :: mac visit.mac) @ inviter visit
+    | Unvisited visit -> (("state", str "unvisited") :: mac visit.mac) @ inviter visit
+    | Ended visit -> (("state", str "ended") :: mac visit.mac) @ inviter visit
   in
   ignore (dispatch (custom_event "teaide-cloud" { detail = obj words }))
 
 let moved next =
   state := next;
   told ()
+
+let ended visit =
+  session_remove "teaide-guest";
+  moved (Ended visit)
 
 let database () =
   Js.Promise.make (fun ~resolve ~reject:_ ->
@@ -318,6 +370,10 @@ let heard wire words =
             (fun (stream, data) -> Option.iter (fun inbox -> delivered inbox (Phone_seal.decoded data)) (Js.Dict.get wire.inboxes stream))
             (Option.bind (text "stream" said) (fun stream -> Option.map (fun data -> (stream, data)) (text "data" said)))
       | Some "closed" -> Option.iter (fun stream -> Option.iter (fun inbox -> delivered inbox None) (Js.Dict.get wire.inboxes stream)) (text "stream" said)
+      | Some "refused" -> (
+          match (Option.bind (field "problem" said) (text "code"), guest) with
+          | Some "door_closed", Some visit -> ended visit
+          | _ -> ())
       | Some _ | None -> ())
     (parsed words)
 
@@ -331,14 +387,13 @@ let receive wire stream =
       | Some ({ ended = true; _ }) -> resolve None [@u]
       | Some inbox -> inbox.waiting <- Some (fun frame -> resolve frame [@u]))
 
-let linking (device : enrolled) =
-  let* session = device_session device in
-  match (session, cloud) with
-  | None, _ | _, None -> resolved None
-  | Some session, Some base ->
+let opened_link shown =
+  match cloud with
+  | None -> resolved None
+  | Some base ->
       let address = (match String.starts_with ~prefix:"https:" base with true -> "wss:" ^ String.sub base 6 (String.length base - 6) | false -> "ws:" ^ String.sub base 5 (String.length base - 5)) ^ "/link" in
       Js.Promise.make (fun ~resolve ~reject:_ ->
-          let link = linked address [| "teaide.link.v0"; session |] in
+          let link = linked address [| "teaide.link.v0"; shown |] in
           let wire = { link; peers = []; queue = []; flight = false; inboxes = Js.Dict.empty (); heard = [] } in
           let rec beat () = later (fun () -> match !current with Some live when live == wire -> up wire (obj []) |> fun () -> beat () | Some _ | None -> ()) 20000 in
           on_link_open link (fun () ->
@@ -351,15 +406,24 @@ let linking (device : enrolled) =
               List.iter (fun (_, inbox) -> delivered inbox None) (Js.Dict.entries wire.inboxes |> Array.to_list);
               resolve None [@u]))
 
+let linking (device : enrolled) =
+  let* session = device_session device in
+  Option.fold session ~none:(resolved None) ~some:opened_link
+
+let visiting (visit : guest) =
+  let* key = Phone_seal.door visit.secret in
+  opened_link (String.concat "." [ "door"; visit.mac.device; visit.invite; Phone_seal.encoded key ])
+
 let stream wire (mac : mac) ~claim ~paired ~proof opening =
   let id = "s_" ^ String.concat "" (String.split_on_char '-' (random_hex ())) in
   Js.Dict.set wire.inboxes id { frames = []; waiting = None; ended = false };
   let frame octets = up wire (obj [ ("kind", str "frame"); ("stream", str id); ("data", str (Phone_seal.encoded octets)) ]) in
   up wire (obj [ ("kind", str "open"); ("stream", str id); ("peer", str mac.device) ]);
-  let* keys = keys () in
-  let* device = enrolled () in
+  let* keys = (Option.fold visitor ~none:keys ~some:(fun pending () -> pending)) () in
+  let* device = match guest with Some _ -> resolved None | None -> enrolled () in
   let* hello = Phone_seal.hello () in
   let* mine = Phone_seal.raw hello.publicKey in
+  let* boxed = Phone_seal.raw keys.box.publicKey in
   frame
     (Phone_seal.text
        (Js.Json.stringify
@@ -367,7 +431,8 @@ let stream wire (mac : mac) ~claim ~paired ~proof opening =
              (("device", str (Option.fold device ~none:"" ~some:(fun (device : enrolled) -> device.id)))
              :: ("hello", str (Phone_seal.encoded mine))
              :: ("claim", str claim)
-             :: Option.fold paired ~none:[] ~some:(fun paired -> [ ("paired", str paired) ])))));
+             :: (Option.fold paired ~none:[] ~some:(fun paired -> [ ("paired", str paired) ])
+                @ Option.fold guest ~none:[] ~some:(fun _ -> [ ("box", str (Phone_seal.encoded boxed)) ]))))));
   let* greeting = receive wire id in
   let answer_key = Option.bind (Option.bind greeting (fun octets -> parsed (Phone_seal.words octets))) (fun said -> Option.bind (text "hello" said) Phone_seal.decoded) in
   match (answer_key, Phone_seal.decoded mac.box) with
@@ -401,9 +466,12 @@ let pair_record (mac : mac) : paired option Js.Promise.t = read ("paired:" ^ mac
 let rec wired () =
   match !current with
   | Some wire -> resolved (Some wire)
-  | None ->
-      let* device = enrolled () in
-      Option.fold device ~none:(resolved None) ~some:linking
+  | None -> (
+      match guest with
+      | Some visit -> visiting visit
+      | None ->
+          let* device = enrolled () in
+          Option.fold device ~none:(resolved None) ~some:linking)
 
 and chosen () : mac option Js.Promise.t = read "mac"
 
@@ -440,6 +508,25 @@ and ask (mac : mac) =
         | Some (Ok { said; _ }) -> Option.fold (versioned mac said) ~none:(moved (Pairing { mac; refused = None })) ~some:moved
         | Some (Error _) | None -> moved (Offline mac))
 
+and visit (visit : guest) =
+  moved (Visiting visit);
+  later (fun () -> match !state with Visiting still when still == visit -> moved (Unvisited visit) | _ -> ()) 4000;
+  let* wire = wired () in
+  match wire with
+  | None -> resolved (moved (Unvisited visit))
+  | Some wire ->
+      let* proof = Phone_seal.invited visit.secret in
+      let* answered = stream wire visit.mac ~claim:"invited" ~paired:None ~proof (opening "fetch" [ ("path", str "/"); ("method", str "GET") ]) in
+      resolved
+        (match answered with
+        | Some (Ok { said; _ }) -> (
+            match (text "answer" said, versioned visit.mac said) with
+            | _, Some screen -> moved screen
+            | Some "fetched", None -> ready visit.mac
+            | _ -> moved (Unvisited visit))
+        | Some (Error said) when refusal said = "ended" -> ended visit
+        | Some (Error _) | None -> moved (Unvisited visit))
+
 and ready mac =
   moved (Ready mac);
   List.iter (fun wake -> wake mac) !waiting_ready;
@@ -466,7 +553,7 @@ let pair typed name =
               | _ -> resolved (moved (Option.value (versioned mac said) ~default:(Pairing { mac; refused = Some (match refusal said with "expired" | "used" -> Expired | "locked" -> Locked | _ -> Unknown) }))))
           | Some (Error said) -> resolved (moved (Pairing { mac; refused = Some (match refusal said with "locked" -> Locked | "busy" -> Unknown | _ -> Wrong) }))
           | None -> resolved (moved (Offline mac))))
-  | (Direct | Starting | Signed_out _ | Turned_away _ | Signing _ | Sign_in_failed _ | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _), _ -> resolved ()
+  | (Direct | Starting | Signed_out _ | Turned_away _ | Signing _ | Sign_in_failed _ | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _ | Visiting _ | Unvisited _ | Ended _), _ -> resolved ()
 
 let choosing begun (device : enrolled) =
   let* wire = wired () in
@@ -523,9 +610,12 @@ let rec signed_out () =
       resolved ()
 
 let start () =
-  match cloud with
-  | None -> moved Direct
-  | Some _ ->
+  match (cloud, guest) with
+  | None, _ -> moved Direct
+  | Some _, Some visiting ->
+      told ();
+      ignore (visit visiting)
+  | Some _, None ->
       told ();
       ignore
         (let* device = enrolled () in
@@ -577,7 +667,11 @@ let act order =
       | _ -> ())
   | Some "pair", Some _ -> ignore (pair (given "code") (given "name"))
   | Some "ask", Some _ -> (match !state with Pairing { mac; _ } | Offline mac | Older { mac; _ } | Newer { mac; _ } -> ignore (ask mac) | _ -> ())
-  | Some "retry", Some _ -> (match !state with Offline mac | Older { mac; _ } | Connecting mac -> ignore (connect mac) | _ -> ())
+  | Some "retry", Some _ -> (
+      match !state with
+      | Offline mac | Older { mac; _ } | Connecting mac -> ignore (connect mac)
+      | Unvisited visiting -> ignore (visit visiting)
+      | _ -> ())
   | Some "macs", Some _ ->
       ignore
         (let* () = forget "mac" in
@@ -603,12 +697,19 @@ let relayed_stream kind extra =
   let* mac = ready_mac () in
   let* wire = wired () in
   let* paired = pair_record mac in
-  match (wire, paired) with
-  | Some wire, Some paired ->
-      let* proof = Phone_seal.paired paired.credential in
+  let* proven =
+    match (guest, paired) with
+    | Some visiting, _ -> Js.Promise.then_ (fun proof -> resolved (Some ("invited", None, proof))) (Phone_seal.invited visiting.secret)
+    | None, Some paired -> Js.Promise.then_ (fun proof -> resolved (Some ("paired", Some paired.device, proof))) (Phone_seal.paired paired.credential)
+    | None, None -> resolved None
+  in
+  match (wire, proven) with
+  | Some wire, Some (claim, paired, proof) ->
       Js.Promise.then_
-        (fun answered -> resolved (Option.map (fun answered -> (wire, answered)) answered))
-        (stream wire mac ~claim:"paired" ~paired:(Some paired.device) ~proof (opening kind extra))
+        (fun answered ->
+          (match (answered, guest) with Some (Error said), Some visiting when refusal said = "ended" -> ended visiting | _ -> ());
+          resolved (Option.map (fun answered -> (wire, answered)) answered))
+        (stream wire mac ~claim ~paired ~proof (opening kind extra))
   | _ -> resolved None
 
 let request path (init : json) =

@@ -4,14 +4,14 @@
 // the name opens Your devices with this computer and the iPhone signed in with GitHub before; a phone enrolled with kind
 // phone (as the PWA will) leads its row with the mobile icon, this computer with the computer icon, and on macOS the
 // account row says "Signed in with GitHub · this Mac". The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
-// phone can't reach this computer, its LAN address refuses, and an invite makes no link (never one at 127.0.0.1); once the Wi-Fi is allowed, a guest invited as a builder (Asya)
+// phone can't reach this computer, its LAN address refuses, and a signed-in invite is the app's link (never one at 127.0.0.1); once the Wi-Fi is allowed, a guest invited as a builder (Asya)
 // opens her link at the LAN address and, once she presses Join, gets no account button, no sheet and no frame of it; Allow phones on this Wi-Fi asks in a system sheet in the
 // board's words, Allow opens the address live and makes a one-time code with its countdown; a phone opens the code's
 // link on the LAN address, names itself on Name it and lands on Home with the notifications card; another phone
 // without a code sees Not paired; revoking the phone shows it This phone was disconnected; Change lists the ways and
 // Turn off closes the address again. While the cloud accepts and never answers (its process stopped), revoking the
 // Pixel says Revoking… and ends after 10 s with "The TeaIDE cloud isn’t answering". Revoke asks in the row and the
-// iPhone leaves the list; Sign out unlinks and
+// iPhone leaves the list; Sign out unlinks, after which an invite with no address makes no link (invite_unreachable), and
 // brings Sign in back. Then a second core opens a project whose packs/home/devices differs from the shipped copy, so the
 // widget is not Shipped and its calls ask on cards: Continue with GitHub pressed three times asks on one card and says it
 // waits for the answer, one Allow once signs in with exactly one device for the core and leaves no card, and revoking the iPad
@@ -186,8 +186,8 @@ const mint = () =>
     ws.close();
     return found;
   }, new URL(url).searchParams.get("token"));
-const refused = await mint();
-check("with no address another computer reaches, no invite link is made, never one at 127.0.0.1", JSON.stringify(refused ?? null).includes("invite_unreachable"), JSON.stringify(refused));
+const anywhere = await mint();
+check("signed in, with no address another computer reaches, the invite is the app's link that opens anywhere, never one at 127.0.0.1", typeof anywhere === "string" && anywhere.startsWith("https://app.teaide.dev/#invite=") && !anywhere.includes("127.0.0.1"), JSON.stringify(anywhere));
 await press("Allow phones on this Wi-Fi…");
 const consent = () => page.locator(".hs-sheet[role=dialog]:not(.hs-sheet-blocks)");
 check(
@@ -213,8 +213,10 @@ check("asking opens nothing yet", (await answers(lan)) === 0);
 await consent().locator('[data-press="Allow on this Wi-Fi"]').click();
 check("allowed, the sheet says On this Wi-Fi only at the LAN address", await settled((origin) => (document.querySelector(".hs-sheet-blocks .hs-fact")?.textContent ?? "").includes(`On this Wi-Fi only${origin} · not encrypted`), lan.replace("http://", "")));
 check("the LAN address answers at once", (await answers(lan)) === 401);
-const link = await mint();
-check("on this Wi-Fi the owner mints an invite link for Asya, a builder, at the LAN address", typeof link === "string" && link.startsWith(`${lan}/?token=`), String(link));
+const minted = await mint();
+const invited = typeof minted === "string" ? new URLSearchParams(new URL(minted).hash.slice(1)).get("invite") : null;
+const link = `${lan}/?token=${invited}`;
+check("signed in, the owner's invite for Asya, a builder, is still the app's link, and its code also opens at the LAN address", typeof invited === "string" && /^[0-9a-f]{16}\.[0-9a-f]{64}$/.test(invited), String(minted));
 const guest = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 const heard = [];
 guest.on("websocket", (socket) => socket.on("framereceived", (frame) => heard.push(String(frame.payload))));
@@ -343,6 +345,8 @@ await press("Sign out");
 check("Sign out brings Sign in back", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "Sign in"));
 for (let tries = 0; tries < 25 && !/cloud: unlinked/.test(coreErr.text); tries++) await sleep(200);
 check("signing out unlinks the core from the cloud", /cloud: unlinked/.test(coreErr.text) && !/reconnecting/.test(coreErr.text.split("cloud: unlinked").pop()));
+const refused = await mint();
+check("signed out, with no address another computer reaches, no invite link is made, never one at 127.0.0.1", JSON.stringify(refused ?? null).includes("invite_unreachable"), JSON.stringify(refused));
 
 // A project whose packs/home/devices differs from the shipped copy by a byte: that widget is not Shipped, so its calls ask on cards.
 const foreignProject = join(scratch, "foreign");

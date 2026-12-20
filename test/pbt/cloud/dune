@@ -116,4 +116,9 @@
 (test
  (name pbt_cloud_phone)
  (modules pbt_cloud_phone)
- (libraries pbt cloud cloud_wire cloud_seal qcheck-core))
+ (libraries pbt cloud cloud_wire cloud_seal digestif qcheck-core))
+
+(test
+ (name pbt_cloud_doors)
+ (modules pbt_cloud_doors)
+ (libraries pbt cloud_wire cloud_seal cloud_server digestif qcheck-core))

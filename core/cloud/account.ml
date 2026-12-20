@@ -6,7 +6,7 @@ type ended = Expired | Failed of string
 type attempt = Idle | Pending of { way : Cloud_wire.Pending.way; started : Cloud_wire.Pending.started; until : float } | Ended of ended
 
 (** Whether this core is served over the cloud: not yet known, known with no link up, or linked. *)
-type serving = Unserved | Served of { core : Cloud_wire.Origin.t; phones : Phone.t; say : string -> unit; link : Link.t option }
+type serving = Unserved | Served of { core : Cloud_wire.Origin.t; phones : Phone.t; doors : unit -> Cloud_wire.Door.t list; say : string -> unit; link : Link.t option }
 
 type t = {
   config : string;
@@ -42,19 +42,27 @@ let kept t listed =
 
 let linked t =
   match (t.serving, standing t) with
-  | Served { core; phones; say; link = None }, Signed_in credentials -> t.serving <- Served { core; phones; say; link = Some (Link.start credentials (Serving { core; phones }) ~say) }
+  | Served { core; phones; doors; say; link = None }, Signed_in credentials ->
+      t.serving <- Served { core; phones; doors; say; link = Some (Link.start credentials (Serving { core; phones; doors }) ~say) }
   | Served { link = Some _; _ }, _ | Served _, (Unconfigured | Signed_out _) | Unserved, _ -> ()
 
 let unlinked t =
   match t.serving with
-  | Served { core; phones; say; link = Some link } ->
-      t.serving <- Served { core; phones; say; link = None };
+  | Served { core; phones; doors; say; link = Some link } ->
+      t.serving <- Served { core; phones; doors; say; link = None };
       Lwt.map (fun () -> say "cloud: unlinked") (Link.stop link)
   | Served { link = None; _ } | Unserved -> Lwt.return_unit
 
-let serve t ~core ~phones ~say =
-  t.serving <- Served { core; phones; say; link = None };
+let serve t ~core ~phones ~doors ~say =
+  t.serving <- Served { core; phones; doors; say; link = None };
   linked t
+
+let announce t = match t.serving with Served { link = Some link; _ } -> Link.announce link | Served { link = None; _ } | Unserved -> Lwt.return_unit
+
+let here t =
+  match (t.serving, standing t) with
+  | Served { link = Some _; _ }, Signed_in credentials -> Some credentials.device
+  | Served _, (Signed_in _ | Unconfigured | Signed_out _) | Unserved, _ -> None
 
 let read t (credentials : Credentials.t) =
   let+ listed = Client.devices credentials.server credentials.session in

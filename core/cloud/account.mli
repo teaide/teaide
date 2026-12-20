@@ -34,7 +34,13 @@ val create :
   t
 val standing : t -> standing
 
-val serve : t -> core:Cloud_wire.Origin.t -> phones:Phone.t -> say:(string -> unit) -> unit
+val serve : t -> core:Cloud_wire.Origin.t -> phones:Phone.t -> doors:(unit -> Cloud_wire.Door.t list) -> say:(string -> unit) -> unit
+
+(** Says this core's doors to the cloud again, once its invites changed. *)
+val announce : t -> unit Lwt.t
+
+(** This device, while it is signed in and serves its core over a link: the Mac a guest's invite through the cloud names. *)
+val here : t -> Cloud_wire.Device.t option
 
 val devices : t -> Cloud_wire.Device.t list
 

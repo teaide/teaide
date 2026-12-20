@@ -19,6 +19,7 @@ module Proof = struct
   let asking = Held Digestif.SHA256.(to_raw_string (digest_string "teaide phone v0 asking"))
   let key credential = Derive.expand ~prk:(Derive.extract ~salt:"" credential) ~info:"teaide phone v0 paired" 32
   let kept key = match String.length key with 32 -> Some (Held key) | _ -> None
+  let invited invite = Held (Invited.proof invite)
 
   let octets t transcript =
     match t with

@@ -2,16 +2,20 @@
     messages that arrive back to back); the server sends one message per frame. Stream data is opaque to the server: the
     two cores seal it end to end. *)
 
-(** From a device to the server. *)
 (** A browser's /link: its WebSocket subprotocols, ours then its device session; the session when they are. *)
 val offered : string list -> string option
+
+(** A guest's /link: its WebSocket subprotocols, ours then its visit; the visit when they are. *)
+val visiting : string list -> Door.visit option
 
 (** The subprotocol the server answers with. *)
 val chosen : string
 
+(** From a device to the server. *)
 module Up : sig
   type t =
-    | Serve of { origin : Origin.t; candidates : Candidate.t list }  (** This link carries the device's core: list it in the presence. *)
+    | Serve of { origin : Origin.t; candidates : Candidate.t list; doors : Door.t list }
+        (** This link carries the device's core: list it in the presence, and open its doors to guests. *)
     | Open of { stream : Stream.Id.t; peer : Device.Id.t }
     | Frame of { stream : Stream.Id.t; data : string }
     | Close of { stream : Stream.Id.t }
@@ -35,6 +39,7 @@ module Down : sig
     | Closed of { stream : Stream.Id.t }
     | Refused of Problem.t
     | Taken  (** The server handled the device's last batch; it may send the next. *)
+    | Visited of { stream : Stream.Id.t; door : Door.Id.t }  (** A guest who showed this door's key opened a stream to this core. *)
 
   val to_json : t -> Yojson.Safe.t
   val of_json : Yojson.Safe.t -> (t, [> `Cloud_wire of Decode.error ]) result

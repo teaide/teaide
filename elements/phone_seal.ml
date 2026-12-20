@@ -1,5 +1,6 @@
 (** The phone's end of a sealed stream, byte for byte [Cloud_seal.Channel.vouched]: X25519, HKDF-SHA256, PBKDF2 and SHA-256 from
-    WebCrypto, ChaCha20-Poly1305 from [@noble/ciphers]. The phone always opens. *)
+    WebCrypto, ChaCha20-Poly1305 from [@noble/ciphers]. The phone always opens; so does a guest, with its invite's proof
+    and door key as [Cloud_seal.Invited] gives them. *)
 
 type octets
 type buffer
@@ -123,6 +124,18 @@ let key credential =
     (material subtle (text credential) [| "deriveBits" |])
 
 let paired credential = Js.Promise.then_ (fun octets -> Js.Promise.resolve (Held octets)) (key credential)
+
+let guest info secret =
+  let ( let* ) promise next = Js.Promise.then_ next promise in
+  let* hashed = digest (text secret) in
+  let nibble value = String.make 1 "0123456789abcdef".[value] in
+  let hex = String.concat "" (List.init (length hashed) (fun index -> nibble (at hashed index lsr 4) ^ nibble (at hashed index land 15))) in
+  let* ikm = material subtle (text hex) [| "deriveBits" |] in
+  let* buffer = expanded subtle { name = "HKDF"; hash = "SHA-256"; salt = text "teaide guest v0"; info = text info } ikm 256 in
+  Js.Promise.resolve (viewed buffer)
+
+let invited secret = Js.Promise.then_ (fun octets -> Js.Promise.resolve (Held octets)) (guest "teaide guest v0 invited" secret)
+let door secret = guest "teaide guest v0 door" secret
 let sign keys message = Js.Promise.then_ (fun buffer -> Js.Promise.resolve (viewed buffer)) (signed subtle { name = "Ed25519" } keys.sign.privateKey message)
 
 let canonical typed =

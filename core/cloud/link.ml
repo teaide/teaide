@@ -1,6 +1,6 @@
 open Lwt.Syntax
 
-type role = Dialing | Serving of { core : Cloud_wire.Origin.t; phones : Phone.t }
+type role = Dialing | Serving of { core : Cloud_wire.Origin.t; phones : Phone.t; doors : unit -> Cloud_wire.Door.t list }
 type error = Offline
 
 (** A relayed stream's frames as they arrive. *)
@@ -23,6 +23,7 @@ type t = {
   inboxes : (string, inbox) Hashtbl.t;
   mutable running : running;
   mutable listeners : Lwt_unix.file_descr list;  (** The direct candidates' sockets, closed when it stops. *)
+  mutable served : unit -> unit Lwt.t;  (** Says this core again, with its doors as they are now. *)
 }
 
 let peers t = t.peers
@@ -96,6 +97,7 @@ let start credentials role ~say =
       inboxes = Hashtbl.create 8;
       running = Running;
       listeners = [];
+      served = (fun () -> Lwt.return_unit);
     }
   in
   let rec write socket connection =
@@ -163,9 +165,15 @@ let start credentials role ~say =
         let _, told = t.heard in
         t.heard <- Lwt.wait ();
         Lwt.wakeup_later told peers
+    | Ok (Visited { stream; door }) ->
+        Option.iter
+          (fun (_, phones, _) ->
+            let carrier = relayed t stream (inbox t stream) in
+            Lwt.async (fun () -> Lwt.catch (fun () -> Phone.visit credentials phones ~door carrier) (fun _ -> Lwt.return_unit)))
+          core
     | Ok (Opened { stream; peer }) ->
         Option.iter
-          (fun (core, phones) ->
+          (fun (core, phones, _) ->
             let carrier = relayed t stream (inbox t stream) in
             Lwt.async (fun () ->
                 Lwt.catch
@@ -222,7 +230,8 @@ let start credentials role ~say =
             Lwt.async (fun () -> write socket t.connection);
             say
               (Printf.sprintf "cloud: linked to %s as %s" (Cloud_wire.Origin.to_string credentials.server) (Cloud_wire.Name.to_string credentials.device.name));
-            let* () = Option.fold ~none:Lwt.return_unit ~some:(fun (core, _) -> up t (Serve { origin = core; candidates })) core in
+            t.served <- (fun () -> Option.fold ~none:Lwt.return_unit ~some:(fun (core, _, doors) -> up t (Serve { origin = core; candidates; doors = doors () })) core);
+            let* () = t.served () in
             let rec listen () =
               let* heard = Socket.receive socket in
               Option.fold ~none:Lwt.return_unit
@@ -251,15 +260,17 @@ let start credentials role ~say =
   Lwt.async (fun () ->
       match role with
       | Dialing -> run None [] 0
-      | Serving { core; phones } ->
+      | Serving { core; phones; doors } ->
           let* loopback = listen core Loopback Unix.inet_addr_loopback in
           let* lan =
             Option.fold ~none:(Lwt.return [])
               ~some:(fun address -> match Unix.inet_addr_of_string address with host -> listen core Lan host | exception Failure _ -> Lwt.return [])
               (Sys.getenv_opt "TEAIDE_CLOUD_LAN")
           in
-          run (Some (core, phones)) (loopback @ lan) 0);
+          run (Some (core, phones, doors)) (loopback @ lan) 0);
   t
+
+let announce t = t.served ()
 
 let stop t =
   t.running <- Stopped;

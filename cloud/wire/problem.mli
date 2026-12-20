@@ -19,6 +19,8 @@ type t =
   | Stream_unknown of Stream.Id.t
   | Stream_taken of Stream.Id.t
   | Malformed of Decode.error
+  | Door_closed  (** The door a guest came through closed: its invite was revoked or ran out, so the guest's link ends. *)
+  | Streams_full  (** A guest's link holds as many streams as a guest may. *)
 
 val code : t -> string
 val to_json : t -> Yojson.Safe.t

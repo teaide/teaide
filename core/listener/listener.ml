@@ -77,6 +77,8 @@ type cloud = {
   reopen : unit -> (unit, Protocol.problem) result Lwt.t;
   sign_out : unit -> (unit, Protocol.problem) result Lwt.t;
   revoke : string -> (unit, Protocol.problem) result Lwt.t;
+  here : by:string -> string option;
+  doors_changed : unit -> unit;
 }
 
 let clips_route = "/clips/"
@@ -99,6 +101,9 @@ type started = {
   reach : unit -> Protocol.reach * string;
   stopped : unit Lwt.t;
   relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;
+  invited : string -> Lwt_unix.file_descr -> unit Lwt.t;
+  keyed : string -> string option;
+  doors : unit -> (string * string * float) list;
   redeem :
     bond:(Devices.Credential.t -> Devices.Registry.bond) ->
     code:string ->
@@ -326,7 +331,11 @@ end = struct
 end
 
 (** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
-type side = Loopback | Network | Relayed of Devices.Device.t  (** A paired phone through the cloud, proved by its stream (core/cloud/phone.ml). *)
+type side =
+  | Loopback
+  | Network
+  | Relayed of Devices.Device.t  (** A paired phone through the cloud, proved by its stream (core/cloud/phone.ml). *)
+  | Invited of string  (** A guest through the cloud, whose stream proved this invite's secret. *)
 
 type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
 
@@ -380,6 +389,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
       let standing side request =
         match side with
         | Relayed device -> Some (Devices.Registry.Paired device)
+        | Invited _ -> None
         | Loopback | Network ->
         Option.bind pairing (fun pairing -> Option.bind (cookie request) (Devices.Pairing.holder pairing))
       in
@@ -413,6 +423,10 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           match side with
           | Relayed _ -> None
           | Loopback -> Option.bind (Request.parameter "token" request) entered
+          | Invited invite ->
+              Option.bind (Option.bind (Request.parameter "token" request) entered) (function
+                | Member { entry = Team.Door.By_invite admitted; _ } as guest when String.equal admitted.id invite -> Some guest
+                | Member { entry = Team.Door.By_invite _ | Team.Door.Launch | Team.Door.By_sso _; _ } | Launch | Phone _ -> None)
           | Network ->
               Option.bind (Option.bind (Request.parameter "token" request) entered) (function
                 | Member { entry = Team.Door.By_invite _; _ } as guest -> Some guest
@@ -426,7 +440,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
       let origins side sent =
         match side with
         | Network -> Option.bind (lan_origin ()) (fun lan_origin -> if sent = lan_origin then Some sent else None)
-        | Relayed _ -> if sent = app_origin then Some sent else None
+        | Relayed _ | Invited _ -> if sent = app_origin then Some sent else None
         | Loopback ->
             Option.fold collab
               ~none:(if sent = origin then Some sent else None)
@@ -548,8 +562,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
               Result.bind
                 (permit member Team.Right.Invite)
                 (fun permit ->
-                  Result.bind (match reach () with (Protocol.Remote | Protocol.Lan), shared -> Ok shared | Protocol.Local, _ -> Error Protocol.Invite_unreachable)
-                  @@ fun shared ->
+                  Result.bind
+                    (match (Option.bind cloud (fun cloud -> cloud.here ~by:(String.capitalize_ascii member.profile.name)), reach ()) with
+                    | Some mac, _ -> Ok (fun code -> Printf.sprintf "%s/#invite=%s&%s" app_origin code mac)
+                    | None, ((Protocol.Remote | Protocol.Lan), shared) -> Ok (fun code -> Printf.sprintf "%s/?token=%s" shared code)
+                    | None, (Protocol.Local, _) -> Error Protocol.Invite_unreachable)
+                  @@ fun linked ->
                   Result.bind
                     (Result.map_error
                        (fun (`Room (Team.Room.Unknown_chat chat)) -> Protocol.Invite_chat_unknown { chat })
@@ -562,13 +580,14 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       ~scope
                   with
                   | Ok (invite, code) ->
+                      Option.iter (fun cloud -> cloud.doors_changed ()) cloud;
                       let person = Option.fold collab ~none:(Protocol.Person_id (Team.Handle.to_string invite.handle)) ~some:(fun relay -> (Collab.Relay.welcome relay name).id) in
                       Ok
                         (Protocol.Invite_minted
                            {
                              person;
                              name = invite.name;
-                             link = Printf.sprintf "%s/?token=%s" shared (Team.Invite.Code.to_string code);
+                             link = linked (Team.Invite.Code.to_string code);
                              invite = invite.id;
                              role = Team.Role.to_protocol invite.role;
                              expires = int_of_float invite.expires;
@@ -669,7 +688,8 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                 | None -> answer output Status.Unauthorized (Wire.refusal Device_unpaired))
             | Request.Post _, ("/pair" | "/unpair"), None -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output)
             | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
-          pairing ()
+          (match side with Invited _ -> None | Loopback | Network | Relayed _ -> pairing)
+          ()
       in
       let acting principal inbound =
         let chat = held principal in
@@ -1287,7 +1307,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
       in
       let connection side fd =
         let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
-        let local = match side with Loopback | Relayed _ -> origin | Network -> Option.value (lan_origin ()) ~default:origin in
+        let local = match side with Loopback | Relayed _ | Invited _ -> origin | Network -> Option.value (lan_origin ()) ~default:origin in
         Lwt.finalize
           (fun () ->
             Lwt.catch
@@ -1362,7 +1382,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                           ~lapsed:(fun request ->
                             match side with
                             | Relayed _ -> None
-                            | Loopback | Network -> Option.bind (Request.parameter "token" request) (Team.Door.lapsed commands.team.door))
+                            | Loopback | Network | Invited _ -> Option.bind (Request.parameter "token" request) (Team.Door.lapsed commands.team.door))
                           request
                       in
                       match
@@ -1373,7 +1393,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       with
                       | Some relay, _, _ -> (
                           match (side, principal side request) with
-                          | Relayed _, (None | Some (Launch | Member _)) | Network, (None | Some Launch) -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output)
+                          | Relayed _, (None | Some (Launch | Member _)) | Network, (None | Some Launch) | Invited _, _ -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output)
                           | _, Some (Phone device) ->
                               guarded (Phone device)
                                 (Collab.Relay.serve relay ~local ~vouched:(Collab.Relay.owner relay)
@@ -1390,7 +1410,7 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
                       | None, Some terminal, Ok upgrade -> (
                           match (side, permit (who upgrade.principal) Team.Right.Steer, held upgrade.principal) with
                           | Loopback, Ok _, None -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
-                          | (Network | Relayed _), (Ok _ | Error _), _ | Loopback, Error _, _ | Loopback, Ok _, Some _ -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output))
+                          | (Network | Relayed _ | Invited _), (Ok _ | Error _), _ | Loopback, Error _, _ | Loopback, Ok _, Some _ -> Lwt.bind (respond output Status.Forbidden [] "") (fun () -> Lwt_io.flush output))
                       | None, None, Ok ({ principal = Member _; _ } as upgrade) when request.path = "/ws" -> stream upgrade.principal input output upgrade
                       | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream upgrade.principal input output upgrade)
                       | None, None, Ok _ -> Lwt.bind (respond output Status.Not_found [] "") (fun () -> Lwt_io.flush output)
@@ -1477,6 +1497,12 @@ let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cl
           reach;
           stopped = accept Loopback socket (fst (Lwt.wait ()));
           relayed = (fun device fd -> connection (Relayed device) fd);
+          invited = (fun invite fd -> connection (Invited invite) fd);
+          keyed = (fun invite -> Option.map snd (Team.Door.keyed commands.team.door invite));
+          doors =
+            (fun () ->
+              List.filter_map (fun (invite : Team.Invite.t) -> Option.map (fun (_, digest) -> (invite.id, digest, invite.expires)) (Team.Door.keyed commands.team.door invite.id))
+                (Team.Door.invites commands.team.door));
           redeem =
             (fun ~bond ~code ~name ->
               Option.fold pairing ~none:(Error `Unpaired) ~some:(fun pairing ->

@@ -23,3 +23,6 @@ val device_name : unit -> string
 
 (** The octets of a base64url text. *)
 val bytes : string -> Phone_seal.octets
+
+(** A guest's invite code through the cloud, which the shell uses as its token; none for a phone or at a Mac's own origin. *)
+val token : unit -> string Js.Nullable.t

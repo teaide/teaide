@@ -1,4 +1,4 @@
-(** A phone's browser through the cloud (docs/cloud.md, "The phone's browser through the cloud"): each stream it opens
+(** A phone's browser through the cloud, and a guest's (docs/cloud.md, "The phone's browser through the cloud"): each stream it opens
     is bound to a proof only it and this Mac hold, then carries one opening, one answer and, for a socket, its messages.
     A phone never gets raw bytes of the core: its requests go to the listener as that phone, with the app's origin. *)
 
@@ -17,6 +17,7 @@ type refusal =
   | Name  (** The phone's name is empty, too long or not text. *)
   | Socket  (** The core did not take the socket. *)
   | Busy  (** This Mac is checking as many codes as it takes at once, or a phone asked moments ago: try again soon. *)
+  | Ended  (** A guest's invite was revoked or ran out, or its stream proved another one. *)
 
 (** A request's target as a phone gives it: from "/", printable ASCII with no space, so it stays one request line. *)
 module Target : sig
@@ -36,6 +37,8 @@ type 'device host = {
   pair : code:string -> name:string -> peer:Cloud_wire.Device.t -> (paired, refusal) result;  (** Pairs and bonds the phone to [peer]. *)
   proven : string -> ('device * bond) option;  (** A device paired through the cloud by its id, and its bond. *)
   serve : 'device -> Lwt_unix.file_descr -> unit Lwt.t;
+  invited : Cloud_wire.Door.Id.t -> (Cloud_seal.Invited.t * (Lwt_unix.file_descr -> unit Lwt.t)) option;
+      (** A live invite by its door: what its secret gives, and how its guest's connections are served. *)
   version : string;  (** This core's release; a phone's shell must be the same. *)
   origin : string;  (** The phone app's origin, written on every request. *)
 }
@@ -43,3 +46,7 @@ type 'device host = {
 type t = Host : 'device host -> t
 
 val answer : Credentials.t -> t -> peer:Cloud_wire.Device.t -> Tunnel.carrier -> unit Lwt.t
+
+(** A guest's stream through [door]: bound to the invite's proof and the guest's own box key, it reaches the core as
+    that invite, for a fetch or a socket only. *)
+val visit : Credentials.t -> t -> door:Cloud_wire.Door.Id.t -> Tunnel.carrier -> unit Lwt.t

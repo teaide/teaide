@@ -79,6 +79,11 @@ type cloud = {
   reopen : unit -> (unit, Protocol.problem) result Lwt.t;
   sign_out : unit -> (unit, Protocol.problem) result Lwt.t;
   revoke : string -> (unit, Protocol.problem) result Lwt.t;  (** A device of the account by its id. *)
+  here : by:string -> string option;
+      (** While this core is signed in and linked, how an invite through the cloud names this Mac and who invited:
+          [mac=<device>&box=<its public box key>&name=<its name>&by=<the inviter's name>], base64url, for the link's
+          fragment. *)
+  doors_changed : unit -> unit;  (** An invite was made: say the doors again. *)
 }
 
 (** Widgets' recordings from the owner's microphone: a step of a take the owner's device sends whose take is a clip, and a saved clip's
@@ -104,6 +109,9 @@ type started = {
   reach : unit -> Protocol.reach * string;
   stopped : unit Lwt.t;
   relayed : Devices.Device.t -> Lwt_unix.file_descr -> unit Lwt.t;  (** Serves one connection from a paired phone through the cloud, already proved. *)
+  invited : string -> Lwt_unix.file_descr -> unit Lwt.t;  (** Serves one connection of a guest through the cloud who proved this invite. *)
+  keyed : string -> string option;  (** A live invite's secret digest by its id. *)
+  doors : unit -> (string * string * float) list;  (** The live invites: id, secret digest, and when each runs out. *)
   redeem :
     bond:(Devices.Credential.t -> Devices.Registry.bond) ->
     code:string ->

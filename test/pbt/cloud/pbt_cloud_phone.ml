@@ -71,6 +71,25 @@ let stretched =
       | Error (`Seal Cloud_seal.Channel.Forged), `Other -> true
       | Ok _, `Other | Error _, _ -> false)
 
+let invited =
+  Test.make ~name:"a guest's stream opens at the Mac only under the proof of the same invite's secret, and never under its door key" ~count:(Pbt.count 200)
+    Gen.(triple (string_size ~gen:char (return 32)) (oneof_list [ `Same; `Other; `Door ]) (string_size ~gen:char (int_range 0 200)))
+    (fun (secret, shown, text) ->
+      let invite secret = Option.get (Cloud_seal.Invited.of_digest Digestif.SHA256.(to_hex (digest_string secret))) in
+      let mine = invite secret in
+      let held =
+        match shown with
+        | `Same -> Cloud_seal.Channel.Proof.invited mine
+        | `Other -> Cloud_seal.Channel.Proof.invited (invite (secret ^ "\x00"))
+        | `Door -> Option.get (Cloud_seal.Channel.Proof.kept (Cloud_wire.Door.Key.to_octets (Cloud_seal.Invited.key mine)))
+      in
+      let up, down = channels held (Cloud_seal.Channel.Proof.invited mine) in
+      let _, sealed = Result.get_ok (Cloud_seal.Channel.seal up text) in
+      match (Cloud_seal.Channel.unseal down sealed, shown) with
+      | Ok (_, plain), `Same -> String.equal plain text
+      | Error (`Seal Cloud_seal.Channel.Forged), (`Other | `Door) -> true
+      | Ok _, (`Other | `Door) | Error _, (`Same | `Other | `Door) -> false)
+
 let targets =
   Test.make ~name:"a phone's request target is taken only from a slash, printable and without a space, so it is one request line" ~count:(Pbt.count 500)
     Gen.(string_size ~gen:char (int_range 0 30))
@@ -89,4 +108,4 @@ let subprotocols =
       Option.equal String.equal ours (Some session)
       && Option.equal String.equal theirs (match words with [ first; second ] when String.equal first Cloud_wire.Link.chosen -> Some second | _ -> None))
 
-let () = Pbt.run [ round_trip; tampered; stretched; targets; subprotocols ]
+let () = Pbt.run [ round_trip; tampered; stretched; invited; targets; subprotocols ]

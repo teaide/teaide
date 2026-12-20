@@ -80,7 +80,7 @@ let hub_routes =
                 hub := next;
                 joined := (link, d) :: !joined;
                 actions
-            | Serve l -> Option.fold ~none:[] ~some:(fun (link, _) -> perform (Cloud_server.Hub.hear !hub ~now:0. link (Serve { origin; candidates = [] }))) (link l)
+            | Serve l -> Option.fold ~none:[] ~some:(fun (link, _) -> perform (Cloud_server.Hub.hear !hub ~now:0. link (Serve { origin; candidates = []; doors = [] }))) (link l)
             | Open (l, s, d) ->
                 Option.fold ~none:[]
                   ~some:(fun (link, _) ->
@@ -138,7 +138,7 @@ let hub_routes =
                     (fun peers ->
                       expect "a presence never lists the receiver's own device"
                         (List.for_all (fun (peer : Peer.t) -> not (Device.Id.equal peer.device.id (member (device_of (link : Cloud_server.Hub.link :> int))).device.id)) peers))
-                    (match message with Presence peers -> Some peers | Opened _ | Frame _ | Closed _ | Refused _ | Taken -> None)
+                    (match message with Presence peers -> Some peers | Opened _ | Frame _ | Closed _ | Refused _ | Taken | Visited _ -> None)
               | Drop _ -> ())
             actions)
         steps;
@@ -188,7 +188,7 @@ let blind =
       let hub = Cloud_server.Hub.empty plenty in
       let hub, serving, _ = Cloud_server.Hub.join hub (member 0) in
       let hub, dialing, _ = Cloud_server.Hub.join hub (member 1) in
-      let hub, _ = Cloud_server.Hub.hear hub ~now:0. serving (Serve { origin; candidates = [] }) in
+      let hub, _ = Cloud_server.Hub.hear hub ~now:0. serving (Serve { origin; candidates = []; doors = [] }) in
       let stream = List.hd streams in
       let hub, _ = Cloud_server.Hub.hear hub ~now:0. dialing (Open { stream; peer = (member 0).device.id }) in
       let opener, _ = channels () in
@@ -211,7 +211,7 @@ let throttled =
       let hub = Cloud_server.Hub.empty budget in
       let hub, serving, _ = Cloud_server.Hub.join hub (member 0) in
       let hub, dialing, _ = Cloud_server.Hub.join hub (member 1) in
-      let hub, _ = Cloud_server.Hub.hear hub ~now:0. serving (Serve { origin; candidates = [] }) in
+      let hub, _ = Cloud_server.Hub.hear hub ~now:0. serving (Serve { origin; candidates = []; doors = [] }) in
       let stream = List.hd streams in
       let hub, _ = Cloud_server.Hub.hear hub ~now:0. dialing (Open { stream; peer = (member 0).device.id }) in
       let _, now, carried =

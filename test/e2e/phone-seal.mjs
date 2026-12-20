@@ -26,7 +26,8 @@ same(await seal.sign(keys, octets(vectors.challenge)), octets(vectors.signature)
 if (seal.canonical(vectors.typed_code) !== vectors.code) throw new Error(`the typed code reads as ${seal.canonical(vectors.typed_code)}`);
 
 same(await seal.key(vectors.credential), octets(vectors.paired_key), 'the paired key');
-const proofs = { asking: () => seal.asking(), pairing: () => seal.pairing(vectors.code), paired: () => seal.paired(vectors.credential) };
+same(await seal.door(vectors.invite_secret), octets(vectors.door_key), 'the door key');
+const proofs = { asking: () => seal.asking(), pairing: () => seal.pairing(vectors.code), paired: () => seal.paired(vectors.credential), invited: () => seal.invited(vectors.invite_secret) };
 for (const { claim, up, down } of vectors.cases) {
   let channel = await seal.vouched(keys, hello, octets(vectors.mac_box), octets(vectors.mac_hello), await proofs[claim]());
   for (const frame of up) {

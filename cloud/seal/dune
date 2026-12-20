@@ -6,6 +6,7 @@
   jsonkit
   yojson
   digestif
+  eqaf
   kdf.hkdf
   kdf.pbkdf
   mirage-crypto

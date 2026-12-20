@@ -24,7 +24,7 @@ let peer = Gen.map3 (fun device origin candidates -> { Peer.device; origin; cand
 let problem =
   Gen.oneof
     [
-      Gen.oneof_list Problem.[ Local_off; Sign_in_unknown; Sign_in_expired; Unauthenticated; Device_unknown; Device_revoked; Challenge_unknown; Signature_invalid ];
+      Gen.oneof_list Problem.[ Local_off; Sign_in_unknown; Sign_in_expired; Unauthenticated; Device_unknown; Device_revoked; Challenge_unknown; Signature_invalid; Door_closed; Streams_full ];
       Gen.map (fun provider -> Problem.Provider_off provider) (Gen.oneof_list Provider.all);
       Gen.map (fun domain -> Problem.No_sso domain) Pbt.utf8;
       Gen.map (fun report -> Problem.Sign_in_failed report) Pbt.utf8;
@@ -60,11 +60,14 @@ let way = Gen.oneof [ Gen.map (fun provider -> Pending.With provider) (Gen.oneof
 let answer = Gen.map3 (fun (name, id) random via -> { Sign_in.account = { Account.id; name }; session = Session.fresh_account random; via }) (Gen.pair name (Gen.map Account.Id.fresh random)) random via
 
 let data = Gen.string_size ~gen:Gen.char (Gen.int_range 0 300)
+let door_id = Gen.map (fun text -> Option.get (Door.Id.of_string text)) (Gen.string_size ~gen:(Gen.oneof_list (List.of_seq (String.to_seq "0123456789abcdef"))) (Gen.return 16))
+let door = Gen.map3 (fun id lock seconds -> { Door.id; lock = Option.get (Door.Lock.of_octets lock); expires = float_of_int seconds /. 4. }) door_id (octets 32) (Gen.int_range 0 1_000_000)
+let visit = Gen.map3 (fun host door key -> { Door.host; door; key = Option.get (Door.Key.of_octets key) }) device_id door_id (octets 32)
 
 let up =
   Gen.oneof
     [
-      Gen.map2 (fun origin candidates -> Link.Up.Serve { origin; candidates }) origin (Gen.list_size (Gen.int_range 0 3) candidate);
+      Gen.map3 (fun origin candidates doors -> Link.Up.Serve { origin; candidates; doors }) origin (Gen.list_size (Gen.int_range 0 3) candidate) (Gen.list_size (Gen.int_range 0 3) door);
       Gen.map2 (fun stream peer -> Link.Up.Open { stream; peer }) stream_id device_id;
       Gen.map2 (fun stream data -> Link.Up.Frame { stream; data }) stream_id data;
       Gen.map (fun stream -> Link.Up.Close { stream }) stream_id;
@@ -79,6 +82,7 @@ let down =
       Gen.map (fun stream -> Link.Down.Closed { stream }) stream_id;
       Gen.map (fun problem -> Link.Down.Refused problem) problem;
       Gen.return Link.Down.Taken;
+      Gen.map2 (fun stream door -> Link.Down.Visited { stream; door }) stream_id door_id;
     ]
 
 let round_trip label gen to_json of_json =
@@ -189,6 +193,21 @@ let () =
     ([
       round_trip "a device" device Device.to_json Device.of_json;
       round_trip "a peer" peer Peer.to_json Peer.of_json;
+      round_trip "a door" door Door.to_json Door.of_json;
+      Test.make ~name:"a guest's visit reads back from its subprotocol as itself, and only after ours" ~count:(Pbt.count 300) visit (fun visit ->
+          let same (back : Door.visit) =
+            Device.Id.equal back.host visit.host && String.equal (back.door :> string) (visit.door :> string) && Door.Key.to_octets back.key = Door.Key.to_octets visit.key
+          in
+          Option.fold ~none:false ~some:same (Link.visiting [ Link.chosen; Door.visit_to_string visit ])
+          && Option.is_none (Link.visiting [ Door.visit_to_string visit ])
+          && Option.is_none (Option.bind (Link.offered [ Link.chosen; Door.visit_to_string visit ]) Session.device_of_string));
+      Test.make ~name:"a door's id is exactly 16 lower-case hex digits" ~count:(Pbt.count 500) ~print:(Printf.sprintf "%S")
+        (Gen.oneof [ Pbt.utf8; Gen.string_size ~gen:(Gen.oneof_list (List.of_seq (String.to_seq "0123456789abcdefABCDEF."))) (Gen.int_range 14 18) ])
+        (fun text ->
+          match (Door.Id.of_string text, String.length text = 16 && String.for_all (String.contains "0123456789abcdef") text) with
+          | Some id, true -> Door.Id.to_string id = text
+          | None, false -> true
+          | Some _, false | None, true -> false);
       round_trip "a problem" problem Problem.to_json Problem.of_json;
       round_trip "a batch of link messages up" (Gen.list_size (Gen.int_range 0 6) up) Link.Up.batch_to_json Link.Up.batch_of_json;
       round_trip "a link message down" down Link.Down.to_json Link.Down.of_json;

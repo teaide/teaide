@@ -19,6 +19,8 @@ type t =
   | Stream_unknown of Stream.Id.t
   | Stream_taken of Stream.Id.t
   | Malformed of Decode.error
+  | Door_closed
+  | Streams_full
 
 (** The word a problem is coded by on the wire. *)
 module Code = struct
@@ -41,6 +43,8 @@ module Code = struct
     | Stream_unknown [@name "stream_unknown"]
     | Stream_taken [@name "stream_taken"]
     | Malformed [@name "malformed"]
+    | Door_closed [@name "door_closed"]
+    | Streams_full [@name "streams_full"]
   [@@deriving json] [@@compact_variants]
 end
 
@@ -63,6 +67,8 @@ let coded : t -> Code.t = function
   | Stream_unknown _ -> Stream_unknown
   | Stream_taken _ -> Stream_taken
   | Malformed _ -> Malformed
+  | Door_closed -> Door_closed
+  | Streams_full -> Streams_full
 
 let code t = Derived.Word.said Code.to_json (coded t)
 
@@ -83,7 +89,7 @@ let to_json t =
   let details = { code = coded t; name = None; retry_after = None; device = None; stream = None; malformed = None; provider = None; domain = None; report = None } in
   let wire =
     match t with
-    | Local_off | Sign_in_unknown | Sign_in_expired | Unauthenticated | Device_unknown | Device_revoked | Challenge_unknown | Signature_invalid -> details
+    | Local_off | Sign_in_unknown | Sign_in_expired | Unauthenticated | Device_unknown | Device_revoked | Challenge_unknown | Signature_invalid | Door_closed | Streams_full -> details
     | Provider_off provider -> { details with provider = Some (Provider.to_string provider) }
     | No_sso domain -> { details with domain = Some domain }
     | Sign_in_failed report -> { details with report = Some report }
@@ -116,4 +122,6 @@ let of_json json =
     | Peer_offline -> Result.map (fun device -> Peer_offline device) (Device.Id.of_json "device" json)
     | Stream_unknown -> Result.map (fun stream -> Stream_unknown stream) (Stream.Id.of_json "stream" json)
     | Stream_taken -> Result.map (fun stream -> Stream_taken stream) (Stream.Id.of_json "stream" json)
-    | Malformed -> Result.map (fun error -> Malformed error) (Result.bind (Decode.field "malformed" json) Decode.error_of_json))
+    | Malformed -> Result.map (fun error -> Malformed error) (Result.bind (Decode.field "malformed" json) Decode.error_of_json)
+    | Door_closed -> Ok Door_closed
+    | Streams_full -> Ok Streams_full)
