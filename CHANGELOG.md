@@ -10,8 +10,8 @@
   (`docs/cloud.md`, "Guests through the cloud").
 - **Model sources in two groups.** Settings › Model offers **With a key**: Anthropic, OpenAI, OpenRouter, Qwen,
   DeepSeek, Gemini or any OpenAI-compatible address; and **Your own agent**: Claude Code, Codex or Any command. A key
-  stays on this computer. Any command now answers your own chats in a release build, as Claude Code and Codex do;
-  TeaIDE's own helpers, such as making widgets, still need a key or a local model. When a room's agent is your own,
+  stays on this computer. Any command now answers your own chats in a release build, as Claude Code and Codex do.
+  When a room's agent is your own,
   Share › Agents says it will answer the room's guests too. Replay is offered only in development builds, and a
   release build treats a project that still names it as having no model yet.
 - **Lane Hop, a new game in the Store.** Run three lanes of track at dusk: change lanes past the trains, jump the
@@ -32,6 +32,19 @@
 - **A failed step reads as lines.** A program's failed output opens to real lines, its last twenty first. When a
   failed program's edits are undone, or a turn runs out of calls, the chat says so in one plain line; a turn now
   allows 100 calls instead of 40.
+- **Edits and widgets on your own agent.** With no key, an edit or a new widget asked in a chat on Claude Code or
+  Codex runs on that agent, on your own login: it ends in Changed N files with the diff, and the live line counts
+  the seconds while the model plans. Codex plans at medium effort, so a step no longer thinks for a minute.
+- **Share opens at once.** On a project with a long history the Share sheet took up to 20 s to open and Revoke
+  needed several presses; the secrets check now keeps its result per event, so the sheet opens in under 0.1 s and
+  Revoke takes one press. Widgets are compiled once and kept, so Share shows on a new project within a second.
+- **A guest stays in their chat.** A guest invited to one chat sees that chat only, never your Home or apps; a link
+  opened in a messenger's browser and handed to Safari still lets them in, and a dropped link says so with Try now.
+- **Sign in on an iPhone.** Signing in to the cloud from Safari on an iPhone failed; it now finishes.
+- **One TeaIDE at a time.** A TeaIDE of another build that still holds a project, or an older background service,
+  is stopped and replaced, so an upgrade from 0.1.1 never leaves a project answered by the old one.
+- **A message sent while a chat moves.** A second message sent before "open project …" has finished goes to the
+  project with the chat, sits under the first one's answer, and its work carries its own words.
 - **A model's limit in plain words.** Claude Code at its usage limit says "Claude Code's usage limit is reached. It
   resets at …" with Choose another model, never its raw result.
 - **Known limits.** Images the core serves (screenshots, attachments) and the collaborative editor don't reach a
