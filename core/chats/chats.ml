@@ -204,13 +204,20 @@ let of_events events threads =
               else
                 let reason =
                   match ending with
-                  | Plan_unreadable { report } when report = Plan.explained Plan.Unfenced ->
-                      "The model returned a text reply without the action TeaIDE needed to continue."
                   | Plan_unreadable _ -> "TeaIDE received an action it could not read. You can send the request again."
                   | Plan_empty -> "The model returned an empty plan. You can send the request again."
                   | _ -> "The planner ended without an actionable answer. You can send the request again."
                 in
                 said id (Failure { said = reason; report = None }) ended
+          | Plan_unanswered { said = words } ->
+              if List.exists (fun (g : goal) -> g.id = id && List.exists (fun (item : item) -> item.turn = g.turn && match item.said with Message _ -> true | _ -> false) g.items) ended.goals then
+                ended
+              else said id (Summary words) ended
+          | Toolchain_missing { switch; missing } ->
+              said id
+                (Failure
+                   { said = "The work did not start: this project's toolchain lacks libraries its build uses."; report = Some (Toolchain.remedy ~switch missing) })
+                ended
           | _ -> ended
         in
         unwaited (fun (w : waiting) -> goal_of w.asker <> Some id) described

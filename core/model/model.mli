@@ -37,7 +37,8 @@ val brand_key_state : project:string -> Protocol.model_brand -> Protocol.model_k
 val endpoint_key_state : project:string -> Protocol.model_key
 val turn_selection : project:string -> Protocol.session_ref -> [ `Chat of t | `Project of t ] option
 val settings_command : project:string -> Protocol.command -> Protocol.reply option
-val name : t -> string
+(** The model's name; with [cue], a Codex plan shows the effort a turn of that cue runs at. *)
+val name : ?cue:cue -> t -> string
 
 val chosen : t -> string
 
