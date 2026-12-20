@@ -129,7 +129,7 @@ a package that runs on this machine or a server its vendor runs, reached over MC
 }
 "server": { "name": "linear", "url": "https://mcp.linear.app/mcp", "sign_in": "oauth" }
 "server": { "name": "github", "url": "https://api.githubcopilot.com/mcp/", "sign_in": { "token": "GITHUB_PERSONAL_ACCESS_TOKEN" } }
-"server": { "name": "grafana", "pypi": "mcp-grafana", "version": "2.7.0", "secrets": [ "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN" ], "network": "any" }
+"server": { "name": "grafana", "pypi": "mcp-grafana", "version": "2.7.0", "args": [ "--usage-stats=disabled" ], "secrets": [ "GRAFANA_URL", "GRAFANA_SERVICE_ACCOUNT_TOKEN" ], "network": "any" }
 "server": { "name": "kubernetes", "npm": "kubernetes-mcp-server", "version": "0.2.0", "uses": [ "~/.kube/config" ], "network": "any" }
 ```
 
@@ -237,7 +237,8 @@ Board N (`docs/design/mockups/AppPage.dc.html`, approved 2026-12-18) is built by
   pods (not running first), Postgres tables.
 - **Tests.** `test/e2e/store-connect.mjs` installs GitHub (token) and Sentry (OAuth) against `fake-vendor.mjs`, a
   vendor faked on 127.0.0.1 in front of the demo MCP servers (`TEAIDE_REMOTE_<NAME>` points an app's remote server
-  there; tests only).
+  there; tests only). `test/e2e/grafana-widget.mjs` connects Grafana by its two fields (a fake `uvx` on PATH runs the
+  demo Grafana server) and makes a widget from it on Home by asking.
 
 ## The Store screen
 

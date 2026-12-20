@@ -18,6 +18,7 @@
   digestif.c
   base64
   eqaf
+  build
   protocol
   telemetry
   trust

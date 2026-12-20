@@ -83,6 +83,83 @@ fed what feed ready =
 - **A failed command** shows its exit code and the first error line in the callout's title, the whole output under
   `Widget.details "Output"`, never hundreds of lines in the open.
 
+## A figure from an untyped answer
+
+Most vendors' MCP servers declare no answer type, so their calls hand `update` a `Decode.Value`. Decode only the
+fields you draw, with `Feed.decode`, by the shape the tool's doc shows as its example answer, or by the shapes below;
+never a field neither shows. Ask the person's own names (datasources, metrics, labels) of the server first, and put
+each query in a muted line under its figure. Grafana's server (mcp-grafana) answers:
+
+- `listDatasources`: `{ "datasources": [ { "uid": "P1809F7CD0C75ACF3", "name": "Prometheus", "type": "prometheus", … } ], "total": 1, "hasMore": false }`;
+- `queryPrometheus` with `"queryType": "instant"`: `{ "data": [ { "metric": { "job": "api" }, "value": [ 1766217600, "0.012" ] } ], "exploreUrl": "…" }`,
+  and with `"range"`: `"values": [ [ 1766217600, "0.012" ], … ]` in place of `"value"`;
+- `listPrometheusMetricNames`: the names as a list of strings.
+
+```elm
+type alias Model =
+    { sources : Feed (List String), errors : Feed (List Float) }
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.batch
+        (Grafana.listDatasourcesFeed (Encode.object [ ( "type", Encode.string "prometheus" ) ]) GotSources
+            :: (case model.sources of
+                    Feed.Ready (uid :: _) ->
+                        [ Grafana.queryPrometheusFeed
+                            (Encode.object
+                                [ ( "datasourceUid", Encode.string uid ) -- every query names its datasource
+                                , ( "expr", Encode.string errorRate ) -- metric names from listPrometheusMetricNames, never guessed
+                                , ( "queryType", Encode.string "instant" )
+                                , ( "endTime", Encode.string "now" )
+                                ]
+                            )
+                            GotErrors
+                        ]
+
+                    _ ->
+                        []
+               )
+        )
+
+
+latest : Decode.Decoder (List Float)
+latest =
+    Decode.field "data"
+        (Decode.list
+            (Decode.field "value" (Decode.index 1 Decode.string)
+                |> Decode.andThen (\text -> String.toFloat text |> Maybe.map Decode.succeed |> Maybe.withDefault (Decode.fail ("not a number: " ++ text)))
+            )
+        )
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        GotSources value ->
+            ( { model | sources = Feed.decode (Decode.field "datasources" (Decode.list (Decode.field "uid" Decode.string))) value }, Cmd.none )
+
+        GotErrors value ->
+            ( { model | errors = Feed.decode latest value }, Cmd.none )
+
+
+errors : List Float -> Widget Msg
+errors series =
+    case series of
+        [] ->
+            -- no series matched: say so, it is not an error
+            Widget.emptyState Widget.NoData "No 5xx series" "The query matched no series in this datasource." []
+
+        rate :: _ ->
+            Widget.column
+                [ Widget.tonedStat (if rate > 1 then Widget.Danger else Widget.Good) "5xx per second" (String.fromFloat rate)
+                , Widget.muted errorRate
+                ]
+```
+
+Draw `model.errors` with `fed` from "Every state of a source", and `Feed.Ready []` of the sources as an empty state
+("No Prometheus datasource in this Grafana").
+
 ## A code pane
 
 Generated code, output and signatures read in the editor's own type, with the language and the facts of the run in

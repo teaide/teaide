@@ -267,8 +267,8 @@ module Words = struct
 end
 
 module Catalogue = struct
-  (** A tool with the stems of its name and of the rest of its words. *)
-  type entry = { tool : Tool.t; named : string list; worded : string list }
+  (** A tool with the stems of its module's name, of its own name and of the rest of its words. *)
+  type entry = { tool : Tool.t; called : string list; named : string list; worded : string list }
 
   type t = { primitives : Elm.t list; modules : Elm.t list; entries : entry list }
 
@@ -320,6 +320,7 @@ module Catalogue = struct
               in
               {
                 tool = { Tool.module_name = elm.name; name; declarations };
+                called = List.map Words.stem (Words.split elm.name);
                 named = List.map Words.stem (Words.split name);
                 worded =
                   List.sort_uniq compare
@@ -343,12 +344,18 @@ module Choice = struct
         (fun at (entry : Catalogue.entry) ->
           let hits stems words = List.length (List.filter (fun stem -> List.mem stem words) stems) in
           let rest = List.filter (fun stem -> not (List.mem stem entry.named)) entry.worded in
-          (at, (3 * hits own entry.named) + (2 * hits kin entry.named) + hits (own @ kin) rest, entry.tool))
+          (at, (3 * hits own entry.named) + (2 * hits kin entry.named) + hits (own @ kin) rest, entry))
         catalogue.entries
     in
-    let least = match List.exists (fun (_, score, _) -> score >= 2) scored with true -> 2 | false -> 1 in
-    let best = List.filteri (fun rank _ -> rank < 8) (List.stable_sort (fun (_, a, _) (_, b, _) -> compare b a) (List.filter (fun (_, score, _) -> score >= least) scored)) in
-    List.map (fun (_, _, tool) -> tool) (List.sort (fun (a, _, _) (b, _, _) -> compare a b) best)
+    let pool, least =
+      match List.filter (fun (_, _, (entry : Catalogue.entry)) -> entry.called <> [] && List.for_all (fun stem -> List.mem stem own) entry.called) scored with
+      | [] -> (scored, match List.exists (fun (_, score, _) -> score >= 2) scored with true -> 2 | false -> 1)
+      | named -> (named, 0)
+    in
+    let best =
+      List.filteri (fun rank _ -> rank < 8) (List.stable_sort (fun (_, a, _) (_, b, _) -> compare b a) (List.filter (fun (_, score, _) -> score >= least) pool))
+    in
+    List.map (fun (_, _, (entry : Catalogue.entry)) -> entry.tool) (List.sort (fun (a, _, _) (b, _, _) -> compare a b) best)
 
   let widened (catalogue : Catalogue.t) names t =
     let wanted (tool : Tool.t) =
