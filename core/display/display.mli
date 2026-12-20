@@ -27,7 +27,9 @@ type reach = Sent | Withheld
 type session
 
 val create : unit -> t
-val publish : t -> Protocol.widget_id -> Yojson.Safe.t -> unit
+
+(** Gives the version the tree goes out as: a new one, or the latest frame's when the tree is the same. *)
+val publish : t -> Protocol.widget_id -> Yojson.Safe.t -> int
 val behind : t -> Protocol.widget_id -> unit
 val shown : t -> Protocol.widget_id -> Protocol.visibility
 val sighted : t -> unit Lwt.t

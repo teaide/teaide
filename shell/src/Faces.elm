@@ -238,7 +238,7 @@ face context key size =
                     { title = title
                     , icon = icon
                     , tone = tone
-                    , inner = Maybe.withDefault (inner icon counted [ [ Html.div [ class "st-skeleton" ] [] ] ]) (Maybe.map (\tree -> Html.Lazy.lazy6 treeInner context.hooks context.compositor icon name sizeName tree) hosted.tree)
+                    , inner = Maybe.withDefault (inner icon counted [ [ Html.div [ class "st-skeleton" ] [] ] ]) (Maybe.map (\tree -> Html.Lazy.lazy6 treeInner context.hooks context.compositor icon name sizeName tree) (Maybe.map .tree hosted.painted))
                     , live = [ Widget.surface name ]
                     }
 

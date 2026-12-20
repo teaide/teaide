@@ -28,7 +28,7 @@ let patched copies tree edits =
 
 type snapshot = { version : int; tree : Js.Json.t }
 type frame = { surface : string; version : int; base : int; edits : edit array }
-type delivered = { surface : string; tree : Js.Json.t }
+type delivered = { surface : string; version : int; tree : Js.Json.t }
 type attached = { surface : string; have : int }
 type ack = { surface : string; version : int }
 type visibility = Shown | Hidden
@@ -73,7 +73,7 @@ let display browser =
   let flush () =
     let frames = entries fresh (fun surface (s : snapshot) ->
         set painted surface s.version;
-        { surface; tree = s.tree }) in
+        { surface; version = s.version; tree = s.tree }) in
     clear fresh;
     (browser.deliver frames [@u]);
     ack browser.frame (fun () ->

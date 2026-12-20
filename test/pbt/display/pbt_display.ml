@@ -184,7 +184,7 @@ let played (plan, seed) =
           let tree = Gen.generate1 ~rand:random (mutant (Option.value ~default:(Gen.generate1 ~rand:random start) world.latest.(s))) in
           world.latest.(s) <- Some tree;
           world.drawing.(s) <- Drawn;
-          sending world (fun () -> Display.publish display (name s) tree)
+          sending world (fun () -> ignore (Display.publish display (name s) tree))
       | `Deliver -> delivered world
       | `Paint s -> Option.iter (fun (version, _) -> acknowledged world s version) world.held.(s)
       | `Stale (s, offset) ->
@@ -233,7 +233,7 @@ let () =
           in
           List.iter
             (function
-              | `Publish s -> Display.publish display (name s) (Gen.generate1 ~rand:random start)
+              | `Publish s -> ignore (Display.publish display (name s) (Gen.generate1 ~rand:random start))
               | `Show s -> Display.seen guest (name s) Shown
               | `Hide s -> Display.seen guest (name s) Hidden
               | `Paint s | `Stale (s, _) -> Display.held guest [ { surface = name s; have = 0 } ]
@@ -260,19 +260,19 @@ let () =
           let world = played plan in
           Display.seen world.session (name 0) Hidden;
           Queue.clear world.wire;
-          Display.publish world.display (name 0) (`List [ `String "Text"; `String (print plan) ]);
+          ignore (Display.publish world.display (name 0) (`List [ `String "Text"; `String (print plan) ]));
           Queue.is_empty world.wire || Test.fail_reportf "%d frames for a hidden surface" (Queue.length world.wire));
       Test.make ~name:"a surface made visible is sent its current frame at once" ~count ~print plans (fun plan ->
           let world = played plan in
           drained world;
           sending world (fun () -> Display.seen world.session (name 1) Hidden);
           let tree = `List [ `String "Text"; `String (print plan) ] in
-          Display.publish world.display (name 1) tree;
+          let version = Display.publish world.display (name 1) tree in
           let before = Queue.length world.wire in
           sending world (fun () -> Display.seen world.session (name 1) Shown);
           Queue.length world.wire = before + 1
           && (delivered world;
-              Option.fold ~none:false ~some:(fun (_, held) -> Yojson.Safe.equal held tree) world.held.(1))
+              Option.fold ~none:false ~some:(fun (held_version, held) -> held_version = version && Yojson.Safe.equal held tree) world.held.(1))
           || Test.fail_reportf "showing w1 sent %d frames, and it holds %s" (Queue.length world.wire - before)
                (Option.fold ~none:"nothing" ~some:(fun (_, held) -> Yojson.Safe.to_string held) world.held.(1)));
       Test.make ~name:"a surface whose model moved on is sent nothing when shown until it is drawn again, then its new tree once"
@@ -284,13 +284,13 @@ let () =
           drained world;
           sending world (fun () -> Display.seen world.session (name 2) Hidden);
           let old = `List [ `String "Text"; `String "before" ] in
-          Display.publish world.display (name 2) old;
+          ignore (Display.publish world.display (name 2) old);
           Display.behind world.display (name 2);
           let before = Queue.length world.wire in
           sending world (fun () -> Display.seen world.session (name 2) Shown);
           let withheld = Queue.length world.wire - before in
           let tree = match redrawn with `Same -> old | `Changed -> `List [ `String "Text"; `String (print plan) ] in
-          sending world (fun () -> Display.publish world.display (name 2) tree);
+          sending world (fun () -> ignore (Display.publish world.display (name 2) tree));
           let sent = Queue.length world.wire - before in
           while not (Queue.is_empty world.wire) do
             delivered world

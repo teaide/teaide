@@ -214,7 +214,7 @@ let refused =
       Chat_say { text = "hi"; session = Some (Goal_session { goal = Goal_id "g3" }); delivery = None; attachments = None; addressed = None };
       File_list { query = "" };
       File_save { path = "lib/syntax.ml"; base = "b"; text = "t" };
-      Widget_event { widget = Widget_id "w1"; path = `Null; text = None };
+      Widget_event { widget = Widget_id "w1"; version = None; path = `Null; text = None };
       Person_invite { name = "Bo"; role = None; hours = None; scope = None };
       Invite_revoke { invite = "i1" };
       Wifi_set { switch = Wifi_on };

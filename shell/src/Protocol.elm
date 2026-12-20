@@ -9915,8 +9915,8 @@ type Command
     | FileOpen { path : String }
     | FileSave { path : String, base : String, text : String }
     | FileExternal { path : String }
-    | WidgetEvent { widget : WidgetId, path : Decode.Value, text : Maybe String }
-    | WidgetPointer { widget : WidgetId, path : Decode.Value, pointer : Pointer }
+    | WidgetEvent { widget : WidgetId, version : Maybe Int, path : Decode.Value, text : Maybe String }
+    | WidgetPointer { widget : WidgetId, version : Maybe Int, path : Decode.Value, pointer : Pointer }
     | ToolCall { call : String, integration : String, tool : String, arguments : Decode.Value }
     | WidgetCreate { name : Maybe String, integration : String, tool : String, arguments : Decode.Value }
     | WidgetCreateFromBus { name : Maybe String, source : String }
@@ -11404,12 +11404,12 @@ encodeCommand command =
         WidgetEvent payload ->
             Encode.object
                 [ ( "kind", Encode.string "widget.event" )
-                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "path", payload.path ), ( "text", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.text)) ) ] )
+                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "version", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) payload.version)) ), ( "path", payload.path ), ( "text", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.text)) ) ] )
                 ]
         WidgetPointer payload ->
             Encode.object
                 [ ( "kind", Encode.string "widget.pointer" )
-                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "path", payload.path ), ( "pointer", (encodePointer payload.pointer) ) ] )
+                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "version", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) payload.version)) ), ( "path", payload.path ), ( "pointer", (encodePointer payload.pointer) ) ] )
                 ]
         ToolCall payload ->
             Encode.object

@@ -14,6 +14,7 @@ type elsewhere = {
     by:Protocol.steerer ->
     runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
     widget:Protocol.widget_id ->
+    version:int option ->
     path:Yojson.Safe.t ->
     text:string option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
@@ -23,6 +24,7 @@ type elsewhere = {
     by:Protocol.steerer ->
     runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
     widget:Protocol.widget_id ->
+    version:int option ->
     path:Yojson.Safe.t ->
     pointer:Protocol.pointer ->
     reply:(Protocol.reply -> unit Lwt.t) ->

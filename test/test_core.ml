@@ -179,8 +179,8 @@ let () =
       let unrouted ~reply:_ = Lwt.return_unit in
       let elsewhere =
         {
-          Commands.widget_event = (fun ~by:_ ~runs:_ ~widget:_ ~path:_ ~text:_ -> unrouted);
-          widget_pointer = (fun ~by:_ ~runs:_ ~widget:_ ~path:_ ~pointer:_ -> unrouted);
+          Commands.widget_event = (fun ~by:_ ~runs:_ ~widget:_ ~version:_ ~path:_ ~text:_ -> unrouted);
+          widget_pointer = (fun ~by:_ ~runs:_ ~widget:_ ~version:_ ~path:_ ~pointer:_ -> unrouted);
           tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           input_submit = (fun ~by:_ ~text:_ -> unrouted);
           browser = (fun ~by:_ _ -> unrouted);
