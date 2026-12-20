@@ -2060,6 +2060,14 @@ update msg model =
                     , Cmd.none
                     )
 
+                Protocol.PlanOwnerOnly heard ->
+                    case ( model.admission, Chats.heardOnly heard.report model.chats ) of
+                        ( Invited _ _, Just chats ) ->
+                            ( { model | chats = chats }, browser (Encode.object [ ( "action", Encode.string "clear-chat-composer" ), ( "draft", Encode.string model.chats.draft ) ]) )
+
+                        _ ->
+                            ( { model | chats = Maybe.withDefault model.chats (Chats.refused (Chats.Said (problemText (ownerName model) reply.problem)) model.chats) }, Cmd.none )
+
                 Protocol.ChatPlaceRefused placeRefused ->
                     ( { model | chats = Chats.placeRefused placeRefused.report model.chats }, Cmd.none )
 
@@ -2085,7 +2093,7 @@ update msg model =
                             model.chats
                     of
                         Just chats ->
-                            ( { model | chats = chats }, Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed chats) (Chats.trustReview chats)) )
+                            ( { model | chats = chats }, ownersOnly model (Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed chats) (Chats.trustReview chats))) )
 
                         Nothing ->
                             let
@@ -6368,17 +6376,23 @@ packView model toasting =
                                                                         leaves =
                                                                             host ++ " answers anything that runs code or leaves " ++ host ++ "’s computer."
                                                                     in
-                                                                    case invited.role of
-                                                                        Protocol.RoleGuest ->
+                                                                    case ( Chats.heardIn model.chats, invited.role ) of
+                                                                        ( Just _, Protocol.RoleBuilder ) ->
+                                                                            Ui.Chat.Visiting (host ++ " sees what you write here.")
+
+                                                                        ( Just _, Protocol.RoleApprover ) ->
+                                                                            Ui.Chat.Visiting (host ++ " sees what you write here.")
+
+                                                                        ( _, Protocol.RoleGuest ) ->
                                                                             Ui.Chat.Reading ("You can watch. Writing here needs " ++ host ++ " to give you more.")
 
-                                                                        Protocol.RoleMember ->
+                                                                        ( _, Protocol.RoleMember ) ->
                                                                             Ui.Chat.Reading ("You can read along and comment on lines. Writing here needs " ++ host ++ " to let you drive the agents.")
 
-                                                                        Protocol.RoleBuilder ->
+                                                                        ( Nothing, Protocol.RoleBuilder ) ->
                                                                             Ui.Chat.Visiting ("You can drive the agents. " ++ leaves)
 
-                                                                        Protocol.RoleApprover ->
+                                                                        ( Nothing, Protocol.RoleApprover ) ->
                                                                             Ui.Chat.Visiting ("You can drive the agents and allow what runs code or leaves " ++ host ++ "’s computer.")
 
                                                                 _ ->

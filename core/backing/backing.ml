@@ -64,6 +64,12 @@ let only_yours = function
       "TeaIDE cannot tell which account this program runs on, so your agent takes no requests from others here. To let others ask \
        it, use a model on an API key."
 
+let heard_only plan ~owner =
+  match plan with
+  | Claude -> Printf.sprintf "Claude here answers only %s. %s sees your message." owner owner
+  | Chatgpt -> Printf.sprintf "Codex here answers only %s. %s sees your message." owner owner
+  | Program -> Printf.sprintf "The agent here answers only %s. %s sees your message." owner owner
+
 let owner_only plan ~owner =
   match plan with
   | Claude -> Printf.sprintf "This model runs on %s’s Claude plan, which answers only %s. It answers others once %s signs Claude Code in with an API key." owner owner owner

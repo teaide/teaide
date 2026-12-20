@@ -44,4 +44,5 @@ val api : t
 val only_yours : plan -> string
 
 (** What someone else reads when [owner]'s plan would answer them. *)
+val heard_only : plan -> owner:string -> string
 val owner_only : plan -> owner:string -> string

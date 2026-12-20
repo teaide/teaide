@@ -68,6 +68,7 @@ const project = join(scratch, "project");
 mkdirSync(project);
 execFileSync("git", ["init", "-q", project]);
 writeFileSync(join(project, "README.md"), "# a guest through the cloud\n");
+execFileSync("git", ["-C", project, "-c", "user.name=Gleb", "-c", "user.email=gleb@example.com", "commit", "-q", "--allow-empty", "-m", "Fixture"]);
 mkdirSync(join(project, ".teaide", "log"), { recursive: true });
 const asked = "What is in this project?";
 const answered = "One readme, for a guest through the cloud.";
@@ -78,13 +79,16 @@ writeFileSync(
   join(project, ".teaide", "log", "events.jsonl"),
   Array.from({ length: seeded }, (_, at) => JSON.stringify({ seq: at + 1, ts: 1797000000 + at, session: "s_seeded", kind: "pack.installed", payload: { widget: "HomeWorkspace", pack: "home" } })).join("\n") + "\n",
 );
+const codexHome = join(scratch, "codex-home");
+mkdirSync(codexHome);
+writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { access_token: "plan-login", account_id: "gleb-account" } }));
 const config = join(scratch, "config");
 const home = join(scratch, "home");
 mkdirSync(config);
 mkdirSync(home);
 const core = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, TEAIDE_CONFIG: config, TEAIDE_HOME: home, TEAIDE_CLOUD: cloud, TEAIDE_BROWSER: fakes.browser, TEAIDE_FAKE_BROWSER_LOG: fakes.log, TEAIDE_APP_ORIGIN: origin },
+  env: { ...process.env, CODEX_HOME: codexHome, OPENAI_API_KEY: "", TEAIDE_CONFIG: config, TEAIDE_HOME: home, TEAIDE_CLOUD: cloud, TEAIDE_BROWSER: fakes.browser, TEAIDE_FAKE_BROWSER_LOG: fakes.log, TEAIDE_APP_ORIGIN: origin },
 });
 const coreErr = { text: "" };
 core.stderr.on("data", (chunk) => (coreErr.text += chunk));
@@ -297,6 +301,39 @@ for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
   await one.context().setOffline(false);
   await one.getByText("Try now").click().catch(() => null);
   check(`${engine} 390: back online, Try now brings her into the chat again`, await onOne((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), answered, 30000), await words());
+  await one.context().close();
+}
+writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-6-luna", effort: "medium" }));
+await feed(mac, new URL(url).searchParams.get("token"), [
+  { kind: "trust.grant", payload: { runs: [] } },
+  { kind: "chat.model", payload: { session: ["thread", { conversation }], choice: ["codex_model", { model: "gpt-6-luna", effort: "medium" }] } },
+]).catch(() => null);
+for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
+  const one = await (await launched.newContext({ viewport: { width: 390, height: 844 }, isMobile: engine === "chrome" ? true : undefined, hasTouch: true, deviceScaleFactor: 2 })).newPage();
+  one.on("pageerror", (e) => errors.push(`plan guest (${engine}): ${e}`));
+  const onOne = (fn, arg, timeout = 20000) => one.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+  const words = async () => (await one.evaluate(() => document.body.innerText)).slice(0, 600);
+  await one.goto(chatLink);
+  await one.locator("#guest-join").click();
+  await onOne((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), answered, 30000);
+  const typed = `Test from ${engine}`;
+  const field = one.locator("#ch-say-phone:visible, #ch-say:visible").first();
+  await field.fill(typed);
+  await field.press("Enter");
+  check(`${engine} 390, a room on the owner's ChatGPT plan: her words land in the thread`, await onOne((typed) => [...document.querySelectorAll(".ch-thread")].some((thread) => thread.textContent.includes(typed)), typed, 20000), await words());
+  check(`${engine} 390: under them a calm line says who answers and that the owner sees them, with no Not started`, await onOne(() => /Codex here answers only .+\. .+ sees your message\./.test(document.body.innerText) && !document.body.innerText.includes("Not started"), null, 10000), await words());
+  check(`${engine} 390: the composer is empty and says the owner sees what she writes`, await onOne(() => / sees what you write here\./.test(document.body.innerText) && [...document.querySelectorAll("#ch-say-phone, #ch-say")].every((input) => (input.value ?? "") === ""), null, 10000), await words());
+  const quiet = await onOne(() => !/needs you|outside this chat/i.test(document.body.innerText), null, 3000);
+  if (!quiet) await one.getByText(/needs you/).first().click().catch(() => null);
+  check(`${engine} 390: no needs-you count and no outside-this-chat notice for the guest`, quiet, await words());
+  await mac.goto(macHome);
+  await mac.locator('.hs-dock [data-dock="view:threads"]').click();
+  await mac.getByText(asked).first().click();
+  check(
+    `${engine}: the owner's thread shows her words with her name, and no refusal`,
+    await onMac((typed) => { const thread = document.querySelector(".ch-thread")?.textContent ?? ""; return thread.includes(typed) && thread.includes("Vera") && !/answers only|Not started/.test(thread); }, typed, 20000),
+    (await mac.evaluate(() => document.querySelector(".ch-thread")?.textContent ?? "")).slice(-500),
+  );
   await one.context().close();
 }
 await iphone.close();

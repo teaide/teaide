@@ -272,16 +272,17 @@ let () =
             | Signed_in credentials -> Cloud_wire.Name.to_string credentials.account.name
             | Unconfigured | Signed_out _ -> String.capitalize_ascii (Team.Door.owner door).profile.name
           in
-          let answering (by : Protocol.steerer option) session =
-            Result.map_error
-              (fun plan -> Protocol.Plan_owner_only { report = Backing.owner_only plan ~owner:(shown_owner ()) })
-              (Backing.answering
-                 (Result.fold ~ok:Model.backing ~error:(fun _ -> Model.backing Model.absent) (Model.read_for ~project:root_dir session))
-                 ~asker:
-                   (Option.fold ~none:`Owner
-                      ~some:(fun (by : Protocol.steerer) ->
-                        match String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) with true -> `Owner | false -> `Someone_else)
-                      by))
+          let backed (by : Protocol.steerer option) session =
+            Backing.answering
+              (Result.fold ~ok:Model.backing ~error:(fun _ -> Model.backing Model.absent) (Model.read_for ~project:root_dir session))
+              ~asker:
+                (Option.fold ~none:`Owner
+                   ~some:(fun (by : Protocol.steerer) ->
+                     match String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) with true -> `Owner | false -> `Someone_else)
+                   by)
+          in
+          let answering by session =
+            Result.map_error (fun plan -> Protocol.Plan_owner_only { report = Backing.owner_only plan ~owner:(shown_owner ()) }) (backed by session)
           in
           let platform = Node.Bundle.Platform.local () in
           let enrolled () =
@@ -658,7 +659,12 @@ let () =
                 match Rooms.heard rooms ~by ~chat:(room_chat conversation) ~said:(fun () -> Converse.said converse ~author:writer conversation text) ~addressed conversation text with
                 | Taken taken -> Lwt.bind taken (function Ok () -> opened session | Error problem -> refused problem)
                 | Not_a_room ->
-                owned @@ fun () ->
+                match backed (Some by) (Some session) with
+                | Error plan ->
+                    Lwt.bind (Converse.said converse ~author:writer conversation text) (function
+                      | Ok () -> refused (Protocol.Plan_owner_only { report = Backing.heard_only plan ~owner:(shown_owner ()) })
+                      | Error problem -> refused problem)
+                | Ok (_ : Backing.answering) ->
                 let steering () =
                   match delivery with
                   | None | Some Protocol.Send_now -> Converse.steer converse ~author:writer conversation text
