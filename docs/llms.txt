@@ -1846,7 +1846,7 @@ read : String -> String -> Task String String
 The person's chats, for a widget they let in (the Chat API below): `Chat.listen GotActivity` in subscriptions, `Chat.appear Chat.Inline view` as the root of the view. It needs a `chat` section in app.json and the person's Allow.
 
 ```elm
-module Chat exposing (Activity, Appearance(..), Minutes(..), Phase(..), Subject(..), Turn, activeFor, appear, listen, opened)
+module Chat exposing (Activity, Appearance(..), Minutes(..), Phase(..), Subject(..), Turn, activeFor, appear, listen, opened, shown)
 
 {-| What a chat line is about: a file the chat changed (its checkout, path, text before and after, and whether it is
 undecided, accepted or discarded), a file it read, a chat's changes, a link, a command it ran.
@@ -1894,6 +1894,10 @@ gives 1 after 20 minutes, 2 after 40.
 activeFor : Minutes -> (Int -> msg) -> Sub msg
 
 appear : Appearance msg -> Widget msg -> Widget msg
+
+{-| The refs chats' own turns opened on the person's screen, newest last.
+-}
+shown : (List String -> msg) -> Sub msg
 ```
 
 ### Bar
