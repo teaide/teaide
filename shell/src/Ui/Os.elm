@@ -422,11 +422,12 @@ type Choice msg
     | Unavailable String
 
 
-{-| What a phone's own screen asks for in a field: a name, or a one-time code in mono.
+{-| What a phone's own screen asks for in a field: a name, a one-time code in mono, or an email.
 -}
 type FieldKind
     = NameField
     | CodeField
+    | EmailField
 
 
 {-| What a field says under itself: nothing, a helper line, or why its value is wrong.
@@ -2615,18 +2616,23 @@ field shown =
 
                         CodeField ->
                             "hs-field-input hs-field-code"
+
+                        EmailField ->
+                            "hs-field-input"
                     )
-                 , attribute "type" "text"
                  , attribute "placeholder" shown.placeholder
                  , property "value" (Json.Encode.string shown.value)
                  , Html.Events.onInput shown.onInput
                  ]
                     ++ (case shown.kind of
                             NameField ->
-                                [ attribute "autocomplete" "off" ]
+                                [ attribute "type" "text", attribute "autocomplete" "off" ]
 
                             CodeField ->
-                                [ attribute "autocomplete" "one-time-code", attribute "autocapitalize" "characters", attribute "spellcheck" "false" ]
+                                [ attribute "type" "text", attribute "autocomplete" "one-time-code", attribute "autocapitalize" "characters", attribute "spellcheck" "false" ]
+
+                            EmailField ->
+                                [ attribute "type" "email", attribute "autocomplete" "email", attribute "autocapitalize" "off", attribute "spellcheck" "false" ]
                        )
                     ++ (case shown.under of
                             Invalid _ ->
