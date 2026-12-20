@@ -338,8 +338,8 @@ let of_events events threads =
         let made = Made { widget; title = Option.bind source Widgets.Layer.display_title } in
         goal id
           (fun g ->
-            match List.exists (fun (item : item) -> match item.said with Made shown -> shown.widget = widget | _ -> false) g.items with
-            | true -> { g with items = List.map (fun (item : item) -> match item.said with Made shown when shown.widget = widget -> { item with said = made } | _ -> item) g.items }
+            match List.exists (fun (item : item) -> match item.said with Made shown -> item.turn = g.turn && shown.widget = widget | _ -> false) g.items with
+            | true -> { g with items = List.map (fun (item : item) -> match item.said with Made shown when item.turn = g.turn && shown.widget = widget -> { item with said = made } | _ -> item) g.items }
             | false -> { g with items = { at = event.ts; turn = g.turn; said = made } :: g.items })
           t
     | Question_asked { question = asked; conversation; turn; _ } ->
