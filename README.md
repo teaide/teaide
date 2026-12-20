@@ -1,8 +1,8 @@
-<a href="https://teaide.dev"><img src="docs/readme/hero.png" alt="TeaIDE. An IDE you make by asking. The prompt “Add a break timer to my top bar”; step 1, TeaIDE asks to install Eye Break from the Store; step 2, Eye Break’s panel opens from the top bar, 19:58 until your eyes rest" width="100%"></a>
+<a href="https://teaide.dev"><img src="docs/readme/hero.gif" alt="An illustration from the teaide.dev landing page: An IDE? An OS? You decide. A switch flips from IDE to OS, and the IDE's chat, diff and terminal become windows of a desktop with Sentry, Lane Hop, a shared room, the Store, World Clock and a phone" width="100%"></a>
 
 <div align="center">
 
-**Ask for what's missing. An agent writes it as a widget or finds one in the Store, and TeaIDE asks before installing it.**
+**Your code, your agents, your team, your apps. If something's missing, just ask.**
 
 [Install](#install) · [See it](#see-it) · [Your phone](#your-phone) · [How it's built](#how-its-built) · [Build](#build)
 
@@ -21,19 +21,19 @@ a downloaded `.dmg` opens once through System Settings → Privacy & Security �
 
 ## See it
 
-"Make me a widget that…" asks an agent to write one in Elm. The widget is checked before you see it, and TeaIDE
-asks before it reads anything. When the Store already has one, the agent picks that instead:
+A chat whose agent edits two files, the review where you accept them, a widget asked for in words and installed
+from the Store, and the same chat shared with a teammate:
 
-<img src="docs/readme/demo.gif" alt="Typing “Add a break timer to my top bar”: the agent says it is looking in the Store for a break timer, TeaIDE asks to install Eye Break, and a countdown lands in the top bar with its panel open" width="100%">
+<img src="docs/readme/demo.gif" alt="A recorded run in four parts. Chat: “Fix CTE with UNION”, the agent reads two files, writes two, and says infer_schema now takes both sides of a UNION. Review: Changes lists schema.ml and syntax.ml, the diff of syntax.ml, Accept all, nothing left to decide. Widgets: “Add a break timer to my top bar”, TeaIDE asks to install Eye Break, its countdown lands in the top bar with its panel open, then Snake from the Store. Together: Share invites Asya to drive the agents, her face appears, she writes “Nice. I'll add a UNION test for it.” and the agent answers her" width="100%">
 
-<img src="docs/readme/made.png" alt="In the Store of 0.1.1. Not only dashboards. Three apps as they run in TeaIDE: Snake, a game, at length 4; Plasma, a GLSL shader of blue and pink rings; and Eye Break’s panel from the top bar" width="100%">
+<img src="docs/readme/made.png" alt="Apps from the Store. Not only dashboards. Snake, a game, at length 4; Lane Hop, a runner on three lanes of track with a train beside the runner; and Eye Break's panel from the top bar" width="100%">
 
 ## Your phone
 
-<img src="docs/readme/phone.png" alt="From any network. On the Mac, the IDE Store page for Eye Break under the banner “TeaIDE wants to install Eye Break”; on the phone, paired through the cloud, the same request with Install, Deny and Review" width="100%">
+<img src="docs/readme/phone.png" alt="Your Mac, in your pocket. From any network. A phone shows the diff of syntax.ml with Discard and Accept, under a notification “A goal ended: Fix CTE with UNION · completed”; behind it the Mac's Changes list shows syntax.ml under Accepted" width="100%">
 
-Pair your phone once with the code your Mac shows; then what needs you on the Mac reaches your phone, and you answer
-it there. The cloud only relays bytes sealed end to end (X25519, ChaCha20-Poly1305).
+Pair your phone once with the code your Mac shows. Open a chat's changes there and accept them, and the Mac has it at
+once. The cloud only relays bytes sealed end to end (X25519, ChaCha20-Poly1305).
 
 ## Why
 
@@ -41,10 +41,6 @@ it there. The cloud only relays bytes sealed end to end (X25519, ChaCha20-Poly13
 
 Each app says what it reads, which hosts it calls and which commands it runs, and nothing installs before your yes; a
 server an app brings isn't sandboxed yet, and the card says so.
-
-<img src="docs/readme/review.png" alt="Every change, reviewed. The diff of lib/syntax.ml, where infer_schema now handles both sides of a UNION, and the file's row in Changes with Discard and Accept" width="100%">
-
-The editor, the terminal, and a review of each file an agent changed, with Accept and Discard.
 
 Claude Code and Codex run as themselves on your own sign-in; or an API key (Anthropic, or any OpenAI-compatible
 endpoint).
