@@ -64,6 +64,9 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .kick{display:inline-block;margin:0 0 22px;padding:4px 12px;border:1px solid #393939;border-radius:14px;font-size:13px;line-height:18px;color:var(--sec)}.kick b{color:var(--text);font-weight:600}
 .hero h1 em{font-style:normal;background:linear-gradient(90deg,#78a9ff,#ff7eb6);-webkit-background-clip:text;background-clip:text;color:transparent}
 .kick[hidden]{display:none}
+.kick.q{margin:0 0 12px;padding:0;border:0;border-radius:0;font:600 44px/1.1 var(--sans);letter-spacing:-.03em;color:var(--sec)}
+.hero:has(.kick.q) h1{font-size:64px}
+@media (max-width:760px){.kick.q{font-size:28px;margin-bottom:8px}.hero:has(.kick.q) h1{font-size:38px}}
 .hero h1{margin:0;font:600 72px/1.02 var(--sans);letter-spacing:-.035em}
 .hero p{margin:20px auto 0;max-width:640px;font-size:19px;line-height:28px;color:var(--sec)}
 .hero small{display:block;margin:14px auto 0;max-width:720px;color:var(--sec);font-size:14px;line-height:22px}
@@ -1038,12 +1041,12 @@ const EYEBROWS = { 1: 'The IDE you’ll never outgrow.', 2: '<b>Started as an ID
 const HEROES = {
   1: { kick: '', h1: 'An IDE? An OS? <em>You decide.</em>', p: 'Your code, your agents, your team, your apps.<br>If something’s missing, just ask.' },
   2: { kick: 'Starts as an IDE. Editor, terminal, review.', h1: 'An IDE? An OS? <em>You decide.</em>', p: 'Your code, your agents, your team, your apps.<br>If something’s missing, just ask.' },
-  3: { kick: 'An IDE? An OS?', h1: 'Whatever it becomes, <em>you decide.</em>', p: 'Your code, your agents, your team, your apps.<br>If something’s missing, just ask.' },
+  3: { look: 'q', kick: 'An IDE? An OS?', h1: 'Whatever it becomes, <em>you decide.</em>', p: 'Your code, your agents, your team, your apps.<br>If something’s missing, just ask.' },
 };
 const hq = new URLSearchParams(location.search).get('h');
 if (HEROES[hq]) {
   const hv = HEROES[hq];
-  $('hkick').hidden = !hv.kick; $('hkick').textContent = hv.kick; $('hh').innerHTML = hv.h1; $('hp').innerHTML = hv.p;
+  $('hkick').hidden = !hv.kick; if (hv.look) $('hkick').classList.add(hv.look); $('hkick').textContent = hv.kick; $('hh').innerHTML = hv.h1; $('hp').innerHTML = hv.p;
   document.body.insertAdjacentHTML('beforeend', `<nav class="hpick" aria-label="Hero candidates"><span>Hero</span>${Object.keys(HEROES).map((n) => `<a href="?h=${n}" class="${n === hq ? 'on' : ''}">${n}</a>`).join('')}</nav>`);
 }
 const eq = new URLSearchParams(location.search).get('e');
