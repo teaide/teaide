@@ -19,7 +19,9 @@ type milestone = Started | Signed of Cloud_wire.Account.Id.t | Failed of failure
 val way : Cloud_wire.Pending.way -> Telemetry.attribute
 val account : Cloud_wire.Account.Id.t -> Telemetry.attribute
 val device : Cloud_wire.Device.Id.t -> Telemetry.attribute
-val sign_in : Cloud_wire.Pending.way -> milestone -> unit
+val kind : Cloud_wire.Kind.t -> Telemetry.attribute
+val back : Cloud_wire.Pending.back -> Telemetry.attribute
+val sign_in : Cloud_wire.Pending.way -> Cloud_wire.Pending.back -> milestone -> unit
 val polled : Cloud_wire.Pending.polled -> Telemetry.attribute
 val stored : string -> (Telemetry.Span.t -> 'a) -> 'a
 

@@ -20,6 +20,50 @@ type alias Mac =
 -}
 type Provider
     = GitHub
+    | Google
+    | Apple
+    | Microsoft
+
+
+{-| How a sign-in on this page began: with a provider, or a company's sign-in by a work email.
+-}
+type Way
+    = With Provider
+    | AtWorkAs String
+
+
+{-| How the account signed in: with a provider, or its company's sign-in.
+-}
+type Via
+    = Vouched Provider
+    | Company
+
+
+{-| Whether the cloud offers a company's sign-in by work email.
+-}
+type AtWork
+    = WorkSignIn
+    | NoWorkSignIn
+
+
+{-| The ways the cloud offers to sign in, providers in the board's order.
+-}
+type alias Ways =
+    { providers : List Provider, atWork : AtWork }
+
+
+{-| What the sign-in page knows of the cloud's ways: none until it answers.
+-}
+type Offer
+    = Unanswered
+    | Answered Ways
+
+
+{-| Why the cloud did not start a company's sign-in: no company for the email's domain, or no email.
+-}
+type Turned
+    = NoCompany String
+    | NotAnEmail
 
 
 {-| Why the Mac did not take the code typed: not its code, run out, or refused for no reason the phone is told.
@@ -34,10 +78,11 @@ type Refusal
 -}
 type Standing
     = Starting
-    | SignedOut
-    | Signing
-    | SignInFailed
-    | Choosing { account : String, via : Maybe Provider, macs : List Mac }
+    | SignedOut Offer
+    | SigningInAtWork { ways : Ways, turned : Maybe Turned }
+    | Signing Way
+    | SignInFailed (Maybe Way)
+    | Choosing { account : String, via : Maybe Via, macs : List Mac }
     | Pairing { mac : Mac, refusal : Maybe Refusal }
     | Locked Mac
     | Connecting Mac
@@ -71,11 +116,13 @@ type Sending
 -}
 type Cloud
     = Direct
-    | Away { standing : Standing, code : String, naming : Naming, sending : Sending }
+    | Away { standing : Standing, code : String, naming : Naming, email : String, sending : Sending }
 
 
 type Msg
-    = SignIn
+    = SignIn Way
+    | AtWorkStep
+    | Emailed String
     | Choose String
     | Coded String
     | Named String
@@ -112,13 +159,77 @@ heard =
         versions made =
             Decode.map3 (\found core shell -> made { mac = found, core = core, shell = shell }) mac (Decode.field "core" Decode.string) (Decode.field "shell" Decode.string)
 
-        provider =
+        provider word =
+            case word of
+                "github" ->
+                    Just GitHub
+
+                "google" ->
+                    Just Google
+
+                "apple" ->
+                    Just Apple
+
+                "microsoft" ->
+                    Just Microsoft
+
+                _ ->
+                    Nothing
+
+        via =
             Decode.string
                 |> Decode.andThen
                     (\word ->
+                        case ( word, provider word ) of
+                            ( _, Just vouching ) ->
+                                Decode.succeed (Vouched vouching)
+
+                            ( "sso", Nothing ) ->
+                                Decode.succeed Company
+
+                            ( other, Nothing ) ->
+                                Decode.fail other
+                    )
+
+        way =
+            Decode.oneOf
+                [ Decode.field "provider" Decode.string
+                    |> Decode.andThen (\word -> Maybe.withDefault (Decode.fail word) (Maybe.map (Decode.succeed << With) (provider word)))
+                , Decode.map AtWorkAs (Decode.field "email" Decode.string)
+                ]
+
+        ways =
+            Decode.map2
+                (\words atWork ->
+                    let
+                        offered =
+                            List.filterMap provider words
+                    in
+                    { providers = List.filter (\each -> List.member each offered) [ GitHub, Google, Apple, Microsoft ], atWork = atWork }
+                )
+                (Decode.field "providers" (Decode.list Decode.string))
+                (Decode.field "sso" Decode.string
+                    |> Decode.map
+                        (\word ->
+                            case word of
+                                "offered" ->
+                                    WorkSignIn
+
+                                _ ->
+                                    NoWorkSignIn
+                        )
+                )
+
+        turned =
+            Decode.field "refused" Decode.string
+                |> Decode.andThen
+                    (\word ->
                         case word of
-                            "github" ->
-                                Decode.succeed GitHub
+                            "no-sso" ->
+                                Decode.map NoCompany (Decode.field "domain" Decode.string)
+
+                            "not-an-email" ->
+                                Decode.succeed NotAnEmail
 
                             other ->
                                 Decode.fail other
@@ -154,18 +265,21 @@ heard =
                     Decode.succeed Starting
 
                 "signed-out" ->
-                    Decode.succeed SignedOut
+                    Decode.map SignedOut (Decode.oneOf [ Decode.map Answered ways, Decode.succeed Unanswered ])
+
+                "at-work" ->
+                    Decode.map2 (\offered why -> SigningInAtWork { ways = offered, turned = Just why }) ways turned
 
                 "signing" ->
-                    Decode.succeed Signing
+                    Decode.map Signing way
 
                 "sign-in-failed" ->
-                    Decode.succeed SignInFailed
+                    Decode.map SignInFailed (Decode.maybe way)
 
                 "choosing" ->
                     Decode.map3 (\account via macs -> Choosing { account = account, via = via, macs = macs })
                         (Decode.field "account" Decode.string)
-                        (Decode.maybe (Decode.field "via" provider))
+                        (Decode.maybe (Decode.field "via" via))
                         (Decode.field "macs" (Decode.list mac))
 
                 "asking" ->
@@ -242,12 +356,13 @@ hear told cloud =
 
                                     Suggested before ->
                                         Suggested (Maybe.withDefault before stood.phone)
+                            , email = away.email
                             }
 
                         Direct ->
-                            { code = "", naming = Suggested (Maybe.withDefault "" stood.phone) }
+                            { code = "", naming = Suggested (Maybe.withDefault "" stood.phone), email = "" }
             in
-            Away { standing = stood.standing, code = kept.code, naming = kept.naming, sending = Composing }
+            Away { standing = stood.standing, code = kept.code, naming = kept.naming, email = kept.email, sending = Composing }
 
 
 update : Msg -> Cloud -> ( Cloud, Maybe Encode.Value )
@@ -260,8 +375,59 @@ update msg cloud =
         ( _, Direct ) ->
             ( cloud, Nothing )
 
-        ( SignIn, _ ) ->
-            ( cloud, order "sign-in" [ ( "provider", Encode.string "github" ) ] )
+        ( SignIn (With provider), _ ) ->
+            ( cloud
+            , order "sign-in"
+                [ ( "provider"
+                  , Encode.string
+                        (case provider of
+                            GitHub ->
+                                "github"
+
+                            Google ->
+                                "google"
+
+                            Apple ->
+                                "apple"
+
+                            Microsoft ->
+                                "microsoft"
+                        )
+                  )
+                ]
+            )
+
+        ( SignIn (AtWorkAs email), Away away ) ->
+            ( Away { away | sending = Sent }, order "sign-in" [ ( "email", Encode.string (String.trim email) ) ] )
+
+        ( AtWorkStep, Away away ) ->
+            ( Away
+                { away
+                    | standing =
+                        case away.standing of
+                            SignedOut (Answered offered) ->
+                                SigningInAtWork { ways = offered, turned = Nothing }
+
+                            other ->
+                                other
+                }
+            , Nothing
+            )
+
+        ( Emailed email, Away away ) ->
+            ( Away
+                { away
+                    | email = email
+                    , standing =
+                        case away.standing of
+                            SigningInAtWork atWork ->
+                                SigningInAtWork { atWork | turned = Nothing }
+
+                            other ->
+                                other
+                }
+            , Nothing
+            )
 
         ( Choose device, _ ) ->
             ( cloud, order "choose" [ ( "device", Encode.string device ) ] )
@@ -316,7 +482,18 @@ update msg cloud =
             ( cloud, order "sign-out" [] )
 
         ( Back, Away away ) ->
-            ( Away { away | standing = SignedOut }, Nothing )
+            ( Away
+                { away
+                    | standing =
+                        case away.standing of
+                            SigningInAtWork atWork ->
+                                SignedOut (Answered atWork.ways)
+
+                            other ->
+                                other
+                }
+            , order "back" []
+            )
 
 
 view : (Msg -> msg) -> Cloud -> Maybe (Html msg)
@@ -334,43 +511,164 @@ view wrap cloud =
         page label placing body =
             Ui.Os.phonePage { label = label, placing = placing, body = body }
 
+        vouching provider =
+            case provider of
+                GitHub ->
+                    { brand = Ui.Os.GitHubBrand, label = "GitHub" }
+
+                Google ->
+                    { brand = Ui.Os.GoogleBrand, label = "Google" }
+
+                Apple ->
+                    { brand = Ui.Os.AppleBrand, label = "Apple" }
+
+                Microsoft ->
+                    { brand = Ui.Os.MicrosoftBrand, label = "Microsoft" }
+
+        whose way =
+            case way of
+                With provider ->
+                    (vouching provider).label
+
+                AtWorkAs _ ->
+                    "your company’s sign-in"
+
         shown away =
             case away.standing of
                 Starting ->
                     page "Connecting" Ui.Os.InMiddle [ Ui.Os.live "Connecting to TeaIDE…" ]
 
-                SignedOut ->
+                SignedOut offer ->
                     page "TeaIDE on your phone"
                         Ui.Os.FromTop
-                        [ Ui.Os.pageTitle Ui.Os.Bare "TeaIDE on your phone"
-                        , Ui.Os.said "Answer your agents, allow and review while you’re away. Your Mac does the work; this phone reaches it from any network, sealed end to end."
-                        , Ui.Os.informed { lead = "On iPhone, add it to your Home Screen first.", said = "Then open it from there and sign in once. Only then can it notify you." }
-                        , Ui.Os.signIn { slot = "cloud-sign-in", brand = Ui.Os.GitHubBrand, label = "Continue with GitHub", onPress = wrap SignIn }
-                        , Ui.Os.helper "More ways to sign in come soon. TeaIDE gets your name, email and picture only, never your repositories or files."
-                        , Ui.Os.helperLink { said = "No Mac with TeaIDE yet?", label = "Download for Mac", link = "https://teaide.dev" }
+                        ([ Ui.Os.pageTitle Ui.Os.Bare "TeaIDE on your phone"
+                         , Ui.Os.said "Answer your agents, allow and review while you’re away. Your Mac does the work; this phone reaches it from any network, sealed end to end."
+                         , Ui.Os.informed { lead = "On iPhone, add it to your Home Screen first.", said = "Then open it from there and sign in once. Only then can it notify you." }
+                         ]
+                            ++ (case offer of
+                                    Unanswered ->
+                                        [ Ui.Os.live "The TeaIDE cloud isn’t answering yet. The ways to sign in show here as soon as it answers." ]
+
+                                    Answered offered ->
+                                        (case offered.providers of
+                                            [] ->
+                                                []
+
+                                            providers ->
+                                                [ Ui.Os.ways
+                                                    { title = Ui.Os.Untitled
+                                                    , ways = List.map (\provider -> { brand = (vouching provider).brand, label = "Continue with " ++ (vouching provider).label, onPress = wrap (SignIn (With provider)) }) providers
+                                                    }
+                                                ]
+                                        )
+                                            ++ (case offered.atWork of
+                                                    WorkSignIn ->
+                                                        [ Ui.Os.ways { title = Ui.Os.Titled "At work", ways = [ { brand = Ui.Os.WorkBrand, label = "Continue with SSO", onPress = wrap AtWorkStep } ] } ]
+
+                                                    NoWorkSignIn ->
+                                                        []
+                                               )
+                                            ++ (case ( offered.providers, offered.atWork ) of
+                                                    ( [], NoWorkSignIn ) ->
+                                                        [ Ui.Os.said "This TeaIDE cloud offers no way to sign in yet." ]
+
+                                                    _ ->
+                                                        [ Ui.Os.helper "TeaIDE gets your name, email and picture only, never your repositories or files." ]
+                                               )
+                               )
+                            ++ [ Ui.Os.helperLink { said = "No Mac with TeaIDE yet?", label = "Download for Mac", link = "https://teaide.dev" } ]
+                        )
+
+                SigningInAtWork atWork ->
+                    page "Sign in with SSO"
+                        Ui.Os.FromTop
+                        [ Ui.Os.pageTitle Ui.Os.Bare "Sign in with SSO"
+                        , Ui.Os.said "Your company’s sign-in opens in the browser: Okta, Microsoft Entra, Google Workspace or another SAML or OIDC provider."
+                        , Ui.Os.field
+                            { slot = "cloud-email"
+                            , label = "Work email"
+                            , kind = Ui.Os.EmailField
+                            , value = away.email
+                            , placeholder = ""
+                            , under =
+                                case atWork.turned of
+                                    Nothing ->
+                                        Ui.Os.Helped "Your company’s admin sets SSO up once for its domain."
+
+                                    Just (NoCompany domain) ->
+                                        Ui.Os.Invalid ("No company sign-in is set up for " ++ domain ++ ". Ask your company’s admin to set SSO up, or go back and continue with another way.")
+
+                                    Just NotAnEmail ->
+                                        Ui.Os.Invalid "Type your work email, like max@example.com."
+                            , onInput = wrap << Emailed
+                            }
+                        , Ui.Os.submitted
+                            { slot = "cloud-sso"
+                            , label = "Continue"
+                            , weight = Ui.Os.Lead
+                            , readiness =
+                                case ( away.sending, String.trim away.email ) of
+                                    ( Sent, _ ) ->
+                                        Ui.Os.Answering
+
+                                    ( Composing, "" ) ->
+                                        Ui.Os.Unfilled
+
+                                    ( Composing, _ ) ->
+                                        Ui.Os.Ready
+                            , onPress = wrap (SignIn (AtWorkAs away.email))
+                            }
+                        , press "cloud-back" Ui.Os.Light "Back" Back
                         ]
 
-                Signing ->
+                Signing way ->
                     page "Signing you in"
                         Ui.Os.InMiddle
                         [ Ui.Os.live "Signing you in…"
-                        , Ui.Os.said "Back from GitHub. TeaIDE’s cloud is finishing your sign-in."
+                        , Ui.Os.said ("Back from " ++ whose way ++ ". TeaIDE’s cloud is finishing your sign-in.")
                         , Ui.Os.helper "It takes a few seconds. After 20 seconds, this page says what went wrong."
                         ]
 
-                SignInFailed ->
+                SignInFailed failed ->
                     page "Sign-in didn’t finish"
                         Ui.Os.FromTop
-                        [ Ui.Os.pageTitle Ui.Os.Bare "Sign-in didn’t finish"
-                        , Ui.Os.said "GitHub didn’t send you back, or the page was closed. Nothing was saved."
-                        , press "cloud-sign-in" Ui.Os.Lead "Try again" SignIn
-                        , press "cloud-back" Ui.Os.Light "Back" Back
-                        ]
+                        ([ Ui.Os.pageTitle Ui.Os.Bare "Sign-in didn’t finish" ]
+                            ++ (case failed of
+                                    Just way ->
+                                        [ Ui.Os.said
+                                            ((case way of
+                                                With provider ->
+                                                    (vouching provider).label
+
+                                                AtWorkAs _ ->
+                                                    "Your company’s sign-in"
+                                             )
+                                                ++ " didn’t send you back, or the page was closed. Nothing was saved."
+                                            )
+                                        , press "cloud-sign-in" Ui.Os.Lead "Try again" (SignIn way)
+                                        ]
+
+                                    Nothing ->
+                                        [ Ui.Os.said "TeaIDE’s cloud didn’t finish your sign-in. Nothing was saved." ]
+                               )
+                            ++ [ press "cloud-back" Ui.Os.Light "Back" Back ]
+                        )
 
                 Choosing choosing ->
                     let
                         with =
-                            Maybe.withDefault "" (Maybe.map (\GitHub -> " with GitHub") choosing.via)
+                            Maybe.withDefault ""
+                                (Maybe.map
+                                    (\via ->
+                                        case via of
+                                            Vouched provider ->
+                                                " with " ++ (vouching provider).label
+
+                                            Company ->
+                                                " with SSO"
+                                    )
+                                    choosing.via
+                                )
                     in
                     case choosing.macs of
                         [] ->

@@ -2,7 +2,9 @@
 // browser through the cloud"; board L, People.dc.html, the w-* states). On loopback: fake GitHub (fake-providers.mjs),
 // a cloud server that serves the app's origin, a stand-in for app.teaide.dev serving the shell packaged by
 // scripts/package-app.sh, and a Mac's core signed in with GitHub and linked. The phone (headless Chrome at 390, as an
-// iPhone) opens the app: Continue with GitHub, back from GitHub, Choose your Mac, the Mac shows a code under Waiting
+// iPhone) opens the app: it offers the fake cloud's providers and SSO by work email (a domain with no company is
+// refused under the field; one with a company starts with {email, back: "app"} and comes back to Signing you in), then
+// Continue with GitHub, back from GitHub, Choose your Mac, the Mac shows a code under Waiting
 // for you, the code typed, and the phone lands on Home — every fetch and socket of the shell carried by sealed streams
 // over the phone's /link, none to the core's own port. The cloud saw no plaintext: the code never crosses it, and
 // a phone that is only signed in gets nothing. No live models. Screenshots of each state when a folder is given.
@@ -126,10 +128,46 @@ const shoot = async (name) => {
   await phone.screenshot({ path: join(shots, `built-${name}-390.png`) });
 };
 
+const ways = ["Continue with GitHub", "Continue with Google", "Continue with Apple", "Continue with Microsoft", "Continue with SSO"];
+const offered = () => phone.evaluate(() => [...document.querySelectorAll(".hs-way")].map((way) => way.textContent.trim()));
+const started = [];
+phone.on("request", (request) => {
+  if (request.url() === `${cloud}/sign-in/start` && request.method() === "POST") started.push(JSON.parse(request.postData()));
+});
 await phone.goto(`${origin}/`);
-check("w-start: the app offers Continue with GitHub", await says(/TeaIDE on your phone/, 30000) && (await phone.locator("#cloud-sign-in").count()) === 1, (await phone.evaluate(() => document.body.innerText)).slice(0, 400));
+check("w-start: the app offers the cloud's providers in the board's order, and SSO under At work", (await onPhone((count) => document.querySelectorAll(".hs-way").length === count, ways.length, 30000)) && JSON.stringify(await offered()) === JSON.stringify(ways), JSON.stringify(await offered()));
+check("and no word of more ways to come", !/come soon/.test(await phone.evaluate(() => document.body.innerText)));
 await shoot("w-start");
-await phone.locator("#cloud-sign-in").click();
+await phone.locator('[data-press="Continue with SSO"]').click();
+check("w-sso: Continue with SSO asks for the work email", (await says(/Sign in with SSO/)) && (await phone.locator("#cloud-email[type=email]").count()) === 1);
+await shoot("w-sso");
+await phone.locator("#cloud-email").fill("max@nowhere.test");
+await phone.locator("#cloud-sso").click();
+check("w-sso-none: a domain with no company sign-in is refused under the field", await says(/No company sign-in is set up for nowhere\.test\. Ask your company’s admin/));
+await shoot("w-sso-none");
+check("the phone asked the cloud with the email and back: app", JSON.stringify(started) === JSON.stringify([{ email: "max@nowhere.test", back: "app" }]), JSON.stringify(started));
+await phone.route((address) => address.pathname.endsWith("/continue"), (route) => route.fulfill({ status: 303, headers: { location: `${origin}/#signed` } }));
+await phone.locator("#cloud-email").fill("max@acme.test");
+await phone.locator("#cloud-sso").click();
+check("w-signing-sso: a company's sign-in starts, and the page names it when back", await says(/Back from your company’s sign-in\./, 30000), (await phone.evaluate(() => document.body.innerText)).slice(0, 400));
+await shoot("w-signing-sso");
+check("it started with the email and back: app", JSON.stringify(started[1]) === JSON.stringify({ email: "max@acme.test", back: "app" }), JSON.stringify(started));
+await phone.unrouteAll();
+await phone.evaluate(() => sessionStorage.clear());
+await phone.goto(`${origin}/`);
+check("without that sign-in, the page offers the ways again", await onPhone((count) => document.querySelectorAll(".hs-way").length === count, ways.length, 30000));
+if (shots) {
+  const desk = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  await desk.goto(`${origin}/`);
+  await desk.waitForFunction((count) => document.querySelectorAll(".hs-way").length === count, ways.length, { timeout: 30000 });
+  await desk.waitForTimeout(300);
+  await desk.screenshot({ path: join(shots, "built-w-start-1440.png") });
+  await desk.locator('[data-press="Continue with SSO"]').click();
+  await desk.waitForTimeout(300);
+  await desk.screenshot({ path: join(shots, "built-w-sso-1440.png") });
+  await desk.context().close();
+}
+await phone.locator('[data-press="Continue with GitHub"]').click();
 check("w-macs: back from GitHub, the phone enrols and lists the Mac", await says(/Choose your Mac/, 40000), (await phone.evaluate(() => document.body.innerText)).slice(0, 400));
 check("the phone came back to the app's origin", phone.url().startsWith(origin), phone.url());
 await shoot("w-macs");

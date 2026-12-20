@@ -166,7 +166,7 @@ phone browser (app.teaide.dev)                cloud.teaide.dev                  
 
 ### Signing in and enrolling
 
-1. `POST /sign-in/start {provider, back: "app"}` (or `{email, back}`). `back` is `core` when absent. The poll secret goes to `sessionStorage`, and the page goes straight to `<page>/continue`, the provider: the phone is the browser, so there is no code to compare.
+1. The page offers exactly what `GET /sign-in/providers` answers, in the Mac's words: Continue with each provider, and Continue with SSO under At work when `sso` is offered, which asks for the work email. Then `POST /sign-in/start {provider, back: "app"}` (or `{email, back}`). `back` is `core` when absent. The poll secret and the way the sign-in began go to `sessionStorage` (`teaide-sign-in`), and the page goes straight to `<page>/continue`, the provider or the company's: the phone is the browser, so there is no code to compare. `no_sso` and an email that does not read keep the email page, with the Mac's words under the field.
 2. After the provider, the callback of a sign-in started with `back: app` answers `303` to `<app origin>/#signed` instead of "Return to TeaIDE" (and so does the sign-in page itself, once signed). The app origin is the server's `--app-origin` (`Release.app_origin` on the hosted server); without one the server shows its own page. No secret travels in the URL: the page polls with the secret it kept.
 3. `POST /sign-in/poll` gives the account session once; `POST /devices {name, sign, box, kind: "phone"}` enrols the phone (the server already takes `phone`); `/challenge` and `/session` give the device session, the challenge signed with the non-extractable Ed25519 key.
 4. **CORS.** The server answers `OPTIONS` and adds `Access-Control-Allow-Origin` only for its `--app-origin`, with `Authorization` and `Content-Type` allowed, no credentials (nothing is a cookie). Any other origin gets no CORS headers, so a browser on another site cannot read an answer.
@@ -218,9 +218,10 @@ One stream carries one request or one socket (`core/cloud/phone.ml`, `Cloud.Phon
 
 | State | When | Board |
 | --- | --- | --- |
-| `signed-out` | no device of the cloud on this page | w-start |
-| `signing` | back from the provider, polling | w-signing |
-| `sign-in-failed` | the poll ended without a sign-in | w-signin-failed |
+| `signed-out {providers, sso}` | no device of the cloud on this page; without `providers` while the cloud does not answer (asked again every 4 s) | w-start |
+| `at-work {email, refused, domain?, providers, sso}` | the cloud did not start a company's sign-in: `refused` is `no-sso` (with the `domain`) or `not-an-email` | w-sso-none (w-sso is the page's own) |
+| `signing {provider}` or `{email}` | back from the provider or the company's sign-in, polling | w-signing, w-signing-sso |
+| `sign-in-failed {provider}` or `{email}` | the sign-in did not start or the poll ended without one; neither when the page did not begin it | w-signin-failed |
 | `choosing {account, via, phone, macs: [{device, name}]}` | signed in, no Mac chosen (no Mac: w-none) | w-macs |
 | `asking {device, name}` | the Mac is making a code | w-ask |
 | `pairing {device, name, refused}` | the code is to type; `refused` is `wrong`, `expired`, `locked` or `unknown` after a try | w-code, w-wrong, w-expired, w-locked |
@@ -229,7 +230,7 @@ One stream carries one request or one socket (`core/cloud/phone.ml`, `Cloud.Phon
 | `older` / `newer {device, name, core, shell}` | the Mac refused the shell's version | w-old, w-new |
 | `ready {device, name}` | paired: the shell's own device check runs through the streams and lands on Home | w-home |
 
-The screens answer with the browser order `{action: "cloud", do}`, `do` being `sign-in` (with `provider`), `choose` (`device`), `ask`, `pair` (`code`, `name`), `retry`, `macs`, `reload` or `sign-out`. The page's own calls go through `TeaidePhone.request` and `TeaidePhone.socket(url)`, which are `fetch` and `new WebSocket` themselves when the page is served by its core (no `teaide-cloud` meta); on the app origin they wait for `ready` and are streams. `test/e2e/phone-cloud.mjs` drives the whole path on loopback.
+The screens answer with the browser order `{action: "cloud", do}`, `do` being `sign-in` (with `provider` or `email`), `back` (to the ways to sign in), `choose` (`device`), `ask`, `pair` (`code`, `name`), `retry`, `macs`, `reload` or `sign-out`. The page's own calls go through `TeaidePhone.request` and `TeaidePhone.socket(url)`, which are `fetch` and `new WebSocket` themselves when the page is served by its core (no `teaide-cloud` meta); on the app origin they wait for `ready` and are streams. `test/e2e/phone-cloud.mjs` drives the whole path on loopback.
 
 ### Hosting
 

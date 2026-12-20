@@ -146,7 +146,7 @@ Presence and cursors are not in the log: they travel as awareness on the `sessio
 ## People and invites
 
 - The owner is whoever holds the launch token the core prints. Their name comes from `TEAIDE_NAME`, else `USER`.
-- An approver invites from the header (**Invite**, a name, a role, how long the link lasts, **Create link**). The core enrols the person in the organization's roster with that role and answers with `http://127.0.0.1:<port>/?token=<id>.<secret>`. The modal lists the links that still admit, each with **Revoke**; revoking one closes the sessions it opened. Links survive restarts: `.teaide/team/invites.json` (mode 0600) keeps only each secret's SHA-256. People can also sign in through the organization's identity provider (`docs/decisions.md`, the shared review queue).
+- An approver invites from the header (**Invite**, a name, a role, how long the link lasts, **Create link**). The core enrols the person in the organization's roster with that role and answers with `<origin>/?token=<id>.<secret>`, at an address other computers reach: `TEAIDE_ORIGIN` (Tailscale Serve) when set, else the Wi-Fi address while the owner has Same Wi-Fi on. With neither it makes no link (`invite_unreachable`): never one at `127.0.0.1`, which only the host's own computer opens. The People sheet says where the link opens ("The link opens only on this Wi-Fi.", "…only for people on your tailnet."), and with no address it offers no Create link; signed out of TeaIDE's cloud it offers **Sign in to invite from anywhere**, which opens Home's sign-in (`Action.Account`). The modal lists the links that still admit, each with **Revoke**; revoking one closes the sessions it opened. Links survive restarts: `.teaide/team/invites.json` (mode 0600) keeps only each secret's SHA-256. People can also sign in through the organization's identity provider (`docs/decisions.md`, the shared review queue).
 - On the Home workspace the owner invites from the Chats app: **Share** opens the People sheet (`packs/home/people`), which invites to this chat by default ("Invite to this chat") or to the whole project ("All of sqlgg"), takes a name, a lifetime and a role, and shows the link once with **Copy**. A guest of one chat sees that chat alone, its changes and the files it touches, under "Greg’s TeaIDE · one chat"; a guest of the project who arrives before the owner has a chat reads "Greg hasn’t opened a chat yet. You’ll land in it when they do." and lands live. A guest never sees a control her role and scope do not allow.
 - **The secrets check.** Before **Create link** the sheet says in one line what the invite would let its guest reach ("3 secrets in this chat: a GitHub token in “Ran gh auth status”, the file .env and 1 more. Asya sees [redacted]."); **Show** lists each one. The owner's core (`Team.Veil`) looks through the project at most every 30 seconds: files of secrets by name (`.env*`, `*.pem`, `*.key`, `id_ed25519`, `.npmrc`, `credentials`, service-account JSON and the like, tracked or untracked) and token shapes in every text file (`Chat.Redaction.spans`: cloud keys, GitHub and GitLab, Slack, OpenAI and Anthropic, Stripe, npm, private key blocks, bearer tokens and JWTs, `NAME_TOKEN=value`). A chat invite counts the chat's steps and messages, the files it touches and the files of secrets; a project invite counts every file. The patterns are TeaIDE's own.
 - **Guest redaction.** One function, `Team.Veil.drawn`, runs at each boundary a guest's bytes cross: the guest's `/ws` events, the collab feed, and the brought relay down to her agent (file reads, diffs, terminal output, search, chat text, tool results). Every token shape and every value the scan found (a `.env`'s values too) reads `[redacted]`; the owner sees everything. A guest cannot open, save, edit or watch a file of secrets, nor a collab document of one (`hidden_from_guests`, "<path> holds secrets, so it stays with Greg."); her agent's `lane.read` of one is refused in plain words, and `cat .env` through `lane.run` comes back redacted. A file created after the last look is still covered by the token shapes, and its values join at the next look.
@@ -192,7 +192,7 @@ Not done yet: running commands there (a separate Shell object over a handle on t
 
 To work on your own other machine, use `teaide remote user@host[:path]` (`docs/dev.md`), or connect it as a machine (above): your ssh carries a loopback port here to that machine's daemon and its projects, so this section's tunnels are for letting other people in.
 
-The core listens on `127.0.0.1` only, on a random port, and nothing here opens another listener. To let someone on another machine in, carry their traffic to that loopback port through something that authenticates them first. The token is still required on every socket, and the `Origin` check still applies.
+The core listens on `127.0.0.1` only, on a random port, and nothing here opens another listener but the Wi-Fi switch (below). To let someone on another machine in, carry their traffic to that loopback port through something that authenticates them first. The token is still required on every socket, and the `Origin` check still applies.
 
 ### SSH tunnel
 
@@ -202,7 +202,7 @@ The guest forwards the **same** port number, so that the page's origin is still 
 ssh -N -L <port>:127.0.0.1:<port> owner@owner-host
 ```
 
-Then they open the invite link as it is. Nothing is exposed beyond the SSH server, which already authenticates them. This also works over a tailnet with Tailscale SSH.
+Then they open `http://127.0.0.1:<port>/?token=…` with the token of a link the owner made (the sheet makes links only for an address other computers reach, so the owner reads the token from one). Nothing is exposed beyond the SSH server, which already authenticates them. This also works over a tailnet with Tailscale SSH.
 
 ### Tailscale Serve
 
@@ -231,7 +231,7 @@ The owner pairs a phone (or a tablet) so it can approve, answer and steer while 
 
 ```
 Tailscale Serve (HTTPS) ──► 127.0.0.1:<port>   phone ── cookie ──► /device, /ws, /collab/feed, /pair, /unpair
-Same Wi-Fi on (192.168.1.20:7777) ──► second listener: pairing and paired devices only, plain HTTP
+Same Wi-Fi on (192.168.1.20:7777) ──► second listener: pairing, paired devices and invite links, plain HTTP
 ```
 
 ### The Wi-Fi switch
@@ -269,7 +269,7 @@ A paired phone installs TeaIDE from Safari: Share (in iOS 26 under ⋯), **Add t
 | Another site drives the phone's session (CSRF, cross-site WebSocket) | `SameSite=Strict`, and the `Origin` check on `/pair`, `/unpair` and every socket |
 | A stolen `.teaide/devices.json` | It holds SHA-256 fingerprints only (mode 0600); the log holds no secret |
 | A lost phone | **Revoke** on the computer: the credential stops working at once and its open sockets close; its push subscription is dropped |
-| Sniffing on the LAN | Only while the owner has Same Wi-Fi on: plain HTTP lets anyone on that network read the cookie and the code. The consent sheet says so before it opens, the sheet keeps saying "not encrypted" while it is on, and Turn off closes the port at once. The listener admits only pairing and paired devices, never the launch token or invitations, and refuses non-private addresses. Prefer `TEAIDE_ORIGIN` |
+| Sniffing on the LAN | Only while the owner has Same Wi-Fi on: plain HTTP lets anyone on that network read the cookie, the code and an invite link. The consent sheet says so before it opens, the sheet keeps saying "not encrypted" while it is on, and Turn off closes the port at once. The listener admits pairing and paired devices and people with an invite link (`Team.Door.By_invite`, never the launch token or an SSO session; no terminals), and refuses non-private addresses. Prefer `TEAIDE_ORIGIN` |
 | A guest or member sees the owner's account | Your devices (any widget with an `"account"` right) is the owner's own sheet: its frames never go to a guest's or member's socket (`Display.attach ~reaches`), so they get no opener, no sheet and neither the account's name nor its devices. The `cloud.*`, `device.*` and `wifi.set` commands are owner only |
 | A phone told to make the core post anywhere (SSRF through push) | Push subscriptions are accepted only for the known push services, and delivery follows no redirect |
 

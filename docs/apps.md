@@ -197,7 +197,7 @@ A built-in app has no private API: whatever it does, a widget can do with the sa
   - `revoke : String -> Task Problem ()`.
   - Roles are a closed variant: `Watch | Comment | Drive | RunAndApprove`, which is guest, member, builder and approver on the roster.
   - Scope is `ThisProject | ThisChat String`.
-  - Problems are typed: `NotAllowed`, `AboveYourRole`, `UnknownChat`, `NameEmpty`, `NameTooLong`, `NameNotText`, `UnknownInvite`, `NobodyPressed`, `Declined`, `NotGranted`, `Failed String`.
+  - Problems are typed: `NotAllowed`, `AboveYourRole`, `UnknownChat`, `NameEmpty`, `NameTooLong`, `NameNotText`, `UnknownInvite`, `Unreachable` (no address another computer reaches, so no link: never a loopback one), `NobodyPressed`, `Declined`, `NotGranted`, `Failed String`.
 - **`Phone`** (`core/widgets/lib/Phone.elm`):
   - `paired : (List Device -> msg) -> Sub msg`.
   - `pair : Task Problem Pairing`: the code, a QR data URI, the link, its lifetime in seconds, and its reach, `SameWifi | Tailscale | NotReachable`.

@@ -9,7 +9,7 @@ type opened
 (** Starts the app: at the app's origin it signs in, chooses a Mac and pairs; at a Mac's own origin it does nothing. *)
 val start : unit -> unit
 
-(** Does what a screen asked, by its [do]: sign-in, choose, ask, pair, retry, macs, reload, sign-out. *)
+(** Does what a screen asked, by its [do]: sign-in (with a provider or an email), back, choose, ask, pair, retry, macs, reload, sign-out. *)
 val act : Js.Json.t -> unit
 
 (** [fetch] at the Mac's own origin, or the same request over a sealed stream to the chosen Mac. *)

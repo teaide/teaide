@@ -5206,6 +5206,12 @@ acted act model =
                 Widget.StoreRef ->
                     storeShown (Store.opened Store.Browse model.store) model
 
+                Widget.AccountRef ->
+                    List.foldl
+                        (\event ( before, commands ) -> Tuple.mapSecond (\command -> Cmd.batch [ commands, command ]) (startEvent event before))
+                        ( model, Cmd.none )
+                        [ Start.Shared Start.Unshared, Start.WentHome, Start.Accounted Start.Unfolded ]
+
                 Widget.ThreadRef thread ->
                     update (FromThreads (Threads.Opened thread)) model
 
@@ -7985,6 +7991,9 @@ problemText owner problem =
 
         Protocol.InviteChatUnknown _ ->
             "That chat is gone. Open a chat and press Share again."
+
+        Protocol.InviteUnreachable ->
+            "No other computer reaches this one yet, so no link was made."
 
         Protocol.OutsideChat p ->
             case p.beyond of

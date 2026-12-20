@@ -99,6 +99,9 @@ documentKey ref =
             Widget.NewestReviewRef ->
                 Nothing
 
+            Widget.AccountRef ->
+                Nothing
+
             Widget.ThreadRef _ ->
                 Nothing
         )

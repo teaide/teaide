@@ -11,7 +11,8 @@
     "commands": "none",
     "network": "none",
     "people": "invite",
-    "devices": "see"
+    "devices": "see",
+    "account": "see"
   },
   "entries": [ "Share" ]
 }

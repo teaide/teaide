@@ -37,6 +37,7 @@ val way_of_json : Yojson.Safe.t -> (way, [> `Cloud_wire of Decode.error ]) resul
 
 (** A start's body: the way, and where the browser goes after; [back] is [core] when absent. *)
 val started_way_of_json : Yojson.Safe.t -> (way * back, [> `Cloud_wire of Decode.error ]) result
+val started_way_to_json : way * back -> Yojson.Safe.t
 val started_to_json : started -> Yojson.Safe.t
 val started_of_json : Yojson.Safe.t -> (started, [> `Cloud_wire of Decode.error ]) result
 val poll_to_json : Poll.t -> Yojson.Safe.t

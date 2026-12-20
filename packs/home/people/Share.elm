@@ -5,10 +5,14 @@ the people and then the agents in the chat,
 makes an invite link for a named person, to this chat (the one the owner is in, as `People.here` says; the default) or
 to the whole project (named by `People.project`), with a role and a lifetime, shows the link once with Copy, and
 lists the links that still let people in, each revoked after it asks in its row. Before the link exists it says which
-secrets the invite would reach (the secrets check): the guest reads them as [redacted]. A factory widget: it uses only
-the public `People` and `Phone` modules and the rights in its app.json.
+secrets the invite would reach (the secrets check): the guest reads them as [redacted]. A link opens only where other
+computers reach this one, on the tailnet or on this Wi-Fi, and the sheet says which; with neither it makes no link.
+Signed out of the cloud, it offers Sign in to invite from anywhere, which opens Home's account sheet. A factory widget:
+it uses only the public `People`, `Phone` and `Cloud` modules and the rights in its app.json.
 -}
 
+import Action
+import Cloud
 import Live
 import People
 import Phone
@@ -55,6 +59,7 @@ type alias Model =
     , offset : Int
     , invites : List People.Invited
     , reach : Phone.Reach
+    , account : Maybe Cloud.Account
     , name : String
     , role : People.Role
     , lasting : Lasting
@@ -74,6 +79,7 @@ type Msg
     | GotZone Int
     | GotInvites (List People.Invited)
     | GotReach Phone.Reachable
+    | GotAccount Cloud.Account
     | Typed String
     | Submitted String
     | Lasts Lasting
@@ -94,10 +100,10 @@ type Msg
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { here = [], agents = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet, secrets = { thisChat = [], project = [] }, showing = Folded }, Cmd.none )
+        { init = ( { here = [], agents = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, account = Nothing, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet, secrets = { thisChat = [], project = [] }, showing = Folded }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.agents GotAgents, People.project GotProject, People.zone GotZone, People.invites GotInvites, People.secrets GotSecrets, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.agents GotAgents, People.project GotProject, People.zone GotZone, People.invites GotInvites, People.secrets GotSecrets, Phone.reach GotReach, Cloud.account GotAccount ]
         }
 
 
@@ -127,6 +133,9 @@ update msg model =
                 People.UnknownInvite ->
                     "That link is gone already."
 
+                People.Unreachable ->
+                    "No other computer reaches this one yet."
+
                 People.NobodyPressed ->
                     "Press the button yourself to do that."
 
@@ -140,6 +149,17 @@ update msg model =
                     "It did not work: " ++ why
 
         create typed =
+            case model.reach of
+                Phone.NotReachable ->
+                    ( { model | name = typed }, Cmd.none )
+
+                Phone.Tailscale ->
+                    making typed
+
+                Phone.SameWifi ->
+                    making typed
+
+        making typed =
             ( { model | name = typed, stage = Making, note = Quiet }
             , Live.attempt Created
                 (People.invite
@@ -190,6 +210,9 @@ update msg model =
 
         GotReach reachable ->
             ( { model | reach = reachable.reach }, Cmd.none )
+
+        GotAccount account ->
+            ( { model | account = Just account }, Cmd.none )
 
         Typed typed ->
             ( { model | name = typed }, Cmd.none )
@@ -589,25 +612,63 @@ view model =
                             , after = []
                             , helper = "They see " ++ model.project ++ "’s chats and files. Not your other projects. To share one chat, open it and press Share."
                             }
-                 , case model.reach of
-                    Phone.Tailscale ->
-                        Widget.helper
-                            ("The link opens for people on your tailnet. "
-                                ++ (if String.isEmpty (String.trim model.name) then
-                                        "Whoever you invite needs to be on it."
-
-                                    else
-                                        String.trim model.name ++ " needs to be on it."
-                                   )
-                            )
-
-                    _ ->
-                        Widget.notification Widget.Info "People can’t open a link yet." "Links work over Tailscale. The Wi-Fi switch is for your own phones. Until then the link opens on this computer only."
                  ]
-                    ++ secrets (String.trim model.name)
+                    ++ opens
+                        (if String.isEmpty (String.trim model.name) then
+                            "Whoever you invite"
+
+                         else
+                            String.trim model.name
+                        )
+                    ++ (case model.reach of
+                            Phone.NotReachable ->
+                                []
+
+                            Phone.Tailscale ->
+                                secrets (String.trim model.name)
+
+                            Phone.SameWifi ->
+                                secrets (String.trim model.name)
+                       )
+                    ++ anywhere
                     ++ noted
-                    ++ [ making ]
+                    ++ making
                 )
+
+        opens who =
+            case model.reach of
+                Phone.Tailscale ->
+                    [ Widget.helper ("The link opens only for people on your tailnet. " ++ who ++ " needs to be on it.") ]
+
+                Phone.SameWifi ->
+                    [ Widget.helper ("The link opens only on this Wi-Fi. " ++ who ++ " needs to be on it.") ]
+
+                Phone.NotReachable ->
+                    [ Widget.notification Widget.Info "People can’t open a link yet." "Links work over Tailscale, or on this Wi-Fi once you allow it in Your devices." ]
+
+        anywhere =
+            let
+                offered =
+                    [ Widget.act (Action.Open Action.Account) "Sign in to invite from anywhere" ]
+            in
+            case model.account of
+                Just (Cloud.SignedOut _) ->
+                    offered
+
+                Just Cloud.Reaching ->
+                    offered
+
+                Just (Cloud.SigningIn _) ->
+                    offered
+
+                Just (Cloud.SignedIn _) ->
+                    []
+
+                Just Cloud.Unconfigured ->
+                    []
+
+                Nothing ->
+                    []
     in
     Widget.sheet
         { opener = Widget.OpenedByShare
@@ -616,10 +677,21 @@ view model =
             here
                 ++ (case model.stage of
                         Inviting ->
-                            [ form (Widget.presses [ { label = "Create link", weight = Widget.Leading, onPress = Create } ]) ]
+                            [ form
+                                (case model.reach of
+                                    Phone.NotReachable ->
+                                        []
+
+                                    Phone.Tailscale ->
+                                        [ Widget.presses [ { label = "Create link", weight = Widget.Leading, onPress = Create } ] ]
+
+                                    Phone.SameWifi ->
+                                        [ Widget.presses [ { label = "Create link", weight = Widget.Leading, onPress = Create } ] ]
+                                )
+                            ]
 
                         Making ->
-                            [ form (Widget.lede "Making the link…") ]
+                            [ form [ Widget.lede "Making the link…" ] ]
 
                         Made made ->
                             [ Widget.section ("Link for " ++ made.name)
@@ -643,7 +715,9 @@ view model =
                                         ++ "."
                                     )
                                 ]
+                                    ++ opens made.name
                                     ++ secrets made.name
+                                    ++ anywhere
                                     ++ [ Widget.presses [ { label = "Invite someone else", weight = Widget.Quiet, onPress = Again } ] ]
                                 )
                             ]

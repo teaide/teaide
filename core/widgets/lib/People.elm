@@ -25,7 +25,9 @@ when they stop (seconds since the epoch) and what they open; a link's secret is 
 `People.invite` answers, and never again. `People.revoke` ends one by its id. The roles are the board's words: `Watch`
 (sees, writes nothing), `Comment`, `Drive` (the agents) and `RunAndApprove`. A link opens `ThisProject` or `ThisChat`
 (one chat by its key, as a person's `here.item` names it, such as "goal:g1@sqlgg"): whoever comes in with it sees that
-chat, its changes and the files it touches, and nothing else; `UnknownChat` says the key names no chat.
+chat, its changes and the files it touches, and nothing else; `UnknownChat` says the key names no chat. A link opens
+at an address other computers reach (Tailscale, or this Wi-Fi once the owner allows it, `Phone.reach`); with none,
+`People.invite` makes no link and answers `Unreachable`.
 `People.secrets` gives, before a link exists, the secrets an invite would let its guest reach: to the chat the owner is
 in, and to the whole project. Each `Secret` says what it is in plain words ("a GitHub token") and where (`InChat` a
 step as the chat shows it, `InFile` a path). A guest never gets any of them: they read [redacted], and files of secrets
@@ -125,6 +127,7 @@ type Problem
     | NameTooLong
     | NameNotText
     | UnknownInvite
+    | Unreachable
     | NobodyPressed
     | Declined
     | NotGranted
@@ -423,6 +426,9 @@ problem said =
 
         "invite_unknown" ->
             UnknownInvite
+
+        "invite_unreachable" ->
+            Unreachable
 
         "unattended" ->
             NobodyPressed

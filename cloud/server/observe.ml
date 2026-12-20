@@ -63,8 +63,10 @@ let way = function
 
 let account id = ("teaide.cloud.account", `String (Cloud_wire.Account.Id.to_string id))
 let device id = ("teaide.cloud.device", `String (Cloud_wire.Device.Id.to_string id))
+let kind kind = ("teaide.cloud.device.kind", `String (Cloud_wire.Kind.to_string kind))
+let back (towards : Cloud_wire.Pending.back) = kind (match towards with Core -> Computer | App -> Phone)
 
-let sign_in asked milestone =
+let sign_in asked towards milestone =
   let stage, said, extra =
     match milestone with
     | Started -> ("started", Telemetry.Log.Info, [])
@@ -77,8 +79,8 @@ let sign_in asked milestone =
               `String (Derived.Word.said failure_to_json failure) );
           ] )
   in
-  Telemetry.Metric.add Cloud_sign_ins 1 [ way asked; ("teaide.cloud.sign_in.stage", `String stage) ];
-  Telemetry.Log.write said ("sign_in." ^ stage) (way asked :: extra)
+  Telemetry.Metric.add Cloud_sign_ins 1 [ way asked; back towards; ("teaide.cloud.sign_in.stage", `String stage) ];
+  Telemetry.Log.write said ("sign_in." ^ stage) (way asked :: back towards :: extra)
 
 let polled (answer : Cloud_wire.Pending.polled) = ("teaide.cloud.sign_in.polled", `String (match answer with Waiting -> "waiting" | Signed _ -> "signed"))
 
@@ -88,7 +90,7 @@ let stored operation work =
 
 type parting = Left [@name "left"] | Silent [@name "silent"] | Send_failed [@name "send_failed"] [@@deriving to_json] [@@compact_variants]
 
-let member_attributes (member : Member.t) = [ account member.account; device member.device.id ]
+let member_attributes (member : Member.t) = account member.account :: device member.device.id :: Option.to_list (Option.map kind member.device.kind)
 
 let joined member ~links =
   Telemetry.Metric.set Cloud_links links [];

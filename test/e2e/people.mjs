@@ -25,8 +25,10 @@ const build = resolve(process.argv[2] ?? "../../_build/default");
 const shots = process.argv[3];
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-people-")));
 const core = join(build, "core/bin/main.exe");
+const tailnet = "https://teaide-e2e.invalid";
 const env = {
   ...process.env,
+  TEAIDE_ORIGIN: tailnet,
   TEAIDE_HOME: join(scratch, "state"),
   TEAIDE_CONFIG: join(scratch, "config"),
   XDG_CONFIG_HOME: join(scratch, "xdg"),
@@ -156,7 +158,7 @@ try {
   await narrow(owner, "e2e-owner-sheet");
   await sheet.locator('[data-press="Create link"]').click();
   check("Create link (after the system sheet, if it asks) shows the link", await allowIfAsked(async () => (await owner.locator(".hs-link-text").count()) > 0));
-  const link = await owner.locator(".hs-link-text").inputValue();
+  const link = (await owner.locator(".hs-link-text").inputValue()).replace(tailnet, url.origin);
   check("the link carries a token", link.includes("token="), link);
   check("its helper says she can drive the agents in sqlgg", /can drive the agents in sqlgg until/.test(await sheet.innerText()), await sheet.innerText());
   await shoot(owner, "e2e-owner-link-1440");
@@ -268,7 +270,7 @@ try {
   await narrow(owner, "e2e-owner-chat-sheet");
   await sheet.locator('[data-press="Create link"]').click();
   check("Create link shows a link to this chat", await allowIfAsked(async () => /can drive the agents in this chat until/.test(await sheet.innerText())), await sheet.innerText());
-  const chatLink = await owner.locator(".hs-link-text").inputValue();
+  const chatLink = (await owner.locator(".hs-link-text").inputValue()).replace(tailnet, url.origin);
   check("its row says This chat", (await sheet.locator(".hs-row").filter({ hasText: "Asya" }).last().innerText()).includes("This chat"));
   await closeSheet();
 

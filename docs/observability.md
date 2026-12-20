@@ -249,11 +249,12 @@ Set the standard variables before starting the core; the `teaide-mcp` servers in
 | Span | Where | Origin | Attributes |
 | --- | --- | --- | --- |
 | `<METHOD> <route>`, e.g. `POST /sign-in/start`, `GET /sign-in/callback/:provider` | `Observe.route`, every route | `Incoming` from the request's `traceparent`, else `Entry` | `http.request.method` (`_OTHER` for unknown methods), `http.route` (the template, never the path), `http.response.status_code`; error status on 5xx |
-| `sign_in.start`, `sign_in.continue`, `sign_in.callback`, `sign_in.poll` | `Service` | `Nested` | `teaide.cloud.provider` (`github`, `google`, `microsoft`, `apple`, `sso`); `teaide.cloud.sign_in.polled` (`waiting`, `signed`); error status with the problem's code (`provider_off`, `sign_in_expired`…) or `sign_in_failed` |
-| `sign_in.identify` | `Service`, around the trade at the provider's token endpoint | `Nested` | `teaide.cloud.provider`; error status `unverified` |
-| `device.enrol`, `session.challenge`, `session.prove` | `Service` | `Nested` | `teaide.cloud.account`, `teaide.cloud.device`; error status with the problem's code |
+| `sign_in.start`, `sign_in.continue`, `sign_in.callback`, `sign_in.poll` | `Service` | `Nested` | `teaide.cloud.provider` (`github`, `google`, `microsoft`, `apple`, `sso`); `teaide.cloud.device.kind` of the device the sign-in goes back to (`computer` for a core, `phone` for the phone app; not on `sign_in.poll`); `teaide.cloud.sign_in.polled` (`waiting`, `signed`); error status with the problem's code (`provider_off`, `sign_in_expired`…) or `sign_in_failed` |
+| `sign_in.identify` | `Service`, around the trade at the provider's token endpoint | `Nested` | `teaide.cloud.provider`, `teaide.cloud.device.kind`; error status `unverified` |
+| `device.enrol` | `Service` | `Nested` | `teaide.cloud.account`, `teaide.cloud.device`, `teaide.cloud.device.kind` (`phone`, `computer`; absent when an older client sent none); error status with the problem's code |
+| `session.challenge`, `session.prove` | `Service` | `Nested` | `teaide.cloud.device`; error status with the problem's code |
 | `store.<operation>` | `Store`, each SQLite operation (`open`, `sign_in`, `principal`, `enrol`, `devices`, `revoke`, `challenge`, `prove`) | `Nested` | `teaide.cloud.store.operation`; error status `store_unavailable` only when SQLite failed |
-| `relay.open`, `relay.close`, `link.serve` | `Observe.heard`, on `/link` | `Entry` | `teaide.cloud.account`, `teaide.cloud.device`, `teaide.cloud.peer` (open); error status with the refusal's code (`peer_offline`, `stream_taken`, `rate_limited`…) |
+| `relay.open`, `relay.close`, `link.serve` | `Observe.heard`, on `/link` | `Entry` | `teaide.cloud.account`, `teaide.cloud.device`, `teaide.cloud.device.kind` (when recorded), `teaide.cloud.peer` (open); error status with the refusal's code (`peer_offline`, `stream_taken`, `rate_limited`…) |
 
 Frames carry no span: their bytes and refusals are counted.
 
@@ -263,7 +264,7 @@ Frames carry no span: their bytes and refusals are counted.
 | --- | --- | --- | --- |
 | `teaide.cloud.request.duration` | histogram | ms | `http.request.method`, `http.route` (absent for a path no route took), `http.response.status_code` |
 | `teaide.cloud.store.duration` | histogram | ms | `teaide.cloud.store.operation`, `teaide.outcome` |
-| `teaide.cloud.sign_ins` | counter | {sign-in} | `teaide.cloud.provider`, `teaide.cloud.sign_in.stage` (`started`, `signed`, `failed`) |
+| `teaide.cloud.sign_ins` | counter | {sign-in} | `teaide.cloud.provider`, `teaide.cloud.device.kind` (`computer`: back to a core; `phone`: back to the phone app), `teaide.cloud.sign_in.stage` (`started`, `signed`, `failed`) |
 | `teaide.cloud.links` | gauge | {link} | open `/link` sockets |
 | `teaide.cloud.relay.streams` | gauge | {stream} | open relayed streams |
 | `teaide.cloud.relay.bytes` | counter | By | stream data the relay passed on |
@@ -272,7 +273,7 @@ Frames carry no span: their bytes and refusals are counted.
 
 ### Logs
 
-`sign_in.started`, `sign_in.signed` (with `teaide.cloud.account`), `sign_in.failed` (warning, with `teaide.cloud.sign_in.failure`: `crossed`, `provider_refused`, `no_code`, `way_off`, `provider_unreachable`, `unverified`, `store_failed`), `link.joined`, `link.parted` (with `teaide.cloud.link.parting`: `left`, `silent`, `send_failed`), `device.revoked`. Each carries the trace and span ids of the request it happened in. The server's own stderr lines (`Dream.log`) stay as they are and are not exported.
+`sign_in.started`, `sign_in.signed` (with `teaide.cloud.account`), `sign_in.failed` (warning, with `teaide.cloud.sign_in.failure`: `crossed`, `provider_refused`, `no_code`, `way_off`, `provider_unreachable`, `unverified`, `store_failed`), each with `teaide.cloud.provider` and `teaide.cloud.device.kind`; `link.joined`, `link.parted` (with the device's `teaide.cloud.device.kind` when recorded) (with `teaide.cloud.link.parting`: `left`, `silent`, `send_failed`), `device.revoked`. Each carries the trace and span ids of the request it happened in. The server's own stderr lines (`Dream.log`) stay as they are and are not exported.
 
 ### Propagation
 
@@ -280,22 +281,35 @@ A core's requests to the cloud carry `traceparent` when the core records the spa
 
 ### Privacy
 
-The server's telemetry names routes, outcomes, providers and the opaque, random ids of accounts (`a_…`) and devices (`d_…`). It never records a session, a poll secret, a sign-in page's id, the code on the page, an OAuth code, state, nonce, PKCE challenge or verifier, a client secret or key, an access or ID token, an email address or domain, a provider's id for a person (GitHub's user id or login, `sub`, `tid`, `oid`), a person's or device's name, a device's keys, stream data, a client's address, a query string or a URL path. Failure reports from providers stay out too: a failed sign-in is counted by a fixed reason.
+The server's telemetry names routes, outcomes, providers, a device's kind (`phone` or `computer`, `Cloud_wire.Kind`'s own words) and the opaque, random ids of accounts (`a_…`) and devices (`d_…`). It never records a session, a poll secret, a sign-in page's id, the code on the page, an OAuth code, state, nonce, PKCE challenge or verifier, a client secret or key, an access or ID token, an email address or domain, a provider's id for a person (GitHub's user id or login, `sub`, `tid`, `oid`), a person's or device's name, a device's keys, stream data, a client's address, a query string or a URL path. Failure reports from providers stay out too: a failed sign-in is counted by a fixed reason.
 
-`test/pbt/cloud/pbt_cloud_telemetry.ml` checks this end to end. It runs the server's telemetry against its own OTLP receiver (settings from a file, as on the host), signs in with a generated person, client secret and names through every fake provider (`test/pbt/cloud/fake_idp.ml`, shared with `fake_providers.ml`), answers one sign-in at another provider's address, enrols two devices, takes device sessions and relays generated frames between them. Each case then looks for every secret value it used (in the forms they travel: sessions, poll secrets and keys as text and as octets) in every exported request body, protobuf as sent: traces, metrics and logs. After the last case it stops the exporter and checks every body against every case's secrets, and that the expected spans, metrics and logs went out at all. It also sends a sampled `traceparent` and checks that the caller's trace id reaches a span.
+`test/pbt/cloud/pbt_cloud_telemetry.ml` checks this end to end. It runs the server's telemetry against its own OTLP receiver (settings from a file, as on the host), signs in with a generated person, client secret and names through every fake provider (`test/pbt/cloud/fake_idp.ml`, shared with `fake_providers.ml`), answers one sign-in at another provider's address (the two go back to a core and to the phone app, in a generated order), enrols two computers and a phone, takes device sessions and relays generated frames between them. Each case then looks for every secret value it used (in the forms they travel: sessions, poll secrets and keys as text and as octets) in every exported request body, protobuf as sent: traces, metrics and logs. After the last case it stops the exporter and checks every body against every case's secrets, and that the expected spans, metrics and logs went out at all: every signal to `/otlp/v1/…` under the file's `/otlp` endpoint, each request with the file's `Authorization: Basic …` header (written percent-encoded, with base64 padding), and `teaide.cloud.device.kind` as both `phone` and `computer` in traces, metrics and logs. It also sends a sampled `traceparent` and checks that the caller's trace id reaches a span.
 
 ### On the host
 
 Render the site with `--telemetry` (`docs/dev.md`) and place `/etc/teaide-cloud/telemetry.env` by hand, like the sign-in config: never in the repository or in the rendered Puppet. The site makes it `teaide-cloud:teaide-cloud` 0600, stops `puppet apply` while it is missing, and restarts the unit when its mode changes; restart the unit by hand after editing it (`sudo systemctl restart teaide-cloud`). Without `--telemetry` the unit has no settings file and records nothing.
+
+The deploy renders with `--telemetry` when the repository variable `CLOUD_TELEMETRY` is `otlp` (`docs/release.md`, "CI and releases"); a variable rather than an input, so the deploy after each release keeps it. `scripts/deploy-cloud.sh` looks for the file's path in the rendered site and, when it is there, stops before changing anything while the host lacks a non-empty `/etc/teaide-cloud/telemetry.env`, so a deploy never leaves a server pointed at a missing file. To turn it on:
+
+```
+scp telemetry.env HOST: && ssh HOST 'sudo install -m 0600 -o teaide-cloud -g teaide-cloud telemetry.env /etc/teaide-cloud/telemetry.env && rm telemetry.env'
+gh variable set CLOUD_TELEMETRY --body otlp
+gh workflow run cloud.yml
+```
+
+`gh variable delete CLOUD_TELEMETRY` and another deploy turn it off.
 
 A free hosted backend that takes all three signals over OTLP/HTTP is Grafana Cloud's free tier (traces in Tempo, metrics in Mimir, logs in Loki). In its stack's *OpenTelemetry* (OTLP) connection page, make a token and copy the endpoint and the instance id:
 
 ```
 # /etc/teaide-cloud/telemetry.env
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp-gateway-prod-<zone>.grafana.net/otlp
+OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Basic%20<base64 of instance-id:token>
 OTEL_RESOURCE_ATTRIBUTES=deployment.environment=production
 ```
+
+One `NAME=value` per line, split at the first `=`; blank lines and `#` comments are skipped, and a value may be wrapped in `"…"` or `'…'` (the quotes are dropped, nothing inside is unescaped). The endpoint is the base: the exporter appends `/v1/traces`, `/v1/metrics` and `/v1/logs` (a trailing `/` is dropped first). `OTEL_EXPORTER_OTLP_HEADERS` splits at `,` and then at each pair's first `=`, so the base64's `=` padding stays, and `%20` becomes the space; `OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic <base64>"` reads the same. Make the base64 with `printf '%s' '<instance-id>:<token>' | base64` (no newline inside). `http/protobuf` is the default and the only protocol to use (above).
 
 Honeycomb's free plan takes traces and logs the same way (`OTEL_EXPORTER_OTLP_ENDPOINT=https://api.honeycomb.io`, `OTEL_EXPORTER_OTLP_HEADERS=x-honeycomb-team=<ingest key>`); its metrics also need `OTEL_EXPORTER_OTLP_METRICS_HEADERS=x-honeycomb-team=<ingest key>,x-honeycomb-dataset=teaide-cloud-metrics`. Both are hosted services reached over OTLP; nothing of theirs is linked into the server. The server adds no library: it uses the core's (`trace`, `opentelemetry`, `opentelemetry-client`, `opentelemetry-client-ocurl`, `ambient-context-lwt`, all MIT, table above), and `mtime` (ISC), which the core already uses.
 

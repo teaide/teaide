@@ -763,9 +763,9 @@ view model =
                             [ Widget.paragraph
                                 [ Widget.Prose "Phones on this Wi-Fi will open TeaIDE at "
                                 , Widget.Mono opening
-                                , Widget.Prose " over plain HTTP. Anyone on this network can read that traffic, the pairing code and the phone’s sign-in included."
+                                , Widget.Prose " over plain HTTP. Anyone on this network can read that traffic, pairing codes, phones’ sign-ins and invite links included."
                                 ]
-                            , Widget.lede "Only pairing and paired phones get in. Invite links and this computer’s own link never work this way. It stays on until you turn it off. Tailscale is the encrypted way."
+                            , Widget.lede "Only phones you pair and people you invite get in. This computer’s own link never works this way. It stays on until you turn it off. Tailscale is the encrypted way."
                             ]
                                 ++ noted
                         , answers = [ { label = "Not now", weight = Widget.Plain, onPress = Show Plain }, { label = "Allow on this Wi-Fi", weight = Widget.Leading, onPress = Allow } ]

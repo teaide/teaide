@@ -85,13 +85,29 @@ type enrolled = { id : string; named : string; account : string; via : string }
 (** Why a pairing did not take. *)
 type refused = Wrong | Expired | Locked | Unknown
 
+(** How a sign-in began: with a provider, by the cloud's word for it, or a company's, by a work email. *)
+type way = With of string | At_work of string
+
+(** Whether the cloud offers a company's sign-in by work email. *)
+type sso = Sso_offered | No_sso
+
+(** The ways the cloud offers to sign in. *)
+type ways = { providers : string list; sso : sso }
+
+(** What the sign-in page knows of the cloud's ways: none until it answers. *)
+type offer = Unanswered | Answered of ways
+
+(** Why the cloud did not start a company's sign-in: no company for the email's domain, or no email. *)
+type turned = No_company of string | Not_an_email
+
 (** Where the phone app is: each state is a screen of board L's "Your phone from anywhere". *)
 type state =
   | Direct  (** Served by the Mac's own core: nothing to do. *)
   | Starting
-  | Signed_out
-  | Signing
-  | Sign_in_failed
+  | Signed_out of offer
+  | Turned_away of { ways : ways; email : string; turned : turned }
+  | Signing of way
+  | Sign_in_failed of way option  (** With how it began, when this page began it. *)
   | Choosing of { who : enrolled; macs : mac list }
   | Asking of mac
   | Pairing of { mac : mac; refused : refused option }
@@ -122,17 +138,33 @@ let device_name () =
        (fun (pattern, name) -> match holds pattern with true -> Some name | false -> None)
        [ ("iPhone", "iPhone"); ("iPad", "iPad"); ("Android.*Mobile", "Android phone"); ("Android", "Android tablet"); ("Macintosh", "Mac") ])
 
+let way_field = function With provider -> ("provider", str provider) | At_work email -> ("email", str email)
+
+let way_of json =
+  match (text "provider" json, text "email" json) with
+  | Some provider, _ -> Some (With provider)
+  | None, Some email -> Some (At_work email)
+  | None, None -> None
+
 let bytes text = Option.value (Phone_seal.decoded text) ~default:(Phone_seal.text "")
 
 let told () =
   let mac (mac : mac) = [ ("device", str mac.device); ("name", str mac.name) ] in
+  let ways { providers; sso } =
+    [ ("providers", Js.Json.array (Array.of_list (List.map str providers))); ("sso", str (match sso with Sso_offered -> "offered" | No_sso -> "none")) ]
+  in
   let words =
     match !state with
     | Direct -> [ ("state", str "direct") ]
     | Starting -> [ ("state", str "starting") ]
-    | Signed_out -> [ ("state", str "signed-out") ]
-    | Signing -> [ ("state", str "signing") ]
-    | Sign_in_failed -> [ ("state", str "sign-in-failed") ]
+    | Signed_out Unanswered -> [ ("state", str "signed-out") ]
+    | Signed_out (Answered offered) -> ("state", str "signed-out") :: ways offered
+    | Turned_away { ways = offered; email; turned } ->
+        ("state", str "at-work") :: ("email", str email)
+        :: (match turned with No_company domain -> [ ("refused", str "no-sso"); ("domain", str domain) ] | Not_an_email -> [ ("refused", str "not-an-email") ])
+        @ ways offered
+    | Signing begun -> [ ("state", str "signing"); way_field begun ]
+    | Sign_in_failed begun -> ("state", str "sign-in-failed") :: Option.fold begun ~none:[] ~some:(fun begun -> [ way_field begun ])
     | Choosing { who; macs } ->
         [ ("state", str "choosing"); ("account", str who.account); ("via", str who.via); ("phone", str who.named); ("macs", Js.Json.array (Array.of_list (List.map (fun found -> obj (mac found)) macs))) ]
     | Asking found -> ("state", str "asking") :: ("phone", str (device_name ())) :: mac found
@@ -434,12 +466,12 @@ let pair typed name =
               | _ -> resolved (moved (Option.value (versioned mac said) ~default:(Pairing { mac; refused = Some (match refusal said with "expired" | "used" -> Expired | "locked" -> Locked | _ -> Unknown) }))))
           | Some (Error said) -> resolved (moved (Pairing { mac; refused = Some (match refusal said with "locked" -> Locked | "busy" -> Unknown | _ -> Wrong) }))
           | None -> resolved (moved (Offline mac))))
-  | (Direct | Starting | Signed_out | Signing | Sign_in_failed | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _), _ -> resolved ()
+  | (Direct | Starting | Signed_out _ | Turned_away _ | Signing _ | Sign_in_failed _ | Choosing _ | Asking _ | Connecting _ | Ready _ | Offline _ | Older _ | Newer _), _ -> resolved ()
 
-let choosing (device : enrolled) =
+let choosing begun (device : enrolled) =
   let* wire = wired () in
   match wire with
-  | None -> resolved (moved Sign_in_failed)
+  | None -> resolved (moved (Sign_in_failed begun))
   | Some wire ->
       let* known = chosen () in
       let show peers =
@@ -451,23 +483,44 @@ let choosing (device : enrolled) =
       later (fun () -> match !state with Starting -> show wire.peers | _ -> ()) 4000;
       resolved ()
 
-let finish (status, said) =
-  match (status, Option.bind said (text "session"), Option.bind said (field "account")) with
-  | 200, Some session, Some account -> (
-      let* device = enrol ~session ~account:(Option.value (text "name" account) ~default:"") ~via:(Option.value (Option.bind said (text "via")) ~default:"") in
-      match device with Some device -> choosing device | None -> resolved (moved Sign_in_failed))
-  | _ -> resolved (moved Sign_in_failed)
-
-let rec polled poll tries =
+let rec polled begun poll tries =
   let* status, said = call "POST" "/sign-in/poll" (Some (obj [ ("poll", str poll) ])) in
+  let failed () =
+    session_remove "teaide-sign-in";
+    resolved (moved (Sign_in_failed (Some begun)))
+  in
   match (status, Option.bind said (text "state")) with
-  | 200, Some "signed" ->
-      session_remove "teaide-poll";
-      finish (200, Option.bind said (field "signed"))
-  | 200, Some "waiting" when tries < 30 -> Js.Promise.make (fun ~resolve ~reject:_ -> later (fun () -> resolve (polled poll (tries + 1)) [@u]) 2000) |> Js.Promise.then_ (fun next -> next)
-  | _ ->
-      session_remove "teaide-poll";
-      resolved (moved Sign_in_failed)
+  | 200, Some "signed" -> (
+      session_remove "teaide-sign-in";
+      let signed = Option.bind said (field "signed") in
+      match (Option.bind signed (text "session"), Option.bind signed (field "account")) with
+      | Some session, Some account -> (
+          let* device = enrol ~session ~account:(Option.value (text "name" account) ~default:"") ~via:(Option.value (Option.bind signed (text "via")) ~default:"") in
+          match device with Some device -> choosing (Some begun) device | None -> failed ())
+      | _ -> failed ())
+  | 200, Some "waiting" when tries < 30 -> Js.Promise.make (fun ~resolve ~reject:_ -> later (fun () -> resolve (polled begun poll (tries + 1)) [@u]) 2000) |> Js.Promise.then_ (fun next -> next)
+  | _ -> failed ()
+
+let offered () =
+  let* status, said = call "GET" "/sign-in/providers" None in
+  resolved
+    (match (status, said) with
+    | 200, Some json ->
+        Some
+          {
+            providers = Option.fold (Option.bind (field "providers" json) Js.Json.decodeArray) ~none:[] ~some:(fun words -> List.filter_map Js.Json.decodeString (Array.to_list words));
+            sso = (match text "sso" json with Some "offered" -> Sso_offered | Some _ | None -> No_sso);
+          }
+    | _ -> None)
+
+let rec signed_out () =
+  let* found = offered () in
+  match found with
+  | Some ways -> resolved (moved (Signed_out (Answered ways)))
+  | None ->
+      moved (Signed_out Unanswered);
+      later (fun () -> match !state with Signed_out Unanswered -> ignore (signed_out ()) | _ -> ()) 4000;
+      resolved ()
 
 let start () =
   match cloud with
@@ -476,27 +529,43 @@ let start () =
       told ();
       ignore
         (let* device = enrolled () in
-         match (device, Js.Nullable.toOption (session_get "teaide-poll")) with
-         | Some device, _ -> choosing device
-         | None, Some poll ->
-             moved Signing;
-             polled poll 0
-         | None, None -> resolved (moved Signed_out))
+         let pending = Option.bind (Js.Nullable.toOption (session_get "teaide-sign-in")) parsed in
+         match (device, Option.bind pending (text "poll"), Option.bind pending way_of) with
+         | Some device, _, _ -> choosing None device
+         | None, Some poll, Some begun ->
+             moved (Signing begun);
+             polled begun poll 0
+         | None, (Some _ | None), (Some _ | None) -> signed_out ())
 
 let act order =
   let given name = Option.value (text name order) ~default:"" in
   match (text "do" order, cloud) with
   | Some "sign-in", Some _ ->
-      ignore
-        (let* status, said = call "POST" "/sign-in/start" (Some (obj [ ("provider", str (given "provider")); ("back", str "app") ])) in
-         match (status, Option.bind said (text "page"), Option.bind said (text "poll")) with
-         | 200, Some page, Some poll ->
-             session_set "teaide-poll" poll;
-             resolved (assign location (page ^ "/continue"))
-         | _ -> resolved (moved Sign_in_failed))
-  | Some "sign-in-by-name", Some _ ->
-      moved Signing;
-      ignore (Js.Promise.then_ finish (call "POST" "/signin" (Some (obj [ ("name", str (given "name")) ]))))
+      Option.iter
+        (fun begun ->
+          ignore
+            (let* status, said = call "POST" "/sign-in/start" (Some (obj [ way_field begun; ("back", str "app") ])) in
+             match (status, Option.bind said (text "page"), Option.bind said (text "poll")) with
+             | 200, Some page, Some poll ->
+                 session_set "teaide-sign-in" (Js.Json.stringify (obj [ ("poll", str poll); way_field begun ]));
+                 resolved (assign location (page ^ "/continue"))
+             | _ -> (
+                 let turned =
+                   match (begun, Option.bind said (text "code")) with
+                   | At_work email, Some "no_sso" -> Some (email, No_company (Option.value (Option.bind said (text "domain")) ~default:""))
+                   | At_work email, Some "malformed" -> Some (email, Not_an_email)
+                   | (With _ | At_work _), _ -> None
+                 in
+                 match turned with
+                 | None -> resolved (moved (Sign_in_failed (Some begun)))
+                 | Some (email, turned) ->
+                     let* found = offered () in
+                     resolved (moved (Option.fold found ~none:(Sign_in_failed (Some begun)) ~some:(fun ways -> Turned_away { ways; email; turned }))))))
+        (way_of order)
+  | Some "back", Some _ -> (
+      match !state with
+      | Turned_away { ways; _ } | Signed_out (Answered ways) -> moved (Signed_out (Answered ways))
+      | _ -> ignore (signed_out ()))
   | Some "choose", Some _ -> (
       match !state with
       | Choosing { macs; _ } ->
@@ -522,7 +591,7 @@ let act order =
         (let* () = forget "device" in
          let* () = forget "mac" in
          Option.iter (fun wire -> link_close wire.link) !current;
-         resolved (moved Signed_out))
+         signed_out ())
   | _ -> ()
 
 let ready_mac () =

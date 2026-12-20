@@ -1278,6 +1278,7 @@ let protocol =
               case "invite_role_unknown" [ field "role" String ];
               case "invite_role_above" [ field "role" (Variant "team_role"); field "inviter" (Variant "team_role") ];
               case "invite_chat_unknown" [ field "chat" String ];
+              case "invite_unreachable" [];
               case "outside_chat" [ field "beyond" (Variant "beyond_chat") ];
               case "hidden_from_guests" [ field "path" String ];
               case "admission_ended" [];
