@@ -96,8 +96,8 @@ try {
   await page.goto(address.href);
   await page.locator('.hs-dock [data-dock="view:threads"]').click();
   const folder = (name) => page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: new RegExp("^" + name + "$") }) });
-  for (const name of ["General", "alpha", "beta", "gamma"]) await folder(name).waitFor({ timeout: 20000 });
-  check("the list shows General and every opened project", true);
+  for (const name of ["Without a workspace", "alpha", "beta", "gamma"]) await folder(name).waitFor({ timeout: 20000 });
+  check("the list shows General (Without a workspace, as board G names it) and every opened project", true);
 
   await page.locator("[data-chat-new]").click();
   const say = page.locator("#ch-say");
@@ -105,7 +105,7 @@ try {
   await say.press("Enter");
   await page.locator(".ch-thread").getByText(generalAnswer).waitFor({ timeout: 60000 });
   check("a general question from New chat is answered in the same window", new URL(page.url()).origin === address.origin);
-  await folder("General").locator(".ch-row[data-chat]").filter({ hasText: general }).waitFor({ timeout: 20000 });
+  await folder("Without a workspace").locator(".ch-row[data-chat]").filter({ hasText: general }).waitFor({ timeout: 20000 });
   check("the answered chat is listed under General", true);
   if (screenshots) await page.screenshot({ path: join(screenshots, "window-general-1440.png") });
 
@@ -122,7 +122,7 @@ try {
   check("a follow-up sent from this window goes to beta's core and is answered here", true);
   if (screenshots) await page.screenshot({ path: join(screenshots, "window-beta-1440.png") });
 
-  await folder("General").locator(".ch-row[data-chat]").filter({ hasText: general }).click();
+  await folder("Without a workspace").locator(".ch-row[data-chat]").filter({ hasText: general }).click();
   await page.locator(".ch-thread").getByText(generalAnswer).waitFor({ timeout: 20000 });
   check("picking the General chat again shows its thread from General's core", true);
 
