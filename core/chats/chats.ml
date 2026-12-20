@@ -616,7 +616,7 @@ let shown t session =
             Option.map
               (fun (id, _, _) -> id)
               (List.find_map Fun.id
-                 [ List.find_opt (fun (_, _, replied) -> Option.fold ~none:true ~some:(fun replied -> moment <= replied) replied) before; List.nth_opt before 0; List.nth_opt turns 0 ])
+                 [ List.find_opt (fun (_, _, replied) -> moment <= Option.value ~default:moment replied) before; List.nth_opt before 0; List.nth_opt turns 0 ])
           in
           let owner = function Opens id | Answers id -> Some id | During moment -> under_way moment in
           let goal_placed (g : goal) =
