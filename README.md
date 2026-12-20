@@ -1,44 +1,39 @@
-<a href="https://teaide.dev"><img src="docs/readme/hero.png" alt="TeaIDE. An IDE you make by asking. A prompt reads “My eyes hurt”; TeaIDE asks to install Eye Break from the Store, and Eye Break’s timer opens from the top bar, 19:58 until your eyes rest" width="100%"></a>
+<a href="https://teaide.dev"><img src="docs/readme/hero.png" alt="TeaIDE. An IDE you make by asking. The prompt “Add a break timer to my top bar”; step 1, TeaIDE asks to install Eye Break from the Store; step 2, Eye Break’s panel opens from the top bar, 19:58 until your eyes rest" width="100%"></a>
 
 <div align="center">
 
-**Say what's missing. An agent writes it as a widget or finds one in the Store, and TeaIDE asks before installing it.**
+**Ask for what's missing. An agent writes it as a widget or finds one in the Store, and TeaIDE asks before installing it.**
 
-![macOS · Linux](https://img.shields.io/badge/macOS%20%C2%B7%20Linux-111111?style=for-the-badge&labelColor=000000&logo=apple&logoColor=white)
-![OCaml 5.4](https://img.shields.io/badge/OCaml-5.4-111111?style=for-the-badge&labelColor=000000&logo=ocaml&logoColor=white)
-![Elm via Dartea](https://img.shields.io/badge/widgets-Elm%20%C2%B7%20Dartea-111111?style=for-the-badge&labelColor=000000&logo=elm&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.1.1-4589ff?style=for-the-badge&labelColor=000000)
-
-[Install](#install) · [See it](#see-it) · [Why](#why) · [How it's built](#how-its-built) · [Build](#build) · [teaide.dev](https://teaide.dev)
+[Install](#install) · [See it](#see-it) · [Your phone](#your-phone) · [How it's built](#how-its-built) · [Build](#build)
 
 </div>
-
-<br>
-
-<img src="docs/readme/facts.png" alt="At a glance: 1 line to install on Mac and Linux; 3 layers in one language, Dartea, teagent and TeaIDE; phone and Mac sealed end to end, the cloud relays ciphertext; your plan: Claude Code, Codex or an API key" width="100%">
 
 ## Install
 
 ```sh
-curl -fsSL https://teaide.dev/download/latest/install.sh | sh   # that's it
+curl -fsSL https://teaide.dev/download/latest/install.sh | sh
 ```
 
-Homebrew: `brew install --cask teaide/tap/teaide` on macOS, `brew install teaide/tap/teaide` on Linux.
-Also a [`.dmg`](https://teaide.dev/download/TeaIDE.dmg), `.deb`, `.rpm` and tarballs ([SHA256SUMS](https://teaide.dev/download/latest/SHA256SUMS)).
-The Mac app isn't notarized yet: the curl line needs nothing more, a downloaded `.dmg` opens once through
-System Settings → Privacy & Security → Open Anyway.
+macOS on Apple silicon and Linux. Also `brew install --cask teaide/tap/teaide` on macOS, `brew install
+teaide/tap/teaide` on Linux, a [`.dmg`](https://teaide.dev/download/TeaIDE.dmg), `.deb`, `.rpm` and tarballs
+([SHA256SUMS](https://teaide.dev/download/latest/SHA256SUMS)). The Mac app isn't notarized yet: the curl line needs nothing more,
+a downloaded `.dmg` opens once through System Settings → Privacy & Security → Open Anyway.
 
 ## See it
 
 "Make me a widget that…" asks an agent to write one in Elm. The widget is checked before you see it, and TeaIDE
-asks before it reads anything. The Store already has a few that are not dashboards:
+asks before it reads anything. When the Store already has one, the agent picks that instead:
 
-<img src="docs/readme/made.png" alt="In the Store of 0.1.1. Not only dashboards. Three apps as they run in TeaIDE: Snake, a game, at length 4; Plasma, a GLSL shader of blue and pink rings; and Eye Break’s panel from the top bar, 19:58 until your eyes rest" width="100%">
+<img src="docs/readme/demo.gif" alt="Typing “Add a break timer to my top bar”: the agent says it is looking in the Store for a break timer, TeaIDE asks to install Eye Break, and a countdown lands in the top bar with its panel open" width="100%">
 
-When the Store already has what you need, the agent picks that instead. Here I typed "my eyes hurt", it asked before
-installing Eye Break, and a break timer landed in my top bar. That one is a recording of 0.1.1.
+<img src="docs/readme/made.png" alt="In the Store of 0.1.1. Not only dashboards. Three apps as they run in TeaIDE: Snake, a game, at length 4; Plasma, a GLSL shader of blue and pink rings; and Eye Break’s panel from the top bar" width="100%">
 
-<img src="docs/readme/demo.gif" alt="Typing “my eyes hurt”: the agent says it is looking in the Store for something for tired eyes, TeaIDE asks to install Eye Break, and a countdown lands in the top bar with its panel open" width="100%">
+## Your phone
+
+<img src="docs/readme/phone.png" alt="From any network. Your Mac shows, under Waiting for you, that “iPhone” asks to reach this Mac, with the code E95P-7Y6Y; the phone, pairing with MacBook-Pro, has the same code typed in" width="100%">
+
+Pair your phone once with the code your Mac shows, then answer your agents from anywhere. The cloud only relays
+bytes sealed end to end (X25519, ChaCha20-Poly1305).
 
 ## Why
 
@@ -59,35 +54,21 @@ Discard.
 
 </td>
 </tr>
-<tr>
-<td valign="top">
-<img src="docs/readme/why-phone.png" alt="From any network: the Mac shows the code 7KQ2-M9XD under Waiting for you, and the phone, pairing with Max’s MacBook, has the same code typed in" width="100%">
-
-**From any network.** Pair your phone once with a code from your Mac, then answer your agents from anywhere.
-The cloud only relays bytes sealed end to end (X25519, ChaCha20-Poly1305).
-
-</td>
-<td valign="top">
-<img src="docs/readme/why-agents.png" alt="Your agents, your plan: the model settings list Codex CLI on your ChatGPT sign-in, Claude Code on your Claude sign-in, the Anthropic API with your key, any OpenAI-compatible endpoint such as Qwen, and Replay of recorded replies" width="100%">
-
-**Your agents, your plan.** Claude Code and Codex run as themselves, on the sign-ins you already have. Or the
-Anthropic API with your key, or any OpenAI-compatible endpoint, such as Qwen through Ollama.
-
-</td>
-</tr>
 </table>
+
+Claude Code and Codex run as themselves on your own sign-in; or an API key (Anthropic, or any OpenAI-compatible
+endpoint).
 
 ## How it's built
 
 <img src="docs/readme/stack.png" alt="How it’s built: widgets and agents speak Elm, and Dartea, under both, is written in OCaml. TeaIDE, 2026: each widget is an Elm program that declares what it reads and asks first, shown with an excerpt of a Sentry widget. teagent, 2026: the model writes one typed program, a wrong call is a type error and every effect is a Task the host rules, shown with a step that renames Foo.bar and runs dune build. Dartea, 2023: an Elm compiler by hand, shown with its MISSING PATTERNS report for a case that misses Reopen" width="100%">
 
-- **[Dartea](https://github.com/jongleb/dartea)** is an Elm compiler I started by hand in 2023 to learn System F and
-  Maranget's pattern matching. It compiles TeaIDE's shell, without a virtual DOM.
-- **[teagent](https://github.com/jongleb/teagent)** is the kernel. The model writes one Elm program for the
-  whole step; every effect, from a file write to a process, a fetch or a model turn, is a `Task` under a job
-  with quotas and a journal. Agents and widgets pass the same gates.
-- **TeaIDE is the harness, not the runtime.** Claude Code and Codex run as themselves, with their own file and
-  shell tools off; TeaIDE's MCP server is their only way into the project. The core is OCaml 5.4.
+- **[Dartea](https://github.com/jongleb/dartea)** is an Elm compiler I started by hand in 2023. It compiles TeaIDE's
+  shell, without a virtual DOM.
+- **[teagent](https://github.com/jongleb/teagent)** is the kernel. The model writes one Elm program for the whole
+  step, and every effect in it is a `Task` under a job with quotas and a journal.
+- **TeaIDE is the harness, not the runtime.** Claude Code and Codex run with their own file and shell tools off;
+  TeaIDE's MCP server is their only way into the project. The core is OCaml 5.4.
 
 ## Build
 
@@ -110,7 +91,7 @@ More in [docs/dev.md](docs/dev.md).
 | | 0.1.1 |
 | --- | --- |
 | ✅ | macOS on Apple silicon, Linux on x86_64 and arm64 |
-| ✅ | Widgets from a prompt, the Store, consent before anything runs |
+| ✅ | Widgets from a prompt, the Store, consent before an app installs |
 | ✅ | Your phone from any network, sealed end to end |
 | ✅ | Shared chats with your own agent and plan |
 | ⏳ | Guests from another network without Tailscale |
