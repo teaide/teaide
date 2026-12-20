@@ -483,6 +483,33 @@ let () =
           match Chats.shown (Chats.of_events (asked :: acted) [ said ]) (Thread_session { conversation = thread 0 }) with
           | Some { entries = Chat_said _ :: rest; _ } -> acted_entries rest = actions
           | Some _ | None -> false);
+      Test.make ~name:"chats: a moved thread's ended work tells words the thread holds as the turn that said them, so its answers reply to a turn"
+        ~count
+        Gen.(pair (list_size (int_range 0 4) (oneof_list [ Says; Answers; Fails ])) (list_size (int_range 0 4) (oneof_list [ "why?"; "open sqlgg project" ])))
+        (fun (spoken, goals) ->
+          let said = thread_of 0 spoken in
+          let log =
+            List.concat
+              (List.mapi
+                 (fun g words ->
+                   let at seq body : Protocol.event = { seq = (g * 3) + seq; ts = 2000. +. float_of_int ((g * 3) + seq); session = Session_id "s"; body } in
+                   [
+                     at 0 (Protocol.Goal_created { goal = goal g; text = words });
+                     at 1 (Goal_contexted { goal = goal g; items = [ { source = Of_conversation { conversation = thread 0 }; fit = Whole; bytes = 1 } ] });
+                     at 2 (Goal_ended { goal = goal g; ending = No_work { reason = "done" } });
+                   ])
+                 goals)
+          in
+          let holds text = List.exists (fun (turn : Chat.Conversation.turn) -> match turn.turn with Said { text = held; _ } -> held = text | _ -> false) said.turns in
+          let told = Chats.told (Chats.of_events log [ said ]) (thread 0) in
+          List.length told = List.length goals
+          && List.for_all2
+               (fun words (told : Chats.told) ->
+                 match told with
+                 | Told_said id -> List.exists (fun (turn : Chat.Conversation.turn) -> match turn.turn with Said { text; _ } -> turn.id = id && text = words | _ -> false) said.turns
+                 | Told_words text -> text = words && not (holds words)
+                 | Told_acted _ | Told_answer _ -> false)
+               goals told);
       Test.make ~name:"chats: a thread's later words go to its work while it runs, else to one model turn, whatever they say; the same work goes on unless the person stopped it"
         ~count
         Gen.(

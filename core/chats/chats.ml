@@ -719,10 +719,10 @@ let shown t session =
             : Protocol.chat_thread))
         (List.find_opt (fun (g : goal) -> g.id = id) (own t))
 
-type told = Told_words of string | Told_acted of Protocol.chat_action | Told_answer of string
+type told = Told_words of string | Told_said of Chat.Ulid.t | Told_acted of Protocol.chat_action | Told_answer of string
 
 let told t thread =
-  let spoken = Option.fold ~none:[] ~some:said (List.find_opt (fun c -> conversation c = thread) t.threads) in
+  let turns = Option.fold ~none:[] ~some:(fun (c : Chat.Conversation.t) -> List.rev c.turns) (List.find_opt (fun c -> conversation c = thread) t.threads) in
   List.concat_map
     (fun (g : goal) ->
       match (g.owner = Some thread, g.course) with
@@ -730,8 +730,16 @@ let told t thread =
           List.filter_map
             (fun (item : item) ->
               match item.said with
-              | Words { text; _ } when List.mem text spoken -> None
-              | Words { text; _ } -> Some (Told_words text)
+              | Words { text; _ } ->
+                  Some
+                    (Option.fold ~none:(Told_words text)
+                       ~some:(fun said -> Told_said said)
+                       (List.find_map
+                          (fun (turn : Chat.Conversation.turn) ->
+                            match turn.turn with
+                            | Said { text = spoken; _ } when spoken = text -> Some turn.id
+                            | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> None)
+                          turns))
               | Acted action -> Some (Told_acted action)
               | Workspaces { direct = Some folder; _ } -> Some (Told_acted (Action_opened { folder }))
               | Message { text; _ } | Summary text | Asked { question = text; _ } -> Some (Told_answer text)
