@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Landing hero: an OS you build by asking</title>
+<title>Landing hero: an IDE or an OS, you decide</title>
 <link rel="stylesheet" href="./fonts.css">
 <link rel="stylesheet" href="./icons.css">
 <style>
@@ -63,6 +63,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .hero .trust span+span::before{content:"·";margin:0 10px;color:#6f6f6f}
 .kick{display:inline-block;margin:0 0 22px;padding:4px 12px;border:1px solid #393939;border-radius:14px;font-size:13px;line-height:18px;color:var(--sec)}.kick b{color:var(--text);font-weight:600}
 .hero h1 em{font-style:normal;background:linear-gradient(90deg,#78a9ff,#ff7eb6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.kick[hidden]{display:none}
 .hero h1{margin:0;font:600 72px/1.02 var(--sans);letter-spacing:-.035em}
 .hero p{margin:20px auto 0;max-width:640px;font-size:19px;line-height:28px;color:var(--sec)}
 .hero small{display:block;margin:14px auto 0;max-width:720px;color:var(--sec);font-size:14px;line-height:22px}
@@ -518,9 +519,9 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
     <div class="fw f-fix" data-k="4" style="--x:min(50vw - 150px, 590px);--t:58%;--fy:-160px"><div class="fw-h"><b>Fix ready</b><small>on your phone too</small></div><p>TypeError in emit_case · 2 files · 214 tests pass</p><div class="fw-btns"><span class="b1">Accept</span><span>Review</span></div></div>
     <div class="fw f-mine" id="fmine" style="--x:min(50vw - 150px, 590px);--t:58%;--fy:-160px"><div class="fw-h"><b id="fmt"></b><small>yours, once you install</small></div><div class="fw-sk"><i></i><i></i><i></i></div></div>
   </div>
-  <span class="kick" id="hkick">The IDE you&rsquo;ll never outgrow.</span>
-  <h1>An OS you build <em>by asking.</em></h1>
-  <p>Stop hunting for plugins. Ask for what&rsquo;s missing &mdash; it runs as a live widget next to your code.</p>
+  <span class="kick" id="hkick" hidden></span>
+  <h1 id="hh">An IDE? An OS? <em>You decide.</em></h1>
+  <p id="hp">Your code, your agents, your team, your apps.<br>If something&rsquo;s missing, just ask.</p>
   <form class="ask" id="ask"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><input class="ask-t" id="askt" autocomplete="off" aria-label="Ask for anything" placeholder="Ask for anything…"><span class="ask-to">To: Claude ▾</span><button class="ask-go" id="askgo" aria-label="Send"><span class="chat-icon chat-icon--send"></span></button></form>
   <p class="ask-r" id="askr" aria-live="polite"></p>
   <div class="inst" id="install"><code><span aria-hidden="true">$ </span>curl -fsSL https://teaide.dev/download/latest/install.sh | sh</code><button class="cp" type="button" data-copy="curl -fsSL https://teaide.dev/download/latest/install.sh | sh">Copy</button></div><p class="inst-n">macOS on Apple silicon, or Linux on x86_64 and arm64. One line.</p>
@@ -1033,6 +1034,18 @@ const aurora = (c) => {
 };
 mini();
 const EYEBROWS = { 1: 'The IDE you’ll never outgrow.', 2: '<b>Started as an IDE.</b> Grew into an OS.', 3: 'Beyond editors and plugins.' };
+/* Hero candidates, maintainer 2026-12-20: 1 is his wording; preview the others with ?h=2 or ?h=3. */
+const HEROES = {
+  1: { kick: '', h1: 'An IDE? An OS? <em>You decide.</em>', p: 'Your code, your agents, your team, your apps.<br>If something’s missing, just ask.' },
+  2: { kick: 'Starts as an IDE. Editor, terminal, review.', h1: 'An IDE? An OS? <em>You decide.</em>', p: 'Your code, your agents, your team, your apps.<br>If something’s missing, just ask.' },
+  3: { kick: 'An IDE? An OS?', h1: 'Whatever it becomes, <em>you decide.</em>', p: 'Your code, your agents, your team, your apps.<br>If something’s missing, just ask.' },
+};
+const hq = new URLSearchParams(location.search).get('h');
+if (HEROES[hq]) {
+  const hv = HEROES[hq];
+  $('hkick').hidden = !hv.kick; $('hkick').textContent = hv.kick; $('hh').innerHTML = hv.h1; $('hp').innerHTML = hv.p;
+  document.body.insertAdjacentHTML('beforeend', `<nav class="hpick" aria-label="Hero candidates"><span>Hero</span>${Object.keys(HEROES).map((n) => `<a href="?h=${n}" class="${n === hq ? 'on' : ''}">${n}</a>`).join('')}</nav>`);
+}
 const eq = new URLSearchParams(location.search).get('e');
 if (EYEBROWS[eq]) {
   $('hkick').innerHTML = EYEBROWS[eq];
