@@ -243,6 +243,13 @@ let () =
                      List.length named = 1 && List.for_all (fun (tool : Brief.Tool.t) -> tool.name = call && tool.module_name = one.module_name) named)
                    one.tools)
             made);
+      Test.make ~name:"brief: an ask that names a module (\"from Ledger\") chooses up to eight of its tools and none of another's" ~count:(Pbt.count 300)
+        ~print:(fun ((made, _), ask, at) -> ask ^ " @" ^ string_of_int at ^ "\n" ^ String.concat "\n=====\n" (List.map source made))
+        Gen.(triple catalogue ask (int_range 0 3))
+        (fun ((made, catalogue), ask, at) ->
+          let one = List.nth made (at mod List.length made) in
+          let choice = chosen (Brief.Choice.asked catalogue (ask ^ " from " ^ one.module_name)) in
+          choice <> [] && List.length choice <= 8 && List.for_all (fun (tool : Brief.Tool.t) -> tool.module_name = one.module_name) choice);
       Test.make ~name:"brief: what a model's Show line lists reads back, and what is shown are the tools added" ~count:(Pbt.count 200)
         Gen.(pair catalogue (list_size (int_range 0 4) (oneof_list (parts @ [ "Tracker"; "Ledger.query"; "`Planner.tree`" ]))))
         (fun ((_, catalogue), names) ->

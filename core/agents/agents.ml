@@ -2417,7 +2417,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                  agent;
                  summary =
                    "This widget needs an integration first: " ^ integration
-                   ^ ". Add one from Integrations, then ask for the widget again; nothing was written to the project.";
+                   ^ ". Install it from the Store and connect it, then ask for the widget again; nothing was written to the project.";
                });
           Lwt.return_unit
       | Ended (Ok (Made { widget = name; checked; trial })) -> (

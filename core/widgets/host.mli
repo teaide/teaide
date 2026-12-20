@@ -170,7 +170,7 @@ val desktop : t -> Layers.Desktop.t option
 val thoughts : t -> Thoughts.t
 
 (** The Elm a model reads of each module a widget calls besides the core's library: every integration's and TeaIDE's
-    own, up to its decoders and encoders. *)
+    own, up to its decoders and encoders; a demo double's is left out, as from the agents' listing. *)
 val outlines : t -> string list
 
 (** The modules of TeaIDE's library that call the core, as devices: [Schemes], [People], [Phone], [Cloud] and [Teaide]. *)

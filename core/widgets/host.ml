@@ -597,8 +597,15 @@ let devices t =
       (Integration.Hub.devices t.hub)
 
 let outlines t =
+  let doubles =
+    List.filter_map
+      (fun (unconnected : Integration.Hub.unconnected) -> match unconnected.standing with Demo_double -> Some unconnected.module_name | No_calls -> None)
+      (Integration.Hub.unconnected t.hub)
+  in
   List.filter_map
     (function
+      | Device.Hosted { name; _ } when List.mem name doubles -> None
+      | Device.Api api when List.mem (Api.name api) doubles -> None
       | (Device.Hosted _ | Device.Api _) as device ->
           let source = Device.source device and heading = Integration.Typed.coders_heading in
           let rec at index =

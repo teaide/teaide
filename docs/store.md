@@ -237,7 +237,8 @@ Board N (`docs/design/mockups/AppPage.dc.html`, approved 2026-12-18) is built by
   pods (not running first), Postgres tables.
 - **Tests.** `test/e2e/store-connect.mjs` installs GitHub (token) and Sentry (OAuth) against `fake-vendor.mjs`, a
   vendor faked on 127.0.0.1 in front of the demo MCP servers (`TEAIDE_REMOTE_<NAME>` points an app's remote server
-  there; tests only).
+  there; tests only). `test/e2e/grafana-widget.mjs` connects Grafana by its two fields (a fake `uvx` on PATH runs the
+  demo Grafana server) and makes a widget from it on Home by asking.
 
 ## The Store screen
 
