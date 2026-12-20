@@ -3076,7 +3076,7 @@ view event drawn =
                             , choices = List.map (\option -> { label = option, onPress = event (Answered id option) }) (List.take 3 asked.options)
                             }
                         ]
-                        (Maybe.map (\( _, choice ) -> [ Ui.Chat.You { text = choice, attached = [], from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing "Sending your answer" ]) (List.head (List.filter (\( decision, _ ) -> decision == id) model.answering)))
+                        (Maybe.map (\( _, choice ) -> [ Ui.Chat.You { text = choice, attached = [], from = Ui.Chat.Yours drawn.you }, Ui.Chat.Doing { step = "Sending your answer", lasted = Nothing } ]) (List.head (List.filter (\( decision, _ ) -> decision == id) model.answering)))
 
                 ChatNeedsRun asked ->
                     [ Ui.Chat.Trust
@@ -3114,12 +3114,12 @@ view event drawn =
                                             max 1 (round (drawn.now - since))
                                     in
                                     if whole < 60 then
-                                        " · " ++ String.fromInt whole ++ " s"
+                                        String.fromInt whole ++ " s"
 
                                     else
-                                        " · " ++ String.fromInt (whole // 60) ++ " min " ++ String.fromInt (modBy 60 whole) ++ " s"
+                                        String.fromInt (whole // 60) ++ " min " ++ String.fromInt (modBy 60 whole) ++ " s"
                             in
-                            [ Ui.Chat.Doing (Maybe.withDefault "Preparing the request" working.step ++ Maybe.withDefault "" (Maybe.map lasted working.since)) ]
+                            [ Ui.Chat.Doing { step = Maybe.withDefault "Preparing the request" working.step, lasted = Maybe.map lasted working.since } ]
 
                         cards ->
                             cards
@@ -3147,7 +3147,7 @@ view event drawn =
                     Ui.Chat.Blocked { title = missing.variable ++ " is not set", body = "Export it in the shell you start TeaIDE from, then start TeaIDE again.", snippets = [], way = Nothing }
 
                 Unconfigured SetupUntrusted ->
-                    Ui.Chat.Doing "Sending"
+                    Ui.Chat.Doing { step = "Sending", lasted = Nothing }
 
                 Unconfigured HelpersNeedKey ->
                     Ui.Chat.Blocked
@@ -3194,13 +3194,13 @@ view event drawn =
                     progress
 
                 Sending message ->
-                    progress ++ [ bubble message, Ui.Chat.Doing "Sending" ]
+                    progress ++ [ bubble message, Ui.Chat.Doing { step = "Sending", lasted = Nothing } ]
 
                 Starting message ->
                     bubble message
                         :: (case progress of
                                 [] ->
-                                    [ Ui.Chat.Doing "Waiting for the model" ]
+                                    [ Ui.Chat.Doing { step = "Waiting for the model", lasted = Nothing } ]
 
                                 _ ->
                                     progress
@@ -3269,7 +3269,7 @@ view event drawn =
                         ( Maybe.withDefault "Chat" (Maybe.map .title (List.head (List.filter (\row -> row.session == shown.session) model.rows)))
                         , case shown.saying of
                             Writing ->
-                                [ Ui.Chat.Doing "Opening the chat" ]
+                                [ Ui.Chat.Doing { step = "Opening the chat", lasted = Nothing } ]
 
                             saying ->
                                 sayingTurns [] saying
@@ -3359,7 +3359,7 @@ view event drawn =
                                     ++ sayingTurns
                                         (case ( thread.state, thread.room ) of
                                             ( ChatWorking _, Just room ) ->
-                                                List.map (\work -> Ui.Chat.Doing (agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step)) room.working
+                                                List.map (\work -> Ui.Chat.Doing { step = agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step, lasted = Nothing }) room.working
 
                                             _ ->
                                                 stood shown.project thread.state
@@ -3389,7 +3389,7 @@ view event drawn =
                     if chat.session == session then
                         case feedback of
                             OpeningWorkspace ->
-                                [ Ui.Chat.Doing "Opening workspace" ]
+                                [ Ui.Chat.Doing { step = "Opening workspace", lasted = Nothing } ]
 
                             WorkspaceProblem reason ->
                                 [ Ui.Chat.Broke reason ]

@@ -304,7 +304,7 @@ type Turn msg
     = You { text : String, attached : List Attached, from : Voice }
     | Acted Action
     | Activity (List String)
-    | Doing String
+    | Doing { step : String, lasted : Maybe String }
     | Stopped
     | Broke String
     | Answer (Html msg)
@@ -981,9 +981,12 @@ thread shown =
                         , Html.ol [] (List.map (\step -> Html.li [] [ Html.text step ]) steps)
                         ]
 
-                Doing step ->
+                Doing doing ->
                     Html.p [ class "ch-live", attribute "data-steps" "doing", attribute "role" "status" ]
-                        [ Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] [], Html.text step ]
+                        (Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] []
+                            :: Html.text doing.step
+                            :: Maybe.withDefault [] (Maybe.map (\lasted -> [ Html.span [ class "ch-lasted" ] [ Html.text (" · " ++ lasted) ] ]) doing.lasted)
+                        )
 
                 Stopped ->
                     Html.p [ class "ch-act", placed ] [ Html.text "Stopped" ]
