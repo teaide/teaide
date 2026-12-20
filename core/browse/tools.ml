@@ -75,6 +75,6 @@ let host hub page =
         (fun { pin } ~given ->
           Result.fold
             ~ok:(fun () -> answered None { step = Printf.sprintf "Resolved pin %d" pin; url = ""; output = "" })
-            ~error:(fun problem -> refused (Yojson.Basic.to_string (Protocol.problem_to_json problem)))
+            ~error:refused
             (Page.resolve page ~by:(Resolved_by_agent { agent = agent given }) pin));
     ]

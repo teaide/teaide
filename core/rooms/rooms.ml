@@ -79,7 +79,8 @@ let explained (problem : Protocol.problem) =
   | Room_agent_unknown { agent } -> Printf.sprintf "room_agent_unknown: no agent called %s works in this room" agent
   | Room_not_a_builder { agent } -> Printf.sprintf "room_not_a_builder: %s does not take plan tasks here" agent
   | Room_hops_spent { hops } -> Printf.sprintf "room_hops_spent: this message passed %d agents already; answer the person instead" hops
-  | other -> Yojson.Basic.to_string (Protocol.problem_to_json other)
+  | Room_owner_only -> "room_owner_only: only the room's owner does that; ask the person instead"
+  | other -> Converse.plainly other
 
 let said t conversation (room : Lanes.Room.t) =
   let chat = keyed conversation in

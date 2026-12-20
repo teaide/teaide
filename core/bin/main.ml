@@ -829,7 +829,7 @@ let () =
                   | Browser_pins -> answered (Lwt.return_ok (Browse.Page.pinned browser))
                   | Browser_logs -> answered (Browse.Page.logs browser)
                   | Browser_forget { origin } -> quiet (Browse.Page.forget browser origin)
-                  | Browser_resolve { pin } -> quiet (Lwt.return (Browse.Page.resolve browser ~by:(Resolved_by_person { by }) pin))
+                  | Browser_resolve { pin } -> quiet (Lwt.return (Result.map_error (Browse.Page.failed "resolve") (Browse.Page.resolve browser ~by:(Resolved_by_person { by }) pin)))
                   | Browser_pin { words; parts; session; addressed } -> (
                       let keep upload =
                         Result.map_error (fun (`Attachment error) -> Attachments.explained error) (Attachments.kept ~folder:(Attachments.folder ~project:root_dir) upload)

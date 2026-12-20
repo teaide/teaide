@@ -45,7 +45,9 @@ val pin :
   (Protocol.page_pin * Protocol.chat_upload list, Protocol.problem) result
 
 (** Resolves a pin: a person only their own, an agent any. *)
-val resolve : t -> by:Protocol.pin_resolver -> int -> (unit, Protocol.problem) result
+val resolve : t -> by:Protocol.pin_resolver -> int -> (unit, string) result
+
+val failed : string -> string -> Protocol.problem
 
 (** The agent's side. Each waits while a person drives, then drives itself. *)
 

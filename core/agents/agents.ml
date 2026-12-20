@@ -1103,7 +1103,12 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
             (fun performed ->
               (match performed with
               | Handler.Performed (result, _) ->
-                  Option.iter (fun action -> append t (Agent_acted { agent; action })) (Acted.of_tool tool result ~seconds:(Unix.gettimeofday () -. began))
+                  Option.iter
+                    (fun action -> append t (Agent_acted { agent; action }))
+                    (match tool with
+                    | Call { name; _ } -> Some (Acted.called name result)
+                    | Read _ | Grep _ | Shell _ | Run _ | Write _ | Edit _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
+                        Acted.of_tool tool result ~seconds:(Unix.gettimeofday () -. began))
               | Blocked | Exhausted -> ());
               performed)
           @@ Lwt.finalize (fun () ->
@@ -1125,7 +1130,6 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | Agrees -> call ()
               | Declines -> Lwt.return_error (Device.refused ~name "the person did not allow this call")
             in
-            append t (Agent_acted { agent; action = Acted.called name result });
             Handler.Performed (result, state)
           in
           match tool with
@@ -3059,7 +3063,7 @@ let continue_goal t ~by goal ~budget =
           launch t ~where:Core_folder ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
         (Result.map_error
            (fun (`Model setup) -> Protocol.Model_not_configured { setup })
-           (Result.map Model.helping (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.helper Build.current)))))
+           (Result.map Model.working (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.worker Build.current)))))
 
 let stop_agent t (Protocol.Agent_id key as agent) =
   Result.map_error (fun () -> Protocol.Agent_not_running { agent }) (stopped t.agents key Person_stopped)
@@ -3254,7 +3258,7 @@ let followed t ~context ~author ~comment goal ~target ~chosen said =
           Followed { goal; turn = followable.next })
         (Result.map_error
            (fun (`Model setup) -> Protocol.Model_not_configured { setup })
-           (Result.map Model.helping (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.helper Build.current))))
+           (Result.map Model.working (Result.bind (Model.read_for ~project:t.project (Some (model_session t goal))) (Model.worker Build.current))))
 
 let send t ~by ~author ~context ~to_ ~mixed text =
   let events = Log.since t.log 0 in
