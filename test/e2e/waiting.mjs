@@ -169,6 +169,13 @@ const small = await phone.evaluate(() => ({
   inside: ((box) => box.left >= 0 && box.right <= window.innerWidth)(document.querySelector(".hs-wait").closest(".hs-widget").getBoundingClientRect()),
 }));
 check("390: three rows and how many more", small.rows === 3 && /^\+\d+ more$/.test(small.more) && small.inside, JSON.stringify(small));
+const sized = await phone.evaluate(() => {
+  const cell = document.querySelector("x-pages > .hs-widgets:first-child .hs-wait").closest(".hs-cell");
+  const row = parseFloat(getComputedStyle(cell).getPropertyValue("--hs-row")) || parseFloat(getComputedStyle(cell.parentElement).gridAutoRows);
+  const span = Number(getComputedStyle(cell).getPropertyValue("--h2"));
+  return { height: Math.round(cell.getBoundingClientRect().height), keeps: Math.round(span * parseFloat(getComputedStyle(cell.parentElement).gridAutoRows) + (span - 1) * 16), span, row };
+});
+check("390: with items the tile keeps Home's sizing, its rows' full height", sized.height === sized.keeps && sized.span > 1, JSON.stringify(sized));
 await shoot("waiting-home-390", phone);
 await phone.locator(".hs-wait").tap();
 await settled(() => !!document.querySelector(".hs-wait-card"), null, 20000, phone);

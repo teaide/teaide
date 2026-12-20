@@ -3,7 +3,8 @@
 // Home's first page says nothing waits yet, with no count, names Sentry, GitHub, Linear and Grafana, and offers
 // Connect from the Store; Edit home takes it off and puts it back; opened, the page lists what each source brings,
 // in order; Connect from the Store opens the Store on its integrations, the apps that feed Waiting for you, from the
-// page and from the tile. At 390: the tile fits, without the row of marks, and its button is 44 px tall. No page errors.
+// page and from the tile. At 390 and 320: the tile hugs its content, without the row of marks, its button 44 px tall, the
+// next tile right under it, and no tile text is cut or ellipsised. No page errors.
 // Usage: node waiting-empty.mjs [build dir] [screenshots dir].
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -186,6 +187,33 @@ const small = await phone.evaluate(() => {
 });
 check("390: it fits, without the row of marks, its button 44 px tall, no text cut", small.inside && small.marks === "none" && small.button >= 44 && !small.cut && small.wide, JSON.stringify(small));
 check("390: Home settles", await calm(phone));
+const tiled = (on) =>
+  on.evaluate(() => {
+    const box = (node) => node.getBoundingClientRect();
+    const tiles = [...document.querySelectorAll("x-pages > .hs-widgets:first-child .hs-widget")];
+    const cut = tiles.flatMap((tile) =>
+      [...tile.querySelectorAll("*")]
+        .filter((node) => node.offsetParent && [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim()))
+        .filter((node) => node.scrollWidth > node.clientWidth + 1 || getComputedStyle(node).textOverflow === "ellipsis" && node.scrollWidth > node.clientWidth || [box(node.closest(".hs-widget-face") ?? tile)].some((clip) => box(node).bottom > clip.bottom + 1 || box(node).top < clip.top - 1 || box(node).right > clip.right + 1))
+        .map((node) => node.textContent.trim()),
+    );
+    const wait = box(document.querySelector(".hs-wait-none").closest(".hs-widget"));
+    const connect = box(document.querySelector(".hs-wait-none [data-connect]"));
+    const tests = box(document.querySelector('.hs-cell [data-widget="view:tests"]').closest(".hs-widget"));
+    return { cut, under: Math.round(wait.bottom - connect.bottom), gap: Math.round(tests.top - wait.bottom), height: Math.round(wait.height) };
+  });
+const hugged = await tiled(phone);
+check("390: the empty tile hugs its content, the tests tile right under it", hugged.under <= 16 && hugged.gap === 16, JSON.stringify(hugged));
+check("390: no tile text is cut or ellipsised", hugged.cut.length === 0, JSON.stringify(hugged.cut));
+const narrow = await opened(320, 640, true);
+check("320: the empty tile on the phone's first page", await home(narrow));
+check(
+  "320: Home settles; on a short screen a tile shows the lines that fit whole",
+  await settled(narrow, () => [...document.querySelectorAll(".hs-widget")].map((tile) => tile.innerText).join(" ").includes("No test run yet") && !!document.querySelector("[data-account]"), null, 60000),
+);
+const tight = await tiled(narrow);
+check("320: the empty tile hugs its content, no tile text cut or ellipsised", tight.under <= 16 && tight.gap === 16 && tight.cut.length === 0, JSON.stringify(tight));
+await narrow.context().close();
 await shoot(phone, "built-empty-390");
 await phone.locator(".hs-wait-none .hs-wait-say").tap();
 check("390: the page opens", await settled(phone, () => !!document.querySelector(".hs-wait-feed .hs-wait-brings"), null, 20000));
