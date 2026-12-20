@@ -833,6 +833,13 @@ and shutdown t cores =
   Lwt.wakeup_later t.stopped ();
   Lwt.return_unit
 
+let kept_cores home =
+  List.filter_map
+    (fun (id, core) -> Option.map (fun (kept : kept) -> (id, kept)) (Result.to_option (Derived.Foreign.read kept_of_json core)))
+    (match Yojson.Safe.from_file (Home.cores home) with
+    | exception (Sys_error _ | Yojson.Json_error _) -> []
+    | json -> Result.fold ~ok:(fun (Derived.Keyed.Keyed cores) -> cores) ~error:(fun (`Derived _) -> []) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json))
+
 let run home ~executable =
   let socket = Home.socket home in
   let lock = Unix.openfile (Filename.concat home.run "daemon.lock") [ Unix.O_RDWR; O_CREAT ] 0o600 in
@@ -967,14 +974,14 @@ let run home ~executable =
       let* () = Lwt_unix.bind listener (Unix.ADDR_UNIX socket) in
       Unix.chmod socket 0o600;
       Lwt_unix.listen listener 64;
-      let cores = Option.fold ~none:[] ~some:(fun json -> Result.fold ~ok:(fun (Derived.Keyed.Keyed cores) -> cores) ~error:(fun (`Derived _) -> []) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)) (read (Home.cores home)) in
+      let cores = kept_cores home in
       let* () =
         Lwt_list.iter_p
           (fun (entry : Registry.entry) ->
             let project = project_of t entry.id in
             Option.fold ~none:(Lwt.return (launch t project))
               ~some:(fun ({ pid; port; token } : kept) -> adopt project ~pid ~port ~token)
-              (Option.bind (List.assoc_opt entry.id cores) (fun core -> Result.to_option (Derived.Foreign.read kept_of_json core))))
+              (List.assoc_opt entry.id cores))
           (Registry.entries registry)
       in
       save t;
@@ -993,25 +1000,14 @@ let start home ~executable =
   let older =
     Option.bind (Result.to_option existing) (fun status ->
         Option.bind (Result.to_option (Derived.read status_of_json status)) (fun (running : status) ->
-            match (ours, running.build) with
-            | Some ours, Some theirs when ours = theirs -> None
-            | Some _, (Some _ | None) -> Takeover.of_process ~pid:running.pid Daemon
-            | None, _ -> None))
+            match Takeover.compared ~ours ~theirs:running.build with
+            | Other -> Takeover.of_process ~pid:running.pid Daemon
+            | Same | Unknown -> None))
   in
   let* existing =
     Option.fold ~none:(Lwt.return existing)
       ~some:(fun daemon ->
-        let kept =
-          match Yojson.Safe.from_file (Home.cores home) with
-          | exception (Sys_error _ | Yojson.Json_error _) -> []
-          | json ->
-              Result.fold ~ok:(fun (Derived.Keyed.Keyed cores) -> cores) ~error:(fun (`Derived _) -> []) (Derived.read (Derived.Keyed.of_json Derived.Foreign.of_json) json)
-        in
-        let cores =
-          List.filter_map
-            (fun (_, core) -> Option.bind (Result.to_option (Derived.Foreign.read kept_of_json core)) (fun (kept : kept) -> Takeover.of_process ~pid:kept.pid Core))
-            kept
-        in
+        let cores = List.filter_map (fun (_, (kept : kept)) -> Takeover.of_process ~pid:kept.pid Core) (kept_cores home) in
         prerr_endline "teaide: a TeaIDE daemon from another build runs in this home; this one takes over";
         let* _ = Client.request ~socket (Stop End_cores) in
         let* () = Takeover.ended daemon in

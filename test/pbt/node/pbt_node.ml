@@ -435,9 +435,34 @@ let remote_shell =
         && Result.map Node.Control.answer_to_json (Node.Control.answer_of_json (Node.Control.answer_to_json answer)) = Ok (Node.Control.answer_to_json answer));
   ]
 
+let takeover =
+  let build = Gen.(option (oneof_list [ "a1"; "b2"; "c3" ])) in
+  [
+    Test.make ~name:"a running TeaIDE is replaced only when this one knows its own build and the other's differs or is unsaid"
+      ~count:(Pbt.count 500) Gen.(pair build build)
+      (fun (ours, theirs) ->
+        match (Node.Takeover.compared ~ours ~theirs, ours, theirs) with
+        | Same, Some ours, Some theirs -> ours = theirs
+        | Other, Some ours, theirs -> theirs <> Some ours
+        | Unknown, None, _ -> true
+        | (Same | Other | Unknown), _, _ -> false);
+    Test.make ~name:"only this user's own TeaIDE core or daemon, as ps describes it, may be taken over" ~count:(Pbt.count 1000)
+      Gen.(
+        quad (int_range 500 502)
+          (oneof_list [ "/Applications/TeaIDE.app/Contents/MacOS/teaide"; "/u/_build/default/core/bin/main.exe"; "teaide"; "/bin/zsh"; "teaide-mcp"; "/opt/main.exe.bak" ])
+          (oneof_list [ [ "core"; "/p" ]; [ "daemon"; "run" ]; [ "daemon"; "status" ]; [ "open"; "/p" ]; [] ])
+          (pair (oneof_list [ Node.Takeover.Core; Daemon ]) (int_range 0 3)))
+      (fun (uid, executable, words, (role, padding)) ->
+        let line = String.make padding ' ' ^ String.concat " " (string_of_int uid :: executable :: words) in
+        let teaide = List.mem (Filename.basename executable) [ "teaide"; "main.exe" ] in
+        let fits = match (role, words) with Core, "core" :: _ | Daemon, [ "daemon"; "run" ] -> true | (Core | Daemon), _ -> false in
+        Option.is_some (Node.Takeover.described ~uid:501 ~pid:7 role line) = (uid = 501 && teaide && fits));
+  ]
+
 let () =
   Pbt.run
     @@ remote_shell
+    @ takeover
     @ [
       Test.make ~name:"a remote destination prints and parses back to itself" ~count:(Pbt.count 2000)
         ~print:(function Ok target -> shown target | Error (`Target error) -> Yojson.Safe.to_string (Node.Target.json_of_error error))

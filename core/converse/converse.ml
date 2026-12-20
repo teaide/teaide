@@ -985,8 +985,10 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
               | None, _, _ -> Lwt.return_unit
               | Some message, Error { named; cause; report }, _ -> Lwt.return (abandoned message (Ask_not_opened { project = named; cause; report }))
               | Some message, Ok _, Some (holder : Node.Lock.holder) -> (
-                  match Node.Takeover.of_holder holder with
-                  | Some other -> Lwt.bind (Node.Takeover.stopped ~project:folder other) (fun () -> released None Duration.zero)
+                  match Node.Takeover.of_process ~pid:holder.pid Core with
+                  | Some other ->
+                      let* () = Node.Takeover.stopped ~project:folder other in
+                      released None Duration.zero
                   | None ->
                       Lwt.return
                         (abandoned message
