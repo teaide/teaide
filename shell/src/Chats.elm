@@ -2852,6 +2852,9 @@ view event drawn =
                 ChatAnswered answer ->
                     [ Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text) ]
 
+                ChatAsked question ->
+                    [ Ui.Chat.Asked question ]
+
                 ChatActivity activity ->
                     [ Ui.Chat.Activity activity.steps ]
 
@@ -3099,6 +3102,7 @@ view event drawn =
                         [ Ui.Chat.Decision
                             { id = id
                             , question = asked.question
+                            , command = asked.command
                             , choices = List.map (\option -> { label = option, onPress = event (Answered id option) }) (List.take 3 asked.options)
                             }
                         ]
@@ -3125,6 +3129,7 @@ view event drawn =
                                 Nothing ->
                                     Maybe.withDefault "The agent" (Maybe.map (\face -> (Ui.Os.whose face).name) (agent drawn.chosen model))
                         , why = asked.why
+                        , command = asked.command
                         , place = Maybe.withDefault thisName (Maybe.map .name shownProject)
                         , answer = \reply -> event (CapabilityAnswered asked.ask reply)
                         }

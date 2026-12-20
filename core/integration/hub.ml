@@ -185,9 +185,9 @@ let checked ~project touch ~refused run =
     Option.value (Lwt.get guarding)
       ~default:{ ground = { home = Option.value ~default:Filename.dir_sep (Sys.getenv_opt "HOME"); projects = [ project ] }; ask = (fun _ -> Lwt.return Touch.Declined) }
   in
-  Option.fold ~none:(run ())
-    ~some:(fun asked -> Lwt.bind (guard.ask asked) (function Touch.Allowed -> run () | Declined -> Lwt.return_error refused))
-    (Touch.asked guard.ground touch)
+  Option.fold ~none:run
+    ~some:(fun asked () -> Lwt.bind (guard.ask asked) (function Touch.Allowed -> run () | Declined -> Lwt.return_error refused))
+    (Touch.asked guard.ground touch) ()
 
 let gated ~project (served : served) arguments =
   checked ~project (served.touches arguments)

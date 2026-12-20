@@ -170,7 +170,18 @@ module Program = struct
     | Date [@name "date"]
     | Env [@name "env"]
     | Printenv [@name "printenv"]
-  [@@deriving of_json] [@@compact_variants]
+    | Opam [@name "opam"]
+  [@@deriving of_json, to_json] [@@compact_variants]
+end
+
+(** The only argument that makes any program tell its version and stop. *)
+module Flag = struct
+  type t = Version [@name "--version"] [@@deriving of_json] [@@compact_variants]
+end
+
+(** An opam subcommand, or the word after [opam switch], that only reads. *)
+module Opam_read = struct
+  type t = Switch [@name "switch"] | List [@name "list"] | Show [@name "show"] [@@deriving of_json] [@@compact_variants]
 end
 
 (** A word the shell reserves: the ones that only group commands, and the statements this reading leaves unread. *)
@@ -189,6 +200,7 @@ module Keyword = struct
     | Opening_brace [@name "{"]
     | Closing_brace [@name "}"]
     | For [@name "for"]
+    | Within [@name "in"]
     | Case [@name "case"]
     | Select [@name "select"]
     | Function [@name "function"]
@@ -354,6 +366,54 @@ let items text =
     | Some _ -> lex (at + 1) (In :: tokens)
     | None -> lex (at + 1) tokens
   in
+  let keyword = function Word word -> Option.bind (literal word) (Derived.Word.read Keyword.of_json) | Joint _ | Out | In | Dups | Body _ -> None in
+  let starts_next starting token =
+    match (token, keyword token) with
+    | Joint _, _ -> `Starting
+    | Word _, Some (If | Then | Elif | Else | While | Until | Do | Done | Not | Opening_brace | Closing_brace) when starting = `Starting -> `Starting
+    | (Word _ | Out | In | Dups | Body _), _ -> `Within
+  in
+  let widest = 64 in
+  let rec unrolled starting = function
+    | [] -> []
+    | (Word _ as token) :: rest when starting = `Starting && keyword token = Some For -> (
+        let name, after =
+          match rest with
+          | Word name :: Word within :: after when keyword (Word within) = Some Within -> (
+              match Option.bind (literal name) plain with Some name -> (name, after) | None -> raise (Unread "a for statement"))
+          | _ -> raise (Unread "a for statement over the script's arguments")
+        in
+        let rec listed taken = function
+          | Word value :: more -> listed (value :: taken) more
+          | Joint Seq :: more -> (List.rev taken, more)
+          | _ -> raise (Unread "a for statement")
+        in
+        let values, after = listed [] after in
+        let rec opened = function Joint Seq :: more -> opened more | token :: more when keyword token = Some Do -> more | _ -> raise (Unread "a for statement without do") in
+        let rec body taken starting depth = function
+          | [] -> raise (Unread "a for statement without done")
+          | token :: more -> (
+              match (starting, keyword token, depth) with
+              | `Starting, Some Done, 0 -> (List.rev taken, more)
+              | `Starting, Some Done, _ -> body (token :: taken) (starts_next starting token) (depth - 1) more
+              | `Starting, Some Do, _ -> body (token :: taken) (starts_next starting token) (depth + 1) more
+              | (`Starting | `Within), _, _ -> body (token :: taken) (starts_next starting token) depth more)
+        in
+        let inside, rest = body [] `Starting 0 (opened after) in
+        let given (value : word) = function
+          | Word word ->
+              let parts = List.concat_map (function Var var when String.equal var name -> value.parts | part -> [ part ]) word.parts in
+              let merged = List.fold_left (fun merged part -> match (part, merged) with Text more, Text text :: kept -> Text (text ^ more) :: kept | _ -> part :: merged) [] parts in
+              Word { word with parts = List.rev merged }
+          | (Joint _ | Out | In | Dups | Body _) as token -> token
+        in
+        match List.compare_length_with values widest > 0 with
+        | true -> raise (Unread "a for statement over too many words")
+        | false ->
+            let listing = Word { parts = [ Text (Derived.Word.said Program.to_json Colon) ]; quoting = Bare } :: List.map (fun value -> Word value) values @ [ Joint Seq ] in
+            unrolled `Starting (listing @ List.concat_map (fun value -> List.map (given value) inside @ [ Joint Seq ]) values @ rest))
+    | token :: rest -> token :: unrolled (starts_next starting token) rest
+  in
   let rec parse tokens joint current items =
     let kept = match current = empty with true -> items | false -> (joint, current) :: items in
     match tokens with
@@ -378,10 +438,10 @@ let items text =
         match (assignment, current.words, Option.bind (literal word) (Derived.Word.read Keyword.of_json)) with
         | Some assigned, _, _ -> parse rest joint { current with assigns = current.assigns @ [ assigned ] } items
         | None, [], Some (If | Then | Elif | Else | Fi | While | Until | Do | Done | Not | Opening_brace | Closing_brace) -> parse rest joint current items
-        | None, [], Some ((For | Case | Select | Function) as keyword) -> raise (Unread ("a " ^ Derived.Word.said Keyword.to_json keyword ^ " statement"))
+        | None, [], Some ((For | Within | Case | Select | Function) as keyword) -> raise (Unread ("a " ^ Derived.Word.said Keyword.to_json keyword ^ " statement"))
         | None, _, _ -> parse rest joint { current with words = current.words @ [ word ] } items)
   in
-  parse (lex 0 []) Seq empty []
+  parse (unrolled `Starting (lex 0 [])) Seq empty []
 
 let subs words = List.concat_map (fun word -> List.filter_map (function Sub inner -> Some inner | Text _ | Var _ -> None) word.parts) words
 
@@ -417,6 +477,10 @@ let rec of_script script =
         | Whoami | Arch | Sw_vers | Printenv ) ->
         Reads
     | Some Env -> (match args with [] -> Reads | _ :: _ -> Changes (Runs name))
+    | Some Opam -> (
+        match List.map (fun arg -> Option.bind (literal arg) (Derived.Word.read Opam_read.of_json)) args with
+        | Some Switch :: Some (List | Show) :: _ | Some (List | Show) :: _ -> Reads
+        | _ -> Changes (Runs name))
     | Some Date -> (
         match List.for_all (fun arg -> match String.to_seq (rendered arg) () with Seq.Cons ('+', _) -> true | Seq.Cons _ | Seq.Nil -> List.mem (rendered arg) [ "-u"; "-R"; "--utc" ]) args with
         | true -> Reads
@@ -497,6 +561,7 @@ let rec of_script script =
       @
       match command.words with
       | [] -> []
+      | _ :: [ flag ] when Option.bind (literal flag) (Derived.Word.read Flag.of_json) = Some Flag.Version -> [ Reads ]
       | name :: args -> [ Option.fold ~none:(Changes (Unfollowed ("a command named by " ^ rendered name))) ~some:(fun name -> run scratch ~stdin name args) (literal name) ])
   in
   let rec classified scratch = function
@@ -765,7 +830,7 @@ let exposure ground reading =
             | Some Cd -> ([], match paths with [] -> Some ground.home | [ folder ] -> (match spot ~cwd ~scratch folder with `Path path -> real path | `Scratch | `Unplaced -> None) | _ :: _ :: _ -> None)
             | Some
                 ( Pwd | Which | Df | Echo | Printf | True | False | Colon | Exit | Return | Basename | Dirname | Tr | Sleep | Read | Shift | Unset | Mdfind | Gh | Mktemp | Rm
-                | Rmdir | Unlink | Touch | Mkdir | Tee | Uname | Whoami | Arch | Sw_vers | Date )
+                | Rmdir | Unlink | Touch | Mkdir | Tee | Uname | Whoami | Arch | Sw_vers | Date | Opam )
             | None ->
                 ([], cwd)
           in

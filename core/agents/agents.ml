@@ -716,7 +716,7 @@ let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bou
         | Ask -> (
             let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
             let answer = Log.awaited t.log ~from (function Protocol.Capability_answered answered when answered.ask = ask -> Some answered.answer | _ -> None) in
-            append t (Capability_asked { ask; asker; capability = Capability.to_protocol capability; why });
+            append t (Capability_asked { ask; asker; capability = Capability.to_protocol capability; why; command = None });
             let* answered = waited answer in
             let reply = Capability.reply_of_protocol answered in
             standing := Capability.answered !standing capability reply;
@@ -1118,14 +1118,14 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
             {
               ground = ground t ~root:run.root;
               ask =
-                (fun { question; reading } ->
+                (fun { question; reading; command } ->
                   let yes = match reading with Reading_runs -> "Run it" | Reading_opens -> "Allow it" in
                   let decision = Protocol.Decision_id (fresh t "q") in
                   Lwt.map
                     (fun choice -> match String.equal choice yes with true -> Integration.Touch.Allowed | false -> Declined)
                     (awaited
                        (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                       (Decision_asked { decision; agent; question; options = [ yes; "Not now" ]; elsewhere = None })));
+                       (Decision_asked { decision; agent; question; options = [ yes; "Not now" ]; elsewhere = None; command })));
             }
           @@ fun () ->
           woken ();
@@ -1325,7 +1325,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                               (fun choice -> `Chose choice)
                               (awaited
                                  (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                                 (Decision_asked { decision; agent; question; options; elsewhere })))
+                                 (Decision_asked { decision; agent; question; options; elsewhere; command = None })))
                           ~allow:(fun arguments -> consent (steered sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
                           ~step:ignore ~host ~path ~access
                       in
@@ -1348,7 +1348,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           (function "Allow search" -> Protocol.Once | _ -> Protocol.Deny)
                           (awaited
                              (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                             (Decision_asked { decision; agent; question; options = [ "Allow search"; "Not now" ]; elsewhere = None })))
+                             (Decision_asked { decision; agent; question; options = [ "Allow search"; "Not now" ]; elsewhere = None; command = None })))
                       perform
                   in
                   let lookup () =
@@ -1389,7 +1389,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                         let decision = Protocol.Decision_id (fresh t "q") in
                         awaited
                           (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                          (Decision_asked { decision; agent; question; options; elsewhere = None })
+                          (Decision_asked { decision; agent; question; options; elsewhere = None; command = None })
                       in
                       let allowed question yes =
                         Lwt.map (fun choice -> match String.equal choice yes with true -> `Allowed | false -> `Declined) (asked question [ yes; "Not now" ])
@@ -1733,7 +1733,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                  (function
                    | Decision_answered { decision = answered; choice } when answered = decision -> Some choice
                    | _ -> None)
-                 (Decision_asked { decision; agent; question; options = answers; elsewhere = None })))
+                 (Decision_asked { decision; agent; question; options = answers; elsewhere = None; command = None })))
           (guarded t budget (bound own (Handler.channelled steer.channels (Handler.staged workspace Contained))));
       commit =
         (fun changes ->
@@ -2317,7 +2317,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
   in
   let decided agent cancelled question options elsewhere =
     let decision = Protocol.Decision_id (fresh t "q") and from = Log.last t.log in
-    append t (Decision_asked { decision; agent; question; options; elsewhere });
+    append t (Decision_asked { decision; agent; question; options; elsewhere; command = None });
     waited_on_person t goal agent
       (Lwt.pick
          [
@@ -3215,7 +3215,7 @@ let set t ~by goal setting =
               let decision = Protocol.Decision_id (fresh t "q") and from = Log.last t.log in
               append t
                 (Decision_asked
-                   { decision; agent; question = Printf.sprintf "Let %s run %s without asking you each time?" key listed; options = [ "Allow"; "Keep asking" ]; elsewhere = None });
+                   { decision; agent; question = Printf.sprintf "Let %s run %s without asking you each time?" key listed; options = [ "Allow"; "Keep asking" ]; elsewhere = None; command = None });
               Lwt.async (fun () ->
                   Lwt.map
                     (function "Allow" -> append t (Session_set { goal; setting; by }) | _ -> ())
@@ -3734,9 +3734,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 {
                   ground = ground t ~root:folder;
                   ask =
-                    (fun { question = why; reading } ->
+                    (fun { question = why; reading; command } ->
                       let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
-                      append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_reading { reading }; why });
+                      append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_reading { reading }; why; command });
                       Lwt.map
                         (function Protocol.Capability_once | Capability_always -> Integration.Touch.Allowed | Capability_not_now -> Declined)
                         (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None)));
@@ -3830,7 +3830,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                           | { access = Reads; run = call; _ } | { access = Changes; touches = Script _; run = call; _ } ->
                               let permission folder =
                                 let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
-                                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder });
+                                append t (Capability_asked { ask; asker = Asked_by_question { question }; capability = Capability_projects { folder }; why = folder; command = None });
                                 Lwt.map
                                   (function Protocol.Capability_once | Capability_always -> Protocol.Once | Capability_not_now -> Protocol.Deny)
                                   (Log.awaited t.log ~from (function Capability_answered { ask = answered; answer } when answered = ask -> Some answer | _ -> None))

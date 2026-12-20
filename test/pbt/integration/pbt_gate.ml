@@ -107,6 +107,22 @@ let () =
           match called (fun json -> Integration.Touch.Contents [ Filename.concat project (path_of json) ]) (`Assoc [ ("path", `String path) ]) with
           | [], _ -> true
           | _ :: _, _ -> Test.fail_reportf "%s asked" path);
+      Test.make ~name:"a call that asks runs only after the person's answer: never on Not now, once on yes" ~count:(Pbt.count 100)
+        Gen.(pair (oneof_list [ "rm -rf build"; "for s in ~/.opam/*/; do rm -rf $s/lib; done"; "cat ~/.ssh/key" ]) (oneof_list [ Integration.Touch.Allowed; Declined ]))
+        (fun (line, answer) ->
+          let runs = ref 0 in
+          let counted =
+            Integration.Hub.served
+              { name = "counted"; about = "Counts its runs."; access = Reads; schema = `Assoc [ ("type", `String "object") ]; answer = None }
+              ~touches:(fun _ -> Integration.Touch.Script line)
+              (fun _ -> incr runs; Lwt.return_ok `Null)
+          in
+          let asked = ref 0 in
+          let guard = { Integration.Hub.ground; ask = (fun _ -> incr asked; Lwt.return answer) } in
+          ignore (Lwt_main.run (Integration.Hub.guarded guard (fun () -> Integration.Hub.gated ~project counted (`Assoc []))));
+          match (answer, !asked, !runs) with
+          | Allowed, 1, 1 | Declined, 1, 0 -> true
+          | (Allowed | Declined), asked, runs -> Test.fail_reportf "%s: asked %d times, ran %d times" line asked runs);
       Test.make ~name:"with no guard, a read of a secret place is refused before the tool runs" ~count:(Pbt.count 50) (Gen.oneof_list secrets)
         (fun secret ->
           let path = List.fold_left Filename.concat (Option.value ~default:home (Sys.getenv_opt "HOME")) [ Shell_reach.Secret.path secret; "teaide-gate-absent" ] in
