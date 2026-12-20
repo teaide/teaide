@@ -973,32 +973,36 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
             | Some current when current == opening -> Hashtbl.remove t.opening there.project
             | _ -> ());
             let patience = Duration.of_seconds 60. and pause = Duration.of_seconds 1. in
+            let folder = Projects.Project.folder destination in
             let foreign =
-              match Node.Lock.current ~project:(Projects.Project.folder destination) with
+              match Node.Lock.current ~project:folder with
               | Live { home = Some home; _ } when real home = real t.machine.data -> None
-              | Live { pid; _ } -> Some pid
+              | Live holder -> Some holder
               | Stale -> None
             in
-            let rec released waited =
+            let rec released foreign waited =
               match (Projects.Places.held (Projects.Places.read ~home:t.machine.data) there, started, foreign) with
               | None, _, _ -> Lwt.return_unit
               | Some message, Error { named; cause; report }, _ -> Lwt.return (abandoned message (Ask_not_opened { project = named; cause; report }))
-              | Some message, Ok _, Some pid ->
-                  Lwt.return
-                    (abandoned message
-                       (Ask_not_started
-                          {
-                            report =
-                              Printf.sprintf "%s is open in another TeaIDE (process %d), which does not take this chat's messages. Close that TeaIDE, then send it again."
-                                (Projects.Project.name destination) pid;
-                          }))
+              | Some message, Ok _, Some (holder : Node.Lock.holder) -> (
+                  match Node.Takeover.of_holder holder with
+                  | Some other -> Lwt.bind (Node.Takeover.stopped ~project:folder other) (fun () -> released None Duration.zero)
+                  | None ->
+                      Lwt.return
+                        (abandoned message
+                           (Ask_not_started
+                              {
+                                report =
+                                  Printf.sprintf "%s is open in another TeaIDE (process %d) that is not yours to close. Close it, then send this again."
+                                    (Projects.Project.name destination) holder.pid;
+                              })))
               | Some message, Ok _, None when Duration.compare waited patience >= 0 ->
                   Lwt.return
                     (abandoned message
                        (Ask_not_started { report = Projects.Project.name destination ^ " did not start this message within " ^ Duration.said patience ^ ". Send it again." }))
-              | Some _, Ok _, None -> Lwt.bind (Duration.sleep pause) (fun () -> released (Duration.add waited pause))
+              | Some _, Ok _, None -> Lwt.bind (Duration.sleep pause) (fun () -> released None (Duration.add waited pause))
             in
-            released Duration.zero
+            released foreign Duration.zero
           in
           Lwt.return
             (Result.map
