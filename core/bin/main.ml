@@ -848,7 +848,7 @@ let () =
               chat_start =
                 (fun ~by ~conversation ~text ~reply ->
                   Result.fold ~error:(fun problem -> reply (Protocol.Problem { problem })) ~ok:(fun (_ : Backing.answering) ->
-                  Lwt.bind (Converse.started converse ~by ~context:[] conversation text) (function
+                  Lwt.bind (Converse.started converse ~by ~attachments:[] conversation text) (function
                     | Ok _ -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
                     | Error problem -> reply (Protocol.Problem { problem })))
                   (answering (Some by) (Some (Thread_session { conversation }))));

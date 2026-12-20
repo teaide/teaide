@@ -184,6 +184,112 @@ let where t session =
   let _, _, checkout = place session in
   Agents.Checkout checkout
 
+module Wire = struct
+  type place = { worktree : string; branch : string option } [@@deriving to_json]
+  type origin = { project : Chat.Ulid.t; worktree : string; branch : string option } [@@deriving to_json]
+  type counted_place = { worktree : string; branch : string option; threads : int } [@@deriving to_json]
+  type pin = Pinned [@name "pinned"] | Unpinned [@name "unpinned"] [@@deriving to_json] [@@compact_variants]
+  type shelf = Active [@name "active"] | Archived [@name "archived"] [@@deriving to_json] [@@compact_variants]
+  type visibility = Shared [@name "shared"] | Private [@name "private"] [@@deriving to_json] [@@compact_variants]
+
+  type row = {
+    id : Chat.Ulid.t;
+    title : string;
+    started : string;
+    updated : string;
+    authors : Chat.Author.t list;
+    turns : int;
+    preview : string;
+    forked : bool;
+    starter : Chat.Author.t;
+    origin : origin option;
+    linked : place list;
+    pin : pin;
+    shelf : shelf;
+    visibility : visibility;
+  }
+  [@@deriving to_json]
+
+  type listing = { threads : row list; total : int; places : counted_place list; query : string option } [@@deriving to_json]
+  type pending = { question : string; steps : string list } [@@deriving to_json]
+  type fork = { source : Chat.Ulid.t; through : Chat.Ulid.t; title : string option } [@@deriving to_json]
+
+  type turn_kind =
+    | Said [@name "said"]
+    | Answered [@name "answered"]
+    | Unanswered [@name "unanswered"]
+    | Moved [@name "moved"]
+    | Acted [@name "acted"]
+  [@@deriving to_json] [@@compact_variants]
+
+  type turn = {
+    id : Chat.Ulid.t;
+    author : Chat.Author.t;
+    time : string;
+    quoted : Chat.Ulid.t option;
+    kind : turn_kind;
+    text : string option; [@option] [@drop_default]
+    context : Protocol.context_item list option; [@option] [@drop_default]
+    steps : string list option; [@option] [@drop_default]
+    reply_to : Chat.Ulid.t option; [@option] [@drop_default]
+    sources : Protocol.citation list option; [@option] [@drop_default]
+    tokens : int option; [@option] [@drop_default]
+    fault : Protocol.question_fault option; [@option] [@drop_default]
+    into : string option; [@option] [@drop_default]
+    project_kind : Protocol.project_kind option; [@option] [@drop_default]
+    by : Protocol.chat_mover option; [@option] [@drop_default]
+    action : Protocol.chat_action option; [@option] [@drop_default]
+  }
+  [@@deriving to_json]
+
+  type viewed = {
+    id : Chat.Ulid.t;
+    title : string;
+    started : string;
+    updated : string;
+    authors : Chat.Author.t list;
+    turns : turn list;
+    pending : pending option;
+    fork : fork option;
+    file : string option;
+    starter : Chat.Author.t;
+    origin : origin option;
+    linked : place list;
+    pin : pin;
+    shelf : shelf;
+    visibility : visibility;
+  }
+  [@@deriving to_json]
+
+  type cited = { id : string; title : string option; found : bool } [@@deriving to_json]
+  type citations = { commit : string; threads : cited list } [@@deriving to_json]
+  type exported = { id : Chat.Ulid.t; title : string; markdown : string } [@@deriving to_json]
+  type chats = { chats : Protocol.chat_row list } [@@deriving to_json]
+  type projects = { projects : Protocol.chat_project list; this : string; home : string } [@@deriving to_json]
+
+  type conversation_context = { kind : string; conversation : string } [@@deriving to_json]
+  type attachment_context = { kind : string; file : string; name : string; media : string; item : Protocol.waiting_item option [@option] } [@@deriving to_json]
+  type open_folder = { folder : string } [@@deriving to_json]
+
+  let origin (conversation : Chat.Conversation.t) =
+    Option.map (fun (origin : Chat.Conversation.origin) -> { project = origin.project; worktree = origin.place.worktree; branch = origin.place.branch }) conversation.origin
+
+  let linked (conversation : Chat.Conversation.t) =
+    List.map (fun (place : Chat.Event.place) -> ({ worktree = place.worktree; branch = place.branch } : place)) conversation.linked
+
+  let pin (conversation : Chat.Conversation.t) = match conversation.pin with Pinned -> Pinned | Unpinned -> Unpinned
+  let shelf (conversation : Chat.Conversation.t) = match conversation.shelf with Active -> Active | Archived -> Archived
+  let visibility (conversation : Chat.Conversation.t) = match conversation.visibility with Shared -> Shared | Private -> Private
+end
+
+let attached leading (attachments : Protocol.chat_attachment list) =
+  `List
+    (leading
+    @ List.map
+        (fun (attachment : Protocol.chat_attachment) ->
+          (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media; item = attachment.item } :> Yojson.Safe.t))
+        attachments)
+
 let posted t ~author ~context ?action ~words destination text =
   let id, recalled = match destination with Opening id -> (id, "") | Following conversation -> (conversation.id, Chat.Recall.prompt conversation) in
   match String.trim text with
@@ -234,7 +340,7 @@ let ask t ~author ~context text = posted t ~author ~context ~words:Saying (Openi
 
 let action t ~author (action : Protocol.provider_action) =
   let title = match action with Review_working_tree -> "Review uncommitted changes" in
-  posted t ~author ~context:(`List []) ~action ~words:Saying (Opening (Chat.Ulid.fresh ~time:(now ()))) title
+  posted t ~author ~context:(attached [] []) ~action ~words:Saying (Opening (Chat.Ulid.fresh ~time:(now ()))) title
 
 let reply t ~author ~context conversation text =
   match found t conversation with
@@ -363,104 +469,6 @@ let command t ~author (command : Protocol.command) =
 let time millis =
   let t = Unix.gmtime (Duration.to_seconds (Duration.of_ms millis)) in
   Printf.sprintf "%04d-%02d-%02dT%02d:%02d:%02dZ" (t.tm_year + 1900) (t.tm_mon + 1) t.tm_mday t.tm_hour t.tm_min t.tm_sec
-
-module Wire = struct
-  type place = { worktree : string; branch : string option } [@@deriving to_json]
-  type origin = { project : Chat.Ulid.t; worktree : string; branch : string option } [@@deriving to_json]
-  type counted_place = { worktree : string; branch : string option; threads : int } [@@deriving to_json]
-  type pin = Pinned [@name "pinned"] | Unpinned [@name "unpinned"] [@@deriving to_json] [@@compact_variants]
-  type shelf = Active [@name "active"] | Archived [@name "archived"] [@@deriving to_json] [@@compact_variants]
-  type visibility = Shared [@name "shared"] | Private [@name "private"] [@@deriving to_json] [@@compact_variants]
-
-  type row = {
-    id : Chat.Ulid.t;
-    title : string;
-    started : string;
-    updated : string;
-    authors : Chat.Author.t list;
-    turns : int;
-    preview : string;
-    forked : bool;
-    starter : Chat.Author.t;
-    origin : origin option;
-    linked : place list;
-    pin : pin;
-    shelf : shelf;
-    visibility : visibility;
-  }
-  [@@deriving to_json]
-
-  type listing = { threads : row list; total : int; places : counted_place list; query : string option } [@@deriving to_json]
-  type pending = { question : string; steps : string list } [@@deriving to_json]
-  type fork = { source : Chat.Ulid.t; through : Chat.Ulid.t; title : string option } [@@deriving to_json]
-
-  type turn_kind =
-    | Said [@name "said"]
-    | Answered [@name "answered"]
-    | Unanswered [@name "unanswered"]
-    | Moved [@name "moved"]
-    | Acted [@name "acted"]
-  [@@deriving to_json] [@@compact_variants]
-
-  type turn = {
-    id : Chat.Ulid.t;
-    author : Chat.Author.t;
-    time : string;
-    quoted : Chat.Ulid.t option;
-    kind : turn_kind;
-    text : string option; [@option] [@drop_default]
-    context : Protocol.context_item list option; [@option] [@drop_default]
-    steps : string list option; [@option] [@drop_default]
-    reply_to : Chat.Ulid.t option; [@option] [@drop_default]
-    sources : Protocol.citation list option; [@option] [@drop_default]
-    tokens : int option; [@option] [@drop_default]
-    fault : Protocol.question_fault option; [@option] [@drop_default]
-    into : string option; [@option] [@drop_default]
-    project_kind : Protocol.project_kind option; [@option] [@drop_default]
-    by : Protocol.chat_mover option; [@option] [@drop_default]
-    action : Protocol.chat_action option; [@option] [@drop_default]
-  }
-  [@@deriving to_json]
-
-  type viewed = {
-    id : Chat.Ulid.t;
-    title : string;
-    started : string;
-    updated : string;
-    authors : Chat.Author.t list;
-    turns : turn list;
-    pending : pending option;
-    fork : fork option;
-    file : string option;
-    starter : Chat.Author.t;
-    origin : origin option;
-    linked : place list;
-    pin : pin;
-    shelf : shelf;
-    visibility : visibility;
-  }
-  [@@deriving to_json]
-
-  type cited = { id : string; title : string option; found : bool } [@@deriving to_json]
-  type citations = { commit : string; threads : cited list } [@@deriving to_json]
-  type exported = { id : Chat.Ulid.t; title : string; markdown : string } [@@deriving to_json]
-  type chats = { chats : Protocol.chat_row list } [@@deriving to_json]
-  type projects = { projects : Protocol.chat_project list; this : string; home : string } [@@deriving to_json]
-
-  type conversation_context = { kind : string; conversation : string } [@@deriving to_json]
-  type attachment_context = { kind : string; file : string; name : string; media : string; item : Protocol.waiting_item option [@option] } [@@deriving to_json]
-  type open_folder = { folder : string } [@@deriving to_json]
-
-  let origin (conversation : Chat.Conversation.t) =
-    Option.map (fun (origin : Chat.Conversation.origin) -> { project = origin.project; worktree = origin.place.worktree; branch = origin.place.branch }) conversation.origin
-
-  let linked (conversation : Chat.Conversation.t) =
-    List.map (fun (place : Chat.Event.place) -> ({ worktree = place.worktree; branch = place.branch } : place)) conversation.linked
-
-  let pin (conversation : Chat.Conversation.t) = match conversation.pin with Pinned -> Pinned | Unpinned -> Unpinned
-  let shelf (conversation : Chat.Conversation.t) = match conversation.shelf with Active -> Active | Archived -> Archived
-  let visibility (conversation : Chat.Conversation.t) = match conversation.visibility with Shared -> Shared | Private -> Private
-end
 
 let listed t { query; listing; worktree; branch; limit } =
   let ledger = Chat.Store.ledger t.store in
@@ -751,31 +759,25 @@ let checkout t (session : Protocol.session_ref) =
       let _, _, (checkout : Projects.Checkout.t) = place session in
       Result.map_error (fun (`Chat_files (Chat_files.Gone path)) -> Protocol.Checkout_gone { path }) (Chat_files.opened checkout.path (changed t thread)))
 
-let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
+let started t ~by ~attachments (Protocol.Conversation_id key as conversation) text =
   match found t conversation with
   | Error problem -> Lwt.return_error problem
   | Ok _ ->
       let* where = where t (Thread_session { conversation }) in
       Lwt.map
         (fun context -> Result.bind context (fun context -> Agents.start t.agents ~where ~context ~by:(Some by) text))
-        (resolved t (`List ((Wire.conversation_context_to_json { kind = "conversation"; conversation = key } :> Yojson.Safe.t) :: context)))
+        (resolved t (attached [ (Wire.conversation_context_to_json { kind = "conversation"; conversation = key } :> Yojson.Safe.t) ] attachments))
 
-let attached (attachments : Protocol.chat_attachment list) =
-  List.map
-    (fun (attachment : Protocol.chat_attachment) ->
-      (Wire.attachment_context_to_json { kind = "attachment"; file = attachment.file; name = attachment.name; media = attachment.media; item = attachment.item } :> Yojson.Safe.t))
-    attachments
 
 let resumed t ~author conversation (held : Projects.Places.held) said =
   Result.fold ~error:Lwt.return_error
-    ~ok:(fun found -> posted t ~author ~context:(`List (attached held.message.attachments)) ~words:(Said_before said) (Following found) held.message.text)
+    ~ok:(fun found -> posted t ~author ~context:(attached [] held.message.attachments) ~words:(Said_before said) (Following found) held.message.text)
     (found t conversation)
 
 let worked t ~by ({ thread; kind; asked } : Agents.working) =
-  let items = attached asked.attachments in
-  let fresh () = Lwt.map (Result.map ignore) (started t ~by ~context:items thread asked.text) in
+  let fresh () = Lwt.map (Result.map ignore) (started t ~by ~attachments:asked.attachments thread asked.text) in
   let followed goal =
-    let* context = resolved t (`List items) in
+    let* context = resolved t (attached [] asked.attachments) in
     match Result.bind context (fun context -> Agents.send t.agents ~by:by.name ~author:(Some by) ~context ~to_:(Goal goal) ~mixed:Keep_here asked.text) with
     | Error problem -> Lwt.return_error problem
     | Ok (Questioned _ | Elsewhere _) -> fresh ()

@@ -17,7 +17,7 @@ core/chat/redaction.ml 5 5
 core/chat/ulid.ml 1 1
 core/collab/awareness.ml 0 1
 core/collab/room.ml 1 0
-core/converse/converse.ml 3 0
+core/converse/converse.ml 1 0
 core/design/browser.ml 5 1
 core/display/display.ml 3 0
 core/inbox/pulls.ml 0 4

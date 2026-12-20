@@ -110,4 +110,4 @@ val placed : t -> Protocol.session_ref -> Protocol.place_change -> (unit, Protoc
 val retired : t -> string -> Protocol.worktree_work -> (unit, Protocol.problem) result Lwt.t
 
 val started :
-  t -> by:Protocol.steerer -> context:Yojson.Safe.t list -> Protocol.conversation_id -> string -> (Protocol.goal_id, Protocol.problem) result Lwt.t
+  t -> by:Protocol.steerer -> attachments:Protocol.chat_attachment list -> Protocol.conversation_id -> string -> (Protocol.goal_id, Protocol.problem) result Lwt.t
