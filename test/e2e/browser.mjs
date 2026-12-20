@@ -26,8 +26,10 @@ const core = join(build, "core/bin/main.exe");
 const home = join(scratch, "state");
 const fakes = join(scratch, "bin");
 mkdirSync(fakes);
+const tailnet = "https://teaide-e2e.invalid";
 const env = {
   ...process.env,
+  TEAIDE_ORIGIN: tailnet,
   PATH: fakes + ":" + process.env.PATH,
   TEAIDE_HOME: home,
   TEAIDE_CONFIG: join(scratch, "config"),
@@ -329,7 +331,7 @@ try {
     await gleb.locator('.hs-sheet-blocks [data-press="Create link"]').click();
     const consentSheet = gleb.locator(".hs-sheet[role=dialog]:not(.hs-sheet-blocks)");
     for (let tries = 0; tries < 100; tries++) {
-      if (await gleb.locator(".hs-link-text").count()) return gleb.locator(".hs-link-text").inputValue();
+      if (await gleb.locator(".hs-link-text").count()) return (await gleb.locator(".hs-link-text").inputValue()).replace(tailnet, url.origin);
       if (await consentSheet.count()) await consentSheet.locator(".hs-sheet-actions button").last().click();
       await gleb.waitForTimeout(200);
     }

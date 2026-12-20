@@ -785,6 +785,9 @@ const STEPS = {
   'p-unpaired': () => ({ screen: 'p', p: 'unpaired' }),
   people: () => ({ sheet: 'share', tab: 'people', reach: 'tailscale', invite: 'form' }),
   link: () => ({ sheet: 'share', tab: 'people', reach: 'tailscale', invite: 'link', links: ['anna'] }),
+  'people-lan': () => ({ sheet: 'share', tab: 'people', reach: 'lan', invite: 'form' }),
+  'link-lan': () => ({ sheet: 'share', tab: 'people', reach: 'lan', invite: 'link', links: ['anna'] }),
+  'people-none': () => ({ sheet: 'share', tab: 'people', reach: 'none', invite: 'form' }),
   'guest-name': () => ({ screen: 'guest-name', as: 'anna' }),
   'guest-in': () => ({ screen: 'chat', phase: 'viewing', as: 'anna', guest: true }),
   'guest-ended': () => ({ screen: 'guest-ended', as: 'anna' }),
@@ -917,8 +920,8 @@ const SCOPE = {
   b: { name: 'B · One project', text: '<b>B · One project.</b> What the core does today: a core per project, a role in the roster. Right for a teammate who works on sqlgg for weeks; too much for "look at this".' },
   a: { name: 'A · The whole TeaIDE', text: '<b>A · The whole TeaIDE.</b> One link, everything: every project and chat, puppetx\'s infrastructure too. Simple, and the widest grant there is. Not offered.' },
 };
-const REACH_NOTE = '<b>Reach, honestly.</b> Today a phone reaches this computer on the same Wi-Fi (<span class="mono">TEAIDE_LAN</span>, plain HTTP, off by default, turned on by consent; needs a runtime switch, today it is set at start) or over Tailscale Serve (<span class="mono">TEAIDE_ORIGIN</span>, HTTPS). Invite links need Tailscale: the Wi-Fi listener admits only phones. From anywhere: the phone app at app.teaide.dev reaches this Mac through TeaIDE\'s cloud, sealed end to end <span class="tag await">awaiting approval</span> (the group "Your phone from anywhere").';
 const WEB_NOTE = '<b>Your phone from anywhere (awaiting approval, 19 Dec).</b> The phone app is a web page at <span class="mono">app.teaide.dev</span>, over HTTPS, installable. It signs in to TeaIDE\'s cloud with the providers the cloud offers (GitHub and Google today) or a company\'s SSO by work email, as the Mac\'s Sign in does, lists the Macs signed in as you with their presence, and reaches the one you pick through the cloud, sealed end to end: the cloud passes frames on and never reads them. Signed in as you is never enough: a Mac admits a phone only after it types the code that Mac shows under Waiting for you (once, 5 minutes; five wrong codes stop every code). The Mac revokes a phone in Your devices; the phone forgets a Mac or signs out in This phone (its avatar on Home). On iPhone, the Home Screen app keeps its own sign-in, so Safari asks to add it first. Offline and version words follow <span class="mono">offline.html</span>. At 1440 the Mac is on the left, the phone on the right; <b>A computer opens it</b> is what a desktop browser sees at app.teaide.dev.';
+const REACH_NOTE = '<b>Reach, honestly.</b> Today a phone reaches this computer on the same Wi-Fi (<span class="mono">TEAIDE_LAN</span>, plain HTTP, off by default, turned on by consent; needs a runtime switch, today it is set at start) or over Tailscale Serve (<span class="mono">TEAIDE_ORIGIN</span>, HTTPS). Invite links open over Tailscale, or on this Wi-Fi once it is allowed (plain HTTP, as its consent says); never at this computer\'s own 127.0.0.1. With neither, Share makes no link and offers Sign in to invite from anywhere. From anywhere: the phone app at app.teaide.dev reaches this Mac through TeaIDE\'s cloud, sealed end to end <span class="tag await">awaiting approval</span> (the group "Your phone from anywhere").';
 const ROLES_NOTE = '<b>Roles are data, one each.</b> Owner (Greg). <b>Watch</b> = viewer, guest. <b>Comment</b> = commenter, member. <b>Drive the agents</b> = driver, builder. <b>Run and approve</b> = approver. Everyone\'s agents work at once, each on its own tasks; words for a busy agent queue under the writer\'s name. Decisions go to a named person and are the audit log. Claude and Codex join as participants with their own marks.';
 const MONEY_NOTE = '<b>Who pays, honestly.</b> When a model runs out, another person\'s API key can carry the chat only if both agree: the payer, for her key, and the owner, for what her model sees. The payer\'s key never leaves her device; her TeaIDE makes the calls, and tools still run where the chat runs. <b>Pools</b> use API keys or an organisation\'s billing. A personal subscription login (a Claude or ChatGPT plan) answers only its owner (decisions.md, 2026-12-19): sharing it breaks the provider\'s terms, so in a room it takes turns only from its owner, can\'t carry another person\'s chat, and in the pool shows "Answers only you" and can\'t be added.';
 const WIDGETS_NOTE = '<b>Widgets in a room.</b> Share puts a widget into the room as a live card (board K\'s teal card) and in the header\'s tray. It still runs on the sharer\'s machine, with the sharer\'s rights. Rights are one of three: <b>See</b> (the live view), <b>Use</b> (press its buttons), <b>Copy</b> (install the program in their own TeaIDE: IDE AirDrop; the receiver gets the app.json consent card). Making a widget together is a shared session: both see the Elm program run live and either can edit it (collaboration.md).';
@@ -938,14 +941,14 @@ const TRY = [
   ['w-macs', 'Choose your Mac'], ['w-none', 'No Mac yet'], ['w-ask', 'Pair: the Mac shows a code'], ['w-code', 'Code typed'], ['w-wrong', 'Wrong code'], ['w-expired', 'Expired'], ['w-locked', 'Locked'], ['w-declined', 'The Mac says Not mine'],
   ['w-connecting', 'Connecting'], ['w-home', 'Connected: notifications?'], ['w-push-os', 'iOS asks'], ['w-push-off', 'Notifications off'], ['w-offline', 'Your Mac went offline'], ['w-back', 'Back'], ['w-old', 'The Mac is older'], ['w-new', 'The app is older'],
   ['w-this', 'This phone'], ['w-forget', 'Forget this Mac'], ['w-signout', 'Sign out'], ['w-revoked', 'The Mac revokes it'],
-  ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
+  ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['people-lan', 'Invite on this Wi-Fi'], ['link-lan', 'A Wi-Fi link'], ['people-none', 'No address: sign in'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Greg'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Greg\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
   ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s key'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Greg confirms'], ['credit-on', 'Claude · Asya’s key'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['to', 'To: her Codex'], ['to-pick', 'Pick who answers'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
   ['Rooms in rooms'], ['rooms', 'The room map'], ['breakout', 'Start a breakout'], ['breakout-back', 'A breakout comes back'], ['widen', 'Widen'], ['subset', 'A message to a subset'],
   ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Asya’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Greg'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Asya watches, points'],
 ];
-const M1 = new Set(['account-out', 'account-sso', 'account-code', 'account', 'account-two', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
+const M1 = new Set(['account-out', 'account-sso', 'account-code', 'account', 'account-two', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'people-lan', 'link-lan', 'people-none', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
 const renderStrip = () => {
   const tries = TRY.map(([id, label, later]) => label === undefined || label === 'await' ? `<span>${esc(id)}${label ? ' <span class="tag await">awaiting approval</span>' : ''}</span>`
     : `<button data-act="step" data-arg="${id}" aria-pressed="${S.step === id}" class="${M1.has(id) ? 'm1' : ''}">${esc(label)}${later === 'await' ? ' <span class="tag await">awaiting approval</span>' : later ? ' <span class="tag later">later</span>' : ''}${M1.has(id) ? ' <span class="tag m1t">M1</span>' : ''}</button>`).join('');
@@ -1460,16 +1463,20 @@ const peopleTab = (st) => {
   const W = SCOPE_WORDS[st.scope];
   if (st.screen === 'home' && st.scope === 'c') return `<div class="sec-block"><h3>People here</h3><div class="list"><div class="row">${av('greg')}<span class="rt"><span>Greg (you)</span><small>Owner</small></span></div></div></div>
     <p class="lede">People join a chat. Open the chat and press Share.</p>`;
-  const reachable = st.reach === 'tailscale' || st.reach === 'relay';
+  const reachable = st.reach === 'tailscale' || st.reach === 'lan' || st.reach === 'relay';
+  const opens = (who) => ({ relay: 'The link opens anywhere.', tailscale: `The link opens only for people on your tailnet. ${who} needs to be on it.`, lan: `The link opens only on this Wi-Fi. ${who} needs to be on it.` })[st.reach];
+  const anywhere = st.reach === 'relay' ? '' : `<div>${btnAct('sm', 'Sign in to invite from anywhere', 'step', 'account-out')}</div>`;
+  const shared = { relay: 'https://app.teaide.dev/#invite=p7.Xq3v9TzLk2&amp;mac=…', tailscale: `https://${ORIGIN.tailscale}/?token=p7.Xq3v9TzLk2`, lan: `http://${ORIGIN.lan}/?token=p7.Xq3v9TzLk2` }[st.reach];
   const here = `<div class="sec-block"><h3>Here now</h3><div class="inline-people"><span>${av('greg')}Greg (you) · owner</span><span>${av('claude')}Claude · agent</span></div></div>`;
   const links = st.links.length ? `<div class="sec-block"><h3>Links that still let people in</h3><div class="list"><div class="row">${av('anna')}<span class="rt"><span>Asya · Drive the agents</span><small>${st.scope === 'c' ? 'This chat' : st.scope === 'b' ? 'sqlgg' : 'Everything'} · until Sun 13 Dec, 18:40</small></span><span class="acts">${btnAct('dgg sm', 'Revoke', 'step', 'guest-ended')}</span></div></div></div>` : '';
-  const gate = reachable ? `<p class="helper">${st.reach === 'relay' ? 'The link opens anywhere.' : 'The link opens for people on your tailnet. Asya needs to be on it.'}</p>`
-    : `<div class="notice info">${G.info}<div><p><b>People can’t open a link yet.</b> Links work over Tailscale. The Wi-Fi switch is for your own phones.</p></div></div>`;
+  const gate = reachable ? `<p class="helper">${opens('Asya')}</p>`
+    : `<div class="notice info">${G.info}<div><p><b>People can’t open a link yet.</b> Links work over Tailscale, or on this Wi-Fi once you allow it in Your devices.</p></div></div>`;
   const secret = `<p class="secret">${G.warn('')}<span>1 secret in this chat: a GitHub token in “Ran gh auth status”. Asya sees [redacted]. <button class="link-b" data-act="noop">Show</button></span></p>`;
   if (st.invite === 'link') {
-    return `${here}<div class="sec-block"><h3>Link for Asya</h3><div class="linkrow"><span class="input mono">https://${ORIGIN.tailscale}/?invite=p7.Xq3v9TzLk2</span>${btnAct('pri', `${G.copy}${st.copied ? 'Copied' : 'Copy'}`, 'copy')}</div>
+    return `${here}<div class="sec-block"><h3>Link for Asya</h3><div class="linkrow"><span class="input mono">${shared}</span>${btnAct('pri', `${G.copy}${st.copied ? 'Copied' : 'Copy'}`, 'copy')}</div>
       <p class="helper">Whoever opens it joins as Asya and can drive the agents ${st.scope === 'c' ? 'in this chat' : st.scope === 'b' ? 'in sqlgg' : 'everywhere'} until Sun 13 Dec, 18:40. Send it only to her.</p>
-      ${secret}<div>${btnAct('gho sm', 'Invite someone else', 'step', 'people')}</div></div>${links}`;
+      <p class="helper">${opens('Asya')}</p>
+      ${secret}${anywhere}<div>${btnAct('gho sm', 'Invite someone else', 'step', 'people')}</div></div>${links}`;
   }
   const where = st.scope === 'c'
     ? `<div class="radios inrow">${[['This chat', true], ['All of sqlgg', false]].map(([l, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span></span></button>`).join('')}</div>`
@@ -1479,15 +1486,15 @@ const peopleTab = (st) => {
     <div class="pair2"><div class="field"><label>Name</label><span class="input">Asya</span></div><div class="field"><label>The link works for</label><span class="input select">${st.lasts}${G.down}</span></div></div>
     <div class="field"><span class="lbl">What they can do</span><div class="cs" role="radiogroup">${ROLES.map(([id, l]) => `<button role="radio" aria-checked="${st.role === id}" data-act="role" data-arg="${id}">${l}</button>`).join('')}</div><span class="helper">${R[2]}</span></div>
     <div class="field"><span class="lbl">Where</span>${where}<span class="helper">${W[2]}</span></div>
-    ${gate}${reachable ? secret : ''}
-    <div>${reachable ? btnAct('pri', 'Create link', 'step', 'link') : '<button class="btn pri" disabled>Create link</button>'}</div></div>${links}`;
+    ${gate}${reachable ? secret : ''}${anywhere}
+    ${reachable ? `<div>${btnAct('pri', 'Create link', 'step', st.reach === 'lan' ? 'link-lan' : 'link')}</div>` : ''}</div>${links}`;
 };
 const sheets = (st) => {
   if (st.sheet === 'lan') return `<div class="scrim"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Allow phones on this Wi-Fi"><span class="handle"></span>
     <button class="close" data-act="step" data-arg="none" aria-label="Close">${icon('close')}</button>
     <div><p class="lab">▲ Needs you · system</p><h2>Let phones on this Wi-Fi reach TeaIDE?</h2></div>
-    <p>Phones on Home Wi-Fi will open TeaIDE at <span class="mono">${ORIGIN.lan}</span> over plain HTTP. Anyone on this network can read that traffic, the pairing code and the phone’s sign-in included.</p>
-    <p class="lede">Only pairing and paired phones get in. Invite links and this computer’s own link never work this way. It stays on until you turn it off. Tailscale is the encrypted way.</p>
+    <p>Phones on Home Wi-Fi will open TeaIDE at <span class="mono">${ORIGIN.lan}</span> over plain HTTP. Anyone on this network can read that traffic, pairing codes, phones’ sign-ins and invite links included.</p>
+    <p class="lede">Only phones you pair and people you invite get in. This computer’s own link never works this way. It stays on until you turn it off. Tailscale is the encrypted way.</p>
     <div class="actions">${btnAct('sec', 'Not now', 'step', 'none')}${btnAct('pri', 'Allow on this Wi-Fi', 'step', 'pair-lan')}</div></section>`;
   if (st.sheet === 'reassign') return `<div class="scrim"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Reassign a task"><span class="handle"></span>
     <button class="close" data-act="step" data-arg="pushed" aria-label="Close">${icon('close')}</button>

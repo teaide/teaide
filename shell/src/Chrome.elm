@@ -687,6 +687,9 @@ saved layout arrangement =
                 Widget.StoreRef ->
                     Encode.string "Store"
 
+                Widget.AccountRef ->
+                    Encode.string "Account"
+
                 Widget.NewestReviewRef ->
                     Encode.string "NewestReview"
 

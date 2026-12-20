@@ -443,6 +443,7 @@ type Ref
     | GalleryRef
     | ProjectsRef
     | StoreRef
+    | AccountRef
     | ThreadRef String
 
 
@@ -4984,6 +4985,9 @@ refOf =
 
                         "Store" ->
                             Decode.succeed StoreRef
+
+                        "Account" ->
+                            Decode.succeed AccountRef
 
                         "NewestReview" ->
                             Decode.succeed NewestReviewRef

@@ -10,8 +10,10 @@ const build = resolve(process.argv[2] ?? "../../_build/default");
 const screenshots = process.argv[3];
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-workspace-nav-")));
 const core = join(build, "core/bin/main.exe");
+const tailnet = "https://teaide-e2e.invalid";
 const env = {
   ...process.env,
+  TEAIDE_ORIGIN: tailnet,
   TEAIDE_HOME: join(scratch, "state"),
   TEAIDE_CONFIG: join(scratch, "config"),
   XDG_CONFIG_HOME: join(scratch, "xdg"),
@@ -190,7 +192,7 @@ try {
       await sheet.locator('[data-press="Create link"]').click();
       const link = sheet.locator(".hs-link-text");
       await link.waitFor();
-      assert.equal(new URL(await link.inputValue()).origin, targetUrl.origin);
+      assert.equal(new URL(await link.inputValue()).origin, tailnet);
       const invitesFile = folder => join(folder, ".teaide/team/invites.json");
       assert.match(readFileSync(invitesFile(target), "utf8"), /Share routing fixture/);
       assert.throws(() => readFileSync(invitesFile(source), "utf8"), { code: "ENOENT" });

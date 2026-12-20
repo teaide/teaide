@@ -3,8 +3,9 @@
 // signs in once the person has in the (pretend) browser, and the core links to the cloud at once, without a restart;
 // the name opens Your devices with this computer and the iPhone signed in with GitHub before; a phone enrolled with kind
 // phone (as the PWA will) leads its row with the mobile icon, this computer with the computer icon, and on macOS the
-// account row says "Signed in with GitHub · this Mac". A guest invited as a builder (Asya), once she presses Join, gets no account button, no sheet and no frame of it. The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
-// phone can't reach this computer and its LAN address refuses; Allow phones on this Wi-Fi asks in a system sheet in the
+// account row says "Signed in with GitHub · this Mac". The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
+// phone can't reach this computer, its LAN address refuses, and an invite makes no link (never one at 127.0.0.1); once the Wi-Fi is allowed, a guest invited as a builder (Asya)
+// opens her link at the LAN address and, once she presses Join, gets no account button, no sheet and no frame of it; Allow phones on this Wi-Fi asks in a system sheet in the
 // board's words, Allow opens the address live and makes a one-time code with its countdown; a phone opens the code's
 // link on the LAN address, names itself on Name it and lands on Home with the notifications card; another phone
 // without a code sees Not paired; revoking the phone shows it This phone was disconnected; Change lists the ways and
@@ -168,31 +169,25 @@ check(
 check("no Add a device while nothing reaches this computer", (await page.locator('[data-press="Add another device"], [data-press="Add a device"]').count()) === 0);
 check("the LAN address refuses while the switch is off", (await answers(lan)) === 0);
 await shoot("devices-none-1440");
-const link = await page.evaluate(async (token) => {
-  const ws = new WebSocket(`${location.origin.replace("http", "ws")}/collab/feed?token=${token}`);
-  const minted = new Promise((resolve) => {
-    ws.onmessage = (message) => {
-      const reply = JSON.parse(message.data).reply;
-      if (reply?.kind === "invite.minted") resolve(reply.payload.link);
-    };
-    setTimeout(() => resolve(null), 10000);
-  });
-  await new Promise((resolve) => (ws.onopen = resolve));
-  ws.send(JSON.stringify({ kind: "person.invite", payload: { name: "Asya", role: "builder", hours: 1 } }));
-  const found = await minted;
-  ws.close();
-  return found;
-}, new URL(url).searchParams.get("token"));
-check("the owner mints an invite link for Asya, a builder", typeof link === "string" && link.includes("token="), String(link));
-const guest = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
-const heard = [];
-guest.on("websocket", (socket) => socket.on("framereceived", (frame) => heard.push(String(frame.payload))));
-await guest.goto(`${link}&workspace=home`);
-await guest.locator("#guest-join").click({ timeout: 60000 });
-await guest.waitForSelector(".wb-home", { timeout: 60000 });
-await sleep(3000);
-check("a guest's Home shows no account button and no Your devices", (await guest.locator("[data-account]").count()) === 0 && !(await guest.evaluate(() => /Your devices/.test(document.body.textContent))));
-if (shots) await guest.screenshot({ path: join(shots, "guest-home-1440.png") });
+const mint = () =>
+  page.evaluate(async (token) => {
+    const ws = new WebSocket(`${location.origin.replace("http", "ws")}/collab/feed?token=${token}`);
+    const minted = new Promise((resolve) => {
+      ws.onmessage = (message) => {
+        const reply = JSON.parse(message.data).reply;
+        if (reply?.kind === "invite.minted") resolve(reply.payload.link);
+        if (reply?.kind === "problem") resolve(reply.payload.problem);
+      };
+      setTimeout(() => resolve(null), 10000);
+    });
+    await new Promise((resolve) => (ws.onopen = resolve));
+    ws.send(JSON.stringify({ kind: "person.invite", payload: { name: "Asya", role: "builder", hours: 1 } }));
+    const found = await minted;
+    ws.close();
+    return found;
+  }, new URL(url).searchParams.get("token"));
+const refused = await mint();
+check("with no address another computer reaches, no invite link is made, never one at 127.0.0.1", JSON.stringify(refused ?? null).includes("invite_unreachable"), JSON.stringify(refused));
 await press("Allow phones on this Wi-Fi…");
 const consent = () => page.locator(".hs-sheet[role=dialog]:not(.hs-sheet-blocks)");
 check(
@@ -204,8 +199,8 @@ check(
       return (
         asked?.querySelector(".hs-sheet-label")?.textContent === "▲ Needs you · system" &&
         asked.querySelector(".hs-sheet-heading")?.textContent === "Let phones on this Wi-Fi reach TeaIDE?" &&
-        text.includes(`Phones on this Wi-Fi will open TeaIDE at ${origin} over plain HTTP. Anyone on this network can read that traffic, the pairing code and the phone’s sign-in included.`) &&
-        text.includes("Only pairing and paired phones get in. Invite links and this computer’s own link never work this way. It stays on until you turn it off. Tailscale is the encrypted way.") &&
+        text.includes(`Phones on this Wi-Fi will open TeaIDE at ${origin} over plain HTTP. Anyone on this network can read that traffic, pairing codes, phones’ sign-ins and invite links included.`) &&
+        text.includes("Only phones you pair and people you invite get in. This computer’s own link never works this way. It stays on until you turn it off. Tailscale is the encrypted way.") &&
         [...asked.querySelectorAll(".hs-sheet-actions button")].map((button) => button.textContent).join("|") === "Not now|Allow on this Wi-Fi"
       );
     },
@@ -218,6 +213,17 @@ check("asking opens nothing yet", (await answers(lan)) === 0);
 await consent().locator('[data-press="Allow on this Wi-Fi"]').click();
 check("allowed, the sheet says On this Wi-Fi only at the LAN address", await settled((origin) => (document.querySelector(".hs-sheet-blocks .hs-fact")?.textContent ?? "").includes(`On this Wi-Fi only${origin} · not encrypted`), lan.replace("http://", "")));
 check("the LAN address answers at once", (await answers(lan)) === 401);
+const link = await mint();
+check("on this Wi-Fi the owner mints an invite link for Asya, a builder, at the LAN address", typeof link === "string" && link.startsWith(`${lan}/?token=`), String(link));
+const guest = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const heard = [];
+guest.on("websocket", (socket) => socket.on("framereceived", (frame) => heard.push(String(frame.payload))));
+await guest.goto(`${link}&workspace=home`);
+await guest.locator("#guest-join").click({ timeout: 60000 });
+await guest.waitForSelector(".wb-home", { timeout: 60000 });
+await sleep(3000);
+check("Asya joins through the LAN address, and her Home shows no account button and no Your devices", (await guest.locator("[data-account]").count()) === 0 && !(await guest.evaluate(() => /Your devices/.test(document.body.textContent))));
+if (shots) await guest.screenshot({ path: join(shots, "guest-home-1440.png") });
 check(
   "Add a device shows a one-time code with its countdown",
   await settled(() => /^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(document.querySelector(".hs-scan-code")?.textContent ?? "") && /Works once, for [0-9]:[0-9]{2}\./.test(document.querySelector(".hs-scan .hs-helper")?.textContent ?? "")),

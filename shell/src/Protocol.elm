@@ -5420,6 +5420,7 @@ type Problem
     | InviteRoleUnknown { role : String }
     | InviteRoleAbove { role : TeamRole, inviter : TeamRole }
     | InviteChatUnknown { chat : String }
+    | InviteUnreachable
     | OutsideChat { beyond : BeyondChat }
     | HiddenFromGuests { path : String }
     | AdmissionEnded
@@ -6504,6 +6505,9 @@ problemDecoder =
                                 (\chat -> InviteChatUnknown { chat = chat })
                                 (Decode.field "chat" Decode.string)
                             )
+
+                    "invite_unreachable" ->
+                        Decode.succeed InviteUnreachable
 
                     "outside_chat" ->
                         Decode.index 1
