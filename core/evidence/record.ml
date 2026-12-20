@@ -213,6 +213,7 @@ let of_events (events : Protocol.event list) =
     match author with
     | By_person -> Some (assemble ~origin:Person_written ~checks:[] ~notes:[] ~consents:[] ~operators:[] ~cited:[])
     | By_widget (Widget_id widget) -> Some (assemble ~origin:(Widget_written { widget }) ~checks:[] ~notes:[] ~consents:[] ~operators:[] ~cited:[])
+    | By_question _ -> None
     | By_agent (Agent_id agent) ->
         Option.bind (spawn agent) (fun ((_, (authored : spawn)) as spawned) ->
             Option.map

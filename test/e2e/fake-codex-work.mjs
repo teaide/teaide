@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // A stand-in for Codex on the person's own login: `codex app-server`'s JSON-RPC around fake-work.mjs. A thread it
 // resumes, or one whose prompt offers node__start_work, is the chat's own; any other is a goal's. A goal's turn waits
-// FAKE_THINKING_MS before it answers, as a model thinks. Any other command prints a version and ends.
+// FAKE_THINKING_MS before it answers, as a model thinks. With FAKE_CODE_MODE=1 it is Codex on a ChatGPT login in code
+// mode: the chat's turn reads its whole prompt, its only native tool is exec, which shows no item, and the MCP tools it
+// calls from exec show as mcpToolCall items. Any other command prints a version and ends.
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { answered } from "./fake-work.mjs";
@@ -11,6 +13,7 @@ if (process.argv[2] !== "app-server") {
   process.exit(0);
 }
 const thinking = Number(process.env.FAKE_THINKING_MS ?? "0");
+const codeMode = process.env.FAKE_CODE_MODE === "1";
 const say = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const threads = new Map();
 const opened = (params, chat) => {
@@ -27,7 +30,9 @@ const turned = async (params) => {
     const told = { threadId: params.threadId, turnId: turn };
     say({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turn } } });
     if (!chat) await new Promise((done) => setTimeout(done, thinking));
-    const text = await answered({ system: chat ? "node__start_work" : "", asked, server: thread.server });
+    const heard = (tool) =>
+      say({ method: "item/completed", params: { ...told, item: { type: "mcpToolCall", id: randomUUID(), server: "teaide", tool, status: "completed" } } });
+    const text = await answered({ system: chat ? (codeMode ? asked : "node__start_work") : "", asked, server: thread.server, heard });
     say({ method: "item/completed", params: { ...told, item: { type: "agentMessage", id: randomUUID(), text } } });
     say({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turn, status: "completed" } } });
   }, 50);

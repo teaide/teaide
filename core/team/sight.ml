@@ -103,6 +103,11 @@ let step held (body : Protocol.body) =
         (reading
            (List.map (fun (hunk : Protocol.hunk) -> hunk.file) hunks @ List.map (fun (file : Protocol.unshown_file) -> file.file) (Option.value ~default:[] unshown))
            { held with ids = Diff diff :: held.ids })
+  | Diff_staged { diff; author = By_question question; hunks; unshown; _ } ->
+      within [ Question question ]
+        (reading
+           (List.map (fun (hunk : Protocol.hunk) -> hunk.file) hunks @ List.map (fun (file : Protocol.unshown_file) -> file.file) (Option.value ~default:[] unshown))
+           { held with ids = Diff diff :: held.ids })
   | Diff_staged { author = By_person | By_widget _; _ } -> out
   | Diff_accepted { diff } | Diff_returned { diff; _ } | Diff_rejected { diff } | Diff_file_ruled { diff; _ } | Merge_resolved { diff; _ } -> within [ Diff diff ] held
   | Diff_applied { diff; files; _ } -> within [ Diff diff ] (reading (List.map (fun (file : Protocol.applied_file) -> file.file) files) held)

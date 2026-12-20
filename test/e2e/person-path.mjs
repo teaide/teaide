@@ -8,11 +8,13 @@
 // Steps 2 and 3 are marked pending on branch chat-move: a failure there is reported as PEND and fails the suite only
 // with PERSON_PATH_STRICT=1, until that branch lands. The usage limit comes from a fake Claude Code on the chat's
 // command that answers its turn with the refused result line. (8) With no API key, "add comments to 2 files" in a chat on
-// the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code: Changed 2 files opens the diff, and
+// the person's own Claude Code (fake-claude-work.mjs) is done by that Claude Code itself through TeaIDE's Session tools,
+// with no start_work: Changed 2 files opens the diff, and
 // no code word or key reaches the chat; a follow-up in that chat goes on with the work and changes a third file; "make a
 // widget: …" on the same Claude Code makes the widget. (9) The same edit in a chat on the person's own Codex
 // (fake-codex-work.mjs, a fake `codex app-server` first on PATH) whose planner thinks for seconds a turn: the live line
-// counts them, two planner turns and a part end in Changed 2 files, and it opens the diff. (10) A second message sent at once after "open project …",
+// counts them, two planner turns and a part end in Changed 2 files, and it opens the diff; on a Codex in code mode
+// (FAKE_CODE_MODE, its only native tool exec) the same edit is made by its own MCP calls, with no start_work. (10) A second message sent at once after "open project …",
 // before the move is done: the thread reads first message, the move, the second message, its work; each message is
 // said and answered once, and the work carries the second message's words.
 // Usage: node person-path.mjs [build dir] [screenshots dir].
@@ -186,9 +188,10 @@ const ownWork = [
   { words: "now also add a comment to a third file", work: "same", brief: "Comment the third file", files: ownThird, done: "The third file has its comment." },
 ];
 const ownClaude = join(scratch, "own", "claude");
+const ownCalls = join(scratch, "own", "calls");
 mkdirSync(dirname(ownClaude), { recursive: true });
 writeFileSync(ownClaude, `#!/bin/sh
-FAKE_WORK='${JSON.stringify(ownWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
+FAKE_CALLS=${JSON.stringify(ownCalls)} FAKE_WORK='${JSON.stringify(ownWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-claude-work.mjs"))} "$@"
 `);
 chmodSync(ownClaude, 0o755);
 writeFileSync(join(owned, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: ownClaude }));
@@ -196,9 +199,13 @@ writeFileSync(join(owned, ".teaide", "model.json"), JSON.stringify({ provider: "
 const coded = clone("coded", { "lib/lexer.ml": "let token = ()\n", "lib/parser.ml": "let parse tokens = tokens\n" });
 const codedComments = { "lib/lexer.ml": "(* One token of the input. *)\nlet token = ()\n", "lib/parser.ml": "(* Builds the tree from the tokens. *)\nlet parse tokens = tokens\n" };
 const codedWork = [{ words: "add comments to 2 files", work: "new", brief: "Comment the lexer and the parser", files: codedComments, done: "Both files have their comments." }];
+const codeMode = clone("codemode", { "lib/lexer.ml": "let token = ()\n", "lib/parser.ml": "let parse tokens = tokens\n" });
+writeFileSync(join(codeMode, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-fake", effort: "xhigh" }));
+const codeModeCalls = join(scratch, "codemode-calls");
 const ownCodex = join(scratch, "codex-bin", "codex");
 mkdirSync(dirname(ownCodex), { recursive: true });
 writeFileSync(ownCodex, `#!/bin/sh
+case "$(pwd -P)" in */codemode*) export FAKE_CODE_MODE=1 FAKE_CALLS=${JSON.stringify(codeModeCalls)} ;; esac
 FAKE_THINKING_MS=4000 FAKE_WORK='${JSON.stringify(codedWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-codex-work.mjs"))} "$@"
 `);
 chmodSync(ownCodex, 0o755);
@@ -328,6 +335,8 @@ try {
     });
     check("8", "the turn ends with Changed 2 files", /^Changed 2 files/.test(await changed.innerText()), await changed.innerText());
     check("8", "both files are changed in the clone", Object.entries(ownComments).every(([path, text]) => readFileSync(join(owned, path), "utf8") === text));
+    const madeCalls = readFileSync(ownCalls, "utf8").split("\n").filter(Boolean);
+    check("8", "the chat's own session edited them itself, with no start_work", madeCalls.includes("session__write") && !madeCalls.includes("node__start_work"), madeCalls.join(" "));
     const said = await own.locator(".ch-main").innerText();
     check("8", "no code word and no talk of a key", !/model_not_configured|helpers_need_key|API key/.test(said), said.slice(-300));
     await changed.click();
@@ -395,6 +404,24 @@ try {
     await own.locator('.ed-body[aria-label^="Diff of "]').waitFor({ timeout: 30000 });
     check("9", "Changed opens the diff", true);
     await shot(own, "person-own-codex-edit-1440.png");
+    await own.close();
+  });
+
+  await attempt("9", "an edit on the person's own Codex in code mode, by its own session", async () => {
+    const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await own.goto(opened(codeMode));
+    await own.locator('.hs-dock [data-dock="view:threads"]').click();
+    await own.getByRole("button", { name: "New chat in codemode", exact: true }).click();
+    await own.locator("#ch-say").fill(codedWork[0].words);
+    await own.locator("#ch-say").press("Enter");
+    const changed = own.locator(".ch-thread .ch-changed");
+    await changed.waitFor({ timeout: 120000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("9", "code mode: the turn ends in Changed 2 files", /^Changed 2 files/.test(await changed.innerText()), await changed.innerText());
+    check("9", "code mode: both files are changed in the clone", Object.entries(codedComments).every(([path, text]) => readFileSync(join(codeMode, path), "utf8") === text));
+    const madeCalls = readFileSync(codeModeCalls, "utf8").split("\n").filter(Boolean);
+    check("9", "code mode: its MCP calls did it, with no start_work", madeCalls.includes("session__write") && !madeCalls.includes("node__start_work"), madeCalls.join(" "));
     await own.close();
   });
 

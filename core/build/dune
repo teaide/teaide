@@ -7,11 +7,11 @@
  (enabled_if (= %{profile} release))
  (action
   (with-stdout-to %{targets}
-   (echo "type development = |\ntype t = Release | Development of development\n\nlet current = Release\n"))))
+   (echo "type development = |\ntype t = Release | Development of development\n\nlet current = Release\n\ntype code_edits = Through_work | In_session\n\nlet code_edits = In_session\n"))))
 
 (rule
  (targets build.ml)
  (enabled_if (<> %{profile} release))
  (action
   (with-stdout-to %{targets}
-   (echo "type development = Development_build\ntype t = Release | Development of development\n\nlet current = Development Development_build\n"))))
+   (echo "type development = Development_build\ntype t = Release | Development of development\n\nlet current = Development Development_build\n\ntype code_edits = Through_work | In_session\n\nlet code_edits = In_session\n"))))

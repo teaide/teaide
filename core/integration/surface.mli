@@ -11,8 +11,11 @@ type t
 (** The teagent call of a tool of the integration called through [module_name]. *)
 val call_name : module_name:string -> string -> string
 
-(** The tools of these integrations, each given with the module it is called through. *)
-val of_integrations : (string * Client.tool list) list -> t
+(** The tools of these integrations, each given with the module it is called through, after those of [beside]. *)
+val of_integrations : ?beside:t -> (string * Client.tool list) list -> t
+
+(** The surface with these tools of one more module after its own, each MCP name once. *)
+val beside : string * Client.tool list -> t -> t
 
 val entries : t -> entry list
 

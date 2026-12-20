@@ -964,6 +964,9 @@ view actions at drawn board =
 
                                 ByWidget widget ->
                                     "Diff from the widget " ++ widgetIdToString widget ++ ", by a command it ran in a sealed copy of the project"
+
+                                ByQuestion _ ->
+                                    "Diff from the chat's own Claude Code or Codex"
                             )
                         )
                         :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("diff:" ++ diffIdToString diff.id)) ] []

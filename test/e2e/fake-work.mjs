@@ -2,9 +2,12 @@
 // session (its instructions offer node__start_work) it calls node__start_work through TeaIDE's MCP server and ends its
 // turn. FAKE_WORK lists the works it knows, latest last: the words in the chat that ask for each, whether they go on
 // with the chat's work ("same") or start one ("new"), the task's brief, the files it writes and what it says when done.
-// In the work's session it plans the task, then writes the files and says it is done; asked to make a widget, it
+// When the chat's own session offers TeaIDE's Session tools (session__write), a known edit is done by that session
+// itself: it reads the first file and writes each file, then says it is done; [heard] hears each MCP tool it calls. FAKE_CALLS, when set, names a file
+// that gets the name of every MCP tool it calls, a line each. In the work's session it plans the task, then writes the files and says it is done; asked to make a widget, it
 // answers with a small widget module named FAKE_WIDGET.
 import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const works = JSON.parse(process.env.FAKE_WORK ?? "[]");
@@ -39,10 +42,22 @@ const made = [
   "        , subscriptions = \\_ -> Sub.none", "        }", "```",
 ].join("\n");
 
-export const answered = ({ system, asked, server }) => {
-  if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return Promise.resolve(made);
+const noted = (name) => process.env.FAKE_CALLS && appendFileSync(process.env.FAKE_CALLS, name + "\n");
+
+export const answered = async ({ system, asked, server, heard = () => {} }) => {
+  const call = (server, name, args) => (noted(name), heard(name), called(server, name, args));
+  if (!system.includes("node__start_work") && (system + asked).includes("Live.Program")) return made;
   const { words, work, brief, files, done } = works.findLast((known) => asked.includes(known.words) || asked.includes(known.brief)) ?? works[0];
-  if (system.includes("node__start_work")) return called(server, "node__start_work", { work }).then((outcome) => outcome.failed ?? "Started the work on it.");
+  if (system.includes("session__write") && works.some((known) => asked.includes(known.words))) {
+    const read = await call(server, "session__read", { path: Object.keys(files)[0] });
+    if (read.failed) return read.failed;
+    for (const [path, content] of Object.entries(files)) {
+      const wrote = await call(server, "session__write", { path, content });
+      if (wrote.failed) return wrote.failed;
+    }
+    return done;
+  }
+  if (system.includes("node__start_work")) return call(server, "node__start_work", { work }).then((outcome) => outcome.failed ?? "Started the work on it.");
   const ran = (from) => asked.slice(asked.lastIndexOf(from)).includes("main finished with");
   if (asked.includes(brief)) {
     if (ran(brief)) return Promise.resolve(done);

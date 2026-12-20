@@ -157,7 +157,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   let kept discarded hunks = List.filter (fun (hunk : Protocol.hunk) -> not (List.mem hunk.file discarded)) hunks in
   let accepted diff (author : Protocol.author) hunks discarded =
     match author with
-    | By_agent _ | By_widget _ -> append (Diff_accepted { diff })
+    | By_agent _ | By_widget _ | By_question _ -> append (Diff_accepted { diff })
     | By_person -> (
         match outdated (kept discarded hunks) with
         | Some file -> problem (Diff_outdated { diff; path = file })

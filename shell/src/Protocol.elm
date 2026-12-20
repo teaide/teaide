@@ -1128,6 +1128,7 @@ type Author
     = ByAgent AgentId
     | ByPerson
     | ByWidget WidgetId
+    | ByQuestion QuestionId
 
 authorDecoder : Decode.Decoder Author
 authorDecoder =
@@ -1143,6 +1144,9 @@ authorDecoder =
 
                     "widget" ->
                         Decode.map ByWidget (Decode.index 1 (Decode.map WidgetId Decode.string))
+
+                    "question" ->
+                        Decode.map ByQuestion (Decode.index 1 (Decode.map QuestionId Decode.string))
 
                     _ ->
                         Decode.fail ("unknown author " ++ constructor)

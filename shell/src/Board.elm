@@ -654,6 +654,9 @@ settle ts body board =
 
                                 ByWidget id ->
                                     asked (ForWidget id) d
+
+                                ByQuestion _ ->
+                                    d
                         )
                         closed.diffs
                 , conflicts =
@@ -751,6 +754,9 @@ settle ts body board =
                         ByWidget _ ->
                             record
 
+                        ByQuestion _ ->
+                            record
+
                 byAsker asker record =
                     case asker of
                         ForAgent id ->
@@ -834,6 +840,9 @@ settle ts body board =
                                         Nothing
 
                                     ByWidget _ ->
+                                        Nothing
+
+                                    ByQuestion _ ->
                                         Nothing
                             )
                             (Dict.get (diffIdToString conflicted.diff) board.diffs)
@@ -1838,6 +1847,9 @@ pendingFor id board =
                             False
 
                         ByWidget _ ->
+                            False
+
+                        ByQuestion _ ->
                             False
 
                 Permission consent ->

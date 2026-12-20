@@ -3935,7 +3935,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
             ~error:(fun (`Project _) -> "This chat is in the folder " ^ t.project ^ ".")
             (Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project)
         in
-        let instructed ~acting =
+        let working =
+          "A message that needs anything changed, a command run or a repository cloned here: call Node.startWork and let \
+           the work do it; this turn changes nothing itself."
+        in
+        let instructed ~acting ~changing =
           "Decide what the message needs, then " ^ acting
           ^ ". A question, or text to write: read what helps, then give your final reply in plain text: start with a direct answer \
              and support it with observations, citing files as path:line in Markdown. Projects live anywhere on this computer, never \
@@ -3943,10 +3947,10 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
              the one this chat is in: find it, then call Node.moveChat with its folder; that opens it and moves this chat there, \
              and the request goes on there. When the person asks for a fresh worktree or branch to work in, call \
-             Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it. \
-             A message that needs anything changed, a command run or a repository cloned here: call \
-             Node.startWork and let the work do it; this turn changes nothing itself. If the answer needs what this turn cannot reach, such \
-             as the web, ask the person for it with Capabilities.request. " ^ standing_rules
+             Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it. "
+          ^ changing
+          ^ " If the answer needs what this turn cannot reach, such as the web, ask the person for it with Capabilities.request. "
+          ^ standing_rules
         in
         let reading () =
           let* () = Integration.Hub.connected t.hub in
@@ -3957,7 +3961,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                  @ [
                      placed;
                      (match recalled with "" -> "Message: " | _ -> "Message, given the conversation above: ") ^ text;
-                     instructed ~acting:"act with programs as usual";
+                     instructed ~acting:"act with programs as usual" ~changing:working;
                    ]))
           in
           Result.map_error
@@ -3995,7 +3999,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                ~acting:
                                  "act with TeaIDE's tools, which its MCP server lists by integration and tool (Node.startWork is \
                                   node__start_work, Capabilities.request is capabilities__request), and read files with your own tools \
-                                  where you have them";
+                                  where you have them"
+                               ~changing:
+                                 (match Build.code_edits with
+                                 | Through_work -> working
+                                 | In_session ->
+                                     "A message that needs code changed or a command run: do it yourself in this turn with \
+                                      TeaIDE's Session tools (session__read, session__grep, session__edit, session__write, \
+                                      session__shell), never with Node.startWork. Read what you need, make the edits, then \
+                                      build or test with session__shell and fix what fails. Your edits land in the project \
+                                      when this turn ends, and the person sees them as one diff: end with a short plain \
+                                      summary of what you changed. Call Node.startWork only to make a widget or an app, or \
+                                      to clone a repository.");
                            ])
                     in
                     progressed "Waiting for the model";
@@ -4008,12 +4023,48 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     ((system, briefing), attaching [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ heard_already; text ])) ] } ])
               in
               let refusing (entry : Integration.Surface.entry) _ = Lwt.return_error (Device.refused ~name:entry.call "no turn of this chat is running") in
+              let overlay = ref Handler.Overlay.empty and editing = Lwt_mutex.create () in
               let performing (entry : Integration.Surface.entry) arguments =
-                Lwt.map
-                  (function
-                    | Handler.Performed (result, _) -> result
-                    | Blocked | Exhausted -> Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"))
-                  (handler.perform (Call { name = entry.call; argument = V_json arguments }) [] Handler.Overlay.empty)
+                let performed tool state =
+                  Lwt.map
+                    (function
+                      | Handler.Performed (result, after) -> (result, after)
+                      | Blocked | Exhausted -> (Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"), state))
+                    (handler.perform tool [] state)
+                in
+                Option.fold
+                  ~none:(Lwt.map fst (performed (Call { name = entry.call; argument = V_json arguments }) Handler.Overlay.empty))
+                  ~some:
+                    (Result.fold ~error:Lwt.return_error ~ok:(fun tool ->
+                         Lwt_mutex.with_lock editing (fun () ->
+                             Lwt.map
+                               (fun (result, after) ->
+                                 overlay := after;
+                                 result)
+                               (performed tool !overlay))))
+                  (match Build.code_edits with Through_work -> None | In_session -> Session_tools.called entry arguments)
+              in
+              let landed () =
+                let* changes = Staging.trackable ~root:folder (Handler.Overlay.changes !overlay) in
+                match changes with
+                | [] -> Lwt.return_ok ()
+                | _ :: _ ->
+                    Lwt.map
+                      (Result.map (function
+                        | [] -> ()
+                        | taken ->
+                            let diff = Protocol.Diff_id (fresh t "d") and staging = Staging.of_changes taken in
+                            append t
+                              (Diff_staged
+                                 {
+                                   diff;
+                                   author = By_question question;
+                                   claim = !latest;
+                                   hunks = staging.hunks;
+                                   unshown = (match staging.unshown with [] -> None | unshown -> Some unshown);
+                                 });
+                            append t (Diff_applied { diff; checkout = folder; files = Staging.Landed.files taken })))
+                      (Staging.Landed.written ~checkout:folder changes)
               in
               let chat =
                 Option.map
@@ -4034,13 +4085,14 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                    let command, args = Integration.Mcp_host.relay hosted in
                                    ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
                               (Integration.Mcp_host.opened
-                                 (Integration.Hub.surface t.hub
-                                    ~skipped:(settings.skipped @ List.map (fun (double : Integration.Hub.unconnected) -> double.name) (doubles t.hub)))
+                                 ((match Build.code_edits with Through_work -> Fun.id | In_session -> Session_tools.surface)
+                                    (Integration.Hub.surface t.hub
+                                       ~skipped:(settings.skipped @ List.map (fun (double : Integration.Hub.unconnected) -> double.name) (doubles t.hub))))
                                  (fun entry arguments -> !current entry arguments)));
                       } ))
                   thread
               in
-              let+ result =
+              let* result =
                 Lwt.finalize
                   (fun () ->
                     Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ?chat:(Option.map snd chat)
@@ -4050,13 +4102,17 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     Option.iter (fun (current, _) -> current := refusing) chat;
                     Lwt.return_unit)
               in
-              Result.map (fun (reply : Llm.reply) -> reply.text)
-                (Result.map_error
-                   (function
-                     | `Model fault -> Protocol.Ask_unreachable { fault }
-                     | `Killed reason -> (
-                         match Lwt.state (Job.ended job) with Return ending -> stopped ending | Sleep | Fail _ -> Ask_crashed { reason }))
-                   result)
+              match result with
+              | Error failure ->
+                  Lwt.return_error
+                    (match failure with
+                    | `Model fault -> Protocol.Ask_unreachable { fault }
+                    | `Killed reason -> (
+                        match Lwt.state (Job.ended job) with Return ending -> stopped ending | Sleep | Fail _ -> Ask_crashed { reason }))
+              | Ok (reply : Llm.reply) ->
+                  Lwt.map
+                    (Result.fold ~ok:(fun () -> Ok reply.text) ~error:(fun reason -> Error (Protocol.Ask_crashed { reason = "Your edits were not written: " ^ reason })))
+                    (landed ())
         in
         let+ result =
           Lwt.finalize

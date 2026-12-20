@@ -362,7 +362,7 @@ let of_live events (seen : seen) =
                          ~about:(joined [ "the evidence card of " ^ claim; files; standing_text diff ])
                          ~state
                          (Panel { view = "room"; dock = Right_dock })
-                   | By_person | By_widget _ -> None )
+                   | By_person | By_widget _ | By_question _ -> None )
            | _ -> None)
          bodies)
   in
