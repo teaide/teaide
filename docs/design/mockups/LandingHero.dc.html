@@ -523,7 +523,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
   <p>Stop hunting for plugins. Ask for what&rsquo;s missing &mdash; it runs as a live widget next to your code.</p>
   <form class="ask" id="ask"><span class="ask-ic"><span class="chat-icon chat-icon--chat"></span></span><input class="ask-t" id="askt" autocomplete="off" aria-label="Ask for anything" placeholder="Ask for anything…"><span class="ask-to">To: Claude ▾</span><button class="ask-go" id="askgo" aria-label="Send"><span class="chat-icon chat-icon--send"></span></button></form>
   <p class="ask-r" id="askr" aria-live="polite"></p>
-  <div class="inst" id="install"><code><span aria-hidden="true">$ </span>curl -fsSL https://teaide.dev/download/latest/install.sh | sh</code><button class="cp" type="button" data-copy="curl -fsSL https://teaide.dev/download/latest/install.sh | sh">Copy</button></div><p class="inst-n">macOS on Apple silicon, or Linux. One line, nothing else to install.</p>
+  <div class="inst" id="install"><code><span aria-hidden="true">$ </span>curl -fsSL https://teaide.dev/download/latest/install.sh | sh</code><button class="cp" type="button" data-copy="curl -fsSL https://teaide.dev/download/latest/install.sh | sh">Copy</button></div><p class="inst-n">macOS on Apple silicon, or Linux on x86_64 and arm64. One line.</p>
   <a class="cue" href="#os">See the whole OS<span class="chat-icon chat-icon--next"></span></a>
   <small class="trust"><span>Any model you already pay for</span><span>We sell no tokens</span><span>We never see your code</span></small>
 </header>
@@ -573,8 +573,8 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
     <li><small>In an OS</small><b>Processes<i>→</i>agents</b><span>Claude, Codex, Qwen or a model on your machine. Each shows where it runs and who pays.</span></li>
     <li><small>In an OS</small><b>Users<i>→</i>your team</b><span>They join the chat and bring their own agents. A login answers only its owner.</span></li>
     <li><small>In an OS</small><b>App Store<i>→</i>Store</b><span>Ready apps, built in. Each says what it touches before you add it.</span></li>
-    <li><small>In an OS</small><b>Permissions<i>→</i>it asks first</b><span>No command or network call without your yes. You review every edit.</span></li>
-    <li><small>In an OS</small><b>Notifications<i>→</i>Waiting for you</b><span>Every ask from every tool in one list, and on your phone.</span></li>
+    <li><small>In an OS</small><b>Permissions<i>→</i>it asks first</b><span>Anything an agent can’t undo waits for your yes. Every edit waits for your review.</span></li>
+    <li><small>In an OS</small><b>Notifications<i>→</i>Waiting for you</b><span>What Sentry, GitHub, Linear, Datadog, Stripe and Grafana need from you, in one list.</span></li>
   </ul>
 </section>
 
@@ -583,13 +583,13 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
   <p class="lead">Your tools, your errors, your games: each is a small app on Home that the agent can make or change from a sentence.</p>
   <p class="gone"><em>Tabs you close for good:</em><span>the issue tracker</span><span>error logs</span><span>the CI page</span><span>dashboards</span><span>a second terminal</span></p>
   <div class="bento">
-    <article class="card c12"><div><h3>Ask for a widget, and it’s on your Home in a minute.</h3><p>The agent writes a real app, checks it compiles, and asks before it touches anything. A chart over your tools, a shader, a game for the build wait.</p></div>
+    <article class="card c12"><div><h3>Ask for a widget, and it’s on your Home in a minute.</h3><p>The agent writes a real app, checks it compiles, and it asks for what it may touch. A chart over your tools, a shader, a game for the build wait.</p></div>
       <div class="viz made">
         <figure><div class="tile"><small>Errors · dartea-playground</small><div class="ec-b ec-e"><div><div class="ech" id="mbars" style="--eh:64px"></div><small style="color:var(--help)"><b style="color:#fff">312 events</b> · top: TypeError in emit_case</small></div><div><div class="runs" id="mruns"></div><small style="color:var(--help)"><b style="color:#fff">CI</b> · 12 of 14</small></div></div></div><figcaption><b>“Show new Sentry errors next to failing CI.”</b></figcaption></figure>
         <figure><div class="tile"><canvas id="glsl" aria-hidden="true"></canvas><small>Aurora · GLSL</small></div><figcaption><b>“A calm shader for the background of my Home.”</b></figcaption></figure>
         <figure><div class="tile hop-t"><canvas class="hop" data-hop="play" tabindex="0" aria-label="Lane Hop, a game. Arrow keys or a swipe hop between lanes; up or space jumps a barrier."></canvas><small>Lane Hop · while CI runs</small></div><figcaption><b>“A tiny game I can play until the build is green.”</b></figcaption></figure>
       </div></article>
-    <article class="card c7"><div><h3>Every ask from your tools, in one list.</h3><p>Waiting for you gathers what every tool you use needs from you. One tap hands any row to an agent.</p></div>
+    <article class="card c7"><div><h3>Every ask from your tools, in one list.</h3><p>Waiting for you gathers what Sentry, GitHub, Linear, Datadog, Stripe and Grafana need from you. One tap hands any row to an agent.</p></div>
       <div class="viz"><div class="mini-wait"><div class="wait-head" style="margin-bottom:6px"><strong>Waiting for you</strong><span class="count">5</span></div>
         <div class="wrow"><span class="mark" style="background:#6929c4">Se</span><span class="t">TypeError: cannot read “kind” of undefined</span><span class="m"><span class="ea">Ask an agent</span></span></div>
         <div class="wrow"><span class="mark" style="background:#393939">GH</span><span class="t">Asya asked you to review #479</span><span class="m">20 min</span></div>
@@ -738,16 +738,16 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
 </div>
 
   <ul class="os-map facts">
-    <li><small>Today</small><b>An invite to one chat</b><span>Share makes a link for one chat. Your guest sees that chat alone, and secrets in it read [redacted].</span></li>
+    <li><small>Today</small><b>An invite to one chat</b><span>Share makes a link for one chat. Your guest sees that chat alone, and the keys and tokens in it read [redacted].</span></li>
     <li><small>Today</small><b>Bring your own agent</b><span>Asya brings Codex from her laptop. It thinks on her machine, and on her plan it answers only her.</span></li>
-    <li><small>Today</small><b>Guests over Tailscale, your phone from anywhere</b><span>Guests come in over Tailscale or an SSH tunnel. Your phone reaches your Mac from any network, sealed end to end. Our servers never see your code.</span></li>
+    <li><small>Today</small><b>Guests over Tailscale, your phone from anywhere</b><span>Guests come in over Tailscale or an SSH tunnel. Your phone reaches your Mac from any network, sealed end to end. Our servers can’t read any of it.</span></li>
   </ul>
 </section>
 <section class="more sect" id="next" aria-label="What comes next">
   <h2>And it only gets better from here.</h2>
   <p class="lead">TeaIDE is an OS, so every new piece lands as one more app. Here is what just landed and what’s on the way.</p>
   <div class="bento nexts">
-    <article class="card c6"><div><span class="soon now">New in 0.1.1</span><h3>Your phone, from any network.</h3><p>Open app.teaide.dev, sign in, pick your Mac and type the code it shows, once. Accept a fix from the train, sealed end to end.</p></div>
+    <article class="card c6"><div><span class="soon now">New in 0.1.1</span><h3>Your phone, from any network.</h3><p>Open app.teaide.dev, sign in with the account your Mac uses, pick your Mac and type the code it shows, once. Accept a fix from the train, sealed end to end.</p></div>
       <div class="viz nx-code"><small>app.teaide.dev · type the code your Mac shows</small><div><b>K</b><b>7</b><b>Q</b><b>2</b><em>–</em><b>9</b><b>X</b><b>M</b><b>D</b></div></div></article>
     <article class="card c6"><div><span class="soon">Soon</span><h3>Rooms across any network.</h3><p>Invite links that work from anywhere, with no Tailscale and no tunnel. Your code still stays on your machine.</p></div>
       <div class="viz nx-room"><div><span class="av" style="background:#0f62fe">M</span>Max<small>at his desk</small></div><div><span class="av" style="background:#8a3ffc">A</span>Asya<small>on a train</small></div><div><span class="av ag" style="background:#10a37f">Cx</span>Codex<small>on Asya’s laptop</small></div></div></article>
@@ -761,8 +761,8 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
   </div>
 </section>
 <section class="more sect" id="trust" aria-label="Models and trust">
-  <h2>Your own models, and nothing runs without your yes.</h2>
-  <p class="lead">Bring any model you already pay for. Nothing runs without your yes, and our servers never see your code.</p>
+  <h2>Your own models, and nothing you can’t undo without your yes.</h2>
+  <p class="lead">Bring any model you already pay for. Nothing you can’t undo runs without your yes, and our servers can’t read your code.</p>
   <div class="bento">
     <article class="card c5"><div><h3>Every model is first-class, and we sell no tokens.</h3><p>Chat on the Claude Code or Codex plan you already pay for: a plan answers only you. Making apps takes any API key or endpoint.</p></div>
       <div class="viz models">
@@ -773,7 +773,7 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
         <div class="model"><span class="mark" style="background:#615eff">Qw</span><div>Qwen<small>any OpenAI-compatible endpoint</small></div></div>
         <div class="model"><span class="mark" style="background:#525252">Lo</span><div>A model on your machine<small>no key, no cloud</small></div></div>
       </div></article>
-    <article class="card c7"><div><h3>Nothing runs without you, and all of it is written down.</h3><p>Every command and network call goes through one place that asks first and keeps a journal. You review every edit before it stays.</p></div>
+    <article class="card c7"><div><h3>Nothing you can’t undo runs without you, and every step is written down.</h3><p>In a project, agents run commands in a sealed copy of it, with no network but the hosts you allowed. Anything that can’t be taken back asks first. Edits land in the chat’s checkout, and Discard puts any file back.</p></div>
       <div class="viz journal">
         <div class="ask2"><p class="need">▲ Needs you</p><b>Allow Claude to run dune test?</b><div style="color:var(--sec);margin-top:4px">In dartea · fix-emit-case · no network</div><div class="bt"><span>Always here</span><span>Deny</span><span class="pri">Allow once</span></div></div>
         <div class="jl"><div><b>14:01</b>Claude on your key</div><div><b>14:02</b><span class="asked">asked</span> read Sentry</div><div><b>14:02</b><span class="ok">allowed once</span> by Max</div><div><b>14:04</b>Claude wrote lib/codegen/task.ml +3 −1</div><div><b>14:05</b>dune test · 214 passed</div><div><b>14:06</b><span class="ok">accepted</span> on the phone</div></div>
@@ -782,10 +782,10 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
   <div class="close"><h2>Make it once, and never leave it.</h2><p>Free. Bring the models you already pay for. Mac and Linux today, your phone from anywhere, Windows next.</p><div class="inst" id="install2"><code><span aria-hidden="true">$ </span>curl -fsSL https://teaide.dev/download/latest/install.sh | sh</code><button class="cp" type="button" data-copy="curl -fsSL https://teaide.dev/download/latest/install.sh | sh">Copy</button></div><div class="alt"><span>Your phone from any network <i class="soon now">arriving now</i></span>·<span>Docs <i class="soon">soon</i></span></div></div>
   <div class="faq" id="faq"><h2>Questions</h2>
     <details open><summary>Do I need to buy tokens from you?</summary><p>No. Chat on your Claude Code or Codex plan; making apps takes an API key or endpoint. You pay your provider directly. We never sell tokens.</p></details>
-    <details><summary>Does my code leave my machine?</summary><p>Only to the model provider you chose. Your repo and agents stay on your machine, and our cloud never sees your code.</p></details>
+    <details><summary>Does my code leave my machine?</summary><p>Only to the model provider you chose. Your repo and agents stay on your machine. What your phone shows crosses our cloud sealed end to end, so our cloud can’t read it.</p></details>
     <details><summary>Can my team work in it with me?</summary><p>Yes. Share a chat from Chats, and the link lets your guest into that chat alone. Today they come in over Tailscale or an SSH tunnel; links that work from any network are coming. Each person can bring their own agent, which runs on their machine and answers only them on their plan.</p></details>
     <details><summary>Can a teammate pay for my agent?</summary><p>Soon. They put a key in the room’s Pool with a cap. Your agent runs on it until the cap, then goes back to your key. A login is never shared.</p></details>
-    <details><summary>What can I ask it to make?</summary><p>Any widget or app: dashboards over GitHub, Sentry or Stripe, shaders, small games. Each one asks before it reads or changes anything.</p></details>
+    <details><summary>What can I ask it to make?</summary><p>Any widget or app: dashboards over GitHub, Sentry or Stripe, shaders, small games. Each one reaches only what it declares, and asks before it changes anything.</p></details>
     <details><summary>Where does it run?</summary><p>Mac and Linux, and your phone’s browser from any network: open app.teaide.dev. Windows and a browser version are next.</p></details>
   </div>
 </section>
@@ -798,7 +798,7 @@ const BEATS = [
   { ms: 5000, cap: '<b>Soon: share the bill.</b> Asya covers your Claude, up to $10.' },
   { ms: 5400, cap: '<b>Review together.</b> A comment on the diff goes back to the chat.' },
   { ms: 3400, cap: '<b>Every app closes to Home.</b> The chat keeps going as a live tile.' },
-  { ms: 11000, cap: '<b>Missing a tool? Ask for it.</b> It asks before it reads, then lands on Home.' },
+  { ms: 11000, cap: '<b>Missing a tool? Ask for it.</b> It asks for its rights, then lands on Home.' },
   { ms: 12200, cap: '<b>Or just say what’s wrong.</b> It finds an app in Store and asks first.' },
   { ms: 13000, cap: '<b>An error becomes a fix.</b> Accept it on Home or from your phone.' },
 ];
