@@ -1,0 +1,3 @@
+(test
+ (name pbt_login_path)
+ (libraries pbt login_path qcheck-core))

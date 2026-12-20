@@ -1,0 +1,4 @@
+(library
+ (name baseline)
+ (public_name teaide.baseline)
+ (libraries exit_status))

@@ -30,6 +30,7 @@ let () =
         ^ Yojson.Safe.to_string (match failure with `Cli error -> Node.Cli.json_of_error error | `Target error -> Node.Target.json_of_error error));
       exit (Verbs.code Usage)
   | Ok (Core { project; shell; packs; mode; page }) -> (
+      Lwt_main.run (Login_path.adopted ());
       let shown address =
         match page with
         | Node.Cli.Printed -> ()
@@ -670,9 +671,12 @@ let () =
                     | Error problem -> refused problem
                     | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _ | Questioned _) -> opened session)
                 | Answer -> (
-                  match steering () with
-                  | Some sent -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                  | None -> answered (Converse.reply converse ~author:writer ~context conversation text)))
+                  match (steering (), delivery, Converse.chat_state converse session) with
+                  | Some sent, _, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
+                  | None, None, Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _) ->
+                      Converse.waits converse session { by; message = { text; attachments } };
+                      opened session
+                  | None, _, _ -> answered (Converse.reply converse ~author:writer ~context conversation text)))
             | Some (Goal_session { goal = Goal_id key as goal } as session), _ ->
                 owned @@ fun () -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
@@ -749,6 +753,15 @@ let () =
             match uploaded uploads with
             | Error problem -> reply (Protocol.Problem { problem })
             | Ok attachments ->
+            let forwarding =
+              match delivery with
+              | None | Some (Protocol.Send_now | After_turn) -> session
+              | Some (Send_queued _ | Raise_queued _ | Remove_queued _) -> None
+            in
+            match Option.bind forwarding (fun chat -> Option.map (fun sent -> (chat, sent)) (Converse.forwarded converse chat { by; message = { text; attachments } })) with
+            | Some (chat, Ok ()) -> reply (Protocol.Chat_opened { session = chat })
+            | Some (_, Error problem) -> reply (Protocol.Problem { problem })
+            | None ->
             let delivery =
               match (delivery, session) with
               | Some Protocol.After_turn, Some (Protocol.Thread_session { conversation }) ->

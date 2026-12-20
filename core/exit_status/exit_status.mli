@@ -10,3 +10,8 @@ val of_unix : Unix.process_status -> t
 
 (** The status as a shell gives it in [$?]: the exit code, or 128 plus the signal's POSIX number (128 for an unnamed one). *)
 val code : t -> int
+
+(** What a shell's [$?] tells: it found no such program, or the program ended with this code. *)
+type shelled = Unfound | Ended of int
+
+val of_shell : int -> shelled

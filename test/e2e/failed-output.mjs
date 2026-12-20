@@ -86,7 +86,7 @@ try {
   const changed = thread.locator(".ch-changed");
   await changed.waitFor({ timeout: 60000 });
 
-  const failed = thread.locator("details.ch-act").filter({ has: page.locator("summary", { hasText: "Check" }) });
+  const failed = thread.locator("details.ch-act").filter({ has: page.locator("summary", { hasText: "the program" }) }).filter({ hasText: "Warning: 33 states" });
   assert.equal(await failed.count(), 1);
   const output = await failed.locator("pre").textContent();
   assert.equal(output, buildOutput);

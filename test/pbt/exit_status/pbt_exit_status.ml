@@ -14,4 +14,9 @@ let () =
         (fun (signal, stopped) ->
           let status = match stopped with true -> Unix.WSTOPPED signal | false -> Unix.WSIGNALED signal in
           Exit_status.code (Exit_status.of_unix status) = 128 + Option.value ~default:0 (List.assoc_opt signal posix));
+      Test.make ~name:"a shell's $? reads as no such program only for its own not-found code, else as the code the program ended with" ~count:(Pbt.count 200)
+        ~print:string_of_int Gen.(int_range 0 255) (fun shelled ->
+          match Exit_status.of_shell shelled with
+          | Unfound -> List.length (List.filter (fun other -> Exit_status.of_shell other = Unfound) (List.init 256 Fun.id)) = 1
+          | Ended ended -> ended = shelled);
     ]
