@@ -3463,9 +3463,9 @@ type WaitingSource
     = FromSentry
     | FromGithub
     | FromLinear
+    | FromGrafana
     | FromDatadog
     | FromStripe
-    | FromGrafana
 
 waitingSourceDecoder : Decode.Decoder WaitingSource
 waitingSourceDecoder =
@@ -3482,14 +3482,14 @@ waitingSourceDecoder =
                     "linear" ->
                         Decode.succeed FromLinear
 
+                    "grafana" ->
+                        Decode.succeed FromGrafana
+
                     "datadog" ->
                         Decode.succeed FromDatadog
 
                     "stripe" ->
                         Decode.succeed FromStripe
-
-                    "grafana" ->
-                        Decode.succeed FromGrafana
 
                     _ ->
                         Decode.fail ("unknown waiting_source " ++ constructor)

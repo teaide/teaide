@@ -171,7 +171,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 <div class="top"><h1>M · Waiting for you: everything at hand</h1><span class="tag">Approved · 18 Dec</span>
 <div class="widths"><button id="w1440" aria-pressed="true">1440</button><button id="w390" aria-pressed="false">390</button></div></div>
 <p class="note"><b>No reason to leave TeaIDE.</b> Every integration the person connected (Store: Sentry, GitHub, Linear, Datadog, Stripe, Grafana…) feeds one place. On Home it is the <b>Waiting for you</b> tile: what needs the person, newest first, across all sources. Each item has <b>Ask an agent</b>: a chat starts with the item attached (the error and its stack, the failing check and its log, the issue), so one tap turns a notification into work. The tile is a widget like any other: <b>words change it</b> ("add Grafana alerts, drop Stripe"), and Undo takes it back. On the phone each item arrives as a push with the same two choices. Items come only from what the person signed in to, with their own tokens; nothing goes through our cloud.</p>
-<p class="note"><b>Nothing connected yet</b> <span class="proposed">Proposed · 20 Dec</span> A fresh install connects nothing, so the tile has nothing to count and shows no badge. It says so plainly, names what would feed it, and offers one action: <b>Connect from the Store</b> opens the Store on its integrations, the apps that feed Waiting for you. The full page says the same, with what each one brings here.</p>
+<p class="note"><b>Nothing connected yet</b> <span class="proposed">Approved and built · 20 Dec</span> A fresh install connects nothing, so the tile has nothing to count and shows no badge. It says so plainly, names what would feed it, and offers one action: <b>Connect from the Store</b> opens the Store on its integrations, the apps that feed Waiting for you. The full page says the same, with what each one brings here.</p>
 <div class="strip" id="strip"></div>
 <div class="stage" id="stage"><div class="frame" id="frame"></div></div>
 <script>
@@ -189,7 +189,7 @@ const GRAFANA = { k: 'grafana', m: 'G', src: 'Grafana · prod', title: 'Alert �
 const STEPS = [
   ['home', 'Home: Waiting for you'], ['feed', 'Open it: every source'], ['ask', 'Ask an agent'], ['words', 'Change it by words'],
   ['words-done', 'Changed, with Undo'], ['p-push', 'Phone: a push'], ['p-card', 'Phone: tap it'],
-  ['empty', 'Nothing connected yet (proposed)'], ['empty-feed', 'Open it: nothing yet (proposed)'],
+  ['empty', 'Nothing connected yet'], ['empty-feed', 'Open it: nothing yet'],
 ];
 const BRINGS = [['sentry', 'Sentry', 'New issues and regressions'], ['github', 'GitHub', 'Review requests and failed checks'], ['linear', 'Linear', 'Issues assigned to you'], ['grafana', 'Grafana', 'Alerts that start firing'], ['datadog', 'Datadog', 'Monitors that start alerting'], ['stripe', 'Stripe', 'Failed payments']];
 const offer = (n) => `<div class="offer">${BRINGS.slice(0, n).map(([k, name]) => `<span><img src="${iconSrc(k)}" alt="">${name}</span>`).join('')}<span>and more in the Store</span></div>`;

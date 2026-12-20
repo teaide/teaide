@@ -302,8 +302,11 @@ module Widget exposing
     , Menu(..)
     , Waited
     , WaitingSource
+    , WaitingOffer
     , waitingTile
     , waitingFeed
+    , waitingNone
+    , waitingNoneFeed
     , loading
     , masterDetail
     , menu
@@ -686,6 +689,11 @@ type alias Pane msg =
 type alias WaitingSource =
     { source : String, title : String }
 
+{-| A source Waiting for you could read once connected: its Store name, its title, and what it brings here.
+-}
+type alias WaitingOffer =
+    { source : String, title : String, brings : String }
+
 {-| Whether something waiting came after what the person last saw.
 -}
 type Arrival
@@ -929,6 +937,10 @@ type TileSize
 waitingTile : { count : Int, rows : List { source : String, title : String, age : String }, sources : List WaitingSource, change : Maybe { words : String, onUndo : msg } } -> Widget msg
 
 waitingFeed : { chips : List { source : Maybe String, label : String, count : Int, lit : Pick, onPick : msg }, fresh : List (Waited msg), earlier : List (Waited msg), onSeen : msg, foot : String, picked : Maybe (Waited msg), onClose : msg } -> Widget msg
+
+waitingNone : { offers : List WaitingOffer, onConnect : Action msg } -> Widget msg
+
+waitingNoneFeed : { offers : List WaitingOffer, onConnect : Action msg } -> Widget msg
 
 liveTile : { badge : Maybe Int, faces : List ( TileSize, List (Widget msg) ) } -> Widget msg -> Widget msg
 

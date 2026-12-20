@@ -96,6 +96,9 @@ documentKey ref =
             Widget.StoreRef ->
                 Just "doc:store"
 
+            Widget.StoreIntegrationsRef ->
+                Just "doc:store"
+
             Widget.NewestReviewRef ->
                 Nothing
 

@@ -5206,6 +5206,9 @@ acted act model =
                 Widget.StoreRef ->
                     storeShown (Store.opened Store.Browse model.store) model
 
+                Widget.StoreIntegrationsRef ->
+                    storeShown (Store.opened Store.Browse (Store.integrations model.store)) model
+
                 Widget.AccountRef ->
                     List.foldl
                         (\event ( before, commands ) -> Tuple.mapSecond (\command -> Cmd.batch [ commands, command ]) (startEvent event before))
@@ -5937,6 +5940,7 @@ packView model toasting =
                                     , desktop = desktop
                                     , desk = Maybe.andThen .tree (Dict.get id_ model.board.hosted)
                                     , hooks = denseHooks
+                                    , compositor = model.composing.compositor
                                     , documents = \key -> Maybe.map (\tab -> { title = tab.title, icon = tab.icon, detail = tab.detail }) (tiledCode.tiles key)
                                     , threads = model.threads.rows
                                     , seen = model.start.seen

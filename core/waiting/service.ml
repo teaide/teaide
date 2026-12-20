@@ -43,11 +43,20 @@ type source = {
 }
 [@@deriving json, jsonschema]
 
+type offer = {
+  source : Protocol.waiting_source;
+  title : string;
+  brings : string; [@description "What it brings here, such as Review requests and failed checks."]
+}
+[@@deriving json, jsonschema]
+
 type listed = {
   items : shown list;
   sources : source list; [@description "The followed sources, in the order they are followed."]
   fresh : int; [@description "How many items are new."]
   change : string option; [@option] [@description "The last change by words, which undo takes back: added Grafana, dropped Stripe."]
+  connected : Protocol.waiting_source list; [@description "The sources whose integration is connected now, followed or not."]
+  offers : offer list; [@description "Every source Waiting for you reads, with what it brings here."]
 }
 [@@deriving json, jsonschema]
 
@@ -136,6 +145,29 @@ let host t =
                t.choices.following;
            fresh = List.length (List.filter (fun shown -> shown.standing = New) items);
            change = words;
+           connected =
+             List.filter
+               (fun source ->
+                 let name = Protocol.waiting_source_name source in
+                 List.exists (fun (summary : Integration.Hub.Summary.t) -> String.equal summary.name name) (Integration.Hub.summaries t.hub)
+                 && Option.is_none (Integration.Hub.absent t.hub ~module_name:(Integration.Hub.module_name name)))
+               Protocol.all_of_waiting_source;
+           offers =
+             List.map
+               (fun source ->
+                 {
+                   source;
+                   title = Readers.title source;
+                   brings =
+                     (match (source : Protocol.waiting_source) with
+                     | From_sentry -> "New issues and regressions"
+                     | From_github -> "Review requests and failed checks"
+                     | From_linear -> "Issues assigned to you"
+                     | From_grafana -> "Alerts that start firing"
+                     | From_datadog -> "Monitors that start alerting"
+                     | From_stripe -> "Failed payments");
+                 })
+               Protocol.all_of_waiting_source;
          }
         :> Yojson.Safe.t)
   in
@@ -184,14 +216,15 @@ let host t =
   in
   let keyed = { Derived.schema = keyed_jsonschema; of_json = keyed_of_json } in
   Integration.Hub.host t.hub ~name:"waiting" ~title:"Waiting for you" ~category:"TeaIDE"
-    ~changed:(fun () -> Lwt_condition.wait t.signal)
+    ~changed:(fun () -> Lwt.pick [ Lwt_condition.wait t.signal; Integration.Hub.changed t.hub ])
     [
       Integration.Hub.typed ~name:"items"
         ~about:
           "What waits for the person from every integration they follow here (Sentry's new issues, GitHub's review requests, failed checks, \
            mentions and assignments, Linear's issues assigned to them, Datadog's monitors in alert, Stripe's failed payments, Grafana's firing \
            alerts), newest first: {items: [{item: {key, kind, source, scope, title, meta, at, link, detail}, age, standing}], sources: [{source, \
-           title, count, problem}], fresh, change}."
+           title, count, problem}], fresh, change, connected: the sources whose integration is connected now, offers: [{source, title, \
+           brings}] for every source}."
         ~answer:listed_jsonschema Reads Derived.nothing listing;
       Integration.Hub.typed ~name:"detail" ~about:"One item with its detail: the error's stack, the failing job's log, the issue's text."
         ~answer:shown_jsonschema Reads keyed detail;

@@ -820,9 +820,9 @@ let protocol =
               named "sentry" "from_sentry" [];
               named "github" "from_github" [];
               named "linear" "from_linear" [];
+              named "grafana" "from_grafana" [];
               named "datadog" "from_datadog" [];
               named "stripe" "from_stripe" [];
-              named "grafana" "from_grafana" [];
             ];
         };
         {

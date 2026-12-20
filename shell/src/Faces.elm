@@ -25,6 +25,7 @@ type alias Context msg =
     , desktop : Chrome.Desktop msg
     , desk : Maybe Decode.Value
     , hooks : Widget.Hooks msg
+    , compositor : Maybe (Widget.Compositor msg)
     , documents : String -> Maybe { title : String, icon : String, detail : String }
     , threads : List Threads.Row
     , seen : List ( String, Int )
@@ -116,7 +117,7 @@ face context key size =
                         { title = each.title
                         , icon = icon
                         , tone = tone
-                        , inner = Maybe.withDefault (inner icon counted []) (Maybe.map (\json -> Html.Lazy.lazy5 treeInner context.hooks icon ("desk:" ++ each.id) sizeName json) (drawnTree each.id))
+                        , inner = Maybe.withDefault (inner icon counted []) (Maybe.map (\json -> Html.Lazy.lazy6 treeInner context.hooks context.compositor icon ("desk:" ++ each.id) sizeName json) (drawnTree each.id))
                         , live = []
                         }
 
@@ -187,6 +188,9 @@ face context key size =
                 Widget.StoreRef ->
                     Just "tab:doc:store"
 
+                Widget.StoreIntegrationsRef ->
+                    Just "tab:doc:store"
+
                 Widget.HostedRef name ->
                     Just ("tab:doc:widget:" ++ name)
 
@@ -234,7 +238,7 @@ face context key size =
                     { title = title
                     , icon = icon
                     , tone = tone
-                    , inner = Maybe.withDefault (inner icon counted [ [ Html.div [ class "st-skeleton" ] [] ] ]) (Maybe.map (\tree -> Html.Lazy.lazy5 treeInner context.hooks icon name sizeName tree) hosted.tree)
+                    , inner = Maybe.withDefault (inner icon counted [ [ Html.div [ class "st-skeleton" ] [] ] ]) (Maybe.map (\tree -> Html.Lazy.lazy6 treeInner context.hooks context.compositor icon name sizeName tree) hosted.tree)
                     , live = [ Widget.surface name ]
                     }
 
@@ -668,8 +672,8 @@ terminalInner _ icon =
         ]
 
 
-treeInner : Widget.Hooks msg -> String -> String -> String -> Decode.Value -> Html msg
-treeInner hooks icon name size tree =
+treeInner : Widget.Hooks msg -> Maybe (Widget.Compositor msg) -> String -> String -> String -> Decode.Value -> Html msg
+treeInner hooks compositor icon name size tree =
     let
         rank wanted =
             case wanted of
@@ -686,7 +690,7 @@ treeInner hooks icon name size tree =
                     3
 
         wiring =
-            { hooks = hooks, widget = name, scope = "tile-" ++ name, local = Widget.untouched, embeds = Dict.empty, compositor = Nothing }
+            { hooks = hooks, widget = name, scope = "tile-" ++ name, local = Widget.untouched, embeds = Dict.empty, compositor = compositor }
 
         summary badge =
             let
