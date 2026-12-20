@@ -23,6 +23,7 @@ let endings =
       No_work { reason = "nothing" };
       Plan_failed;
       Plan_unreadable { report = "no json" };
+      Plan_unanswered { said = "the program did not start" };
       Isolation_failed { report = "git" };
     ]
 

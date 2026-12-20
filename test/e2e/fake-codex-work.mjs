@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // A stand-in for Codex on the person's own login: `codex app-server`'s JSON-RPC around fake-work.mjs. A thread it
 // resumes, or one whose prompt offers node__start_work, is the chat's own; any other is a goal's. A goal's turn waits
-// FAKE_THINKING_MS before it answers, as a model thinks. Any other command prints a version and ends.
+// FAKE_THINKING_MS before it answers, as a model thinks. In a folder named FAKE_CODE_MODE_IN it acts as Codex's
+// code-mode models do: a goal's planner first answers with a plan it has not looked for, and the first program the
+// planner writes goes to Codex's own JavaScript `exec`, fails there with a SyntaxError no app-server item shows, and the turn
+// ends in words alone. Any other command prints a version and ends.
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { answered } from "./fake-work.mjs";
@@ -13,6 +16,16 @@ if (process.argv[2] !== "app-server") {
 const thinking = Number(process.env.FAKE_THINKING_MS ?? "0");
 const say = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const threads = new Map();
+const codeMode = process.env.FAKE_CODE_MODE_IN !== undefined && process.cwd().split("/").includes(process.env.FAKE_CODE_MODE_IN);
+let execed = false;
+const coded = async (reply, asked, server) => {
+  if (!codeMode || execed || !asked.includes("Plan this goal")) return reply();
+  if (!asked.includes("You have not looked at the workspace yet")) return answered({ system: "", asked: asked + "\nmain finished with", server });
+  const text = await reply();
+  if (!text.includes("```elm")) return text;
+  execed = true;
+  return "The program to view the repository did not start, so I cannot choose the files with confidence.";
+};
 const opened = (params, chat) => {
   const id = params.threadId ?? randomUUID();
   threads.set(id, { server: params.config?.mcp_servers?.teaide, chat });
@@ -27,7 +40,8 @@ const turned = async (params) => {
     const told = { threadId: params.threadId, turnId: turn };
     say({ method: "turn/started", params: { threadId: params.threadId, turn: { id: turn } } });
     if (!chat) await new Promise((done) => setTimeout(done, thinking));
-    const text = await answered({ system: chat ? "node__start_work" : "", asked, server: thread.server });
+    const reply = () => answered({ system: chat ? "node__start_work" : "", asked, server: thread.server });
+    const text = chat ? await reply() : await coded(reply, asked, thread.server);
     say({ method: "item/completed", params: { ...told, item: { type: "agentMessage", id: randomUUID(), text } } });
     say({ method: "turn/completed", params: { threadId: params.threadId, turn: { id: turn, status: "completed" } } });
   }, 50);

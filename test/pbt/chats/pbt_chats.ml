@@ -270,11 +270,11 @@ let () =
                   && List.exists (function End (ended, _) -> ended = g | _ -> false) ops
                   && List.exists (fun (n, said) -> thread n = conversation && List.length (List.filter (function Says -> true | Answers | Fails -> false) said) <= 1) (List.mapi (fun n said -> (n, said)) spoken))
             [ 0; 1; 2; 3 ]);
-      Test.make ~name:"chats: an unreadable plan leaves a visible failure after the person's message" ~count
-        Gen.(int_range 0 1000)
-        (fun g ->
+      Test.make ~name:"chats: a planner that answers without a plan is shown in its own words, never as a failure" ~count
+        Gen.(pair (int_range 0 1000) (string_size ~gen:printable (int_range 1 80)))
+        (fun (g, words) ->
           let events =
-            events [ Create g; Spawn (g, g); Finish g; End (g, Plan_unreadable { report = Plan.explained Plan.Unfenced }) ]
+            events [ Create g; Spawn (g, g); Finish g; End (g, Plan_unanswered { said = words }) ]
             |> List.map (fun (event : Protocol.event) ->
                    match event.body with
                    | Agent_spawned spawned ->
@@ -282,8 +282,15 @@ let () =
                    | _ -> event)
           in
           match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal g }) with
-          | Some { entries = [ Chat_said _; Chat_failed_reply { reason; _ } ]; state = Chat_failed; _ } ->
-              String.equal reason "The model returned a text reply without the action TeaIDE needed to continue."
+          | Some { entries = [ Chat_said _; Chat_answered { text } ]; _ } -> String.equal text words
+          | _ -> false);
+      Test.make ~name:"chats: a goal stopped by a missing toolchain says why, with the remedy" ~count
+        Gen.(pair (int_range 0 1000) (list_size (int_range 1 4) (string_size ~gen:(char_range 'a' 'z') (int_range 1 12))))
+        (fun (g, missing) ->
+          let events = events [ Create g; End (g, Toolchain_missing { switch = "default"; missing }) ] in
+          match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal g }) with
+          | Some { entries = [ Chat_said _; Chat_failed_reply { report = Some report; _ } ]; _ } ->
+              String.equal report (Toolchain.remedy ~switch:"default" missing)
           | _ -> false);
       Test.make ~name:"chats: a widget keeps its title and its module ID independently" ~count
         Gen.(option (oneof_list [ "Weather forecast"; "Today's weather"; "Forecast: seven days" ]))

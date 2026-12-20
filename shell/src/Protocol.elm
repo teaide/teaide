@@ -3030,6 +3030,7 @@ type GoalEnding
     | IsolationFailed { report : String }
     | NoWork { reason : String }
     | PlanUnreadable { report : String }
+    | PlanUnanswered { said : String }
     | ToolchainMissing { switch : String, missing : List String }
 
 goalEndingDecoder : Decode.Decoder GoalEnding
@@ -3082,6 +3083,13 @@ goalEndingDecoder =
                             (Decode.map
                                 (\report -> PlanUnreadable { report = report })
                                 (Decode.field "report" Decode.string)
+                            )
+
+                    "plan_unanswered" ->
+                        Decode.index 1
+                            (Decode.map
+                                (\said -> PlanUnanswered { said = said })
+                                (Decode.field "said" Decode.string)
                             )
 
                     "toolchain_missing" ->

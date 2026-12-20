@@ -14,7 +14,9 @@
 // (fake-codex-work.mjs, a fake `codex app-server` first on PATH) whose planner thinks for seconds a turn: the live line
 // counts them, two planner turns and a part end in Changed 2 files, and it opens the diff. (10) A second message sent at once after "open project …",
 // before the move is done: the thread reads first message, the move, the second message, its work; each message is
-// said and answered once, and the work carries the second message's words.
+// said and answered once, and the work carries the second message's words. (11) The same edit on a Codex in code mode
+// (fake-codex-work.mjs in a folder named execd): its planner guesses a plan, its first program goes to Codex's own
+// `exec` and fails there, and the turn ends in words; the guessed plan still ends in Changed 2 files, never a red line.
 // Usage: node person-path.mjs [build dir] [screenshots dir].
 import "./lifetime.mjs";
 import { execFileSync } from "node:child_process";
@@ -199,10 +201,12 @@ const codedWork = [{ words: "add comments to 2 files", work: "new", brief: "Comm
 const ownCodex = join(scratch, "codex-bin", "codex");
 mkdirSync(dirname(ownCodex), { recursive: true });
 writeFileSync(ownCodex, `#!/bin/sh
-FAKE_THINKING_MS=4000 FAKE_WORK='${JSON.stringify(codedWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-codex-work.mjs"))} "$@"
+FAKE_CODE_MODE_IN=execd FAKE_THINKING_MS=4000 FAKE_WORK='${JSON.stringify(codedWork).replaceAll("'", "'\\''")}' exec node ${JSON.stringify(join(here, "fake-codex-work.mjs"))} "$@"
 `);
 chmodSync(ownCodex, 0o755);
 writeFileSync(join(coded, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-fake", effort: "xhigh" }));
+const execd = clone("execd", { "lib/lexer.ml": "let token = ()\n", "lib/parser.ml": "let parse tokens = tokens\n" });
+writeFileSync(join(execd, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-fake", effort: "xhigh" }));
 
 const served = async (args, cwd) => {
   const core = start(program, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
@@ -395,6 +399,25 @@ try {
     await own.locator('.ed-body[aria-label^="Diff of "]').waitFor({ timeout: 30000 });
     check("9", "Changed opens the diff", true);
     await shot(own, "person-own-codex-edit-1440.png");
+    await own.close();
+  });
+
+  await attempt("11", "an edit on a code-mode Codex whose first program goes to its own exec", async () => {
+    const own = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+    await own.goto(opened(execd));
+    await own.locator('.hs-dock [data-dock="view:threads"]').click();
+    await own.getByRole("button", { name: "New chat in execd", exact: true }).click();
+    await own.locator("#ch-say").fill(codedWork[0].words);
+    await own.locator("#ch-say").press("Enter");
+    const thread = own.locator(".ch-thread");
+    const changed = thread.locator(".ch-changed");
+    await changed.waitFor({ timeout: 120000 }).catch(async (error) => {
+      throw new Error(error.message.split("\n")[0] + " — the chat says: " + (await own.locator(".ch-main").innerText()).slice(-500).replace(/\s+/g, " "));
+    });
+    check("11", "the plan it guessed before its program failed still ends in Changed 2 files", /^Changed 2 files/.test(await changed.innerText()), await changed.innerText());
+    check("11", "both files are changed in the clone", Object.entries(codedComments).every(([path, text]) => readFileSync(join(execd, path), "utf8") === text));
+    const said = await own.locator(".ch-main").innerText();
+    check("11", "no red line about a text reply without the action", !/without the action TeaIDE needed|could not read/.test(said), said.slice(-300));
     await own.close();
   });
 
