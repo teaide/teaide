@@ -22,11 +22,10 @@ tests) a **development** build. No setting or environment variable changes it.
 - **Development**: TeaIDE's own helpers (the widget maker, the critic, planners, parts, arrangers, design reviews and
   any turn outside a chat's own session) may run on the Claude Code or Codex sign-in on this machine, so a Claude or
   ChatGPT plan works for testing.
-- **Release**: what people download. Those helpers run only on an API key or another provider (the Anthropic API,
-  an OpenAI-compatible endpoint such as Groq, OpenRouter or a local model, a replay). Claude Code and Codex on the
-  person's own sign-in still answer their own chats, in their own session. A goal on a plan login is refused before it
-  starts, with "TeaIDE's own helpers, like the widget maker, need an API key or another model provider. With Claude
-  Max, Ultra or Team, a key is already paid for: Claude Console → API Keys." and **Set up a model**. Any command
+- **Release**: what people download. Those helpers run on an API key or another provider (the Anthropic API,
+  an OpenAI-compatible endpoint such as Groq, OpenRouter or a local model). With no key, a goal asked in a chat on
+  Claude Code or Codex runs in that chat's own live session, on the person's own sign-in (`Model.worker`'s `Own`), so an
+  edit or a widget needs no key; a bare headless helper on a plan login never runs. Any command
   answers its owner's chats the same way. Replay is not offered: Settings → Model lists it under "For tests" only in a
   development build, and a release build refuses to save or pick it. Demo doubles do not run either: an integration
   whose use is `demo` is off in a release build (TeaIDE's own integrations run as before), so nothing made-up reaches
