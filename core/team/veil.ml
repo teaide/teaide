@@ -37,6 +37,7 @@ type t = {
   mutable found : Chat.Redaction.secret list;  (** The values found in them. *)
   mutable own : Chat.Redaction.secret list;
   mutable scanned : float;
+  said : (int, Protocol.secret_found list) Hashtbl.t;  (** What each event of the log, by its number, would let out. *)
 }
 
 let known value = if String.exists (fun c -> c = '[' || c = ']') value || String.equal value "redacted" then None else Chat.Redaction.secret value
@@ -122,14 +123,19 @@ let rescan t =
   in
   t.scanned <- Unix.gettimeofday ();
   t.files <- List.map fst looked;
-  t.found <- List.filter_map known (List.sort_uniq String.compare (List.concat_map snd looked))
+  let found = List.filter_map known (List.sort_uniq String.compare (List.concat_map snd looked)) in
+  if found <> t.found then Hashtbl.reset t.said;
+  t.found <- found
 
 let create ~folder =
-  let t = { folder; files = []; found = []; own = []; scanned = 0. } in
+  let t = { folder; files = []; found = []; own = []; scanned = 0.; said = Hashtbl.create 1024 } in
   rescan t;
   t
 
-let own t secrets = t.own <- List.filter_map known secrets
+let own t secrets =
+  let own = List.filter_map known secrets in
+  if own <> t.own then Hashtbl.reset t.said;
+  t.own <- own
 
 let hidden t text = Chat.Redaction.hidden (t.found @ t.own) text
 
@@ -178,12 +184,19 @@ let check t events (scope : Invite.Scope.t) =
   let said =
     List.concat_map
       (fun (event : Protocol.event) ->
-        let texts = leaves (Protocol.event_to_json event) in
-        let shapes = List.concat_map (fun text -> List.map (fun ({ shape; _ } : Chat.Redaction.span) -> kind shape) (Chat.Redaction.spans text)) texts in
-        let values = List.exists (fun text -> not (String.equal (Chat.Redaction.scrub (t.found @ t.own) text) text)) texts in
-        List.map
-          (fun kind -> { Protocol.kind; place = Secret_in_chat { step = step event.body } })
-          (List.sort_uniq compare (shapes @ if values && shapes = [] then [ Protocol.Secret_named_secret ] else [])))
+        match Hashtbl.find_opt t.said event.seq with
+        | Some found -> found
+        | None ->
+            let texts = leaves (Protocol.event_to_json event) in
+            let shapes = List.concat_map (fun text -> List.map (fun ({ shape; _ } : Chat.Redaction.span) -> kind shape) (Chat.Redaction.spans text)) texts in
+            let values = List.exists (fun text -> not (String.equal (Chat.Redaction.scrub (t.found @ t.own) text) text)) texts in
+            let found =
+              List.map
+                (fun kind -> { Protocol.kind; place = Secret_in_chat { step = step event.body } })
+                (List.sort_uniq compare (shapes @ if values && shapes = [] then [ Protocol.Secret_named_secret ] else []))
+            in
+            Hashtbl.replace t.said event.seq found;
+            found)
       shown
   in
   let rec unique seen = function [] -> List.rev seen | found :: rest -> unique (if List.mem found seen then seen else found :: seen) rest in

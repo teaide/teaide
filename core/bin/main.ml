@@ -319,15 +319,22 @@ let () =
                   members;
                   invites;
                   secrets =
-                    (let memo = Hashtbl.create 2 in
+                    (let memo = Hashtbl.create 2 and looking = ref Lwt.return_unit in
                      fun scope ->
-                       let key = (Log.last log, int_of_float (Unix.gettimeofday () /. 30.), Team.Invite.Scope.to_string scope) in
-                       match Hashtbl.find_opt memo key with
-                       | Some found -> found
-                       | None ->
-                           let found = Team.Veil.check veil (Log.since log 0) scope in
-                           Hashtbl.reset memo;
-                           Hashtbl.replace memo key found;
+                       let stamp = (Log.last log, int_of_float (Unix.gettimeofday () /. 30.)) in
+                       match Hashtbl.find_opt memo scope with
+                       | Some (`Settled (made, found)) when made = stamp -> found
+                       | Some (`Looking found) -> found
+                       | (Some (`Settled _) | None) as known ->
+                           let found = Option.fold ~none:[] ~some:(function `Settled (_, found) | `Looking found -> found) known in
+                           let events = Log.since log 0 in
+                           Hashtbl.replace memo scope (`Looking found);
+                           looking :=
+                             (let open Lwt.Syntax in
+                              let* () = !looking in
+                              let+ found = Lwt_preemptive.detach (fun () -> Team.Veil.check veil events scope) () in
+                              Hashtbl.replace memo scope (`Settled (stamp, found));
+                              !poke ());
                            found);
                   paired;
                   asks =
