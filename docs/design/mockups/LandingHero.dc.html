@@ -18,7 +18,7 @@ body{margin:0;background:var(--page);color:var(--text);font:16px/24px var(--sans
 .logo i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,#0f62fe,#ff7eb6)}
 .nav a:not(.btn){color:var(--sec);text-decoration:none}
 a.gh{display:inline-flex;align-items:center;gap:8px}.nav a.gh{margin-left:auto}.nav a.gh+.btn.sm{margin-left:0}.nav a.gh:hover,.h6 .mbar6 a.gh:hover{color:var(--text)}
-@media (max-width:760px){.nav a.gh{display:inline-flex;width:44px;height:44px;justify-content:center}.nav a.gh span,.h6 .mbar6 a.gh span{display:none}}
+@media (max-width:760px){.nav a.gh.gh{display:inline-flex;margin-left:auto;width:44px;height:44px;justify-content:center}.nav a.gh span,.h6 .mbar6 a.gh span{display:none}}
 .btn{all:unset;box-sizing:border-box;cursor:pointer;height:48px;padding:0 22px;display:inline-flex;align-items:center;font:500 16px var(--sans);white-space:nowrap;background:var(--primary);color:#fff}
 .btn:hover{background:#0050e6}
 .btn.sm{height:40px;font-size:14px;padding:0 16px;margin-left:auto}
@@ -532,7 +532,7 @@ a.gh{display:inline-flex;align-items:center;gap:8px}.nav a.gh{margin-left:auto}.
 .sb{flex:1;min-height:0;overflow:hidden;padding:12px}
 /* the IDE: focused, flat, blue; in the OS it shrinks into the Code window */
 .idew{position:absolute;left:0;top:0;width:1200px;height:600px;overflow:hidden;background:#161616;transform-origin:0 0;transition:transform 1s var(--sp),border-radius 1s var(--sp);z-index:2}
-.m-os .idew{transform:translate(368px,352px) scale(.25);border-radius:0 0 48px 48px}
+.m-os .idew{transform:translate(694px,300px) scale(.25);border-radius:0 0 48px 48px}
 .sc-top{position:absolute;left:0;right:0;top:0;height:36px;display:flex;align-items:center;gap:20px;padding:0 16px;border-bottom:1px solid #262626;background:#161616;color:var(--sec);z-index:2}
 .sc-top span{display:flex;align-items:center;gap:6px;white-space:nowrap}.sc-top .mid{margin:0 auto;color:var(--text)}.sc-top kbd{font:inherit;color:var(--help)}
 .sc-rail{position:absolute;left:0;top:36px;width:48px;height:540px;display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:10px;border-right:1px solid #262626;background:#161616;color:var(--help);z-index:2}
@@ -552,23 +552,36 @@ a.gh{display:inline-flex;align-items:center;gap:8px}.nav a.gh{margin-left:auto}.
 .ombar{position:absolute;left:0;right:0;top:0;height:28px;display:flex;align-items:center;gap:16px;padding:0 12px;background:rgba(8,8,16,.45);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);color:var(--sec);white-space:nowrap;z-index:3;transition:opacity .5s,transform .7s cubic-bezier(.2,.9,.25,1.08)}
 .ombar .logo{font-size:12px;gap:7px;margin:0;color:var(--text)}.ombar .logo i{width:12px;height:12px;border-radius:3px}
 .ombar .r{margin-left:auto;display:flex;gap:14px;align-items:center}
-.ombar .eyec{display:flex;gap:6px;align-items:center;padding:1px 9px 1px 6px;border-radius:10px;background:rgba(8,189,186,.22);color:#9ef0f0}.ombar .eyec svg{width:12px;height:12px}
+.ombar .eyec{display:flex;align-items:center;padding:1px 9px;border-radius:10px;background:rgba(8,189,186,.22);color:#9ef0f0;font-variant-numeric:tabular-nums;transition:background .4s,color .4s}.ombar .eyec.due{background:#08bdba;color:#161616;box-shadow:0 0 14px rgba(8,189,186,.8)}
 .avs4{display:flex;padding-left:4px}.avs4 .av{width:18px;height:18px;font-size:8px;margin-left:-4px;box-shadow:0 0 0 2px #14141c}
 .ow4{position:absolute;display:flex;flex-direction:column;overflow:hidden;background:rgba(20,20,28,.8);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid rgba(255,255,255,.13);border-radius:12px;box-shadow:0 34px 70px -24px rgba(0,0,0,.9),0 10px 24px -10px rgba(0,0,0,.6);transition:opacity .55s var(--sp),transform .8s cubic-bezier(.2,.9,.25,1.08);transition-delay:var(--d,0s)}
 .m-ide .ow4,.m-ide .odock,.m-ide .ombar{opacity:0;transform:translateY(36px) scale(.88);transition-delay:0s;transition-duration:.3s}
 .m-ide .ombar{transform:translateY(-28px)}
 .wt4{flex:none;display:flex;align-items:center;gap:8px;height:26px;padding:0 10px;border-bottom:1px solid rgba(255,255,255,.07);color:var(--help);font-size:11px;white-space:nowrap;overflow:hidden}
 .wt4 b{color:var(--text);font-weight:600}.wt4 .wd{display:flex;gap:4px;width:auto;opacity:1}.wt4 .wd i{width:7px;height:7px;border-radius:50%;background:#4a4a54}
-.w-hop4{left:28px;top:44px;width:300px;height:250px;--d:.2s}.w-hop4 .hb{position:relative;flex:1;min-height:0}
-.w-errs4{left:28px;top:310px;width:300px;height:196px;--d:.32s}
+.w-hop4{left:24px;top:272px;width:300px;height:236px;--d:.2s}.w-hop4 .hb{position:relative;flex:1;min-height:0}
+.w-errs4{left:24px;top:44px;width:300px;height:214px;--d:.32s}
 .w-errs4 .sb{display:flex;flex-direction:column;justify-content:flex-end;gap:8px}.w-errs4 .ehd{color:var(--help)}.w-errs4 .ehd b{color:var(--text);font-size:18px;font-weight:600;margin-right:4px}
-.w-errs4 .runs4{display:grid;grid-template-columns:repeat(14,1fr);gap:3px}.w-errs4 .runs4 i{height:12px;border-radius:2px;background:#24a148}.w-errs4 .runs4 i.bad{background:#fa4d56}
-.w-room4{left:350px;top:44px;width:320px;height:266px;--d:.26s}
+.iss4{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 10px;border-radius:6px;background:rgba(255,126,182,.08);box-shadow:inset 2px 0 #ff7eb6;transition:background .4s,box-shadow .4s}.iss4>span:first-child{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.iss4 b{color:var(--text);font-weight:600;margin-right:6px}.iss4 small{color:var(--help);font-size:11px}
+.ask4{flex:none;padding:3px 10px;border-radius:12px;background:#ff7eb6;color:#161616;font-size:11px;font-weight:600;transition:transform .15s,box-shadow .3s}
+.s-ask .iss4{background:rgba(255,126,182,.18);box-shadow:inset 2px 0 #ff7eb6,0 0 18px -4px rgba(255,126,182,.7)}.s-ask .ask4{box-shadow:0 0 0 3px rgba(255,126,182,.35)}
+.w-room4{left:344px;top:44px;width:330px;height:362px;--d:.26s}.rav{margin-left:auto}.rav .av{width:16px!important;height:16px!important;font-size:7px!important}
 .w-room4 .sb{display:flex;flex-direction:column;gap:10px;padding:10px 12px}
+.th4{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;overflow:hidden}
+.q4:not(.come):not(.in){display:none}.q4.come{opacity:0}.q4.in{animation:in4 .5s cubic-bezier(.2,.9,.25,1.08)}
+@keyframes in4{from{opacity:0;transform:translateY(10px)}}
+.ecard{display:block;margin-top:4px;padding:6px 10px;border-radius:6px;background:rgba(255,126,182,.12);box-shadow:inset 2px 0 #ff7eb6;color:var(--help);font-size:11px;line-height:15px}.ecard small{display:block;color:#ff7eb6;font-size:10px}.ecard b{display:block;color:var(--text);font-weight:600}
+.ebc{border:1px solid #08bdba;background:#0d2526;padding:8px 10px;color:var(--text);font-size:11px;line-height:15px;box-shadow:0 0 22px -6px rgba(8,189,186,.7)}.ebc .t{font-size:10px;color:#9ef0f0;margin-bottom:4px}.ebc .acts{display:flex;gap:6px;margin-top:8px}.ebc .acts span{padding:3px 9px;font-size:11px}.ebc .go{background:#08bdba;color:#161616}.ebc .no{color:#9ef0f0}
+.via{color:var(--help);font-size:10px;margin-right:4px}
+.acc::after{content:"Accept"}.s-ok .acc::after{content:"Accepted"}.s-ok .acc{background:#24a148!important;border-color:#24a148!important}
+.s-lit .idew .sdl .y{background:rgba(255,126,182,.34);box-shadow:inset 3px 0 #ff7eb6}.s-ok .idew .sdl .y{background:rgba(66,190,101,.34);box-shadow:inset 3px 0 #42be65}.s-ok .idew .sdl .x{opacity:.45}
+.cst{display:none;margin-left:auto;padding:0 8px;border-radius:8px;background:#ff7eb6;color:#161616;font-weight:600;font-size:10px;line-height:16px}.s-lit .cst{display:block}.cst::after{content:"Review"}.s-ok .cst{background:#24a148;color:#fff}.s-ok .cst::after{content:"Accepted"}
+.links4{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:6;transition:opacity .4s}.sc.m-ide~.links4{opacity:0;transition-duration:.15s}
+.links4 path{fill:none;stroke:#ff7eb6;stroke-width:2;stroke-linecap:round;filter:drop-shadow(0 0 4px rgba(255,126,182,.9));opacity:.75}.links4 circle{fill:#fff;filter:drop-shadow(0 0 6px #ff7eb6) drop-shadow(0 0 2px #ff7eb6)}
 .rhead{display:flex;align-items:center;gap:8px;color:var(--help);font-size:11px}.rhead .share{margin-left:auto;padding:1px 9px;border-radius:9px;background:#0f62fe;color:#fff}
 .rm4l{display:grid;grid-template-columns:20px 1fr;gap:8px}.rm4l b{color:var(--text);font-weight:600;margin-right:4px}.w-room4 .av,.sc-ph4 .av{width:20px;height:20px;font-size:9px}
-.w-code4{left:368px;top:326px;width:300px;height:176px;--d:0s;background:#161616}
-.w-store4{left:692px;top:58px;width:290px;height:300px;--d:.4s}
+.w-code4{left:694px;top:274px;width:300px;height:176px;--d:0s;background:#161616}
+.w-store4{left:694px;top:44px;width:300px;height:214px;--d:.4s}
 .w-store4 .sb{padding:8px 10px;display:flex;flex-direction:column;gap:2px}
 .sfind{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;margin-bottom:6px;border-radius:6px;background:rgba(255,255,255,.07);color:var(--text)}.sfind svg{width:12px;height:12px;color:var(--help)}
 .srow{display:grid;grid-template-columns:30px 1fr auto;gap:10px;align-items:center;padding:7px 4px;border-bottom:1px solid rgba(255,255,255,.06)}.srow:last-child{border:0}
@@ -576,7 +589,7 @@ a.gh{display:inline-flex;align-items:center;gap:8px}.nav a.gh{margin-left:auto}.
 .srow .get{padding:2px 12px;border-radius:12px;background:#0f62fe;color:#fff;font-size:11px;font-weight:600}.srow .get.op{background:rgba(255,255,255,.12)}
 .atile{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;font:600 10px/1 var(--sans);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.12)}
 .srow .atile{width:30px;height:30px;border-radius:8px;font-size:11px}.atile svg{width:62%;height:62%}
-.w-clock4{left:692px;top:374px;width:180px;height:132px;--d:.46s}
+.w-clock4{left:344px;top:416px;width:180px;height:98px;--d:.46s}.w-clock4 .ck:nth-child(n+3){display:none}
 .w-clock4 .sb{padding:8px 12px}.w-clock4 .big{display:block;color:var(--text);font:300 32px/36px var(--sans);font-variant-numeric:tabular-nums}.w-clock4 .ck{font-size:11px;padding:1px 0}.w-clock4 .ck b{font-size:12px;line-height:16px}
 .odock{position:absolute;left:0;right:0;top:524px;width:max-content;margin:0 auto;display:flex;align-items:center;gap:8px;padding:8px 10px;background:rgba(30,30,40,.5);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border:1px solid rgba(255,255,255,.14);border-radius:18px;z-index:3;transition:opacity .55s var(--sp),transform .8s cubic-bezier(.2,.9,.25,1.08);transition-delay:.52s}
 .odock>span{position:relative;width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:#fff;font:600 13px/1 var(--sans);box-shadow:0 0 0 1px rgba(255,255,255,.1)}.odock .chat-icon{width:20px;height:20px}.odock svg{width:24px;height:24px}
@@ -587,27 +600,28 @@ a.gh{display:inline-flex;align-items:center;gap:8px}.nav a.gh{margin-left:auto}.
 .m-ide~.sc-ph4{opacity:0;transform:translate(80px,20px) rotate(8deg);transition-delay:0s;transition-duration:.35s}
 .sc-ph4::before{content:"";position:absolute;left:50%;top:8px;width:56px;height:14px;margin-left:-28px;border-radius:8px;background:#000;box-shadow:0 0 0 1px #1d1d1d}
 .sc-ph4 .phh{display:flex;align-items:center;gap:6px;padding-bottom:8px;border-bottom:1px solid #262626;color:var(--text);font-weight:600}.sc-ph4 .phh .avs4{margin-left:auto}.sc-ph4 .phh .av{width:16px;height:16px;font-size:7px}
-.sc-ph4 .phm{display:flex;flex-direction:column;gap:9px;padding:10px 0}.sc-ph4 .phm div{display:grid;grid-template-columns:20px 1fr;gap:6px}.sc-ph4 .phm b{color:var(--text);font-weight:600;margin-right:3px}
+.sc-ph4 .phm{position:absolute;left:10px;right:10px;top:64px;bottom:50px;display:flex;flex-direction:column;justify-content:flex-end;gap:9px;overflow:hidden}.sc-ph4 .phm>div:not(.chg4):not([data-q=eye]){display:grid;grid-template-columns:20px 1fr;gap:6px}.sc-ph4 .ecard{font-size:10px;line-height:14px;padding:5px 8px}.sc-ph4 .ebc{font-size:10px;line-height:14px}.sc-ph4 .ebc .t{font-size:9px}
+.chg4{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 8px;border:1px solid #393939;font-size:10px;white-space:nowrap}.chg4>span:first-child{flex:1}.chg4 .acc{padding:2px 8px;background:#ff7eb6;color:#161616;font-weight:600;transition:transform .15s}.s-press .chg4 .acc{transform:scale(.9)}.sc-ph4 .phm b{color:var(--text);font-weight:600;margin-right:3px}
 .sc-ph4 .phm .mine{align-self:flex-end;display:block;max-width:85%;padding:6px 9px;border-radius:10px;background:#0f62fe;color:#fff}
 .sc-ph4 .phc{position:absolute;left:10px;right:10px;bottom:12px;height:30px;display:flex;align-items:center;padding:0 10px;border-radius:15px;background:#262626;color:var(--help)}
 @media (max-width:760px){
   .shot{width:calc(360px * var(--k,1));height:calc(540px * var(--k,1))}
   .sc-wrap{width:360px;height:540px}
-  .sc-ph4,.w-room4{display:none}
+  .sc-ph4,.w-store4{display:none}
   .idew{width:360px;height:540px}
-  .m-os .idew{transform:translate(244px,236px) scale(.2889);border-radius:0 0 40px 40px}
+  .m-os .idew{transform:translate(234px,186px) scale(.3167);border-radius:0 0 40px 40px}
   .sc-top{gap:10px;padding:0 10px}.sc-top .wide{display:none}
   .sc-rail{left:0;top:500px;width:360px;height:40px;flex-direction:row;justify-content:space-around;padding:0;border-right:0;border-top:1px solid #262626}
   .sc-rail span.on{box-shadow:inset 0 2px #0f62fe}
   .sc-status,.idew .p-chat,.idew .p-files{display:none}
   .idew .p-diff{left:0;top:36px;width:360px;height:300px}
   .idew .p-term{left:0;top:336px;width:360px;height:164px}
-  .ombar .rm4,.ombar .avs4,.ombar .eyec span{display:none}
-  .w-hop4{left:12px;top:38px;width:336px;height:160px}
-  .w-clock4{left:12px;top:210px;width:104px;height:110px}.w-clock4 .ck{display:none}.w-clock4 .big{font-size:26px}
-  .w-errs4{left:124px;top:210px;width:112px;height:110px}.w-errs4 .ehd,.w-errs4 .runs4{display:none}
-  .w-code4{left:244px;top:210px;width:104px;height:182px}
-  .w-store4{left:12px;top:332px;width:224px;height:132px}.w-store4 .sfind{display:none}.w-store4 .srow small{display:none}
+  .ombar .rm4,.ombar .avs4{display:none}
+  .w-hop4{left:12px;top:36px;width:126px;height:116px}
+  .w-errs4{left:146px;top:36px;width:202px;height:116px}.w-errs4 .wt4 span,.w-hop4 .wt4 span{display:none}.w-errs4 .ehd{display:none}.w-errs4 .sb{padding:8px;gap:6px}.w-errs4 .ech{--eh:30px!important}.iss4{padding:4px 4px 4px 8px}.iss4 small{display:none}.ask4{padding:2px 7px;font-size:10px}
+  .w-room4{left:12px;top:160px;width:214px;height:308px}.w-room4 .via,.w-room4 .rav{display:none}.w-room4 .th4{gap:8px}.w-room4 .rm4l{font-size:10.5px!important;line-height:14px!important}.w-room4 .ecard{font-size:10px;line-height:13px;padding:4px 8px}.w-room4 .ebc{font-size:10px;line-height:13px;padding:6px 8px}.w-room4 .ebc .t{font-size:9px;line-height:12px}.w-room4 .ebc .acts{margin-top:6px}.w-room4 .sb{padding:8px}.w-room4 .rhead{display:none}.w-room4 .cmp{display:none}.w-room4 .rm4l{font-size:11px;line-height:15px}
+  .w-code4{left:234px;top:160px;width:114px;height:197px}.w-code4 .wt4>span{display:none}
+  .w-clock4{left:234px;top:367px;width:114px;height:101px}.w-clock4 .sb{display:grid;place-items:center}.w-clock4 .wt4,.w-clock4 .ck{display:none}.w-clock4 .big{font-size:26px;line-height:44px}
   .odock{top:476px;gap:5px;padding:6px}.odock>span{width:30px;height:30px;border-radius:8px;font-size:10px}.odock .chat-icon{width:15px;height:15px}.odock svg{width:18px;height:18px}.odock .hide-s{display:none}
   .sdl em{width:24px}.sdl div>i{width:14px}.sdl{font-size:11px}
 }
@@ -760,13 +774,13 @@ a.gh{display:inline-flex;align-items:center;gap:8px}.nav a.gh{margin-left:auto}.
   .h6 .row6 .w-wait2{grid-column:1/-1}
   .h6 .dock6{bottom:14px;gap:6px;padding:8px}.h6 .dock6 a,.h6 .dock6 span{width:40px;height:40px;border-radius:10px}.h6 .dock6 .chat-icon{width:19px;height:19px}.h6 .dock6 .hide-s{display:none}.h6 .dock6 .eb.on{width:40px}
 }
-@media (prefers-reduced-motion:reduce){.sc,.sc *,.sc-ph,.sc-ph4,.seg::before,.seg::after,.seg .ring4,.h4 h1 button,.h6 *{transition:none!important;animation:none!important}}
+@media (prefers-reduced-motion:reduce){.sc,.sc *,.sc-ph,.sc-ph4,.sc-ph4 *,.links4,.seg::before,.seg::after,.seg .ring4,.h4 h1 button,.h6 *{transition:none!important;animation:none!important}}
 
 </style>
 </head>
 <body data-preview-icons>
 <div class="pg">
-<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a><a class="gh" href="https://github.com/teaide/teaide" aria-label="TeaIDE on GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a><a class="btn sm" href="#install">Install</a></nav>
+<nav class="nav"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a><a class="gh" href="https://github.com/teaide/teaide-private" aria-label="TeaIDE on GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a><a class="btn sm" href="#install">Install</a></nav>
 <header class="hero" id="hero">
   <canvas class="hwall" id="hwall" aria-hidden="true"></canvas>
   <div class="fws" aria-hidden="true">
@@ -1047,7 +1061,7 @@ lib/codegen/task.ml:233 parse_select</code></div></div></div>
     <details><summary>Where does it run?</summary><p>Mac and Linux, and your phone’s browser from any network: open app.teaide.dev. Windows and a browser version are next.</p></details>
   </div>
 </section>
-<footer class="foot"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a><a class="gh" href="https://github.com/teaide/teaide" aria-label="TeaIDE on GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a></footer>
+<footer class="foot"><span class="logo"><i></i>TeaIDE</span><a href="#os">OS</a><a href="#widgets">Widgets</a><a href="#together">Together</a><a href="#next">Next</a><a href="#faq">Questions</a><a class="gh" href="https://github.com/teaide/teaide-private" aria-label="TeaIDE on GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a></footer>
 </div>
 <script>
 (() => {
@@ -1324,13 +1338,18 @@ const shotHero = (kind) => {
   const av = (c, t, ag) => `<span class="av${ag ? ' ag' : ''}" style="background:${c}">${t}</span>`;
   const people = av('#0f62fe', 'M') + av('#ee5396', 'A') + av('#d97757', 'Cl', 1) + av('#10a37f', 'Cx', 1);
   const clockSvg = '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="18" fill="#fff"/><path d="M32 21v11l8 5" fill="none" stroke="#005d5d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const ringS = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="rgba(158,240,240,.3)" stroke-width="2.5"/><circle cx="8" cy="8" r="6" fill="none" stroke="#9ef0f0" stroke-width="2.5" stroke-dasharray="38" stroke-dashoffset="12" stroke-linecap="round" transform="rotate(-90 8 8)"/></svg>';
   const dock4 = [['Home', ic('home'), '#393939', 'on'], ['Chats', ic('chat'), '#0f62fe', 'on'], ['Code', ic('editor'), '#0043ce', 'on'], ['Store', ic('store'), 'linear-gradient(135deg,#0f62fe,#ff7eb6)', ''], 0, ['Snake', 'Sn', '#198038', 'hide-s'], ['Lane Hop', 'LH', 'linear-gradient(160deg,#ff7eb6,#fa4d56)', 'on'], ['Plasma', '', 'radial-gradient(circle,#ff7eb6 0 18%,#0f62fe 19% 38%,#ff7eb6 39% 58%,#0f62fe 59% 78%,#ff7eb6 79%)', ''], ['World Clock', clockSvg, '#005d5d', 'on'], ['Sentry', 'Se', '#6929c4', 'hide-s'], ['GitHub', 'GH', '#161616', 'hide-s'], ['Linear', 'Li', '#4589ff', 'hide-s']].map((a) => (a ? `<span class="${a[3]}" style="background:${a[2]}" title="${a[0]}">${a[1]}</span>` : '<span class="sep"></span>')).join('');
   const srow = (bg, mark, name, line, act) => `<div class="srow"><span class="atile" style="background:${bg}">${mark}</span><div><b>${name}</b><small>${line}</small></div><span class="get${act === 'Open' ? ' op' : ''}">${act}</span></div>`;
-  const osWorld = `<div class="osw"><canvas class="plasma-w"></canvas><div class="ombar"><span class="logo"><i></i>TeaIDE</span><span class="rm4">Task chains · dartea</span><span class="r"><span class="eyec">${ringS}<span>Eye Break · 20 min</span></span><span class="avs4">${people}</span><span>14:06</span></span></div><div class="ow4 w-hop4"><div class="wt4">${wd}<b>Lane Hop</b><span>a game</span></div><div class="hb"><canvas class="hop" data-hop="auto"></canvas></div></div><div class="ow4 w-errs4"><div class="wt4">${wd}<b>Sentry</b><span>dartea-playground</span></div><div class="sb"><small class="ehd"><b>312</b>events · 24 h</small><div class="ech" style="--eh:64px"></div><div class="runs4">${Array.from({ length: 14 }, (_, n) => `<i class="${n === 9 || n === 12 ? 'bad' : ''}"></i>`).join('')}</div></div></div><div class="ow4 w-room4"><div class="wt4">${wd}<b>Task chains</b><span>room</span></div><div class="sb"><div class="rhead"><span class="avs4">${people}</span>You, Asya, Claude and Codex<span class="share">Share</span></div><div class="rm4l">${av('#ee5396', 'A')}<div><b>Asya</b>Line 222 loses the onError.</div></div><div class="rm4l">${av('#d97757', 'Cl', 1)}<div><b>Claude</b>Fixed in emit_await. The diff waits for your review.</div></div><div class="rm4l">${av('#10a37f', 'Cx', 1)}<div><b>Codex</b>12 new cases for andThen. 221 pass.</div></div></div><div class="cmp">Message the room…<i>${ic('send')}</i></div></div><div class="ow4 w-code4"><div class="wt4">${wd}<b>Code</b><span>lib/syntax.ml</span></div></div><div class="ow4 w-store4"><div class="wt4">${wd}<b>Store</b></div><div class="sb"><div class="sfind">${search}widgets</div>${srow('#005d5d', clockSvg, 'World Clock', 'The time in your zones', 'Open')}${srow('#198038', 'Sn', 'Snake', 'A game for the build wait', 'Install')}${srow('#6929c4', 'Se', 'Sentry', 'New issues in Waiting for you', 'Install')}${srow('#4589ff', 'Li', 'Linear', 'Your open issues', 'Install')}</div></div><div class="ow4 w-clock4"><div class="wt4">${wd}<b>World Clock</b></div><div class="sb"><span class="big">14:06</span><div class="ck"><span>Berlin</span></div><div class="ck"><span>New York</span><b>08:06</b></div><div class="ck"><span>Tokyo</span><b>22:06</b></div></div></div><div class="odock">${dock4}</div></div>`;
-  const ideWorld = `<div class="idew"><div class="sc-top"><span>${ic('back')}Back to chat</span><span class="wide">${ic('home')}Home</span><span class="mid">sqlgg · fix-cte</span><span class="wide">Commands <kbd>⌘K</kbd></span></div><div class="sc-rail"><span>${ic('folder')}</span><span>${search}</span><span class="on">${ic('review')}<em>3</em></span><span>${ic('test')}</span><span>${ic('terminal')}</span></div><div class="sp p-chat">${chat}</div><div class="sp p-files"><div class="sh"><b>Changes</b><span>against master</span></div><div class="sb"><div class="cap2">Fix CTE with UNION</div><div class="fr"><small>M</small><span><b>schema.ml</b> <small>lib/</small></span><span><span class="gn">+6</span> <span class="rd">−0</span></span></div><div class="fr on"><small>M</small><span><b>syntax.ml</b> <small>lib/</small></span><span><span class="gn">+3</span> <span class="rd">−1</span></span></div><div class="fr"><small>M</small><span><b>cte.sql</b> <small>test/</small></span><span><span class="gn">+5</span> <span class="rd">−1</span></span></div></div></div><div class="sp p-diff">${code}</div><div class="sp p-term">${term}</div><div class="sc-status"><span>j k hunks</span><span>← → files</span><span>⌘D file</span><span>Esc back to chat</span></div></div>`;
+  const ecard = '<span class="ecard"><small>Sentry · dartea-playground</small><b>TypeError in emit_await</b>since 0.9.3 · 38 events</span>';
+  const ebcard = '<div class="ebc"><div class="t">◉ Eye Break · your widget · appears in chats</div>20 minutes in TeaIDE. Look at something 6 m away for 20 seconds.<div class="acts"><span class="go">Start 20 s</span><span class="no">In 5 min</span></div></div>';
+  const chat4 = `<div class="sh">${wd}<b>Async Task chains</b><span>Chats</span></div><div class="sb"><p class="me">Fix this. ${ecard}</p><div class="mm"><span class="av ag" style="background:#d97757">Cl</span><div><b>Claude</b>An onError in the middle of a chain was lost. The awaits are wrapped in try now.</div></div><div class="tl">Edited <code>lib/codegen/task.ml</code><span class="gn">+3</span><span class="rd">−1</span></div><div class="mm"><span class="av ag" style="background:#10a37f">Cx</span><div><b>Codex</b>12 new cases for andThen and onError. 221 pass.</div></div></div><div class="cmp">Message dartea…<i>${ic('send')}</i></div>`;
+  const diff4 = `<div class="sdl"><div class="h"><em></em><em></em><i></i>@@ -219,5 +219,7 @@ and emit_await</div><div><em>219</em><em>219</em><i></i><span class="k">and</span> emit_await step =</div><div><em>220</em><em>220</em><i></i>  <span class="k">match</span> step <span class="k">with</span></div><div><em>221</em><em>221</em><i></i>  | <span class="c">Map</span> f -&gt; Js.const (name step) (Js.call f [ prev ])</div><div class="x"><em>222</em><em></em><i>-</i>  | <span class="c">And_then</span> f -&gt; Js.const (name step) (Js.await (Js.call f [ prev ]))</div><div class="y"><em></em><em>222</em><i>+</i>  | <span class="c">And_then</span> f -&gt;</div><div class="y"><em></em><em>223</em><i>+</i>      Js.try_ (Js.const (name step) (Js.await (Js.call f [ prev ])))</div><div class="y"><em></em><em>224</em><i>+</i>        ~catch:(catch_of step)</div><div><em>223</em><em>225</em><i></i>  | <span class="c">On_error</span> f -&gt; Js.catch_with f</div></div>`;
+  const code4 = `<div class="sh">${wd}<b>lib/codegen/task.ml</b><span>Diff</span></div><div class="dbar"><span>3 files · <span class="gn">+16</span> <span class="rd">−1</span></span><span class="b2">Discard</span><span class="b2 pri acc"></span></div>${diff4}`;
+  const term4 = `<div class="sh">${wd}<b>Terminal</b><span>dartea</span></div><div class="sb">$ dune test<br><span class="ok">221 passed</span>, 12 of them new<br>$ <span class="caret"></span></div>`;
+  const osWorld = `<div class="osw"><canvas class="plasma-w"></canvas><div class="ombar"><span class="logo"><i></i>TeaIDE</span><span class="rm4">Task chains · dartea</span><span class="r"><span class="eyec">◉ Rest</span><span class="avs4">${people}</span><span>14:06</span></span></div><div class="ow4 w-hop4"><div class="wt4">${wd}<b>Lane Hop</b><span>a game</span></div><div class="hb"><canvas class="hop" data-hop="auto"></canvas></div></div><div class="ow4 w-errs4"><div class="wt4">${wd}<b>Sentry</b><span>dartea-playground</span></div><div class="sb"><small class="ehd"><b>312</b>events · 24 h</small><div class="ech" style="--eh:72px"></div><div class="iss4"><span><b>TypeError in emit_await</b></span><span class="ask4">Ask an agent</span></div></div></div><div class="ow4 w-room4"><div class="wt4">${wd}<b>Task chains</b><span>room</span><span class="avs4 rav">${people}</span></div><div class="sb"><div class="th4"><div class="rm4l">${av('#ee5396', 'A')}<div><b>Asya</b>Task chains are out in 0.9.3.</div></div><div class="rm4l q4" data-q="err">${av('#0f62fe', 'M')}<div><b>You</b>asked an agent${ecard}</div></div><div class="rm4l q4" data-q="fix">${av('#d97757', 'Cl', 1)}<div><b>Claude</b>Fixed in emit_await: an onError mid-chain was lost. The diff waits for your review.</div></div><div class="rm4l q4" data-q="ok">${av('#0f62fe', 'M')}<div><b>You</b><span class="via">from the phone</span>Looks right. Accepting it.</div></div><div class="q4" data-q="eye">${ebcard}</div></div></div><div class="cmp">Message the room…<i>${ic('send')}</i></div></div><div class="ow4 w-code4"><div class="wt4">${wd}<b>Code</b><span>lib/codegen/task.ml</span><span class="cst"></span></div></div><div class="ow4 w-store4"><div class="wt4">${wd}<b>Store</b></div><div class="sb"><div class="sfind">${search}widgets</div>${srow('#005d5d', clockSvg, 'World Clock', 'The time in your zones', 'Open')}${srow('#198038', 'Sn', 'Snake', 'A game for the build wait', 'Install')}${srow('#6929c4', 'Se', 'Sentry', 'New issues in Waiting for you', 'Install')}</div></div><div class="ow4 w-clock4"><div class="wt4">${wd}<b>World Clock</b></div><div class="sb"><span class="big">14:06</span><div class="ck"><span>Berlin</span></div><div class="ck"><span>New York</span><b>08:06</b></div><div class="ck"><span>Tokyo</span><b>22:06</b></div></div></div><div class="odock">${dock4}</div></div>`;
+  const ideWorld = `<div class="idew"><div class="sc-top"><span>${ic('back')}Back to chat</span><span class="wide">${ic('home')}Home</span><span class="mid">dartea · async-tasks</span><span class="wide">Commands <kbd>⌘K</kbd></span></div><div class="sc-rail"><span>${ic('folder')}</span><span>${search}</span><span class="on">${ic('review')}<em>3</em></span><span>${ic('test')}</span><span>${ic('terminal')}</span></div><div class="sp p-chat">${chat4}</div><div class="sp p-files"><div class="sh"><b>Changes</b><span>against main</span></div><div class="sb"><div class="cap2">TypeError in emit_await</div><div class="fr on"><small>M</small><span><b>task.ml</b> <small>lib/codegen/</small></span><span><span class="gn">+3</span> <span class="rd">−1</span></span></div><div class="fr"><small>M</small><span><b>js.ml</b> <small>lib/codegen/</small></span><span><span class="gn">+1</span> <span class="rd">−0</span></span></div><div class="fr"><small>A</small><span><b>task_chains.elm</b> <small>test/</small></span><span><span class="gn">+12</span> <span class="rd">−0</span></span></div></div></div><div class="sp p-diff">${code4}</div><div class="sp p-term">${term4}</div><div class="sc-status"><span>j k hunks</span><span>← → files</span><span>⌘D file</span><span>Esc back to chat</span></div></div>`;
   const scene = (mode, withOs) => `<div class="sc m-${mode}" aria-hidden="true">${withOs ? osWorld : ''}${ideWorld}</div>`;
-  const phone4 = `<div class="sc-ph4" aria-hidden="true"><div class="phh">Task chains<span class="avs4">${people}</span></div><div class="phm"><div>${av('#ee5396', 'A')}<span><b>Asya</b>Line 222 loses the onError.</span></div><div>${av('#d97757', 'Cl', 1)}<span><b>Claude</b>Fixed. The diff waits for your review.</span></div><span class="mine">Looks right. Accepting it.</span></div><div class="phc">Message the room…</div></div>`;
+  const phone4 = `<div class="sc-ph4" aria-hidden="true"><div class="phh">Task chains<span class="avs4">${people}</span></div><div class="phm"><div>${av('#ee5396', 'A')}<span><b>Asya</b>Task chains are out in 0.9.3.</span></div><div class="q4" data-q="err">${av('#0f62fe', 'M')}<span><b>You</b>asked an agent${ecard}</span></div><div class="q4" data-q="fix">${av('#d97757', 'Cl', 1)}<span><b>Claude</b>Fixed in emit_await. The diff waits for your review.</span></div><div class="chg4 q4" data-q="fix"><span>3 files · <span class="gn">+16</span> <span class="rd">−1</span></span><span class="acc"></span></div><span class="mine q4" data-q="ok">Looks right. Accepting it.</span><div class="q4" data-q="eye">${ebcard}</div></div><div class="phc">Message the room…</div></div>`;
   const liven = (root) => {
     root.querySelectorAll('.ech').forEach((e) => echart(e, ERR));
     root.querySelectorAll('.plasma-w').forEach((c) => {
@@ -1373,7 +1392,7 @@ const shotHero = (kind) => {
     return k;
   };
   if (kind === 4) {
-    $('hero').insertAdjacentHTML('beforebegin', `<header class="hx-hero h4" id="hx"><h1><button type="button" data-m="ide">An IDE?</button> <button type="button" data-m="os">An OS?</button> <span class="yd">You decide.</span></h1><div class="seg hint" role="group" aria-label="Show TeaIDE as"><span class="ring4" aria-hidden="true"></span><button type="button" data-m="ide" aria-pressed="true">${ic('editor')}IDE</button><button type="button" data-m="os" aria-pressed="false">${ic('home')}OS</button></div><p class="sub">${sub}</p><div class="row">${install}</div><div class="shot"><div class="glow4" aria-hidden="true"><i class="gi"></i><i class="go"></i></div><div class="sc-wrap">${scene('ide', true)}${phone4}</div></div></header>`);
+    $('hero').insertAdjacentHTML('beforebegin', `<header class="hx-hero h4" id="hx"><h1><button type="button" data-m="ide">An IDE?</button> <button type="button" data-m="os">An OS?</button> <span class="yd">You decide.</span></h1><div class="seg hint" role="group" aria-label="Show TeaIDE as"><span class="ring4" aria-hidden="true"></span><button type="button" data-m="ide" aria-pressed="true">${ic('editor')}IDE</button><button type="button" data-m="os" aria-pressed="false">${ic('home')}OS</button></div><p class="sub">${sub}</p><div class="row">${install}</div><div class="shot"><div class="glow4" aria-hidden="true"><i class="gi"></i><i class="go"></i></div><div class="sc-wrap">${scene('ide', true)}${phone4}<svg class="links4" aria-hidden="true"></svg></div></div></header>`);
     const hx = $('hx'), sc = hx.querySelector('.sc'), seg = hx.querySelector('.seg'), shot = hx.querySelector('.shot');
     let now = '';
     const set = (m) => {
@@ -1387,13 +1406,57 @@ const shotHero = (kind) => {
     liven(hx);
     const fit = () => fitShot(shot, (W, H) => (narrow.matches ? 1 : Math.max(0.55, Math.min(0.86, (innerHeight - (shot.getBoundingClientRect().top + scrollY) - 12) / H))));
     addEventListener('resize', fit); fit();
-    if (reduce) { seg.classList.remove('hint'); set('os'); }
-    else { set('ide'); at(2200, () => set('os')); }
+    const wrap = hx.querySelector('.sc-wrap'), svg = wrap.querySelector('.links4'), chip = hx.querySelector('.eyec'), NS = 'http://www.w3.org/2000/svg';
+    const hops = [[['.ask4', 'r', '.w-room4 [data-q=err] .ecard', 'l'], ['.ask4', 'l', '.w-room4 [data-q=err] .ecard', 'r']], [['.w-room4 [data-q=fix] div', 'r', '.idew .sdl .y', 'l', 'drop'], ['.w-room4 [data-q=fix] div', 'r', '.idew .sdl .y', 'l']], [['.sc-ph4 .chg4', 'l', '.idew .dbar .acc', 'r'], ['.w-room4 [data-q=ok] div', 'r', '.idew .dbar .acc', 'l']]];
+    const paths = [];
+    const end = (sel, side) => {
+      const w = wrap.getBoundingClientRect(), k = w.width / wrap.offsetWidth, r = wrap.querySelector(sel).getBoundingClientRect();
+      return [((side === 'l' ? r.left : r.right) - w.left) / k, ((r.top + r.bottom) / 2 - w.top) / k];
+    };
+    const route = (n) => {
+      const [src, ss, dst, ds, drop] = hops[n][narrow.matches ? 1 : 0], a = end(src, ss), b = end(dst, ds), bend = Math.max(28, Math.abs(b[0] - a[0]) * 0.45);
+      const c1 = drop ? [a[0] + 30, a[1] + (b[1] - a[1]) * 0.95] : [a[0] + (ss === 'r' ? bend : -bend), a[1]], c2 = [b[0] + (ds === 'r' ? bend : -bend), b[1]];
+      return 'M' + [a, c1, c2, b].map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ').replace(' ', ' C');
+    };
+    const redraw = () => paths.forEach((p, n) => p && p.setAttribute('d', route(n)));
+    const q = (name, cls) => wrap.querySelectorAll(`[data-q=${name}]`).forEach((e) => { e.classList.remove('come', 'in'); e.classList.add(cls); });
+    const hop = (n, ms, then) => {
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('d', route(n)); svg.appendChild(p); paths[n] = p;
+      if (reduce || !ms) { then(); return; }
+      const len = p.getTotalLength(), dot = document.createElementNS(NS, 'circle'), t0 = performance.now();
+      dot.setAttribute('r', 4); svg.appendChild(dot);
+      p.style.strokeDasharray = len; p.style.strokeDashoffset = len;
+      const step = (t) => { const f = Math.min(1, (t - t0) / ms), e = f < 0.5 ? 2 * f * f : 1 - (2 - 2 * f) ** 2 / 2, pt = p.getPointAtLength(len * e); p.style.strokeDashoffset = len * (1 - e); dot.setAttribute('cx', pt.x); dot.setAttribute('cy', pt.y); if (f < 1) requestAnimationFrame(step); else { dot.remove(); p.style.strokeDasharray = ''; p.style.strokeDashoffset = ''; then(); } };
+      requestAnimationFrame(step);
+    };
+    let told = false;
+    const tell = (fast) => {
+      if (told) return;
+      told = true;
+      const steps = [[0, () => { wrap.classList.add('s-ask'); chip.textContent = '◉ 0:06'; }], [500, () => q('err', 'come')], [0, (go) => hop(0, 700, go)], [0, () => { q('err', 'in'); redraw(); }], [900, () => { q('fix', 'in'); redraw(); }], [500, (go) => hop(1, 700, go)], [0, () => wrap.classList.add('s-lit')], [900, () => wrap.classList.add('s-press')], [300, () => { q('ok', 'in'); redraw(); }], [300, (go) => hop(2, 600, go)], [0, () => wrap.classList.add('s-ok')], [900, () => { chip.textContent = '◉ Rest'; chip.classList.add('due'); q('eye', 'in'); redraw(); }]];
+      let left = 6;
+      const tick = fast ? 0 : setInterval(() => { left -= 1; if (left > 0 && !chip.classList.contains('due')) chip.textContent = `◉ 0:0${left}`; else clearInterval(tick); }, 1000);
+      const run = (i) => {
+        if (i >= steps.length) { redraw(); return; }
+        const [ms, f] = steps[i], next = () => run(i + 1);
+        const go = () => (f.length ? f(next) : (f(), next()));
+        if (fast || !ms) go(); else setTimeout(go, ms);
+      };
+      run(0);
+    };
+    addEventListener('resize', () => requestAnimationFrame(redraw));
+    if (document.fonts) document.fonts.ready.then(() => requestAnimationFrame(redraw));
+    const os = () => { if (told) setTimeout(redraw, 1300); else if (reduce) requestAnimationFrame(() => tell(true)); else setTimeout(() => tell(false), 1400); };
+    hx.querySelectorAll('[data-m=os]').forEach((b) => b.addEventListener('click', os));
+    if (reduce) { seg.classList.remove('hint'); set('os'); os(); }
+    else { set('ide'); at(2200, () => { set('os'); os(); }); }
   }
   if (kind === 5) {
     const chev = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M7 4 2 9l5 5M11 4l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     $('hero').insertAdjacentHTML('beforebegin', `<header class="hx-hero h5" id="hx"><h1 class="sr">An IDE? An OS? You decide.</h1><div class="words" aria-hidden="true"><span class="wi">An IDE?</span><span class="wo">An OS?</span></div><div class="shot"><div class="sc-wrap">${scene('os', true)}</div><div class="front"><div class="sc-wrap">${scene('ide', false)}</div></div><div class="split" aria-hidden="true"></div><div class="knob" role="slider" tabindex="0" aria-label="Show more of the IDE or of the OS" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="Half IDE, half OS">${chev}You decide.</div></div><div class="low"><p class="sub">${sub}</p><div>${install}</div></div></header>`);
     const hx = $('hx'), shot = hx.querySelector('.shot'), knob = hx.querySelector('.knob'), wi = hx.querySelector('.wi'), wo = hx.querySelector('.wo');
+    hx.classList.add('s-lit', 's-ok'); hx.querySelectorAll('.q4').forEach((e) => e.classList.add('in')); hx.querySelector('.eyec').classList.add('due');
     liven(hx);
     let x = 50, raf = 0;
     const put = (v) => { x = Math.max(0, Math.min(100, v)); shot.style.setProperty('--x', x + '%'); knob.setAttribute('aria-valuenow', Math.round(x)); knob.setAttribute('aria-valuetext', x > 60 ? 'Mostly the IDE' : x < 40 ? 'Mostly the OS' : 'Half IDE, half OS'); wi.style.opacity = x >= 50 ? 1 : 0.28 + 0.72 * x / 50; wo.style.opacity = x <= 50 ? 1 : 0.28 + 0.72 * (100 - x) / 50; };
@@ -1415,7 +1478,7 @@ const shotHero = (kind) => {
   }
   if (kind === 6) {
     document.querySelector('.pg > .nav').setAttribute('aria-hidden', 'true');
-    $('hero').insertAdjacentHTML('beforebegin', `<header class="hx-hero h6" id="hx"><div class="paper6f" aria-hidden="true"></div><canvas class="paper6" id="paper6" aria-hidden="true"></canvas><nav class="mbar6" aria-label="TeaIDE"><span class="logo"><i></i>TeaIDE</span><span class="links"><a href="#os">OS</a> <a href="#widgets">Widgets</a> <a href="#together">Together</a> <a href="#next">Next</a> <a href="#faq">Questions</a></span><span class="r"><span class="ag6"><i></i>Claude and Codex working</span><span class="clock6">14:06</span><a class="gh" href="https://github.com/teaide/teaide" aria-label="TeaIDE on GitHub"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a><a class="btn" href="#install">Install</a></span></nav><form class="prompt6">${ic('chat')}<input class="t" aria-label="Ask for anything" autocomplete="off" placeholder="Tell an agent what to do…"></form><div class="reply6" aria-live="polite"><span class="q">Claude: <b>Eye Break</b> from Store fits. Add it?</span><span class="add">Add</span></div><div class="win6 w-chat p-chat" aria-hidden="true">${chat}</div><div class="win6 w-diff p-diff" aria-hidden="true">${code}</div><div class="win6 w-eye p-eye unadded" aria-hidden="true">${eye}</div>${phoneApp.replace('class="sc-ph"', 'class="sc-ph ph6"')}<section class="win6 front6" aria-label="TeaIDE"><div class="sh">${wd}<b>teaide.dev</b></div><div class="body6"><h1>An IDE? An OS? <span>You decide.</span></h1><p class="sub">${sub}</p>${install}</div></section><div class="row6" aria-hidden="true"><div class="win6 w-wait2 p-wait"><div class="sh">${wd}<b>Waiting for you</b><span class="n">3</span></div><div class="sb"><div class="wr"><span class="atile" style="background:#6929c4">Se</span><div><b>TAXONOMY-4G fails</b><small>Sentry</small></div></div></div></div><div class="win6 p-clock"><div class="sh">${wd}<b>World Clock</b></div><div class="sb"><div class="ck"><span>Berlin</span><b>14:06</b></div><div class="ck"><span>Tokyo</span><b>22:06</b></div></div></div><div class="win6 r-eye p-eye unadded">${eye}</div></div><nav class="dock6" aria-label="Dock">${dockItems('a')}</nav></header>`);
+    $('hero').insertAdjacentHTML('beforebegin', `<header class="hx-hero h6" id="hx"><div class="paper6f" aria-hidden="true"></div><canvas class="paper6" id="paper6" aria-hidden="true"></canvas><nav class="mbar6" aria-label="TeaIDE"><span class="logo"><i></i>TeaIDE</span><span class="links"><a href="#os">OS</a> <a href="#widgets">Widgets</a> <a href="#together">Together</a> <a href="#next">Next</a> <a href="#faq">Questions</a></span><span class="r"><span class="ag6"><i></i>Claude and Codex working</span><span class="clock6">14:06</span><a class="gh" href="https://github.com/teaide/teaide-private" aria-label="TeaIDE on GitHub"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg><span>GitHub</span></a><a class="btn" href="#install">Install</a></span></nav><form class="prompt6">${ic('chat')}<input class="t" aria-label="Ask for anything" autocomplete="off" placeholder="Tell an agent what to do…"></form><div class="reply6" aria-live="polite"><span class="q">Claude: <b>Eye Break</b> from Store fits. Add it?</span><span class="add">Add</span></div><div class="win6 w-chat p-chat" aria-hidden="true">${chat}</div><div class="win6 w-diff p-diff" aria-hidden="true">${code}</div><div class="win6 w-eye p-eye unadded" aria-hidden="true">${eye}</div>${phoneApp.replace('class="sc-ph"', 'class="sc-ph ph6"')}<section class="win6 front6" aria-label="TeaIDE"><div class="sh">${wd}<b>teaide.dev</b></div><div class="body6"><h1>An IDE? An OS? <span>You decide.</span></h1><p class="sub">${sub}</p>${install}</div></section><div class="row6" aria-hidden="true"><div class="win6 w-wait2 p-wait"><div class="sh">${wd}<b>Waiting for you</b><span class="n">3</span></div><div class="sb"><div class="wr"><span class="atile" style="background:#6929c4">Se</span><div><b>TAXONOMY-4G fails</b><small>Sentry</small></div></div></div></div><div class="win6 p-clock"><div class="sh">${wd}<b>World Clock</b></div><div class="sb"><div class="ck"><span>Berlin</span><b>14:06</b></div><div class="ck"><span>Tokyo</span><b>22:06</b></div></div></div><div class="win6 r-eye p-eye unadded">${eye}</div></div><nav class="dock6" aria-label="Dock">${dockItems('a')}</nav></header>`);
     const hx = $('hx'), t = hx.querySelector('.t');
     hx.querySelector('.w-diff .sh b').textContent = 'Code';
     aurora($('paper6'));
@@ -1438,14 +1501,14 @@ const HEROES = {
   5: { shot: 5 },
   6: { shot: 6 },
 };
-const hq = new URLSearchParams(location.search).get('h');
+const hpick = new URLSearchParams(location.search).get('h'), hq = HEROES[hpick] ? hpick : '4';
 if (HEROES[hq]) {
   const hv = HEROES[hq];
   if (hv.shot) shotHero(hv.shot);
   else {
   $('hkick').hidden = !hv.kick; if (hv.look) $('hkick').classList.add(hv.look); $('hkick').textContent = hv.kick; $('hh').innerHTML = hv.h1; $('hp').innerHTML = hv.p;
   }
-  document.body.insertAdjacentHTML('beforeend', `<nav class="hpick" aria-label="Hero candidates"><span>Hero</span>${Object.keys(HEROES).map((n) => `<a href="?h=${n}" class="${n === hq ? 'on' : ''}">${n}</a>`).join('')}</nav>`);
+  if (hpick) document.body.insertAdjacentHTML('beforeend', `<nav class="hpick" aria-label="Hero candidates"><span>Hero</span>${Object.keys(HEROES).map((n) => `<a href="?h=${n}" class="${n === hq ? 'on' : ''}">${n}</a>`).join('')}</nav>`);
 }
 const eq = new URLSearchParams(location.search).get('e');
 if (EYEBROWS[eq]) {
