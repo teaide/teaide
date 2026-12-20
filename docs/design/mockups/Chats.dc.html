@@ -227,6 +227,191 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
   .chat-patch-line{grid-template-columns:34px 34px 20px auto}
   .chat-patch-summary{gap:6px}
 }
+/* Rich answers draft (?answers=table|code|headings|callout|inline|widget|suggestion): the Markdown of an agent's answer in the Home chat */
+.ra{display:flex;flex-direction:column;gap:16px;min-width:0;font-size:15px;line-height:24px;color:var(--cds-text-primary,#f4f4f4);--ra-line:var(--chat-line);--ra-layer:var(--chat-layer);--ra-helper:#a8a8a8;--ra-link:#78a9ff;--ra-link-hover:#a6c8ff}
+.chats-draft .delivery-messages .ra p{margin:0;line-height:24px}
+.ra-section{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ra-section+.ra-section{margin-block-start:8px}
+.ra h3{margin:0;font-size:20px;line-height:28px;font-weight:400}
+.ra h4{margin:0;font-size:16px;line-height:24px;font-weight:600}
+.ra strong{font-weight:600}
+.ra del{color:var(--chat-secondary)}
+.ra ol,.ra ul{margin:0;padding-inline-start:24px;display:flex;flex-direction:column;gap:4px}
+.ra li::marker{color:var(--chat-secondary);font-variant-numeric:tabular-nums}
+.ra ol>li{padding-inline-start:4px}
+.ra .ra-tasks{list-style:none;padding:0}
+.ra-tasks li{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:8px;align-items:start}
+.ra-tasks svg{margin-top:4px;fill:var(--chat-secondary)}
+.ra-tasks .ra-done{color:var(--chat-secondary)}
+.ra-tasks .ra-done svg{fill:var(--cds-text-primary,#f4f4f4)}
+.ra code{font:14px/20px 'IBM Plex Mono',monospace;padding:1px 5px;background:var(--ra-layer);border:1px solid var(--ra-line);border-radius:4px;color:inherit;overflow-wrap:anywhere}
+.ra a{color:var(--ra-link);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.ra a:hover{color:var(--ra-link-hover)}
+.ra a:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:1px}
+.ra a svg{width:16px;height:16px;fill:currentColor;vertical-align:-3px;margin-inline-start:4px}
+.ra a.ra-file{font:14px/20px 'IBM Plex Mono',monospace}
+
+.ra-block{border:1px solid var(--ra-line);border-radius:8px;min-width:0;overflow:hidden}
+.ra-head{display:flex;align-items:center;gap:8px;min-height:40px;box-sizing:border-box;padding:4px 4px 4px 16px;border-bottom:1px solid var(--ra-line)}
+.ra-head .ra-label{flex:1;min-width:0;font-size:12px;line-height:16px;color:var(--chat-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ra-head .ra-label b{font-weight:600;color:var(--cds-text-primary,#f4f4f4)}
+.ra-ghost{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;font-size:14px;line-height:18px;color:var(--cds-text-primary,#f4f4f4);white-space:nowrap}
+.ra-ghost:hover{background:var(--chat-selected,#262626)}
+.ra-ghost:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+.ra-ghost svg{width:16px;height:16px;fill:currentColor;flex:none}
+.ra-secondary{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;height:32px;padding:0 12px;border:1px solid #8d8d8d;font-size:14px;color:var(--cds-text-primary,#f4f4f4);white-space:nowrap}
+.ra-secondary:hover{background:#333}
+.ra-secondary:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+
+.ra-table{overflow-x:auto}
+.ra-table table{border-collapse:collapse;width:100%;min-width:max-content;font-size:14px;line-height:18px}
+.ra-table th{height:40px;padding:0 16px;background:#393939;text-align:start;font-weight:600;white-space:nowrap}
+.ra-table td{height:40px;padding:0 16px;background:var(--ra-layer);border-top:1px solid var(--ra-line);white-space:nowrap}
+.ra-table tr:hover td{background:#333}
+.ra-table .mono{font:14px/20px 'IBM Plex Mono',monospace}
+.ra-table .num{text-align:end;font-variant-numeric:tabular-nums}
+.ra-table .none{color:var(--ra-helper)}
+.ra-table:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+
+.ra-code pre{margin:0;padding:12px 16px;background:var(--ra-layer);font:14px/20px 'IBM Plex Mono',monospace;white-space:pre;overflow-x:auto;tab-size:2}
+.ra-code pre code{font:inherit;padding:0;border:0;border-radius:0;background:none}
+.ra-code pre:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+.t-kw{color:#78a9ff}.t-ctl{color:#be95ff}.t-def{color:#33b1ff}.t-fn{color:#f1c21b}.t-type{color:#3ddbd9}.t-num{color:#6fdc8c}.t-com{color:#42be65}.t-lbl{color:#a6c8ff}.t-pun{color:#e0e0e0}
+
+.ra-callout{display:flex;flex-direction:column;gap:4px;padding:12px 16px;background:var(--ra-layer);border-inline-start:3px solid var(--ra-tone)}
+.ra-callout.warning{--ra-tone:#f1c21b}
+.ra-callout.info{--ra-tone:#4589ff}
+.ra-callout .ra-callout-label{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;font-weight:600}
+.ra-callout .ra-callout-label svg{width:16px;height:16px;flex:none}
+.chats-draft .delivery-messages .ra-callout p{font-size:14px;line-height:20px}
+.ra-quote{margin:0;padding-inline-start:16px;border-inline-start:2px solid #525252;color:var(--chat-secondary)}
+
+.ra-widget .ra-head{padding-inline-start:12px}
+.ra-widget .ra-head img{width:20px;height:20px;border-radius:5px;flex:none}
+.ra-widget-body{display:flex;flex-direction:column;align-items:flex-start;gap:16px;padding:16px;background:var(--ra-layer)}
+.ra-clock-wrap{display:flex;flex-direction:column;gap:0}
+.ra-clock{font-size:42px;line-height:50px;font-weight:300;font-variant-numeric:tabular-nums}
+.chats-draft .delivery-messages .ra-clock-wrap p{font-size:14px;line-height:20px;color:var(--chat-secondary)}
+.ra-switch-label{font-size:12px;line-height:16px;color:var(--chat-secondary);margin-bottom:8px}
+.ra-switch{display:inline-flex;border:1px solid #6f6f6f}
+.ra-switch button{all:unset;box-sizing:border-box;cursor:pointer;height:32px;padding:0 16px;font-size:14px;color:var(--chat-secondary);display:inline-flex;align-items:center}
+.ra-switch button+button{border-inline-start:1px solid #393939}
+.ra-switch button:hover{background:#333;color:#f4f4f4}
+.ra-switch button[aria-selected="true"]{background:#f4f4f4;color:#161616}
+.ra-switch button:focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+.ra-widget-link{all:unset;cursor:pointer;color:var(--ra-link);font-size:14px;line-height:18px}
+.ra-widget-link:hover{color:var(--ra-link-hover);text-decoration:underline}
+
+.ra .chat-patch-lines{display:block;padding:0}
+.ra .chat-patch-line code{font:inherit;padding:0;border:0;border-radius:0;background:none}
+.ra-change .chat-patch-line{grid-template-columns:24px auto;padding-inline:0 16px}
+.ra-change .chat-patch-scroll{border-top:0}
+.ra-change .ra-head{gap:12px}
+.ra-change .ra-head .ra-label{white-space:normal;overflow-wrap:anywhere}
+.ra-change .ra-head .chat-icon{color:var(--chat-secondary)}
+
+@media (max-width:719px){
+  .ra-head{min-height:44px}
+  .ra-ghost,.ra-secondary,.ra-switch button{height:44px}
+  .ra-clock{font-size:36px;line-height:44px}
+}
+.chats-draft.phone .ra-head{min-height:44px}
+.chats-draft.phone :is(.ra-ghost,.ra-secondary,.ra-switch button){height:44px}
+
+/* Rich answers, the richer states: chart, Grafana panel, alerts, metrics, cards, actions, steps, the incident */
+.ra-plot-wrap{padding:12px 0 4px;background:var(--ra-layer)}
+.ra-plot{display:block;width:100%;height:auto;font:12px 'IBM Plex Sans',sans-serif}
+.ra-plot text{fill:var(--chat-secondary)}
+.ra-plot .g{stroke:#393939;stroke-width:1}
+.ra-plot .t{stroke:#fa4d56;stroke-width:1.5;stroke-dasharray:6 4}
+.ra-plot .tt{fill:#ff8389}
+.ra-plot .a{stroke:#a8a8a8;stroke-width:1;stroke-dasharray:3 3}
+.ra-plot .at{fill:#f4f4f4}
+.ra-narrow{display:none}
+.ra-chart{margin:0}
+.ra-legend{display:flex;gap:12px;padding-inline-end:12px;font-size:12px;line-height:16px;color:var(--chat-secondary);white-space:nowrap}
+.ra-legend span{display:inline-flex;align-items:center;gap:6px}
+.ra-legend i{width:10px;height:10px;display:inline-block}
+.ra-legend i.dash{height:0;width:12px;border-top:2px dashed #fa4d56}
+.ra-panel{display:flex;flex-direction:column;background:var(--ra-layer)}
+.ra-panel-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:12px 16px 0;font-size:14px;line-height:18px}
+.ra-panel-title{font-weight:600}
+.ra-panel-meta{font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.ra-panel .ra-plot-wrap{padding-top:8px}
+.ra .ra-panel-link{align-self:flex-start;margin:0 16px 12px;font-size:14px;line-height:18px;text-decoration:none}
+.ra .ra-panel-link:hover{text-decoration:underline}
+
+.ra .ra-events{list-style:none;margin:0;padding:0;display:block}
+.ra-event{display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:12px;align-items:center;min-height:56px;padding:8px 4px 8px 16px;box-sizing:border-box;background:var(--ra-layer)}
+.ra-event+.ra-event{border-top:1px solid var(--ra-line)}
+.ra-event img{width:20px;height:20px;border-radius:5px;align-self:start;margin-top:2px}
+.ra-event-text{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:14px;line-height:18px;overflow-wrap:anywhere}
+.ra-event-text b{font-weight:600}
+.ra-event-meta,.ra-card-meta{font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.ra-state{display:inline-flex;align-items:center;gap:4px;color:var(--cds-text-primary,#f4f4f4)}
+.ra-state svg{width:12px;height:12px;flex:none}
+
+.ra-notice{display:grid;grid-template-columns:16px minmax(0,1fr);column-gap:12px;align-items:start;padding:12px 16px;background:var(--ra-layer);border-inline-start:3px solid var(--ra-tone)}
+.ra-notice.success{--ra-tone:#42be65}
+.ra-notice svg{width:16px;height:16px;margin-top:2px}
+.chats-draft .delivery-messages .ra-notice p{font-size:14px;line-height:20px}
+.ra-notice b{font-weight:600;margin-inline-end:4px}
+.ra-notice span{color:var(--chat-secondary)}
+
+.ra-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--ra-line);gap:1px}
+.ra-metric{display:flex;flex-direction:column;gap:4px;padding:12px 16px;background:var(--ra-layer);min-width:0}
+.ra-metric-label{font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.ra-metric-value{font-size:28px;line-height:36px;font-weight:300;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ra-metric-value small{font-size:14px;color:var(--chat-secondary);margin-inline-start:2px}
+.ra-metric-note{font-size:12px;line-height:16px;color:var(--chat-secondary)}
+.ra-delta{display:inline-flex;align-items:center;gap:2px;font-weight:600}
+.ra-delta svg{width:12px;height:12px;fill:currentColor}
+.ra-delta.worse{color:#ff8389}
+.ra-delta.better{color:#42be65}
+.chats-draft .delivery-messages .ra p.ra-source{font-size:12px;line-height:16px;color:#a8a8a8;margin-top:-8px}
+
+.ra .ra-card{display:grid;grid-template-columns:20px minmax(0,1fr) auto;column-gap:12px;align-items:center;padding:12px 12px 12px 16px;background:var(--ra-layer);color:inherit;text-decoration:none}
+.ra .ra-card:hover{background:#333;color:inherit}
+.ra-card img{width:20px;height:20px;border-radius:5px;align-self:start}
+.ra-card .ra-card-glyph{align-self:start;margin:2px;color:var(--chat-secondary)}
+.ra-card-text{display:flex;flex-direction:column;gap:4px;min-width:0;font-size:14px;line-height:18px;overflow-wrap:anywhere}
+.ra-card-text b{font-weight:600}
+.ra .mono{font-family:'IBM Plex Mono',monospace}
+.ra-card-text b.mono{font-weight:500}
+.ra-card-open{font-size:14px;color:var(--ra-link)}
+.ra-card>.chat-icon--next{color:var(--chat-secondary)}
+.ra-mention{display:inline-flex;align-items:center;gap:4px;vertical-align:bottom;font-weight:600;color:#d4bbff}
+.ra-face{width:20px;height:20px;border-radius:50%;background:#8a3ffc;color:#fff;font-size:9px;line-height:20px;font-weight:600;text-align:center;letter-spacing:.02em}
+
+.ra-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ra-primary{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;height:32px;padding:0 16px;background:#0f62fe;color:#fff;font-size:14px;white-space:nowrap}
+.ra-primary:hover{background:#0050e6}
+.ra-primary:focus-visible{outline:2px solid #fff;outline-offset:-3px;box-shadow:inset 0 0 0 3px #161616}
+.ra-actions .ra-secondary{gap:8px}
+.ra .ra-actions a.ra-ghost{text-decoration:none;color:var(--cds-text-primary,#f4f4f4)}
+
+.ra .ra-steps{list-style:none;margin:0;padding:0;display:block;background:var(--ra-layer)}
+.ra-step{display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:12px;align-items:start;padding:10px 16px;font-size:14px;line-height:20px}
+.ra .ra-steps>.ra-step{padding:10px 16px}
+.ra-step+.ra-step{border-top:1px solid var(--ra-line)}
+.ra-step svg{width:16px;height:16px;margin-top:2px}
+.ra-step .ra-spin{width:12px;height:12px;margin:2px 0 0}
+.ra-step.run{font-weight:600}
+.ra-step.todo{color:var(--chat-secondary)}
+.ra-step-time{font:12px/20px 'IBM Plex Mono',monospace;color:var(--chat-secondary);font-variant-numeric:tabular-nums}
+
+@media (max-width:719px){
+  .ra-wide{display:none}.ra-narrow{display:block}
+  .ra-metrics{grid-template-columns:minmax(0,1fr)}
+  .ra-metric{flex-direction:row;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:12px}
+  .ra-metric-label{flex-basis:100%}
+  .ra-chart .ra-head{flex-wrap:wrap;padding-block:8px}
+  .ra-event{padding-inline-end:16px;grid-template-columns:20px minmax(0,1fr)}
+  .ra-event .ra-ghost{grid-column:2;justify-self:start;margin-inline-start:-12px}
+  .ra-primary{height:44px}
+}
+.chats-draft.phone .ra-wide{display:none}
+.chats-draft.phone .ra-narrow{display:block}
 </style>
 </helmet>
 <sc-if value="{{ baseChats }}">
@@ -413,6 +598,177 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <div class="delivery-messages">
 <sc-if value="{{ directoryHasAnswer }}">
 <p class="delivery-you">{{ directoryQuestion }}</p>
+<sc-if value="{{ rich.table }}">
+<div class="ra">
+<p>Five hosts in <code>~/.ssh/config</code>. <code>db-primary</code> is reached through <code>bastion</code>.</p>
+<div class="ra-block ra-table" tabindex="0" role="region" aria-label="Table: SSH hosts">
+<table>
+<thead><tr><th>Host</th><th>Address</th><th>User</th><th class="num">Port</th><th>Key</th></tr></thead>
+<tbody>
+<tr><td class="mono">bastion</td><td class="mono">bastion.example.com</td><td>ops</td><td class="mono num">22</td><td class="mono">~/.ssh/id_ed25519</td></tr>
+<tr><td class="mono">build-01</td><td class="mono">198.51.100.24</td><td>deploy</td><td class="mono num">22</td><td class="mono">~/.ssh/id_ed25519</td></tr>
+<tr><td class="mono">staging</td><td class="mono">staging.eu.example.net</td><td>deploy</td><td class="mono num">2222</td><td class="mono">~/.ssh/staging_key</td></tr>
+<tr><td class="mono">db-primary</td><td class="mono">203.0.113.10</td><td>admin</td><td class="mono num">22</td><td>via <span class="mono">bastion</span></td></tr>
+<tr><td class="mono">pi-kitchen</td><td class="mono">192.0.2.41</td><td>pi</td><td class="mono num">22</td><td class="none">none</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>staging</code> listens on 2222. <code>ssh staging</code> picks that up from the config, but <code>rsync</code> to the bare address needs <code>-e 'ssh -p 2222'</code>.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.code }}">
+<div class="ra">
+<p>Wrap the call in a small recursive helper that doubles the wait after each failure:</p>
+<div class="ra-block ra-code">
+<div class="ra-head"><span class="ra-label">OCaml</span><button class="ra-ghost" onClick="{{ copyCode }}" aria-label="Copy the code"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M28 10v18H10V10h18m0-2H10a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2Z"/><path d="M4 18H2V4a2 2 0 0 1 2-2h14v2H4Z"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" aria-label="OCaml code"><code><span class="t-com">(* Doubles the wait after each failure *)</span>
+<span class="t-kw">let rec</span> <span class="t-def">retry</span> <span class="t-lbl">~attempts</span> <span class="t-lbl">~delay</span> fetch <span class="t-pun">=</span>
+  <span class="t-kw">let*</span> result <span class="t-pun">=</span> fetch <span class="t-pun">()</span> <span class="t-kw">in</span>
+  <span class="t-ctl">match</span> result <span class="t-ctl">with</span>
+  <span class="t-pun">|</span> <span class="t-type">Ok</span> _ <span class="t-pun">-&gt;</span> <span class="t-type">Lwt</span>.<span class="t-fn">return</span> result
+  <span class="t-pun">|</span> <span class="t-type">Error</span> _ <span class="t-ctl">when</span> attempts <span class="t-pun">&gt;</span> <span class="t-num">1</span> <span class="t-pun">-&gt;</span>
+      <span class="t-kw">let*</span> <span class="t-pun">()</span> <span class="t-pun">=</span> <span class="t-type">Lwt_unix</span>.<span class="t-fn">sleep</span> delay <span class="t-kw">in</span>
+      <span class="t-fn">retry</span> <span class="t-lbl">~attempts:</span><span class="t-pun">(</span>attempts <span class="t-pun">-</span> <span class="t-num">1</span><span class="t-pun">)</span> <span class="t-lbl">~delay:</span><span class="t-pun">(</span>delay <span class="t-pun">*.</span> <span class="t-num">2.</span><span class="t-pun">)</span> fetch
+  <span class="t-pun">|</span> <span class="t-type">Error</span> _ <span class="t-pun">-&gt;</span> <span class="t-type">Lwt</span>.<span class="t-fn">return</span> result</code></pre>
+</div>
+<p>Call it as <code>retry ~attempts:4 ~delay:0.5 fetch_buckets</code>: four tries, waiting 0.5, 1 and 2 s between them. Then run the tests:</p>
+<div class="ra-block ra-code">
+<div class="ra-head"><span class="ra-label">Shell</span><button class="ra-ghost" onClick="{{ copyCode }}" aria-label="Copy the command"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M28 10v18H10V10h18m0-2H10a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2Z"/><path d="M4 18H2V4a2 2 0 0 1 2-2h14v2H4Z"/></svg><span>Copy</span></button></div>
+<pre tabindex="0" aria-label="Shell command"><code><span class="t-fn">dune</span> build @runtest <span class="t-lbl">--force</span></code></pre>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.headings }}">
+<div class="ra">
+<p>Three things block 0.2. The rest can follow in 0.2.1.</p>
+<section class="ra-section">
+<h3>Release 0.2</h3>
+<p>The build is green on main; these are what the release checklist still flags.</p>
+</section>
+<section class="ra-section">
+<h4>Blocking</h4>
+<ol>
+<li><strong>Sign the macOS build.</strong> Notarisation still fails on the CI runner.</li>
+<li><strong>Migrate old chats</strong> to the new ledger in <code>core/chat/migration.ml</code>.</li>
+<li><strong>Keep the phone composer above the keyboard</strong> on iOS Safari.</li>
+</ol>
+</section>
+<section class="ra-section">
+<h4>Can wait</h4>
+<ul class="ra-tasks">
+<li class="ra-done"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M26 4H6a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h20a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM6 26V6h20v20Z"/><path d="m14 21.5-5-4.96L10.59 15 14 18.35 21.41 11 23 12.58l-9 8.92z"/></svg><span><span class="sr">Done: </span>Release notes draft</span></li>
+<li class="ra-done"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M26 4H6a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h20a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM6 26V6h20v20Z"/><path d="m14 21.5-5-4.96L10.59 15 14 18.35 21.41 11 23 12.58l-9 8.92z"/></svg><span><span class="sr">Done: </span>Screenshots at 1440 and 390</span></li>
+<li><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M26 4H6a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h20a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM6 26V6h20v20Z"/></svg><span><span class="sr">To do: </span>Store listing copy</span></li>
+<li><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M26 4H6a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h20a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM6 26V6h20v20Z"/></svg><span><span class="sr">To do: </span>A changelog link in the app's About sheet</span></li>
+</ul>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.callout }}">
+<div class="ra">
+<p>Not yet: main has been failing since 14:05.</p>
+<div class="ra-callout warning" role="note">
+<span class="ra-callout-label"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3 2 29h28L16 3Z" fill="#f1c21b"/><path d="M15 12h2v9h-2zm1 11.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z" fill="#161616"/></svg>Warning</span>
+<p><code>test/e2e/home.mjs</code> fails at 390 px since <code>a3f9e21</code>. A push now lands on a red build and blocks everyone's merges.</p>
+</div>
+<p>The rule you set for this project:</p>
+<blockquote class="ra-quote"><p>Merge to main only after the gates pass.</p></blockquote>
+<div class="ra-callout info" role="note">
+<span class="ra-callout-label"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#4589ff"/><path d="M17 22v-8h-4v2h2v6h-3v2h8v-2h-3Zm-1-14a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z" fill="#161616"/></svg>Note</span>
+<p>The failing test is about the composer's height. I can look into it in a new chat.</p>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.inline }}">
+<div class="ra">
+<p>In <code>query</code>, at <a class="ra-file" href="Editor.dc.html">src/telemetry.ml:30</a>. It was fixed to <del>one minute</del> <code>Time.minutes 1</code>; now the caller passes <code>~resolution</code>, which comes from <strong>Telemetry resolution</strong> in the project settings.</p>
+<p>The setting is read once per request in <a class="ra-file" href="Editor.dc.html">src/settings.ml:112</a>, so a change applies from the next refresh. <em>Buckets finer than 10 s are merged</em> on the server; the reasons are in the <a href="https://example.com/docs/telemetry/resolution" target="_blank" rel="noopener noreferrer">telemetry service docs<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M26 28H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10v2H6v20h20V16h2v10a2 2 0 0 1-2 2Z"/><path d="M20 2v2h6.586L18 12.586 19.414 14 28 5.414V12h2V2H20z"/></svg></a>.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.widget }}">
+<div class="ra">
+<p>Here's Eye Break, running:</p>
+<section class="ra-block ra-widget" aria-label="Eye Break, a live widget">
+<div class="ra-head"><img src="../../../examples/apps/eye-break/icon.svg" alt=""><span class="ra-label"><b>Eye Break</b> · live widget</span><button class="ra-ghost" onClick="{{ addWidget }}"><span class="chat-icon chat-icon--pin" aria-hidden="true"></span><span>Add to Home</span></button></div>
+<div class="ra-widget-body">
+<div class="ra-clock-wrap"><span class="ra-clock" id="ra-clock" role="timer" aria-live="off">17:42</span><p>until your eyes rest</p></div>
+<div><div class="ra-switch-label" id="ra-every">Remind me every</div>
+<div class="ra-switch" role="tablist" aria-labelledby="ra-every"><button role="tab" aria-selected="true" onClick="{{ pickEvery }}">20 min</button><button role="tab" aria-selected="false" onClick="{{ pickEvery }}">30 min</button><button role="tab" aria-selected="false" onClick="{{ pickEvery }}">45 min</button></div></div>
+<button class="ra-widget-link" onClick="{{ restNow }}">Rest now</button>
+</div>
+</section>
+<p>It keeps running while this chat is open. Add it to Home to keep it after you close the chat.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.suggestion }}">
+<div class="ra">
+<p>Yes. One line in <code>src/telemetry.ml</code> still fixes it to a minute:</p>
+<section class="ra-block ra-change chat-patch" aria-label="Suggested change to src/telemetry.ml">
+<div class="ra-head"><span class="chat-icon chat-icon--editor" aria-hidden="true"></span><span class="ra-label"><b>Suggested change</b> · <span class="chat-patch-path" style="font-weight:400;font-size:12px">src/telemetry.ml</span></span><span class="chat-patch-stats" aria-label="1 line added, 1 line removed"><span class="chat-patch-plus" aria-hidden="true">+1</span><span class="chat-patch-minus" aria-hidden="true">−1</span></span><button class="ra-secondary" onClick="{{ applyChange }}">Apply</button></div>
+<div class="chat-patch-scroll" tabindex="0" role="region" aria-label="Lines of the suggested change">
+<ol class="chat-patch-lines">
+<li class="chat-patch-line removed"><span class="chat-line-sign">−</span><code><span>  </span><span class="t-kw">let</span> resolution <span class="t-pun">=</span> <span class="t-type">Some</span> <mark><span class="t-pun">(</span><span class="t-type">Time</span>.<span class="t-fn">minutes</span> <span class="t-num">1</span><span class="t-pun">)</span></mark> <span class="t-kw">in</span></code></li>
+<li class="chat-patch-line added"><span class="chat-line-sign">+</span><code><span>  </span><span class="t-kw">let</span> resolution <span class="t-pun">=</span> <span class="t-type">Some</span> <mark>resolution</mark> <span class="t-kw">in</span></code></li>
+</ol>
+</div>
+</section>
+<p>Apply starts an agent that makes the change on this chat's branch and shows it under <strong>Changes</strong> to accept.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.chart }}">
+<div class="ra">
+<p>p95 crossed the 500 ms SLO at 14:10 and has stayed above it; p50 rose with it, so every order got slower, not a few.</p><figure class="ra-block ra-chart" aria-label="Line chart: checkout latency, last hour, p95 rises from about 310 to 760 ms at 14:10"><div class="ra-head"><span class="ra-label"><b>Checkout latency</b> · ms, last hour</span><span class="ra-legend"><span><i style="background:#33b1ff"></i>p95</span><span><i style="background:#8a3ffc"></i>p50</span><span><i class="dash"></i>SLO</span></span></div><div class="ra-plot-wrap"><div class="ra-wide"><svg class="ra-plot" viewBox="0 0 718 220" width="718" height="220" role="img"><line x1="52" x2="702" y1="192.0" y2="192.0" class="g"/><text x="44" y="196.0" text-anchor="end">0</text><line x1="52" x2="702" y1="147.0" y2="147.0" class="g"/><text x="44" y="151.0" text-anchor="end">200</text><line x1="52" x2="702" y1="102.0" y2="102.0" class="g"/><text x="44" y="106.0" text-anchor="end">400</text><line x1="52" x2="702" y1="57.0" y2="57.0" class="g"/><text x="44" y="61.0" text-anchor="end">600</text><line x1="52" x2="702" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">800</text><text x="52.0" y="212" text-anchor="middle">13:25</text><text x="160.3" y="212" text-anchor="middle">13:35</text><text x="268.7" y="212" text-anchor="middle">13:45</text><text x="377.0" y="212" text-anchor="middle">13:55</text><text x="485.3" y="212" text-anchor="middle">14:05</text><text x="593.7" y="212" text-anchor="middle">14:15</text><text x="702.0" y="212" text-anchor="end">14:25</text><line x1="52" x2="702" y1="79.5" y2="79.5" class="t"/><text x="702" y="73.5" text-anchor="end" class="tt">SLO 500 ms</text><polyline points="52.0,165.0 106.2,163.9 160.3,165.5 214.5,162.8 268.7,164.6 322.8,163.2 377.0,164.1 431.2,163.7 485.3,163.9 539.5,122.3 593.7,126.7 647.8,130.1 702.0,131.2" fill="none" stroke="#8a3ffc" stroke-width="1.5" stroke-linejoin="round"/><polyline points="52.0,124.5 106.2,122.3 160.3,125.6 214.5,120.0 268.7,123.4 322.8,117.8 377.0,121.1 431.2,118.9 485.3,120.0 539.5,21.0 593.7,25.5 647.8,34.5 702.0,36.7" fill="none" stroke="#33b1ff" stroke-width="1.5" stroke-linejoin="round"/></svg></div><div class="ra-narrow"><svg class="ra-plot" viewBox="0 0 356 200" width="356" height="200" role="img"><line x1="52" x2="340" y1="172.0" y2="172.0" class="g"/><text x="44" y="176.0" text-anchor="end">0</text><line x1="52" x2="340" y1="92.0" y2="92.0" class="g"/><text x="44" y="96.0" text-anchor="end">400</text><line x1="52" x2="340" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">800</text><text x="52.0" y="192" text-anchor="middle">13:25</text><text x="148.0" y="192" text-anchor="middle">13:45</text><text x="244.0" y="192" text-anchor="middle">14:05</text><text x="340.0" y="192" text-anchor="end">14:25</text><line x1="52" x2="340" y1="72.0" y2="72.0" class="t"/><text x="340" y="66.0" text-anchor="end" class="tt">SLO 500 ms</text><polyline points="52.0,148.0 76.0,147.0 100.0,148.4 124.0,146.0 148.0,147.6 172.0,146.4 196.0,147.2 220.0,146.8 244.0,147.0 268.0,110.0 292.0,114.0 316.0,117.0 340.0,118.0" fill="none" stroke="#8a3ffc" stroke-width="1.5" stroke-linejoin="round"/><polyline points="52.0,112.0 76.0,110.0 100.0,113.0 124.0,108.0 148.0,111.0 172.0,106.0 196.0,109.0 220.0,107.0 244.0,108.0 268.0,20.0 292.0,24.0 316.0,32.0 340.0,34.0" fill="none" stroke="#33b1ff" stroke-width="1.5" stroke-linejoin="round"/></svg></div></div></figure><p>Before 14:10 both lines were flat, so this is a step, not traffic: requests per second did not change.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.grafana }}">
+<div class="ra">
+<p>A deploy at 14:09 made checkout run one database query per line item instead of one per order.</p><section class="ra-block ra-widget ra-grafana" aria-label="Grafana, a live panel"><div class="ra-head"><img src="../../../examples/store/apps/grafana/icon.svg" alt=""><span class="ra-label"><b>Grafana</b> · live panel</span><button class="ra-ghost" onClick="{{ addWidget }}"><span class="chat-icon chat-icon--pin" aria-hidden="true"></span><span>Add to Home</span></button></div><div class="ra-panel"><div class="ra-panel-top"><span class="ra-panel-title">Checkout · DB queries per order</span><span class="ra-panel-meta">Last 1 h · every 30 s</span></div><div class="ra-plot-wrap"><div class="ra-wide"><svg class="ra-plot" viewBox="0 0 718 180" width="718" height="180" role="img"><line x1="52" x2="702" y1="152.0" y2="152.0" class="g"/><text x="44" y="156.0" text-anchor="end">0</text><line x1="52" x2="702" y1="105.3" y2="105.3" class="g"/><text x="44" y="109.3" text-anchor="end">10</text><line x1="52" x2="702" y1="58.7" y2="58.7" class="g"/><text x="44" y="62.7" text-anchor="end">20</text><line x1="52" x2="702" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">30</text><text x="52.0" y="172" text-anchor="middle">13:25</text><text x="160.3" y="172" text-anchor="middle">13:35</text><text x="268.7" y="172" text-anchor="middle">13:45</text><text x="377.0" y="172" text-anchor="middle">13:55</text><text x="485.3" y="172" text-anchor="middle">14:05</text><text x="593.7" y="172" text-anchor="middle">14:15</text><text x="702.0" y="172" text-anchor="end">14:25</text><line x1="539.5" x2="539.5" y1="12" y2="152" class="a"/><text x="533.5" y="24" text-anchor="end" class="at">deploy 4f2c1a0</text><polyline points="52.0,138.0 106.2,138.0 160.3,138.0 214.5,138.0 268.7,138.0 322.8,138.0 377.0,138.0 431.2,138.0 485.3,138.0 539.5,40.0 593.7,44.7 647.8,40.0 702.0,40.0" fill="none" stroke="#08bdba" stroke-width="1.5" stroke-linejoin="round"/></svg></div><div class="ra-narrow"><svg class="ra-plot" viewBox="0 0 356 170" width="356" height="170" role="img"><line x1="52" x2="340" y1="142.0" y2="142.0" class="g"/><text x="44" y="146.0" text-anchor="end">0</text><line x1="52" x2="340" y1="77.0" y2="77.0" class="g"/><text x="44" y="81.0" text-anchor="end">15</text><line x1="52" x2="340" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">30</text><text x="52.0" y="162" text-anchor="middle">13:25</text><text x="148.0" y="162" text-anchor="middle">13:45</text><text x="244.0" y="162" text-anchor="middle">14:05</text><text x="340.0" y="162" text-anchor="end">14:25</text><line x1="268.0" x2="268.0" y1="12" y2="142" class="a"/><text x="262.0" y="24" text-anchor="end" class="at">deploy 4f2c1a0</text><polyline points="52.0,129.0 76.0,129.0 100.0,129.0 124.0,129.0 148.0,129.0 172.0,129.0 196.0,129.0 220.0,129.0 244.0,129.0 268.0,38.0 292.0,42.3 316.0,38.0 340.0,38.0" fill="none" stroke="#08bdba" stroke-width="1.5" stroke-linejoin="round"/></svg></div></div><a class="ra-panel-link" href="#">Open in Grafana<svg class="" viewBox="0 0 32 32" aria-hidden="true"><path d="M26 28H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10v2H6v20h20V16h2v10a2 2 0 0 1-2 2Z"/><path d="M20 2v2h6.586L18 12.586 19.414 14 28 5.414V12h2V2H20z"/></svg></a></div></section><p>Queries per order went from 3 to 24 at 14:09, the minute <code>4f2c1a0</code> went out. That commit loads each item's price in its own query in <a class="ra-file" href="Editor.dc.html">src/checkout/order_summary.ts:52</a>, so an order of 20 items waits on 20 round trips.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.alerts }}">
+<div class="ra">
+<p>Two alerts fired overnight; one is still firing. The nightly deploy went out after one failed check.</p><ul class="ra-block ra-events" aria-label="What happened overnight"><li class="ra-event"><img src="../../../examples/store/apps/grafana/icon.svg" alt="Grafana"><span class="ra-event-text"><b>API error budget burn</b><span class="ra-event-meta"><span class="ra-state"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#fa4d56"/><path fill="#161616" d="M21.4 23 16 17.6 10.6 23 9 21.4l5.4-5.4L9 10.6 10.6 9l5.4 5.4L21.4 9l1.6 1.6-5.4 5.4 5.4 5.4z"/></svg>Firing</span> · Grafana · for 12 min</span></span><button class="ra-ghost">Ask an agent</button></li><li class="ra-event"><img src="../../../examples/store/apps/sentry/icon.svg" alt="Sentry"><span class="ra-event-text"><b>TypeError: price is undefined in checkout.ts</b><span class="ra-event-meta"><span class="ra-state"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#fa4d56"/><path fill="#161616" d="M21.4 23 16 17.6 10.6 23 9 21.4l5.4-5.4L9 10.6 10.6 9l5.4 5.4L21.4 9l1.6 1.6-5.4 5.4 5.4 5.4z"/></svg>New issue</span> · Sentry · 02:58 · 41 events</span></span><button class="ra-ghost">Open in Sentry</button></li><li class="ra-event"><img src="../../../examples/store/apps/github/icon.svg" alt="GitHub"><span class="ra-event-text"><b>e2e / phone on main</b><span class="ra-event-meta"><span class="ra-state"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#fa4d56"/><path fill="#161616" d="M21.4 23 16 17.6 10.6 23 9 21.4l5.4-5.4L9 10.6 10.6 9l5.4 5.4L21.4 9l1.6 1.6-5.4 5.4 5.4 5.4z"/></svg>Failed check</span> · GitHub · 02:40</span></span><button class="ra-ghost">Open in GitHub</button></li><li class="ra-event"><img src="../../../examples/store/apps/github/icon.svg" alt="GitHub"><span class="ra-event-text"><b>0.1.2-rc3 to staging</b><span class="ra-event-meta"><span class="ra-state"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#42be65"/><path fill="#161616" d="m14 21.5-5-5 1.59-1.5L14 18.35 21.41 11 23 12.58Z"/></svg>Deploy done</span> · GitHub · 02:55</span></span></li><li class="ra-event"><img src="../../../examples/store/apps/grafana/icon.svg" alt="Grafana"><span class="ra-event-text"><b>Postgres replication lag</b><span class="ra-event-meta"><span class="ra-state"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#42be65"/><path fill="#161616" d="m14 21.5-5-5 1.59-1.5L14 18.35 21.41 11 23 12.58Z"/></svg>Resolved</span> · Grafana · 03:12</span></span></li></ul><p>I re-ran the failed check and the tests on main:</p><div class="ra-notice success" role="status"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#42be65"/><path fill="#161616" d="m14 21.5-5-5 1.59-1.5L14 18.35 21.41 11 23 12.58Z"/></svg><p><b>Tests passed</b> <span>214 of 214 · dune build @runtest · 1 min 12 s</span></p></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.metrics }}">
+<div class="ra">
+<p>Slower than usual and failing more since 14:10. The database has room, so it is not load.</p><div class="ra-block ra-metrics" role="group" aria-label="Checkout now"><div class="ra-metric"><span class="ra-metric-label">p95 latency</span><span class="ra-metric-value">760<small> ms</small></span><span class="ra-metric-note"><span class="ra-delta worse"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4 6 14l1.41 1.41L15 7.83V28h2V7.83l7.59 7.58L26 14 16 4z"/></svg>18%</span> vs last hour</span></div><div class="ra-metric"><span class="ra-metric-label">Errors</span><span class="ra-metric-value">27.7<small>/s</small></span><span class="ra-metric-note"><span class="ra-delta worse"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 4 6 14l1.41 1.41L15 7.83V28h2V7.83l7.59 7.58L26 14 16 4z"/></svg>4.1×</span> vs last hour</span></div><div class="ra-metric"><span class="ra-metric-label">DB saturation</span><span class="ra-metric-value">61<small>%</small></span><span class="ra-metric-note">of capacity</span></div></div><p class="ra-source">From Grafana · Prometheus, last 5 min</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.cards }}">
+<div class="ra">
+<p>One pull request touched checkout today, by <span class="ra-mention"><span class="ra-face" aria-hidden="true">AS</span>@Asya</span>:</p><a class="ra-block ra-card" href="#"><img src="../../../examples/store/apps/github/icon.svg" alt="GitHub"><span class="ra-card-text"><b>Batch price lookups in OrderSummary</b><span class="ra-card-meta"><span class="mono">#482</span> · <span class="mono">asya/batch-prices → main</span></span><span class="ra-card-meta"><span class="ra-state"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#42be65"/><path fill="#161616" d="m14 21.5-5-5 1.59-1.5L14 18.35 21.41 11 23 12.58Z"/></svg>11 checks passed</span> · merged 14:08</span></span><span class="chat-icon chat-icon--next" aria-hidden="true"></span></a><p>It changed one file; the loop at line 52 is the part that matters:</p><a class="ra-block ra-card" href="Editor.dc.html"><span class="chat-icon chat-icon--editor ra-card-glyph" aria-hidden="true"></span><span class="ra-card-text"><b class="mono">src/checkout/order_summary.ts</b><span class="ra-card-meta">lines 40–88 · <span class="chat-patch-plus">+32</span> <span class="chat-patch-minus">−11</span></span></span><span class="ra-card-open">Open</span></a><p><span class="ra-mention"><span class="ra-face" aria-hidden="true">AS</span>@Asya</span> is in this room; ask her before reverting.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.actions }}">
+<div class="ra">
+<p>Yes. The batched lookup is on <code>fix/batch-prices</code>, and its test with 20 line items passes. Your call:</p><div class="ra-actions" role="group" aria-label="Next steps"><button class="ra-primary" onClick="{{ applyChange }}">Apply fix</button><button class="ra-secondary"><span class="chat-icon chat-icon--test" aria-hidden="true"></span>Run tests</button><a class="ra-ghost" href="Editor.dc.html"><span class="chat-icon chat-icon--editor" aria-hidden="true"></span><span>Open in Editor</span></a></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.steps }}">
+<div class="ra">
+<p>On it. My plan, as it goes:</p><ol class="ra-block ra-steps" aria-label="Plan"><li class="ra-step done"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#42be65"/><path fill="#161616" d="m14 21.5-5-5 1.59-1.5L14 18.35 21.41 11 23 12.58Z"/></svg><span><span class="sr">Done: </span>Read <code>order_summary.ts</code> and its tests</span><span class="ra-step-time">0:08</span></li><li class="ra-step done"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#42be65"/><path fill="#161616" d="m14 21.5-5-5 1.59-1.5L14 18.35 21.41 11 23 12.58Z"/></svg><span><span class="sr">Done: </span>Wrote a failing test with 20 line items</span><span class="ra-step-time">0:31</span></li><li class="ra-step run"><span class="spin ra-spin" aria-hidden="true"></span><span><span class="sr">Running: </span>Batching the price lookups</span><span class="ra-step-time">0:42</span></li><li class="ra-step todo"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="#a8a8a8" stroke-width="2.5" stroke-dasharray="4 3.2"/></svg><span><span class="sr">Not started: </span>Run the tests</span><span class="ra-step-time"></span></li><li class="ra-step todo"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="#a8a8a8" stroke-width="2.5" stroke-dasharray="4 3.2"/></svg><span><span class="sr">Not started: </span>Open the change for your review</span><span class="ra-step-time"></span></li></ol><p>Nothing is merged without you; you will review it under <strong>Changes</strong>.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ rich.incident }}">
+<div class="ra">
+<p>A deploy at 14:09 made checkout run one query per line item. p95 went from 310 to 760 ms; batching the lookups fixes it.</p><ul class="ra-block ra-events" aria-label="Alert"><li class="ra-event"><img src="../../../examples/store/apps/grafana/icon.svg" alt="Grafana"><span class="ra-event-text"><b>Checkout p95 over 500 ms</b><span class="ra-event-meta"><span class="ra-state"><svg class="" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#fa4d56"/><path fill="#161616" d="M21.4 23 16 17.6 10.6 23 9 21.4l5.4-5.4L9 10.6 10.6 9l5.4 5.4L21.4 9l1.6 1.6-5.4 5.4 5.4 5.4z"/></svg>Firing</span> · Grafana · for 14 min</span></span><button class="ra-ghost">Open in Grafana</button></li></ul><figure class="ra-block ra-chart" aria-label="Line chart: checkout latency, last hour, p95 rises from about 310 to 760 ms at 14:10"><div class="ra-head"><span class="ra-label"><b>Checkout latency</b> · ms, last hour</span><span class="ra-legend"><span><i style="background:#33b1ff"></i>p95</span><span><i style="background:#8a3ffc"></i>p50</span><span><i class="dash"></i>SLO</span></span></div><div class="ra-plot-wrap"><div class="ra-wide"><svg class="ra-plot" viewBox="0 0 718 220" width="718" height="220" role="img"><line x1="52" x2="702" y1="192.0" y2="192.0" class="g"/><text x="44" y="196.0" text-anchor="end">0</text><line x1="52" x2="702" y1="147.0" y2="147.0" class="g"/><text x="44" y="151.0" text-anchor="end">200</text><line x1="52" x2="702" y1="102.0" y2="102.0" class="g"/><text x="44" y="106.0" text-anchor="end">400</text><line x1="52" x2="702" y1="57.0" y2="57.0" class="g"/><text x="44" y="61.0" text-anchor="end">600</text><line x1="52" x2="702" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">800</text><text x="52.0" y="212" text-anchor="middle">13:25</text><text x="160.3" y="212" text-anchor="middle">13:35</text><text x="268.7" y="212" text-anchor="middle">13:45</text><text x="377.0" y="212" text-anchor="middle">13:55</text><text x="485.3" y="212" text-anchor="middle">14:05</text><text x="593.7" y="212" text-anchor="middle">14:15</text><text x="702.0" y="212" text-anchor="end">14:25</text><line x1="52" x2="702" y1="79.5" y2="79.5" class="t"/><text x="702" y="73.5" text-anchor="end" class="tt">SLO 500 ms</text><polyline points="52.0,165.0 106.2,163.9 160.3,165.5 214.5,162.8 268.7,164.6 322.8,163.2 377.0,164.1 431.2,163.7 485.3,163.9 539.5,122.3 593.7,126.7 647.8,130.1 702.0,131.2" fill="none" stroke="#8a3ffc" stroke-width="1.5" stroke-linejoin="round"/><polyline points="52.0,124.5 106.2,122.3 160.3,125.6 214.5,120.0 268.7,123.4 322.8,117.8 377.0,121.1 431.2,118.9 485.3,120.0 539.5,21.0 593.7,25.5 647.8,34.5 702.0,36.7" fill="none" stroke="#33b1ff" stroke-width="1.5" stroke-linejoin="round"/></svg></div><div class="ra-narrow"><svg class="ra-plot" viewBox="0 0 356 200" width="356" height="200" role="img"><line x1="52" x2="340" y1="172.0" y2="172.0" class="g"/><text x="44" y="176.0" text-anchor="end">0</text><line x1="52" x2="340" y1="92.0" y2="92.0" class="g"/><text x="44" y="96.0" text-anchor="end">400</text><line x1="52" x2="340" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">800</text><text x="52.0" y="192" text-anchor="middle">13:25</text><text x="148.0" y="192" text-anchor="middle">13:45</text><text x="244.0" y="192" text-anchor="middle">14:05</text><text x="340.0" y="192" text-anchor="end">14:25</text><line x1="52" x2="340" y1="72.0" y2="72.0" class="t"/><text x="340" y="66.0" text-anchor="end" class="tt">SLO 500 ms</text><polyline points="52.0,148.0 76.0,147.0 100.0,148.4 124.0,146.0 148.0,147.6 172.0,146.4 196.0,147.2 220.0,146.8 244.0,147.0 268.0,110.0 292.0,114.0 316.0,117.0 340.0,118.0" fill="none" stroke="#8a3ffc" stroke-width="1.5" stroke-linejoin="round"/><polyline points="52.0,112.0 76.0,110.0 100.0,113.0 124.0,108.0 148.0,111.0 172.0,106.0 196.0,109.0 220.0,107.0 244.0,108.0 268.0,20.0 292.0,24.0 316.0,32.0 340.0,34.0" fill="none" stroke="#33b1ff" stroke-width="1.5" stroke-linejoin="round"/></svg></div></div></figure><p>The slowdown lines up with queries per order, live from your Grafana:</p><section class="ra-block ra-widget ra-grafana" aria-label="Grafana, a live panel"><div class="ra-head"><img src="../../../examples/store/apps/grafana/icon.svg" alt=""><span class="ra-label"><b>Grafana</b> · live panel</span><button class="ra-ghost" onClick="{{ addWidget }}"><span class="chat-icon chat-icon--pin" aria-hidden="true"></span><span>Add to Home</span></button></div><div class="ra-panel"><div class="ra-panel-top"><span class="ra-panel-title">Checkout · DB queries per order</span><span class="ra-panel-meta">Last 1 h · every 30 s</span></div><div class="ra-plot-wrap"><div class="ra-wide"><svg class="ra-plot" viewBox="0 0 718 180" width="718" height="180" role="img"><line x1="52" x2="702" y1="152.0" y2="152.0" class="g"/><text x="44" y="156.0" text-anchor="end">0</text><line x1="52" x2="702" y1="105.3" y2="105.3" class="g"/><text x="44" y="109.3" text-anchor="end">10</text><line x1="52" x2="702" y1="58.7" y2="58.7" class="g"/><text x="44" y="62.7" text-anchor="end">20</text><line x1="52" x2="702" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">30</text><text x="52.0" y="172" text-anchor="middle">13:25</text><text x="160.3" y="172" text-anchor="middle">13:35</text><text x="268.7" y="172" text-anchor="middle">13:45</text><text x="377.0" y="172" text-anchor="middle">13:55</text><text x="485.3" y="172" text-anchor="middle">14:05</text><text x="593.7" y="172" text-anchor="middle">14:15</text><text x="702.0" y="172" text-anchor="end">14:25</text><line x1="539.5" x2="539.5" y1="12" y2="152" class="a"/><text x="533.5" y="24" text-anchor="end" class="at">deploy 4f2c1a0</text><polyline points="52.0,138.0 106.2,138.0 160.3,138.0 214.5,138.0 268.7,138.0 322.8,138.0 377.0,138.0 431.2,138.0 485.3,138.0 539.5,40.0 593.7,44.7 647.8,40.0 702.0,40.0" fill="none" stroke="#08bdba" stroke-width="1.5" stroke-linejoin="round"/></svg></div><div class="ra-narrow"><svg class="ra-plot" viewBox="0 0 356 170" width="356" height="170" role="img"><line x1="52" x2="340" y1="142.0" y2="142.0" class="g"/><text x="44" y="146.0" text-anchor="end">0</text><line x1="52" x2="340" y1="77.0" y2="77.0" class="g"/><text x="44" y="81.0" text-anchor="end">15</text><line x1="52" x2="340" y1="12.0" y2="12.0" class="g"/><text x="44" y="16.0" text-anchor="end">30</text><text x="52.0" y="162" text-anchor="middle">13:25</text><text x="148.0" y="162" text-anchor="middle">13:45</text><text x="244.0" y="162" text-anchor="middle">14:05</text><text x="340.0" y="162" text-anchor="end">14:25</text><line x1="268.0" x2="268.0" y1="12" y2="142" class="a"/><text x="262.0" y="24" text-anchor="end" class="at">deploy 4f2c1a0</text><polyline points="52.0,129.0 76.0,129.0 100.0,129.0 124.0,129.0 148.0,129.0 172.0,129.0 196.0,129.0 220.0,129.0 244.0,129.0 268.0,38.0 292.0,42.3 316.0,38.0 340.0,38.0" fill="none" stroke="#08bdba" stroke-width="1.5" stroke-linejoin="round"/></svg></div></div><a class="ra-panel-link" href="#">Open in Grafana<svg class="" viewBox="0 0 32 32" aria-hidden="true"><path d="M26 28H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h10v2H6v20h20V16h2v10a2 2 0 0 1-2 2Z"/><path d="M20 2v2h6.586L18 12.586 19.414 14 28 5.414V12h2V2H20z"/></svg></a></div></section><p>The loop in <a class="ra-file" href="Editor.dc.html">src/checkout/order_summary.ts:52</a> awaits one price at a time. One batched call instead:</p><section class="ra-block ra-change chat-patch" aria-label="Suggested change to src/checkout/order_summary.ts"><div class="ra-head"><span class="chat-icon chat-icon--editor" aria-hidden="true"></span><span class="ra-label"><b>Suggested change</b> · <span class="chat-patch-path" style="font-weight:400;font-size:12px">src/checkout/order_summary.ts</span></span><span class="chat-patch-stats" aria-label="2 lines added, 2 lines removed"><span class="chat-patch-plus" aria-hidden="true">+2</span><span class="chat-patch-minus" aria-hidden="true">−2</span></span></div><div class="chat-patch-scroll" tabindex="0" role="region" aria-label="Lines of the suggested change"><ol class="chat-patch-lines"><li class="chat-patch-line removed"><span class="chat-line-sign">−</span><code><span class="t-kw">for</span> <span class="t-pun">(</span><span class="t-kw">const</span> item <span class="t-kw">of</span> order<span class="t-pun">.</span>items<span class="t-pun">)</span></code></li><li class="chat-patch-line removed"><span class="chat-line-sign">−</span><code>  item<span class="t-pun">.</span>price <span class="t-pun">=</span> <span class="t-kw">await</span> <mark>prices<span class="t-pun">.</span><span class="t-fn">get</span><span class="t-pun">(</span>item<span class="t-pun">.</span>sku<span class="t-pun">)</span></mark><span class="t-pun">;</span></code></li><li class="chat-patch-line added"><span class="chat-line-sign">+</span><code><span class="t-kw">const</span> found <span class="t-pun">=</span> <span class="t-kw">await</span> <mark>prices<span class="t-pun">.</span><span class="t-fn">getMany</span><span class="t-pun">(</span>order<span class="t-pun">.</span>items<span class="t-pun">.</span><span class="t-fn">map</span><span class="t-pun">(</span>i <span class="t-pun">=&gt;</span> i<span class="t-pun">.</span>sku<span class="t-pun">))</span></mark><span class="t-pun">;</span></code></li><li class="chat-patch-line added"><span class="chat-line-sign">+</span><code><span class="t-kw">for</span> <span class="t-pun">(</span><span class="t-kw">const</span> item <span class="t-kw">of</span> order<span class="t-pun">.</span>items<span class="t-pun">)</span> item<span class="t-pun">.</span>price <span class="t-pun">=</span> found<span class="t-pun">.</span><span class="t-fn">get</span><span class="t-pun">(</span>item<span class="t-pun">.</span>sku<span class="t-pun">);</span></code></li></ol></div></section><div class="ra-actions" role="group" aria-label="Next steps"><button class="ra-primary" onClick="{{ applyChange }}">Apply fix</button><button class="ra-secondary"><span class="chat-icon chat-icon--test" aria-hidden="true"></span>Run tests</button><a class="ra-ghost" href="Editor.dc.html"><span class="chat-icon chat-icon--editor" aria-hidden="true"></span><span>Open in Editor</span></a></div>
+</div>
+</sc-if>
 <sc-if value="{{ streamPreview }}">
 <details class="delivery-history">
 <summary>Work activity</summary>
@@ -577,8 +933,8 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [],
       stream: preview.get('activity'),
-      directory: preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')),
-      directoryThread: preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : null,
+      directory: Boolean(preview.get('answers')) || preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')),
+      directoryThread: preview.get('answers') ? 'rich-' + preview.get('answers') : preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : null,
       fullDiff: false,
       directoryPanel: new URLSearchParams(location.search).get('panel') !== 'hidden',
       directoryDrafts: {},
@@ -603,6 +959,14 @@ class Component extends DCLogic {
   componentWillUnmount() { clearInterval(this.timer); }
   renderVals() {
     const s = this.state, set = (o) => this.setState(o), tick = s.tick;
+    if (preview.get('answers') === 'widget' && !this.eye) {
+      this.eyeLeft = 17 * 60 + 42;
+      this.eye = setInterval(() => {
+        this.eyeLeft = this.eyeLeft > 0 ? this.eyeLeft - 1 : 20 * 60;
+        const clock = document.getElementById('ra-clock');
+        if (clock) clock.textContent = Math.floor(this.eyeLeft / 60) + ':' + String(this.eyeLeft % 60).padStart(2, '0');
+      }, 1000);
+    }
     const say = (text) => set({ toast: text, toastAt: tick });
     const done = (text) => ({ step: true, glyph: '✓', glyphColor: '#42be65', text });
     const tray = (key, text, steps) => [{ trayHead: true, text, chev: s.open[key] ? '▾' : '▸', verb: s.open[key] ? 'Hide' : 'Show steps', open: !!s.open[key], toggle: () => set({ open: Object.assign({}, s.open, { [key]: !s.open[key] }) }) }].concat(s.open[key] ? steps : []);
@@ -700,6 +1064,24 @@ class Component extends DCLogic {
         { id: 'ideas', model: models.qwen, title: 'Ideas for Home', preview: 'What would help me get back to my work?', answer: 'Put the last workspace and the conversations you used most recently within reach.' },
       ] },
     ];
+    const richStates = [
+      { state: 'table', model: models.claude, title: 'SSH hosts', preview: 'Which hosts are in my SSH config?' },
+      { state: 'code', model: models.openai, title: 'Retry with backoff', preview: 'How do I retry the fetch with backoff?' },
+      { state: 'headings', model: models.claude, title: 'Before 0.2', preview: 'What is left before the 0.2 release?' },
+      { state: 'callout', model: models.qwen, title: 'Push to main', preview: 'Can I push to main right now?' },
+      { state: 'inline', model: models.claude, title: 'Bucket interval', preview: 'Where is the bucket interval set?' },
+      { state: 'widget', model: models.openai, title: 'Break timer', preview: 'Add a break timer to this chat' },
+      { state: 'suggestion', model: models.claude, title: 'Configured resolution', preview: 'Can the query use the configured resolution?' },
+      { state: 'chart', model: models.claude, title: 'Checkout latency', preview: 'Show me checkout latency for the last hour' },
+      { state: 'grafana', model: models.claude, title: 'Checkout at 14:10', preview: 'Why did checkout slow down at 14:10?' },
+      { state: 'alerts', model: models.openai, title: 'Overnight', preview: 'What happened overnight?' },
+      { state: 'metrics', model: models.qwen, title: 'Checkout now', preview: 'How is checkout doing right now?' },
+      { state: 'cards', model: models.claude, title: 'Checkout changes', preview: 'What changed in checkout today?' },
+      { state: 'actions', model: models.openai, title: 'Batch fix', preview: 'Is the fix ready?' },
+      { state: 'steps', model: models.claude, title: 'Fix the N+1', preview: 'Fix the N+1 in OrderSummary' },
+      { state: 'incident', model: models.claude, title: 'Checkout is slow', preview: 'Checkout is slow, what is going on?' },
+    ];
+    if (preview.get('answers')) groups[groups.length - 1].chats.unshift(...richStates.map(r => ({ ...r, id: 'rich-' + r.state })));
     if (scopeFlow) groups.unshift({ name: 'Taxonomy', checkout: 'main', tone: projectTones.Taxonomy, icon: 'folder', chats: [] });
     groups.splice(groups.length - 1, 0, ...s.createdScopes);
     const activeGroup = groups.find(group => group.chats.some(chat => chat.id === s.directoryThread));
@@ -874,11 +1256,17 @@ class Component extends DCLogic {
       directoryToggleIcon: s.directoryPanel ? 'collapse' : 'expand',
       directoryToggle: () => navigateDirectory({ directoryPanel: !s.directoryPanel }),
       directoryOrdinaryThread: openingThread && !makingCalculator && !s.fullDiff,
-      directoryHasAnswer: Boolean(activeChat?.answer), directoryQuestion: activeChat?.preview, directoryAnswer: activeChat?.answer,
+      directoryHasAnswer: Boolean(activeChat?.answer || activeChat?.state),
+      rich: Object.fromEntries(richStates.map(r => [r.state, activeChat?.state === r.state])),
+      copyCode: (e) => { const b = e.currentTarget, label = b.querySelector('span'); label.textContent = 'Copied'; setTimeout(() => { label.textContent = 'Copy'; }, 2000); },
+      addWidget: (e) => { e.currentTarget.querySelector('span:last-child').textContent = 'On Home'; },
+      pickEvery: (e) => { const b = e.currentTarget; b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', String(x === b))); this.eyeLeft = parseInt(b.textContent, 10) * 60; },
+      restNow: () => { this.eyeLeft = 0; },
+      applyChange: (e) => { e.currentTarget.textContent = 'Started'; }, directoryQuestion: activeChat?.preview, directoryAnswer: activeChat?.answer,
       streamPreview: activeChat?.id === 'telemetry' && ['live', 'done'].includes(s.stream),
       streamActive: activeChat?.id === 'telemetry' && s.stream === 'live',
       streamFinished: s.stream === 'done',
-      directoryShowAnswer: activeChat?.id !== 'telemetry' || s.stream !== 'live',
+      directoryShowAnswer: !activeChat?.state && (activeChat?.id !== 'telemetry' || s.stream !== 'live'),
       directoryDraft: s.directoryDrafts[s.directoryThread] ?? '',
       directoryType: (e) => { s.directoryDrafts[s.directoryThread] = e.target.value; },
       deliveryDraft: makingCalculator, deliveryStatus: s.deliveryStatus,
