@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.2 · 2026-12-20
+
+- **Invite anyone, from any network.** Signed in to the cloud, your invite is an app.teaide.dev link that opens
+  anywhere. The guest needs no account and signs in to nothing. The invite's secret stays in the link's fragment,
+  which no server sees, and everything between the guest and your Mac is sealed end to end through TeaIDE's cloud,
+  which cannot read it; it sees only that a guest of an invite is linked, when, and how much flows. Revoking the
+  invite, or its expiry, cuts the guest off. Signed out, an invite is the Tailscale or Wi-Fi link, as before
+  (`docs/cloud.md`, "Guests through the cloud").
+- **macOS 13 and later, for real.** 0.1.1's bundled core and `teaide-mcp` were marked as needing the macOS of the
+  machine that built them (26), so on macOS 13 to 15 its core would not start. Every program in the app now targets
+  macOS 13, and the build stops when one does not.
+- **Known limits.** Images the core serves (screenshots, attachments) and the collaborative editor don't reach a
+  guest or a phone through the cloud yet. A guest's turns run on your API keys or a Pool, never on your Claude or
+  ChatGPT plan.
+
 ## 0.1.1 · 2026-12-20
 
 - **Your phone from any network.** Open app.teaide.dev on your phone, sign in with the GitHub account your Mac uses, pick your Mac and type the code it shows under Waiting for you, once. Everything between the phone and the Mac is sealed end to end (X25519, ChaCha20-Poly1305) through TeaIDE's cloud, which cannot read it; it sees only which devices talk, when and how much (`docs/cloud.md`).
