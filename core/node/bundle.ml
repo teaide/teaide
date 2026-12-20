@@ -31,7 +31,9 @@ let folder ~executable part =
           match Sys.readdir dir with
           | exception Sys_error _ -> false
           | names -> Array.exists (fun name -> Sys.file_exists (List.fold_left Filename.concat dir [ name; "SKILL.md" ])) names))
-    (List.map (List.fold_left Filename.concat (Filename.dirname executable)) [ [ up; "Resources"; installed ]; [ up; installed ]; up :: up :: built ])
+    (List.concat_map
+       (fun program -> List.map (List.fold_left Filename.concat (Filename.dirname program)) [ [ up; "Resources"; installed ]; [ up; installed ]; up :: up :: built ])
+       (executable :: (match Unix.realpath executable with real when real <> executable -> [ real ] | _ | (exception Unix.Unix_error _) -> [])))
 
 let build_of_manifest manifest = Digestif.SHA256.(to_hex (digest_string manifest))
 

@@ -204,6 +204,17 @@ let discover places =
               })
             locks))
 
+let built_in places ~source =
+  {
+    pack = places.pack;
+    viewer = places.viewer;
+    starter = { scope = Starter_scope; path = places.starter; module_name = Filename.remove_extension (Filename.basename places.starter); source };
+    layers = [];
+    helpers = [];
+    settings = Settings.empty;
+    locks = Settings.empty;
+  }
+
 let size (t : t) = List.length t.layers
 let surface (t : t) = t.starter.module_name ^ "Workspace" ^ suffix t.viewer
 

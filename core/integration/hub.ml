@@ -208,12 +208,15 @@ let problem ~integration ~tool (error : error) : Protocol.problem =
 
 let near executable =
   let rec build dir =
-    if Filename.basename dir = "_build" then Some (List.fold_left Filename.concat dir [ "install"; "default"; "bin" ])
+    if String.starts_with ~prefix:"_build" (Filename.basename dir) then Some (List.fold_left Filename.concat dir [ "install"; "default"; "bin" ])
     else if Filename.dirname dir = dir then None
     else build (Filename.dirname dir)
   in
-  let dir = Filename.dirname executable in
-  dir :: Option.to_list (build dir)
+  let real = match Unix.realpath executable with real -> real | exception Unix.Unix_error _ -> executable in
+  List.fold_left
+    (fun kept dir -> if List.mem dir kept then kept else kept @ [ dir ])
+    []
+    (List.concat_map (fun program -> let dir = Filename.dirname program in dir :: Option.to_list (build dir)) [ executable; real ])
 
 let reserved =
   [
@@ -277,7 +280,9 @@ let fetch t name (source : source) =
         (called client ~integration:source.integration ~tool:source.tool ~cause:"feed" source.arguments)
   | Some { link = Ready { service = Core { serve; _ }; _ }; _ } ->
       Lwt.map (fun result -> kept (Result.fold ~ok:Fun.id ~error:(fun error -> (unread_to_json { error = Derived.Foreign.taken error } :> Yojson.Safe.t)) result)) (serve source.tool source.arguments)
-  | Some _ | None -> Lwt.return_unit
+  | Some { link = Off | Failed _; _ } | None ->
+      Lwt.return (kept (unread_to_json { error = Foreign (error_to_json (`Hub (Unavailable source.integration))) } :> Yojson.Safe.t))
+  | Some { link = Starting | Restarting _ | Needs_secrets _ | Needs_auth _ | Authorizing _ | Ready { service = Rest _; _ }; _ } -> Lwt.return_unit
 
 let own =
   [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding"; "capabilities" ]

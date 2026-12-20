@@ -487,6 +487,7 @@ type alias Model =
     , fileVisits : Visits { path : String, line : Int }
     , chatVisits : Visits (Maybe Chats.Chat)
     , clock : Clock
+    , homeWait : HomeWait
     , admission : Admission
     , offset : Int
     , browsing : Browsing.Model
@@ -498,6 +499,13 @@ type alias Model =
 type Clock
     = Unstarted
     | OpenedAt Float
+
+
+{-| How long this page has waited for the core to send Home, by the browser's clock, in seconds.
+-}
+type HomeWait
+    = HomeShown
+    | HomeAwaited { since : Float, now : Float }
 
 
 type Msg
@@ -630,6 +638,7 @@ type Msg
     | KeepSecret { integration : String, variable : String } String
     | Commanded Protocol.Command
     | Ticked Time.Posix
+    | HomeAged Time.Posix
 
 
 main : Program Decode.Value Model Msg
@@ -1120,6 +1129,7 @@ main =
                   , fileVisits = Visits.none
                   , chatVisits = Visits.none
                   , clock = Unstarted
+                  , homeWait = HomeShown
                   , admission = Seated
                   , offset = Maybe.withDefault 0 (String.toInt (flag "offset" "0"))
                   }
@@ -3913,6 +3923,21 @@ update msg model =
         FromHome message ->
             homeDid (Home.update message) model
 
+        HomeAged posix ->
+            let
+                now =
+                    toFloat (Time.posixToMillis posix) / 1000
+            in
+            case ( deskTree model, model.homeWait ) of
+                ( Just _, _ ) ->
+                    ( { model | homeWait = HomeShown }, Cmd.none )
+
+                ( Nothing, HomeShown ) ->
+                    ( { model | homeWait = HomeAwaited { since = now, now = now } }, Cmd.none )
+
+                ( Nothing, HomeAwaited waited ) ->
+                    ( { model | homeWait = HomeAwaited { waited | now = now } }, Cmd.none )
+
         HomeTick ->
             ( model, homeOrders Home.refresh )
 
@@ -5098,6 +5123,11 @@ withOwn arranged desktop =
     }
 
 
+deskTree : Model -> Maybe Decode.Value
+deskTree model =
+    Maybe.andThen .tree (Dict.get (deskId model) model.board.hosted)
+
+
 deskId : Model -> String
 deskId model =
     case ( model.safety, Maybe.andThen .tree (Dict.get "HomeWorkspace" model.board.hosted) ) of
@@ -5791,15 +5821,56 @@ packView model toasting =
             Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
 
         waiting title text =
+            told title text (Skeleton 3)
+
+        told title text body =
             [ Html.div [ class "wb-waiting" ]
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     [ Html.h1 [ class "cds--type-heading-03" ] [ Html.text title ]
                     , Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text text ]
-                    , Widget.view (Skeleton 3)
+                    , Widget.view body
                     ]
                 ]
             , toasting
             ]
+
+        details body =
+            Accordion { panels = [ { label = "Details", aside = [], body = body } ], onSelect = Nothing }
+
+        starting text =
+            case model.homeWait of
+                HomeAwaited waited ->
+                    if waited.now - waited.since >= 10 then
+                        let
+                            why =
+                                case Maybe.map .shown (Dict.get "Home" model.board.hosted) of
+                                    Just (Board.Waiting integration) ->
+                                        "It is waiting for " ++ integration ++ " to start."
+
+                                    Just Board.Building ->
+                                        "The compiler is still building Home."
+
+                                    Just (Board.Broken failure) ->
+                                        "Home did not build: " ++ failureText failure
+
+                                    Just (Board.Kept failure) ->
+                                        "Home did not build: " ++ failureText failure
+
+                                    Just Board.Live ->
+                                        "Home runs, and the core has not drawn it yet."
+
+                                    Nothing ->
+                                        "The core has not reported Home at all yet."
+                        in
+                        told "Home is taking longer than it should"
+                            ("The core has not sent Home in " ++ String.fromInt (round (waited.now - waited.since)) ++ " s. " ++ why)
+                            (Stack Column [ Skeleton 3, details (Code (text ++ "\n" ++ why)) ])
+
+                    else
+                        waiting "Starting home" text
+
+                HomeShown ->
+                    waiting "Starting home" text
     in
     (case model.safety of
         Layered ->
@@ -5819,12 +5890,10 @@ packView model toasting =
             [ Html.div [ class "wb-waiting" ]
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     [ Widget.view
-                        (case failure of
-                            Protocol.CompileFailed compiled ->
-                                Stack Column [ Notification { kind = Widget.Error, title = "The workspace pack did not build", subtitle = "Fix " ++ id_ ++ ".elm and save it; the compiler report is below." }, Code compiled.report ]
-
-                            _ ->
-                                Notification { kind = Widget.Error, title = "The workspace pack stopped", subtitle = failureText failure }
+                        (Stack Column
+                            [ Notification { kind = Widget.Warning, title = "Home could not start", subtitle = "TeaIDE tries again whenever " ++ id_ ++ ".elm or an integration changes; the report is under Details." }
+                            , details (Code (failureText failure))
+                            ]
                         )
                     ]
                 ]
@@ -6839,10 +6908,10 @@ packView model toasting =
                     ]
 
                 Nothing ->
-                    waiting "Starting home" "The core is building the workspace pack."
+                    starting "The core is building the workspace pack."
 
         _ ->
-            waiting "Starting home" ("The core is building the workspace pack " ++ id_ ++ " from packs/home.")
+            starting ("The core is building the workspace pack " ++ id_ ++ " from packs/home.")
            )
 
 
@@ -8462,6 +8531,13 @@ subscriptions model =
 
                     _ :: _ ->
                         Time.every 4000 Ticked
+               )
+            :: (case ( deskTree model, model.homeWait ) of
+                    ( Just _, HomeShown ) ->
+                        Sub.none
+
+                    _ ->
+                        Time.every 2000 HomeAged
                )
             :: (case model.asks of
                     [] ->

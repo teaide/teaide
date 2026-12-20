@@ -13,6 +13,7 @@ module Layer exposing
     , addRule
     , addStatus
     , bind
+    , checkout
     , listen
     , make
     , program
@@ -200,6 +201,11 @@ listen toMsg =
                 (Decode.field "settings" (Decode.list (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.field "value" Decode.value))))
     in
     Live.listen "workspace.context" (\value -> toMsg (Result.withDefault unknown (Decode.decodeValue core value)))
+
+
+checkout : (Decode.Value -> msg) -> Sub msg
+checkout toMsg =
+    Live.listen "mcp:git/git_status?{}" toMsg
 
 
 program : Base model msg -> List ( String, Layer msg ) -> Live.Program model msg (Desktop msg)

@@ -21,7 +21,9 @@
     prefix that does (the layer above it broke the stack, with the failure of the prefix one longer) and runs the
     last good stack, else that prefix; [attempt k] builds the starter and the first [k] layers. When the failure
     names the layer that broke ([blamed]; [named] reads the lowest from a compiler's report, a helper standing for
-    its scope's first layer) and the last good stack builds, nothing else is built. [context] is what
+    its scope's first layer) and the last good stack builds, nothing else is built. [built_in] is the starter alone
+    from the source the core keeps, at the place its file was looked for: what runs when no starter file is found or
+    none builds. [context] is what
     [workspace.context] tells every program of the stack: the mode, each layer with its state, the settings. *)
 
 (** A module of the stack: its scope, its file, its module name and its source. *)
@@ -81,6 +83,7 @@ val suffix : viewer -> string
 val project_id : string -> string
 
 val discover : places -> (t, [> `Stack of error ]) result
+val built_in : places -> source:string -> t
 val size : t -> int
 
 val surface : t -> string

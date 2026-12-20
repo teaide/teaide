@@ -1,7 +1,8 @@
 (* The coverage check's second table (docs/os.md §11.3): every palette command and every key binding of a starter
    (packs/home/Home.elm, interpreted by teagent) runs an Action, whatever the context the core tells it:
    each names a view or a layout the desktop declares, none is a message to the program, and none binds a key that
-   stays the system's. The status bar says a layer is off exactly when one is. *)
+   stays the system's. The status bar says a layer is off exactly when one is. The starter, and the built-in Home
+   the core keeps, compile whichever integrations are up, none included. *)
 open QCheck2
 
 let starter = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
@@ -62,7 +63,7 @@ testsRunsFeed _ toMsg =
     Live.listen "tests.runs" toMsg
 |elm}
 
-let libraries =
+let core =
   [
     ("Action", Widgets.Library.action);
     ("Bus", Widgets.Library.bus);
@@ -71,10 +72,10 @@ let libraries =
     ("Auto", Widgets.Library.auto);
     ("Desktop", Widgets.Library.desktop);
     ("Layer", Layers.Library.layer);
-    ("Git", git);
-    ("Node", node);
-    ("Tests", tests);
   ]
+
+let integrations = [ ("Git", git); ("Node", node); ("Tests", tests) ]
+let libraries = core @ integrations
 
 (** A layer as the core tells it: its scope, whether this program applies it, and its state. *)
 type told = { scope : string; applied : [ `Applied | `Not_applied ]; state : string }
@@ -128,6 +129,16 @@ let desktop (mode, stack) =
 let () =
   Pbt.run
     [
+      Test.make ~name:"the starter and the built-in Home compile with any set of integrations up, none included" ~count:(Pbt.count 20)
+        ~print:(fun up -> String.concat ", " (List.map fst up))
+        Gen.(map (List.filter_map Fun.id) (flatten_list (List.map (fun integration -> option (pure integration)) integrations)))
+        (fun up ->
+          List.for_all
+            (fun source ->
+              match Lang.compile_modules Lang.Calls.pure (core @ up @ [ (pack, source) ]) ~entries:[ { Value.module_name = pack; name = "main" } ] with
+              | Ok _ -> true
+              | Error report -> Test.fail_reportf "%s" report)
+            [ starter; Widgets.Built_in.home ]);
       Test.make ~name:"every palette command and key binding of the starter runs an Action that names what the desktop declares, and no system key"
         ~count:(Pbt.count 15) ~print context
         (fun case ->

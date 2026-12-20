@@ -1545,14 +1545,24 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
     | Layer_not_a_desktop { report } -> "It does not draw a desktop: " ^ report
   in
   let module_name = starter_module pack in
+  let starter packs = List.fold_left Filename.concat packs [ pack; module_name ^ ".elm" ] in
+  let places starter = { Layers.Stack.config = t.workspace.config; project = t.project; pack; starter; viewer } in
+  let built_in =
+    Option.bind (Result.to_option (Elm_source.Header.read Built_in.home)) (fun (header : Elm_source.Header.t) ->
+        if Elm_source.Module_name.to_string header.name = module_name then
+          Option.map
+            (fun packs -> Layers.Stack.built_in (places (starter packs)) ~source:Built_in.home)
+            (List.find_map (function packs, Shipped_packs -> Some packs | _, Project_packs -> None) t.packs)
+        else None)
+  in
   let discovered =
-    Option.map
-      (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack; starter; viewer })
-      (List.find_opt Sys.file_exists (List.map (fun (packs, _) -> List.fold_left Filename.concat packs [ pack; module_name ^ ".elm" ]) t.packs))
+    Option.fold ~none:built_in
+      ~some:(fun found -> Result.fold ~ok:Option.some ~error:(fun (`Stack _) -> built_in) (Layers.Stack.discover (places found)))
+      (List.find_opt Sys.file_exists (List.map (fun (packs, _) -> starter packs) t.packs))
   in
   match discovered with
-  | None | Some (Error (`Stack _)) -> Lwt.return_unit
-  | Some (Ok stack) -> (
+  | None -> Lwt.return_unit
+  | Some stack -> (
       let known = !stacked in
       let generation = Integration.Hub.generation t.hub in
       match known.found with
@@ -1579,6 +1589,16 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
               ~attempt:(fun k -> candidate t name (Layers.Stack.modules stack k))
               ~last_good:(Option.map (fun good () -> candidate t name (Layers.Stack.modules good (Layers.Stack.size good))) good)
               ~blamed:(function Layer_broken { failure = Compile_failed { report } } -> Layers.Stack.named stack report | _ -> None)
+          in
+          let* outcome, kept =
+            match (outcome, built_in) with
+            | Unbuilt failure, Some fallback when not (Digest.equal (Layers.Stack.digest fallback) (Layers.Stack.digest stack)) ->
+                Lwt.map
+                  (Result.fold
+                     ~ok:(fun running -> (Layers.Stack.Kept_last_good { running; culprit = Starter_broke; failure }, Some fallback))
+                     ~error:(fun _ -> (Layers.Stack.Unbuilt failure, None)))
+                  (candidate t name (Layers.Stack.modules fallback 0))
+            | outcome, _ -> Lwt.return (outcome, good)
           in
           let states = Layers.Stack.states stack mode outcome ~report in
           stacked :=
@@ -1612,7 +1632,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
                   with Sys_error report -> Telemetry.Log.write Error "workspace.last_good_unsaved" [ ("teaide.report", `String report) ]))
           | Kept_last_good { culprit; failure; _ } ->
               failed (match culprit with Starter_broke -> stack.starter | Layer_broke index -> blamed index) failure;
-              Option.iter (fun good -> append t (Workspace_fell_back { fallback = To_last_good; stack = Layers.Stack.entries good (Layers.Stack.size good) })) good
+              Option.iter (fun kept -> append t (Workspace_fell_back { fallback = To_last_good; stack = Layers.Stack.entries kept (Layers.Stack.size kept) })) kept
           | Fell_back { prefix; failure; _ } ->
               failed (blamed prefix) failure;
               append t (Workspace_fell_back { fallback = To_prefix; stack = Layers.Stack.entries stack prefix })
@@ -2180,9 +2200,8 @@ let run (t : t) =
                Lwt.return_unit))
           watched)
   in
-  Lwt.bind (Integration.Hub.connected t.hub) (fun () ->
-      Lwt.async watched;
-      loop (Log.last t.log) (-1))
+  Lwt.async watched;
+  Lwt.bind (Integration.Hub.connected t.hub) (fun () -> loop (Log.last t.log) (-1))
 
 let steps_of (path : Yojson.Safe.t) =
   match path with

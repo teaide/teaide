@@ -6,9 +6,7 @@ module Home exposing (Model, Msg, main, starter)
 import Action exposing (Action(..), Arrangement(..), Ref(..))
 import Bus
 import Desktop exposing (Center(..), HeaderItem(..), Indicator(..), Mark(..), Pin(..), Shown(..), Shows(..), Side(..), StatusShows(..), System(..), When(..))
-import Git
 import Json.Decode as Decode
-import Json.Encode as Encode
 import Layer
 import Live
 import Widget exposing (TileSize(..))
@@ -24,10 +22,11 @@ type alias Model =
     }
 
 
-{-| What the project's checkout is: not read yet, or on a branch, how far from its upstream, and the paths changed in the working tree.
+{-| What the project's checkout is: not read yet, unavailable (no git, no repository or git off), or on a branch, how far from its upstream, and the paths changed in the working tree.
 -}
 type Checkout
     = Unread
+    | Unavailable
     | OnBranch { name : String, upstream : Upstream, changed : List String }
 
 
@@ -69,6 +68,9 @@ starter =
 
                     Unread ->
                         Nothing
+
+                    Unavailable ->
+                        Nothing
             }
     , subscriptions =
         \_ ->
@@ -77,7 +79,7 @@ starter =
                 , Bus.on Bus.budget GotBudget
                 , Bus.on Bus.decisions GotDecisions
                 , Bus.on Bus.goals GotGoals
-                , Git.gitStatusFeed (Encode.object []) GotStatus
+                , Layer.checkout GotStatus
                 , Layer.listen GotCore
                 ]
     }
@@ -123,7 +125,7 @@ update msg model =
                         (Decode.oneOf [ Decode.field "upstream" (Decode.map (Maybe.withDefault Untracked) (Decode.nullable tracked)), Decode.succeed Untracked ])
                         (Decode.oneOf [ Decode.field "files" (Decode.list (Decode.field "path" Decode.string)), Decode.succeed [] ])
             in
-            ( { model | checkout = Result.withDefault model.checkout (Decode.decodeValue read value) }, Cmd.none )
+            ( { model | checkout = Result.withDefault model.checkout (Decode.decodeValue (Decode.oneOf [ Decode.map (\_ -> Unavailable) (Decode.field "error" Decode.value), read ]) value) }, Cmd.none )
 
 
 desktop : Layer.Context -> Model -> Desktop.Desktop Msg
@@ -202,6 +204,13 @@ desktop context model =
             case model.checkout of
                 Unread ->
                     Drawn (Widget.liveTile { badge = Nothing, faces = [] } (Widget.column [ Widget.label "Source control", Widget.skeleton 2 ]))
+
+                Unavailable ->
+                    let
+                        unavailable =
+                            [ Widget.muted "Not available here" ]
+                    in
+                    Drawn (Widget.liveTile { badge = Nothing, faces = [ ( Small, unavailable ), ( Medium, unavailable ), ( Wide, unavailable ), ( Large, unavailable ) ] } (Widget.column [ Widget.label "Source control", Widget.muted "Not available here" ]))
 
                 OnBranch on ->
                     let
@@ -357,6 +366,9 @@ desktop context model =
                         [ { id = "branch", side = Leading, rank = 1, shows = Fact { icon = Just Widget.BranchIcon, text = on.name, tip = "The branch checked out", run = Nothing } } ]
 
                     Unread ->
+                        []
+
+                    Unavailable ->
                         []
                )
     , header = [ CommandCentre, ReviewQueue, NoticePanel, People, LayoutMenu ]

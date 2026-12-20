@@ -15,6 +15,7 @@ type stopped = { operation : operation; paths : string list } [@@deriving to_jso
 (** Why a git call failed. *)
 type error =
   | Failed of failed  (** git's own complaint: its stderr, or its stdout when stderr is empty. *)
+  | Not_installed  (** No git program on the PATH. *)
   | No_paths
   | Bad_branch of string
   | Bad_commit of string
@@ -154,17 +155,19 @@ let call ?(input = "") root arguments =
     [ "LC_ALL=C"; "GIT_TERMINAL_PROMPT=0"; "GIT_EDITOR=true"; "GIT_MERGE_AUTOEDIT=no" ]
     @ Option.fold ~none:[ "GIT_SSH_COMMAND=ssh -o BatchMode=yes" ] ~some:(fun _ -> []) (Sys.getenv_opt "GIT_SSH_COMMAND")
   in
-  let output, entry, errors =
-    Unix.open_process_args_full "git" (Array.of_list ("git" :: "-C" :: root :: arguments)) (Array.append (Array.of_list quiet) (Unix.environment ()))
-  in
-  output_string entry input;
-  close_out entry;
-  let text = In_channel.input_all output in
-  let report = match String.trim (In_channel.input_all errors) with "" -> String.trim text | said -> said in
-  (Unix.close_process_full (output, entry, errors), text, report)
+  match Unix.open_process_args_full "git" (Array.of_list ("git" :: "-C" :: root :: arguments)) (Array.append (Array.of_list quiet) (Unix.environment ())) with
+  | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Error (`Git Not_installed)
+  | output, entry, errors ->
+      output_string entry input;
+      close_out entry;
+      let text = In_channel.input_all output in
+      let report = match String.trim (In_channel.input_all errors) with "" -> String.trim text | said -> said in
+      Ok (Unix.close_process_full (output, entry, errors), text, report)
 
 let run ?input root arguments =
-  match call ?input root arguments with Unix.WEXITED 0, text, _ -> Ok text | _, _, report -> Error (`Git (Failed { command = arguments; report }))
+  Result.bind (call ?input root arguments) (function
+    | Unix.WEXITED 0, text, _ -> Ok text
+    | _, _, report -> Error (`Git (Failed { command = arguments; report })))
 
 let lines text = List.filter (fun line -> line <> "") (String.split_on_char '\n' text)
 
@@ -452,6 +455,7 @@ let tools root =
           match error with
           | Failed ({ command; report } as failed) ->
               ("git_failed", Tool.Described (failed_to_json failed), "git " ^ String.concat " " command ^ " failed" ^ if report = "" then "" else ": " ^ report)
+          | Not_installed -> ("not_installed", Tool.Nothing, "git is not installed: no git program is on the PATH")
           | No_paths -> ("no_paths", Tool.Nothing, "Missing argument paths")
           | Bad_branch name -> ("bad_branch", Tool.Named name, "Invalid branch name: " ^ name)
           | Bad_commit name -> ("bad_commit", Tool.Named name, "Invalid commit: " ^ name)
@@ -509,9 +513,9 @@ let tools root =
           match run root [ "ls-files"; "--error-unmatch"; "--"; path ] with
           | Ok _ -> run root (common @ [ "--"; path ])
           | Error _ when Sys.file_exists (Filename.concat root path) -> (
-              match call root (common @ [ "--no-index"; "--"; "/dev/null"; path ]) with
-              | Unix.WEXITED (0 | 1), text, _ -> Ok text
-              | _, _, report -> Error (`Git (Failed { command = common @ [ "--no-index"; path ]; report })))
+              Result.bind (call root (common @ [ "--no-index"; "--"; "/dev/null"; path ])) (function
+                | Unix.WEXITED (0 | 1), text, _ -> Ok text
+                | _, _, report -> Error (`Git (Failed { command = common @ [ "--no-index"; path ]; report }))))
           | Error _ -> Ok "")
     in
     Result.bind read Patch.parse
@@ -560,8 +564,8 @@ let tools root =
   let head () = Result.map (fun output -> String.trim output) (run root [ "rev-parse"; "--short"; "HEAD" ]) in
   let staged_anything () =
     match call root [ "diff"; "--cached"; "--quiet" ] with
-    | Unix.WEXITED 1, _, _ -> `Staged
-    | _ -> ( match underway root with Some Merging -> `Staged | Some Rebasing | None -> `Clean)
+    | Ok (Unix.WEXITED 1, _, _) -> `Staged
+    | Ok _ | Error _ -> ( match underway root with Some Merging -> `Staged | Some Rebasing | None -> `Clean)
   in
   let texts before after =
     let shape text = if String.length text > 524_288 then `Large else if String.contains text '\000' then `Binary else `Text in

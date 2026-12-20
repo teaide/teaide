@@ -171,3 +171,16 @@
     (echo "]\n")))))
 
 (data_only_dirs lib)
+
+; The built-in Home: the shipped starter, kept in the core so Home always has a desktop to run (docs/home.md).
+
+(rule
+ (targets built_in.ml)
+ (deps %{project_root}/packs/home/Home.elm)
+ (action
+  (with-stdout-to
+   built_in.ml
+   (progn
+    (echo "let home = {elm|")
+    (cat %{project_root}/packs/home/Home.elm)
+    (echo "|elm}\n")))))
