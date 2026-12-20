@@ -59,4 +59,14 @@ await fc.assert(fc.property(fc.string({ maxLength: 12 }), (typed) => {
   const code = seal.canonical(typed);
   return code === undefined || (code.length === 8 && seal.canonical(code) === code);
 }));
+await fc.assert(fc.asyncProperty(fc.uint8Array({ maxLength: 300 }), async (message) => {
+  const held = await seal.held();
+  const kept = await seal.holding(structuredClone(held));
+  const again = await seal.holding(structuredClone(held));
+  const sign = await seal.raw(kept.sign.publicKey);
+  same(await seal.raw(again.sign.publicKey), sign, 'the sign key held twice');
+  same(await seal.raw(again.box.publicKey), await seal.raw(kept.box.publicKey), 'the box key held twice');
+  const verifier = await crypto.subtle.importKey('raw', sign, { name: 'Ed25519' }, false, ['verify']);
+  return crypto.subtle.verify({ name: 'Ed25519' }, verifier, await seal.sign(again, message), message);
+}), { numRuns: 40 });
 console.log('phone seal: the vectors match and the properties hold');
