@@ -287,13 +287,13 @@ for (const [engine, launched] of [["chrome", browser], ["webkit", iphone]]) {
   check(`${engine} 390: she sees that chat alone, with no Home, dock or app to reach`, await onOne(heldInChats, null, 5000), await words());
   await one.keyboard.press("Escape");
   check(`${engine} 390: Escape keeps her in the chat`, await onOne(heldInChats, null, 5000), await words());
-  await shoot(one, `guest-one-chat-${engine}`);
+  await shoot(one, `guest-one-chat-${engine}`).catch(() => null);
   await one.evaluate(() => {
     for (const socket of globalThis.__teaideLinks ?? []) socket.close();
   });
   await one.context().setOffline(true);
   check(`${engine} 390: a dropped link says the invite can’t open right now, with Try now, never sign-in`, await onOne(() => /Can’t open this invite right now\./.test(document.body.innerText) && !document.querySelector(".hs-way"), null, 20000), await words());
-  await shoot(one, `guest-one-chat-dropped-${engine}`);
+  await shoot(one, `guest-one-chat-dropped-${engine}`).catch(() => null);
   await one.context().setOffline(false);
   await one.getByText("Try now").click().catch(() => null);
   check(`${engine} 390: back online, Try now brings her into the chat again`, await onOne((words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), answered, 30000), await words());
