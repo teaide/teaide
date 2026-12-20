@@ -735,7 +735,8 @@ class Component extends DCLogic {
     const groups = [
       { key: 'key', name: 'With a key', description: 'TeaIDE calls the provider with your API key.' },
       { key: 'agent', name: 'Your own agent', description: 'TeaIDE runs the program as you. What it signs in with is yours to decide.' },
-      { key: 'tests', name: 'For tests', description: '' }
+      /* Replay exists only in dev builds (dune exec, the playground); a release build never lists it. Preview it with ?dev=1. */
+      ...(preview.get('dev') === '1' ? [{ key: 'tests', name: 'For tests', description: 'Dev build only.' }] : [])
     ];
     const active = state.threads[state.activeChat];
     const picked = choices[state.selected];
