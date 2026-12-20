@@ -732,8 +732,7 @@ let tools t caller =
     in
     match
       ( Design.Shot.Id.of_string shot,
-        Result.bind (Model.read ~project:t.project) (fun model ->
-            Result.map (function Model.Own _ -> model | Helped helper -> Model.helping helper) (Model.worker Build.current model)) )
+        Result.map Model.working (Result.bind (Model.read ~project:t.project) (Model.worker Build.current)) )
     with
     | None, _ -> refused { (refusal "missing_argument") with argument = Some "shot, a shot design.critique took" }
     | _, Error (`Model Protocol.Helpers_need_key) -> refused { (refusal "no_model") with hint = Some Model.helpers_need_key }

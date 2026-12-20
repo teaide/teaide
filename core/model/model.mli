@@ -107,9 +107,10 @@ val helper : Build.t -> t -> (helper, [> `Model of Protocol.model_setup ]) resul
 val helping : helper -> t
 
 (** Who does a goal's work: the person's own Claude Code or Codex, each turn in a live session of its own, or a helper. *)
-type worker = Own of Native_session.runtime | Helped of helper
+type worker = Own of { model : t; runtime : Native_session.runtime } | Helped of helper
 
 val worker : Build.t -> t -> (worker, [> `Model of Protocol.model_setup ]) result
+val working : worker -> t
 
 (** What the person reads when a helper has no model on a key. *)
 val helpers_need_key : string

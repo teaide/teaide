@@ -3033,8 +3033,8 @@ let start t ~where ~context ~by text =
       launch t ~where ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
       goal)
     (match
-       ( Result.bind (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context))) (fun model ->
-             Result.map (function Model.Own _ -> model | Helped helper -> Model.helping helper) (Model.worker Build.current model)),
+       ( Result.map Model.working
+           (Result.bind (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context))) (Model.worker Build.current)),
          summons )
      with
     | Ok model, _ -> Ok model

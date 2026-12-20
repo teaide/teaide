@@ -55,7 +55,9 @@ let () =
         ~count:(Pbt.count 25) ~print setup (fun setup ->
           let model = read setup in
           match (own setup, on_plan setup, Model.worker Build.Release model, Model.worker Build.current model) with
-          | `Own, _, Ok (Own released), Ok (Own developed) -> Some released = Model.runtime model && Some developed = Model.runtime model
+          | `Own, _, Ok (Own released), Ok (Own developed) ->
+              Some released.runtime = Model.runtime model && Some developed.runtime = Model.runtime model
+              && Model.name (Model.working (Own released)) = Model.name model
           | `Not_own, `Plan, Error (`Model Helpers_need_key), Ok (Helped _) -> true
           | `Not_own, `Key, Ok (Helped _), Ok (Helped _) -> true
           | _, _, (Ok (Own _ | Helped _) | Error (`Model _)), (Ok (Own _ | Helped _) | Error (`Model _)) ->
